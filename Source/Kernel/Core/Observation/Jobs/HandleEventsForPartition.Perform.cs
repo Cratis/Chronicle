@@ -38,6 +38,9 @@ public partial class HandleEventsForPartition
             : failure;
     }
 
+    static bool IsUnacknowledgedSlice(AppendedEvent[]? slice, HandledBatch result) =>
+        slice is not null && !(result.TryGetResult(out var answer) && answer.Result.State == ObserverSubscriberState.Ok);
+
     async Task<Catch<JobStepResult>> PerformPreparedStep(HandleEventsForPartitionState currentState, CancellationToken cancellationToken)
     {
         var progress = new PerformProgress();
@@ -83,11 +86,11 @@ public partial class HandleEventsForPartition
         }
         catch (Exception e) when (TransientTimeouts.IsTimeout(e))
         {
-            return TimedOutResult(currentState, progress.LastHandled, e);
+            return TimedOutResult(currentState, progress.LastHandled, e, progress.AttemptedFailure);
         }
         catch (Exception e)
         {
-            return await FailedUnexpectedlyResult(currentState, progress.LastHandled, e);
+            return await FailedUnexpectedlyResult(currentState, progress.LastHandled, e, progress.AttemptedFailure);
         }
     }
 
@@ -182,11 +185,12 @@ public partial class HandleEventsForPartition
                 return ClosedResult(progress.LastHandled);
             }
 
-            var firstSlice = true;
-            foreach (var slice in await SlicesOf(plan))
+            var slices = await SlicesOf(plan);
+            progress.Sliced = slices[0] is not null;
+            for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
             {
                 // The first slice was checked with the batch above; later ones are checked like later batches.
-                if (!firstSlice)
+                if (sliceIndex > 0)
                 {
                     if (cancellationToken.IsCancellationRequested)
                     {
@@ -200,7 +204,7 @@ public partial class HandleEventsForPartition
                     }
                 }
 
-                firstSlice = false;
+                var slice = slices[sliceIndex];
                 var handleEventsResult = await HandleBatch(plan, slice, cancellationToken);
                 if (_subscriber is IWebhookObserverSubscriber && cancellationToken.IsCancellationRequested)
                 {
@@ -211,9 +215,10 @@ public partial class HandleEventsForPartition
                 if (outcome.Result is { } stopped) return stopped;
                 if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
 
-                // A slice that was not handled stops the batch: later slices must not overtake it.
-                if (slice is not null && !(handleEventsResult.TryGetResult(out var answered) && answered.Result.State == ObserverSubscriberState.Ok))
+                // An unacknowledged call stops the batch. If it left unsent slices, stop the scan as well.
+                if (IsUnacknowledgedSlice(slice, handleEventsResult))
                 {
+                    if (sliceIndex + 1 < slices.Count) return ClosedResult(progress.LastHandled);
                     break;
                 }
             }
@@ -408,7 +413,7 @@ public partial class HandleEventsForPartition
         }
     }
 
-    JobStepResult TimedOutResult(HandleEventsForPartitionState currentState, EventSequenceNumber lastHandled, Exception timeout)
+    JobStepResult TimedOutResult(HandleEventsForPartitionState currentState, EventSequenceNumber lastHandled, Exception timeout, EventSequenceNumber? attempted = null)
     {
         // A grain call timing out is recorded once, briefly, and never escalated to the observer: the observer
         // is the grain that was too busy to answer.
@@ -418,16 +423,16 @@ public partial class HandleEventsForPartition
         return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
             CreateResult(lastHandled) with
             {
-                TransientFailure = new(currentState.Partition, NextFailedAt(currentState, lastHandled), messages)
+                TransientFailure = new(currentState.Partition, attempted ?? NextFailedAt(currentState, lastHandled), messages)
             },
             messages,
             string.Empty));
     }
 
-    async Task<Catch<JobStepResult>> FailedUnexpectedlyResult(HandleEventsForPartitionState currentState, EventSequenceNumber lastHandled, Exception e)
+    async Task<Catch<JobStepResult>> FailedUnexpectedlyResult(HandleEventsForPartitionState currentState, EventSequenceNumber lastHandled, Exception e, EventSequenceNumber? attempted = null)
     {
         logger.FailedPerforming(e, nameof(HandleEventsForPartition));
-        var failedAt = NextFailedAt(currentState, lastHandled);
+        var failedAt = attempted ?? NextFailedAt(currentState, lastHandled);
         if (!await TryReportPartitionFailed(currentState, failedAt, e))
         {
             return UnreportedFailure(currentState.Partition, failedAt, lastHandled, e);

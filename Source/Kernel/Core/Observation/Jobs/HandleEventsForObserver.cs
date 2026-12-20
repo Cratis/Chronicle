@@ -480,7 +480,7 @@ public partial class HandleEventsForObserver(
                                 pageHandled.HandledEvents,
                                 lastSuccessfullyHandledEventSequenceNumber,
                                 cancellationToken,
-                                page: true);
+                                delivery: (true, null));
                             lastSuccessfullyHandledEventSequenceNumber = lastSuccessful;
                             if (result is not null) return result;
                             if (!await FlushReplayReports()) return ClosedResult();
@@ -514,18 +514,18 @@ public partial class HandleEventsForObserver(
                             continue;
                         }
 
-                        var firstSlice = true;
-                        foreach (var slice in await SlicesOf(partitionEvents))
+                        var slices = await SlicesOf(partitionEvents);
+                        for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
                         {
                             // The first slice was checked with the partition above; later ones are checked like later partitions.
-                            if (!firstSlice && cancellationToken.IsCancellationRequested)
+                            if (sliceIndex > 0 && cancellationToken.IsCancellationRequested)
                             {
                                 if (!await FlushReplayReports()) return ClosedResult();
                                 LogCancelled(lastSuccessfullyHandledEventSequenceNumber);
                                 return JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(_lastDurableCheckpoint)));
                             }
 
-                            firstSlice = false;
+                            var slice = slices[sliceIndex];
                             var handleEventsResult = await HandlePartitionEvents(partition, slice.Events, slice.Prepared, subscriberTimeout, cancellationToken);
                             if (handleEventsResult.TryGetException(out var handleEventsException))
                             {
@@ -575,7 +575,8 @@ public partial class HandleEventsForObserver(
                                     eventObserverResult,
                                     handledEvents,
                                     lastSuccessfullyHandledEventSequenceNumber,
-                                    cancellationToken);
+                                    cancellationToken,
+                                    delivery: (false, sliceIndex + 1 < slices.Count ? failedPartitions : null));
                                 lastSuccessfullyHandledEventSequenceNumber = newLastSuccessfullyHandledEventSequenceNumber;
                                 if (result is not null)
                                 {
@@ -932,8 +933,9 @@ public partial class HandleEventsForObserver(
         AppendedEvent[] handledEvents,
         EventSequenceNumber lastSuccessfullyHandledEventSequenceNumber,
         CancellationToken cancellationToken,
-        bool page = false)
+        (bool Page, HashSet<Key>? PartitionsToSkip) delivery = default)
     {
+        var page = delivery.Page;
         var handledCount = EventCount.Zero;
         if (eventObserverResult.LastSuccessfulObservation.IsActualValue)
         {
@@ -984,8 +986,41 @@ public partial class HandleEventsForObserver(
                     lastSuccessfullyHandledEventSequenceNumber);
             default:
                 LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
-                return (null, lastSuccessfullyHandledEventSequenceNumber);
+                return delivery.PartitionsToSkip is { } partitionsToSkip
+                    ? await HandleUnsentSlices(partition, (eventObserverResult, handledEvents), lastSuccessfullyHandledEventSequenceNumber, partitionsToSkip, cancellationToken)
+                    : (null, lastSuccessfullyHandledEventSequenceNumber);
         }
+    }
+
+    async Task<(JobStepResult? Result, EventSequenceNumber LastHandled)> HandleUnsentSlices(
+        Key partition,
+        (ObserverSubscriberResult Answer, AppendedEvent[] Events) reply,
+        EventSequenceNumber lastHandled,
+        HashSet<Key> partitionsToSkip,
+        CancellationToken cancellationToken)
+    {
+        var (answer, events) = reply;
+
+        // Without a deferral's resume point, stop at the last durable checkpoint rather than claiming unsent events.
+        if (answer.State != ObserverSubscriberState.Deferred || answer.Deferral is not { } deferral)
+        {
+            if (await FlushReplayReports()) Advanced(await FlushFromWork());
+            return (ClosedResult(), lastHandled);
+        }
+
+        if (answer.HandledAnyEvents)
+        {
+            if (!await RecordAndReportSubscriberEvents(partition, events, answer.LastSuccessfulObservation, false, cancellationToken))
+            {
+                return (ClosedResult(), lastHandled);
+            }
+
+            lastHandled = answer.LastSuccessfulObservation;
+        }
+
+        await _observer.PartitionDeferred(partition, deferral);
+        partitionsToSkip.Add(partition);
+        return (null, lastHandled);
     }
 
     async Task<bool> RecordAndReportHandledEvents(Key partition, AppendedEvent[] handledEvents, EventSequenceNumber handledUpTo, CancellationToken cancellationToken)

@@ -18,6 +18,7 @@ public class a_client_without_page_delivery : a_performing_job_step
 {
     protected readonly List<ulong[]> _calls = [];
     protected IReactorObserverSubscriber _client;
+    protected Func<ulong[], int, ObserverSubscriberResult> _answer = (events, _) => ObserverSubscriberResult.Ok(events[^1]);
 
     protected static AppendedEvent EventOfSize(ulong sequenceNumber, int padding = 0)
     {
@@ -44,7 +45,7 @@ public class a_client_without_page_delivery : a_performing_job_step
             {
                 var sequenceNumbers = call.Arg<IEnumerable<AppendedEvent>>().Select(_ => _.Context.SequenceNumber.Value).ToArray();
                 _calls.Add(sequenceNumbers);
-                return Task.FromResult(ObserverSubscriberResult.Ok(sequenceNumbers[^1]));
+                return Task.FromResult(_answer(sequenceNumbers, _calls.Count));
             });
         _client.Drain().Returns(Task.CompletedTask);
         _silo.AddProbe(_ => _client);

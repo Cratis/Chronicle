@@ -426,10 +426,9 @@ A maximum of `0` or less means the kernel sets none, so the declared bound appli
   `maxEventsPerSubscriberCall` during catch-up, replay and retry. With `boundCallsWithoutPageDelivery` on, it also
   gets calls of at most `maxBytesPerSubscriberCall` bytes of event content during catch-up, replay and retry. Each call
   is answered and checkpointed on its own (the durable write is debounced by the Jobs checkpoint settings), and the
-  partition stops at the first call that is not handled. An event larger than the bound goes alone. A reducer's
-  remembered state counts toward the bound; when it pushes a call over, that call is sent as consecutive calls that
-  share one `subscriberTimeout`, as for pages. The bound covers content, not the encoded message. Live delivery and
-  dormant resume are not affected. Off by default.
+  partition stops at the first call that is not handled. An event larger than the bound goes alone. The bound covers
+  event content only, not reducer state or the encoded message. Live delivery and dormant resume are not affected.
+  Off by default.
 
 ## Abandoned client deliveries
 

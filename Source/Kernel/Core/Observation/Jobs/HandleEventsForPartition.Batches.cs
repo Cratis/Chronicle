@@ -19,6 +19,17 @@ public partial class HandleEventsForPartition
         public EventSequenceNumber LastAttempted { get; set; } = EventSequenceNumber.Unavailable;
 
         public EventSequenceNumber LastScanned { get; set; } = EventSequenceNumber.Unavailable;
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the batch is delivered as several calls, so that a position already attempted
+        /// must survive a failure to report it.
+        /// </summary>
+        public bool Sliced { get; set; }
+
+        /// <summary>
+        /// Gets the attempted event position to preserve if failure reporting itself fails on a sliced batch.
+        /// </summary>
+        public EventSequenceNumber? AttemptedFailure => Sliced && LastAttempted.IsActualValue ? LastAttempted : null;
     }
 
     /// <summary>

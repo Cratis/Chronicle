@@ -132,8 +132,8 @@ public class Observers
 
     /// <summary>
     /// Gets a value indicating whether catch-up, replay and partition recovery also apply <see cref="MaxBytesPerSubscriberCall"/>
-    /// to a client reactor or reducer that did not declare page delivery, splitting a call whose event content (and, for a
-    /// reducer, remembered state) exceeds it into several calls, each dispatched, answered and checkpointed on its own.
+    /// to the event content sent to a client reactor or reducer that did not declare page delivery. A call whose event
+    /// content exceeds the bound is split into several calls, each dispatched, answered and checkpointed on its own.
     /// An event larger than the bound is sent alone. Live delivery and dormant resume are not affected. Off by default.
     /// </summary>
     public bool BoundCallsWithoutPageDelivery { get; init; }
