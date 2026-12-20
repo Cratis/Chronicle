@@ -542,6 +542,13 @@ old lower bound forward to include only the newest buckets allowed at the reques
 UTC calendar months. The Workbench shows the effective histogram window when it differs from the selected range;
 this does not change the range used to fetch events in the results table.
 
+For gRPC and .NET callers, `WindowedSequenceHistogram` and `WindowedSequenceHistogramWithNamedTags` return the
+buckets together with `EffectiveFrom`, `EffectiveTo`, and `WasClamped`, so callers can see the window that was used.
+`WasClamped` is true whenever the kernel chose part of the window itself: when `OccurredFrom` was omitted or narrowed, and
+when `OccurredTo` was omitted (the window then ends at the current time).
+`SequenceHistogram` returns buckets only. A query that exceeds the time budget fails with a time-budget message in
+`ExceptionMessages`.
+
 ### Authentication
 
 OAuth/OIDC authority configuration for the client-credentials token. The .NET client requests its token from, in order of precedence: `TokenEndpoint`, the token endpoint discovered from `Authority` (`{Authority}/.well-known/openid-configuration`), or the Chronicle server's own `/connect/token`.
