@@ -237,8 +237,8 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Observer needs to replay. Transitioning to replay state.")]
     internal static partial void NeedsToReplay(this ILogger<Observer> logger);
 
-    [LoggerMessage(LogLevel.Warning, "Watchdog detected that client {ConnectionId} is no longer connected. Unsubscribing observer.")]
-    internal static partial void WatchdogClientDisconnected(this ILogger<Observer> logger, ConnectionId connectionId);
+    [LoggerMessage(LogLevel.Warning, "Watchdog detected that client {ConnectionId} is no longer connected. Unsubscribing observer (observer {ObserverId}, event store {EventStore}, namespace {Namespace}).")]
+    internal static partial void WatchdogClientDisconnected(this ILogger<Observer> logger, ConnectionId connectionId, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
     [LoggerMessage(LogLevel.Warning, "Watchdog detected that client instance {ConnectionId} is no longer connected. Removing it from the fan out targets.")]
     internal static partial void WatchdogClientInstanceDisconnected(this ILogger<Observer> logger, ConnectionId connectionId);
@@ -258,8 +258,8 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Observer deactivation did not finish before the runtime stopped waiting for it; the remaining teardown was abandoned")]
     internal static partial void DeactivationOutlivedItsTimeout(this ILogger<Observer> logger, Exception exception);
 
-    [LoggerMessage(LogLevel.Warning, "Activation of observer {ObserverId} was cancelled by the runtime after {Elapsed}; the last step it completed was '{LastStep}'")]
-    internal static partial void ActivationCancelled(this ILogger<Observer> logger, ObserverId observerId, TimeSpan elapsed, string lastStep);
+    [LoggerMessage(LogLevel.Warning, "Activation of observer {ObserverId} was cancelled by the runtime after {Elapsed}; the last step it completed was '{LastStep}' (event store {EventStore}, namespace {Namespace}, event sequence {EventSequenceId})")]
+    internal static partial void ActivationCancelled(this ILogger<Observer> logger, ObserverId observerId, TimeSpan elapsed, string lastStep, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId);
 
     [LoggerMessage(LogLevel.Information, "Restoring the subscription of client {ConnectionId}, which this observer activation does not know about")]
     internal static partial void RestoringClientSubscription(this ILogger<Observer> logger, ConnectionId connectionId);
@@ -273,8 +273,8 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Client instance {ConnectionId} reported disconnected while handling partition {Partition}. Retrying with the remaining instances.")]
     internal static partial void ClientInstanceDisconnectedRetryingWithRemaining(this ILogger<Observer> logger, ConnectionId connectionId, Key partition);
 
-    [LoggerMessage(LogLevel.Warning, "Watchdog detected that the replay job is missing while observer is in replaying state. Re-routing observer.")]
-    internal static partial void WatchdogReplayJobMissing(this ILogger<Observer> logger);
+    [LoggerMessage(LogLevel.Warning, "Watchdog detected that the replay job is missing while observer is in replaying state. Re-routing observer (observer {ObserverId}, event store {EventStore}, namespace {Namespace}).")]
+    internal static partial void WatchdogReplayJobMissing(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
     [LoggerMessage(LogLevel.Debug, "Delivering a page of {EventCount} events across {PartitionCount} partitions")]
     internal static partial void DeliveringPage(this ILogger<Observer> logger, int eventCount, int partitionCount);
@@ -282,8 +282,8 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Replay job restarted {Attempts} times without a live job in between. The next restart is held back for {Delay}.")]
     internal static partial void WatchdogRestartingReplayWithBackoff(this ILogger<Observer> logger, int attempts, TimeSpan delay);
 
-    [LoggerMessage(LogLevel.Warning, "Watchdog detected that the catch-up job is missing while observer has catching-up partitions. Re-routing observer.")]
-    internal static partial void WatchdogCatchupJobMissing(this ILogger<Observer> logger);
+    [LoggerMessage(LogLevel.Warning, "Watchdog detected that the catch-up job is missing while observer has catching-up partitions. Re-routing observer (observer {ObserverId}, event store {EventStore}, namespace {Namespace}).")]
+    internal static partial void WatchdogCatchupJobMissing(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
     [LoggerMessage(LogLevel.Warning, "Watchdog could not look up the next relevant event from {NextEventSequenceNumber}: {Error}. Keeping the observer position unchanged until the next check.")]
     internal static partial void WatchdogNextEventLookupFailed(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber, GetSequenceNumberError error);
@@ -291,14 +291,14 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Watchdog fast-forwarding NextEventSequenceNumber from {NextEventSequenceNumber} to tail {TailEventSequenceNumber} because there are no relevant events in that range.")]
     internal static partial void WatchdogFastForwardingNextEventSequenceNumber(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber, EventSequenceNumber tailEventSequenceNumber);
 
-    [LoggerMessage(LogLevel.Warning, "Watchdog detected that the observer is behind from {NextEventSequenceNumber} but no longer subscribed on its appended-events queue. Re-routing observer.")]
-    internal static partial void WatchdogRescuingStrandedObserver(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber);
+    [LoggerMessage(LogLevel.Warning, "Watchdog detected that the observer is behind from {NextEventSequenceNumber} but no longer subscribed on its appended-events queue. Re-routing observer (observer {ObserverId}, event store {EventStore}, namespace {Namespace}).")]
+    internal static partial void WatchdogRescuingStrandedObserver(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
-    [LoggerMessage(LogLevel.Warning, "A silo left the cluster and the appended-events queue no longer holds the live subscription of the observer at {NextEventSequenceNumber}. Re-routing observer.")]
-    internal static partial void RestoringLiveSubscriptionAfterSiloDeparture(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber);
+    [LoggerMessage(LogLevel.Warning, "A silo left the cluster and the appended-events queue no longer holds the live subscription of the observer at {NextEventSequenceNumber}. Re-routing observer (observer {ObserverId}, event store {EventStore}, namespace {Namespace}).")]
+    internal static partial void RestoringLiveSubscriptionAfterSiloDeparture(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
-    [LoggerMessage(LogLevel.Warning, "Watchdog detected that the observer is preparing catch-up with no catch-up job to finish the preparation. Clearing the preparation and re-routing observer.")]
-    internal static partial void WatchdogRescuingStrandedCatchupPreparation(this ILogger<Observer> logger);
+    [LoggerMessage(LogLevel.Warning, "Watchdog detected that the observer is preparing catch-up with no catch-up job to finish the preparation. Clearing the preparation and re-routing observer (observer {ObserverId}, event store {EventStore}, namespace {Namespace}).")]
+    internal static partial void WatchdogRescuingStrandedCatchupPreparation(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
     [LoggerMessage(LogLevel.Error, "Observer has failed to recover from a stranded catch-up preparation {Attempts} times in a row (max {MaxAttempts}). Quarantining the observer - starting a catch-up job is repeatedly failing for a reason retrying again is not expected to fix. Manual intervention required to resume processing.")]
     internal static partial void GivingUpOnCatchupPreparationRecovery(this ILogger<Observer> logger, int attempts, int maxAttempts);
