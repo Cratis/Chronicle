@@ -28,6 +28,14 @@ public interface IFederation
     [Operation]
     Task<CommandResult> BindFederationPeer(BindFederationPeerRequest request, CallContext callContext = default);
     /// <summary>
+    /// Executes the ConfigureFederationDial command.
+    /// </summary>
+    /// <param name = "request">The ConfigureFederationDial request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult> ConfigureFederationDial(ConfigureFederationDialRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the CreateFederationEnrollment command.
     /// </summary>
     /// <param name = "request">The CreateFederationEnrollment request.</param>
@@ -225,6 +233,43 @@ public class BindFederationPeerRequest
     /// </summary>
     [ProtoMember(9)]
     public string TargetNamespace { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the ConfigureFederationDialRequest message.
+/// </summary>
+[ProtoContract]
+public class ConfigureFederationDialRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the LogicalSource.
+    /// </summary>
+    [ProtoMember(3)]
+    public string LogicalSource { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Serve.
+    /// </summary>
+    [ProtoMember(4)]
+    public bool Serve { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ServeEventTypes.
+    /// </summary>
+    [ProtoMember(5)]
+    public IEnumerable<string> ServeEventTypes { get; set; } = new List<string>();
 }
 
 /// <summary>

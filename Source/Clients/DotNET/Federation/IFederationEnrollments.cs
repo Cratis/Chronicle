@@ -47,6 +47,26 @@ public interface IFederationEnrollments
     Task<FederationRedemption> Redeem(string code, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Tell the kernel that is connected to which of its event stores its link to the authority it enrolled with feeds, so it
+    /// connects without having been configured for it beforehand (<c language="text">Federation:Dial</c>). It takes effect without
+    /// a restart, and is idempotent. Configuration that enables dialing wins over it.
+    /// </summary>
+    /// <param name="eventStore">The local event store whose inbox receives the authority's events and whose outbox is served.</param>
+    /// <param name="logicalSource">The logical source name the event store's subscriptions refer to the authority by.</param>
+    /// <param name="namespace">The local namespace. Defaults to <c language="text">Default</c>.</param>
+    /// <param name="serve">Whether to also serve the public outbox of the event store to the authority over the same connection.</param>
+    /// <param name="serveEventTypes">The event types served. None serves every public event type.</param>
+    /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
+    /// <returns>Awaitable task.</returns>
+    Task ConfigureDial(
+        string eventStore,
+        string logicalSource,
+        string @namespace = "Default",
+        bool serve = true,
+        IEnumerable<string>? serveEventTypes = default,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Get the enrollments of the authority kernel.
     /// </summary>
     /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>

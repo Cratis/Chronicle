@@ -393,6 +393,10 @@ The dialer reconnects with backoff when the connection is lost and resumes both 
 
 Because the authority decides the target from the policy, the dialer names no event store or namespace on the authority.
 
+#### Telling a kernel to dial at runtime
+
+A kernel that was enrolled by redeeming a code needs no `Federation:Dial` configuration. Tell it which event store the link feeds with `IChronicleClient.Federation.ConfigureDial(eventStore, logicalSource)`, or with the `ConfigureFederationDial` command. It takes the same settings as the table above, starts dialing without a restart, remembers them across restarts, and is idempotent. Configuration that enables dialing wins over it. An application that redeems a code for its own kernel, such as the Direct connection page of a product, calls it right after the redemption, so the first exchange happens as soon as the code is accepted.
+
 ### Audit trail
 
 Every step is an event in the system event log: `FederationAuthorityCreated`, `FederationEnrollmentCreated`, `FederationEnrollmentRevoked`, `FederationCertificateIssued` (subject, serial number, expiry, why, and who acted) and `FederationCertificateRevoked`, `FederationPolicySet`, `FederationPolicySuspended`, `FederationPolicyResumed`, `FederationPolicyDirectionRevoked` and `FederationPolicyRevoked` for the policies, and on an enrolled kernel `FederationIdentityInstalled`. The `FederationCertificateIssued` events are the registry of every certificate the authority issued. Events never contain the token secret, the enrollment code or a private key. The private key of an enrolled kernel is recorded only wrapped by the key-encryption key you provision, bound to its identity and serial number.

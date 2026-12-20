@@ -130,6 +130,7 @@ public static class system_store_command_policy
         ["Cratis.Chronicle.Federation.CreateFederationEnrollment"] = "federation enrollment through the system event log; administrator-only policy, the events are the audit trail",
         ["Cratis.Chronicle.Federation.RevokeFederationEnrollment"] = "federation enrollment through the system event log; administrator-only policy, the events are the audit trail",
         ["Cratis.Chronicle.Federation.RedeemFederationEnrollment"] = "redeems an enrollment code for this kernel's own federation identity, recorded in the system event log; administrator-only policy, the events are the audit trail",
+        ["Cratis.Chronicle.Federation.ConfigureFederationDial"] = "tells this kernel which local event store its dial link feeds, recorded in the system event log; the registry refuses the System store, administrator-only policy, the events are the audit trail",
         ["Cratis.Chronicle.Federation.SetFederationPolicy"] = "hosted federation policy through the system event log; administrator-only policy, the events are the audit trail",
         ["Cratis.Chronicle.Federation.SuspendFederationPolicy"] = "hosted federation policy through the system event log; administrator-only policy, the events are the audit trail",
         ["Cratis.Chronicle.Federation.ResumeFederationPolicy"] = "hosted federation policy through the system event log; administrator-only policy, the events are the audit trail",

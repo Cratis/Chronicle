@@ -46,13 +46,20 @@ public sealed class FederationConsumerKeeper(
     /// <returns>Awaitable task.</returns>
     public async Task Reconcile()
     {
-        if (registry is null || !options.Value.Federation.ConsumerEnabled)
+        if (registry is null)
         {
             return;
         }
 
         try
         {
+            var federation = options.Value.Federation;
+            var dial = FederationDial.Effective(federation.Dial, federation.Dial.Enabled ? null : await registry.GetToldDial());
+            if (!federation.Enabled && !dial.Enabled)
+            {
+                return;
+            }
+
             var bindings = await registry.GetBindings();
             var current = bindings.Select(_ => _.Id).ToHashSet(StringComparer.Ordinal);
 

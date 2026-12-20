@@ -36,6 +36,7 @@ public static class administrator_surface_policy
         ["Cratis.Chronicle.Federation.FederationEnrollmentStatus"] = WellKnownAuthorizationPolicies.FederationEnrollment,
         ["Cratis.Chronicle.Federation.CreateFederationEnrollment"] = WellKnownAuthorizationPolicies.FederationManagement,
         ["Cratis.Chronicle.Federation.RevokeFederationEnrollment"] = WellKnownAuthorizationPolicies.FederationManagement,
+        ["Cratis.Chronicle.Federation.ConfigureFederationDial"] = WellKnownAuthorizationPolicies.FederationEnrollment,
         ["Cratis.Chronicle.Federation.RedeemFederationEnrollment"] = WellKnownAuthorizationPolicies.FederationEnrollment,
         ["Cratis.Chronicle.Security.AddUser"] = WellKnownAuthorizationPolicies.AdministratorOperations,
         ["Cratis.Chronicle.Security.RemoveUser"] = WellKnownAuthorizationPolicies.AdministratorOperations,
