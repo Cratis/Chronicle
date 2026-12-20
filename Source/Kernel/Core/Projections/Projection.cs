@@ -735,9 +735,11 @@ public class Projection(
                     this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, evolution, 0));
                     break;
                 case DefinitionEvolutionOperation.FullReplay when (sequenceChanged || policy.Allows(plan.Operation)) && currentDefinition.Scope != ProjectionScope.Global:
+                    _rebuildsForSequenceMove.Remove(@namespace);
                     await AddReplayRecommendation(key, @namespace, currentDefinition, changeId, GenerationInitializationReplayNotSupported.StartRefusedReason);
                     break;
                 default:
+                    _rebuildsForSequenceMove.Remove(@namespace);
                     await AddReplayRecommendation(key, @namespace, currentDefinition, changeId);
                     break;
             }
@@ -785,6 +787,7 @@ public class Projection(
                 return;
             }
 
+            _rebuildsForSequenceMove.Remove(@namespace);
             await AddReplayRecommendationFromDefinition(key, @namespace, State, changeId, exception);
             return;
         }
@@ -822,10 +825,13 @@ public class Projection(
                 logger.DefinitionChangeReplayNotReplayable(key.ProjectionId, @namespace);
                 break;
             default:
-                _rebuildsForSequenceMove.Remove(@namespace);
                 logger.AutoReplayingProjection(key.ProjectionId, @namespace);
                 break;
         }
+
+        // Retries return above, so this outcome is final for the change: a replay runs, or the recommendation it leaves
+        // carries the rebuild. Only a superseded or retried attempt keeps a sequence move's rebuild pending.
+        _rebuildsForSequenceMove.Remove(@namespace);
     }
 
     async Task AddReplayRecommendationFromDefinition(

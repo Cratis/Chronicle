@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Recommendations;
 
 namespace Cratis.Chronicle.Projections.for_Projection.when_setting_definition;
 
@@ -57,7 +58,7 @@ public class and_the_event_sequence_changes : given.a_projection_adding_historic
         await _grain.SetDefinition(edited);
         await _silo.TimerRegistry.FireAllAsync();
 
-        _startedReplays.Count.ShouldEqual(1);
+        _startedReplays.ShouldContainOnly(DefinitionChangeIdentity.For(edited));
         ShouldOnlyHaveAskedTheObserverOnTheEventLog();
     }
 
