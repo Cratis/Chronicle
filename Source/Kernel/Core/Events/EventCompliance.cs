@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
@@ -106,7 +107,9 @@ public class EventCompliance(
         }
         catch (OperationCanceledException cancelled)
         {
-            throw new OperationCanceledException("Protected event release was cancelled", cancelled.CancellationToken);
+            // A cancellation caused by a timeout (an HTTP request timeout) must still be classified as a timeout.
+            var timeout = cancelled.ToFailureKind() == FailureKind.Timeout ? new TimeoutException("Protected event release timed out") : null;
+            throw new OperationCanceledException("Protected event release was cancelled", timeout, cancelled.CancellationToken);
         }
         catch (Exception exception) when (exception is not (PinnedEventTypeGenerationUnavailable or EventTypeGenerationNotRegisteredForObserver))
         {
