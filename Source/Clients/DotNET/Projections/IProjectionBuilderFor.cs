@@ -31,7 +31,7 @@ public interface IProjectionBuilderFor<TReadModel> : IProjectionBuilder<TReadMod
     IProjectionBuilderFor<TReadModel> ContainerName(string containerName);
 
     /// <summary>
-    /// Set <c>IsRewindable</c> to <c>false</c> on the projection definition.
+    /// Set IsRewindable to <see langword="false"/> on the projection definition.
     /// </summary>
     /// <remarks>
     /// The flag is separate from observer replayability; it does not prevent the projection from being replayed.

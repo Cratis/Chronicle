@@ -4,7 +4,7 @@
 namespace Cratis.Chronicle.Projections.ModelBound;
 
 /// <summary>
-/// Sets <c>IsRewindable</c> to <c>false</c> on the model-bound projection definition.
+/// Sets IsRewindable to <see langword="false"/> on the model-bound projection definition.
 /// </summary>
 /// <remarks>
 /// The flag is separate from observer replayability; it does not prevent the projection from being replayed.
