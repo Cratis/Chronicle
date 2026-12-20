@@ -204,12 +204,14 @@ internal static class ShapeFootprint
 
     static async Task<int> CountSubscriptions(IGrainFactory grainFactory, ShapeCatalog catalog, ShapeContracts contracts, TimeSpan settle)
     {
-        var counts = new (int Projections, int Reactors, int Reducers)[catalog.Namespaces.Length];
+        var counts = new (SubscriptionReadiness Projections, SubscriptionReadiness Reactors, SubscriptionReadiness Reducers)[catalog.Namespaces.Length];
         var elapsed = Stopwatch.StartNew();
         int total;
+        int assigned;
         while (true)
         {
             total = 0;
+            assigned = 0;
             for (var index = 0; index < counts.Length; index++)
             {
                 var ns = catalog.Namespaces[index];
@@ -217,7 +219,8 @@ internal static class ShapeFootprint
                 var reactors = await CountSubscribed(grainFactory, contracts.Reactors.Select(definition => new ObserverKey(definition.ReactorId, EventStore, ns, definition.EventSequenceId)));
                 var reducers = await CountSubscribed(grainFactory, contracts.Reducers.Select(definition => new ObserverKey(definition.ReducerId, EventStore, ns, definition.EventSequenceId)));
                 counts[index] = (projections, reactors, reducers);
-                total += projections + reactors + reducers;
+                total += projections.Established + reactors.Established + reducers.Established;
+                assigned += projections.Assigned + reactors.Assigned + reducers.Assigned;
             }
 
             var remaining = settle - elapsed.Elapsed;
@@ -232,23 +235,37 @@ internal static class ShapeFootprint
         for (var index = 0; index < counts.Length; index++)
         {
             var (projections, reactors, reducers) = counts[index];
-            Console.WriteLine($"  {catalog.Namespaces[index]}: {projections + reactors + reducers} subscribed (projections {projections}/{contracts.Projections.Length}, reactors {reactors}/{contracts.Reactors.Length}, reducers {reducers}/{contracts.Reducers.Length})");
+            var established = projections.Established + reactors.Established + reducers.Established;
+            var namespaceAssigned = projections.Assigned + reactors.Assigned + reducers.Assigned;
+            Console.WriteLine($"  {catalog.Namespaces[index]}: {established} established, {namespaceAssigned} assigned (projections {projections.Established}/{contracts.Projections.Length}, reactors {reactors.Established}/{contracts.Reactors.Length}, reducers {reducers.Established}/{contracts.Reducers.Length})");
         }
 
-        Console.WriteLine($"subscribed: {total} of {catalog.TotalObservers} ({elapsed.Elapsed.TotalSeconds:F3} s to count and settle)");
+        Console.WriteLine($"subscribed: {total} of {catalog.TotalObservers} established, {assigned} assigned ({elapsed.Elapsed.TotalSeconds:F3} s to count and settle)");
         return total;
     }
 
-    static async Task<int> CountSubscribed(IGrainFactory grainFactory, IEnumerable<ObserverKey> keys)
+    /// <summary>
+    /// Counts the observers whose subscription is established, and those that are only assigned one.
+    /// </summary>
+    /// <param name="grainFactory">The grain factory used to reach the observers.</param>
+    /// <param name="keys">The keys of the observers to count.</param>
+    /// <returns>The established and assigned counts.</returns>
+    static async Task<SubscriptionReadiness> CountSubscribed(IGrainFactory grainFactory, IEnumerable<ObserverKey> keys)
     {
-        var subscribed = 0;
+        var established = 0;
+        var assigned = 0;
         foreach (var batch in keys.Chunk(100))
         {
-            var states = await Task.WhenAll(batch.Select(key => grainFactory.GetGrain<IObserver>(key).IsSubscribed()));
-            subscribed += states.Count(state => state);
+            var states = await Task.WhenAll(batch.Select(async key =>
+            {
+                var observer = grainFactory.GetGrain<IObserver>(key);
+                return (Established: await observer.IsSubscriptionEstablished(), Assigned: await observer.IsSubscribed());
+            }));
+            established += states.Count(state => state.Established);
+            assigned += states.Count(state => state.Assigned);
         }
 
-        return subscribed;
+        return new(established, assigned);
     }
 
     static void ReportProcessPeak()
