@@ -86,12 +86,12 @@ public class an_event_sequence_with_idempotency_keys : appending_many_events
     protected void Durable(EventToAppend? original = null, EventSequenceNumber? number = null, string? fingerprint = null)
     {
         var stored = original ?? _request;
-        var encoded = fingerprint ?? AppendFingerprint.Compute(Input(stored), []).AsT0.Format();
+        var encoded = fingerprint ?? AppendFingerprint.Compute(Input(stored), []).GetResult().Format();
         _durable[_key.Identity] = new(number ?? EventSequenceNumber.First, encoded);
         _stateStorage.State.SequenceNumber = (number ?? EventSequenceNumber.First).Next();
     }
 
-    protected void WinnerAppears() => _durable[_key.Identity] = new(EventSequenceNumber.First, AppendFingerprint.Compute(Input(_request), []).AsT0.Format());
+    protected void WinnerAppears() => _durable[_key.Identity] = new(EventSequenceNumber.First, AppendFingerprint.Compute(Input(_request), []).GetResult().Format());
 
     protected async Task Protect(bool erased = false)
     {
@@ -100,7 +100,7 @@ public class an_event_sequence_with_idempotency_keys : appending_many_events
         var use = new ProtectedValueUse("name", ProtectionKind.Pii, location.Plaintext, new(ProtectionKind.Pii, _eventSourceId.Value, _protectingKey, EncryptionKeyRevision.Initial));
         _complianceManager.LocateProtectedValues(Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>()).Returns(call =>
             [location with { Plaintext = call.Arg<JsonObject>()["name"].DeepClone() }]);
-        var encoded = AppendFingerprint.Compute(Input(_request, [location]), [use]).AsT0.Format();
+        var encoded = AppendFingerprint.Compute(Input(_request, [location]), [use]).GetResult().Format();
         Durable(fingerprint: encoded);
         await _backingKeys.SaveFor(EventStore, EventStoreNamespace, _eventSourceId.Value, _protectingKey, EncryptionKeyRevision.Initial);
         if (erased)

@@ -12,7 +12,7 @@ public class when_resolving_without_an_event_source : given_registered_event_sou
     async Task Because()
     {
         var resolved = await EventSourceResolution.Resolve(_eventSources, null, "ShoppingCart", "Anything", CorrelationId.New());
-        _result = resolved.AsT0;
+        _result = resolved.GetResult();
     }
 
     [Fact] void should_accept_it_even_when_the_event_source_type_matches_a_definition() => _result.Value.ShouldEqual("ShoppingCart");

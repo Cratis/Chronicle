@@ -40,7 +40,7 @@ public class and_dimensions_are_compared : Specification
         _repeated = UniqueConstraintScopeToken.Encode(_key, scopes["all-dimensions"]).Value;
         _nullScope = UniqueConstraintScopeToken.Encode(_key, null).Value;
         _otherKey = UniqueConstraintScopeToken.Encode(Encoding.ASCII.GetBytes("a-different-fixture-key"), scopes["all-dimensions"]).Value;
-        _valueDigest = UniqueConstraintEncoder.Encode(_key, [new("type|:é"), new("stream|:"), new("id|:😀")]).AsT0.Value;
+        _valueDigest = UniqueConstraintEncoder.Encode(_key, [new("type|:é"), new("stream|:"), new("id|:😀")]).GetValue().Value;
     }
 
     [Fact] void should_not_alias_pipes_inside_dimensions() => _tokens["left-pipe"].ShouldNotEqual(_tokens["right-pipe"]);

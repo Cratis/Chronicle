@@ -22,7 +22,7 @@ public class an_idempotent_batch : an_event_sequence_with_idempotency_keys
     protected void DurableAt(int index, EventSequenceNumber number)
     {
         var input = Input(_events[index]) with { Identity = _batchKeys[index]!.Identity };
-        _durable[_batchKeys[index]!.Identity] = new(number, AppendFingerprint.Compute(input, []).AsT0.Format());
+        _durable[_batchKeys[index]!.Identity] = new(number, AppendFingerprint.Compute(input, []).GetResult().Format());
         if (_stateStorage.State.SequenceNumber <= number) _stateStorage.State.SequenceNumber = number.Next();
     }
 

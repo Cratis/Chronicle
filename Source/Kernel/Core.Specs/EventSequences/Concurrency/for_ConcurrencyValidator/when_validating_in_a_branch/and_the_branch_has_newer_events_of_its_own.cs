@@ -19,6 +19,6 @@ public class and_the_branch_has_newer_events_of_its_own : given.a_concurrency_va
 
     async Task Because() => _result = await _validator.Validate(_eventSourceId, ExpectingAt(42UL));
 
-    [Fact] void should_report_a_violation_against_its_own_tail() => _result.AsT0.ActualSequenceNumber.Value.ShouldEqual(43UL);
+    [Fact] void should_report_a_violation_against_its_own_tail() => _result.GetValue().ActualSequenceNumber.Value.ShouldEqual(43UL);
     [Fact] void should_not_look_at_the_origin() => _originStorage.DidNotReceiveWithAnyArgs().GetTailSequenceNumber(default, default, default, default, default);
 }

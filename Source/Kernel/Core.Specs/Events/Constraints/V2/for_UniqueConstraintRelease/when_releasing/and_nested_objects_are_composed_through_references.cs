@@ -44,12 +44,12 @@ public class and_nested_objects_are_composed_through_references : Specification
     {
         _components = new UniqueConstraintComponentsBuilder(new ExpandoObjectConverter(new TypeFormats())).Build(
             new UniqueConstraintEventDefinition("event", ["PROFILE.Quantity", "profile.price", "profile.details.day", "profile.details.days"]), _content, _schema);
-        _encoded = UniqueConstraintEncoder.Encode(_key, _components).AsT0.Value;
+        _encoded = UniqueConstraintEncoder.Encode(_key, _components).GetValue().Value;
         _expected = UniqueConstraintEncoder.Encode(_key,
         [
             new(9223372036854775806L, "int64"), new(12.3400m, "decimal"),
             new(new DateOnly(2025, 2, 3), "date"), new(new DateOnly?[] { null, new(2025, 2, 3) }, "date")
-        ]).AsT0.Value;
+        ]).GetValue().Value;
     }
 
     [Fact] void should_recognize_every_nested_property() => _components.All(component => component.IsInSchema).ShouldBeTrue();

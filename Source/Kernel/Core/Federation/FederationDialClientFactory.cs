@@ -15,8 +15,9 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 /// <param name="identities">The <see cref="IFederationEnrolledIdentities"/> holding the certificate obtained by enrollment.</param>
 /// <param name="timeProvider">The <see cref="TimeProvider"/>.</param>
+/// <param name="policy">The endpoint address policy.</param>
 [Singleton]
-public class FederationDialClientFactory(IFederationEnrolledIdentities identities, TimeProvider timeProvider) : IFederationDialClientFactory
+public class FederationDialClientFactory(IFederationEnrolledIdentities identities, TimeProvider timeProvider, FederationEndpointPolicy policy) : IFederationDialClientFactory
 {
     const int MaxMessageSize = 64 * 1024 * 1024;
 
@@ -39,7 +40,15 @@ public class FederationDialClientFactory(IFederationEnrolledIdentities identitie
             // One long-lived connection carries a stream in each direction, so a dead peer has to be noticed.
             KeepAlivePingDelay = TimeSpan.FromSeconds(30),
             KeepAlivePingTimeout = TimeSpan.FromSeconds(20),
-            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.Always
+            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.Always,
+            AllowAutoRedirect = false,
+            UseProxy = false,
+            ConnectCallback = async (_, cancellationToken) =>
+            {
+                var addresses = await policy.Resolve(endpoint, cancellationToken)
+                    ?? throw new HttpRequestException("The federation endpoint is not permitted.");
+                return await FederationEndpointPolicy.Connect(addresses, endpoint.Port, cancellationToken);
+            }
         };
         try
         {

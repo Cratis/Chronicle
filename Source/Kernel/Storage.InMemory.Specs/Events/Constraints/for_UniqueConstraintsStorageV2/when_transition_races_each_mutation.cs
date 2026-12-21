@@ -39,9 +39,9 @@ public class when_transition_races_each_mutation : given.a_v2_store
                 expected = operation == 0 ? [_otherValue] : [];
             }
 
-            _linearized.Add(values.SequenceEqual(expected) && (result.IsSuccess || result.AsT1 == UniqueConstraintWriteFailure.AuthorityMismatch));
+            _linearized.Add(values.SequenceEqual(expected) && (result.IsSuccess || result.GetError() == UniqueConstraintWriteFailure.AuthorityMismatch));
             var resumed = await Mutation(operation, _authority);
-            _staleRefused.Add(!resumed.IsSuccess && resumed.AsT1 == UniqueConstraintWriteFailure.AuthorityMismatch && (await _storage.GetFor(_source, _definition, _scope)).SequenceEqual(values));
+            _staleRefused.Add(!resumed.IsSuccess && resumed.GetError() == UniqueConstraintWriteFailure.AuthorityMismatch && (await _storage.GetFor(_source, _definition, _scope)).SequenceEqual(values));
         }
     }
 

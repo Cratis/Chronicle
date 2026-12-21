@@ -35,7 +35,7 @@ public partial class EventStoreSubscriptionsManager(
 {
     const string DiscoveryReminder = "event-store-subscriptions-discovery";
     const string SubscriptionReminderPrefix = "event-store-subscription-subscribe:";
-    static readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(10);
+    const string CleanupReminderPrefix = "event-store-subscription-cleanup:";
     static readonly TimeSpan _subscriptionReminderDelay = TimeSpan.FromMilliseconds(100);
 
     // The reminder is a safety net. A subscription is checked when it is added, when the grain activates, when a namespace
@@ -45,6 +45,11 @@ public partial class EventStoreSubscriptionsManager(
 
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreNamespaceName>> _pendingRevocations = [];
     EventStoreName _targetEventStoreName = EventStoreName.NotSet;
+
+    /// <summary>
+    /// Gets or sets the clock used to time legacy subscription polls.
+    /// </summary>
+    internal TimeProvider PollingTimeProvider { get; set; } = TimeProvider.System;
 
     IEventStoreStorage TargetStorage => storage.GetEventStore(_targetEventStoreName);
     EventStoreSubscriptionObservers Observers => new(GrainFactory, _targetEventStoreName);
@@ -77,9 +82,10 @@ public partial class EventStoreSubscriptionsManager(
     public async Task WaitUntilSubscribed(EventStoreSubscriptionId subscriptionId, TimeSpan timeout)
     {
         var namespaces = (await Observers.TargetNamespaces()).ToArray();
-        var deadline = DateTime.UtcNow + timeout;
+        var polling = new EventStoreSubscriptionPolling(PollingTimeProvider, timeout);
 
         // Legacy callers hold this turn, so the reactor cannot publish the definition for them.
+        // Check the deadline after each look so the last wait still gets a readiness check.
         EventStoreSubscriptionDefinition? definition = null;
         do
         {
@@ -93,7 +99,7 @@ public partial class EventStoreSubscriptionsManager(
                 }
             }
         }
-        while (await WaitToRetry(deadline));
+        while (await polling.WaitToRetry());
 
         if (definition is null)
         {
@@ -141,7 +147,13 @@ public partial class EventStoreSubscriptionsManager(
     {
         if (reminderName == DiscoveryReminder)
         {
-            await DiscoverAndReconcile();
+            await DiscoverAndReconcile(fromReminder: true);
+            return;
+        }
+
+        if (TryParseCleanupReminder(reminderName) is { } cleanup)
+        {
+            await RetryCleanup(reminderName, cleanup.Id, cleanup.Source);
             return;
         }
 
@@ -170,28 +182,6 @@ public partial class EventStoreSubscriptionsManager(
         return Task.CompletedTask;
 
         static Task OnError(Exception exception) => Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Waits before the next poll, saying whether there is still time to poll again.
-    /// </summary>
-    /// <param name="deadline">When the caller's timeout runs out.</param>
-    /// <returns>True when the caller waited and should look again, false when the deadline has passed.</returns>
-    /// <remarks>
-    /// The deadline is tested here, after a look has already happened, rather than before one. Testing it first
-    /// means an exhausted budget produces a timeout describing state nobody examined - and worse, that the
-    /// registration poll spending the budget skips the readiness check entirely, which is the check that would
-    /// have said the subscription was ready all along.
-    /// </remarks>
-    static async Task<bool> WaitToRetry(DateTime deadline)
-    {
-        if (DateTime.UtcNow >= deadline)
-        {
-            return false;
-        }
-
-        await Task.Delay(_pollInterval);
-        return true;
     }
 
     async Task<bool> HasCurrentEventTypesWithoutFailing(EventStoreSubscriptionDefinition definition)
@@ -414,36 +404,40 @@ public partial class EventStoreSubscriptionsManager(
                 _targetEventStoreName.Value,
                 automatic: true);
 
-    async Task Unsubscribe(IEnumerable<EventStoreNamespaceName> namespaces, EventStoreSubscriptionDefinition definition)
+    async Task<bool> Unsubscribe(IEnumerable<EventStoreNamespaceName> namespaces, EventStoreSubscriptionDefinition definition)
     {
         logger.Unregistering(definition.Identifier);
 
         var canonical = await CanonicalNamespaces(definition, namespaces);
         var tasks = canonical.Select(namespaceName => UnsubscribeIfSubscribed(definition, namespaceName));
-        await Task.WhenAll(tasks);
+        return (await Task.WhenAll(tasks)).All(done => done);
     }
 
-    async Task UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName)
-    {
+    async Task<bool> UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName) =>
         await UnsubscribeIfSubscribed(definition, await GetObserver(definition, namespaceName), namespaceName);
-    }
 
-    async Task UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, IObserver observer, EventStoreNamespaceName namespaceName)
+    async Task<bool> UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, IObserver observer, EventStoreNamespaceName namespaceName)
     {
         var subscription = await observer.GetSubscription();
 
         if (subscription.IsSubscribed)
         {
             logger.Unsubscribing(definition.Identifier, namespaceName);
-            if (!await observer.UnsubscribeIfInstallation(subscription.InstallationId))
+            if (await observer.UnsubscribeIfInstallation(subscription.InstallationId))
             {
-                logger.UnsubscribeSkippedBecauseInstallationChanged(definition.Identifier, namespaceName);
+                return true;
             }
 
-            return;
+            // A newer installation may be a legitimate re-add. Only a fresh fold can decide whether to revoke it.
+            if ((await observer.GetSubscription()).IsSubscribed)
+            {
+                logger.UnsubscribeSkippedBecauseInstallationChanged(definition.Identifier, namespaceName);
+                return false;
+            }
         }
 
         logger.AlreadyUnsubscribed(definition.Identifier, namespaceName);
+        return true;
     }
 
     async Task<IEnumerable<EventStoreNamespaceName>> CanonicalNamespaces(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces) =>
@@ -466,6 +460,16 @@ public partial class EventStoreSubscriptionsManager(
     /// </remarks>
     async Task RevokeUnobserved(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
     {
+        var failed = await FindFailedRevocations(definition, namespaces);
+        _pendingRevocations.Remove(definition.Identifier);
+        if (failed.Count > 0)
+        {
+            _pendingRevocations[definition.Identifier] = failed;
+        }
+    }
+
+    async Task<HashSet<EventStoreNamespaceName>> FindFailedRevocations(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
+    {
         HashSet<EventStoreNamespaceName> failed = [];
         foreach (var name in namespaces.Where(name => !SubscriptionObservation.Observes(name)))
         {
@@ -475,11 +479,7 @@ public partial class EventStoreSubscriptionsManager(
             }
         }
 
-        _pendingRevocations.Remove(definition.Identifier);
-        if (failed.Count > 0)
-        {
-            _pendingRevocations[definition.Identifier] = failed;
-        }
+        return failed;
     }
 
     async Task RetryPendingRevocations(EventStoreSubscriptionDefinition definition)
@@ -498,12 +498,7 @@ public partial class EventStoreSubscriptionsManager(
         {
             var sourceNamespaces = GrainFactory.GetGrain<INamespaces>(definition.SourceEventStore);
             var canonical = await sourceNamespaces.GetCanonical(namespaceName);
-            if (canonical is not null)
-            {
-                await UnsubscribeIfSubscribed(definition, ObserverFor(definition, canonical), canonical);
-            }
-
-            return true;
+            return canonical is null || await UnsubscribeIfSubscribed(definition, ObserverFor(definition, canonical), canonical);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
