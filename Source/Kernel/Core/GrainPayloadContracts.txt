@@ -10,7 +10,6 @@ enum Cratis.Choreography.Jobs.CannotResumeJobError : int
   JobIsNotPrepared = 1
   MissingStepPlan = 4
   NotAdmitted = 3
-  NotFailed = 5
   Unknown = 0
 json Cratis.Choreography.Jobs.FailedResumingJobSteps
   failedJobSteps: System.Collections.Generic.IEnumerable<Cratis.Choreography.Jobs.JobStepId>
@@ -78,7 +77,6 @@ enum Cratis.Choreography.Jobs.ResumeJobSuccess : int
   Success = 0
 enum Cratis.Choreography.Jobs.RetryFailedStepsError : int
   CouldNotPersist = 3
-  CouldNotStart = 4
   JobIsNotCompletedWithFailures = 2
   NotSupported = 1
   Unknown = 0
@@ -87,16 +85,11 @@ enum Cratis.Choreography.Jobs.StartJobError : int
   AllJobStepsFailedStarting = 3
   AlreadyBeenPrepared = 5
   AlreadyCompleted = 6
-  CompletionPending = 11
   CouldNotPrepareJobSteps = 1
   FailedStartingSomeJobSteps = 2
   InvalidStepPlan = 8
-  NamespaceRefused = 13
   NoJobStepsToStart = 4
   NotAdmitted = 7
-  NotFailed = 9
-  RestartConflict = 12
-  StepsMayHaveRun = 10
   Unknown = 0
 enum Cratis.Choreography.Jobs.StartJobStepError : int
   AlreadyStarted = 2
@@ -862,7 +855,6 @@ json Cratis.Chronicle.EventSequences.Copy.CopyEventSourceEventsStepState
   attempt: int
   eventSequenceId: Cratis.Chronicle.Concepts.EventSequences.EventSequenceId
   eventTypes: System.Collections.Generic.IList<Cratis.Chronicle.Concepts.Events.EventTypeId>
-  executionStamp: System.Guid?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   isPrepared: bool
   lease: Cratis.Choreography.Storage.Jobs.JobStepLease
@@ -913,7 +905,6 @@ orleans [Alias("Cratis.Chronicle.EventSequences.Migrations.BackfillEventTypeGene
 json Cratis.Chronicle.EventSequences.Migrations.BackfillEventTypeGenerationsStepState
   attempt: int
   eventTypeId: Cratis.Chronicle.Concepts.Events.EventTypeId
-  executionStamp: System.Guid?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   isPrepared: bool
   lease: Cratis.Choreography.Storage.Jobs.JobStepLease
@@ -928,7 +919,6 @@ orleans [Alias("Cratis.Chronicle.EventSequences.Migrations.MigrateExistingEvents
 json Cratis.Chronicle.EventSequences.Migrations.MigrateExistingEventsForTypeStepState
   attempt: int
   eventTypeId: Cratis.Chronicle.Concepts.Events.EventTypeId
-  executionStamp: System.Guid?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   isPrepared: bool
   lease: Cratis.Choreography.Storage.Jobs.JobStepLease
@@ -969,7 +959,6 @@ json Cratis.Chronicle.Events.Constraints.ReindexConstraintsStepState
   collisionSampleOverflowCounts: System.Collections.Generic.IDictionary<Cratis.Chronicle.Concepts.Events.Constraints.ConstraintName,long>
   collisionSamples: System.Collections.Generic.IDictionary<Cratis.Chronicle.Concepts.Events.Constraints.ConstraintName,System.Collections.Generic.IList<Cratis.Chronicle.Events.Constraints.ConstraintCollisionSample>>
   eventSequenceId: Cratis.Chronicle.Concepts.EventSequences.EventSequenceId
-  executionStamp: System.Guid?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   isPrepared: bool
   lease: Cratis.Choreography.Storage.Jobs.JobStepLease
@@ -1055,7 +1044,6 @@ json Cratis.Chronicle.Imports.ImportEventsStepState
   admission: Cratis.Chronicle.Imports.ImportAdmission?
   attempt: int
   caller: Cratis.Chronicle.Security.PrincipalKey?
-  executionStamp: System.Guid?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   importId: Cratis.Chronicle.Concepts.Imports.ImportId
   isPrepared: bool
@@ -1136,7 +1124,6 @@ json Cratis.Chronicle.Observation.Jobs.HandleEventsForObserverState
   endEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   eventObservationState: Cratis.Chronicle.Concepts.Events.EventObservationState
   eventTypes: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>
-  executionStamp: System.Guid?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   isPrepared: bool
   lastSuccessfullyHandledEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
@@ -1173,7 +1160,6 @@ json Cratis.Chronicle.Observation.Jobs.HandleEventsForPartitionState
   episodeId: Cratis.Chronicle.Concepts.Observation.FailedPartitionId
   eventObservationState: Cratis.Chronicle.Concepts.Events.EventObservationState
   eventTypes: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>
-  executionStamp: System.Guid?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   isPrepared: bool
   lastSuccessfullyHandledEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
@@ -1212,7 +1198,6 @@ json Cratis.Chronicle.Observation.Jobs.ObserverOperatorCommandStepState
   command: Cratis.Chronicle.Observation.Jobs.ObserverOperatorCommand
   eventSequenceId: string
   eventStore: string
-  executionStamp: System.Guid?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   isPrepared: bool
   lease: Cratis.Choreography.Storage.Jobs.JobStepLease

@@ -11,5 +11,9 @@ permissions:
 jobs:
   update:
     uses: Cratis/Workflows/.github/workflows/update-packages.yml@main
+    with:
+      # Cratis.Choreography 2.13+ adds job tables, payload contracts and a JobSummary type that need Chronicle changes
+      # (SQL table reservation, grain payload contracts), so it is upgraded deliberately rather than by the scheduled update.
+      nuget-package-exclusions: StyleCop.Analyzers,Microsoft.CodeAnalysis.CSharp,Microsoft.CodeAnalysis.CSharp.Workspaces,Microsoft.CodeAnalysis.CSharp.CodeStyle,Cratis.Choreography
     secrets:
       PAT_WORKFLOWS: ${{ secrets.PAT_WORKFLOWS }}
