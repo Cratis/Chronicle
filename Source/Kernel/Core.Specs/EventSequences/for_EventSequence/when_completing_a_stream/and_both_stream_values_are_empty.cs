@@ -12,6 +12,6 @@ public class and_both_stream_values_are_empty : when_completing_a_stream_scope.g
 
     async Task Because() => _result = await _eventSequence.CompleteStream(new EventStreamType(string.Empty), new EventStreamId(string.Empty));
 
-    [Fact] void should_refuse_the_default_stream() => _result.AsT1.ShouldEqual(CompleteStreamError.DefaultStreamCannotBeCompleted);
+    [Fact] void should_refuse_the_default_stream() => _result.GetError().ShouldEqual(CompleteStreamError.DefaultStreamCannotBeCompleted);
     [Fact] async Task should_not_store_a_closure() => (await _closures.GetAll()).ShouldBeEmpty();
 }

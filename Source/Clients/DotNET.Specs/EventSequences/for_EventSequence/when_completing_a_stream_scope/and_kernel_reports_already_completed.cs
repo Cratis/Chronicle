@@ -21,5 +21,5 @@ public class and_kernel_reports_already_completed : given.an_event_sequence
 
     async Task Because() => _result = await _eventSequence.CompleteStream(new ClosedStreamScope(EventSourceId: "source"));
 
-    [Fact] void should_report_already_completed() => _result.AsT1.ShouldEqual(CompleteStreamError.AlreadyCompleted);
+    [Fact] void should_report_already_completed() => _result.GetError().ShouldEqual(CompleteStreamError.AlreadyCompleted);
 }

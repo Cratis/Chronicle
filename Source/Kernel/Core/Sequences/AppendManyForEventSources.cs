@@ -92,7 +92,7 @@ public record AppendManyForEventSources(
             });
         }
 
-        var conjunctions = scopes.AsT0;
+        var conjunctions = scopes.GetResult();
         if (Schedules?.Any() == true)
         {
             return AppendWithSchedules(eventSequence, events, correlationId, causationChain, identity, conjunctions, globalTags);

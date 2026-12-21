@@ -32,7 +32,7 @@ public class ReactorMiddlewaresActivator(
                 logger.FailedToActivateReactorMiddleware(middlewareType, exception);
                 continue;
             }
-            middlewares.Add(activationResult.AsT0);
+            middlewares.Add(activationResult.GetResult());
         }
         return new ReactorMiddlewares(middlewares.ToArray());
     }

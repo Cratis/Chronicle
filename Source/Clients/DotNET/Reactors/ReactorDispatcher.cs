@@ -162,7 +162,7 @@ internal sealed class ReactorDispatcher(
             return;
         }
 
-        await using var activatedReactor = activatedReactorResult.AsT0;
+        await using var activatedReactor = activatedReactorResult.GetResult();
         await using var middlewares = middlewaresActivator.Activate(serviceProviderScope.ServiceProvider);
         var reactorInvoker = new ReactorInvoker(
             eventTypes,
@@ -518,7 +518,7 @@ internal sealed class ReactorDispatcher(
             return;
         }
 
-        await using var activatedReactor = activatedReactorResult.AsT0;
+        await using var activatedReactor = activatedReactorResult.GetResult();
         switch (replayState)
         {
             case ReplayState.BeginReplay when activatedReactor.Instance is ICanBeNotifiedWhenReplay notifiable:

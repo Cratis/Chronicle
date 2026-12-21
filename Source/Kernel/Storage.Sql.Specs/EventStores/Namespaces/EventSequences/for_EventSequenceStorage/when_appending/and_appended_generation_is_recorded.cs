@@ -14,7 +14,7 @@ public class and_appended_generation_is_recorded : given.a_storage_for_appended_
     async Task Because()
     {
         var entry = EventAt(EventSequenceNumber.First, 1);
-        _acknowledged = (await _storage.Append(entry.SequenceNumber, entry.EventSourceType, entry.EventSourceId, entry.EventStreamType, entry.EventStreamId, entry.EventType, entry.CorrelationId, entry.Causation, entry.CausedByChain, entry.Tags, entry.Occurred, entry.GenerationalContent, entry.ContentHashes)).AsT0;
+        _acknowledged = (await _storage.Append(entry.SequenceNumber, entry.EventSourceType, entry.EventSourceId, entry.EventStreamType, entry.EventStreamId, entry.EventType, entry.CorrelationId, entry.Causation, entry.CausedByChain, entry.Tags, entry.Occurred, entry.GenerationalContent, entry.ContentHashes)).GetResult();
         _stored = Stored(entry.SequenceNumber);
         _read = await _storage.GetEventAt(entry.SequenceNumber);
     }

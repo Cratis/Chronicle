@@ -33,6 +33,6 @@ public class and_two_batches_race_for_the_same_identity : given.a_keyed_batch_st
         }
     }
     [Fact] void should_commit_only_one_batch() => _results.Count(result => result.IsSuccess).ShouldEqual(1);
-    [Fact] void should_report_the_winning_receipt_to_the_loser() => _results.Single(result => !result.IsSuccess).AsT1.AsT1.Receipts[_publication.Id].SequenceNumber.ShouldEqual(_results.Single(result => result.IsSuccess).AsT0.First().Context.SequenceNumber);
+    [Fact] void should_report_the_winning_receipt_to_the_loser() => _results.Single(result => !result.IsSuccess).GetError().AsT1.Receipts[_publication.Id].SequenceNumber.ShouldEqual(_results.Single(result => result.IsSuccess).GetResult().First().Context.SequenceNumber);
     [Fact] async Task should_not_commit_any_events_from_the_losing_batch() => (await _storage.GetCount()).Value.ShouldEqual(2UL);
 }
