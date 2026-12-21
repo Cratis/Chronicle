@@ -44,8 +44,12 @@ internal static class Program
         return WithRoomToBuild(ManualConfig.Create(DefaultConfig.Instance));
     }
 
-    // Each benchmark is built as its own project that restores and compiles the kernel and the clients. BenchmarkDotNet gives
-    // that build two minutes, which a shared runner does not meet, so every case was reported as NA and the run failed.
+    /// <summary>
+    /// Gives each benchmark build room to finish. Each benchmark is built as its own project that restores and compiles the kernel
+    /// and the clients; BenchmarkDotNet's default of two minutes is not met on a shared runner, so every case was reported as NA.
+    /// </summary>
+    /// <param name="config">The configuration to extend.</param>
+    /// <returns>The configuration with a longer build timeout.</returns>
     static ManualConfig WithRoomToBuild(ManualConfig config) => config.WithBuildTimeout(TimeSpan.FromMinutes(15));
 
     static bool HasFilter(string[] arguments) =>

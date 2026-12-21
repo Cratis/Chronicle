@@ -14,6 +14,7 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
 using Cratis.Json;
 using Microsoft.Extensions.Logging;
@@ -129,7 +130,9 @@ internal static partial class ProjectionReadModelProcessor
         var schema = context.SchemaGenerator.GenerateForReadModel(readModelType);
 
         var kernelReadModelDefinition = BuildKernelReadModelDefinition(readModelType, schema);
-        var kernelProjectionDefinition = ToKernelProjectionDefinition(projectionDefinition, context);
+        var kernelProjectionDefinition = ToKernelProjectionDefinition(
+            projectionDefinition,
+            context.InputSequenceId?.Value ?? (eventContexts is null ? ReadModelEvents.SequenceId.Value : eventStore.EventLog.Id.Value));
 
         var eventsList = events.ToList();
 
@@ -151,6 +154,86 @@ internal static partial class ProjectionReadModelProcessor
             kernelReadModelDefinition,
             eventTypeSchemas);
 
+        return await Process(appendedEvents, inMemoryEventSequenceStorage, engineProjection, kernelProjectionDefinition, kernelReadModelDefinition, readModelType, schema, initialState, strictEventSubscription, seededInstances);
+    }
+
+    /// <summary>
+    /// Processes synthetic projection input without a store, keeping only the sequence and sink in memory.
+    /// </summary>
+    /// <typeparam name="TReadModel">The projected model.</typeparam>
+    /// <param name="projectionDefinition">The client projection definition.</param>
+    /// <param name="events">The prepared input events.</param>
+    /// <param name="sequence">The input sequence used for key and join lookups.</param>
+    /// <param name="eventTypes">The event schemas and migrations.</param>
+    /// <param name="schemaGenerator">The read model schema generator.</param>
+    /// <param name="eventStoreName">The logical name used for artifact discovery.</param>
+    /// <returns>The first materialized instance, or null if no instance remains.</returns>
+    internal static async Task<TReadModel?> Process<TReadModel>(
+        Contracts.Projections.ProjectionDefinition projectionDefinition,
+        KernelAppendedEvent[] events,
+        IEventSequenceStorage sequence,
+        IEventTypesStorage eventTypes,
+        IJsonSchemaGenerator schemaGenerator,
+        EventStoreName eventStoreName)
+        where TReadModel : class
+    {
+        var readModelType = typeof(TReadModel);
+        var schema = schemaGenerator.GenerateForReadModel(readModelType);
+        var model = BuildKernelReadModelDefinition(readModelType, schema);
+        var definition = ToKernelProjectionDefinition(projectionDefinition, ReadModelEvents.SequenceId.Value);
+
+        // CreateForFold compiles against the supplied sequence and schemas and never resolves store storage.
+        var projection = await CreateProjectionFactory(null!).CreateForFold(new(eventStoreName.Value), definition, model, eventTypes, sequence);
+        var (primary, _) = await Process<TReadModel>(events, sequence, projection, definition, model, readModelType, schema, null, false, null);
+        return primary;
+    }
+
+    /// <summary>
+    /// Creates a sink using the same read model schema and key conversion as projection folding.
+    /// </summary>
+    /// <param name="readModelType">The read model type.</param>
+    /// <param name="schemaGenerator">The schema generator used by the fold.</param>
+    /// <returns>A sink whose key conversion matches the materialized instances.</returns>
+    internal static InMemorySink CreateSink(Type readModelType, IJsonSchemaGenerator schemaGenerator) =>
+        new(BuildKernelReadModelDefinition(readModelType, schemaGenerator.GenerateForReadModel(readModelType)), _typeFormats);
+
+    /// <summary>
+    /// Creates a projection factory that uses the same resolvers as projection folding.
+    /// </summary>
+    /// <param name="storage">The storage the factory reads from.</param>
+    /// <returns>The <see cref="KernelProjectionEngine::ProjectionFactory"/>.</returns>
+    internal static KernelProjectionEngine::ProjectionFactory CreateProjectionFactory(Storage.IStorage storage) =>
+        new(
+            _readModelPropertyExpressionResolvers,
+            _eventValueProviderExpressionResolvers,
+            _keyExpressionResolvers,
+            _expandoObjectConverter,
+            _keyResolvers,
+            storage,
+            FrameworkNullLoggerFactory.Instance.CreateLogger<KernelProjectionEngine::ProjectionFactory>());
+
+    /// <summary>
+    /// Gets the identifier schema used by native projection folding.
+    /// </summary>
+    /// <param name="readModelType">The model type.</param>
+    /// <param name="schemaGenerator">The fold's schema generator.</param>
+    /// <returns>The native schema.</returns>
+    internal static JsonSchema GetReadModelSchema(Type readModelType, IJsonSchemaGenerator schemaGenerator) =>
+        BuildKernelReadModelDefinition(readModelType, schemaGenerator.GenerateForReadModel(readModelType)).GetSchemaForLatestGeneration();
+
+    static async Task<(TReadModel? Primary, IReadOnlyDictionary<EventSourceId, TReadModel> Instances)> Process<TReadModel>(
+        KernelAppendedEvent[] appendedEvents,
+        IEventSequenceStorage inMemoryEventSequenceStorage,
+        KernelProjectionEngine::IProjection engineProjection,
+        KernelConceptsNs::Projections.Definitions.ProjectionDefinition kernelProjectionDefinition,
+        KernelReadModels::ReadModelDefinition kernelReadModelDefinition,
+        Type readModelType,
+        JsonSchema schema,
+        TReadModel? initialState,
+        bool strictEventSubscription,
+        IEnumerable<(object Key, TReadModel Instance)>? seededInstances)
+        where TReadModel : class
+    {
         // The state every read model instance starts from, produced fresh per instance. The live pipeline
         // clones the projection's initial model state for each key it has not seen (SetInitialState), so a
         // second event source starts from an empty model rather than inheriting the first one's values —
@@ -187,47 +270,14 @@ internal static partial class ProjectionReadModelProcessor
         return (await SelectPrimary(run, instances), instances);
     }
 
-    /// <summary>
-    /// Creates a sink using the same read model schema and key conversion as projection folding.
-    /// </summary>
-    /// <param name="readModelType">The read model type.</param>
-    /// <param name="schemaGenerator">The schema generator used by the fold.</param>
-    /// <returns>A sink whose key conversion matches the materialized instances.</returns>
-    internal static InMemorySink CreateSink(Type readModelType, IJsonSchemaGenerator schemaGenerator) =>
-        new(BuildKernelReadModelDefinition(readModelType, schemaGenerator.GenerateForReadModel(readModelType)), _typeFormats);
-
-    /// <summary>
-    /// Creates a projection factory that uses the same resolvers as projection folding.
-    /// </summary>
-    /// <param name="storage">The storage the factory reads from.</param>
-    /// <returns>The <see cref="KernelProjectionEngine::ProjectionFactory"/>.</returns>
-    internal static KernelProjectionEngine::ProjectionFactory CreateProjectionFactory(Storage.IStorage storage) =>
-        new(
-            _readModelPropertyExpressionResolvers,
-            _eventValueProviderExpressionResolvers,
-            _keyExpressionResolvers,
-            _expandoObjectConverter,
-            _keyResolvers,
-            storage,
-            FrameworkNullLoggerFactory.Instance.CreateLogger<KernelProjectionEngine::ProjectionFactory>());
-
-    /// <summary>
-    /// Gets the identifier schema used by native projection folding.
-    /// </summary>
-    /// <param name="readModelType">The model type.</param>
-    /// <param name="schemaGenerator">The fold's schema generator.</param>
-    /// <returns>The native schema.</returns>
-    internal static JsonSchema GetReadModelSchema(Type readModelType, IJsonSchemaGenerator schemaGenerator) =>
-        BuildKernelReadModelDefinition(readModelType, schemaGenerator.GenerateForReadModel(readModelType)).GetSchemaForLatestGeneration();
-
     static KernelConceptsNs::Projections.Definitions.ProjectionDefinition ToKernelProjectionDefinition(
         Contracts.Projections.ProjectionDefinition projectionDefinition,
-        ReadModelFoldContext context) =>
+        string eventSequenceId) =>
         KernelGrpc::Cratis.Chronicle.Services.Projections.Definitions.ProjectionDefinitionConverters.ToChronicle(
             projectionDefinition,
             KernelConceptsNs::Projections.ProjectionOwner.Client) with
         {
-            EventSequenceId = new(context.InputSequenceId?.Value ?? (context.EventContexts is null ? ReadModelEvents.SequenceId.Value : context.EventStore.EventLog.Id.Value))
+            EventSequenceId = new(eventSequenceId)
         };
 
     static async Task<TReadModel?> SelectPrimary<TReadModel>(FoldRun run, Dictionary<EventSourceId, TReadModel> instances)

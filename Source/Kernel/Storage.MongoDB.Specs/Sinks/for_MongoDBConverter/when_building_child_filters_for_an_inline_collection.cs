@@ -97,24 +97,14 @@ public class when_building_child_filters_for_an_inline_collection : Specificatio
     }
 
     [Fact]
-    void should_match_a_reordered_composite_in_each_stored_order_and_the_raw_form() => _compositeMatch.ToBson().ShouldEqual(new BsonDocument("children.key", new BsonDocument("$in", new BsonArray
-    {
-        new BsonDocument { ["_id"] = "a", ["tenant"] = new BsonBinaryData(_tenant, GuidRepresentation.Standard) },
-        new BsonDocument { ["tenant"] = new BsonBinaryData(_tenant, GuidRepresentation.Standard), ["_id"] = "a" },
-        new BsonDocument { ["tenant"] = _tenant.ToString(), ["id"] = "a" }
-    })).ToBson());
+    void should_match_a_reordered_composite_in_each_stored_and_raw_order() => _compositeMatch.ToBson().ShouldEqual(ExpectedCompositeMatch());
 
     [Fact] void should_match_a_scalar_by_its_raw_value() => _scalarMatch.ToBson().ShouldEqual(new BsonDocument("items.id", _tenant.ToString()).ToBson());
 
     [Fact] void should_address_the_composite_child_through_an_array_filter_property() => _compositeProperty.Property.ShouldEqual("children.$[children].name");
 
     [Fact]
-    void should_filter_the_composite_child_by_each_stored_order_and_the_raw_form() => RenderFilters(_compositeProperty).ShouldEqual(new BsonDocument("children.key", new BsonDocument("$in", new BsonArray
-    {
-        new BsonDocument { ["_id"] = "a", ["tenant"] = new BsonBinaryData(_tenant, GuidRepresentation.Standard) },
-        new BsonDocument { ["tenant"] = new BsonBinaryData(_tenant, GuidRepresentation.Standard), ["_id"] = "a" },
-        new BsonDocument { ["tenant"] = _tenant.ToString(), ["id"] = "a" }
-    })).ToBson());
+    void should_filter_the_composite_child_by_each_stored_and_raw_order() => RenderFilters(_compositeProperty).ShouldEqual(ExpectedCompositeMatch());
 
     [Fact] void should_address_the_scalar_child_through_an_array_filter_property() => _scalarProperty.Property.ShouldEqual("items.$[items].label");
 
@@ -131,6 +121,14 @@ public class when_building_child_filters_for_an_inline_collection : Specificatio
             ["name"] = "target"
         }
     }).ToBson());
+
+    static byte[] ExpectedCompositeMatch() => new BsonDocument("children.key", new BsonDocument("$in", new BsonArray
+    {
+        new BsonDocument { ["_id"] = "a", ["tenant"] = new BsonBinaryData(_tenant, GuidRepresentation.Standard) },
+        new BsonDocument { ["tenant"] = new BsonBinaryData(_tenant, GuidRepresentation.Standard), ["_id"] = "a" },
+        new BsonDocument { ["tenant"] = _tenant.ToString(), ["id"] = "a" },
+        new BsonDocument { ["id"] = "a", ["tenant"] = _tenant.ToString() }
+    })).ToBson();
 
     static ExpandoObject Key(params (string Name, object Value)[] parts)
     {

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Microsoft.Extensions.Logging;
@@ -53,4 +54,25 @@ internal static partial class EventSequenceStorageLogMessages
 
     [LoggerMessage(LogLevel.Debug, "Getting tail sequence number for event sequence {EventSequenceId} for event types {EventTypes}")]
     internal static partial void GettingTailSequenceNumbersForEventTypes(this ILogger<EventSequenceStorage> logger, EventSequenceId eventSequenceId, IEnumerable<string> eventTypes);
+
+    [LoggerMessage(LogLevel.Warning, "Effect receipt {ReceiptId} on event sequence {EventSequenceId} in {EventStore}/{Namespace}: the transaction was aborted by a transient MongoDB error on attempt {Attempt} of {MaxAttempts}, retrying")]
+    internal static partial void RetryingTransientEffectReceiptTransaction(
+        this ILogger<EventSequenceStorage> logger,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        string receiptId,
+        int attempt,
+        int maxAttempts,
+        Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Effect receipt {ReceiptId} on event sequence {EventSequenceId} in {EventStore}/{Namespace}: the transaction was still aborted by a transient MongoDB error after {Attempts} attempts and is reported as conflicted")]
+    internal static partial void EffectReceiptTransactionRetriesExhausted(
+        this ILogger<EventSequenceStorage> logger,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        string receiptId,
+        int attempts,
+        Exception exception);
 }

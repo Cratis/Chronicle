@@ -19,6 +19,17 @@ public partial class HandleEventsForPartition
         public EventSequenceNumber LastAttempted { get; set; } = EventSequenceNumber.Unavailable;
 
         public EventSequenceNumber LastScanned { get; set; } = EventSequenceNumber.Unavailable;
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the batch is delivered as several calls, so that a position already attempted
+        /// must survive a failure to report it.
+        /// </summary>
+        public bool Sliced { get; set; }
+
+        /// <summary>
+        /// Gets the attempted event position to preserve if failure reporting itself fails on a sliced batch.
+        /// </summary>
+        public EventSequenceNumber? AttemptedFailure => Sliced && LastAttempted.IsActualValue ? LastAttempted : null;
     }
 
     /// <summary>
@@ -30,20 +41,23 @@ public partial class HandleEventsForPartition
     /// <param name="Timeout">How long the subscriber has to answer a call.</param>
     /// <param name="NonRedactionEventTypeIds">The ids of the event types read that are not redactions.</param>
     /// <param name="Filters">The observer's filters, if any.</param>
+    /// <param name="LegacyCallBounds">The bounds of one call to a client without page delivery; unbounded when calls are not split.</param>
     sealed record DeliveryPlan(
         HandleEventsForPartitionState State,
         BoundedEventCursor Events,
         ObserverSubscriberContext Context,
         TimeSpan Timeout,
         HashSet<EventTypeId> NonRedactionEventTypeIds,
-        ObserverFilters? Filters);
+        ObserverFilters? Filters,
+        PageBounds LegacyCallBounds);
 
     /// <summary>
     /// What the subscriber answered for one batch, and the events it was given.
     /// </summary>
     /// <param name="Result">The subscriber's answer.</param>
     /// <param name="HandledEvents">The events the subscriber was given.</param>
-    sealed record ObservedBatch(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents);
+    /// <param name="Dispatched">The events read for the call, before preparation; null when it is the cursor's current batch.</param>
+    sealed record ObservedBatch(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents, IEnumerable<AppendedEvent>? Dispatched = null);
 
     /// <summary>
     /// Why a batch failed.
@@ -52,11 +66,13 @@ public partial class HandleEventsForPartition
     /// <param name="StackTrace">The stack trace.</param>
     /// <param name="Kind">The kind of failure.</param>
     /// <param name="Policy">The delivery recovery policy.</param>
+    /// <param name="WebhookGone">The lifecycle-scoped HTTP 410 report.</param>
     sealed record BatchFailure(
         string[] Messages,
         string StackTrace,
         FailureKind Kind,
-        WebhookDeliveryFailurePolicy Policy = WebhookDeliveryFailurePolicy.Retry);
+        WebhookDeliveryFailurePolicy Policy = WebhookDeliveryFailurePolicy.Retry,
+        WebhookGoneDelivery? WebhookGone = null);
 
     /// <summary>
     /// What came of applying one batch: carry on, stop with a result, or fail the batch.

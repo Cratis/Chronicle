@@ -14,3 +14,4 @@ export * from './NormalizeEventTypeSchemasResult';
 export * from './ObserveEventTypes';
 export * from './RegisterEventTypes';
 export * from './RegisterSingleEventType';
+export * from './RerunEventTypeGenerationBackfill';

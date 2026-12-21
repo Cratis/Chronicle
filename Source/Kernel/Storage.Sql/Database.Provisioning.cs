@@ -171,7 +171,9 @@ public partial class Database
             await CreateDatabaseIfMissing(context, target, databaseType, cancellationToken);
         }
 
-        await EnsureSchema(context, target, databaseType, cancellationToken: cancellationToken);
+        // The database may have just been created here or by a peer, so give its first open the same 4060 grace as the
+        // schema lock. Otherwise a configured schema fails startup while the new database is still coming online.
+        await EnsureSchema(context, target, databaseType, missingDatabaseGrace: SqlConnectionOpenRetry.ProvisionedDatabaseGrace, cancellationToken: cancellationToken);
     }
 
     async Task CreateDatabaseIfMissing(DbContext context, SqlTarget target, DatabaseType databaseType, CancellationToken cancellationToken = default)
@@ -313,11 +315,12 @@ public partial class Database
     /// <param name="target">The <see cref="SqlTarget"/> it connects to.</param>
     /// <param name="databaseType">The <see cref="DatabaseType"/>.</param>
     /// <param name="verify">Whether schema creation must be refused.</param>
+    /// <param name="missingDatabaseGrace">How long the open treats SQL Server error 4060 as a database still coming online.</param>
     /// <param name="cancellationToken">Cancels opening the connection or ensuring the schema.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="SchemaDoesNotExist">The schema is missing and storage may not create it.</exception>
     /// <exception cref="DefaultSchemaMismatch">The SQL Server user does not have the schema as its default schema.</exception>
-    async Task EnsureSchema(DbContext context, SqlTarget target, DatabaseType databaseType, bool verify = false, CancellationToken cancellationToken = default)
+    async Task EnsureSchema(DbContext context, SqlTarget target, DatabaseType databaseType, bool verify = false, TimeSpan missingDatabaseGrace = default, CancellationToken cancellationToken = default)
     {
         var key = $"{target.ConnectionString}|{target.Schema}";
         if (string.IsNullOrEmpty(target.Schema) || _ensuredSchemaKeys.ContainsKey(key))
@@ -327,7 +330,7 @@ public partial class Database
 
         var database = context.Database.GetDbConnection().Database;
         var connection = context.Database.GetDbConnection();
-        await SqlConnectionOpenRetry.Open(context.Database, cancellationToken: cancellationToken);
+        await SqlConnectionOpenRetry.Open(context.Database, missingDatabaseGrace, cancellationToken: cancellationToken);
         try
         {
             if (databaseType == DatabaseType.PostgreSql)

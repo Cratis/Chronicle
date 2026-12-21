@@ -82,8 +82,14 @@ public partial class ReducerObserverSubscriber(
     }
 
     /// <inheritdoc/>
-    public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context) =>
-        await BoundedPageDelivery.Deliver(await PageBoundsFor(context), events, page => DeliverPartition(partition, page, context), StateSizeOf(partition));
+    public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
+    {
+        var (bounds, legacy) = await ResolveBounds(context);
+
+        // A call the job already sliced by content is not split again by the size of the state: the calls of one delivery would
+        // share its deadline, and a later call timing out would lose the progress an earlier one committed.
+        return await BoundedPageDelivery.Deliver(bounds, events, page => DeliverPartition(partition, page, context), legacy ? 0 : StateSizeOf(partition));
+    }
 
     /// <summary>
     /// Reports only what the read model actually holds.
@@ -123,17 +129,48 @@ public partial class ReducerObserverSubscriber(
     /// </remarks>
     /// <param name="context">The <see cref="ObserverSubscriberContext"/> of the delivery.</param>
     /// <returns>The <see cref="PageBounds"/>; unbounded for a client that did not declare page delivery.</returns>
-    async Task<PageBounds> PageBoundsFor(ObserverSubscriberContext context)
+    async Task<PageBounds> PageBoundsFor(ObserverSubscriberContext context) => (await ResolveBounds(context)).Bounds;
+
+    async Task<(PageBounds Bounds, bool Legacy)> ResolveBounds(ObserverSubscriberContext context)
     {
-        if (context.Metadata is not ConnectedClient connectedClient ||
-            reducerMediator.GetPageDelivery(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace) is not { } declared)
+        if (context.Metadata is not ConnectedClient connectedClient)
         {
-            return PageBounds.Unbounded;
+            return (PageBounds.Unbounded, false);
+        }
+
+        if (reducerMediator.GetPageDelivery(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace) is not { } declared)
+        {
+            var legacyBounds = await LegacyCallBoundsFor(context);
+            return (legacyBounds, legacyBounds.IsBounded);
         }
 
         // Read for every delivery, like the job cursor reads its bounds, so a changed setting takes effect without a restart.
         var configuration = configurationProvider is null ? new Observers() : await configurationProvider.GetFor(_key);
-        return PageBounds.For(declared, configuration);
+        return (PageBounds.For(declared, configuration), false);
+    }
+
+    /// <summary>
+    /// Gets the byte bound of a call to a client that declared no page delivery, applied to the calls the jobs make only.
+    /// </summary>
+    /// <param name="context">The <see cref="ObserverSubscriberContext"/> of the delivery.</param>
+    /// <returns>The <see cref="PageBounds"/>; unbounded unless the switch is on and the call comes from a job.</returns>
+    async Task<PageBounds> LegacyCallBoundsFor(ObserverSubscriberContext context)
+    {
+        if (context.Origin is not (ObservationOrigin.CatchUp or ObservationOrigin.Replay or ObservationOrigin.Retry) || configurationProvider is null)
+        {
+            return PageBounds.Unbounded;
+        }
+
+        try
+        {
+            var configuration = await configurationProvider.GetFor(_key);
+            return configuration.BoundCallsWithoutPageDelivery ? PageBounds.BytesOnly(configuration.MaxBytesPerSubscriberCall) : PageBounds.Unbounded;
+        }
+        catch (Exception)
+        {
+            // This path read no configuration before the switch existed: not knowing it is no reason to fail a delivery, so treat it as off.
+            return PageBounds.Unbounded;
+        }
     }
 
     /// <summary>
