@@ -100,6 +100,14 @@ public class all_dependencies : Specification
         _localSiloDetails.SiloAddress.Returns(SiloAddress.New(new IPEndPoint(IPAddress.Loopback, 11111), 0));
 
         // Mock the Release methods to return the input unchanged by default.
+        _complianceHelper.Release(
+            Arg.Any<EventStoreName>(),
+            Arg.Any<EventStoreNamespaceName>(),
+            Arg.Any<JsonSchema>(),
+            Arg.Any<IEnumerable<ExpandoObject>>())
+            .Returns(callInfo => Task.FromResult<IEnumerable<ExpandoObject>>(
+                callInfo.ArgAt<IEnumerable<ExpandoObject>>(3).ToList()));
+
         _complianceHelper.ReleaseWithStatus(
             Arg.Any<EventStoreName>(),
             Arg.Any<EventStoreNamespaceName>(),
