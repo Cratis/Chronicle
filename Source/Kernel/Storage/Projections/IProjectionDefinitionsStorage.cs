@@ -91,4 +91,10 @@ public interface IProjectionDefinitionsStorage
     /// <returns>Awaitable task.</returns>
     /// <remarks>Saving a definition or setting its version leaves its recorded registrant unchanged.</remarks>
     Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants);
+
+    /// <summary>
+    /// Remove all recorded registrants for this event store without changing its projection definitions.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    Task ClearRegistrants();
 }

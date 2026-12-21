@@ -142,4 +142,7 @@ public class ProjectionDefinitionsStorage(
         });
         await Registrants.BulkWriteAsync(writes);
     }
+
+    /// <inheritdoc/>
+    public Task ClearRegistrants() => Registrants.DeleteManyAsync(FilterDefinition<ProjectionRegistrant>.Empty);
 }

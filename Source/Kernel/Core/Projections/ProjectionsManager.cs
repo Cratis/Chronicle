@@ -41,7 +41,7 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="logger">The logger.</param>
 /// <param name="timeProvider">The <see cref="TimeProvider"/> for the registration subscribe budget and subscription repair cooldown. Defaults to the system clock.</param>
 /// <param name="dormantObservers">The <see cref="IDormantObservers"/> that tells whether a projection's observer is dormant, and so subscribed, without waking it.</param>
-/// <param name="options">The <see cref="ChronicleOptions"/> that say how many registrations are applied at once and how long one may wait.</param>
+/// <param name="options">The <see cref="ChronicleOptions"/> for registration admission and retirement.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>
 [ImplicitChannelSubscription]
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ProjectionsManager)]
@@ -144,6 +144,7 @@ public partial class ProjectionsManager(
     readonly ConcurrentDictionary<ProjectionId, Lazy<Task>> _projectionDefinitions = new();
     readonly Dictionary<ProjectionId, ProjectionDefinition> _registeringDefinitions = new();
     readonly RegistrationQueue _registrationQueue = CreateRegistrationQueue(options?.Value?.Registration ?? new(), timeProvider ?? TimeProvider.System);
+    readonly bool _claimBasedRetirement = options?.Value?.Registration.ClaimBasedRetirement ?? false;
     readonly ConcurrentDictionary<string, byte> _abandonedRegistrations = new();
     readonly HashSet<IgnoredRegistration> _recordedIgnoredRegistrations = [];
 
@@ -173,13 +174,20 @@ public partial class ProjectionsManager(
     public Task Ensure() => Task.CompletedTask;
 
     /// <inheritdoc/>
-    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
         _eventStoreName = this.GetPrimaryKeyString();
-        _persistedRegistrants = new Dictionary<string, string>(State.Registrants);
+        if (_claimBasedRetirement)
+        {
+            _persistedRegistrants = new Dictionary<string, string>(State.Registrants);
+        }
+        else
+        {
+            await storage.GetEventStore(_eventStoreName).Projections.ClearRegistrants();
+        }
+
         WatchForSiloDepartures();
         ScheduleSetDefinitionAndSubscribe();
-        return Task.CompletedTask;
     }
 
     /// <inheritdoc/>

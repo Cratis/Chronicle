@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering;
 /// A registrant that could not be stored is stored by the caller's retry, even though the manager already
 /// recorded it in memory, so a later reactivation still knows who registered the projection.
 /// </summary>
-public class and_storing_the_registrant_fails_once : given.a_projections_manager_grain
+public class and_storing_the_registrant_fails_once : given.a_projections_manager_with_claim_based_retirement
 {
     ProjectionDefinition _definition;
     IProjectionDefinitionsStorage _definitions;

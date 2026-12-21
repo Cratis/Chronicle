@@ -221,7 +221,7 @@ public partial class ProjectionsManager
     /// <returns>True if a recorded registrant changed.</returns>
     bool RecordRegistrant(IEnumerable<ProjectionDefinition> definitions, string? registrant)
     {
-        if (string.IsNullOrEmpty(registrant)) return false;
+        if (!_claimBasedRetirement || string.IsNullOrEmpty(registrant)) return false;
 
         var changed = false;
 
@@ -249,7 +249,10 @@ public partial class ProjectionsManager
     /// What was written is tracked separately from the recorded state. A projection whose definition was not stored
     /// yet, or whose write failed or committed only in part, is written again by the next registration that names it.
     /// </remarks>
-    async Task PersistRegistrants(IEnumerable<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures)
+    Task PersistRegistrants(IEnumerable<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures) =>
+        _claimBasedRetirement ? PersistRecordedRegistrants(definitions, failures) : Task.CompletedTask;
+
+    async Task PersistRecordedRegistrants(IEnumerable<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures)
     {
         var stored = State.Projections.Select(definition => definition.Identifier.Value).ToHashSet();
         var candidates = definitions

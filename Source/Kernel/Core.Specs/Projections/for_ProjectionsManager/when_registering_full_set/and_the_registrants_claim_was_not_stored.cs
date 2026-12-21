@@ -13,7 +13,7 @@ namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering_f
 /// A registrant whose claim on another registrant's projection could not be stored must not retire that projection
 /// with its full set, since after a reactivation the stored registrant would still be the original one.
 /// </summary>
-public class and_the_registrants_claim_was_not_stored : given.a_projections_manager_grain
+public class and_the_registrants_claim_was_not_stored : given.a_projections_manager_with_claim_based_retirement
 {
     ProjectionDefinition _shared;
     ProjectionDefinition _own;

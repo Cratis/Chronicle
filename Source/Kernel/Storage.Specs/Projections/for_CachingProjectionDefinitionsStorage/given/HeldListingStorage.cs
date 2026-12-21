@@ -76,4 +76,7 @@ public class HeldListingStorage(SharedProjectionDefinitionsStorage shared) : IPr
 
     /// <inheritdoc/>
     public Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants) => shared.SetRegistrants(registrants);
+
+    /// <inheritdoc/>
+    public Task ClearRegistrants() => shared.ClearRegistrants();
 }

@@ -76,4 +76,11 @@ public sealed class ProjectionDefinitionsStorage : IProjectionDefinitionsStorage
 
         return Task.CompletedTask;
     }
+
+    /// <inheritdoc/>
+    public Task ClearRegistrants()
+    {
+        _registrants.Clear();
+        return Task.CompletedTask;
+    }
 }

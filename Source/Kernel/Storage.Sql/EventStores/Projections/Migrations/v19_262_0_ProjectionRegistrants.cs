@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Projections.Migrations;
 /// Adds the recorded registrant of each projection, without modifying existing definitions.
 /// </summary>
 [DbContext(typeof(EventStoreDbContext))]
-[Migration("ES-v19_262_0")]
+[Migration("ES-v19_262_1")]
 public class v19_262_0_ProjectionRegistrants : Migration
 {
     /// <inheritdoc/>

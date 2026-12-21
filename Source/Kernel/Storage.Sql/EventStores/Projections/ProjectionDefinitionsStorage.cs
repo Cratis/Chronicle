@@ -150,6 +150,13 @@ public class ProjectionDefinitionsStorage(EventStoreName eventStore, IDatabase d
         }
     }
 
+    /// <inheritdoc/>
+    public async Task ClearRegistrants()
+    {
+        await using var scope = await database.EventStore(eventStore);
+        await scope.DbContext.ProjectionRegistrants.ExecuteDeleteAsync();
+    }
+
     static string WithVersion(JsonObject definition, string? version)
     {
         definition["Version"] = version;

@@ -15,6 +15,12 @@ public class Registration
     public bool AcceptAsynchronously { get; init; } = true;
 
     /// <summary>
+    /// Gets a value indicating whether a client's full projection set may retire projections that the client registered.
+    /// Defaults to false. Enable only after a stop-start from a build that never wrote registrant records.
+    /// </summary>
+    public bool ClaimBasedRetirement { get; init; }
+
+    /// <summary>
     /// Gets how many distinct registrations one registering grain applies at the same time. Registrations beyond the
     /// limit wait in an ordered queue instead of starting. The default is 4.
     /// </summary>

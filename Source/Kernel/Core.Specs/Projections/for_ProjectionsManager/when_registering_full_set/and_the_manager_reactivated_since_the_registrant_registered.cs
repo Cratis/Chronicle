@@ -15,7 +15,7 @@ namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering_f
 /// The recorded registrants are stored with the definitions, so after the manager reactivates a registrant's full set
 /// still retires a projection that registrant dropped, while another registrant's projection stays.
 /// </summary>
-public class and_the_manager_reactivated_since_the_registrant_registered : given.a_projections_manager_grain
+public class and_the_manager_reactivated_since_the_registrant_registered : given.a_projections_manager_with_claim_based_retirement
 {
     ProjectionDefinition _kept;
     ProjectionDefinition _dropped;
@@ -51,7 +51,7 @@ public class and_the_manager_reactivated_since_the_registrant_registered : given
         await _grain.Register([_other], ProjectionOwner.Client, "app-b");
         _grain.Dispose();
 
-        var provider = new ProjectionsManagerStorageProvider(_rootStorage);
+        var provider = new ProjectionsManagerStorageProvider(_rootStorage, Microsoft.Extensions.Options.Options.Create(CreateOptions()!));
         var reloaded = new provider_backed_storage<ProjectionsManagerState>(provider, GrainId.Create("projections-manager", EventStore))
         {
             State = new()

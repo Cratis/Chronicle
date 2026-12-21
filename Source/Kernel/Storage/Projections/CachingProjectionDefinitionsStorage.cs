@@ -46,4 +46,7 @@ public sealed class CachingProjectionDefinitionsStorage(IProjectionDefinitionsSt
 
     /// <inheritdoc/>
     public Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants) => inner.SetRegistrants(registrants);
+
+    /// <inheritdoc/>
+    public Task ClearRegistrants() => inner.ClearRegistrants();
 }
