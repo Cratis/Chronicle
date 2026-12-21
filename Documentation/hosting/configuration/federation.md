@@ -247,9 +247,10 @@ To see where things stand, use `client.Federation.GetEnrollments()` and `GetIssu
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `Connected` | `bool` | The session to the authority is open and its last operation succeeded. It becomes true only after a successful exchange, and is false when not enrolled, when the certificate has expired, while no connection has been made, and after the session is lost or fails. |
+| `Connected` | `bool` | Becomes true after a successful exchange. If the authority refuses one direction, it stays true while the other direction still works. It is false when not enrolled, when the certificate has expired, before the first successful exchange, and after the session is lost or fails. |
 | `LastExchange` | `DateTimeOffset?` | When the authority last answered a pull of this kernel, when a batch from this kernel's outbox was last delivered to the authority, or when a certificate renewal last succeeded, whichever is latest. Null when none has happened since the kernel started. It is kept when the connection is lost. |
-| `LastError` | `string` | The last failure of the session, scrubbed so it never holds a secret. It is cleared by the next successful exchange. Empty when there is none. |
+| `LastError` | `string` | The last failure of the session, scrubbed so it never holds a secret. A successful exchange clears it only if neither direction remains denied. Empty when there is none. |
+| `Denied` | `bool` | The authority refused at least one direction (pull or serve) of this kernel's link, and that direction has not had a successful exchange since. |
 
 The state is held in memory on the kernel and starts empty at each start, so a freshly started kernel is not connected until its first exchange succeeds. A kernel that does not dial reports `Connected` as false.
 

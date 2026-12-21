@@ -22,7 +22,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="Connected">Whether the dialer session to the authority is open and its last operation succeeded. False when not enrolled or expired.</param>
 /// <param name="LastExchange">When a pull was last answered, an inbound batch was last delivered or a renewal last succeeded, or null when none has.</param>
 /// <param name="LastError">The last session failure, scrubbed, cleared by the next successful exchange. Empty when there is none.</param>
-/// <param name="Denied">Whether the authority refused the link, which is what a revoked or suspended link looks like from here. Cleared by the next successful exchange.</param>
+/// <param name="Denied">Whether the authority refused at least one direction (pull or serve) of this kernel's link without a later successful exchange in that direction.</param>
 [ReadModel]
 [BelongsTo(WellKnownServices.Federation)]
 [Authorize(Policy = WellKnownAuthorizationPolicies.FederationEnrollment)]
