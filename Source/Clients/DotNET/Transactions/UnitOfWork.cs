@@ -136,6 +136,12 @@ public partial class UnitOfWork : IUnitOfWork
     public bool IsSuccess => _appendManyResult.IsSuccess;
 
     /// <inheritdoc/>
+    public bool IsRetryable => _appendManyResult.IsRetryable && !_appendManyResult.HasConstraintViolations && !_appendManyResult.HasConcurrencyViolations;
+
+    /// <inheritdoc/>
+    public TimeSpan? RetryAfter => IsRetryable ? _appendManyResult.RetryAfter : null;
+
+    /// <inheritdoc/>
     public EffectReceiptResult? EffectReceipt { get; private set; }
 
     /// <inheritdoc/>

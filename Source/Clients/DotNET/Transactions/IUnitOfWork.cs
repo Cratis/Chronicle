@@ -37,6 +37,17 @@ public interface IUnitOfWork : IDisposable
     bool IsSuccess { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the last commit was refused temporarily, so the same work may succeed when retried.
+    /// Never true when the commit had constraint or concurrency violations.
+    /// </summary>
+    bool IsRetryable => false;
+
+    /// <summary>
+    /// Gets the delay Chronicle suggests before retrying a temporarily refused commit, if any; null unless <see cref="IsRetryable"/> is true.
+    /// </summary>
+    TimeSpan? RetryAfter => null;
+
+    /// <summary>
     /// Gets the winning receipt after a successful receipted commit.
     /// </summary>
     EffectReceiptResult? EffectReceipt => null;
