@@ -23,9 +23,9 @@ using Cratis.Chronicle.Storage.EventTypes;
 using Microsoft.Extensions.Logging.Abstractions;
 using StoredEventType = Cratis.Chronicle.Concepts.Events.EventType;
 
-namespace Cratis.Chronicle.Sequences.given;
+namespace Cratis.Chronicle.Sequences.for_AppendedEvent;
 
-public abstract class history_privacy_contract : Specification
+public abstract class when_reading_protected_revision_history : Specification
 {
     protected static readonly EventStoreName _store = "history-store";
     protected static readonly EventStoreNamespaceName _namespace = "history-namespace";

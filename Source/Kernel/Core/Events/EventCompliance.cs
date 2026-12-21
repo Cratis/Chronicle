@@ -130,6 +130,14 @@ public class EventCompliance(
         }
     }
 
+    static AppendedEvent WithoutHistory(AppendedEvent @event) => @event with
+    {
+        GenerationalContent = new Dictionary<int, string>(),
+        OriginalContent = string.Empty,
+        Revisions = [],
+        RevisedGeneration = null
+    };
+
     async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
@@ -180,14 +188,16 @@ public class EventCompliance(
 
         // Unrevised generation variants are needed for exact-generation decision reads. Keep them
         // after erasure only if they went through the applicable protection schema.
-        return await ReleaseKeys.Complete(() => fenceUnavailable || (erased && hasRevisionHistory) ? WithoutHistory(@event) : @event with
-        {
-            GenerationalContent = @event.GenerationalContent
-                .Where(item => !erased || generations[item.Key].Verified)
-                .ToDictionary(item => item.Key, item => generations[item.Key].Content?.ToJsonString() ?? item.Value),
-            OriginalContent = original?.ToJsonString() ?? @event.OriginalContent,
-            Revisions = revisions.Select(item => item.Revision with { Content = item.Content?.ToJsonString() ?? item.Revision.Content }).ToArray()
-        });
+        return await ReleaseKeys.Complete(() => fenceUnavailable || (erased && hasRevisionHistory)
+            ? WithoutHistory(@event)
+            : @event with
+            {
+                GenerationalContent = @event.GenerationalContent
+                    .Where(item => !erased || generations[item.Key].Verified)
+                    .ToDictionary(item => item.Key, item => generations[item.Key].Content?.ToJsonString() ?? item.Value),
+                OriginalContent = original?.ToJsonString() ?? @event.OriginalContent,
+                Revisions = revisions.Select(item => item.Revision with { Content = item.Content?.ToJsonString() ?? item.Revision.Content }).ToArray()
+            });
     }
 
     async Task<AppendedEvent[]> ReleaseBatch(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
@@ -256,14 +266,6 @@ public class EventCompliance(
 
         return (await ReleaseContent(@event, effective, json!, mode == ReleaseMode.Strict), false, true);
     }
-
-    static AppendedEvent WithoutHistory(AppendedEvent @event) => @event with
-    {
-        GenerationalContent = new Dictionary<int, string>(),
-        OriginalContent = string.Empty,
-        Revisions = [],
-        RevisedGeneration = null
-    };
 
     async Task<AppendedEvent> ReleaseReportingErasureAfterLookup(AppendedEvent @event, ValueTask<JsonSchema> lookup) =>
         await ReleaseReportingErasureResolved(@event, await lookup);
