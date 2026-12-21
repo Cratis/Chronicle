@@ -14,6 +14,7 @@ jobs:
     with:
       # Cratis.Choreography 2.13+ adds job tables, payload contracts and a JobSummary type that need Chronicle changes
       # (SQL table reservation, grain payload contracts), so it is upgraded deliberately rather than by the scheduled update.
-      nuget-package-exclusions: StyleCop.Analyzers,Microsoft.CodeAnalysis.CSharp,Microsoft.CodeAnalysis.CSharp.Workspaces,Microsoft.CodeAnalysis.CSharp.CodeStyle,Cratis.Choreography
+      # Cratis.Screenplay is pinned to the version the declaration-language specs pin and match against.
+      nuget-package-exclusions: StyleCop.Analyzers,Microsoft.CodeAnalysis.CSharp,Microsoft.CodeAnalysis.CSharp.Workspaces,Microsoft.CodeAnalysis.CSharp.CodeStyle,Cratis.Choreography,Cratis.Screenplay
     secrets:
       PAT_WORKFLOWS: ${{ secrets.PAT_WORKFLOWS }}
