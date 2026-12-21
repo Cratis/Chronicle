@@ -16,6 +16,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="NotAfter">When the certificate expires.</param>
 /// <param name="Endpoint">The public endpoint of the authority.</param>
 /// <param name="AuthorityFingerprint">The SHA-256 fingerprint of the authority certificate, as lowercase hex.</param>
+/// <param name="EnrollmentId">The id of the enrollment whose code this identity was obtained with, or null when it was not recorded.</param>
 public record FederationEnrolledIdentity(
     X509Certificate2 Certificate,
     X509Certificate2 Authority,
@@ -24,4 +25,5 @@ public record FederationEnrolledIdentity(
     DateTimeOffset NotBefore,
     DateTimeOffset NotAfter,
     string Endpoint,
-    string AuthorityFingerprint);
+    string AuthorityFingerprint,
+    string? EnrollmentId = null);

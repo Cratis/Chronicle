@@ -110,6 +110,9 @@ public class FederationStatus(TimeProvider? timeProvider = null) : IFederationSt
     public void RecordDialFailed(string error) => Update(current => current with { Connected = false, LastError = error });
 
     /// <inheritdoc/>
+    public void RecordDialDenied() => Update(current => current with { Connected = false, LastError = "The producer denied the link", Denied = true });
+
+    /// <inheritdoc/>
     public FederationDialStatus GetDial() => Volatile.Read(ref _dial);
 
     void Update(Func<FederationDialStatus, FederationDialStatus> change)
