@@ -68,7 +68,7 @@ Write it as `sha256:<base64>`. In configuration:
 
 `Grants` is empty by default. Within a grant, `Namespaces` defaults to `["Default"]` and must contain at least one nonempty name; `AllPublic` defaults to `false`, and `EventTypes` to an empty list. Set `ClientPin` and `EventStore`; neither has a usable default. When `AllPublic` is `false`, at least one nonempty `EventTypes` entry is required; an empty selection is rejected.
 
-Grants are changed at runtime through the `SetFederationGrant` and `RevokeFederationLink` commands, the Federation page of the Workbench or the CLI. Revoking a link stops its delivery at once and does not affect other links. Setting the grant again reinstates it. A consumer retries a denied link every 90 seconds, so a reinstated link resumes within that time.
+Grants are changed at runtime through the `SetFederationGrant` and `RevokeFederationLink` commands and the Federation page of the Workbench. Revoking a link stops its delivery at once and does not affect other links. Setting the grant again reinstates it. A consumer retries a denied link every 90 seconds, so a reinstated link resumes within that time.
 
 ## Set up a consumer binding
 
