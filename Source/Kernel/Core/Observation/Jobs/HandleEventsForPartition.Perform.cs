@@ -166,7 +166,7 @@ public partial class HandleEventsForPartition
         var subscriberTimeout = subscriberContext.MayPause()
             ? TimeSpan.Zero
             : await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
-        await DrainAbandonedDeliveryBeforeHandling(subscription, currentState, subscriberContext.MayPause(), cancellationToken);
+        await DrainAbandonedDeliveryBeforeHandling(subscription, currentState, cancellationToken);
         return new(currentState, events, subscriberContext, subscriberTimeout, nonRedactionEventTypeIds, subscription.Filters);
     }
 
@@ -284,7 +284,7 @@ public partial class HandleEventsForPartition
             eventObserverResult.ExceptionMessages.ToArray(),
             eventObserverResult.ExceptionStackTrace,
             FailureKind.Handling,
-            eventObserverResult.FailurePolicy);
+            eventObserverResult.FailurePolicyOf(_deliveryTarget.MayPause()));
         if (eventObserverResult.HandledAnyEvents)
         {
             var failedEvent = batch.HandledEvents.FirstOrDefault(e => e.Context.SequenceNumber > eventObserverResult.LastSuccessfulObservation);
@@ -433,15 +433,12 @@ public partial class HandleEventsForPartition
         };
     }
 
-    async Task DrainAbandonedDeliveryBeforeHandling(ObserverSubscription subscription, HandleEventsForPartitionState currentState, bool mayPause, CancellationToken cancellationToken)
+    async Task DrainAbandonedDeliveryBeforeHandling(ObserverSubscription subscription, HandleEventsForPartitionState currentState, CancellationToken cancellationToken)
     {
         _abandonedDeliveryHold = subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
             ? await configurationProvider.GetAbandonedDeliveryHoldForObserver(currentState.ObserverKey)
             : TimeSpan.Zero;
-
-        // A delivery that is still running is fenced, whatever the configured hold; without a hold, only a delivery to a client
-        // that may pause creates one. The step waits for it rather than delivering the batch beside it.
-        if (!subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient)) && !mayPause) return;
+        if (_abandonedDeliveryHold <= TimeSpan.Zero) return;
         var drain = new AbandonedDeliveryDrain(_grainFactory, _clock, logger);
         foreach (var fence in (await _observer.GetDeliveryFences()).Where(fence => fence.Partition == currentState.Partition))
         {

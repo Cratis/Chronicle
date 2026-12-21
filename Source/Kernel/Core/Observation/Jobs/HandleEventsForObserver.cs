@@ -67,6 +67,7 @@ public partial class HandleEventsForObserver(
     ISubscriberCallTelemetry? _subscriberCallTelemetry;
     SubscriberCallMeasurement _subscriberCallMeasurement;
     DeliveryFenceContext? _deliveryFence;
+    bool _pausedDelivery;
     bool _stepClosed;
     bool _partitionFailedInSweep;
     ObservationOrigin _origin = ObservationOrigin.CatchUp;
@@ -463,10 +464,10 @@ public partial class HandleEventsForObserver(
                     if (usePages)
                     {
                         var dispatched = false;
-                        var pageResult = await TryHandleEvents(ObserverSubscriberKey.AllPartitions, unit, subscriberTimeout, page: true, onPageDispatch: () => dispatched = true);
+                        var pageResult = await TryHandleEvents(ObserverSubscriberKey.AllPartitions, unit, subscriberTimeout, page: true, onPageDispatch: () => dispatched = true, cancellationToken: cancellationToken);
                         if (dispatched && pageResult.TryGetException(out var pageException))
                         {
-                            return await HandlePageDispatchException(unit[0], pageException);
+                            return await HandlePageDispatchException(unit[0], pageException, lastSuccessfullyHandledEventSequenceNumber, cancellationToken);
                         }
 
                         if (pageResult.TryGetResult(out var pageHandled))
@@ -518,7 +519,13 @@ public partial class HandleEventsForObserver(
                             var exceptionMessages = handleEventsException.GetAllMessages().ToArray();
                             var exceptionStackTrace = handleEventsException.StackTrace ?? string.Empty;
                             lastEventSequenceNumberAttempted = partitionEvents[0].Context.SequenceNumber;
-                            if (TransientTimeouts.IsTimeout(handleEventsException))
+                            if (CancelledWhilePaused(cancellationToken))
+                            {
+                                return await CancelWhilePaused(lastSuccessfullyHandledEventSequenceNumber);
+                            }
+
+                            // A delivery to a paused client already waited as long as a call can run, so running the step again would only wait again.
+                            if (TransientTimeouts.IsTimeout(handleEventsException) && !_pausedDelivery)
                             {
                                 // The observer is not told yet: it is the grain that was too busy to answer, and the job runs
                                 // the step again before it reports the partition.
@@ -1051,7 +1058,7 @@ public partial class HandleEventsForObserver(
         logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
         var failedAt = lastEventSequenceNumberAttempted.IsActualValue ? lastEventSequenceNumberAttempted : currentState.StartEventSequenceNumber;
         if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        await _observer.PartitionFailed(partition, failedAt, eventObserverResult.ExceptionMessages, eventObserverResult.ExceptionStackTrace, FailureKind.Handling, failurePolicy: eventObserverResult.FailurePolicy);
+        await _observer.PartitionFailed(partition, failedAt, eventObserverResult.ExceptionMessages, eventObserverResult.ExceptionStackTrace, FailureKind.Handling, failurePolicy: eventObserverResult.FailurePolicyOf(_pausedDelivery));
         if (!Advanced(await FlushFromWork()))
         {
             return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
@@ -1065,13 +1072,45 @@ public partial class HandleEventsForObserver(
             lastSuccessfullyHandledEventSequenceNumber);
     }
 
-    async Task<JobStepResult> HandlePageDispatchException(AppendedEvent firstEvent, Exception exception)
+    ObserverSubscriberContext DeliveryContextFor(ObserverSubscriberTarget target, TimeSpan subscriberTimeout)
     {
+        var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = _origin };
+        return target.MayPause()
+            ? context.WithPausableDeadlines(_clock)
+            : context.WithDeadlines(subscriberTimeout, _abandonedDeliveryHold, _clock);
+    }
+
+    bool CancelledWhilePaused(CancellationToken cancellationToken) => _pausedDelivery && cancellationToken.IsCancellationRequested;
+
+    async Task<JobStepResult> CancelWhilePaused(EventSequenceNumber lastSuccessfullyHandledEventSequenceNumber)
+    {
+        if (!await FlushReplayReports()) return ClosedResult();
+        LogCancelled(lastSuccessfullyHandledEventSequenceNumber);
+        return JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(_lastDurableCheckpoint)));
+    }
+
+    async Task<JobStepResult> HandlePageDispatchException(
+        AppendedEvent firstEvent,
+        Exception exception,
+        EventSequenceNumber lastSuccessfullyHandledEventSequenceNumber,
+        CancellationToken cancellationToken)
+    {
+        if (CancelledWhilePaused(cancellationToken)) return await CancelWhilePaused(lastSuccessfullyHandledEventSequenceNumber);
+
         var messages = TransientTimeouts.IsTimeout(exception)
             ? SubscriberTimeoutIdentity.IncludeIn(exception, [TransientTimeouts.ShortMessageFor(exception)])
             : TransientTimeouts.ShortenForStep(exception.GetAllMessages().ToArray());
         if (TransientTimeouts.IsTimeout(exception)) logger.StepTimedOut(messages[0]);
         if (!await FlushReplayReports()) return ClosedResult();
+
+        // A delivery to a paused client already waited as long as a call can run, so running the step again would only wait again.
+        if (_pausedDelivery && TransientTimeouts.IsTimeout(exception))
+        {
+            await _observer.PartitionFailed(firstEvent.Context.EventSourceId, firstEvent.Context.SequenceNumber, messages, exception.StackTrace ?? string.Empty, FailureKind.Timeout);
+            if (!Advanced(await FlushFromWork())) return ClosedResult();
+            return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(CreateResult(_lastDurableCheckpoint), messages, string.Empty));
+        }
+
         if (!Advanced(await FlushFromWork())) return ClosedResult();
 
         // A page has no authoritative progress after an exception. Resume from the durable checkpoint,
@@ -1090,10 +1129,7 @@ public partial class HandleEventsForObserver(
         _abandonedDeliveryHold = _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
             ? await configurationProvider.GetAbandonedDeliveryHoldForObserver(observerKey)
             : TimeSpan.Zero;
-
-        // A delivery that is still running is fenced, whatever the configured hold; without a hold, only a delivery to a client
-        // that may pause creates one.
-        if (!_subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))) return;
+        if (_abandonedDeliveryHold <= TimeSpan.Zero) return;
         var drain = new AbandonedDeliveryDrain(grainFactory, _clock, logger);
         foreach (var fence in await _observer.GetDeliveryFences())
         {
@@ -1104,7 +1140,7 @@ public partial class HandleEventsForObserver(
 
     Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, TimeSpan subscriberTimeout, CancellationToken cancellationToken) =>
         _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
-            ? TryHandleEvents(partition, events, subscriberTimeout)
+            ? TryHandleEvents(partition, events, subscriberTimeout, cancellationToken: cancellationToken)
             : TransientTimeouts.RetryOnceOnTimeout(
                 () => TryHandleEvents(partition, events, subscriberTimeout),
                 TransientRetryDelay,
@@ -1116,13 +1152,15 @@ public partial class HandleEventsForObserver(
         AppendedEvent[] events,
         TimeSpan subscriberTimeout,
         bool page = false,
-        Action? onPageDispatch = null)
+        Action? onPageDispatch = null,
+        CancellationToken cancellationToken = default)
     {
         try
         {
             var decryptedEvents = await DecryptEvents(events);
             var target = subscriberSelector.Select(_subscription, partition);
             subscriberTimeout = target.SubscriberTimeoutFor(subscriberTimeout);
+            _pausedDelivery = target.MayPause();
 
             // PerformStep (and everything it calls, including this method) runs off the grain's activation
             // thread - see the <remarks> on JobStep.PerformStep. The ambient Grain.GrainFactory property
@@ -1130,13 +1168,15 @@ public partial class HandleEventsForObserver(
             // violation" when accessed here, so an explicitly injected IGrainFactory (a plain thread-safe
             // service) is used instead of the ambient property.
             var subscriber = grainFactory.GetGrain(_subscription.SubscriberType, _subscription.GetSubscriberKeyFor(partition, target.SiloAddress)) as IObserverSubscriber;
-            var subscriberContext = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = _origin }
-                .WithDeadlines(subscriberTimeout, _abandonedDeliveryHold, _clock);
+            var subscriberContext = DeliveryContextFor(target, subscriberTimeout);
             _deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, subscriberContext);
             if (page) onPageDispatch?.Invoke();
+
+            // Stopping the step must not wait for a handler paused on a breakpoint.
+            var deliveryCancellation = _pausedDelivery ? cancellationToken : CancellationToken.None;
             var result = page
-                ? await ((IObserverPageSubscriber)subscriber!).OnNextPageWithin(subscriberTimeout, decryptedEvents, subscriberContext, _subscriberCallMeasurement, CancellationToken.None)
-                : await subscriber!.OnNextWithin(subscriberTimeout, partition, decryptedEvents, subscriberContext, _subscriberCallMeasurement, CancellationToken.None);
+                ? await ((IObserverPageSubscriber)subscriber!).OnNextPageWithin(subscriberTimeout, decryptedEvents, subscriberContext, _subscriberCallMeasurement, deliveryCancellation)
+                : await subscriber!.OnNextWithin(subscriberTimeout, partition, decryptedEvents, subscriberContext, _subscriberCallMeasurement, deliveryCancellation);
             return (result, decryptedEvents);
         }
         catch (Exception ex)

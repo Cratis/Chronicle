@@ -47,6 +47,12 @@ internal class ChronicleConnection(
     /// </summary>
     const bool KeepAliveExempt = true;
 
+    /// <summary>
+    /// The client type the kernel tells these clients from a real one by: they report a debugger only for the keep-alive
+    /// exemption, so the kernel must not wait for their handlers as for a paused developer.
+    /// </summary>
+    const string TestClientType = KernelConcepts::Cratis.Chronicle.Concepts.Clients.ConnectedClient.IntegrationTestClientType;
+
     readonly Lock _capabilitiesLock = new();
     readonly CancellationTokenSource _connectionCancellation = new();
     int _disposed;
@@ -209,7 +215,7 @@ internal class ChronicleConnection(
             Environment.ProcessId,
             Environment.ProcessPath ?? string.Empty,
             Environment.MachineName,
-            ".NET");
+            TestClientType);
 
         var chronicleOptions = Options.Create(new KernelCore::Cratis.Chronicle.Configuration.ChronicleOptions());
         _connectionService = new ConnectionService(
@@ -227,7 +233,7 @@ internal class ChronicleConnection(
             {
                 ConnectionId = lifecycle.ConnectionId,
                 IsRunningWithDebugger = KeepAliveExempt,
-                ClientType = ".NET",
+                ClientType = TestClientType,
             },
             new ProtoBuf.Grpc.CallContext(new global::Grpc.Core.CallOptions(cancellationToken: _connectionCancellation.Token))).Subscribe(
             _ =>
@@ -270,7 +276,7 @@ internal class ChronicleConnection(
             // resurrect the connection and break reconnect specs.
             if (!stillConnected && lifecycle.IsConnected)
             {
-                await connectedClients.OnClientConnected(connectionId, string.Empty, KeepAliveExempt, Environment.ProcessId, Environment.ProcessPath ?? string.Empty, Environment.MachineName, ".NET");
+                await connectedClients.OnClientConnected(connectionId, string.Empty, KeepAliveExempt, Environment.ProcessId, Environment.ProcessPath ?? string.Empty, Environment.MachineName, TestClientType);
             }
         }
         catch

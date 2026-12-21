@@ -199,6 +199,7 @@ public static class ObserverSubscriberExtensions
     /// <param name="batches">The partition batches of the page.</param>
     /// <param name="context">The <see cref="ObserverSubscriberContext"/> for the delivery.</param>
     /// <param name="measurement">Optional telemetry for each dispatch.</param>
+    /// <param name="cancellationToken">Cancellation of the wait, not the grain's work.</param>
     /// <returns>The <see cref="ObserverPageResult"/> with one result per partition.</returns>
     /// <exception cref="SubscriberCallTimedOut">Thrown when the subscriber does not answer within the timeout.</exception>
     internal static async Task<ObserverPageResult> OnNextPartitionsWithin(
@@ -206,16 +207,17 @@ public static class ObserverSubscriberExtensions
         TimeSpan timeout,
         IReadOnlyList<ObserverPartitionBatch> batches,
         ObserverSubscriberContext context,
-        SubscriberCallMeasurement measurement)
+        SubscriberCallMeasurement measurement,
+        CancellationToken cancellationToken = default)
     {
         if (!ProductionEventsInRehearsals.AreHiddenFrom(subscriber) || !batches.Any(_ => ProductionEventsInRehearsals.Holds(_.Events)))
         {
-            return await OnNextPartitionsWithinBounds(subscriber, timeout, batches, context, measurement);
+            return await OnNextPartitionsWithinBounds(subscriber, timeout, batches, context, measurement, cancellationToken);
         }
 
         var delivered = batches.Select(_ => new ObserverPartitionBatch(_.Partition, ProductionEventsInRehearsals.Without(_.Events))).ToArray();
         var toDeliver = delivered.Where(_ => _.Events.Count > 0).ToArray();
-        var answered = toDeliver.Length == 0 ? new ObserverPageResult(new Dictionary<Key, ObserverSubscriberResult>()) : await OnNextPartitionsWithinBounds(subscriber, timeout, toDeliver, context, measurement);
+        var answered = toDeliver.Length == 0 ? new ObserverPageResult(new Dictionary<Key, ObserverSubscriberResult>()) : await OnNextPartitionsWithinBounds(subscriber, timeout, toDeliver, context, measurement, cancellationToken);
         var results = new Dictionary<Key, ObserverSubscriberResult>();
         for (var index = 0; index < batches.Count; index++)
         {
@@ -513,7 +515,8 @@ public static class ObserverSubscriberExtensions
         TimeSpan timeout,
         IReadOnlyList<ObserverPartitionBatch> batches,
         ObserverSubscriberContext context,
-        SubscriberCallMeasurement measurement)
+        SubscriberCallMeasurement measurement,
+        CancellationToken cancellationToken)
     {
         using var pending = BeginPending(subscriber, measurement.Subject, _onNextPartitions);
         var started = measurement.Start();
@@ -523,7 +526,7 @@ public static class ObserverSubscriberExtensions
             var call = subscriber.OnNextPartitions(batches, context);
             try
             {
-                result = timeout <= TimeSpan.Zero ? await call : await call.WaitAsync(timeout);
+                result = timeout <= TimeSpan.Zero ? await call.WaitAsync(cancellationToken) : await call.WaitAsync(timeout, cancellationToken);
             }
             catch (TimeoutException) when (timeout > TimeSpan.Zero)
             {

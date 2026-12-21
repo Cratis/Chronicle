@@ -163,7 +163,7 @@ public partial class Observer
                 var hold = await GetClientDeliveryHold();
                 var subscriber = (IObserverPartitionPageSubscriber)GrainFactory.GetGrain(_subscription.SubscriberType, _subscription.GetSubscriberKeyFor(ObserverSubscriberKey.AllPartitions, target.SiloAddress));
                 var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }
-                    .WithDeadlines(subscriberTimeout, target.AbandonedDeliveryHoldFor(hold), _clock);
+                    .WithDeadlines(subscriberTimeout, hold, _clock);
                 fence = AbandonedDeliveryDrain.Capture(_subscription, ObserverSubscriberKey.AllPartitions, target, context);
                 var pageResult = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, context, SubscriberCallMeasurement);
                 foreach (var candidate in candidates)

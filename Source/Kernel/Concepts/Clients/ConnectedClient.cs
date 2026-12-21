@@ -11,6 +11,15 @@ namespace Cratis.Chronicle.Concepts.Clients;
 public record ConnectedClient
 {
     /// <summary>
+    /// The <see cref="ClientType"/> of the in-process clients of the integration test fixtures.
+    /// </summary>
+    /// <remarks>
+    /// Those clients report <see cref="IsRunningWithDebugger"/> to be exempt from the keep-alive timeout, not because
+    /// a developer is stepping through a handler, so the kernel does not wait for them as for a paused client.
+    /// </remarks>
+    public const string IntegrationTestClientType = ".NET (integration test)";
+
+    /// <summary>
     /// Gets the unique connection id.
     /// </summary>
     [Id(0)]

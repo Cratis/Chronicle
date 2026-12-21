@@ -34,10 +34,10 @@ public partial class HandleEventsForObserver
 
         logger.DeliveringPage(events.Length, batches.Count);
         var dispatched = false;
-        var delivery = await TryHandlePartitionPage(batches, subscriberTimeout, () => dispatched = true);
+        var delivery = await TryHandlePartitionPage(batches, subscriberTimeout, () => dispatched = true, cancellationToken);
         if (delivery.TryGetException(out var exception))
         {
-            return (await HandlePageDispatchException(events[0], exception), lastSuccessfullyHandledEventSequenceNumber);
+            return (await HandlePageDispatchException(events[0], exception, lastSuccessfullyHandledEventSequenceNumber, cancellationToken), lastSuccessfullyHandledEventSequenceNumber);
         }
 
         if (!delivery.TryGetResult(out var page))
@@ -101,7 +101,8 @@ public partial class HandleEventsForObserver
     async Task<Catch<(ObserverPageResult Result, ObserverPartitionBatch[] Batches), None>> TryHandlePartitionPage(
         List<ObserverPartitionBatch> batches,
         TimeSpan subscriberTimeout,
-        Action onDispatch)
+        Action onDispatch,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -113,12 +114,12 @@ public partial class HandleEventsForObserver
 
             var target = subscriberSelector.Select(_subscription, batches[0].Partition);
             subscriberTimeout = target.SubscriberTimeoutFor(subscriberTimeout);
+            _pausedDelivery = target.MayPause();
             var subscriber = (IObserverPartitionPageSubscriber)grainFactory.GetGrain(_subscription.SubscriberType, _subscription.GetSubscriberKeyFor(ObserverSubscriberKey.AllPartitions, target.SiloAddress));
-            var subscriberContext = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = _origin }
-                .WithDeadlines(subscriberTimeout, _abandonedDeliveryHold, _clock);
+            var subscriberContext = DeliveryContextFor(target, subscriberTimeout);
             _deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, ObserverSubscriberKey.AllPartitions, target, subscriberContext);
             onDispatch();
-            var result = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, subscriberContext, _subscriberCallMeasurement);
+            var result = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, subscriberContext, _subscriberCallMeasurement, _pausedDelivery ? cancellationToken : CancellationToken.None);
             return (result, decrypted.ToArray());
         }
         catch (Exception ex)

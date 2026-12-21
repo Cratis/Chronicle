@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_pe
 
 /// <summary>
 /// A catch-up step delivering to a client reactor whose client runs with a debugger attached. The configured subscriber
-/// timeout is short and no abandoned delivery hold is configured, so only the debugger policy can keep the step waiting.
+/// timeout is short, so only the debugger policy can keep the step waiting.
 /// </summary>
 public class a_job_step_delivering_to_a_debugged_client : for_HandleEventsForPartition.given.a_performing_job_step
 {
@@ -32,17 +32,5 @@ public class a_job_step_delivering_to_a_debugged_client : for_HandleEventsForPar
         _silo.AddProbe(_ => _client);
         _jobStep.SetupForTesting(_observer, _client, PausedPartition.ToString(), _subscription);
         _eventCursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(first_event_sequence_number)]);
-    }
-
-    /// <summary>
-    /// Fences the partition the way a live delivery that stopped waiting for the paused client leaves it.
-    /// </summary>
-    /// <returns>The fence of the paused live delivery.</returns>
-    protected DeliveryFence FencePausedLiveDelivery()
-    {
-        var key = _subscription.GetSubscriberKeyFor(PausedPartition, ClientSilo);
-        var fence = new DeliveryFence(PausedPartition, DateTimeOffset.UtcNow + ObserverSubscriberResponseTimeout.Ceiling, [new(typeof(IReactorObserverSubscriber).AssemblyQualifiedName!, key.ToString(), "A", ClientSilo.ToParsableString())]);
-        _observer.GetDeliveryFences().Returns([fence]);
-        return fence;
     }
 }
