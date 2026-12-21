@@ -15,7 +15,7 @@ public class and_the_append_is_temporarily_refused : given.a_unit_of_work_with_t
         RetryAfter = TimeSpan.FromSeconds(2)
     };
 
-    async Task Because() => await ((IUnitOfWork)_unitOfWork).Commit();
+    async Task Because() => await _unitOfWork.Commit();
 
     [Fact] void should_be_retryable() => _unitOfWork.IsRetryable.ShouldBeTrue();
     [Fact] void should_report_the_suggested_delay() => _unitOfWork.RetryAfter.ShouldEqual(TimeSpan.FromSeconds(2));
