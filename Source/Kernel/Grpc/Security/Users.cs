@@ -60,7 +60,7 @@ internal sealed class Users(
                 var result = await global::Cratis.Chronicle.Security.AdminPasswordStatus.GetStatus(storage, optionsOfChronicleOptions);
                 return ToAdminPasswordStatusResponse(result);
             },
-            exception => logger.QueryFailed(exception, "Users", "GetStatus"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Users", "GetStatus", correlationId));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Administrator")]
@@ -69,7 +69,7 @@ internal sealed class Users(
             () => global::Cratis.Chronicle.Security.User.AllUsers(storage)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Security.UserResponse>)_.Select(ToUserResponse).ToList()),
-            exception => logger.QueryFailed(exception, "Users", "AllUsers"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Users", "AllUsers", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Security.AdminPasswordStatusResponse ToAdminPasswordStatusResponse(global::Cratis.Chronicle.Security.AdminPasswordStatus source) =>
         new()

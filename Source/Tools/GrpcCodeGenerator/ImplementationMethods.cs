@@ -196,7 +196,7 @@ public static class ImplementationMethods
             return Method("Task", name, parameters, invocation);
         }
 
-        var logger = $"exception => logger.QueryFailed(exception, \"{serviceName}\", \"{name}\")";
+        var logger = $"(exception, correlationId) => logger.QueryFailed(exception, \"{serviceName}\", \"{name}\", correlationId)";
 
         if (TypeHelper.IsObservableType(method.ReturnType))
         {

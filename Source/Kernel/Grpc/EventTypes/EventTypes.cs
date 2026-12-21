@@ -68,7 +68,7 @@ internal sealed class EventTypes(
                 var result = await global::Cratis.Chronicle.EventTypes.EventTypeDetails.AllEventTypeGenerations((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.Events.EventTypeId)request.EventTypeId, storage);
                 return result.Select(ToEventTypeDetailsResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "EventTypes", "AllEventTypeGenerations"));
+            (exception, correlationId) => logger.QueryFailed(exception, "EventTypes", "AllEventTypeGenerations", correlationId));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.EventTypes.EventTypeDetailsResponse>>> AllEventTypes(global::Cratis.Chronicle.Contracts.EventTypes.AllEventTypesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -80,7 +80,7 @@ internal sealed class EventTypes(
                 var result = await global::Cratis.Chronicle.EventTypes.EventTypeDetails.AllEventTypes((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage);
                 return result.Select(ToEventTypeDetailsResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "EventTypes", "AllEventTypes"));
+            (exception, correlationId) => logger.QueryFailed(exception, "EventTypes", "AllEventTypes", correlationId));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.EventTypes.EventTypeDetailsResponse>>> ObserveEventTypes(global::Cratis.Chronicle.Contracts.EventTypes.ObserveEventTypesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -90,7 +90,7 @@ internal sealed class EventTypes(
             () => global::Cratis.Chronicle.EventTypes.EventTypeDetails.ObserveEventTypes((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.EventTypes.EventTypeDetailsResponse>)_.Select(ToEventTypeDetailsResponse).ToList()),
-            exception => logger.QueryFailed(exception, "EventTypes", "ObserveEventTypes"));
+            (exception, correlationId) => logger.QueryFailed(exception, "EventTypes", "ObserveEventTypes", correlationId));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.EventTypes.EventTypesWithAnnotationsResponse>>> GetEventTypesWithAnnotations(global::Cratis.Chronicle.Contracts.EventTypes.GetEventTypesWithAnnotationsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -102,7 +102,7 @@ internal sealed class EventTypes(
                 var result = await global::Cratis.Chronicle.EventTypes.EventTypesWithAnnotations.GetEventTypesWithAnnotations((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage);
                 return result.Select(ToEventTypesWithAnnotationsResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "EventTypes", "GetEventTypesWithAnnotations"));
+            (exception, correlationId) => logger.QueryFailed(exception, "EventTypes", "GetEventTypesWithAnnotations", correlationId));
 
     static global::Cratis.Chronicle.Contracts.EventTypes.CheckEventTypeRegistrationsResponse ToCheckEventTypeRegistrationsResponse(global::Cratis.Chronicle.EventTypes.CheckEventTypeRegistrationsResult source) =>
         new()

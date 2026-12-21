@@ -67,7 +67,7 @@ internal sealed class Jobs(
                 var result = await global::Cratis.Chronicle.Jobs.JobStepSummary.GetJobSteps((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Choreography.Jobs.JobId)request.JobId, storage);
                 return result.Select(ToJobStepSummaryResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "Jobs", "GetJobSteps"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Jobs", "GetJobSteps", correlationId));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Jobs.JobSummaryResponse>>> AllJobs(global::Cratis.Chronicle.Contracts.Jobs.AllJobsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -83,7 +83,7 @@ internal sealed class Jobs(
                 var result = await global::Cratis.Chronicle.Jobs.JobSummary.AllJobs((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, grainFactory);
                 return result.Select(ToJobSummaryResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "Jobs", "AllJobs"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Jobs", "AllJobs", correlationId));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Jobs.JobSummaryResponse>>> ObserveJobs(global::Cratis.Chronicle.Contracts.Jobs.ObserveJobsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -100,7 +100,7 @@ internal sealed class Jobs(
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Jobs.JobSummaryResponse>)_.Select(ToJobSummaryResponse).ToList());
             }, callContext.CancellationToken),
-            exception => logger.QueryFailed(exception, "Jobs", "ObserveJobs"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Jobs", "ObserveJobs", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Jobs.ResumeJobWithResultResponse ToResumeJobWithResultResponse(global::Cratis.Chronicle.Jobs.ResumeJobOutcome source) =>
         new()

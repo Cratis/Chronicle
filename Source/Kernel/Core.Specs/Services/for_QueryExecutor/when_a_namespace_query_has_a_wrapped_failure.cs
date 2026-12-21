@@ -15,7 +15,7 @@ public class when_a_namespace_query_has_a_wrapped_failure : Specification
 
     void Establish() => _failure = new TargetInvocationException(new NamespaceRecoveryRequired("private-tenant"));
 
-    async Task Because() => _result = await QueryExecutor.Execute(() => Task.FromException<int>(_failure), error => _observed = error);
+    async Task Because() => _result = await QueryExecutor.Execute(() => Task.FromException<int>(_failure), (error, _) => _observed = error);
 
     [Fact] void should_return_the_literal_code() => _result.ExceptionMessages.ShouldEqual<string>(["NamespaceRecoveryRequired"]);
     [Fact] void should_not_return_an_exception_stack() => _result.ExceptionStackTrace.ShouldBeEmpty();

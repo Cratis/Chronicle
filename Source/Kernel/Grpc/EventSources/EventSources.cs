@@ -35,7 +35,7 @@ internal sealed class EventSources(
                 var result = await global::Cratis.Chronicle.EventSources.EventSourceDetails.AllEventSources((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage);
                 return result.Select(ToEventSourceDetailsResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "EventSources", "AllEventSources"));
+            (exception, correlationId) => logger.QueryFailed(exception, "EventSources", "AllEventSources", correlationId));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.EventSources.EventSourceDetailsResponse>>> ObserveEventSources(global::Cratis.Chronicle.Contracts.EventSources.ObserveEventSourcesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -45,7 +45,7 @@ internal sealed class EventSources(
             () => global::Cratis.Chronicle.EventSources.EventSourceDetails.ObserveEventSources((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.EventSources.EventSourceDetailsResponse>)_.Select(ToEventSourceDetailsResponse).ToList()),
-            exception => logger.QueryFailed(exception, "EventSources", "ObserveEventSources"));
+            (exception, correlationId) => logger.QueryFailed(exception, "EventSources", "ObserveEventSources", correlationId));
 
     static global::Cratis.Chronicle.Contracts.EventSources.EventSourceDetailsResponse ToEventSourceDetailsResponse(global::Cratis.Chronicle.EventSources.EventSourceDetails source) =>
         new()
