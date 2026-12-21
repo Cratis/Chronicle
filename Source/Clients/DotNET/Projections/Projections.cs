@@ -856,7 +856,7 @@ public class Projections(
                 failures[projectionType] = exception;
                 continue;
             }
-            result.Add(projectionType, createProjectionDefinitionResult.AsT0);
+            result.Add(projectionType, createProjectionDefinitionResult.GetResult());
         }
 
         VariantReclassifier.CrossWireGroups(result, variantDeclarations);
@@ -917,7 +917,7 @@ public class Projections(
                     CurrentEventStore = context.EventStoreName,
                     GenerationDelivery = context.GenerationDelivery
                 };
-                activateArtifactResult.AsT0.Define(builder);
+                activateArtifactResult.GetResult().Define(builder);
                 var definition = builder.Build();
 
                 if (builder.ContainerNameOverride is { } containerName)

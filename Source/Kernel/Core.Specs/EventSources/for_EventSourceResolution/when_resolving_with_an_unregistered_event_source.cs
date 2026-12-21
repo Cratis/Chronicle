@@ -13,7 +13,7 @@ public class when_resolving_with_an_unregistered_event_source : given_registered
     async Task Because()
     {
         var resolved = await EventSourceResolution.Resolve(_eventSources, new EventSourceName("Nope"), EventSourceType.Default, EventStreamType.All, CorrelationId.New());
-        _result = resolved.AsT1;
+        _result = resolved.GetError();
     }
 
     [Fact] void should_fail() => _result.IsSuccess.ShouldBeFalse();

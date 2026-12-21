@@ -21,7 +21,7 @@ public class and_a_value_contains_the_old_separator : Specification
         _rightPrefix = Value("P-SEP", "X");
     }
 
-    string Value(string first, string second) => UniqueConstraintEncoder.Encode(_key, [new(first), new(second)]).AsT0.Value;
+    string Value(string first, string second) => UniqueConstraintEncoder.Encode(_key, [new(first), new(second)]).GetValue().Value;
 
     [Fact] void should_not_alias_a_dash_moved_between_components() => _leftDash.ShouldNotEqual(_rightDash);
     [Fact] void should_not_alias_a_separator_inside_the_second_component() => _leftPrefix.ShouldNotEqual(_rightPrefix);

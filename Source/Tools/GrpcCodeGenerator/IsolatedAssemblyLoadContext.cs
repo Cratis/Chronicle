@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using System.Runtime.Loader;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Tools.GrpcCodeGenerator;
 
@@ -24,6 +25,13 @@ sealed class IsolatedAssemblyLoadContext(string assemblyPath) : AssemblyLoadCont
     /// <inheritdoc/>
     protected override Assembly? Load(AssemblyName assemblyName)
     {
+        // MonadTypes compares CLR type identities, so Core and the generator must share Fundamentals.
+        var fundamentalsAssembly = typeof(MonadTypes).Assembly;
+        if (AssemblyName.ReferenceMatchesDefinition(assemblyName, fundamentalsAssembly.GetName()))
+        {
+            return fundamentalsAssembly;
+        }
+
         var resolvedPath = _resolver.ResolveAssemblyToPath(assemblyName);
         if (resolvedPath != null)
         {

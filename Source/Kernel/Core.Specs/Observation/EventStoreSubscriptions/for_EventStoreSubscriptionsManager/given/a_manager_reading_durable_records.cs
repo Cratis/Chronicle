@@ -71,10 +71,22 @@ public class a_manager_reading_durable_records : Specification
             if (!_observers.TryGetValue(key, out var observer))
             {
                 observer = Substitute.For<IObserver>();
-                observer.IsSubscribed().Returns(_ => _observersAreSubscribed);
-                observer.GetSubscription().Returns(_ => _observersAreSubscribed
-                    ? SubscriptionsManagerContext.LiveSubscription("Target", [EventType])
-                    : ObserverSubscription.Unsubscribed);
+                var installation = SubscriptionsManagerContext.LiveSubscription("Target", [EventType]) with { InstallationId = SubscriptionInstallationId.New() };
+                var unsubscribed = false;
+                bool IsSubscribed() => _observersAreSubscribed && !unsubscribed;
+
+                observer.IsSubscribed().Returns(_ => IsSubscribed());
+                observer.GetSubscription().Returns(_ => IsSubscribed() ? installation : ObserverSubscription.Unsubscribed);
+                observer.UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>()).Returns(call =>
+                {
+                    if (!IsSubscribed() || installation.InstallationId != call.Arg<SubscriptionInstallationId>())
+                    {
+                        return false;
+                    }
+
+                    unsubscribed = true;
+                    return true;
+                });
                 observer.IsSubscriptionEstablished().Returns(true);
                 _observers[key] = observer;
             }

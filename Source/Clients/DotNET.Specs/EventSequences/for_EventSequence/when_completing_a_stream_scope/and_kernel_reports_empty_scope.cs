@@ -21,5 +21,5 @@ public class and_kernel_reports_empty_scope : given.an_event_sequence
 
     async Task Because() => _result = await _eventSequence.CompleteStream(new ClosedStreamScope());
 
-    [Fact] void should_report_empty_scope() => _result.AsT1.ShouldEqual(CompleteStreamError.EmptyScope);
+    [Fact] void should_report_empty_scope() => _result.GetError().ShouldEqual(CompleteStreamError.EmptyScope);
 }

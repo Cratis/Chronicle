@@ -12,6 +12,7 @@ using Cratis.Chronicle.Storage.Events.Constraints;
 using Cratis.Chronicle.Storage.MongoDB.Schema;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Events.Constraints;
@@ -337,6 +338,25 @@ public partial class UniqueConstraintsStorage(
         return collection.EnsureIndexesAsync(ValueIndex(unique));
     }
 
+    static UpdateDefinition<UniqueConstraintIndex> UpdateCurrentClaim(UniqueConstraintIndex claim)
+    {
+        var mapping = BsonClassMap.LookupClassMap(typeof(UniqueConstraintIndex));
+        var value = mapping.GetMemberMap(nameof(UniqueConstraintIndex.Value)).ElementName;
+        var sequence = mapping.GetMemberMap(nameof(UniqueConstraintIndex.SequenceNumber)).ElementName;
+        var document = claim.ToBsonDocument();
+        var replacement = new BsonDocument(document.Select(element => new BsonElement(element.Name, Literal(element.Value))));
+        replacement[sequence] = new BsonDocument("$cond", new BsonArray
+        {
+            new BsonDocument("$eq", new BsonArray { $"${value}", Literal(document[value]) }),
+            $"${sequence}",
+            Literal(document[sequence])
+        });
+
+        return new PipelineUpdateDefinition<UniqueConstraintIndex>(new BsonDocument[] { new("$replaceWith", replacement) });
+
+        static BsonDocument Literal(BsonValue value) => new("$literal", value);
+    }
+
     async IAsyncEnumerable<UniqueConstraintValue> StreamPerValue(EventSourceId eventSourceId, UniqueConstraintDefinition definition, string scopeKey, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var cursor = await GetValuesCollectionFor(definition.Name, scopeKey).FindAsync(row => row.EventSourceId == eventSourceId, new FindOptions<UniqueConstraintValueIndex> { BatchSize = 100 }, cancellationToken);
@@ -355,10 +375,10 @@ public partial class UniqueConstraintsStorage(
         await EnsureIndex(collection, cancellationToken).ConfigureAwait(false);
         try
         {
-            await collection.ReplaceOneAsync(
+            await collection.UpdateOneAsync(
                 u => u.EventSourceId == eventSourceId,
-                claim,
-                new ReplaceOptions { IsUpsert = true },
+                UpdateCurrentClaim(claim),
+                new UpdateOptions { IsUpsert = true },
                 cancellationToken);
         }
         catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)

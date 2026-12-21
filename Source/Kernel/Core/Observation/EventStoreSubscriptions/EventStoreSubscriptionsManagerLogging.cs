@@ -45,6 +45,9 @@ internal static partial class EventStoreSubscriptionsManagerLogging
     [LoggerMessage(LogLevel.Error, "Could not discover subscriptions targeting event store '{TargetEventStore}'; the discovery reminder retries it")]
     internal static partial void DiscoveryFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreName targetEventStore);
 
+    [LoggerMessage(LogLevel.Error, "Could not register the discovery reminder for event store '{TargetEventStore}'; the next activation registers it")]
+    internal static partial void DiscoveryReminderNotRegistered(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreName targetEventStore);
+
     [LoggerMessage(LogLevel.Error, "Error refreshing event store subscription '{SubscriptionId}' in namespace '{Namespace}'")]
     internal static partial void ErrorRefreshingSubscription(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
 

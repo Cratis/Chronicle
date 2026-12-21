@@ -19,7 +19,7 @@ public class and_hashes_are_provided : given.an_event_sequence_storage
             new EventToAppendToStorage(EventSequenceNumber.First, EventSourceType.Default, "first", EventStreamType.All, EventStreamId.Default, _eventType, CorrelationId.NotSet, [], [], [], occurred, new ExpandoObject(), "first-hash"),
             new EventToAppendToStorage(EventSequenceNumber.First.Next(), EventSourceType.Default, "second", EventStreamType.All, EventStreamId.Default, _eventType, CorrelationId.NotSet, [], [], [], occurred, new ExpandoObject(), "second-hash")
         ]);
-        _acknowledged = result.AsT0.ToArray();
+        _acknowledged = result.GetResult().ToArray();
     }
 
     [Fact] void should_acknowledge_both_events() => _acknowledged.Length.ShouldEqual(2);

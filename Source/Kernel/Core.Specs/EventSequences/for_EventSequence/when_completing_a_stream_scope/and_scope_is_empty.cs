@@ -13,6 +13,6 @@ public class and_scope_is_empty : given.an_event_sequence_with_closed_streams
 
     async Task Because() => _result = await _eventSequence.CompleteStream(new ClosedStreamScope(EventSourceId.Unspecified, EventSourceType.Unspecified));
 
-    [Fact] void should_report_empty_scope() => _result.AsT1.ShouldEqual(CompleteStreamError.EmptyScope);
+    [Fact] void should_report_empty_scope() => _result.GetError().ShouldEqual(CompleteStreamError.EmptyScope);
     [Fact] async Task should_not_close_any_scope() => (await _closures.GetAll()).ShouldBeEmpty();
 }
