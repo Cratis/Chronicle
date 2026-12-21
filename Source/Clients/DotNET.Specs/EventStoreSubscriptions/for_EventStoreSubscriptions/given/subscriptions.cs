@@ -17,6 +17,7 @@ public class subscriptions : Specification
     protected Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition _request;
     protected IEnumerable<Chronicle.EventStoreSubscriptions.EventStoreSubscriptionDefinition> _definitions;
     protected IEventTypes _types;
+    protected ILogger<Chronicle.EventStoreSubscriptions.EventStoreSubscriptions> _logger;
 
     void Establish()
     {
@@ -37,7 +38,9 @@ public class subscriptions : Specification
             _request = call.Arg<AddEventStoreSubscriptions>().Subscriptions.Single();
             return Task.CompletedTask;
         });
-        _subscriptions = new(types, store, Substitute.For<ILogger<Chronicle.EventStoreSubscriptions.EventStoreSubscriptions>>());
+        _logger = Substitute.For<ILogger<Chronicle.EventStoreSubscriptions.EventStoreSubscriptions>>();
+        _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        _subscriptions = new(types, store, _logger);
     }
 
     protected record CustomerRegistered;
