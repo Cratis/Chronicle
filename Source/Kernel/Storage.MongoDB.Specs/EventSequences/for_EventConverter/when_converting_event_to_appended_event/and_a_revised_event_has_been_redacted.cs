@@ -28,8 +28,7 @@ public class and_a_revised_event_has_been_redacted : given.an_event_converter
         {
             Type = GlobalEventTypes.Redaction,
             Content = new Dictionary<string, BsonDocument> { ["1"] = BsonDocument.Parse("{\"reason\":\"redacted\"}") },
-            ContentHashes = new Dictionary<string, string>(),
-            Revisions = []
+            ContentHashes = new Dictionary<string, string>()
         };
         _converted = await _converter.ToAppendedEvent(redacted);
     }

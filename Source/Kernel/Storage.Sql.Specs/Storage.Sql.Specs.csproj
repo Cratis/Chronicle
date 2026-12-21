@@ -11,6 +11,8 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="../Core.Specs/OwnGenerationSchemaCache.cs" Link="OwnGenerationSchemaCache.cs" />
+        <Compile Include="../Core.Specs/Sequences/given/history_privacy_contract.cs" Link="EventSequences/given/history_privacy_contract.cs" />
         <Compile Include="../Core.Specs/Compliance/given/protected_values.cs" Link="Compliance/given/protected_values.cs" />
         <ProjectReference Include="../Core/Core.csproj" />
         <PackageReference Include="Testcontainers" />

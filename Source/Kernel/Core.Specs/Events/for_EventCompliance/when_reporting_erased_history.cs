@@ -47,7 +47,7 @@ public class when_reporting_erased_history : Specification
     });
 
     [Fact] void should_report_only_current_content_paths() => _result[0].ErasedProperties.ShouldEqual<IEnumerable<string>>(["name"]);
-    [Fact] void should_empty_protected_original_content() => JsonNode.Parse(_result[0].OriginalContent)!["name"]!.GetValue<string>().ShouldEqual(string.Empty);
-    [Fact] void should_empty_protected_generational_content() => JsonNode.Parse(_result[0].GenerationalContent[1])!["name"]!.GetValue<string>().ShouldEqual(string.Empty);
-    [Fact] void should_empty_protected_revision_content() => JsonNode.Parse(_result[0].Revisions.Single().Content)!["name"]!.GetValue<string>().ShouldEqual(string.Empty);
+    [Fact] void should_omit_original_content() => _result[0].OriginalContent.ShouldEqual(string.Empty);
+    [Fact] void should_omit_generational_history() => _result[0].GenerationalContent.ShouldBeEmpty();
+    [Fact] void should_omit_revision_history() => _result[0].Revisions.ShouldBeEmpty();
 }
