@@ -22,7 +22,7 @@ public abstract class UniqueConstraintsStorageSqlContract : UniqueConstraintsSto
     {
         _connectionString = await CreateDatabase();
         var options = new DbContextOptionsBuilder<UniqueConstraintDbContext>();
-        Configure(options, _connectionString).AddConceptAsSupport();
+        Configure(options, _connectionString).IgnoringManyServiceProviders().AddConceptAsSupport();
         var migrator = new UniqueConstraintMigrator(
             new TableMigrator<UniqueConstraintDbContext>(NullLogger<TableMigrator<UniqueConstraintDbContext>>.Instance),
             new TableMigrator<UniqueConstraintValuesDbContext>(NullLogger<TableMigrator<UniqueConstraintValuesDbContext>>.Instance),
