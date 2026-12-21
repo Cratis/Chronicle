@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventSequences.for_EventSequenceStora
 [Collection(ReplicaSetMongoDBCollection.Name)]
 public class and_the_marker_has_legacy_revisions(ReplicaSetMongoDBFixture fixture) : given.a_replica_set_event_sequence_storage(fixture)
 {
-    static readonly FilterDefinition<Event> _eventAtZero = Builders<Event>.Filter.Eq(e => e.SequenceNumber, 0);
+    static readonly FilterDefinition<Event> _eventAtZero = Builders<Event>.Filter.Eq<EventSequenceNumber>(e => e.SequenceNumber, 0);
     CorrelationId _markerCorrelation;
 
     async Task Establish()
