@@ -17,5 +17,5 @@ public class and_sequence_number_already_exists : given.an_event_sequence_storag
     async Task Because() => _result = await Append(EventSequenceNumber.First, _eventSourceId);
 
     [Fact] void should_fail() => _result.IsSuccess.ShouldBeFalse();
-    [Fact] void should_report_a_duplicate_event_sequence_number() => _result.AsT1.ShouldNotBeNull();
+    [Fact] void should_report_a_duplicate_event_sequence_number() => _result.GetError().ShouldNotBeNull();
 }

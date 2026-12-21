@@ -15,7 +15,7 @@ public class and_the_batch_is_empty(ReplicaSetMongoDBFixture fixture) : given.a_
     async Task Because() => _result = await _storage.AppendMany([]);
 
     [Fact] void should_succeed() => _result.IsSuccess.ShouldBeTrue();
-    [Fact] void should_not_acknowledge_events() => _result.AsT0.ShouldBeEmpty();
+    [Fact] void should_not_acknowledge_events() => _result.GetResult().ShouldBeEmpty();
     [Fact] async Task should_leave_the_log_empty() =>
         (await _storage.GetTailSequenceNumber()).ShouldEqual(EventSequenceNumber.Unavailable);
 }

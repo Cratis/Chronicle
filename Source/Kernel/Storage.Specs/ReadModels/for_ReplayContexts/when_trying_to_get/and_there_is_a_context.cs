@@ -26,5 +26,5 @@ public class and_there_is_a_context : Specification
     async Task Because() => _result = await _contexts.TryGet(_readModelType.Identifier);
 
     [Fact] void should_be_successful() => _result.IsSuccess.ShouldBeTrue();
-    [Fact] void should_return_context() => _result.AsT0.ShouldEqual(_context);
+    [Fact] void should_return_context() => _result.GetResult().ShouldEqual(_context);
 }

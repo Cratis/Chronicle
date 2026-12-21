@@ -21,7 +21,7 @@ public class and_an_event_has_named_tags : given.an_event_sequence_storage
             NamedTags = [new NamedTag(new TagName("account"), "one"), new NamedTag(new TagName("account"), "one")]
         }, new EventToAppendToStorage(
             new EventSequenceNumber(1), EventSourceType.Default, "source", EventStreamType.All, EventStreamId.Default, _eventType, CorrelationId.New(), [], [], [], DateTimeOffset.UtcNow, new ExpandoObject(), EventHash.NotSet)]);
-        _appended = result.AsT0.ToArray();
+        _appended = result.GetResult().ToArray();
         _first = await _storage.GetEventAt(EventSequenceNumber.First);
         _second = await _storage.GetEventAt(new EventSequenceNumber(1));
     }

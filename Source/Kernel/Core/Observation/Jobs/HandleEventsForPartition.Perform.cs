@@ -7,7 +7,6 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Webhooks;
 using Cratis.Monads;
-using OneOf.Types;
 using HandledBatch = Cratis.Monads.Catch<(Cratis.Chronicle.Observation.ObserverSubscriberResult Result, Cratis.Chronicle.Concepts.Events.AppendedEvent[] HandledEvents), OneOf.Types.None>;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -515,7 +514,7 @@ public partial class HandleEventsForPartition
             }
 
             logger.NoMoreEventsToHandle(plan.State.Partition, plan.State.StartEventSequenceNumber, plan.State.EndEventSequenceNumber);
-            return default(None);
+            return default(OneOf.Types.None);
         }
         catch (Exception ex)
         {

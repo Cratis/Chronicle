@@ -76,7 +76,7 @@ internal static class ImportEventStaging
         return (new StagedImportEvent(
             index,
             eventType,
-            resolved.AsT0,
+            resolved.GetResult(),
             @event.EventSourceId,
             route.StreamType,
             route.StreamId,

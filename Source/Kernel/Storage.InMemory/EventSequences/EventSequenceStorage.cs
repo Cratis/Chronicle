@@ -183,7 +183,7 @@ public partial class EventSequenceStorage(
             ContentHashes = contentHashes,
             NamedTags = namedTags
         }]);
-        return result.TryGetResult(out var appended) ? appended.Single() : result.AsT1;
+        return result.TryGetResult(out var appended) ? appended.Single() : result.GetError();
     }
 
     /// <inheritdoc/>
@@ -194,7 +194,7 @@ public partial class EventSequenceStorage(
         IEnumerable<EventToAppendToStorage> events)
     {
         var result = await AppendBatch(events, false);
-        return result.TryGetResult(out var appended) ? Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(appended) : result.AsT1.AsT0;
+        return result.TryGetResult(out var appended) ? Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(appended) : result.GetError().AsT0;
     }
 
     /// <inheritdoc/>

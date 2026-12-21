@@ -17,7 +17,7 @@ public class and_an_unknown_string_looks_like_a_guid : Specification
         _lower = Value("abcdef01-2345-6789-abcd-ef0123456789");
     }
 
-    string Value(string text) => UniqueConstraintEncoder.Encode(_key, [new(text, IsInSchema: false)]).AsT0.Value;
+    string Value(string text) => UniqueConstraintEncoder.Encode(_key, [new(text, IsInSchema: false)]).GetValue().Value;
 
     [Fact] void should_encode_upper_and_lower_case_equally() => _upper.ShouldEqual(_lower);
 }

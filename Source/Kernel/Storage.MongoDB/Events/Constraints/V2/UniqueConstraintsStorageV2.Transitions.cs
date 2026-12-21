@@ -22,9 +22,9 @@ public sealed partial class UniqueConstraintsStorageV2
         var failure = await CheckAuthority(constraint, expected, cancellationToken);
         if (failure is not null) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(failure.Value);
         var revision = expected.Revision.Next();
-        if (!revision.IsSuccess) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(revision.AsT1);
+        if (!revision.IsSuccess) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(revision.GetError());
         await V2Topology.Require(_database, cancellationToken);
-        var next = expected with { Phase = phase, Revision = revision.AsT0 };
+        var next = expected with { Phase = phase, Revision = revision.GetResult() };
         var fields = new BsonDocument { { "Run", V2Documents.Run(phase) }, { "Revision", next.Revision.Value }, { "Fence", Guid.NewGuid().ToString("N") } };
 
         // A single conditional update waits behind a fenced writer without consuming a transaction retry budget.

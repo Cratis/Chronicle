@@ -13,7 +13,7 @@ public class when_resolving_with_a_contradicting_event_source_type : given_regis
     async Task Because()
     {
         var resolved = await EventSourceResolution.Resolve(_eventSources, new EventSourceName("ShoppingCart"), "Order", EventStreamType.All, CorrelationId.New());
-        _result = resolved.AsT1;
+        _result = resolved.GetError();
     }
 
     [Fact] void should_fail() => _result.IsSuccess.ShouldBeFalse();
