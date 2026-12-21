@@ -61,6 +61,6 @@ The work-record gate rejects, anywhere in tracked files: anything in the `.ai-wo
 ## Rules for callers
 
 - Pin by the ref the repository's other callers use, and never a pull request head ref. Where a block takes a tool version (`cli-version`, the CLI `version`), give an exact version so a tool release cannot change every repository at once.
-- Grant the caller job at least the permissions the called jobs declare; a reusable workflow cannot raise them. `affected-tests` needs `contents: write` (it commits the maps) and `packages: read`; `update-packages` with the workflow token needs `contents: write`, plus `pull-requests: write` in `pull-request` mode.
+- Grant the caller job at least the permissions the called jobs declare; a reusable workflow cannot raise them. `affected-tests` needs `contents: write` (it commits the maps) and `packages: read`; `update-packages` with the workflow token needs `contents: write` and `publication-mode: direct`; the default `pull-request` mode refuses it and needs the automation App or a `PAT_WORKFLOWS` PAT.
 - Do not re-implement a shared block locally to change one detail; add an input upstream.
 - A gate that reads workflows belongs on every change to `.github/workflows/**`.

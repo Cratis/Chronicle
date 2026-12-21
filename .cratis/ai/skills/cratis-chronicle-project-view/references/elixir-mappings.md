@@ -6,8 +6,8 @@ Use these steps in the read model's `define/1` (or in `define/1` of a `use Crati
 ```elixir
 projection
 |> from(RouteOpened, set_once: [opened_at: :occurred], set: [state: "$value(open)"])
-|> from(StopVisited, add: [distance: :km], increment: :completed)
-|> from(VisitReversed, subtract: [distance: :km], decrement: :completed)
+|> from(StopVisited, add: [distance: :km], increment: [:completed])
+|> from(VisitReversed, subtract: [distance: :km], decrement: [:completed])
 |> from_every(set: [last_subject: {:caused_by, :subject}])
 |> clear_with(DriverReleased, [:driver])
 |> join(DepotRenamed, on: "depot_id", set: [depot_name: :name])

@@ -4,10 +4,12 @@
 namespace Cratis.Chronicle.EventStoreSubscriptions;
 
 /// <summary>
-/// Exception that gets thrown when an event store subscription would be registered without any event types.
+/// Exception that represents an event store subscription registered without any event types.
 /// </summary>
 /// <remarks>
-/// The kernel reads an empty event type list as every event type in the source event store, so the subscription is refused instead.
+/// The kernel delivers no events for an empty event type list, and re-registering an existing subscription with one keeps the
+/// event types it was registered with before. This major release only logs a
+/// warning for such a subscription and registers it; the next major release refuses it with this exception.
 /// </remarks>
 /// <param name="subscriptionId">The <see cref="EventStoreSubscriptionId"/> of the subscription.</param>
 /// <param name="sourceEventStore">The source event store of the subscription.</param>

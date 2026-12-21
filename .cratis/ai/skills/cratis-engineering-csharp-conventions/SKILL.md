@@ -14,7 +14,7 @@ license: LICENSE
 
 Use the conventions to make changes discoverable by domain, failures visible in contracts, and dependencies safe at runtime. The analyzer and dependency wiring described here are C#-only. Enforce the project's own configuration; a house rule can apply even when an analyzer cannot detect a violation.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the project's languages are installed.
 
 Example names are illustrative.
 

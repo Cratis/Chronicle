@@ -61,8 +61,6 @@ path on a copy of production data, not on an empty database.
   with the running release. Then stop every node and start them all on the
   target together; never roll nodes one at a time across such a boundary.
   Clients, their wire contract and stored data are unaffected by that alone.
-- Do not land on 14.0.0 or 17.0.0. If your target is major 14 or 17, use
-  14.0.1 or 17.0.1; they are not stops you must make on the way past.
 - Crossing 15 → 16 moves everything onto one port. The separate management
   port (8080 by default) is gone: gRPC, the Workbench, the REST API, sign-in
   and health are all on 35000, over TLS, so the Workbench is at
@@ -81,11 +79,8 @@ path on a copy of production data, not on an empty database.
   each kernel's wire contract against the first stable release of every
   earlier minor of its major. It compares contracts; it does not run old
   clients. A newer client against an older kernel is not checked, so upgrade
-  the kernel first or with its clients. Excluded releases are not covered: 16.x before
-  16.45.0, 17.0.0 and 18.4.0. Across a major there is no guarantee. One
-  boundary was documented as compatible (8 → 9), but do not rely on that:
-  upgrade the kernel and its clients together across a major. 16 → 17 and
-  17 → 18 change the wire contract. The TypeScript client has its own version
+  the kernel first or with its clients. Excluded releases are not covered. Across a major there is no
+  guarantee: upgrade the kernel and its clients together. The TypeScript client has its own version
   line, so test it against the kernel version you run.
 
 ## Roll out a multi-node upgrade

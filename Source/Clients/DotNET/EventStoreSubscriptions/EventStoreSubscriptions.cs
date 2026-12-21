@@ -32,10 +32,11 @@ public class EventStoreSubscriptions(IEventTypes eventTypes, IEventStore eventSt
             ? definition.EventTypePins.Select(et => new ContractEventType { Id = et.Id.Value, Generation = et.Generation.Value }).ToList()
             : definition.EventTypes.Select(et => new ContractEventType { Id = et.Value, Generation = 1 }).ToList();
 
-        // The kernel treats an empty event type list as every event type in the source store
+        // The kernel delivers nothing for an empty event type list; re-registering one keeps the previously listed event types.
+        // Warn for now; the next major refuses such a subscription with EventStoreSubscriptionHasNoEventTypes.
         if (subscribedEventTypes.Count == 0)
         {
-            throw new EventStoreSubscriptionHasNoEventTypes(subscriptionId, sourceEventStore);
+            logger.SubscribingWithoutEventTypes(subscriptionId, sourceEventStore);
         }
 
         logger.Subscribing(subscriptionId, sourceEventStore);

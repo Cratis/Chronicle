@@ -17,6 +17,8 @@ Identify a diagnostic's subject from its code and `arguments`, never from the me
 | `PLAY0980` | An exposed agent operation has no effective `authorize` gate, so any token holder with the scope can call it. Add the gate; the allowlist entry is not a substitute. |
 | `PLAY1242`, `PLAY1243`, `PLAY1244`, `PLAY1245` | A screen-dialog opener (`open dialog screen`, ESM v84) or toolbar `item … dialog screen`: the target is unknown or ambiguous (warning; qualify it), its `fits` list lacks `dialog`, a key is unknown, repeated or shared by different target queries, or a required key is unbound. Fix the target or its bindings; do not widen `fits` to silence it without the owner. A composite query key the target adopts is `PLAY0661`. |
 | `PLAY1246` | `on result` under a screen-dialog opener: it returns nothing. Remove it; a result payload needs its own contract. |
+| `PLAY1258` | Error: a role that is not `operator only` carries an `operator only` role, directly or indirectly. Remove the carry, or mark the carrying role `operator only` if only the operator should assign it. |
+| `PLAY1259` | Error: a rehearsal or override `authorize` policy needs a subject, command or query data, or recorded state. Name a caller-only policy. |
 | `PLAY1232` | A graph query has the same name as an ordinary query in its slice. Both are agent operations in one name space; rename one. |
 | `PLAY0982` | Retired; never reported. From ESM v79 performed and graph queries have operation identities and may be in the `agents` block. Do not remove them from an allowlist on its account. |
 | `PLAY1167` | More than 20 operations are exposed to agents. Ask the owner which focused set agents need. |

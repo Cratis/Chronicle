@@ -93,7 +93,6 @@ Without that request, prepare the grouping and report the proposed next action.
 An orchestrator opens the one pull request; a sub-agent delivers a verified
 branch and does not open or push to a pull request unless the request says so.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
 This Git/GitHub workflow does not use an application SDK or need language references.
 
 ## Default path

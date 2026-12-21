@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
@@ -43,17 +44,8 @@ public partial class EventStoreSubscriptionsManager
         try
         {
             var rows = await TargetStorage.EventStoreSubscriptions.GetAll();
-            foreach (var id in rows.Select(definition => definition.Identifier).Concat(await History.Discover()).Distinct())
-            {
-                try
-                {
-                    await Reconcile(id);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    logger.ActivationRefreshFailed(ex, id);
-                }
-            }
+            var ids = rows.Select(definition => definition.Identifier).Concat(await History.Discover()).Distinct().ToArray();
+            await NamespaceSubscriptionSetup.Run(ids, ServiceProvider.GetService<ISubscriptionAdmission>(), ReconcileDiscovered);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -72,6 +64,18 @@ public partial class EventStoreSubscriptionsManager
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.DiscoveryReminderNotRegistered(ex, _targetEventStoreName);
+        }
+    }
+
+    async Task ReconcileDiscovered(EventStoreSubscriptionId id)
+    {
+        try
+        {
+            await Reconcile(id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.ActivationRefreshFailed(ex, id);
         }
     }
 
