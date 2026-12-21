@@ -3,7 +3,7 @@
 
 ## Node server (Arc for TypeScript)
 
-Arc for TypeScript (v1.10) enforces availability declared in code; nothing reads the model's `available` or `provide` lines for you, so carry them over by hand. Without the `availability` builder option everything is available.
+Arc for TypeScript enforces availability declared in code; nothing reads the model's `available` or `provide` lines for you, so carry them over by hand. Without the `availability` builder option everything is available.
 
 - Turn it on with `availability: { audienceSource, suspensionSource, definition }` on `ArcApplication.createBuilder`. `definition` holds `audiences`, reusable `blocks`, namespace `scopes`, named `conditions` and `values` providers (the counterpart of `provide`). `InMemoryAvailability` serves as both sources in development and tests.
 - Gate a part with `@available.audience(...)`, `@available.not(audience)`, `@available.block(name)`, `@available.when(path, operator, ...operands)` or `@available.all(...)`; stacked declarations all have to hold. Without decorators, pass `availability` to `defineCommand` or `defineQuery`.

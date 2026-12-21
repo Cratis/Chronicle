@@ -22,7 +22,7 @@ compatibility: Requires react, @cratis/components, @cratis/arc.react, @cratis/fu
 
 The canvas owns the camera, gestures, controls and minimap. The application owns the content: item data, positions, sizes, text, selection, membership and persistence. Panning and zooming never change item data, and no shape saves anything or synchronizes it between users.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. The board is built in the React frontend whatever the backend SDK, so its bindings are in the TypeScript reference. Names in examples are illustrative.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. The board is built in the React frontend whatever the backend SDK, so its bindings are in the TypeScript reference. Names in examples are illustrative.
 
 ## When to use it
 

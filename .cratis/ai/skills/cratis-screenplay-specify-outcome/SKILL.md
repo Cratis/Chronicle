@@ -17,7 +17,7 @@ A `specification` names a concrete scenario in its slice, `statemachine` or `wor
 `screenplay specs` (or the read-only MCP `run-specifications` tool) binds the model to its executable semantic model and runs the selected executable specifications in memory. The default runner starts no Arc, Chronicle, database or network, and runs no attached code. A specification that calls a query implemented by a performer is omitted with informational `PLAY0270`; it does not appear as unsupported. Each selected scenario ends as one of:
 
 - **passed**: every stated outcome matched.
-- **failed**: the report shows expected and actual facts, state, response or rows, and each fixture value's origin.
+- **failed**: differences show expected/actual values. `--verbose` (MCP `verbose: true`) adds snapshots and safe fixture details; `pii`/`secret` stay hidden.
 - **unsupported**: the scenario reached something the evaluator cannot execute, such as an opaque body, a policy predicate or a generated value nobody pinned. It reports a capability and a reason. An unsupported scenario never counts as a pass, and it never satisfies `then error`.
 
 Before writing or reviewing, read [scenario discipline](references/scenario-discipline.md).
@@ -158,7 +158,7 @@ Every line belongs inside a `specification` unless it says otherwise. Value line
 
 ### State and query outcomes
 
-- `then readmodel <ReadModel | Example> [exactly]` with the key and values: projected state.
+- `then readmodel <ReadModel | Example> [exactly]` with the key and values: projected state. For templates, assert the rendered string, not the template (see [view specs](references/view-specs.md)).
 - `then no readmodel <ReadModel> for <key>`: no instance exists for that scalar key in the final state. It passes for a never-existing key, so to prove a removal, give the instance, run the removing action, then assert absence. See [absence assertions](references/absence-assertions.md).
 - `then no readmodel <ReadModel> for` with an indented block of `<part> = <value>` assignments: no instance exists for that composite key; state every named part.
 - `then query <Query> [exactly]` with an `arguments` block and repeated `result [exactly]` blocks: the rows a caller gets. No `result` (and no refusal) means zero rows. Use one comparison mode for all rows.
@@ -217,7 +217,7 @@ Write these inside the `statemachine` or `workflow`. The full process semantics 
 - **Finding cases:** ask the [case questions](references/case-questions.md).
 - **Handing off:** [coverage worksheet](references/coverage-worksheet.md); business readers: [scenario narrative](references/scenario-narrative.md).
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the project's languages are installed.
 
 ## Avoid
 

@@ -31,7 +31,7 @@ if result.concurrency_violations:
     ...  # state changed since it was read: read again and decide again
 ```
 
-- The append is refused when a matching event was appended after `tail`. Narrow the scope with `event_types=(BookBorrowed,)`, `event_stream_type`, `event_source_type` or `event_stream_id`; require that nothing exists yet with `expects_no_matching_event=True`.
+- The append is refused when a matching event was appended after `tail`. An empty source's tail is `EventSequenceNumber.UNAVAILABLE`, which disables the check; use `expects_no_matching_event=True` then. Narrow the scope with `event_types=(BookBorrowed,)`, `event_stream_type`, `event_source_type` or `event_stream_id`; require that nothing exists yet with `expects_no_matching_event=True`.
 - Read the tail before reading the state the decision depends on, not after, so a concurrent append cannot slip between them.
 - On a violation decide again from fresh state; never resubmit the same stale fact. Combine with `append_once` (`cratis-chronicle-record-event` where installed) when the call may also be retried.
 

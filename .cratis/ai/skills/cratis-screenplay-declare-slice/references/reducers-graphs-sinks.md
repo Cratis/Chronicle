@@ -105,3 +105,12 @@ sink Network for graphs
 - A sink is realization metadata, not part of the executable semantic model. Adding, moving or removing a `sink` line leaves the ESM bytes and revision unchanged, and binding reports it as information PLAY0270. A compilation exposes the choices beside the ESM as `Sinks`, `ReadModelSinks` and `GraphSinks`; a renderer or cache keyed on the ESM revision must include those in its hashed input, or a sink move will not re-render.
 
 Use a named sink when a view belongs in a separate store, for example a reporting database.
+
+### Stores and event models
+
+The language has no store or event-model declaration; do not invent one. Map backend store scope onto existing constructs (Screenplay decision 0212, "Backend store scope is the application boundary"):
+
+- One Screenplay application is one event store and one event model. `eventsource` and `stream` route events inside that one event log; they do not select a store.
+- A separate document store is a named sink: `sink <Name> for readmodels` or `sink <Name> for graphs`. A sink never holds events.
+- A separate event store or event model is a separate application, reached through public events declared `from "<store>"` (Translate slices inbound, public-event projections outbound; see `cratis-screenplay-model-translation`, profile `cratis/screenplay`).
+- A command that appends to two event stores cannot be expressed: one application is one event store. Source generation does not detect that case as such. `GEN0062` reports backend-scope provenance that `.play` cannot express (the fact is partially lowered); `GEN0063` reports distinct scoped occurrences that would erase to the same emitted name and kind, and omits them. There is no `PLAY` diagnostic for it. Split the work into one command per application, connected by a public event.

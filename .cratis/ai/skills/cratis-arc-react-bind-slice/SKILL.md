@@ -21,7 +21,7 @@ compatibility: Requires react, react-dom, reflect-metadata, @cratis/arc, @cratis
 
 Arc React binds screens to backend slices through **generated proxies**, one class per query or command in any backend language (`cratis-arc-generate-proxies` where installed). Each holds the route, argument and result types, client validation and typed hooks. Server part and slice location vary by SDK (see Generated metadata in your language reference). Never write `fetch`, a URL or a hand-made proxy in a screen.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. React screens use the typescript reference whatever the backend; the sections named below are there.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. React screens use the typescript reference whatever the backend; the sections named below are there.
 
 ## When to use it
 
