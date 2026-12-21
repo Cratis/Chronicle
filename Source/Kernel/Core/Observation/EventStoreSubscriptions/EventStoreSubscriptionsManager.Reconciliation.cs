@@ -14,6 +14,24 @@ public partial class EventStoreSubscriptionsManager
     readonly HashSet<EventStoreSubscriptionId> _refreshPending = [];
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreName>> _formerSourcesPending = [];
 
+    static string GetCleanupReminderName(EventStoreSubscriptionId id, EventStoreName source) =>
+        $"{CleanupReminderPrefix}{KeyHelper.Combine(id, source)}";
+
+    static (EventStoreSubscriptionId Id, EventStoreName Source)? TryParseCleanupReminder(string reminderName)
+    {
+        if (!reminderName.StartsWith(CleanupReminderPrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // Subscription registration rejects the key separator in store names, so the final separator delimits the source.
+        var key = reminderName.AsSpan(CleanupReminderPrefix.Length);
+        var separator = key.LastIndexOf(KeyHelper.Separator);
+        return separator <= 0 || separator == key.Length - 1
+            ? null
+            : (new EventStoreSubscriptionId(key[..separator].ToString()), new EventStoreName(key[(separator + 1)..].ToString()));
+    }
+
     /// <summary>
     /// Reconciles every subscription the target knows of, from its rows and its committed history, and keeps the periodic
     /// discovery reminder registered whether or not discovery succeeded. The reminder is the safety net that converges a
@@ -133,15 +151,22 @@ public partial class EventStoreSubscriptionsManager
         var definitions = TargetStorage.EventStoreSubscriptions;
         var row = await definitions.Get(id);
         var definition = committed.Definition;
-        if (row is not null && row.SourceEventStore != definition?.SourceEventStore)
+        var formerSource = row?.SourceEventStore != definition?.SourceEventStore ? row?.SourceEventStore : null;
+        if (formerSource is not null)
         {
-            formerSources.Add(row.SourceEventStore);
+            formerSources.Add(formerSource);
         }
 
         formerSources.UnionWith(committed.Lifecycle.HistoricSources);
         if (definition is not null || formerSources.Count > 0)
         {
             await ScheduleSubscriptionReminder(id, healthCheck ? _subscriptionReminderPeriod : _subscriptionReminderDelay);
+        }
+
+        if (formerSource is not null && !committed.Lifecycle.HistoricSources.Contains(formerSource))
+        {
+            // Remember a source the log cannot recover before deleting or replacing its row. Cleanup still runs after publication.
+            await this.RegisterOrUpdateReminder(GetCleanupReminderName(id, formerSource), _subscriptionReminderPeriod, _subscriptionReminderPeriod);
         }
 
         var changed = !EventStoreSubscriptionCoverage.Matches(row, definition);
@@ -167,17 +192,20 @@ public partial class EventStoreSubscriptionsManager
         var namespaces = await Observers.TargetNamespaces();
         foreach (var source in formerSources.Where(source => source != committed?.SourceEventStore))
         {
-            var former = new EventStoreSubscriptionDefinition(id, source, []);
-            await Unsubscribe(namespaces, former);
-            await RevokeUnobserved(former, namespaces);
-            if (_pendingRevocations.ContainsKey(id))
+            if (!await CleanupFormerSource(id, source, namespaces))
             {
                 throw new InvalidOperationException($"Could not revoke every namespace of subscription '{id}'.");
+            }
+
+            if (!result.Lifecycle.HistoricSources.Contains(source))
+            {
+                await RemoveReminder(GetCleanupReminderName(id, source));
             }
         }
 
         if (committed is null)
         {
+            _pendingRevocations.Remove(id);
             await RemoveReminder(GetSubscriptionReminderName(id));
         }
         else if (healthCheck)
@@ -189,6 +217,44 @@ public partial class EventStoreSubscriptionsManager
         {
             await RevokeUnobserved(committed, namespaces);
             await RefreshSubscription(committed, namespaces);
+        }
+    }
+
+    async Task<bool> CleanupFormerSource(EventStoreSubscriptionId id, EventStoreName source, IEnumerable<EventStoreNamespaceName> namespaces)
+    {
+        var former = new EventStoreSubscriptionDefinition(id, source, []);
+        var unsubscribed = await Unsubscribe(namespaces, former);
+        var failedRevocations = await FindFailedRevocations(former, namespaces);
+        return unsubscribed && failedRevocations.Count == 0;
+    }
+
+    async Task RetryCleanup(string reminderName, EventStoreSubscriptionId id, EventStoreName source)
+    {
+        try
+        {
+            var row = await TargetStorage.EventStoreSubscriptions.Get(id);
+            var history = History;
+            var committed = await history.Read(id);
+            if (await history.TailOf(id) != committed.Tail)
+            {
+                return;
+            }
+
+            var liveForSource = committed.Definition?.SourceEventStore == source;
+            if (!liveForSource && row?.SourceEventStore == source)
+            {
+                // The subscription reminder will retry publication before cleanup.
+                return;
+            }
+
+            if (liveForSource || await CleanupFormerSource(id, source, await Observers.TargetNamespaces()))
+            {
+                await RemoveReminder(reminderName);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.ErrorProcessingSubscriptionReminder(ex, id);
         }
     }
 

@@ -311,8 +311,8 @@ internal sealed partial class EventStoreSubscriptions(
                 return;
             }
 
+            // Reconcile this registration even on reconnect; a source-wide refresh would repeat work for the whole batch.
             await manager.Add(definition);
-            await manager.SourceEventStoreAdded(definition.SourceEventStore);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
