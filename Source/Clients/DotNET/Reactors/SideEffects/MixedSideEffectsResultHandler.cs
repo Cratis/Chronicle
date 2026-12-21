@@ -58,23 +58,7 @@ public class MixedSideEffectsResultHandler : IReactorSideEffectHandler
     /// <inheritdoc/>
     public async Task<Result<ReactorSideEffectFailure>> Handle(ReactorContext reactorContext, IEventStore eventStore, object value)
     {
-        var eventSourceId = reactorContext.GetEventSourceId();
-        var eventStreamType = reactorContext.GetEventStreamType() ?? EventStreamType.All;
-        var eventStreamId = reactorContext.GetEventStreamId() ?? EventStreamId.Default;
-        var eventSourceType = reactorContext.GetEventSourceType() ?? EventSourceType.Default;
-        var subject = reactorContext.GetSubject();
-
-        var events = ((IEnumerable<object>)value).Select(item => item is EventForEventSourceId eventForEventSourceId
-            ? eventForEventSourceId
-            : new EventForEventSourceId(eventSourceId, item)
-            {
-                EventStreamType = eventStreamType,
-                EventStreamId = eventStreamId,
-                EventSourceType = eventSourceType,
-                Subject = subject
-            }).ToList();
-        events = [.. ReactorEffectKeys.Apply(reactorContext, eventStore, events)];
-
+        var events = ReactorEffectKeys.Apply(reactorContext, eventStore, ResolveEvents(reactorContext, (IEnumerable<object>)value));
         var result = await eventStore.EventLog.AppendMany(events);
 
         if (!result.IsSuccess)
@@ -83,6 +67,31 @@ public class MixedSideEffectsResultHandler : IReactorSideEffectHandler
         }
 
         return Result.Success<ReactorSideEffectFailure>();
+    }
+
+    /// <summary>
+    /// Resolves bare events against the reactor context while preserving explicitly routed events.
+    /// </summary>
+    /// <param name="reactorContext">The reactor context carrying append metadata.</param>
+    /// <param name="items">The events to resolve, in the order the reactor returned them.</param>
+    /// <returns>The resolved events.</returns>
+    internal static IReadOnlyList<EventForEventSourceId> ResolveEvents(ReactorContext reactorContext, IEnumerable<object> items)
+    {
+        var eventSourceId = reactorContext.GetEventSourceId();
+        var eventStreamType = reactorContext.GetEventStreamType() ?? EventStreamType.All;
+        var eventStreamId = reactorContext.GetEventStreamId() ?? EventStreamId.Default;
+        var eventSourceType = reactorContext.GetEventSourceType() ?? EventSourceType.Default;
+        var subject = reactorContext.GetSubject();
+
+        return items.Select(item => item is EventForEventSourceId eventForEventSourceId
+            ? eventForEventSourceId
+            : new EventForEventSourceId(eventSourceId, item)
+            {
+                EventStreamType = eventStreamType,
+                EventStreamId = eventStreamId,
+                EventSourceType = eventSourceType,
+                Subject = subject
+            }).ToList();
     }
 
     static bool CanHandle(IEventTypes eventTypes, object value) =>

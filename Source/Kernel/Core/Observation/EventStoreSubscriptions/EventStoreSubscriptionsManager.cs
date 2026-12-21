@@ -35,6 +35,7 @@ public partial class EventStoreSubscriptionsManager(
 {
     const string DiscoveryReminder = "event-store-subscriptions-discovery";
     const string SubscriptionReminderPrefix = "event-store-subscription-subscribe:";
+    const string CleanupReminderPrefix = "event-store-subscription-cleanup:";
     static readonly TimeSpan _subscriptionReminderDelay = TimeSpan.FromMilliseconds(100);
 
     // The reminder is a safety net. A subscription is checked when it is added, when the grain activates, when a namespace
@@ -147,6 +148,12 @@ public partial class EventStoreSubscriptionsManager(
         if (reminderName == DiscoveryReminder)
         {
             await DiscoverAndReconcile();
+            return;
+        }
+
+        if (TryParseCleanupReminder(reminderName) is { } cleanup)
+        {
+            await RetryCleanup(reminderName, cleanup.Id, cleanup.Source);
             return;
         }
 
@@ -397,36 +404,40 @@ public partial class EventStoreSubscriptionsManager(
                 _targetEventStoreName.Value,
                 automatic: true);
 
-    async Task Unsubscribe(IEnumerable<EventStoreNamespaceName> namespaces, EventStoreSubscriptionDefinition definition)
+    async Task<bool> Unsubscribe(IEnumerable<EventStoreNamespaceName> namespaces, EventStoreSubscriptionDefinition definition)
     {
         logger.Unregistering(definition.Identifier);
 
         var canonical = await CanonicalNamespaces(definition, namespaces);
         var tasks = canonical.Select(namespaceName => UnsubscribeIfSubscribed(definition, namespaceName));
-        await Task.WhenAll(tasks);
+        return (await Task.WhenAll(tasks)).All(done => done);
     }
 
-    async Task UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName)
-    {
+    async Task<bool> UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName) =>
         await UnsubscribeIfSubscribed(definition, await GetObserver(definition, namespaceName), namespaceName);
-    }
 
-    async Task UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, IObserver observer, EventStoreNamespaceName namespaceName)
+    async Task<bool> UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, IObserver observer, EventStoreNamespaceName namespaceName)
     {
         var subscription = await observer.GetSubscription();
 
         if (subscription.IsSubscribed)
         {
             logger.Unsubscribing(definition.Identifier, namespaceName);
-            if (!await observer.UnsubscribeIfInstallation(subscription.InstallationId))
+            if (await observer.UnsubscribeIfInstallation(subscription.InstallationId))
             {
-                logger.UnsubscribeSkippedBecauseInstallationChanged(definition.Identifier, namespaceName);
+                return true;
             }
 
-            return;
+            // A newer installation may be a legitimate re-add. Only a fresh fold can decide whether to revoke it.
+            if ((await observer.GetSubscription()).IsSubscribed)
+            {
+                logger.UnsubscribeSkippedBecauseInstallationChanged(definition.Identifier, namespaceName);
+                return false;
+            }
         }
 
         logger.AlreadyUnsubscribed(definition.Identifier, namespaceName);
+        return true;
     }
 
     async Task<IEnumerable<EventStoreNamespaceName>> CanonicalNamespaces(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces) =>
@@ -449,6 +460,16 @@ public partial class EventStoreSubscriptionsManager(
     /// </remarks>
     async Task RevokeUnobserved(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
     {
+        var failed = await FindFailedRevocations(definition, namespaces);
+        _pendingRevocations.Remove(definition.Identifier);
+        if (failed.Count > 0)
+        {
+            _pendingRevocations[definition.Identifier] = failed;
+        }
+    }
+
+    async Task<HashSet<EventStoreNamespaceName>> FindFailedRevocations(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
+    {
         HashSet<EventStoreNamespaceName> failed = [];
         foreach (var name in namespaces.Where(name => !SubscriptionObservation.Observes(name)))
         {
@@ -458,11 +479,7 @@ public partial class EventStoreSubscriptionsManager(
             }
         }
 
-        _pendingRevocations.Remove(definition.Identifier);
-        if (failed.Count > 0)
-        {
-            _pendingRevocations[definition.Identifier] = failed;
-        }
+        return failed;
     }
 
     async Task RetryPendingRevocations(EventStoreSubscriptionDefinition definition)
@@ -481,12 +498,7 @@ public partial class EventStoreSubscriptionsManager(
         {
             var sourceNamespaces = GrainFactory.GetGrain<INamespaces>(definition.SourceEventStore);
             var canonical = await sourceNamespaces.GetCanonical(namespaceName);
-            if (canonical is not null)
-            {
-                await UnsubscribeIfSubscribed(definition, ObserverFor(definition, canonical), canonical);
-            }
-
-            return true;
+            return canonical is null || await UnsubscribeIfSubscribed(definition, ObserverFor(definition, canonical), canonical);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

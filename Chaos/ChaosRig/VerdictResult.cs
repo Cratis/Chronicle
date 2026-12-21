@@ -18,14 +18,23 @@ namespace Cratis.Chronicle.Chaos;
 internal sealed record VerdictResult(int Lost, int Duplicated, int Gaps, int ObserversBehind, int ProjectionsBehind, int ReducersBehind, int FailedPartitions, int ReactorDuplicates, IReadOnlyList<string> Violations)
 {
     /// <summary>
-    /// Gets why a finding-free snapshot could not establish a stable drain.
+    /// Gets why the snapshot could not establish a stable drain.
     /// </summary>
     public string InconclusiveReason { get; init; } = string.Empty;
 
+    /// <summary>Gets the deadlines that had not elapsed when settling ended.</summary>
+    public IReadOnlyList<RecoveryDeadline> PendingRecovery { get; init; } = [];
+
+    /// <summary>Gets the liveness diagnostics before recovery has become eligible.</summary>
+    public IReadOnlyList<string> UnresolvedLiveness { get; init; } = [];
+
+    /// <summary>Gets the count of verified recoveries from expected single-writer fencing.</summary>
+    public int ExpectedFencingRecoveries { get; init; }
+
     /// <summary>
-    /// Gets whether a durability or liveness invariant failed, excluding legitimate redelivery.
+    /// Gets whether an invariant failed, excluding redelivery and liveness observations awaiting recovery.
     /// </summary>
-    public bool HasFindings => Lost + Duplicated + Gaps + ObserversBehind + ProjectionsBehind + ReducersBehind + FailedPartitions != 0 || Violations.Count != 0;
+    public bool HasFindings => Lost + Duplicated + Gaps + Violations.Count + ScoredLivenessFindings != 0;
 
     /// <summary>
     /// Gets whether every invariant passed and the durable progress window was observed.
@@ -41,4 +50,6 @@ internal sealed record VerdictResult(int Lost, int Duplicated, int Gaps, int Obs
         (_, true) => 0,
         _ => 2
     };
+
+    int ScoredLivenessFindings => PendingRecovery.Count == 0 ? ObserversBehind + ProjectionsBehind + ReducersBehind + FailedPartitions : 0;
 }

@@ -646,6 +646,7 @@ public class ProjectionObserverSubscriber(
     {
         if (_pipeline is not null)
         {
+            FollowCurrentBinding();
             return;
         }
 
@@ -717,6 +718,29 @@ public class ProjectionObserverSubscriber(
             lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable,
             ["Projection definition no longer exists."],
             string.Empty);
+    }
+
+    /// <summary>
+    /// Switches to the pipeline the manager currently binds for this projection, when it is not the one held.
+    /// </summary>
+    /// <remarks>
+    /// The idle sweep can release the binding of a pipeline this subscriber still holds. A replay that starts afterwards
+    /// binds a new pipeline, and delivery must go to that pipeline: the held one would report that it is not replaying,
+    /// so a rehearsal replay would wait for production. With no current binding the held pipeline stays in use, and a
+    /// binding built from another definition is left to the definition refresh.
+    /// </remarks>
+    void FollowCurrentBinding()
+    {
+        if (_projection is null ||
+            !projectionPipelineManager.TryGetFor(_key.EventStore, _key.Namespace, _projection.Identifier, out var binding) ||
+            ReferenceEquals(binding.Pipeline, _pipeline) ||
+            binding.Fingerprint != _projection.DefinitionFingerprint)
+        {
+            return;
+        }
+
+        _pipeline?.ClearPreparedPage();
+        _pipeline = binding.Pipeline;
     }
 
     async Task HandlePipeline()

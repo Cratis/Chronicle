@@ -56,8 +56,16 @@ public class WebhookObserverSubscriber(
         AppendedEvent[] batch;
         WebhookMessageIdentity? signingIdentity;
         WebhookTarget target;
+        Storage.Observation.ObserverState source;
         try
         {
+            // Live work, partition jobs and probes dispatch here. Queued jobs may outlive the observer activation.
+            source = await storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Observers.Get(_key.ObserverId);
+            if (source?.WebhookRetirement is not null)
+            {
+                return ObserverSubscriberResult.Disconnected();
+            }
+
             // Read the committed policy once, rather than relying on a possibly stale grain snapshot.
             var definition = await storage.GetEventStore(_key.EventStore).Webhooks.Get(_key.ObserverId);
             if (definition.Signing is not (WebhookSigningMode.None or WebhookSigningMode.Ed25519)) throw new WebhookSigningUnavailable();
@@ -89,7 +97,16 @@ public class WebhookObserverSubscriber(
         {
             var diagnostic = WebhookDiagnostics.Describe(target, onNextResult.Error!);
             logger.DeliveryFailed(_key, diagnostic);
-            return new(ObserverSubscriberState.Failed, onNextResult.LastHandled, [diagnostic], string.Empty) { FailurePolicy = onNextResult.FailurePolicy };
+            return new(ObserverSubscriberState.Failed, onNextResult.LastHandled, [diagnostic], string.Empty)
+            {
+                FailurePolicy = onNextResult.FailurePolicy,
+                FailedAt = onNextResult.FailurePolicy == WebhookDeliveryFailurePolicy.ParkPartition && batch.Length > 0
+                    ? batch[0].Context.SequenceNumber
+                    : EventSequenceNumber.Unavailable,
+                WebhookGone = onNextResult.FailurePolicy == WebhookDeliveryFailurePolicy.ParkPartition && source is not null
+                    ? new(source.AlertLifecycleId, new(WebhookDiagnostics.Authority(target.Url), DateTimeOffset.UtcNow))
+                    : null
+            };
         }
 
         logger.SuccessfullyHandledAllEvents(_key);

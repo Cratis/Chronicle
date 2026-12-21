@@ -1,6 +1,6 @@
 ---
 title: Configure event queues in Cratis Chronicle Server
-description: Configure Chronicle event queues, snapshot persistence, constraint checks, and causation property retention in chronicle.json or environment variables.
+description: Configure Chronicle event queues, MongoDB read batches, snapshot persistence, constraint checks, and causation property retention.
 ---
 The `events` section controls how Chronicle delivers appended events to observers and retains event-sequence state and causation properties. Use it to tune burst handling or reduce persisted audit metadata without changing your application's event types.
 
@@ -17,7 +17,8 @@ Put these settings at the root of `chronicle.json`, not inside a `Cratis` or `Ch
         "statePersistenceInterval": 1000,
         "constraintsVersionCheckInterval": "00:00:01",
         "causationPropertyRetention": "Retain",
-        "queueDepletionWaitTimeoutMilliseconds": 500
+        "queueDepletionWaitTimeoutMilliseconds": 500,
+        "maxBytesPerReadBatch": 0
     }
 }
 ```
@@ -33,6 +34,7 @@ Put these settings at the root of `chronicle.json`, not inside a `Cratis` or `Ch
 | `queueDepletionWaitTimeoutMilliseconds` | `500` | Bounds the final queue-empty wait when awaiting depletion outside a debugger. |
 | `largeReadWarningEvents` | `10000` | Warn when an unpaged reply contains more events than this. `0` disables this threshold. |
 | `largeReadWarningContentCharacters` | `16777216` | Warn when the combined primary event content in an unpaged reply exceeds this many UTF-16 code units. This measures string length, not bytes, and can be up to three times smaller than the UTF-8 byte count for non-ASCII content. `0` disables this threshold. |
+| `maxBytesPerReadBatch` | `0` | Estimated stored-content byte budget for each converted MongoDB event cursor batch. `0` disables byte splitting. See [MongoDB event read batches](#mongodb-event-read-batches). |
 
 The state snapshot interval does not determine sequence-number correctness: activation can rebuild state from the event tail.
 
@@ -60,6 +62,14 @@ An observer handles one event source's run of consecutive events per call, and i
 - Events from many event sources interleaved in the log reach it in one call each.
 
 The cost of a call is mostly the round trip to the client and the observer's own progress write. When a burst interleaves many event sources, an observer handles far fewer events per second than when the same number of events arrives grouped by event source.
+
+## MongoDB event read batches
+
+Set `maxBytesPerReadBatch` to a positive number to convert smaller groups of events during reads such as catch-up and replay. Chronicle estimates each event's stored content before conversion, including every stored generation and revision. If a single event exceeds the budget, Chronicle delivers it alone. Zero or negative values disable byte splitting and preserve the MongoDB driver's batch boundaries.
+
+The budget does not limit the amount of data the MongoDB driver fetches or set a heap cap. It applies only to MongoDB. To set it through the environment, use `Cratis__Chronicle__Events__MaxBytesPerReadBatch`. Restart the server for changes to take effect.
+
+Page reads, window reads, append read-back, and redaction by event source now request up to 1,000 events per MongoDB driver batch rather than using the driver's default. This count applies even when byte splitting is disabled. Redaction by event source still writes updates from one driver batch at a time and does not use the byte budget.
 
 ## Causation property retention
 

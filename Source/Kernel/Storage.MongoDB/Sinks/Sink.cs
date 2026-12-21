@@ -147,6 +147,8 @@ public partial class Sink(
     readonly ConcurrentDictionary<string, ExpandoObject> _bulkStateCache = new();
     readonly ConcurrentDictionary<string, Key> _bulkKeysByCacheKey = new();
     readonly BulkStateChildIndex _bulkChildIndex = new();
+    readonly BulkStateCacheUsage _bulkCacheUsage = new();
+    readonly BulkStateCacheMetrics? _bulkCacheMetrics;
 
     /// <summary>
     /// Highest event sequence number known to be applied to each document while a bulk window is open.
@@ -205,8 +207,22 @@ public partial class Sink(
     /// <inheritdoc/>
     public bool IsInBulkMode => _isBulkMode;
 
+    /// <summary>Registers this sink with the shared bulk cache gauges on creation.</summary>
+    internal BulkStateCacheMetrics? BulkCacheMetrics
+    {
+        init
+        {
+            _bulkCacheMetrics = value;
+            _bulkCacheMetrics?.Register(this, _bulkCacheUsage);
+        }
+    }
+
     /// <inheritdoc/>
-    public void Dispose() => _bulkCancellation.Dispose();
+    public void Dispose()
+    {
+        _bulkCacheMetrics?.Unregister(this);
+        _bulkCancellation.Dispose();
+    }
 
     /// <summary>
     /// Prefetches one page of read-model keys into the open bulk window. Does nothing outside bulk mode.
@@ -225,25 +241,35 @@ public partial class Sink(
     /// </summary>
     public void ClearPrefetchPage()
     {
-        var prefetched = _prefetchedCacheKeys.ToArray();
-        _prefetchedCacheKeys.Clear();
-        _pagePrefetch.Clear();
-        foreach (var (cacheKey, key) in prefetched)
+        lock (_bulkLock)
         {
-            if (!_bulkPendingDeletes.ContainsKey(cacheKey)) EvictBulkState(key);
+            var prefetched = _prefetchedCacheKeys.ToArray();
+            _prefetchedCacheKeys.Clear();
+            _pagePrefetch.Clear();
+            foreach (var (cacheKey, key) in prefetched)
+            {
+                if (!_bulkPendingDeletes.ContainsKey(cacheKey)) EvictBulkState(key);
+            }
         }
     }
 
     void SeedPrefetchedState(Key key, BsonDocument instance)
     {
         var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
-        if (!_bulkPendingDeletes.ContainsKey(cacheKey) &&
-            _bulkStateCache.TryAdd(cacheKey, expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration())))
+        lock (_bulkLock)
         {
-            _bulkChildIndex.MarkDirty(cacheKey);
-            _bulkKeysByCacheKey[cacheKey] = key;
-            _prefetchedCacheKeys[cacheKey] = key;
-            SeedBulkWatermark(key, instance);
+            if (_bulkPendingDeletes.ContainsKey(cacheKey))
+            {
+                return;
+            }
+
+            var state = expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
+            if (_bulkStateCache.TryAdd(cacheKey, state))
+            {
+                RecordBulkState(cacheKey, key, state);
+                _prefetchedCacheKeys[cacheKey] = key;
+                SeedBulkWatermark(key, instance);
+            }
         }
     }
 
@@ -733,12 +759,16 @@ public partial class Sink(
 
     void EvictBulkCache(string cacheKey)
     {
-        _pagePrefetch.Forget(cacheKey);
-        _prefetchedCacheKeys.TryRemove(cacheKey, out _);
-        _bulkStateCache.TryRemove(cacheKey, out _);
-        _bulkChildIndex.Remove(cacheKey);
-        _bulkKeysByCacheKey.TryRemove(cacheKey, out _);
-        _bulkWatermarks.TryRemove(cacheKey, out _);
+        lock (_bulkLock)
+        {
+            _pagePrefetch.Forget(cacheKey);
+            _prefetchedCacheKeys.TryRemove(cacheKey, out _);
+            _bulkStateCache.TryRemove(cacheKey, out _);
+            _bulkChildIndex.Remove(cacheKey);
+            _bulkKeysByCacheKey.TryRemove(cacheKey, out _);
+            _bulkWatermarks.TryRemove(cacheKey, out _);
+            _bulkCacheUsage.Remove(cacheKey);
+        }
     }
 
     void EvictDrainedCache(IEnumerable<BulkBatch> batches)
@@ -913,16 +943,26 @@ public partial class Sink(
         var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
         return () =>
         {
-            _prefetchedCacheKeys.TryRemove(cacheKey, out _);
-            _bulkStateCache[cacheKey] = changeset.CurrentState;
-            _bulkChildIndex.MarkDirty(cacheKey);
-            _bulkKeysByCacheKey[cacheKey] = key;
-            _bulkPendingDeletes.TryRemove(cacheKey, out _);
-            if (eventSequenceNumber.IsActualValue)
+            lock (_bulkLock)
             {
-                RecordBulkWatermark(cacheKey, eventSequenceNumber.Value);
+                _prefetchedCacheKeys.TryRemove(cacheKey, out _);
+                var state = changeset.CurrentState;
+                _bulkStateCache[cacheKey] = state;
+                RecordBulkState(cacheKey, key, state);
+                _bulkPendingDeletes.TryRemove(cacheKey, out _);
+                if (eventSequenceNumber.IsActualValue)
+                {
+                    RecordBulkWatermark(cacheKey, eventSequenceNumber.Value);
+                }
             }
         };
+    }
+
+    void RecordBulkState(string cacheKey, Key key, ExpandoObject state)
+    {
+        _bulkChildIndex.MarkDirty(cacheKey);
+        _bulkKeysByCacheKey[cacheKey] = key;
+        _bulkCacheUsage.Record(cacheKey, state);
     }
 
     /// <inheritdoc/>
@@ -1041,13 +1081,17 @@ public partial class Sink(
 
     void ClearBulkState()
     {
-        ClearPrefetchPage();
-        _bulkHasGuardedWrites = false;
-        _bulkStateCache.Clear();
-        _bulkChildIndex.Clear();
-        _bulkKeysByCacheKey.Clear();
-        _bulkWatermarks.Clear();
-        _bulkPendingDeletes.Clear();
+        lock (_bulkLock)
+        {
+            ClearPrefetchPage();
+            _bulkHasGuardedWrites = false;
+            _bulkStateCache.Clear();
+            _bulkChildIndex.Clear();
+            _bulkKeysByCacheKey.Clear();
+            _bulkWatermarks.Clear();
+            _bulkPendingDeletes.Clear();
+            _bulkCacheUsage.Clear();
+        }
     }
 
     /// <inheritdoc/>
@@ -2295,9 +2339,12 @@ public partial class Sink(
             lock (_bulkLock)
             {
                 // Dirty parents own queued writes that MongoDB cannot answer yet; preserve their state in place.
-                foreach (var state in _bulkStateCache.Values)
+                foreach (var (cacheKey, state) in _bulkStateCache)
                 {
-                    CachedChildRemoval.Remove(state, childRemoved);
+                    if (CachedChildRemoval.Remove(state, childRemoved))
+                    {
+                        _bulkCacheUsage.Record(cacheKey, state);
+                    }
                 }
             }
         }

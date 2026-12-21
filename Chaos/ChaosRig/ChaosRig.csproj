@@ -16,6 +16,7 @@
     <PackageReference Include="Testcontainers" />
     <ProjectReference Include="../../Source/Clients/DotNET/DotNET.csproj" AdditionalProperties="DisableDockerBuild=true;DisableProxyGenerator=true" />
     <Compile Remove="ShapeWorker/**/*.cs" />
+    <Compile Include="../../Source/Kernel/Core/Configuration/ObservationDefaults.cs" Link="ObservationDefaults.cs" />
     <ProjectReference Include="ShapeWorker/ShapeWorker.csproj" />
     <ProjectReference Include="../../Source/Kernel/Contracts/Contracts.csproj" AdditionalProperties="DisableDockerBuild=true;DisableProxyGenerator=true" />
     <InternalsVisibleTo Include="ChaosRig.Specs" />

@@ -49,6 +49,26 @@ public record ObserverInformation(
     public ObserverQuarantineReason QuarantineReason { get; init; }
 
     /// <summary>
+    /// Gets the partitions the observer is replaying, limited to the first 100 in key order.
+    /// </summary>
+    public IEnumerable<string> ReplayingPartitions { get; init; } = [];
+
+    /// <summary>
+    /// Gets the total number of partitions the observer is replaying, including any not listed in <see cref="ReplayingPartitions"/>.
+    /// </summary>
+    public int ReplayingPartitionCount { get; init; }
+
+    /// <summary>
+    /// Gets the partitions the observer is catching up, limited to the first 100 in key order.
+    /// </summary>
+    public IEnumerable<string> CatchingUpPartitions { get; init; } = [];
+
+    /// <summary>
+    /// Gets the total number of partitions the observer is catching up, including any not listed in <see cref="CatchingUpPartitions"/>.
+    /// </summary>
+    public int CatchingUpPartitionCount { get; init; }
+
+    /// <summary>
     /// Gets all observers for the given event store and namespace.
     /// </summary>
     /// <param name="eventStore">The name of the event store.</param>

@@ -6,7 +6,6 @@ using System.Diagnostics;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
@@ -24,6 +23,7 @@ using ProtoBuf.Grpc;
 using ConceptsEventStoreSubscriptionDefinition = Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractEventStoreSubscriptionDefinition = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractIEventStoreSubscriptions = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.IEventStoreSubscriptions;
+using WithdrawalDecision = Cratis.Chronicle.Observation.EventStoreSubscriptions.EventStoreSubscriptionWithdrawal;
 
 namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
 
@@ -37,7 +37,7 @@ namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
 /// <param name="httpContextAccessor">The current request accessor.</param>
 /// <param name="proof">The kernel proof service that binds a subscription's creator to its registration.</param>
 /// <param name="logger">The logger for reporting subscriptions that were not ready in time.</param>
-internal sealed class EventStoreSubscriptions(
+internal sealed partial class EventStoreSubscriptions(
     IGrainFactory grainFactory,
     IStorage storage,
     IOptions<ChronicleOptions> options,
@@ -49,102 +49,12 @@ internal sealed class EventStoreSubscriptions(
     static readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
 
     /// <inheritdoc/>
-    public async Task Add(AddEventStoreSubscriptions request, CallContext context = default)
-    {
-        EnsureNotReserved(request.TargetEventStore);
-        foreach (var subscription in request.Subscriptions)
-        {
-            EnsureNotReserved(subscription.SourceEventStore);
-            await SystemStoreGuard.Ensure(context, new(subscription.SourceEventStore), StoreAccess.Read, namespaceAddressed: false);
-        }
+    public async Task Add(AddEventStoreSubscriptions request, CallContext context = default) =>
+        await RegisterBatch(request, context, withRevisions: false);
 
-        await SystemStoreGuard.Ensure(context, new(request.TargetEventStore), StoreAccess.Append | StoreAccess.Manage, namespaceAddressed: false);
-
-        // Validate every pinned registration before appending any definition in this request.
-        foreach (var subscription in request.Subscriptions.Where(_ => _.GenerationDelivery == Contracts.Observation.EventGenerationDelivery.Pinned))
-        {
-            var pins = subscription.EventTypes.Select(et => new EventType(et.Id, et.Generation)).ToArray();
-            EventStoreSubscriptionGenerationValidation.ValidatePins(pins);
-            foreach (var pin in pins.Distinct())
-            {
-                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(subscription.SourceEventStore).EventTypes, pin);
-                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(request.TargetEventStore).EventTypes, pin);
-            }
-        }
-
-        var eventSequence = grainFactory.GetSystemEventSequence(request.TargetEventStore);
-        var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(request.TargetEventStore);
-        var creator = ProvenCreator(context);
-        var targetStorage = storage.GetEventStore(request.TargetEventStore);
-        var history = HistoryFor(targetStorage);
-        var readiness = ReadinessFor(request.TargetEventStore, targetStorage, history);
-
-        foreach (var subscription in request.Subscriptions)
-        {
-            var definition = new ConceptsEventStoreSubscriptionDefinition(
-                new EventStoreSubscriptionId(subscription.Identifier),
-                new EventStoreName(subscription.SourceEventStore),
-                subscription.EventTypes.Select(et => new EventType(et.Id, et.Generation)).ToArray())
-            {
-                GenerationDelivery = (EventGenerationDelivery)subscription.GenerationDelivery,
-                NamedTags = (subscription.NamedTags ?? []).Select(_ => new NamedTag(new TagName(_.Name), _.Value)).ToArray(),
-                Creator = creator is { } holder ? new EventStoreSubscriptionCreator(holder.Issuer, holder.Subject, holder.IsClient) : null
-            };
-
-            // Proven registrations of the same subscription take turns before deciding whether to append.
-            var gate = creator is null ? null : GateFor(request.TargetEventStore, subscription.Identifier);
-            if (gate is not null)
-            {
-                await gate.WaitAsync();
-            }
-
-            EventSequenceNumber sequence;
-            try
-            {
-                var (tail, lifecycle) = await history.Read(definition.Identifier);
-                var committed = (lifecycle as EventStoreSubscriptionLifecycle.Live)?.Definition;
-                var alreadyCommitted = EventStoreSubscriptionCoverage.Covers(committed, definition) &&
-                    (creator is null || committed?.Creator == definition.Creator);
-                sequence = alreadyCommitted ? tail : await AppendRegistration(request.TargetEventStore, definition, creator, eventSequence);
-            }
-            finally
-            {
-                gate?.Release();
-            }
-
-            try
-            {
-                await subscriptionsManager.Add(definition);
-                await subscriptionsManager.SourceEventStoreAdded(definition.SourceEventStore);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // The registration is committed. The manager scheduled repair; readiness still decides the result.
-                logger?.SubscriptionReconcileFailed(ex, request.TargetEventStore, subscription.Identifier);
-            }
-
-            var timeout = TimeSpan.FromSeconds(options.Value.Observers.SubscriptionReadyTimeout);
-            var outcome = await readiness.Wait(definition.Identifier, timeout, sequence, definition);
-            if (outcome == EventStoreSubscriptionReadiness.Outcome.Superseded)
-            {
-                if (definition.GenerationDelivery == EventGenerationDelivery.Pinned)
-                {
-                    throw new RpcException(new Status(StatusCode.Aborted, $"Subscription '{definition.Identifier}' was superseded before becoming ready."));
-                }
-
-                logger?.SubscriptionSuperseded(request.TargetEventStore, subscription.Identifier);
-            }
-            else if (outcome == EventStoreSubscriptionReadiness.Outcome.TimedOut)
-            {
-                if (definition.GenerationDelivery == EventGenerationDelivery.Pinned)
-                {
-                    throw new TimeoutException($"Subscription '{definition.Identifier}' did not become ready within {timeout.TotalMilliseconds}ms");
-                }
-
-                logger?.SubscriptionNotReady(request.TargetEventStore, subscription.Identifier, options.Value.Observers.SubscriptionReadyTimeout);
-            }
-        }
-    }
+    /// <inheritdoc/>
+    public Task<AddedEventStoreSubscriptions> AddWithRevisions(AddEventStoreSubscriptions request, CallContext context = default) =>
+        RegisterBatch(request, context, withRevisions: true);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -220,6 +130,17 @@ internal sealed class EventStoreSubscriptions(
         return readiness;
     }
 
+    static ConceptsEventStoreSubscriptionDefinition ToDefinition(ContractEventStoreSubscriptionDefinition subscription, PrincipalKey? creator) =>
+        new(
+            new EventStoreSubscriptionId(subscription.Identifier),
+            new EventStoreName(subscription.SourceEventStore),
+            subscription.EventTypes.Select(et => new EventType(et.Id, et.Generation)).ToArray())
+        {
+            GenerationDelivery = (EventGenerationDelivery)subscription.GenerationDelivery,
+            NamedTags = (subscription.NamedTags ?? []).Select(_ => new NamedTag(new TagName(_.Name), _.Value)).ToArray(),
+            Creator = creator is { } holder ? new EventStoreSubscriptionCreator(holder.Issuer, holder.Subject, holder.IsClient) : null
+        };
+
     static SemaphoreSlim GateFor(string eventStore, string subscription) =>
         _gates.GetOrAdd($"{eventStore}/{subscription}", _ => new SemaphoreSlim(1, 1));
 
@@ -250,6 +171,155 @@ internal sealed class EventStoreSubscriptions(
             GenerationDelivery = definition.GenerationDelivery,
             NamedTags = definition.NamedTags.Select(_ => new EventStoreSubscriptionTag(_.Name.Value, _.Value)).ToArray()
         };
+
+    async Task<AddedEventStoreSubscriptions> RegisterBatch(AddEventStoreSubscriptions request, CallContext context, bool withRevisions)
+    {
+        await ValidateRegistration(request, context);
+        var target = request.TargetEventStore;
+        var eventSequence = grainFactory.GetSystemEventSequence(target);
+        var manager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(target);
+        var creator = ProvenCreator(context);
+        var targetStorage = storage.GetEventStore(target);
+        var history = HistoryFor(targetStorage);
+        var readiness = ReadinessFor(target, targetStorage, history);
+        var destination = new RegistrationTarget(target, eventSequence, manager, history);
+        var response = new AddedEventStoreSubscriptions();
+
+        foreach (var subscription in request.Subscriptions)
+        {
+            var definition = ToDefinition(subscription, creator);
+            var (sequence, revision) = await Register(destination, definition, creator, withRevisions);
+            await Reconcile(target, definition.Identifier, manager, definition);
+            var timeout = TimeSpan.FromSeconds(options.Value.Observers.SubscriptionReadyTimeout);
+            var outcome = await readiness.Wait(definition.Identifier, timeout, sequence, definition);
+            ReportReadiness(target, definition, (outcome, timeout), withRevisions);
+            if (withRevisions)
+            {
+                response.Subscriptions.Add(new()
+                {
+                    Identifier = subscription.Identifier,
+                    Revision = revision,
+                    Ready = outcome == EventStoreSubscriptionReadiness.Outcome.Ready
+                });
+            }
+        }
+
+        return response;
+    }
+
+    async Task ValidateRegistration(AddEventStoreSubscriptions request, CallContext context)
+    {
+        EnsureNotReserved(request.TargetEventStore);
+        foreach (var subscription in request.Subscriptions)
+        {
+            EnsureNotReserved(subscription.SourceEventStore);
+            await SystemStoreGuard.Ensure(context, new(subscription.SourceEventStore), StoreAccess.Read, namespaceAddressed: false);
+        }
+
+        await SystemStoreGuard.Ensure(context, new(request.TargetEventStore), StoreAccess.Append | StoreAccess.Manage, namespaceAddressed: false);
+
+        // Validate every pinned registration before appending any definition in this request.
+        foreach (var subscription in request.Subscriptions.Where(_ => _.GenerationDelivery == Contracts.Observation.EventGenerationDelivery.Pinned))
+        {
+            var pins = subscription.EventTypes.Select(et => new EventType(et.Id, et.Generation)).ToArray();
+            EventStoreSubscriptionGenerationValidation.ValidatePins(pins);
+            foreach (var pin in pins.Distinct())
+            {
+                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(subscription.SourceEventStore).EventTypes, pin);
+                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(request.TargetEventStore).EventTypes, pin);
+            }
+        }
+    }
+
+    async Task<(EventSequenceNumber Sequence, EventStoreSubscriptionRevision? Revision)> Register(
+        RegistrationTarget target,
+        ConceptsEventStoreSubscriptionDefinition definition,
+        PrincipalKey? creator,
+        bool withRevisions)
+    {
+        // Proven registrations of the same subscription take turns before deciding whether to append.
+        var gate = creator is null ? null : GateFor(target.Name, definition.Identifier.Value);
+        if (gate is not null) await gate.WaitAsync();
+        try
+        {
+            return await AppendOrTouch(target, definition, creator, withRevisions);
+        }
+        finally
+        {
+            gate?.Release();
+        }
+    }
+
+    async Task<(EventSequenceNumber Sequence, EventStoreSubscriptionRevision? Revision)> AppendOrTouch(
+        RegistrationTarget target,
+        ConceptsEventStoreSubscriptionDefinition definition,
+        PrincipalKey? creator,
+        bool withRevisions)
+    {
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            var (tail, lifecycle) = await target.History.Read(definition.Identifier);
+            var committed = (lifecycle as EventStoreSubscriptionLifecycle.Live)?.Definition;
+            var covered = EventStoreSubscriptionCoverage.Covers(committed, definition) &&
+                (creator is null || committed?.Creator == definition.Creator);
+            if (!covered) return await CommitRegistration(target, definition, creator, withRevisions);
+            if (await target.Manager.TryTouch(definition.Identifier, tail)) return (tail, null);
+        }
+
+        throw new InvalidOperationException("The event store subscription changed repeatedly; retry the operation.");
+    }
+
+    async Task<(EventSequenceNumber Sequence, EventStoreSubscriptionRevision? Revision)> CommitRegistration(
+        RegistrationTarget target, ConceptsEventStoreSubscriptionDefinition definition, PrincipalKey? creator, bool withRevisions)
+    {
+        // Capture the touch before appending so a covered registration after our commit cannot be absorbed into the token.
+        var touch = withRevisions ? await target.Manager.GetTouch(definition.Identifier) : default;
+        var sequence = await AppendRegistration(target.Name, definition, creator, target.Sequence);
+        var revision = withRevisions ? await ReadRevisionAt(target.History, definition.Identifier, sequence, touch) : null;
+        return (sequence, revision);
+    }
+
+    void ReportReadiness(
+        string target,
+        ConceptsEventStoreSubscriptionDefinition definition,
+        (EventStoreSubscriptionReadiness.Outcome Outcome, TimeSpan Timeout) readiness,
+        bool withRevisions)
+    {
+        var throwIfNotReady = !withRevisions && definition.GenerationDelivery == EventGenerationDelivery.Pinned;
+        switch (readiness.Outcome)
+        {
+            case EventStoreSubscriptionReadiness.Outcome.Superseded when throwIfNotReady:
+                throw new RpcException(new Status(StatusCode.Aborted, $"Subscription '{definition.Identifier}' was superseded before becoming ready."));
+            case EventStoreSubscriptionReadiness.Outcome.TimedOut when throwIfNotReady:
+                throw new TimeoutException($"Subscription '{definition.Identifier}' did not become ready within {readiness.Timeout.TotalMilliseconds}ms");
+            case EventStoreSubscriptionReadiness.Outcome.Superseded:
+                logger?.SubscriptionSuperseded(target, definition.Identifier.Value);
+                break;
+            case EventStoreSubscriptionReadiness.Outcome.TimedOut:
+                logger?.SubscriptionNotReady(target, definition.Identifier.Value, options.Value.Observers.SubscriptionReadyTimeout);
+                break;
+        }
+    }
+
+    async Task Reconcile(string target, EventStoreSubscriptionId id, IEventStoreSubscriptionsManager manager, ConceptsEventStoreSubscriptionDefinition? definition)
+    {
+        try
+        {
+            if (definition is null)
+            {
+                await manager.Remove(id);
+                return;
+            }
+
+            await manager.Add(definition);
+            await manager.SourceEventStoreAdded(definition.SourceEventStore);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The committed log is the acknowledgement. Reconciliation can catch up separately.
+            logger?.SubscriptionReconcileFailed(ex, target, id.Value);
+        }
+    }
 
     /// <summary>
     /// Gets the authenticated caller as the creator, only while ownership is enforced and the caller can be identified.
@@ -296,11 +366,7 @@ internal sealed class EventStoreSubscriptions(
             var signed = EventStoreSubscriptionProvenance.Sign(proof!, targetEventStore, @namespace, subscription, predecessor, added);
             var type = typeof(EventStoreSubscriptionAdded).GetEventType();
             var @event = new EventToAppend(EventSourceType.Default, subscription, EventStreamType.All, EventStreamId.Default, type, [], serializer.Serialize(signed));
-            var scopes = new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope>
-            {
-                [subscription] = new(predecessor, EventSourceId: true, EventStreamType: null, EventStreamId: null, EventSourceType: null, EventTypes: EventStoreSubscriptionProvenance.ScopeTypes)
-            });
-            var result = await eventSequence.AppendMany([@event], CorrelationId.New(), [], CausedBy(), scopes);
+            var result = await eventSequence.AppendMany([@event], CorrelationId.New(), [], CausedBy(), WithdrawalDecision.ScopeFor(subscription, predecessor));
             if (result.HasConcurrencyViolations) continue;
             if (!result.IsSuccess || !result.ConcurrencyCheckPerformed) throw new InvalidOperationException("The proven event store subscription could not be appended.");
             return result.SequenceNumbers.Single();
@@ -308,4 +374,6 @@ internal sealed class EventStoreSubscriptions(
 
         throw new InvalidOperationException("The event store subscription changed repeatedly; retry the operation.");
     }
+
+    sealed record RegistrationTarget(string Name, IEventSequence Sequence, IEventStoreSubscriptionsManager Manager, EventStoreSubscriptionHistory History);
 }

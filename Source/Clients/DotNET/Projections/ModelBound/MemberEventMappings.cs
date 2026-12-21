@@ -167,11 +167,16 @@ internal sealed class MemberEventMappings(Func<Type, EventType> getOrCreateEvent
         var fromDefinition = targetFrom.GetOrCreateFromDefinition(getOrCreateEventType(eventType));
         fromDefinition.UpdateOnly |= attr is IFromEventAttribute { UpdateOnly: true };
 
-        var key = (attr as IKeyedAttribute)?.Key;
-        if (!string.IsNullOrEmpty(key))
+        if (ModelBoundCompositeKey.Read(attr) is { } compositeKey)
         {
-            PropertyValidator.ValidatePropertyExists(eventType, key);
-            fromDefinition.Key = ProjectionPropertyPaths.Resolve(key, namingPolicy, ProjectionPathRole.Source);
+            var key = ModelBoundCompositeKey.Build(eventType, compositeKey, namingPolicy);
+            ModelBoundCompositeKey.EnsureMatchingParts($"mapping from '{eventType.Name}'", fromDefinition.Key, key);
+            fromDefinition.Key = key;
+        }
+        else if (attr is IKeyedAttribute { Key.Length: > 0 } keyedAttribute)
+        {
+            PropertyValidator.ValidatePropertyExists(eventType, keyedAttribute.Key);
+            fromDefinition.Key = ProjectionPropertyPaths.Resolve(keyedAttribute.Key, namingPolicy, ProjectionPathRole.Source);
         }
 
         var parentKey = (attr as IFromEventAttribute)?.ParentKey;

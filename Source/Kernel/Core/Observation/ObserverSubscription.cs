@@ -91,6 +91,11 @@ public record ObserverSubscription(
     public bool DeliversPartitionPages => SubscriberType.IsAssignableTo(typeof(IObserverPartitionPageSubscriber));
 
     /// <summary>
+    /// Gets a value indicating whether a client reactor or reducer that did not declare page delivery serves this subscription.
+    /// </summary>
+    public bool IsClientWithoutPageDelivery => IsSubscribed && SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient)) && !DeliversPartitionPages;
+
+    /// <summary>
     /// Gets a value indicating whether the subscriber is served by a single activation for the whole observer.
     /// </summary>
     public bool IsUnpartitioned => SubscriberType.IsAssignableTo(typeof(IUnpartitionedObserverSubscriber));

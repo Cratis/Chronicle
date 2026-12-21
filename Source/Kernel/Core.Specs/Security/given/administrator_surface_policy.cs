@@ -49,6 +49,7 @@ public static class administrator_surface_policy
         ["Cratis.Chronicle.Events.Constraints.Operator.ConstraintReindexCapability"] = WellKnownAuthorizationPolicies.AdministratorOperations,
         ["Cratis.Chronicle.Jobs.StopJobWithResult"] = WellKnownAuthorizationPolicies.AdministratorOperations,
         ["Cratis.Chronicle.Jobs.ResumeJob"] = WellKnownAuthorizationPolicies.AdministratorOperations,
+        ["Cratis.Chronicle.EventTypes.RerunEventTypeGenerationBackfill"] = WellKnownAuthorizationPolicies.Administrator,
         ["Cratis.Chronicle.Jobs.ResumeJobWithResult"] = WellKnownAuthorizationPolicies.AdministratorOperations,
         ["Cratis.Chronicle.Jobs.DeleteJob"] = WellKnownAuthorizationPolicies.AdministratorOperations,
         ["Cratis.Chronicle.Observation.ReplayObserver"] = WellKnownAuthorizationPolicies.AdministratorOperations,
