@@ -376,6 +376,13 @@ public class ChronicleOptions : IValidatableObject
                 "ReadModels.MaxBatchSize must be greater than zero.",
                 [$"{nameof(ReadModels)}.{nameof(ReadModels.MaxBatchSize)}"]);
         }
+
+        if (ReadModels.MaxSnapshotsPerPage <= 0)
+        {
+            yield return new ValidationResult(
+                "ReadModels.MaxSnapshotsPerPage must be greater than zero.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.MaxSnapshotsPerPage)}"]);
+        }
     }
 
     IEnumerable<ValidationResult> ValidatePatternDetection()

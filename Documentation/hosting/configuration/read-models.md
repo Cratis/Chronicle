@@ -2,7 +2,7 @@
 title: Configure read models in Cratis Chronicle Server
 description: Configure Cratis Chronicle Server read model replay retention and write batch sizes, and understand retention behavior and generation limits.
 ---
-Read model configuration controls how many revert containers Chronicle keeps after a read model is replayed, and the batch size read-model writes are split at. This page describes what Chronicle does today, including what it does not do.
+Read model configuration controls how many revert containers Chronicle keeps after a read model is replayed, the batch size read-model writes are split at, and the page size for bounded snapshot queries. This page describes what Chronicle does today, including what it does not do.
 
 ## Example configuration
 
@@ -11,6 +11,7 @@ Read model configuration controls how many revert containers Chronicle keeps aft
   "readModels": {
     "replayedVersionsToKeep": 1,
     "maxBatchSize": 500,
+    "maxSnapshotsPerPage": 100,
     "guardSinkWritesOnWatermark": true
   }
 }
@@ -20,6 +21,7 @@ Read model configuration controls how many revert containers Chronicle keeps aft
 | --- | --- | --- | --- |
 | replayedVersionsToKeep | number | 1 | Number of replay occurrences to keep per read model. `snapshotsToKeep` is an alias that sets the same value. |
 | maxBatchSize | number | 500 | Maximum number of items per read-model batch. Must be greater than zero |
+| maxSnapshotsPerPage | number | 100 | Maximum snapshot limit and default page size for bounded snapshot requests. Must be greater than zero. Requests without bounds are unaffected. |
 | rollbackWindow | timespan | `1.00:00:00` | How long retired generations keep following for rollback; applies only with `features.projectionGenerations` enabled |
 | maxFollowingRetiredGenerations | number | 1 | Maximum retired generations that keep following; applies only with `features.projectionGenerations` enabled |
 | guardSinkWritesOnWatermark | boolean | true | Makes a read model write conditional on the incoming event advancing the read model's last handled event sequence number, so a re-delivered event after a crash is a no-op instead of being folded in twice. Chronicle requests the guard for read models keyed by event source id. A projection that collapses several event sources onto one document (a constant key or a key read from event content) and holds only root property mappings, such as counters, is written exactly once instead: Chronicle records the last event applied for each partition in the `__cratis_sink_applied` collection, in the same transaction as the document, so a redelivered event or a retried failed partition is neither counted twice nor lost. The in-memory sink does the same under one lock. That needs a MongoDB replica set or mongos; on a standalone server the write is unguarded and the kernel logs a warning. The SQL sink does not keep these positions yet: a collapsing projection on SQL is written unguarded and the kernel logs an error naming the projection. A collapsing projection with joins, children or removals is not guarded. Set it to `false` only to restore the behavior of earlier versions. See [Step checkpoints](job-throttling.md#step-checkpoints) |

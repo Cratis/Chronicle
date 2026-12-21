@@ -73,4 +73,9 @@ public static class KernelCapabilities
     /// is the expected one. This is for discovery; a kernel without it answers that operation as unimplemented and removes nothing.
     /// </summary>
     public const string NamespaceRemovalIncarnations = "namespace-removal-incarnations";
+
+    /// <summary>
+    /// The kernel supports bounded and paged read model snapshot queries.
+    /// </summary>
+    public const string BoundedReadModelSnapshots = "bounded-read-model-snapshots";
 }

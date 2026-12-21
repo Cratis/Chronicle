@@ -6,7 +6,10 @@ using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
+using Cratis.Chronicle.Contracts.Clients;
+using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Contracts.ReadModelExplorer;
 using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Events;
@@ -257,6 +260,34 @@ public partial class ReadModels(
     }
 
     /// <inheritdoc/>
+    public async Task<ReadModelSnapshotPage<TReadModel>> GetSnapshotsById<TReadModel>(ReadModelKey readModelKey, ReadModelSnapshotRange range)
+    {
+        ReadProtectionGuard.Read(nameof(GetSnapshotsById));
+        var readModelType = typeof(TReadModel);
+        EventStreamReadModel.RequireStreamScope(readModelType);
+
+        if (eventStore.Connection is not IKernelCapabilities { CapabilitiesAreKnown: true } capabilities ||
+            !capabilities.Capabilities.Contains(KernelCapabilities.BoundedReadModelSnapshots))
+        {
+            throw new ReadModelSnapshotsCannotBeBounded(readModelType, "the connected kernel does not advertise bounded snapshots");
+        }
+
+        if (projections.HasFor<TReadModel>())
+        {
+            return await GetSnapshotPage<TReadModel>(GetEventSequenceIdFor(readModelType), readModelKey, range);
+        }
+
+        if (reducers.HasReducerFor(readModelType))
+        {
+            var handler = reducers.GetHandlerForReadModelType(readModelType);
+            var page = await GetSnapshotPage<TReadModel>(handler.EventSequenceId, readModelKey, range);
+            return page with { Snapshots = await ReleaseSnapshotInstances(page.Snapshots) };
+        }
+
+        throw new UnknownReadModel(readModelType);
+    }
+
+    /// <inheritdoc/>
     public ISubject<IEnumerable<TReadModel>> Observe<TReadModel>(Expression<Func<TReadModel, bool>>? filter = null)
     {
         ReadProtectionGuard.Read(nameof(Observe));
@@ -356,6 +387,27 @@ public partial class ReadModels(
     /// <inheritdoc/>
     public Task<IEnumerable<TReadModel>> Release<TReadModel>(IEnumerable<TReadModel> instances) => _releaser.Release(instances);
 
+    static Exception SnapshotFailureFor(QueryResult<IEnumerable<ReadModelSnapshotResponse>> response, Type readModelType)
+    {
+        foreach (var message in response.ExceptionMessages)
+        {
+            var refusal = message switch
+            {
+                ReadModelSnapshotErrorCodes.RangeInvalid => ReadModelSnapshotRefusalReason.RangeInvalid,
+                ReadModelSnapshotErrorCodes.LimitInvalid => ReadModelSnapshotRefusalReason.LimitInvalid,
+                ReadModelSnapshotErrorCodes.ContinuationInvalid => ReadModelSnapshotRefusalReason.ContinuationInvalid,
+                ReadModelSnapshotErrorCodes.ContinuationStale => ReadModelSnapshotRefusalReason.ContinuationStale,
+                _ => (ReadModelSnapshotRefusalReason?)null
+            };
+            if (refusal is { } reason)
+            {
+                return new ReadModelSnapshotsRefused(reason, readModelType);
+            }
+        }
+
+        return new QueryFailed(response.ValidationResults, response.ExceptionMessages, response.ExceptionStackTrace);
+    }
+
     /// <summary>
     /// Gets the observer type and identifier for a read model handler.
     /// </summary>
@@ -423,6 +475,41 @@ public partial class ReadModels(
             snapshot.Events.ToClient(eventStore.Name, eventStore.Namespace, eventTypes, jsonSerializerOptions),
             snapshot.Occurred,
             snapshot.CorrelationId)).ToList();
+    }
+
+    async Task<ReadModelSnapshotPage<TReadModel>> GetSnapshotPage<TReadModel>(
+        EventSequenceId eventSequenceId,
+        ReadModelKey readModelKey,
+        ReadModelSnapshotRange range)
+    {
+        var response = await _chronicleServicesAccessor.Services.ReadModelExplorer.AllSnapshotsForReadModel(
+            new AllSnapshotsForReadModelRequest
+            {
+                EventStore = eventStore.Name,
+                Namespace = eventStore.Namespace,
+                ReadModel = typeof(TReadModel).GetReadModelIdentifier(),
+                ReadModelKey = readModelKey,
+                EventSequenceId = eventSequenceId,
+                From = range.From?.Value,
+                To = range.To?.Value,
+                Limit = range.Limit,
+                ContinuationToken = range.ContinuationToken?.Value
+            });
+
+        if (!response.IsSuccess)
+        {
+            throw SnapshotFailureFor(response, typeof(TReadModel));
+        }
+
+        var data = response.Data.ToList();
+        var token = data.LastOrDefault()?.ContinuationToken;
+        return new(
+            [.. data.Select(snapshot => new ReadModelSnapshot<TReadModel>(
+                JsonSerializer.Deserialize<TReadModel>(snapshot.Instance, jsonSerializerOptions)!,
+                snapshot.Events.ToClient(eventStore.Name, eventStore.Namespace, eventTypes, jsonSerializerOptions),
+                snapshot.Occurred,
+                snapshot.CorrelationId))],
+            string.IsNullOrEmpty(token) ? null : new(token));
     }
 
     /// <summary>
