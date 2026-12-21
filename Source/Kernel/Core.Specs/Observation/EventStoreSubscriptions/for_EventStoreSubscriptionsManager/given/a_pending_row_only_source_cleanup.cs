@@ -71,6 +71,7 @@ public class a_pending_row_only_source_cleanup : Specification
     {
         await _originalSilo.DeactivateAsync(_manager);
         var nextSilo = new TestKitSilo();
+
         // Carry only durable storage and reminders over to the new manager, not its grain state or pending sources.
         nextSilo.AddService<IReminderRegistry>(_originalSilo.ReminderRegistry);
         nextSilo.AddService(_storage);

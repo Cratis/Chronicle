@@ -1337,7 +1337,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             Occurrences = callInvoker.CreateGrpcService<Contracts.Occurrences.IOccurrences>(clientFactory),
             Imports = callInvoker.CreateGrpcService<Contracts.Imports.IImports>(clientFactory),
             Branches = callInvoker.CreateGrpcService<Contracts.Branches.IBranches>(clientFactory),
-            Federation = callInvoker.CreateGrpcService<Contracts.Federation.IFederation>(clientFactory)
+            Federation = callInvoker.CreateGrpcService<Contracts.Federation.IFederation>(clientFactory),
+            EventStoreSubscriptionContributions = callInvoker.CreateGrpcService<Contracts.Observation.EventStoreSubscriptions.IEventStoreSubscriptionContributions>(clientFactory)
         };
     }
 

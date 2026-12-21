@@ -55,6 +55,17 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion HeldBackDeliveries = new(19, 254, 0);
 
     /// <summary>
+    /// Gets the first release that folds and writes event store subscription contributions (#6973).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo neither reads nor folds the contribution events and computes proof predecessors without them, so a contribution
+    /// is accepted only while every silo runs one release at or after this one. Placeholder: it is deliberately out of reach of every
+    /// published release, so the contribution commands refuse with NotYetAvailable until the real release is set.
+    /// </remarks>
+    // TODO(R-CHR): set at fold/cut
+    public static readonly SemanticVersion SubscriptionContributions = new(999, 999, 999);
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>
