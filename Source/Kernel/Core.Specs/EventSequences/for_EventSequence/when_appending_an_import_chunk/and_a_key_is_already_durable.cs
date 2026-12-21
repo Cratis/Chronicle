@@ -14,7 +14,7 @@ public class and_a_key_is_already_durable : given.an_event_sequence_with_imports
     void Establish()
     {
         var input = Input(ImportEvents(_keys)[0].Event) with { Identity = _keys[0]!.Identity };
-        _durable[_keys[0]!.Identity] = new(5, AppendFingerprint.Compute(input, []).AsT0.Format());
+        _durable[_keys[0]!.Identity] = new(5, AppendFingerprint.Compute(input, []).GetResult().Format());
         _stateStorage.State.SequenceNumber = 6;
     }
 

@@ -57,4 +57,4 @@ export function SupportDesk({ topics, topicsStatus, messages, messagesStatus, se
 <ChatMessageBody body={message.body} mentions={message.mentions} />
 ```
 
-It renders plain text, not HTML or Markdown. Each supplied mention found in the text gets the `cratis-chat-message__mention` class and `data-kind`; other text is unchanged. Omit `mentions` when the body has none.
+It renders plain text, not HTML or Markdown. Each supplied mention found in the text gets the `cratis-chat-message__mention` class and `data-kind`. The attribute is omitted when a person and an agent in `mentions` share that name, ignoring case. Other text is unchanged. Omit `mentions` when the body has none.

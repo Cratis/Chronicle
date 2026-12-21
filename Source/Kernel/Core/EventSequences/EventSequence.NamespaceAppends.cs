@@ -100,7 +100,7 @@ public partial class EventSequence : IDisposable
         var result = await bound.AppendMany(events);
         return result.TryGetError(out var failure)
             ? (Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>)failure.AsT0
-            : Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(result.AsT0);
+            : Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(result.GetResult());
     }
 
     bool CanSettleAppendFailure(Exception error) =>

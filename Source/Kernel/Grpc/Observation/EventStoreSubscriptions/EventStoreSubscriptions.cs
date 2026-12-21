@@ -187,6 +187,11 @@ internal sealed partial class EventStoreSubscriptions(
 
         foreach (var subscription in request.Subscriptions)
         {
+            if ((subscription.EventTypes?.Count ?? 0) == 0)
+            {
+                logger?.SubscriptionWithoutEventTypes(target, subscription.Identifier, subscription.SourceEventStore);
+            }
+
             var definition = ToDefinition(subscription, creator);
             var (sequence, revision) = await Register(destination, definition, creator, withRevisions);
             await Reconcile(target, definition.Identifier, manager, definition);
@@ -311,8 +316,8 @@ internal sealed partial class EventStoreSubscriptions(
                 return;
             }
 
+            // Reconcile this registration even on reconnect; a source-wide refresh would repeat work for the whole batch.
             await manager.Add(definition);
-            await manager.SourceEventStoreAdded(definition.SourceEventStore);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -324,9 +329,11 @@ internal sealed partial class EventStoreSubscriptions(
     /// <summary>
     /// Gets the authenticated caller as the creator, only while ownership is enforced and the caller can be identified.
     /// </summary>
-    PrincipalKey? ProvenCreator(CallContext context)
+    PrincipalKey? ProvenCreator(CallContext context) =>
+        options.Value.Authentication.EnforceStoreEntitlements && proof is not null ? IdentifiedCaller(context) : null;
+
+    PrincipalKey? IdentifiedCaller(CallContext context)
     {
-        if (!options.Value.Authentication.EnforceStoreEntitlements || proof is null) return null;
         var holder = PrincipalKey.From(SystemStoreGuard.HttpContextFor(context)?.User ?? httpContextAccessor?.HttpContext?.User, options.Value.Authentication);
         return holder.IsUnidentified || string.IsNullOrWhiteSpace(holder.Subject) ? null : holder;
     }

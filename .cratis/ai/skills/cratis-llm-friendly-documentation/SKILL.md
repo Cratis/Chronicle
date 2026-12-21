@@ -43,9 +43,7 @@ robots and sitemaps. Use `cratis-engineering-docs-authoring` for one page's
 structure and prose, and `cratis-documentation-writing` for reader journeys.
 
 Site publishing itself has no SDK-specific steps. For an application question,
-use the skill that owns the application mechanism:
-
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+use the skill that owns the application mechanism.
 
 A public index or export does not prove crawler adoption, better answers or
 that the export fits a model's context window.

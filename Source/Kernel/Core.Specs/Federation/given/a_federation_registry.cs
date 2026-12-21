@@ -37,6 +37,7 @@ public class a_federation_registry : Specification
     protected Func<EventType, JsonObject, AppendResult?>? _pendingAppend;
     protected Func<object, AppendResult?>? _objectAppend;
     protected Func<Task>? _beforeScopedIdentityAppend;
+    protected Func<Task>? _beforeDialAppend;
     IEventSequenceStorage _events;
     IEventSerializer _serializer;
     IGrainFactory _grainFactory;
@@ -70,10 +71,15 @@ public class a_federation_registry : Specification
             Arg.Any<EventSourceType?>(),
             Arg.Any<EventStreamType?>(),
             Arg.Any<EventStreamId?>())
-            .Returns(call =>
+            .Returns(async call =>
             {
                 var content = call.Arg<object>();
-                return Task.FromResult(_objectAppend?.Invoke(content) ?? Store(call.Arg<EventSourceId>(), content));
+                if (content is FederationDialConfigured && _beforeDialAppend is { } beforeAppend)
+                {
+                    await beforeAppend();
+                }
+
+                return _objectAppend?.Invoke(content) ?? Store(call.Arg<EventSourceId>(), content);
             });
 
         _eventLog.Append(
@@ -102,17 +108,29 @@ public class a_federation_registry : Specification
                         await _beforeScopedIdentityAppend();
                     }
 
-                    var scope = call.Arg<ConcurrencyScope>();
-                    var tail = Matching(scope.EventTypes).LastOrDefault(_ => !scope.EventSourceId || _.Context.EventSourceId == source);
-                    return scope.ShouldBeValidated && tail is not null && (scope.ExpectsNoMatchingEvent || tail.Context.SequenceNumber > scope.SequenceNumber)
-                        ? AppendResult.Failed(CorrelationId.New(), new ConcurrencyViolation(source, scope.SequenceNumber, tail.Context.SequenceNumber))
-                        : Store(source, content.Deserialize<FederationIdentityInstalled>()!);
+                    return AppendScoped(source, content.Deserialize<FederationIdentityInstalled>()!, call.Arg<ConcurrencyScope>());
                 }
 
-                var clrType = type.Id.Value == nameof(FederationPendingKeyStaged)
-                    ? typeof(FederationPendingKeyStaged)
-                    : typeof(FederationPendingKeyCleared);
-                return _pendingAppend?.Invoke(type, content) ?? Store(source, content.Deserialize(clrType)!);
+                var clrType = type.Id.Value switch
+                {
+                    nameof(FederationPendingKeyStaged) => typeof(FederationPendingKeyStaged),
+                    nameof(FederationPendingKeyCleared) => typeof(FederationPendingKeyCleared),
+                    nameof(FederationDialConfigured) => typeof(FederationDialConfigured),
+                    nameof(FederationPeerBound) => typeof(FederationPeerBound),
+                    nameof(FederationPeerUnbound) => typeof(FederationPeerUnbound),
+                    nameof(FederationGrantSet) => typeof(FederationGrantSet),
+                    nameof(FederationLinkRevoked) => typeof(FederationLinkRevoked),
+                    _ => throw new InvalidOperationException($"Unexpected event type {type.Id}")
+                };
+                if (clrType == typeof(FederationDialConfigured) && _beforeDialAppend is { } beforeAppend)
+                {
+                    await beforeAppend();
+                }
+
+                var deserialized = content.Deserialize(clrType)!;
+                return deserialized is FederationPendingKeyStaged or FederationPendingKeyCleared
+                    ? _pendingAppend?.Invoke(type, content) ?? Store(source, deserialized)
+                    : AppendScoped(source, deserialized, call.Arg<ConcurrencyScope>());
             });
 
         _events.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>>(), Arg.Any<EventSourceId>(), Arg.Any<EventSourceType>(), Arg.Any<EventStreamId>(), Arg.Any<EventStreamType>())
@@ -138,6 +156,14 @@ public class a_federation_registry : Specification
         new(id, _otherPin, "orders", namespaces ?? ["Default"], allPublic, eventTypes ?? [], false, FederationOrigin.Runtime);
 
     protected void Seed(string id, object content) => Store(id, content, false);
+
+    AppendResult AppendScoped(EventSourceId source, object content, ConcurrencyScope scope)
+    {
+        var tail = Matching(scope.EventTypes).LastOrDefault(_ => !scope.EventSourceId || _.Context.EventSourceId == source);
+        return scope.ShouldBeValidated && tail is not null && (scope.ExpectsNoMatchingEvent || tail.Context.SequenceNumber > scope.SequenceNumber)
+            ? AppendResult.Failed(CorrelationId.New(), new ConcurrencyViolation(source, scope.SequenceNumber, tail.Context.SequenceNumber))
+            : Store(source, content);
+    }
 
     AppendResult Store(EventSourceId id, object content, bool recordAppend = true)
     {

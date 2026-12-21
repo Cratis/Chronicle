@@ -387,7 +387,7 @@ public partial class EventSequenceStorage(
     public async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendMany(IEnumerable<EventToAppendToStorage> events)
     {
         var result = await AppendBatch(events, false);
-        return result.TryGetResult(out var appended) ? Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(appended) : result.AsT1.AsT0;
+        return result.TryGetResult(out var appended) ? Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(appended) : result.GetError().AsT0;
     }
 
     /// <inheritdoc/>
@@ -1307,6 +1307,13 @@ public partial class EventSequenceStorage(
         var options = new UpdateOptions { IsUpsert = true };
         if (session is null)
         {
+            // The merge still needs to discover this sequence after a primary election, even if later snapshots fail.
+            // A fenced save already has majority write concern at the transaction level.
+            if (Chronicle.EventSequences.EventSequence.IsBranchSequenceRegistration(state))
+            {
+                collection = collection.WithWriteConcern(WriteConcern.WMajority);
+            }
+
             await collection.UpdateOneAsync(filter, update, options, cancellationToken).ConfigureAwait(false);
             return;
         }

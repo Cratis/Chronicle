@@ -183,7 +183,7 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     async Task<JobId> StartNewJob(TRequest request)
     {
         var jobTypes = JobTypes.Instance;
-        var jobType = jobTypes is not null && jobTypes.GetFor(typeof(TJob)).TryPickT0(out var registeredType, out _)
+        var jobType = jobTypes is not null && jobTypes.GetFor(typeof(TJob)).TryGetResult(out var registeredType)
             ? registeredType
             : (JobType)typeof(TJob);
         var observerKey = request.ObserverKey;

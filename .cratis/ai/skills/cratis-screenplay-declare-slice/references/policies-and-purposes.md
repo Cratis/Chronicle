@@ -125,6 +125,7 @@ role Operator
 - `description "<text>"` is shown to whoever assigns the role.
 - `carries <Role>` (one line each) gives the holder the carried role too. A role cannot carry itself, directly or through others.
 - `operator only` means only the operator of the application may assign it, never a tenant access administrator. Written once, with nothing indented under it.
+- Only an `operator only` role may carry another `operator only` role, directly or through other roles (`PLAY1258`, error). Remove the carry, or mark the carrying role `operator only` if only the operator should assign it.
 - A role written `prefix:name` belongs to another system. Cratis Identity owns `cratis-identity:access-administrator` (assign roles to people, groups and machine callers in a tenant) and `cratis-identity:access-reader` (see who holds which role). Do not declare them; carry them or require them in a policy.
 - Once the application declares any role, a `require role` or `carries` naming an undeclared role without a `prefix:` is warned (`PLAY1227`); personas are checked through their policies. An application with no `role` is not checked.
 - Errors: `PLAY1224` malformed declaration, `PLAY1225` declared twice, `PLAY1226` carries itself.

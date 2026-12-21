@@ -35,7 +35,7 @@ public class and_scope_expects_no_matching_event_but_one_arrived_first : given.a
     async Task Because() => _result = await _validator.Validate(_eventSourceId, _scope);
 
     [Fact] void should_report_a_violation() => _result.HasValue.ShouldBeTrue();
-    [Fact] void should_report_the_event_source_it_was_validating() => _result.AsT0.EventSourceId.ShouldEqual(_eventSourceId);
-    [Fact] void should_report_that_it_expected_no_event_to_exist() => _result.AsT0.ExpectedSequenceNumber.ShouldEqual(EventSequenceNumber.BeforeFirst);
-    [Fact] void should_report_the_sequence_number_of_what_is_there_instead() => _result.AsT0.ActualSequenceNumber.Value.ShouldEqual(7UL);
+    [Fact] void should_report_the_event_source_it_was_validating() => _result.GetValue().EventSourceId.ShouldEqual(_eventSourceId);
+    [Fact] void should_report_that_it_expected_no_event_to_exist() => _result.GetValue().ExpectedSequenceNumber.ShouldEqual(EventSequenceNumber.BeforeFirst);
+    [Fact] void should_report_the_sequence_number_of_what_is_there_instead() => _result.GetValue().ActualSequenceNumber.Value.ShouldEqual(7UL);
 }

@@ -28,7 +28,7 @@ public class and_an_event_has_multiple_generations(ReplicaSetMongoDBFixture fixt
             GenerationalContent = new Dictionary<EventTypeGeneration, ExpandoObject> { [EventTypeGeneration.First] = _original, [new EventTypeGeneration(2)] = upcast },
             ContentHashes = new Dictionary<EventTypeGeneration, EventHash> { [EventTypeGeneration.First] = "original-hash", [new EventTypeGeneration(2)] = "migrated-hash" }
         };
-        _acknowledged = (await _storage.AppendMany([@event])).AsT0.Single();
+        _acknowledged = (await _storage.AppendMany([@event])).GetResult().Single();
         _stored = await _collection.Find(FilterDefinition<Event>.Empty).SingleAsync();
     }
 
