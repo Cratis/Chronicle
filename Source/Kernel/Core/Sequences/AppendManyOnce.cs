@@ -78,7 +78,7 @@ public record AppendManyOnce(
             return Failed(correlationId, error);
         }
 
-        var conjunctions = scopes.AsT0;
+        var conjunctions = scopes.GetResult();
         if (conjunctions.HasRepeatedIds)
         {
             return Failed(correlationId, new AppendError("Keyed appends do not support several concurrency scopes for the same event source. Nothing was written."));

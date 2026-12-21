@@ -278,9 +278,10 @@ session does not trigger another `PreToolUse` check.
 The authoring setup (`yarn workspace @cratis/harness-setup run setup`) links
 `.codex/hooks.json` to the corpus asset, repairs owned stale links, and refuses occupied
 parents or user-owned hook files, even with `--force`. It leaves other Codex configuration
-alone. **Consumer activation through `cratis ai install/update` is not delivered by this
-adapter**: the CLI's Codex installation plan needs a separate change. Authoring setup
-and isolated fixtures are not evidence of installed or end-to-end Codex runtime coverage.
+alone. In consumer repositories, `cratis ai install` and `update` link `.codex/hooks.json`
+to this adapter, and Codex asks the user to review and trust it. When the repository owns
+that file, the CLI keeps it and warns that the guards are not active. Authoring setup
+and isolated fixtures are not evidence of end-to-end Codex runtime coverage.
 
 The bridge runs the store-mutation, secrets, PR-body and shell-write guards through
 Bash, using the payload's working directory and inherited environment. It never executes
@@ -584,6 +585,7 @@ Cratis AI repository pins each row with JSON-only invocations (no candidate text
 | Copy option integrity (`cp`, `rsync`) | Both guards check that active globs cannot supply options. A literal `./` or `dir/` prefix keeps the first character from being `-`. Simple unprefixed `*`/`?` source globs can still work in plain commands with known roles and a supplied absolute `cwd`, after a bounded clean filename check. | Globs that can supply an option, even after `--`. The secrets guard does not use the filename check to admit option-value or destination globs. | Changes to filenames after the check |
 | Metadata reader option integrity (`ls`, `stat`, `test`, `[`) | The secrets guard allows the exact metadata options below in a single command naming a protected path. | Unknown options, unreviewed `test` expressions, recursive/dereference flags, and active globs that could supply options even after `--`. | Behavior of shadowing executables or options added by aliases |
 | Wrappers and shell entry points | Modeled wrappers (`env`, `nice`, `sudo`, `timeout`, …) and literal nested `sh -c` bodies | Protected inline-interpreter vocabulary; executable heredocs; uncertain destructive wrapper context | Dynamic code, external scripts, generated stdin, custom wrappers, archive file-list (`-T`) contents |
+| zsh glob qualifiers | Ordinary qualifiers such as `(.)` and `(/)` and patterns with quoted or escaped parentheses, subject to the usual operand checks | The secrets guard refuses qualifiers that run code or contain quoting or expansion, including in nested shell commands. It also refuses parameter forms that enable glob substitution or re-expand values. Quote the whole literal pattern or list the files first. | General zsh expansion and option state |
 
 The copy check does not authorize the transfer. Even with `./`, the secrets guard still checks for
 protected sources, and the shell-write guard independently checks write scope.
@@ -606,9 +608,20 @@ safe. Use an anchored operand such as `./?x` instead. A pattern whose first char
 than `-` (such as the zsh group `.(e)nv`) is anchored; one ending in `)` (a zsh glob qualifier), or combining a group with a brace expansion, is not. The exception does not extend to `file`, `du`, `wc`,
 `readlink` or `realpath`; their existing protected-reference checks remain in effect.
 
-Remaining redesign (a command-shape allowlist per tool family, argument-file and dynamic-code handling, a
-recovered #1222 shape inventory) stays on #1223. Shipped hook changes reach a consuming repository through
-`cratis ai update`.
+#### Recorded shapes (#1222)
+
+| Shape | Decision |
+|---|---|
+| A. Literal symlink operands | Covered. Decoded paths, including quoted names with spaces, use the same credential path rules for the target. |
+| B. Ancestors of mounted secret roots | Refused for recursive search, `find` with a content-reading action, and archive creation. |
+| C. Environment and runtime inspection | Refused for bare `declare`/`typeset`, the recorded `env` wrappers and interpreter environment forms, unfiltered `nerdctl inspect`, and per-thread procfs environment reads. |
+| D. Recursive searches | Recursive `grep`, widened `rg` and `ag`, and `git grep --no-index` or `--untracked` require a clean result from a bounded, breadth-first filename scan. Use plain `rg` for its default hidden and ignored file handling, or add `--exclude`/`--exclude-dir` to `grep` (an explicit root is still checked). `rg --pre`, `--pre-glob`, and `RIPGREP_CONFIG_PATH` settings are refused. Tracked-file discovery by broad `git grep` is out of scope; that content is already part of the repository. |
+| E. Credential stores | Refused for the recorded GitHub CLI, Hub, .NET user secrets, NuGet, Maven, Google Cloud and 1Password CLI paths, including tilde, absolute home, home-variable and recorded glob spellings. |
+| F. Interpreter preload settings | Refused on matching interpreter invocations, whether set on the invocation or earlier in the same command line. Includes Node preload options, Perl and Ruby startup and library settings, and Python startup and module search settings. Expanded values are not evaluated. Plain Node memory sizing is unchanged. |
+| G. Copy option integrity | Refused when `cp` or `rsync` operands can supply an option. Anchored operands still undergo source checks. |
+
+Remaining redesign (a command-shape allowlist per tool family, argument-file and dynamic-code handling)
+stays on #1223. Shipped hook changes reach a consuming repository through `cratis ai update`.
 
 ### Read-only admissions and deliberate refusals (#1255)
 

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Observation;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.ReadModels;
 
@@ -10,7 +11,15 @@ namespace Cratis.Chronicle.ReadModels;
 /// </summary>
 /// <param name="maxConcurrency">The maximum number of running invocations.</param>
 /// <param name="maxPendingInvocations">The maximum number of pending invocations.</param>
-internal sealed class ReadModelReactorDispatcher(int maxConcurrency, int maxPendingInvocations) : IDisposable
+/// <param name="pendingWaitTimeout">How long a producer waits for room before its invocation is admitted above the limit.</param>
+/// <param name="logger">The <see cref="ILogger{T}"/> for logging.</param>
+/// <param name="timeProvider">The <see cref="TimeProvider"/> measuring the wait.</param>
+internal sealed class ReadModelReactorDispatcher(
+    int maxConcurrency,
+    int maxPendingInvocations,
+    TimeSpan pendingWaitTimeout,
+    ILogger<ReadModelReactors> logger,
+    TimeProvider timeProvider) : IDisposable
 {
     readonly object _sync = new();
     readonly Dictionary<Key, Queue<Invocation>> _invocations = [];
@@ -18,19 +27,25 @@ internal sealed class ReadModelReactorDispatcher(int maxConcurrency, int maxPend
     int _running;
     int _pending;
     bool _stopped;
+    bool _overLimit;
 
     /// <summary>
-    /// Enqueues an invocation. Blocks the producer when the pending queue is full; only disposal discards work.
+    /// Enqueues an invocation. Blocks the producer while the pending queue is full, for at most the wait timeout,
+    /// then admits the invocation above the limit; only disposal discards work.
     /// </summary>
     /// <param name="key">The reactor, read model type and model key of the change.</param>
     /// <param name="dispatch">The invocation to run.</param>
     public void Enqueue(Key key, Func<Task> dispatch)
     {
+        var warn = false;
         lock (_sync)
         {
-            while (!_stopped && _pending == maxPendingInvocations)
+            // Once an episode has timed out, admit without waiting until the queue drains below the limit again.
+            if (!WaitForRoom())
             {
-                Monitor.Wait(_sync);
+                // Open the episode and release the other waiting producers into it, so it warns only once.
+                _overLimit = warn = true;
+                Monitor.PulseAll(_sync);
             }
 
             if (_stopped)
@@ -48,6 +63,11 @@ internal sealed class ReadModelReactorDispatcher(int maxConcurrency, int maxPend
             _pending++;
             ScheduleNext();
         }
+
+        if (warn)
+        {
+            logger.ReadModelReactorQueueAdmittedOverLimit(maxPendingInvocations, pendingWaitTimeout);
+        }
     }
 
     /// <summary>
@@ -62,6 +82,30 @@ internal sealed class ReadModelReactorDispatcher(int maxConcurrency, int maxPend
             _ready.Clear();
             Monitor.PulseAll(_sync);
         }
+    }
+
+    bool WaitForRoom()
+    {
+        // Called under _sync. Returns false when the wait timed out with the queue still full and no episode open.
+        var started = timeProvider.GetTimestamp();
+        while (!_stopped && !_overLimit && _pending >= maxPendingInvocations)
+        {
+            if (pendingWaitTimeout == Timeout.InfiniteTimeSpan)
+            {
+                Monitor.Wait(_sync);
+                continue;
+            }
+
+            var remaining = pendingWaitTimeout - timeProvider.GetElapsedTime(started);
+            if (remaining <= TimeSpan.Zero)
+            {
+                return false;
+            }
+
+            Monitor.Wait(_sync, remaining);
+        }
+
+        return true;
     }
 
     void ScheduleNext()
@@ -84,8 +128,10 @@ internal sealed class ReadModelReactorDispatcher(int maxConcurrency, int maxPend
             }
 
             var invocation = _invocations[key].Dequeue();
-            if (_pending-- == maxPendingInvocations)
+            if (--_pending == maxPendingInvocations - 1)
             {
+                // Room again: end any over-limit episode and wake the producers waiting for it.
+                _overLimit = false;
                 Monitor.PulseAll(_sync);
             }
 

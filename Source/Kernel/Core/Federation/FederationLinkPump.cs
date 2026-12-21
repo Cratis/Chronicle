@@ -44,9 +44,12 @@ public sealed class FederationLinkPump(
     IFederationDialClientFactory? dialClients = null,
     FederationServeClient? serveClient = null) : IDisposable
 {
+    static readonly TimeSpan _reissueCheck = TimeSpan.FromSeconds(2);
     readonly FederationConsumerTiming _timing = timing ?? FederationConsumerTiming.Default;
     readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     string? _dialSerial;
+    string? _deniedSerial;
+    DateTimeOffset _deniedUntil;
     FederationBindingState? _binding;
     IFederationPullConnection? _connection;
     HashSet<string>? _servedEventTypes;
@@ -153,6 +156,18 @@ public sealed class FederationLinkPump(
             return _timing.PollInterval;
         }
 
+        if (dials && _deniedUntil > _timeProvider.GetUtcNow())
+        {
+            // A denied dialer is retried rarely, unless it was given a new certificate meanwhile, as when a new enrollment code replaced a revoked
+            // one: that is checked often, because it is cheap, and the new certificate is tried at once.
+            if (await dialClients!.GetCurrentSerial() == _deniedSerial)
+            {
+                var remaining = _deniedUntil - _timeProvider.GetUtcNow();
+                return remaining < _reissueCheck ? remaining : _reissueCheck;
+            }
+        }
+
+        _deniedUntil = default;
         if (!_resumed)
         {
             await Resume(binding);
@@ -216,10 +231,17 @@ public sealed class FederationLinkPump(
                 logger.LinkDenied(bindingId);
                 if (Dials)
                 {
-                    status.RecordDialFailed("The producer denied the link");
+                    status.RecordDialDenied();
                 }
 
                 SetStatus(FederationBindingStates.Denied, "The producer denied the link");
+                if (Dials)
+                {
+                    _deniedSerial = _dialSerial;
+                    _deniedUntil = _timeProvider.GetUtcNow() + _timing.DeniedBackoff;
+                    return _timing.DeniedBackoff < _reissueCheck ? _timing.DeniedBackoff : _reissueCheck;
+                }
+
                 return _timing.DeniedBackoff;
 
             case FederatedEventBatchStatus.Throttled:

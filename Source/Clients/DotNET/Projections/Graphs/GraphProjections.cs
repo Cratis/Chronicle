@@ -123,7 +123,7 @@ internal sealed class GraphProjections(
             {
                 var activated = artifactsActivator.ActivateNonDisposable<IGraphProjection>(type);
                 if (activated.TryGetException(out var exception)) throw exception;
-                model = new GraphProjectionBuilder(namingPolicy).Build(activated.AsT0);
+                model = new GraphProjectionBuilder(namingPolicy).Build(activated.GetResult());
             }))
             {
                 continue;

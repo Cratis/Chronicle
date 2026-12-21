@@ -52,6 +52,13 @@ internal sealed class EventTypes(
             new global::Cratis.Chronicle.EventTypes.RegisterSingleEventType((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, request.Type));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::System.Guid>> RerunEventTypeGenerationBackfill(global::Cratis.Chronicle.Contracts.EventTypes.RerunEventTypeGenerationBackfillRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        CommandExecutor.Execute<global::Cratis.Choreography.Jobs.JobId, global::System.Guid>(
+            commandPipeline,
+            new global::Cratis.Chronicle.EventTypes.RerunEventTypeGenerationBackfill((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Events.EventTypeId)request.EventTypeId),
+            response => (global::System.Guid)response);
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.EventTypes.EventTypeDetailsResponse>>> AllEventTypeGenerations(global::Cratis.Chronicle.Contracts.EventTypes.AllEventTypeGenerationsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         QueryExecutor.Execute<IEnumerable<global::Cratis.Chronicle.Contracts.EventTypes.EventTypeDetailsResponse>>(
             callContext,

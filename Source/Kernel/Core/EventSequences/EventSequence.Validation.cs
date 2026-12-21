@@ -107,14 +107,14 @@ public partial class EventSequence
                 return eventSourceError;
             }
 
-            eventSourceType = resolvedEventSourceType.AsT0;
+            eventSourceType = resolvedEventSourceType.GetResult();
             var getValidAndCompliantEvent = await GetValidAndCompliantEvent(eventSourceType, eventSourceId, eventStreamType, eventStreamId, eventType, content, correlationId, subject);
             if (getValidAndCompliantEvent.TryGetError(out var error))
             {
                 return error;
             }
 
-            var (compliantEvent, compliantContent, constraintContext) = getValidAndCompliantEvent.AsT0;
+            var (compliantEvent, compliantContent, constraintContext) = getValidAndCompliantEvent.GetResult();
             using var concurrencyCheck = BeginConcurrencyValidation(eventSourceId, concurrencyScope);
             var maybeConcurrencyViolation = await ConcurrencyValidator.Validate(eventSourceId, concurrencyScope);
             if (maybeConcurrencyViolation.TryGetValue(out var concurrencyViolation))

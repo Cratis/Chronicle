@@ -27,9 +27,7 @@ In a Cratis repository that uses `cratis/release-action`, start with the pull re
 - **Weekly digest.** The documentation site's what's-new page lists the generated digest of public releases. Each extracted item gets its repository and release link. Summaries, continuations, group names and filler such as `None` are not carried over, and nested bullets become separate items. Private-repository link text is retained without the link; bare private URLs and `Cratis/<repo>#n` references are removed.
 - **Embedded history.** Studio captures its Publish notes with Playbill for the in-app history; the CLI builds in its own release history for offline display and after updates. A GitHub body edit does not change artifacts already shipped.
 
-Durable guidance lives in product upgrade guides and the site's Version compatibility page. This skill has no application SDK of its own. If the work leads into SDK-specific implementation guidance:
-
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Durable guidance lives in product upgrade guides and the site's Version compatibility page. This skill has no application SDK of its own. For SDK-specific implementation guidance, use the skill that owns the mechanism.
 
 ## Choose the channel
 

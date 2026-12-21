@@ -53,7 +53,7 @@ public class and_a_caused_by_chain_is_provided : Specification
             new Dictionary<EventTypeGeneration, ExpandoObject> { { EventTypeGeneration.First, new ExpandoObject() } },
             new Dictionary<EventTypeGeneration, EventHash>());
 
-        _appended = result.AsT0;
+        _appended = result.GetResult();
     }
 
     [Fact] void should_record_the_actual_caused_by_subject() => _appended.Context.CausedBy.Subject.ShouldEqual(_causedBy.Subject);

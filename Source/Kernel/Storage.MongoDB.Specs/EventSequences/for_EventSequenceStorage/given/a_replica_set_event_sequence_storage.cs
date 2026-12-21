@@ -36,7 +36,9 @@ public abstract class a_replica_set_event_sequence_storage(ReplicaSetMongoDBFixt
     {
         _eventType = new EventType("some-event", EventTypeGeneration.First);
         _databaseName = MongoDBSpecDatabaseNames.New();
-        _client = new MongoClient(fixture.ConnectionString);
+        var settings = MongoClientSettings.FromConnectionString(fixture.ConnectionString);
+        ConfigureClient(settings);
+        _client = new MongoClient(settings);
         var database = _client.GetDatabase(_databaseName);
         var collection = database.GetCollection<Event>("event-log");
         _collection = collection;
@@ -79,6 +81,8 @@ public abstract class a_replica_set_event_sequence_storage(ReplicaSetMongoDBFixt
             await _client.DropDatabaseAsync(_databaseName);
         }
     }
+
+    protected virtual void ConfigureClient(MongoClientSettings settings) { }
 
     protected EventToAppendToStorage EventAt(EventSequenceNumber sequenceNumber) => EventAt(sequenceNumber, _eventType);
 

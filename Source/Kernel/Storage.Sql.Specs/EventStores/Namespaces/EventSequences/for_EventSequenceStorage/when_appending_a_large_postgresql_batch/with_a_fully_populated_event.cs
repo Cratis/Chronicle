@@ -33,7 +33,7 @@ public class with_a_fully_populated_event(PostgreSqlFixture fixture) : given.a_p
     async Task Because()
     {
         var result = await Storage.AppendManyWithIdentities(Batch);
-        _occurred = result.AsT0.First().Context.Occurred;
+        _occurred = result.GetResult().First().Context.Occurred;
         _copiedRow = await ReadFirst(Host);
         _counts = await ReadCounts();
     }

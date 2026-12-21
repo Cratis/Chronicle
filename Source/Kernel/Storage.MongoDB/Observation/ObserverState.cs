@@ -111,6 +111,11 @@ public class ObserverState
     [BsonIgnoreIfNull]
     public WebhookProbeState? WebhookProbe { get; set; }
 
+    /// <summary>
+    /// Gets or sets the retained webhook fault.
+    /// </summary>
+    public WebhookRetirement? WebhookRetirement { get; set; }
+
     /// <summary>Gets or sets the optional durable subscription of the observer (decision 0034).</summary>
     [BsonElement("durableSubscription")]
     [BsonIgnoreIfNull]

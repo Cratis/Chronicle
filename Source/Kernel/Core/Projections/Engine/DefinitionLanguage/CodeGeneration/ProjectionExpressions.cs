@@ -103,6 +103,14 @@ public static class ProjectionExpressions
     internal static string? OnceTemplate(string expression) =>
         TryReadCall(expression, WellKnownExpressions.SetOnce, out var inner) && TemplateExpression.IsTemplate(inner) ? inner : null;
 
+    /// <summary>
+    /// Whether the mapping sets the event source id once.
+    /// </summary>
+    /// <param name="expression">The stored mapping expression.</param>
+    /// <returns>True if the mapping is set once from the event source id.</returns>
+    internal static bool IsOnceEventSourceId(string expression) =>
+        TryReadCall(expression, WellKnownExpressions.SetOnce, out var inner) && ReadValue(inner).Kind == ProjectionValueKind.EventSourceId;
+
     static ProjectionValueSource ReadTextOrProperty(string expression, string normalized)
     {
         if (TemplateExpression.IsTemplate(normalized))

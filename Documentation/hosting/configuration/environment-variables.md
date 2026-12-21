@@ -66,6 +66,7 @@ the same way (`compliance.encryption.migrateFromDefaultStorage` becomes
 | Cratis__Chronicle__Storage__PostgreSqlPooling__ConnectionIdleLifetimeSeconds | PostgreSQL idle connection lifetime above the minimum pool size, in seconds (default 15) |
 | Cratis__Chronicle__Storage__PostgreSqlPooling__ConnectionPruningIntervalSeconds | PostgreSQL idle pruning sample interval in seconds (default 5) |
 | Cratis__Chronicle__Observers__SubscriberTimeout | Seconds an observer waits for its subscriber to answer (0 = indefinitely during catch-up and replay; live waits remain bounded by the Orleans response timeout) |
+| `Cratis__Chronicle__ObserverSubscriberTimeouts__<key>` | Subscriber timeout for one exact, case-sensitive full observer key, in whole seconds from 1 to 3600 inclusive |
 | Cratis__Chronicle__Observers__LiveDeliveryBudget | Maximum events delivered inline in a live call (default 100); larger batches are deferred to partition catch-up (0 or less disables the limit) |
 | Cratis__Chronicle__Observers__MaxConcurrentPartitions | Upper bound on parallel job steps, applied together with `Jobs__MaxParallelSteps` (does not limit live event delivery) |
 | Cratis__Chronicle__Observers__MaxConcurrentRegistrations | Maximum concurrent gRPC reactor and reducer registrations per silo (default 16; values below 1 disable the gate). Does not limit event append or observer delivery |
@@ -215,6 +216,9 @@ See [storage connection resolution](storage-connection-resolution.md#authenticat
 ```bash
 # Seconds an observer waits for its subscriber to answer a batch (0 = indefinitely, default: 30)
 Cratis__Chronicle__Observers__SubscriberTimeout=30
+
+# Override the subscriber timeout for one observer (env accepts the full key as a variable name)
+env 'Cratis__Chronicle__ObserverSubscriberTimeouts__orders-webhook#my-store#Default#event-log=90' <kernel-command>
 
 # Maximum retry attempts for failed partitions (0 = infinite, default: 10)
 Cratis__Chronicle__Observers__MaxRetryAttempts=10

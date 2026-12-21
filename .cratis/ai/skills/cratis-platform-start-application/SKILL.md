@@ -50,7 +50,7 @@ not need `dotnet new` to run.
   references and restore them; restore runs only when `dotnet` is on `PATH` and is otherwise reported
   as not performed. Gradle templates mark their scripts executable. The frontend dependency install runs
   an external program, so it is a *script*: declined unless `--allow-scripts yes`. Every Cratis template
-  step continues on error, so the exit code stays `0` when a step is declined or fails; read the summary
+  step continues on error, so the exit code stays `0` when one is declined or fails; read the summary
   and do skipped steps yourself.
 - **AI content is synced on creation.** Every template writes `.cratis/ai.json` selecting its Cratis AI
   profile, its languages and all six harnesses (claude, codex, copilot, cursor, opencode, pi), and the
@@ -60,9 +60,9 @@ not need `dotnet new` to run.
   or the CLI detects an AI agent session, nothing prompts: parameters take their defaults, a bare
   `cratis new` (the wizard) refuses to start, and `--allow-scripts prompt` fails. Always pass
   `--language` and `-n` for creation, even when naming the template.
-- **Local runtime.** The `cratis` and Chronicle-only templates ship a Docker Compose file that runs the
+- **Local runtime.** The `cratis` and Chronicle-only templates ship a Docker Compose file running the
   Chronicle development image and an Aspire dashboard, with every port bound to loopback. The C#-only
-  `cratis-aspire` template starts the same resources from its app host instead. The generated host
+  `cratis-aspire` template starts them from its app host instead. The generated host
   connects with Chronicle's well-known development client credentials, so this setup is for a trusted
   local machine only.
 
@@ -97,7 +97,8 @@ Before the project exists, use the reference for the backend you intend to build
    certificate. If it never does, see When a step fails.
 5. **Install, build and start the backend.** Follow Run in your language reference: install the
    frontend dependencies, build (the build generates the TypeScript proxies the frontend imports), then
-   start the backend in its own terminal. Done when the backend reports that it is listening.
+   start the backend in its own terminal (TypeScript: `yarn dev` runs both; skip step 6).
+   Done when the backend reports that it is listening.
 6. **Start the frontend.** In a second terminal in `MyApp`, run `yarn dev`. Vite serves
    `http://localhost:9000` and forwards `/api` and `/.cratis` to the backend.
 7. **Smoke check.** Open `http://localhost:9000`, choose **Demo**, register a disposable name, and see
@@ -157,15 +158,14 @@ behavior (`SomeModule/SomeFeature/Registration`), with no `Features/` wrapper.
 
 | Template | Languages | Creates | Choose when |
 | --- | --- | --- | --- |
-| `cratis` | csharp, kotlin, java | Arc and Chronicle backend, React and Vite frontend over generated proxies, the sample slices, Compose file | Default for every new application |
+| `cratis` | csharp, kotlin, java, typescript | Arc and Chronicle backend, React and Vite frontend over generated proxies, the sample slices, Compose file | Default for every new application |
 | `cratis-aspire` | csharp | The same application plus an Aspire app host project and a shared infrastructure project for telemetry, resilience and service discovery | A .NET team wants Aspire to start Chronicle, the database and the backend and show their telemetry |
 | `cratis-chronicle-console` | csharp | A console program that appends a sample event and reacts to it | Chronicle without Arc or a frontend, for a worker or a tool |
 | `cratis-chronicle-web` | csharp | A minimal web host whose sample endpoints append an event and return projected read models | Chronicle behind your own HTTP endpoints, without Arc or a frontend |
 
 `cratis-aspire`, `cratis-chronicle-console` and `cratis-chronicle-web` are C#-only; your language
 reference states the alternative. Each template's `.cratis/ai.json` selects one AI profile:
-`cratis/application/csharp`, `cratis/application/kotlin` or `cratis/application/java` for `cratis` (by
-language) and `cratis-aspire`, with languages `<backend>,typescript`; `cratis/application/chronicle-dotnet`
+`cratis/application/<language>` for `cratis` (csharp, kotlin, java, typescript) and `cratis-aspire`, with languages `<backend>,typescript`; `cratis/application/chronicle-dotnet`
 with language `csharp` for both Chronicle-only templates.
 
 ### Command options
@@ -174,8 +174,8 @@ with language `csharp` for both Chronicle-only templates.
 | --- | --- | --- |
 | `[TEMPLATE]` | Template short name; defaults to `cratis` | Another template is needed |
 | `list` | Lists short name, name, languages and databases of each template | Discovering what the installed set offers |
-| `list --all` | Accepted but has no effect; `list` already shows each template's supported languages | Omit it |
-| `--language <csharp\|kotlin\|java>` | Selects the package and variant; case-insensitive, `c#` accepted | Always, when instantiating |
+| `list --all` | Accepted; no effect | Omit it |
+| `--language <csharp\|kotlin\|java\|typescript>` | Selects the package and variant; case-insensitive, `c#` accepted; `typescript` needs a current template set (`cratis update`) | Always, when instantiating |
 | `-n`, `--name <NAME>` | Project name, output directory and event store name | Always; without it the `-o` directory's name, else the current directory's name, is used |
 | `-o`, `--output <PATH>` | Output directory | The application must not land in `./<NAME>` |
 | `--database <NAME>` | `mongodb`, `postgresql`, `mssql` or `sqlite`, case-insensitive | Chronicle must store in something other than MongoDB |

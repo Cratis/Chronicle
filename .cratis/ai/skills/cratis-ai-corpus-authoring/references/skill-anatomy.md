@@ -27,7 +27,7 @@ Use it when [need]; use [alternative] when [different need].
 
 [Runtime behavior a consumer must know: what happens, when, and what is observable.]
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
 
 ## Default path
 
@@ -48,7 +48,7 @@ Link each neutral reference (including `react-<topic>.md`) from the main body wi
 
 ## Language reference template
 
-Each supported SDK gets `references/<language>.md`; Java and Kotlin are separate. When one grows too long, split it into `references/<language>-<topic>.md` files and link those only from that language's `references/<language>.md`, because the install filter keeps or drops them together. Any other reference name is neutral and ships for every language. Never link a language reference from `SKILL.md` or a neutral reference, because a filtered install may omit it. React has a distinct client task in neutral `react-<topic>.md` references; selecting React also installs the TypeScript references.
+Each supported SDK gets `references/<language>.md`; Java and Kotlin are separate. The routing line maps only the languages whose reference ships, and a skill with no language reference has no routing line; the verifier refuses both mismatches. When one grows too long, split it into `references/<language>-<topic>.md` files and link those only from that language's `references/<language>.md`, because the install filter keeps or drops them together. Any other reference name is neutral and ships for every language. Never link a language reference from `SKILL.md` or a neutral reference, because a filtered install may omit it. React has a distinct client task in neutral `react-<topic>.md` references; selecting React also installs the TypeScript references.
 
 ```markdown
 # [Task] in [SDK]
@@ -71,6 +71,6 @@ small example per pattern and how a non-default mode changes behavior.]
 [Not supported in this SDK: X. Do Y instead.]
 ```
 
-State each gap in the reference of the SDK that has it, with the safe alternative, never in `SKILL.md`. Two exceptions stay neutral and short in `SKILL.md`: a capability only C# has, and a language with no SDK for the task, stated as its boundary and alternative (for example, Python has no application SDK: call the owning service through its HTTP API). Add `references/python.md` only when it states a verified boundary.
+State each gap in the reference of the SDK that has it, with the safe alternative, never in `SKILL.md`. Two exceptions stay neutral and short in `SKILL.md`: a capability only C# has, and a language with no SDK for the task, stated as its boundary and alternative (for example, a language with no SDK for that product: call the owning service through its HTTP API).
 
 Never translate syntax from another SDK on resemblance alone. Keep migration knowledge in a separately selected migration profile, not in normal guidance. A consumer's installed API takes precedence over a snippet.

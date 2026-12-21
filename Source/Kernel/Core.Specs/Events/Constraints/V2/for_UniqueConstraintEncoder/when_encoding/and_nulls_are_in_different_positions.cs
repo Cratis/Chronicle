@@ -19,7 +19,7 @@ public class and_nulls_are_in_different_positions : Specification
         _single = Value([new("x")]);
     }
 
-    string Value(UniqueConstraintComponent[] components) => UniqueConstraintEncoder.Encode(_key, components).AsT0.Value;
+    string Value(UniqueConstraintComponent[] components) => UniqueConstraintEncoder.Encode(_key, components).GetValue().Value;
 
     [Fact] void should_distinguish_a_trailing_null_from_a_leading_null() => _trailingNull.ShouldNotEqual(_leadingNull);
     [Fact] void should_distinguish_a_trailing_null_from_a_shorter_tuple() => _trailingNull.ShouldNotEqual(_single);

@@ -237,7 +237,7 @@ Redeeming a code makes the kernel connect to the endpoint in the code, so the ke
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `AllowedHosts` | empty | When set, the kernel only enrolls with and dials these hosts. |
+| `AllowedHosts` | empty | When set, the kernel only enrolls with and dials these hosts. Listing a host does not lift the address check: outside a `Development` environment, a host that resolves to a private or other internal-only address also needs `AllowRestrictedAddresses`. |
 | `AllowRestrictedAddresses` | `false` | Allow enrollment and dialing to connect to the internal-only addresses above. A `Development` environment allows it regardless. |
 | `FailureDuration` | 10 seconds | How long every failed attempt to reach the authority takes. |
 

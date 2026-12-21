@@ -28,6 +28,16 @@ public class EventStoreSubscriptions(IEventTypes eventTypes, IEventStore eventSt
         var builder = new EventStoreSubscriptionBuilder(eventTypes, subscriptionId, sourceEventStore);
         configure?.Invoke(builder);
         var definition = builder.Build();
+        var subscribedEventTypes = definition.GenerationDelivery == EventGenerationDelivery.Pinned
+            ? definition.EventTypePins.Select(et => new ContractEventType { Id = et.Id.Value, Generation = et.Generation.Value }).ToList()
+            : definition.EventTypes.Select(et => new ContractEventType { Id = et.Value, Generation = 1 }).ToList();
+
+        // The kernel delivers nothing for an empty event type list; re-registering one keeps the previously listed event types.
+        // Warn for now; the next major refuses such a subscription with EventStoreSubscriptionHasNoEventTypes.
+        if (subscribedEventTypes.Count == 0)
+        {
+            logger.SubscribingWithoutEventTypes(subscriptionId, sourceEventStore);
+        }
 
         logger.Subscribing(subscriptionId, sourceEventStore);
 
@@ -40,9 +50,7 @@ public class EventStoreSubscriptions(IEventTypes eventTypes, IEventStore eventSt
                 {
                     Identifier = definition.Id.Value,
                     SourceEventStore = definition.SourceEventStore,
-                    EventTypes = definition.GenerationDelivery == EventGenerationDelivery.Pinned
-                        ? definition.EventTypePins.Select(et => new ContractEventType { Id = et.Id.Value, Generation = et.Generation.Value }).ToList()
-                        : definition.EventTypes.Select(et => new ContractEventType { Id = et.Value, Generation = 1 }).ToList(),
+                    EventTypes = subscribedEventTypes,
                     GenerationDelivery = (Contracts.Observation.EventGenerationDelivery)definition.GenerationDelivery,
                     NamedTags = definition.NamedTags.Select(tag => new Contracts.Events.NamedTag { Name = tag.Name.Value, Value = tag.Value }).ToList()
                 }

@@ -75,7 +75,7 @@ static class ChildrenPropagationRules
 
     static bool ShouldPropagateForRegularCollection(Attribute fromEventAttribute, Type childType)
     {
-        if (fromEventAttribute is IKeyedAttribute { Key.Length: > 0 })
+        if (HasExplicitKey(fromEventAttribute))
         {
             return true;
         }
@@ -85,5 +85,5 @@ static class ChildrenPropagationRules
     }
 
     static bool HasExplicitKey(Attribute fromEventAttribute) =>
-        !string.IsNullOrEmpty(fromEventAttribute.ReadString(nameof(FromEventAttribute<object>.Key)));
+        fromEventAttribute is IKeyedAttribute { Key.Length: > 0 } || ModelBoundCompositeKey.Read(fromEventAttribute) is not null;
 }

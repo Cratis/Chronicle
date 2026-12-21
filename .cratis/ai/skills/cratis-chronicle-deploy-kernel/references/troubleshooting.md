@@ -10,7 +10,7 @@ changing it. Client-side connection problems belong to the
 | Production container exits at start mentioning a certificate | No TLS or encryption certificate configured | `tls.certificatePath`, `encryptionCertificate.certificatePath` in [network and TLS](network-and-tls.md) |
 | Container exits at start mentioning the authority | TLS is off and no external HTTPS authority is set | `authentication.authority` in [authentication](authentication.md) |
 | `/health/live` is 200 but `/health/ready` stays 503 | Storage unreachable, startup still running, or another kernel holds the single-writer lease | Storage connection; [upgrade and recovery](upgrade-and-recovery.md) |
-| A renewed TLS certificate is not served | The Secret is mounted with `subPath`, the password changed, the new file is unreadable (no log) or not a valid PFX (one error logged), or a kernel older than 19.172.11 missed a symlink-delivered renewal | Certificate renewal in [network and TLS](network-and-tls.md) |
+| A renewed TLS certificate is not served | The Secret is mounted with `subPath`, the password changed, the new file is unreadable (one error per run of failures) or not a valid PFX (one error per content change), or an older kernel missed a symlink-delivered renewal | Certificate renewal in [network and TLS](network-and-tls.md) |
 | Probe fails with a TLS error | The probe cannot validate the kernel certificate | `health.port` with `health.tls: false` and `health.exclusive: true` |
 | Probe fails behind a TLS-terminating proxy | The main port speaks only cleartext HTTP/2 when TLS is off | A dedicated `health.port` |
 | Appends fail with a transaction error on MongoDB | MongoDB is a standalone server | Use a replica set; [storage](storage.md) |
