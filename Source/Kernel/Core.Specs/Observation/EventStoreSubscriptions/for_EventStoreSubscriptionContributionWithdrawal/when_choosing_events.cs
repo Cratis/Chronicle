@@ -11,8 +11,8 @@ public class when_choosing_events : Specification
     static readonly EventType _legacy = new("legacy", 1);
     static readonly EventType _first = new("first", 1);
 
-    static EventStoreSubscriptionLifecycle.Live Live(EventType[] legacy, params string[] owners) =>
-        new(new EventStoreSubscriptionDefinition("subscription", "source", [.. legacy, _first]), 1, [])
+    static EventStoreSubscriptionLifecycle.Live Live(EventType[]? legacy, params string[] owners) =>
+        new(new EventStoreSubscriptionDefinition("subscription", "source", legacy is { Length: 0 } ? [] : [.. legacy ?? [], _first]), 1, [])
         {
             LegacyEventTypes = legacy,
             Contributions = owners.ToDictionary(owner => new EventStoreSubscriptionContributor(null, owner), _ => (IReadOnlyCollection<EventType>)[_first])
@@ -21,17 +21,23 @@ public class when_choosing_events : Specification
     [Fact]
     void should_remove_the_subscription_in_the_same_append_when_the_last_contribution_goes()
     {
-        var events = EventStoreSubscriptionContributionWithdrawal.EventsFor(Live([], "one"), new(null, "one"));
+        var events = EventStoreSubscriptionContributionWithdrawal.EventsFor(Live(null, "one"), new(null, "one"));
 
         events.Select(_ => _.GetType()).ShouldEqual([typeof(EventStoreSubscriptionContributionWithdrawn), typeof(EventStoreSubscriptionRemoved)]);
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void should_only_withdraw_while_other_types_remain(bool legacyTypesRemain)
+    [InlineData("legacy types")]
+    [InlineData("legacy wildcard")]
+    [InlineData("another contribution")]
+    public void should_only_withdraw_while_a_registration_remains(string remaining)
     {
-        var live = legacyTypesRemain ? Live([_legacy], "one") : Live([], "one", "two");
+        var live = remaining switch
+        {
+            "legacy types" => Live([_legacy], "one"),
+            "legacy wildcard" => Live([], "one"),
+            _ => Live(null, "one", "two")
+        };
 
         var events = EventStoreSubscriptionContributionWithdrawal.EventsFor(live, new(null, "one"));
 

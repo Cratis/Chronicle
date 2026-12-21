@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionLifecycle.when_folding;
 
+[PerFactSpecificationLifecycle]
 public class with_irregular_contributions : given.a_subscription_history
 {
     static readonly EventType _first = new("first", 1);
@@ -24,6 +25,16 @@ public class with_irregular_contributions : given.a_subscription_history
 
         var live = Assert.IsType<EventStoreSubscriptionLifecycle.Live>(folded);
         live.LifetimeStart.ShouldEqual((EventSequenceNumber)13);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void should_not_publish_a_wildcard_from_contribution_history(bool withdrawn)
+    {
+        var events = withdrawn ? new[] { Contributed(12, "one", _first), Withdrawn(13, "one") } : [Contributed(12, "one")];
+
+        (EventStoreSubscriptionLifecycle.Fold(events, _serializer) is EventStoreSubscriptionLifecycle.Live).ShouldBeFalse();
     }
 
     [Fact]

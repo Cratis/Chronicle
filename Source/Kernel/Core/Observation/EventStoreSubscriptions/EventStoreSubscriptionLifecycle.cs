@@ -97,7 +97,8 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
             && (current.Contributions.Count == 0 || SameShape(current.Definition, incoming)))
         {
             // The same subscription: the registration widens what is already there and the contributions stay.
-            var legacy = EventStoreSubscriptionDefinitionWidening.Widen(current.Definition with { EventTypes = current.LegacyEventTypes.ToArray() }, incoming).EventTypes.ToArray();
+            var previousLegacy = current.LegacyEventTypes is { } previousTypes ? current.Definition with { EventTypes = previousTypes } : null;
+            var legacy = EventStoreSubscriptionDefinitionWidening.Widen(previousLegacy, incoming).EventTypes.ToArray();
             return new Live(incoming with { EventTypes = Effective(legacy, current.Contributions) }, current.LifetimeStart, [])
             {
                 LegacyEventTypes = legacy,
@@ -119,23 +120,29 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
 
         historicSources.Add(contributed.SourceEventStore);
         var types = contributed.EventTypes.ToArray();
-        var contributor = new EventStoreSubscriptionContributor(contributed.Contributor, contributed.Owner);
-        if (current is null)
+        if (types.Length == 0)
         {
-            var definition = new EventStoreSubscriptionDefinition(new EventStoreSubscriptionId(context.EventSourceId.Value), contributed.SourceEventStore, types)
-            {
-                GenerationDelivery = contributed.GenerationDelivery,
-                NamedTags = ToTags(contributed.NamedTags)
-            };
-            return new Live(definition, context.SequenceNumber, []) { Contributions = new Dictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>> { [contributor] = types } };
+            // Only an explicit legacy registration may have a wildcard scope.
+            return new Blocked([]);
         }
 
-        var shape = new EventStoreSubscriptionDefinition(current.Definition.Identifier, contributed.SourceEventStore, types)
+        return ApplyContributionPolicy(current, contributed, context, types);
+    }
+
+    static Live ApplyContributionPolicy(Live? current, EventStoreSubscriptionContributed contributed, EventContext context, EventType[] types)
+    {
+        var contributor = new EventStoreSubscriptionContributor(contributed.Contributor, contributed.Owner);
+        var definition = new EventStoreSubscriptionDefinition(new EventStoreSubscriptionId(context.EventSourceId.Value), contributed.SourceEventStore, types)
         {
             GenerationDelivery = contributed.GenerationDelivery,
             NamedTags = ToTags(contributed.NamedTags)
         };
-        if (!SameShape(current.Definition, shape))
+        if (current is null)
+        {
+            return new Live(definition, context.SequenceNumber, []) { Contributions = new Dictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>> { [contributor] = types } };
+        }
+
+        if (!SameShape(current.Definition, definition))
         {
             // The command never writes this. A mismatching contribution is not part of the subscription.
             return current;
@@ -158,7 +165,7 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
 
         var contributions = new Dictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>>(live.Contributions);
         contributions.Remove(new EventStoreSubscriptionContributor(withdrawn.Contributor, withdrawn.Owner));
-        return With(live, contributions);
+        return live.LegacyEventTypes is null && contributions.Count == 0 ? new NotLive([]) : With(live, contributions);
     }
 
     static Live With(Live live, Dictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>> contributions) =>
@@ -168,8 +175,8 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
             Contributions = contributions
         };
 
-    static EventType[] Effective(IEnumerable<EventType> legacy, IReadOnlyDictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>> contributions) =>
-        [.. legacy.Concat(contributions.Values.SelectMany(_ => _)).Reverse().DistinctBy(type => type.Id).Reverse()];
+    static EventType[] Effective(IReadOnlyCollection<EventType>? legacy, IReadOnlyDictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>> contributions) =>
+        legacy is { Count: 0 } ? [] : [.. (legacy ?? []).Concat(contributions.Values.SelectMany(_ => _)).Reverse().DistinctBy(type => type.Id).Reverse()];
 
     static bool SameShape(EventStoreSubscriptionDefinition left, EventStoreSubscriptionDefinition right) =>
         left.SourceEventStore == right.SourceEventStore && left.GenerationDelivery == right.GenerationDelivery && left.NamedTags.ToHashSet().SetEquals(right.NamedTags);
@@ -229,21 +236,14 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
     {
         /// <summary>
         /// Gets the event types registered by legacy <see cref="EventStoreSubscriptionAdded"/> events.
+        /// Null means no legacy registration; an empty collection means a legacy wildcard.
         /// </summary>
-        internal IReadOnlyCollection<EventType> LegacyEventTypes { get; init; } = [];
+        internal IReadOnlyCollection<EventType>? LegacyEventTypes { get; init; }
 
         /// <summary>
         /// Gets the event types each live contributor needs.
         /// </summary>
         internal IReadOnlyDictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>> Contributions { get; init; } = new Dictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>>();
-
-        /// <summary>
-        /// Gets the event types the subscription would deliver if a contributor withdrew.
-        /// </summary>
-        /// <param name="contributor">The contributor that withdraws.</param>
-        /// <returns>The legacy registered types together with the types of the remaining contributions.</returns>
-        internal IReadOnlyCollection<EventType> EventTypesWithout(EventStoreSubscriptionContributor contributor) =>
-            Effective(LegacyEventTypes, Contributions.Where(_ => _.Key != contributor).ToDictionary(_ => _.Key, _ => _.Value));
     }
 
     /// <summary>

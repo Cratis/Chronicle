@@ -39,12 +39,26 @@ internal class ContributionGateway(IChronicleServicesAccessor servicesAccessor, 
     }
 
     /// <inheritdoc/>
-    public Task Withdraw(string sourceEventStore, string owner) =>
-        servicesAccessor.Services.EventStoreSubscriptionContributions.WithdrawEventStoreSubscriptionContribution(new()
+    public async Task Withdraw(string sourceEventStore, string owner)
+    {
+        var request = new WithdrawEventStoreSubscriptionContributionRequest
         {
             EventStore = sourceEventStore,
             TargetEventStore = targetEventStore,
             SubscriptionId = sourceEventStore,
             Owner = owner
-        }).EnsureSuccess();
+        };
+
+        for (var attempt = 0; ; attempt++)
+        {
+            var response = (await servicesAccessor.Services.EventStoreSubscriptionContributions.WithdrawEventStoreSubscriptionContribution(request)).EnsureSuccess();
+            if (response.Accepted) return;
+
+            var refusal = (ContributionRefusal)(int)response.Refusal;
+            if (refusal != ContributionRefusal.Contended || attempt > 0)
+            {
+                throw new ImplicitSubscriptionRefused(sourceEventStore, refusal, [.. response.Constraints.Select(constraint => constraint.ToString())]);
+            }
+        }
+    }
 }

@@ -65,12 +65,26 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
     {
         logger.RemovingSubscription(eventContext.EventSourceId);
 
-        var subscriptionId = new EventStoreSubscriptionId(eventContext.EventSourceId.Value);
-        var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(eventContext.EventStore.Value);
-        await subscriptionsManager.Remove(subscriptionId);
+        await ReconcileSubscription(eventContext);
 
         logger.SubscriptionRemoved(eventContext.EventSourceId);
     }
+
+    /// <summary>
+    /// Reconciles the subscription after a contribution was committed.
+    /// </summary>
+    /// <param name="event">The committed contribution.</param>
+    /// <param name="eventContext">The context of the event.</param>
+    /// <returns>Await Task.</returns>
+    public Task Contributed(EventStoreSubscriptionContributed @event, EventContext eventContext) => ReconcileSubscription(eventContext);
+
+    /// <summary>
+    /// Reconciles the subscription after a contribution withdrawal was committed.
+    /// </summary>
+    /// <param name="event">The committed withdrawal.</param>
+    /// <param name="eventContext">The context of the event.</param>
+    /// <returns>Await Task.</returns>
+    public Task ContributionWithdrawn(EventStoreSubscriptionContributionWithdrawn @event, EventContext eventContext) => ReconcileSubscription(eventContext);
 
     /// <summary>
     /// Handles the addition of a source event store and retries any pending subscriptions immediately.
@@ -91,6 +105,15 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
         var tasks = targetEventStores.Select(targetEventStore =>
             NotifySubscriptionsManagerOfSourceEventStore(targetEventStore, @event.EventStore));
         await Task.WhenAll(tasks);
+    }
+
+    Task ReconcileSubscription(EventContext eventContext)
+    {
+        var subscriptionId = new EventStoreSubscriptionId(eventContext.EventSourceId.Value);
+        var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(eventContext.EventStore.Value);
+
+        // Remove is the manager's id-only trigger. It reconciles the latest committed history, not the delivered revision.
+        return subscriptionsManager.Remove(subscriptionId);
     }
 
     async Task<EventStoreSubscriptionCreator?> ProvenCreator(EventStoreSubscriptionAdded @event, EventContext eventContext)

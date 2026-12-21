@@ -651,24 +651,17 @@ public class Projections(
 
             // The subscription is contributed first so a projection that cannot be registered withdraws only its own contribution.
             await EnsureInboxSubscription(registration.Definition.EventSequenceId, projectionId);
-            try
+            var request = new RegisterRequest
             {
-                await RegisterAndWaitForApplication(new()
-                {
-                    EventStore = eventStore.Name,
-                    Owner = ProjectionOwner.Client,
-                    Projections = [registration.Definition],
-                    Registrant = registrant,
-                    Version = SoftwareVersion,
-                    ConnectionId = CurrentConnectionId,
-                    FullSet = false
-                });
-            }
-            catch
-            {
-                await WithdrawInboxSubscription(registration.Definition.EventSequenceId, projectionId);
-                throw;
-            }
+                EventStore = eventStore.Name,
+                Owner = ProjectionOwner.Client,
+                Projections = [registration.Definition],
+                Registrant = registrant,
+                Version = SoftwareVersion,
+                ConnectionId = CurrentConnectionId,
+                FullSet = false
+            };
+            await RegisterWithSubscriptionRollback(request, registration.Definition.EventSequenceId, projectionId);
 
             Registered?.Invoke();
         }
@@ -680,6 +673,27 @@ public class Projections(
         ExternalEventStoreSubscriptionRequired is { } ensureSubscription && InboxSourceOf(sequenceId) is { } source
             ? ensureSubscription(source, projectionId)
             : Task.CompletedTask;
+
+    async Task RegisterWithSubscriptionRollback(RegisterRequest request, string sequenceId, string projectionId)
+    {
+        try
+        {
+            await RegisterAndWaitForApplication(request);
+        }
+        catch (Exception registrationFailure)
+        {
+            try
+            {
+                await WithdrawInboxSubscription(sequenceId, projectionId);
+            }
+            catch (Exception withdrawalFailure)
+            {
+                throw new AggregateException("Projection registration failed and its subscription contribution could not be withdrawn.", registrationFailure, withdrawalFailure);
+            }
+
+            throw;
+        }
+    }
 
     Task WithdrawInboxSubscription(string sequenceId, string projectionId) =>
         ExternalEventStoreSubscriptionWithdrawn is { } withdraw && InboxSourceOf(sequenceId) is { } source

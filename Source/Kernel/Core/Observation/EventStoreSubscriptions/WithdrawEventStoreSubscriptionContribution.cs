@@ -47,7 +47,14 @@ public record WithdrawEventStoreSubscriptionContribution(EventStoreName EventSto
         IOptions<ChronicleOptions> options,
         ICurrentPrincipalAccessor principalAccessor,
         IClusterReleases releases,
-        IServiceProvider services) =>
-        EventStoreSubscriptionContributionServiceFactory.Create(grainFactory, storage, serializer, options, releases, services)
-            .Withdraw(TargetEventStore, new EventStoreSubscriptionId(SubscriptionId), EventStoreSubscriptionContributionServiceFactory.ContributorOf(principalAccessor, options, Owner));
+        IServiceProvider services)
+    {
+        if (EventStoreSubscriptionContributionService.IsReserved(EventStore) || EventStoreSubscriptionContributionService.IsReserved(TargetEventStore))
+        {
+            return Task.FromResult(EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.KernelOwnedEventStore));
+        }
+
+        return EventStoreSubscriptionContributionServiceFactory.Create(grainFactory, storage, serializer, options, releases, services)
+            .Withdraw(EventStore, TargetEventStore, new EventStoreSubscriptionId(SubscriptionId), EventStoreSubscriptionContributionServiceFactory.ContributorOf(principalAccessor, options, Owner));
+    }
 }

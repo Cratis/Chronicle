@@ -41,6 +41,14 @@ internal sealed class EventStoreSubscriptionContributionService(
     const int Attempts = 8;
 
     /// <summary>
+    /// Checks whether a store name is reserved and cannot participate in a subscription.
+    /// </summary>
+    /// <param name="eventStore">The event store name.</param>
+    /// <returns>Whether the store is reserved.</returns>
+    internal static bool IsReserved(EventStoreName eventStore) =>
+        SystemStoreAccess.IsSystem(eventStore.Value) || SystemStoreAccess.HasKeySeparator(eventStore.Value);
+
+    /// <summary>
     /// Records a contribution.
     /// </summary>
     /// <param name="target">The target event store.</param>
@@ -50,7 +58,6 @@ internal sealed class EventStoreSubscriptionContributionService(
     internal async Task<EventStoreSubscriptionContributionOutcome> Contribute(EventStoreName target, EventStoreSubscriptionId id, EventStoreSubscriptionContributed contribution)
     {
         if (!SubscriptionContributionsFloor.IsReached(releases)) return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.NotYetAvailable);
-        if (IsReserved(target) || IsReserved(contribution.SourceEventStore)) return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.KernelOwnedEventStore);
 
         var history = HistoryFor(target);
         var manager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(target.Value);
@@ -82,20 +89,21 @@ internal sealed class EventStoreSubscriptionContributionService(
 
         var effective = (await history.Read(id)).Definition;
         await Reconcile(target, id, manager, effective);
-        return EventStoreSubscriptionContributionOutcome.Succeeded(effective is null || await WaitUntilReady(target, history, id, position, effective));
+        var ready = effective is not null && await WaitUntilReady(target, history, position, contribution, effective);
+        return EventStoreSubscriptionContributionOutcome.Succeeded(ready);
     }
 
     /// <summary>
     /// Withdraws a contribution.
     /// </summary>
+    /// <param name="authorizedSource">The source event store the caller was authorized to read.</param>
     /// <param name="target">The target event store.</param>
     /// <param name="id">The subscription identifier.</param>
     /// <param name="contributor">The contributor that withdraws.</param>
     /// <returns>The <see cref="EventStoreSubscriptionContributionOutcome"/>.</returns>
-    internal async Task<EventStoreSubscriptionContributionOutcome> Withdraw(EventStoreName target, EventStoreSubscriptionId id, EventStoreSubscriptionContributor contributor)
+    internal async Task<EventStoreSubscriptionContributionOutcome> Withdraw(EventStoreName authorizedSource, EventStoreName target, EventStoreSubscriptionId id, EventStoreSubscriptionContributor contributor)
     {
         if (!SubscriptionContributionsFloor.IsReached(releases)) return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.NotYetAvailable);
-        if (IsReserved(target)) return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.KernelOwnedEventStore);
 
         var history = HistoryFor(target);
         var manager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(target.Value);
@@ -103,6 +111,11 @@ internal sealed class EventStoreSubscriptionContributionService(
         for (var attempt = 0; attempt < Attempts; attempt++)
         {
             var committed = await history.Read(id);
+            if (committed.Definition is { } definition && definition.SourceEventStore != authorizedSource)
+            {
+                return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.IdentifierInUse);
+            }
+
             var events = EventStoreSubscriptionContributionWithdrawal.EventsFor(committed.Lifecycle, contributor);
             if (events.Count == 0) return EventStoreSubscriptionContributionOutcome.Succeeded(true);
 
@@ -115,9 +128,6 @@ internal sealed class EventStoreSubscriptionContributionService(
         return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.Contended);
     }
 
-    static bool IsReserved(EventStoreName eventStore) =>
-        string.Equals(eventStore.Value, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase) || eventStore.Value.AsSpan().IndexOf(KeyHelper.Separator) >= 0;
-
     static Identity CausedBy()
     {
         if (RequestContext.Get(WellKnownKeys.UserIdentity) is string subject && !string.IsNullOrWhiteSpace(subject))
@@ -129,6 +139,25 @@ internal sealed class EventStoreSubscriptionContributionService(
 
         return Identity.System;
     }
+
+    static async Task<bool> ConfirmWildcard(EventStoreSubscriptionHistory history, EventSequenceNumber position, EventStoreSubscriptionDefinition requested, EventStoreSubscriptionDefinition? published)
+    {
+        // The shared readiness check treats an empty policy as having no required types. Verify that
+        // the submitted types stayed covered and that the legacy wildcard itself was published.
+        if (published?.EventTypes.Any() != false) return false;
+
+        var displaced = false;
+        var committed = await history.Read(requested.Identifier, (sequence, lifecycle) =>
+        {
+            if (sequence >= position && !CoversContribution(lifecycle, requested)) displaced = true;
+        });
+        return !displaced && EventStoreSubscriptionCoverage.Matches(committed.Definition, published);
+    }
+
+    static bool CoversContribution(EventStoreSubscriptionLifecycle lifecycle, EventStoreSubscriptionDefinition requested) =>
+        lifecycle is EventStoreSubscriptionLifecycle.Live live && EventStoreSubscriptionCoverage.Covers(
+            live.Definition,
+            live.LegacyEventTypes is { Count: 0 } ? requested with { EventTypes = [] } : requested);
 
     EventStoreSubscriptionHistory HistoryFor(EventStoreName target) =>
         new(storage.GetEventStore(target), serializer, options.Value.Authentication.EnforceStoreEntitlements ? proof : null);
@@ -174,10 +203,20 @@ internal sealed class EventStoreSubscriptionContributionService(
         }
     }
 
-    async Task<bool> WaitUntilReady(EventStoreName target, EventStoreSubscriptionHistory history, EventStoreSubscriptionId id, EventSequenceNumber position, EventStoreSubscriptionDefinition effective)
+    async Task<bool> WaitUntilReady(EventStoreName target, EventStoreSubscriptionHistory history, EventSequenceNumber position, EventStoreSubscriptionContributed contribution, EventStoreSubscriptionDefinition effective)
     {
-        var readiness = new EventStoreSubscriptionReadiness(storage.GetEventStore(target), history, new EventStoreSubscriptionObservers(grainFactory, target));
+        var id = effective.Identifier;
+        var requested = new EventStoreSubscriptionDefinition(id, contribution.SourceEventStore, contribution.EventTypes)
+        {
+            GenerationDelivery = contribution.GenerationDelivery,
+            NamedTags = contribution.NamedTags.Select(tag => new NamedTag(new TagName(tag.Name), tag.Value)).ToArray()
+        };
+        var isWildcard = !effective.EventTypes.Any();
+        var readinessPolicy = isWildcard ? requested with { EventTypes = [] } : requested;
+        var store = storage.GetEventStore(target);
+        var readiness = new EventStoreSubscriptionReadiness(store, history, new EventStoreSubscriptionObservers(grainFactory, target));
         var timeout = TimeSpan.FromSeconds(options.Value.Observers.SubscriptionReadyTimeout);
-        return await readiness.Wait(id, timeout, position, effective) == EventStoreSubscriptionReadiness.Outcome.Ready;
+        if (await readiness.Wait(id, timeout, position, readinessPolicy) != EventStoreSubscriptionReadiness.Outcome.Ready) return false;
+        return !isWildcard || await ConfirmWildcard(history, position, requested, await store.EventStoreSubscriptions.Get(id));
     }
 }

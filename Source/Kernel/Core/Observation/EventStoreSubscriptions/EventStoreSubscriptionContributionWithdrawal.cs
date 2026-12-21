@@ -21,6 +21,6 @@ internal static class EventStoreSubscriptionContributionWithdrawal
     {
         if (lifecycle is not EventStoreSubscriptionLifecycle.Live live || !live.Contributions.ContainsKey(contributor)) return [];
         var withdrawn = new EventStoreSubscriptionContributionWithdrawn(contributor.Owner, contributor.Principal);
-        return live.EventTypesWithout(contributor).Count == 0 ? [withdrawn, new EventStoreSubscriptionRemoved()] : [withdrawn];
+        return live.LegacyEventTypes is null && live.Contributions.Count == 1 ? [withdrawn, new EventStoreSubscriptionRemoved()] : [withdrawn];
     }
 }

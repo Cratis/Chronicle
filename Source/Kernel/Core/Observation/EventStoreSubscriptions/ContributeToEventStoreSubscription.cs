@@ -62,6 +62,11 @@ public record ContributeToEventStoreSubscription(
         IClusterReleases releases,
         IServiceProvider services)
     {
+        if (EventStoreSubscriptionContributionService.IsReserved(EventStore) || EventStoreSubscriptionContributionService.IsReserved(TargetEventStore))
+        {
+            return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.KernelOwnedEventStore);
+        }
+
         var service = EventStoreSubscriptionContributionServiceFactory.Create(grainFactory, storage, serializer, options, releases, services);
         var types = EventTypes.Select(et => new EventType(et.Id, et.Generation, et.Tombstone)).ToArray();
         if (GenerationDelivery == EventGenerationDelivery.Pinned && types.Length > 0 && SubscriptionContributionsFloor.IsReached(releases))
