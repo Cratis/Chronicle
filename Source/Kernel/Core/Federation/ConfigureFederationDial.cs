@@ -41,6 +41,8 @@ public record ConfigureFederationDial(string EventStore, string Namespace, strin
         IAdministratorAuthorization administratorAuthorization)
     {
         var principal = principalAccessor.Current;
+
+        // AdministratorOperations can succeed in audit mode without granting administrator privileges.
         var isAdministrator = principal is not null && await administratorAuthorization.IsAuthorized(principal);
         if (!isAdministrator && await identities.Get() is null)
         {

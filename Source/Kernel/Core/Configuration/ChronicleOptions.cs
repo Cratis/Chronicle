@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.ComponentModel.DataAnnotations;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -328,6 +329,7 @@ public class ChronicleOptions : IValidatableObject
             ValidateTelemetry,
             () => StorageValidation.Validate(Storage),
             ValidateFederation,
+            ValidateFederationDial,
             ValidateReadModels,
             ValidatePatternDetection,
             ValidateSingleWriterLeaseAndAlerts,
@@ -365,6 +367,16 @@ public class ChronicleOptions : IValidatableObject
             yield return new ValidationResult(
                 "Federation:Port must differ from the main port and the dedicated health port; federation is served on its own listener.",
                 [$"{nameof(Federation)}.{nameof(Federation.Port)}"]);
+        }
+    }
+
+    IEnumerable<ValidationResult> ValidateFederationDial()
+    {
+        if (Federation.Dial.Enabled && string.Equals(Federation.Dial.EventStore, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            yield return new ValidationResult(
+                "Federation:Dial:EventStore cannot be the System event store when dialing is enabled.",
+                [$"{nameof(Federation)}.{nameof(Federation.Dial)}.{nameof(Federation.Dial.EventStore)}"]);
         }
     }
 

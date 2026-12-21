@@ -7,6 +7,7 @@ public class when_an_application_moves_the_bound_dial : given.a_federation_regis
 {
     [Theory]
     [InlineData("other", "prod")]
+    [InlineData("Customer", "prod")]
     [InlineData("customer", "test")]
     async Task should_refuse_without_naming_the_bound_store_and_record_nothing(string eventStore, string @namespace)
     {
