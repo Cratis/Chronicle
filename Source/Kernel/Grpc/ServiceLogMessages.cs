@@ -22,7 +22,6 @@ internal static partial class ServiceLogMessages
     /// <param name="exception">The <see cref="Exception"/> that caused the failure.</param>
     /// <param name="service">The service the query belongs to.</param>
     /// <param name="query">The query that failed.</param>
-    /// <param name="correlationId">The correlation id returned to the caller.</param>
-    [LoggerMessage(LogLevel.Error, "The {Query} query on the {Service} service failed (correlation id: {CorrelationId})")]
-    internal static partial void QueryFailed(this ILogger logger, Exception exception, string service, string query, Guid correlationId);
+    [LoggerMessage(LogLevel.Error, "The {Query} query on the {Service} service failed")]
+    internal static partial void QueryFailed(this ILogger logger, Exception exception, string service, string query);
 }

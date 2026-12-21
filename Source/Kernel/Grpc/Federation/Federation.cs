@@ -109,7 +109,7 @@ internal sealed class Federation(
                 var result = await global::Cratis.Chronicle.Federation.FederationBinding.AllBindings(federationRegistry, federationStatus);
                 return result.Select(ToFederationBindingResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Federation", "AllBindings", correlationId));
+            exception => logger.QueryFailed(exception, "Federation", "AllBindings"));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Federation.Manage")]
@@ -120,7 +120,7 @@ internal sealed class Federation(
                 var result = await global::Cratis.Chronicle.Federation.FederationEnrollment.AllEnrollments(federationCertificateRegistry, timeProvider);
                 return result.Select(ToFederationEnrollmentResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Federation", "AllEnrollments", correlationId));
+            exception => logger.QueryFailed(exception, "Federation", "AllEnrollments"));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Federation.Enroll")]
@@ -131,7 +131,7 @@ internal sealed class Federation(
                 var result = await global::Cratis.Chronicle.Federation.FederationEnrollmentStatus.CurrentEnrollmentStatus(federationCertificateRegistry, timeProvider, federationStatus);
                 return ToFederationEnrollmentStatusResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Federation", "CurrentEnrollmentStatus", correlationId));
+            exception => logger.QueryFailed(exception, "Federation", "CurrentEnrollmentStatus"));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Administrator")]
@@ -142,7 +142,7 @@ internal sealed class Federation(
                 var result = await global::Cratis.Chronicle.Federation.FederationGrantInformation.AllGrants(federationRegistry, federationStatus);
                 return result.Select(ToFederationGrantInformationResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Federation", "AllGrants", correlationId));
+            exception => logger.QueryFailed(exception, "Federation", "AllGrants"));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Federation.Manage")]
@@ -153,7 +153,7 @@ internal sealed class Federation(
                 var result = await global::Cratis.Chronicle.Federation.FederationIssuedCertificate.AllIssuedCertificates(federationCertificateRegistry, timeProvider);
                 return result.Select(ToFederationIssuedCertificateResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Federation", "AllIssuedCertificates", correlationId));
+            exception => logger.QueryFailed(exception, "Federation", "AllIssuedCertificates"));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Federation.Manage")]
@@ -164,7 +164,7 @@ internal sealed class Federation(
                 var result = await global::Cratis.Chronicle.Federation.FederationPolicy.AllPolicies(federationCertificateRegistry);
                 return result.Select(ToFederationPolicyResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Federation", "AllPolicies", correlationId));
+            exception => logger.QueryFailed(exception, "Federation", "AllPolicies"));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Federation.Manage")]
@@ -175,7 +175,7 @@ internal sealed class Federation(
                 var result = await global::Cratis.Chronicle.Federation.FederationSubjectLink.AllSubjectLinks(federationCertificateRegistry, federationStatus);
                 return result.Select(ToFederationSubjectLinkResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Federation", "AllSubjectLinks", correlationId));
+            exception => logger.QueryFailed(exception, "Federation", "AllSubjectLinks"));
 
     static global::Cratis.Chronicle.Contracts.Federation.CreateFederationEnrollmentResponse ToCreateFederationEnrollmentResponse(global::Cratis.Chronicle.Federation.FederationEnrollmentCreatedResult source) =>
         new()

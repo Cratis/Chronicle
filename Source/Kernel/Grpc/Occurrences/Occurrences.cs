@@ -97,7 +97,7 @@ internal sealed class Occurrences(
                 var result = await global::Cratis.Chronicle.Occurrences.EffectReceiptRecord.GetEffectReceipt((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, request.OccurrenceId, request.EffectKey, storage);
                 return result is null ? null : ToEffectReceiptRecordResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Occurrences", "GetEffectReceipt", correlationId));
+            exception => logger.QueryFailed(exception, "Occurrences", "GetEffectReceipt"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Occurrences.OccurrenceSnapshotResponse?>> GetOccurrence(global::Cratis.Chronicle.Contracts.Occurrences.GetOccurrenceRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -113,7 +113,7 @@ internal sealed class Occurrences(
                 var result = await global::Cratis.Chronicle.Occurrences.OccurrenceSnapshot.GetOccurrence((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, request.Namespace, request.OccurrenceId, storage, request.ApplicationScope);
                 return result is null ? null : ToOccurrenceSnapshotResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Occurrences", "GetOccurrence", correlationId));
+            exception => logger.QueryFailed(exception, "Occurrences", "GetOccurrence"));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Occurrences.OccurrenceSnapshotResponse>>> ObserveOccurrences(global::Cratis.Chronicle.Contracts.Occurrences.ObserveOccurrencesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -130,7 +130,7 @@ internal sealed class Occurrences(
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Occurrences.OccurrenceSnapshotResponse>)_.Select(ToOccurrenceSnapshotResponse).ToList());
             }, callContext.CancellationToken),
-            (exception, correlationId) => logger.QueryFailed(exception, "Occurrences", "ObserveOccurrences", correlationId));
+            exception => logger.QueryFailed(exception, "Occurrences", "ObserveOccurrences"));
 
     static global::Cratis.Chronicle.Contracts.Occurrences.ClaimOccurrencesResponse ToClaimOccurrencesResponse(global::Cratis.Chronicle.Occurrences.OccurrenceClaims source) =>
         new()

@@ -23,17 +23,13 @@ public static class GrpcServiceRegistrations
     {
         // Stateless, so one instance serves every call rather than grpc-dotnet activating one per call.
         services.AddSingleton<StreamingCallInterceptor>();
-        services.AddSingleton<CommandLoggingInterceptor>();
         services.AddCodeFirstGrpc(options =>
         {
+            options.EnableDetailedErrors = true;
             options.Interceptors.Add<StreamingCallInterceptor>();
-            options.Interceptors.Add<CommandLoggingInterceptor>();
         });
-        services.AddOptions<GrpcServiceOptions>().Configure<IOptions<ChronicleOptions>, IServiceProvider>((grpc, chronicle, provider) =>
+        services.AddOptions<GrpcServiceOptions>().Configure<IOptions<ChronicleOptions>>((grpc, chronicle) =>
         {
-            // Use the same host environment that enables ASP.NET Core's developer exception page.
-            grpc.EnableDetailedErrors = provider.GetService<IHostEnvironment>()?.IsDevelopment() is true;
-
             // Without this the server keeps ASP.NET Core's 4 MB receive limit while the clients allow themselves 100 MB.
             grpc.MaxReceiveMessageSize = chronicle.Value.MaxReceiveMessageSize;
             grpc.MaxSendMessageSize = chronicle.Value.MaxSendMessageSize;

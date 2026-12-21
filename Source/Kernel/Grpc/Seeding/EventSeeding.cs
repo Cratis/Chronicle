@@ -38,7 +38,7 @@ internal sealed class EventSeeding(
                 var result = await global::Cratis.Chronicle.Seeding.EventSeedingSupport.GetSeedingSupport();
                 return ToEventSeedingSupportResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "EventSeeding", "GetSeedingSupport", correlationId));
+            exception => logger.QueryFailed(exception, "EventSeeding", "GetSeedingSupport"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Seeding.SeedDataResponse>> GetGlobalSeedData(global::Cratis.Chronicle.Contracts.Seeding.GetGlobalSeedDataRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -50,7 +50,7 @@ internal sealed class EventSeeding(
                 var result = await global::Cratis.Chronicle.Seeding.SeedData.GetGlobalSeedData((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, grainFactory);
                 return ToSeedDataResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "EventSeeding", "GetGlobalSeedData", correlationId));
+            exception => logger.QueryFailed(exception, "EventSeeding", "GetGlobalSeedData"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Seeding.SeedDataResponse>> GetNamespaceSeedData(global::Cratis.Chronicle.Contracts.Seeding.GetNamespaceSeedDataRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -66,7 +66,7 @@ internal sealed class EventSeeding(
                 var result = await global::Cratis.Chronicle.Seeding.SeedData.GetNamespaceSeedData((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, grainFactory);
                 return ToSeedDataResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "EventSeeding", "GetNamespaceSeedData", correlationId));
+            exception => logger.QueryFailed(exception, "EventSeeding", "GetNamespaceSeedData"));
 
     static global::Cratis.Chronicle.Contracts.Seeding.EventSeedingSupportResponse ToEventSeedingSupportResponse(global::Cratis.Chronicle.Seeding.EventSeedingSupport source) =>
         new()

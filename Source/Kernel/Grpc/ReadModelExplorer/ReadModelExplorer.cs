@@ -35,7 +35,7 @@ internal sealed class ReadModelExplorer(
                 var result = await global::Cratis.Chronicle.ReadModelExplorer.ReadModelSnapshot.AllSnapshotsForReadModel(grainFactory, storage, eventCompliance, expandoObjectConverter, jsonSerializerOptions, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, request.ReadModel, request.ReadModelKey, request.EventSequenceId, request.Grouping);
                 return result.Select(ToReadModelSnapshotResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "ReadModelExplorer", "AllSnapshotsForReadModel", correlationId));
+            exception => logger.QueryFailed(exception, "ReadModelExplorer", "AllSnapshotsForReadModel"));
 
     static global::Cratis.Chronicle.Contracts.ReadModelExplorer.ReadModelSnapshotResponse ToReadModelSnapshotResponse(global::Cratis.Chronicle.ReadModelExplorer.ReadModelSnapshot source) =>
         new()

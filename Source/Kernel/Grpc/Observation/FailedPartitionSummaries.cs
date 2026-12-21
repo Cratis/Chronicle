@@ -31,7 +31,7 @@ internal sealed class FailedPartitionSummaries(
                 var result = await global::Cratis.Chronicle.Observation.FailedPartitionDetail.GetFailedPartitionDetail((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, request.Id, storage);
                 return ToFailedPartitionDetailResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "FailedPartitionSummaries", "GetFailedPartitionDetail", correlationId));
+            exception => logger.QueryFailed(exception, "FailedPartitionSummaries", "GetFailedPartitionDetail"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Observation.FailedPartitionListPageResponse>> GetFailedPartitionSummaries(global::Cratis.Chronicle.Contracts.Observation.GetFailedPartitionSummariesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -47,7 +47,7 @@ internal sealed class FailedPartitionSummaries(
                 var result = await global::Cratis.Chronicle.Observation.FailedPartitionListPage.GetFailedPartitionSummaries((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, storage, request.ObserverId, request.After, request.Limit);
                 return ToFailedPartitionListPageResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "FailedPartitionSummaries", "GetFailedPartitionSummaries", correlationId));
+            exception => logger.QueryFailed(exception, "FailedPartitionSummaries", "GetFailedPartitionSummaries"));
 
     static global::Cratis.Chronicle.Contracts.Observation.FailedPartitionDetailResponse ToFailedPartitionDetailResponse(global::Cratis.Chronicle.Observation.FailedPartitionDetail source) =>
         new()

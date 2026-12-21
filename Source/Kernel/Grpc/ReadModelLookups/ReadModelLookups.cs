@@ -36,7 +36,7 @@ internal sealed class ReadModelLookups(
                 var result = await global::Cratis.Chronicle.ReadModelLookups.ReadModelLookup.FindByCompositeKey((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, request.ReadModel, request.Parts, grainFactory, materializedReadModelStore, typeFormats, expandoObjectConverter, jsonSerializerOptions, readModelSinkProvenance);
                 return ToReadModelLookupResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "ReadModelLookups", "FindByCompositeKey", correlationId));
+            exception => logger.QueryFailed(exception, "ReadModelLookups", "FindByCompositeKey"));
 
     static global::Cratis.Chronicle.Contracts.ReadModelLookups.ReadModelLookupResponse ToReadModelLookupResponse(global::Cratis.Chronicle.ReadModelLookups.ReadModelLookup source) =>
         new()

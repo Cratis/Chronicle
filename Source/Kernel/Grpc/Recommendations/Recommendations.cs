@@ -53,7 +53,7 @@ internal sealed class Recommendations(
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Recommendations.RecommendationDetailsResponse>)_.Select(ToRecommendationDetailsResponse).ToList());
             }, callContext.CancellationToken),
-            (exception, correlationId) => logger.QueryFailed(exception, "Recommendations", "AllRecommendations", correlationId));
+            exception => logger.QueryFailed(exception, "Recommendations", "AllRecommendations"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Recommendations.RecommendationDetailsResponse>>> GetIgnoredRecommendations(global::Cratis.Chronicle.Contracts.Recommendations.GetIgnoredRecommendationsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -69,7 +69,7 @@ internal sealed class Recommendations(
                 var result = await global::Cratis.Chronicle.Recommendations.RecommendationDetails.GetIgnoredRecommendations((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, storage);
                 return result.Select(ToRecommendationDetailsResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Recommendations", "GetIgnoredRecommendations", correlationId));
+            exception => logger.QueryFailed(exception, "Recommendations", "GetIgnoredRecommendations"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Recommendations.RecommendationDetailsResponse>>> GetRecommendations(global::Cratis.Chronicle.Contracts.Recommendations.GetRecommendationsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -85,7 +85,7 @@ internal sealed class Recommendations(
                 var result = await global::Cratis.Chronicle.Recommendations.RecommendationDetails.GetRecommendations((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, storage);
                 return result.Select(ToRecommendationDetailsResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Recommendations", "GetRecommendations", correlationId));
+            exception => logger.QueryFailed(exception, "Recommendations", "GetRecommendations"));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Recommendations.RecommendationDetailsResponse>>> IgnoredRecommendations(global::Cratis.Chronicle.Contracts.Recommendations.IgnoredRecommendationsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -102,7 +102,7 @@ internal sealed class Recommendations(
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Recommendations.RecommendationDetailsResponse>)_.Select(ToRecommendationDetailsResponse).ToList());
             }, callContext.CancellationToken),
-            (exception, correlationId) => logger.QueryFailed(exception, "Recommendations", "IgnoredRecommendations", correlationId));
+            exception => logger.QueryFailed(exception, "Recommendations", "IgnoredRecommendations"));
 
     static global::Cratis.Chronicle.Contracts.Recommendations.RecommendationDetailsResponse ToRecommendationDetailsResponse(global::Cratis.Chronicle.Recommendations.RecommendationDetails source) =>
         new()

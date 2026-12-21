@@ -53,7 +53,7 @@ internal sealed class ExternalServices(
                 var result = await global::Cratis.Chronicle.ExternalServices.ExternalService.GetExternalServices((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage);
                 return result.Select(ToExternalServiceResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "ExternalServices", "GetExternalServices", correlationId));
+            exception => logger.QueryFailed(exception, "ExternalServices", "GetExternalServices"));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.ExternalServices.ExternalServiceResponse>>> ObserveExternalServices(global::Cratis.Chronicle.Contracts.ExternalServices.ObserveExternalServicesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -63,7 +63,7 @@ internal sealed class ExternalServices(
             () => global::Cratis.Chronicle.ExternalServices.ExternalService.ObserveExternalServices((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.ExternalServices.ExternalServiceResponse>)_.Select(ToExternalServiceResponse).ToList()),
-            (exception, correlationId) => logger.QueryFailed(exception, "ExternalServices", "ObserveExternalServices", correlationId));
+            exception => logger.QueryFailed(exception, "ExternalServices", "ObserveExternalServices"));
 
     static global::Cratis.Chronicle.Contracts.ExternalServices.ExternalServiceResponse ToExternalServiceResponse(global::Cratis.Chronicle.ExternalServices.ExternalService source) =>
         new()

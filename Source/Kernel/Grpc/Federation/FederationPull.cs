@@ -32,7 +32,7 @@ internal sealed class FederationPull(
                 var result = await global::Cratis.Chronicle.Federation.FederatedEventBatch.Pull(request.EventStore, request.Namespace, request.FromSequenceNumber, request.Limit, request.EventTypes, federationPullService);
                 return ToFederatedEventBatchResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "FederationPull", "Pull", correlationId));
+            exception => logger.QueryFailed(exception, "FederationPull", "Pull"));
 
     static global::Cratis.Chronicle.Contracts.Federation.FederatedEventBatchResponse ToFederatedEventBatchResponse(global::Cratis.Chronicle.Federation.FederatedEventBatch source) =>
         new()

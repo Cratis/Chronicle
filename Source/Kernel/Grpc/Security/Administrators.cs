@@ -52,7 +52,7 @@ internal sealed class Administrators(
                 var result = await global::Cratis.Chronicle.Security.Administrator.AllAdministrators(grainFactory, storage);
                 return result.Select(ToAdministratorResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Administrators", "AllAdministrators", correlationId));
+            exception => logger.QueryFailed(exception, "Administrators", "AllAdministrators"));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Administrator")]
@@ -63,7 +63,7 @@ internal sealed class Administrators(
                 var result = await global::Cratis.Chronicle.Security.EventStoreAccessGrants.All(grainFactory);
                 return result.Select(ToEventStoreAccessGrantsResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Administrators", "All", correlationId));
+            exception => logger.QueryFailed(exception, "Administrators", "All"));
 
     /// <inheritdoc/>
     [global::Microsoft.AspNetCore.Authorization.Authorize(Policy = "Chronicle.Administrator")]
@@ -74,7 +74,7 @@ internal sealed class Administrators(
                 var result = await global::Cratis.Chronicle.Security.EventStoreAccessPreflight.Uncovered(grainFactory);
                 return result.Select(ToEventStoreAccessPreflightResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Administrators", "Uncovered", correlationId));
+            exception => logger.QueryFailed(exception, "Administrators", "Uncovered"));
 
     static global::Cratis.Chronicle.Contracts.Security.AdministratorResponse ToAdministratorResponse(global::Cratis.Chronicle.Security.Administrator source) =>
         new()

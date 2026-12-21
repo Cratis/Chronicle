@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reactive.Linq;
-using Cratis.Arc;
 using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Contracts.Validation;
 using Cratis.Chronicle.Namespaces;
@@ -20,10 +19,10 @@ internal static class QueryExecutor
     /// Executes an observable query, wrapping every produced value in a <see cref="QueryResult{TData}"/>.
     /// </summary>
     /// <param name="query">The query to execute.</param>
-    /// <param name="onError">Optional callback invoked with the original exception and the query's correlation id.</param>
+    /// <param name="onError">Optional callback invoked with any exception the query surfaces, before it is captured in the result.</param>
     /// <typeparam name="TData">Type of data the query produces.</typeparam>
     /// <returns>An observable of <see cref="QueryResult{TData}"/>.</returns>
-    internal static IObservable<QueryResult<TData>> Execute<TData>(Func<IObservable<TData>> query, Action<Exception, Guid>? onError = null)
+    internal static IObservable<QueryResult<TData>> Execute<TData>(Func<IObservable<TData>> query, Action<Exception>? onError = null)
     {
         var correlationId = Guid.NewGuid();
 
@@ -43,10 +42,10 @@ internal static class QueryExecutor
     /// Executes a query, capturing its outcome as a <see cref="QueryResult{TData}"/>.
     /// </summary>
     /// <param name="query">The query to execute.</param>
-    /// <param name="onError">Optional callback invoked with the original exception and the query's correlation id.</param>
+    /// <param name="onError">Optional callback invoked with any exception the query surfaces, before it is captured in the result.</param>
     /// <typeparam name="TData">Type of data the query produces.</typeparam>
     /// <returns>The <see cref="QueryResult{TData}"/> describing the outcome.</returns>
-    internal static async Task<QueryResult<TData>> Execute<TData>(Func<Task<TData>> query, Action<Exception, Guid>? onError = null)
+    internal static async Task<QueryResult<TData>> Execute<TData>(Func<Task<TData>> query, Action<Exception>? onError = null)
     {
         var correlationId = Guid.NewGuid();
 
@@ -67,10 +66,10 @@ internal static class QueryExecutor
     /// <param name="callContext">The <see cref="CallContext"/> of the call.</param>
     /// <param name="routing">The routing values the query addresses.</param>
     /// <param name="query">The query to execute.</param>
-    /// <param name="onError">Optional callback invoked with the original exception and the query's correlation id.</param>
+    /// <param name="onError">Optional callback invoked with any exception the query surfaces, before it is captured in the result.</param>
     /// <typeparam name="TData">Type of data the query produces.</typeparam>
     /// <returns>An observable of <see cref="QueryResult{TData}"/>.</returns>
-    internal static IObservable<QueryResult<TData>> Execute<TData>(CallContext callContext, QueryRouting routing, Func<IObservable<TData>> query, Action<Exception, Guid>? onError = null)
+    internal static IObservable<QueryResult<TData>> Execute<TData>(CallContext callContext, QueryRouting routing, Func<IObservable<TData>> query, Action<Exception>? onError = null)
     {
         if (routing.HasSeparator) return Observable.Return(SeparatorRefused<TData>());
         if (!routing.TargetsSystem) return routing.Store is null ? Execute(query, onError) : ExecuteObservableForStore(callContext, routing, query, onError);
@@ -85,10 +84,10 @@ internal static class QueryExecutor
     /// <param name="callContext">The <see cref="CallContext"/> of the call.</param>
     /// <param name="routing">The routing values the query addresses.</param>
     /// <param name="query">The query to execute.</param>
-    /// <param name="onError">Optional callback invoked with the original exception and the query's correlation id.</param>
+    /// <param name="onError">Optional callback invoked with any exception the query surfaces, before it is captured in the result.</param>
     /// <typeparam name="TData">Type of data the query produces.</typeparam>
     /// <returns>The <see cref="QueryResult{TData}"/> describing the outcome.</returns>
-    internal static Task<QueryResult<TData>> Execute<TData>(CallContext callContext, QueryRouting routing, Func<Task<TData>> query, Action<Exception, Guid>? onError = null)
+    internal static Task<QueryResult<TData>> Execute<TData>(CallContext callContext, QueryRouting routing, Func<Task<TData>> query, Action<Exception>? onError = null)
     {
         if (routing.HasSeparator) return Task.FromResult(SeparatorRefused<TData>());
         if (!routing.TargetsSystem) return routing.Store is null ? Execute(query, onError) : ExecuteForStore(callContext, routing, query, onError);
@@ -108,18 +107,18 @@ internal static class QueryExecutor
             .TakeUntil(Observable.Create<bool>(observer =>
                 cancellationToken.Register(() => observer.OnNext(true))));
 
-    static IObservable<QueryResult<TData>> ExecuteObservableForStore<TData>(CallContext callContext, QueryRouting routing, Func<IObservable<TData>> query, Action<Exception, Guid>? onError) =>
+    static IObservable<QueryResult<TData>> ExecuteObservableForStore<TData>(CallContext callContext, QueryRouting routing, Func<IObservable<TData>> query, Action<Exception>? onError) =>
         Observable.FromAsync(() => StoreCapabilityGuard.Permits(callContext, routing))
             .SelectMany(permitted => permitted ? StoreCapabilityGuard.EndWhenRevoked(Execute(query, onError), callContext, routing) : Observable.Return(SystemRefused<TData>()));
 
-    static async Task<QueryResult<TData>> ExecuteForStore<TData>(CallContext callContext, QueryRouting routing, Func<Task<TData>> query, Action<Exception, Guid>? onError) =>
+    static async Task<QueryResult<TData>> ExecuteForStore<TData>(CallContext callContext, QueryRouting routing, Func<Task<TData>> query, Action<Exception>? onError) =>
         await StoreCapabilityGuard.Permits(callContext, routing) ? await Execute(query, onError) : SystemRefused<TData>();
 
-    static IObservable<QueryResult<TData>> ExecuteObservableForSystem<TData>(CallContext callContext, Func<IObservable<TData>> query, Action<Exception, Guid>? onError) =>
+    static IObservable<QueryResult<TData>> ExecuteObservableForSystem<TData>(CallContext callContext, Func<IObservable<TData>> query, Action<Exception>? onError) =>
         Observable.FromAsync(() => SystemStoreGuard.IsCallerAllowed(callContext))
             .SelectMany(allowed => allowed ? Execute(query, onError) : Observable.Return(SystemRefused<TData>()));
 
-    static async Task<QueryResult<TData>> ExecuteForSystem<TData>(CallContext callContext, Func<Task<TData>> query, Action<Exception, Guid>? onError) =>
+    static async Task<QueryResult<TData>> ExecuteForSystem<TData>(CallContext callContext, Func<Task<TData>> query, Action<Exception>? onError) =>
         await SystemStoreGuard.IsCallerAllowed(callContext) ? await Execute(query, onError) : SystemRefused<TData>();
 
     static QueryResult<TData> SystemRefused<TData>() => QueryResult<TData>.Unauthorized(Guid.NewGuid());
@@ -130,14 +129,19 @@ internal static class QueryExecutor
         ValidationResults = [new ValidationResult { Message = SystemStoreAccess.SeparatorRefused }]
     };
 
-    static QueryResult<TData> Failed<TData>(Guid correlationId, Exception exception, Action<Exception, Guid>? onError)
+    static QueryResult<TData> Failed<TData>(Guid correlationId, Exception exception, Action<Exception>? onError)
     {
-        onError?.Invoke(exception, correlationId);
+        onError?.Invoke(exception);
         var codes = NamespaceExceptionCodes.CodesFor(exception);
+        if (codes.Count == 0)
+        {
+            return QueryResult<TData>.Error(correlationId, exception);
+        }
+
         return new()
         {
             CorrelationId = correlationId,
-            ExceptionMessages = codes.Count == 0 ? [ExceptionDetailRedactor.RedactedMessage] : [.. codes]
+            ExceptionMessages = [.. codes]
         };
     }
 }

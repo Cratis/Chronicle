@@ -41,7 +41,7 @@ internal sealed class Identities(
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Identities.IdentityDetailsResponse>)_.Select(ToIdentityDetailsResponse).ToList());
             }, callContext.CancellationToken),
-            (exception, correlationId) => logger.QueryFailed(exception, "Identities", "AllIdentities", correlationId));
+            exception => logger.QueryFailed(exception, "Identities", "AllIdentities"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Identities.IdentityDetailsResponse>>> GetIdentities(global::Cratis.Chronicle.Contracts.Identities.GetIdentitiesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -57,7 +57,7 @@ internal sealed class Identities(
                 var result = await global::Cratis.Chronicle.Identities.IdentityDetails.GetIdentities((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, storage);
                 return result.Select(ToIdentityDetailsResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Identities", "GetIdentities", correlationId));
+            exception => logger.QueryFailed(exception, "Identities", "GetIdentities"));
 
     static global::Cratis.Chronicle.Contracts.Identities.IdentityDetailsResponse ToIdentityDetailsResponse(global::Cratis.Chronicle.Identities.IdentityDetails source) =>
         new()

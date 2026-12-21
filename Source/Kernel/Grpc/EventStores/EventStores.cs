@@ -44,7 +44,7 @@ internal sealed class EventStores(
                 var result = await global::Cratis.Chronicle.EventStores.EventStoreDeployment.GetEventStoreDeployment(request.EventStore, grainFactory);
                 return ToEventStoreDeploymentResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "EventStores", "GetEventStoreDeployment", correlationId));
+            exception => logger.QueryFailed(exception, "EventStores", "GetEventStoreDeployment"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.EventStores.EventStoreNamesResponse>>> AllEventStores(global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -54,7 +54,7 @@ internal sealed class EventStores(
                 var result = await global::Cratis.Chronicle.EventStores.EventStoreNames.AllEventStores(storage, eventStoreInitialization, serviceProvider);
                 return result.Select(ToEventStoreNamesResponse).ToList();
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "EventStores", "AllEventStores", correlationId));
+            exception => logger.QueryFailed(exception, "EventStores", "AllEventStores"));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.EventStores.EventStoreNamesResponse>>> ObserveEventStores(global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -62,7 +62,7 @@ internal sealed class EventStores(
             () => global::Cratis.Chronicle.EventStores.EventStoreNames.ObserveEventStores(storage, eventStoreInitialization, serviceProvider)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.EventStores.EventStoreNamesResponse>)_.Select(ToEventStoreNamesResponse).ToList()),
-            (exception, correlationId) => logger.QueryFailed(exception, "EventStores", "ObserveEventStores", correlationId));
+            exception => logger.QueryFailed(exception, "EventStores", "ObserveEventStores"));
 
     static global::Cratis.Chronicle.Contracts.EventStores.EventStoreDeploymentResponse ToEventStoreDeploymentResponse(global::Cratis.Chronicle.EventStores.EventStoreDeployment source) =>
         new()

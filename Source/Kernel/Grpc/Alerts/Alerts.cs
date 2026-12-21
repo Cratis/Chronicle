@@ -32,7 +32,7 @@ internal sealed class Alerts(
                 var result = await global::Cratis.Chronicle.Alerts.AlertIncidentLookup.GetOpenIncident((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.Alerts.IncidentId)request.IncidentId, storage, alertIncidentsReadiness, (request.Namespace is null ? null : (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace));
                 return ToAlertIncidentLookupResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Alerts", "GetOpenIncident", correlationId));
+            exception => logger.QueryFailed(exception, "Alerts", "GetOpenIncident"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Alerts.AlertIncidentPageResponse>> GetOpenIncidents(global::Cratis.Chronicle.Contracts.Alerts.GetOpenIncidentsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -48,7 +48,7 @@ internal sealed class Alerts(
                 var result = await global::Cratis.Chronicle.Alerts.AlertIncidentPage.GetOpenIncidents((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage, alertIncidentsReadiness, (request.Namespace is null ? null : (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace), (request.ObserverId is null ? null : (global::Cratis.Chronicle.Concepts.Observation.ObserverId)request.ObserverId), (request.Condition is null ? null : (global::Cratis.Chronicle.Concepts.Alerts.AlertConditionKind)request.Condition), (global::Cratis.Chronicle.Concepts.Alerts.AlertSeverity?)request.MinimumSeverity, request.Limit, request.AfterRaisedSequenceNumber, (request.AfterIncidentId is null ? null : (global::Cratis.Chronicle.Concepts.Alerts.IncidentId)request.AfterIncidentId));
                 return ToAlertIncidentPageResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Alerts", "GetOpenIncidents", correlationId));
+            exception => logger.QueryFailed(exception, "Alerts", "GetOpenIncidents"));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Alerts.AlertIncidentSummaryResponse>> GetOpenIncidentCounts(global::Cratis.Chronicle.Contracts.Alerts.GetOpenIncidentCountsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -64,7 +64,7 @@ internal sealed class Alerts(
                 var result = await global::Cratis.Chronicle.Alerts.AlertIncidentSummary.GetOpenIncidentCounts((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage, alertIncidentsReadiness, (request.Namespace is null ? null : (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace));
                 return ToAlertIncidentSummaryResponse(result);
             },
-            (exception, correlationId) => logger.QueryFailed(exception, "Alerts", "GetOpenIncidentCounts", correlationId));
+            exception => logger.QueryFailed(exception, "Alerts", "GetOpenIncidentCounts"));
 
     static global::Cratis.Chronicle.Contracts.Alerts.AlertIncidentLookupResponse ToAlertIncidentLookupResponse(global::Cratis.Chronicle.Alerts.AlertIncidentLookup source) =>
         new()

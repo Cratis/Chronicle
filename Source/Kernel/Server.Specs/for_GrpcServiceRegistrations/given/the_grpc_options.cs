@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Configuration;
 using Grpc.AspNetCore.Server;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Server.for_GrpcServiceRegistrations.given;
@@ -14,19 +13,11 @@ namespace Cratis.Chronicle.Server.for_GrpcServiceRegistrations.given;
 /// </summary>
 public static class the_grpc_options
 {
-    public static GrpcServiceOptions For(ChronicleOptions chronicle, string? environmentName = null)
+    public static GrpcServiceOptions For(ChronicleOptions chronicle)
     {
         var services = new ServiceCollection();
         services.AddSingleton(Options.Create(chronicle));
-        if (environmentName is not null)
-        {
-            var environment = Substitute.For<IHostEnvironment>();
-            environment.EnvironmentName.Returns(environmentName);
-            services.AddSingleton(environment);
-        }
-
         services.AddGrpcServices();
-        using var provider = services.BuildServiceProvider();
-        return provider.GetRequiredService<IOptions<GrpcServiceOptions>>().Value;
+        return services.BuildServiceProvider().GetRequiredService<IOptions<GrpcServiceOptions>>().Value;
     }
 }
