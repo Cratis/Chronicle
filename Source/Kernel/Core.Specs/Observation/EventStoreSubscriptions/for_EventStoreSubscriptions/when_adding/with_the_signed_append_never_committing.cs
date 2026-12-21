@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
-using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventSequences.Concurrency;
 
@@ -25,8 +24,8 @@ public class with_the_signed_append_never_committing : given.a_service_with_an_e
 
     [Fact] void should_fail_the_add() => _error.ShouldBeOfExactType<InvalidOperationException>();
 
-    [Fact] void should_roll_the_reservation_back() =>
-        _subscriptionsManager.Received(1).ReleaseReservation(new EventStoreSubscriptionId("subscription"), ReservationToken());
+    [Fact] async Task should_not_publish_a_registration() =>
+        (await _committed.Store.Get("subscription")).ShouldBeNull();
 
     [Fact] void should_attempt_the_signed_append_up_to_the_retry_limit() =>
         _eventSequence.Received(8).AppendMany(Arg.Any<IEnumerable<EventToAppend>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());

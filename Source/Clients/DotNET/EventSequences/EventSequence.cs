@@ -1695,7 +1695,7 @@ public partial class EventSequence(
                     Scope = NormalizeConcurrencyScope(_.Value).ToSequencesContract()
                 })
                 .ToList(),
-            Schedules = schedules is { Count: > 0 } ? await ToScheduleContracts(schedules, tags) : null
+            Schedules = schedules is { Count: > 0 } ? await ToScheduleContracts(schedules, tags, callNamedTags) : null
         };
         var keys = eventsList.Select(_ => _.IdempotencyKey).ToArray();
         var hasKeys = keys.Any(_ => _ is not null);
@@ -1812,15 +1812,23 @@ public partial class EventSequence(
             }).EnsureSuccess();
     }
 
-    async Task<IReadOnlyList<Contracts.Sequences.ScheduledEvent>> ToScheduleContracts(IReadOnlyList<ScheduledEvent> schedules, IEnumerable<string>? tags)
+    async Task<IReadOnlyList<Contracts.Sequences.ScheduledEvent>> ToScheduleContracts(
+        IReadOnlyList<ScheduledEvent> schedules,
+        IEnumerable<string>? tags,
+        IReadOnlyList<NamedTag> callNamedTags)
     {
         var contracts = new List<Contracts.Sequences.ScheduledEvent>(schedules.Count);
         foreach (var schedule in schedules)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(schedule.Key);
             var scheduled = schedule.Event;
+            var routing = scheduled.EventSource is null
+                ? null
+                : ResolvedEventRouting.Resolve(eventSources, scheduled.EventSource, scheduled.EventStream, scheduled.EventSourceType, scheduled.EventStreamType);
+            var resolved = ResolvedEventRouting.ResolveMetadata(scheduled, routing);
             var prepared = await Prepare(scheduled.Event);
             var causation = causationManager.GetCurrentChain();
+            var namedTags = NamedTagConverters.Merge(scheduled.NamedTags, callNamedTags);
             contracts.Add(new Contracts.Sequences.ScheduledEvent
             {
                 Key = schedule.Key,
@@ -1828,16 +1836,17 @@ public partial class EventSequence(
                 Event = new Contracts.Sequences.EventForEventSourceIdWithNamedTags
                 {
                     EventSourceId = scheduled.EventSourceId,
-                    EventSourceType = scheduled.EventSourceType,
-                    EventStreamType = scheduled.EventStreamType,
-                    EventStreamId = scheduled.EventStreamId,
+                    EventSourceType = resolved.EventSourceType,
+                    EventStreamType = resolved.EventStreamType,
+                    EventStreamId = resolved.EventStreamId,
                     EventType = prepared.EventType.ToSequencesContract(),
                     Content = prepared.Content,
-                    Tags = prepared.Tags.Concat(tags ?? []).Distinct().ToList(),
-                    NamedTags = ResolveTags(scheduled.EventSourceId, prepared.EventType, scheduled.Event, []).Select(tag => tag.ToSequencesContract()).ToArray(),
+                    Tags = prepared.Tags.Concat(scheduled.Tags).Concat(tags ?? []).Distinct().ToList(),
+                    NamedTags = ResolveTags(scheduled.EventSourceId, prepared.EventType, scheduled.Event, namedTags).Select(tag => tag.ToSequencesContract()).ToArray(),
                     Occurred = ToWireOccurred(scheduled.Occurred),
                     Subject = (scheduled.Subject ?? prepared.Subject)?.Value,
-                    Causation = scheduled.Causation is null ? null : causation.Add(scheduled.Causation).ToSequencesContract()
+                    Causation = scheduled.Causation is null ? null : causation.Add(scheduled.Causation).ToSequencesContract(),
+                    EventSource = routing?.EventSource.Value
                 }
             });
         }

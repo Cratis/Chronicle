@@ -97,11 +97,7 @@ public class ProjectionDefinitionsStorage(EventStoreName eventStore, IDatabase d
         return await context.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await context.BeginTransactionAsync();
-            var original = await context.SqlQueryRaw<string>(
-                context.IsSqlServer()
-                    ? "SELECT [Definitions] AS [Value] FROM [Projections] WHERE [Id] = {0}"
-                    : """SELECT CAST("Definitions" AS text) AS "Value" FROM "Projections" WHERE "Id" = {0}""",
-                id.Value).SingleOrDefaultAsync();
+            var original = await ReadDefinitions(context, id.Value);
             if (original is null) return false;
 
             var generations = JsonNode.Parse(original)!.AsObject();
@@ -109,16 +105,33 @@ public class ProjectionDefinitionsStorage(EventStoreName eventStore, IDatabase d
             if (generations[key] is not { } generation) return false;
 
             var definition = JsonNode.Parse(generation.GetValue<string>())!.AsObject();
-            var storedVersion = (definition["PinnedDefinition"] ?? definition)["Version"]?.GetValue<string>();
+            var storedVersion = VersionOf(definition);
             if (storedVersion == version) return true;
             if (storedVersion != expectedVersion) return false;
 
             generations[key] = WithVersion(definition, version);
             var updated = await UpdateVersion(context, id.Value, original, generations.ToJsonString());
+
+            // A peer that wrote between the read and the update may have set exactly this version, which is still a success.
+            var applied = updated == 1 || await HasVersion(context, id.Value, version);
             await transaction.CommitAsync();
-            return updated == 1;
+            return applied;
         });
     }
+
+    static Task<string?> ReadDefinitions(DatabaseFacade context, string id) =>
+        context.SqlQueryRaw<string>(
+            context.IsSqlServer()
+                ? "SELECT [Definitions] AS [Value] FROM [Projections] WHERE [Id] = {0}"
+                : """SELECT CAST("Definitions" AS text) AS "Value" FROM "Projections" WHERE "Id" = {0}""",
+            id).SingleOrDefaultAsync();
+
+    static async Task<bool> HasVersion(DatabaseFacade context, string id, string? version) =>
+        await ReadDefinitions(context, id) is { } stored &&
+        JsonNode.Parse(stored)![ProjectionGeneration.First.ToString()] is { } generation &&
+        VersionOf(JsonNode.Parse(generation.GetValue<string>())!.AsObject()) == version;
+
+    static string? VersionOf(JsonObject definition) => (definition["PinnedDefinition"] ?? definition)["Version"]?.GetValue<string>();
 
     static string WithVersion(JsonObject definition, string? version)
     {

@@ -20,4 +20,11 @@ public sealed class RemovedWithJoinAttribute<TEvent>(string? key = default) : At
     /// Gets the property name on the event that identifies the instance to remove.
     /// </summary>
     public string Key { get; } = key ?? WellKnownExpressions.EventSourceId;
+
+    /// <summary>
+    /// Gets the event property paths that together form the key to remove by join.
+    /// When set, at least two distinct paths are required and this replaces <see cref="Key"/>.
+    /// For child removal, use the same paths in the same order as in <see cref="ChildrenFromAttribute{TEvent}.CompositeKey"/>.
+    /// </summary>
+    public string[]? CompositeKey { get; init; }
 }

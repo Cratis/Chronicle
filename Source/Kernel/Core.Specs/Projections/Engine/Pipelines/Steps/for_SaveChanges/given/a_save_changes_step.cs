@@ -19,12 +19,14 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_SaveChanges.gi
 public class a_save_changes_step : Specification
 {
     protected RecordingSink _sink;
+    protected ILogger<SaveChanges> _logger;
     protected IProjection _projection;
     protected ProjectionEventContext _context;
 
     void Establish()
     {
         _sink = new RecordingSink();
+        _logger = Substitute.For<ILogger<SaveChanges>>();
 
         _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("test-projection"));
@@ -45,7 +47,7 @@ public class a_save_changes_step : Specification
     }
 
     protected SaveChanges CreateStep(bool guardWritesOnWatermark) =>
-        new(_sink, Substitute.For<IChangesetStorage>(), guardWritesOnWatermark, Substitute.For<ILogger<SaveChanges>>());
+        new(_sink, Substitute.For<IChangesetStorage>(), guardWritesOnWatermark, _logger);
 
     protected SinkWriteMode WriteMode => _sink.WriteModes.Single();
 

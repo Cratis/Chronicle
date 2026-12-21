@@ -48,6 +48,28 @@ public class FederationEnrollments(IChronicleConnection connection) : IFederatio
     }
 
     /// <inheritdoc/>
+    public async Task ConfigureDial(
+        string eventStore,
+        string logicalSource,
+        string @namespace = "Default",
+        bool serve = true,
+        IEnumerable<string>? serveEventTypes = default,
+        CancellationToken cancellationToken = default)
+    {
+        var service = await GetService(cancellationToken);
+        await service.ConfigureFederationDial(
+            new()
+            {
+                EventStore = eventStore,
+                Namespace = @namespace,
+                LogicalSource = logicalSource,
+                Serve = serve,
+                ServeEventTypes = [.. serveEventTypes ?? []]
+            },
+            CallContextFor(cancellationToken)).EnsureSuccess();
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<FederationEnrollmentInformation>> GetEnrollments(CancellationToken cancellationToken = default)
     {
         var service = await GetService(cancellationToken);

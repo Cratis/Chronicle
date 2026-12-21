@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Captures;
 using Cratis.Chronicle.Concepts.Events;
@@ -62,29 +63,27 @@ internal sealed class CapturePendingCycle
         CaptureDeclaration declaration)
     {
         var metadata = pending.Items.FirstOrDefault(item => item.Key.Length == 0);
-        if (metadata is null || JsonNode.Parse(metadata.Content) is not JsonObject data)
+        if (metadata?.Content is not { } content)
         {
             return null;
         }
 
-        if (data["declaration"]?.GetValue<string>() != Hash(declaration.Value) ||
-            data["baseline"]?.GetValue<string>() != Fingerprint(baseline))
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            var data = document.RootElement;
+            if (!MatchesBaseline(data, baseline, declaration) || !Guid.TryParseExact(ReadString(data, "cycle"), "N", out var cycle))
+            {
+                return null;
+            }
+
+            var target = ReadTarget(pending);
+            return target is null ? null : (new CapturePendingCycle(cycle, ReadEventTypes(data)), target);
+        }
+        catch (JsonException)
         {
             return null;
         }
-
-        if (!Guid.TryParseExact(data["cycle"]?.GetValue<string>(), "N", out var cycle))
-        {
-            return null;
-        }
-
-        var target = pending.Items.Where(item => item.Key.Length > 0).ToDictionary(
-            item => item.Key,
-            item => JsonNode.Parse(item.Content)!.AsObject());
-        var eventTypes = data["eventTypes"]?.AsObject()
-            .Select(entry => new EventType(entry.Key, entry.Value!["generation"]!.GetValue<uint>(), entry.Value["tombstone"]!.GetValue<bool>()))
-            .ToDictionary(type => type.Id);
-        return (new CapturePendingCycle(cycle, eventTypes), target);
     }
 
     /// <summary>
@@ -130,6 +129,68 @@ internal sealed class CapturePendingCycle
                 new CaptureObservedItem(MetadataKey, metadata.ToJsonString()),
                 .. target
             ]);
+    }
+
+    static bool MatchesBaseline(JsonElement data, CaptureObservation baseline, CaptureDeclaration declaration) =>
+        data.ValueKind == JsonValueKind.Object &&
+        ReadString(data, "declaration") == Hash(declaration.Value) &&
+        ReadString(data, "baseline") == Fingerprint(baseline);
+
+    static string? ReadString(JsonElement data, string name) =>
+        data.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    static uint? ReadGeneration(JsonElement type) =>
+        type.ValueKind == JsonValueKind.Object &&
+        type.TryGetProperty("generation", out var generation) &&
+        generation.ValueKind == JsonValueKind.Number &&
+        generation.TryGetUInt32(out var value)
+            ? value
+            : null;
+
+    static Dictionary<string, JsonObject>? ReadTarget(CaptureObservation pending)
+    {
+        var target = new Dictionary<string, JsonObject>();
+        foreach (var item in pending.Items.Where(item => item.Key.Length > 0))
+        {
+            var content = item.Content is null ? null : JsonNode.Parse(item.Content) as JsonObject;
+            if (content is null || !target.TryAdd(item.Key, content))
+            {
+                // A partial target can turn an unreadable item into a removal. Poll the source instead.
+                return null;
+            }
+        }
+
+        return target;
+    }
+
+    static Dictionary<EventTypeId, EventType>? ReadEventTypes(JsonElement data)
+    {
+        if (!data.TryGetProperty("eventTypes", out var entries) || entries.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var eventTypes = new Dictionary<EventTypeId, EventType>();
+        foreach (var entry in entries.EnumerateObject())
+        {
+            var type = entry.Value;
+            if (ReadGeneration(type) is not { } generation)
+            {
+                // With no stored generation, replay resolves the current schema as it does for legacy cycles.
+                continue;
+            }
+
+            if (!type.TryGetProperty("tombstone", out var flag) || flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                // An unreadable tombstone flag also falls back to the current schema, so a tombstone is never replayed as a regular event.
+                continue;
+            }
+
+            var id = new EventTypeId(entry.Name);
+            eventTypes[id] = new EventType(id, generation, flag.ValueKind == JsonValueKind.True);
+        }
+
+        return eventTypes;
     }
 
     static string Fingerprint(CaptureObservation baseline)

@@ -16,6 +16,9 @@ import sys
 PRUNED = {".git", "node_modules", "bin", "obj", ".ai-work"}
 MSBUILD = {".csproj", ".proj", ".props", ".targets"}
 BUILD = re.compile(r"docker\s+(?:buildx\s+)?build\b[^\n]*?\s(?:-t|--tag)\s+(\S+)")
+STAMP = re.compile(r'<AssemblyMetadata\b(?=[^>]*\bInclude="Cratis\.Chronicle\.LocalImage")[^>]*\bValue="([^"]*)"')
+REFERENCE = re.compile(r"\$\(([A-Za-z_][A-Za-z0-9_.-]*)\)")
+OVERRIDE = "$(CRATIS_CHRONICLE_LOCAL_IMAGE)"
 DEFAULT = re.compile(r'GetEnvironmentVariable\(\s*"CRATIS_CHRONICLE_LOCAL_IMAGE"\s*\)\s*\?\?\s*"([^"]+)"')
 
 
@@ -36,29 +39,63 @@ def published(reference):
     return repository == "cratis/chronicle" and not (tag == "local" or tag.startswith("local-"))
 
 
-def build_references(path, content):
-    """Read local shell builds and resolve MSBuild properties from same-file literal defaults."""
+def definitions(content):
+    """Collect `<Name>value</Name>` MSBuild property definitions, in file order."""
+    found = {}
+    for match in re.finditer(r"<([A-Za-z_][A-Za-z0-9_.-]*)\b[^>]*>([^<]*)</\1>", content):
+        found.setdefault(match[1], []).append(match[2].strip())
+    return found
+
+
+def resolve(reference, local, shared, depth=5):
+    """Expand simple $(Name) references from the same file first, then from a single repo-wide value."""
+    def replace(match):
+        candidates = [value for value in local.get(match[1], []) if value and value != OVERRIDE]
+        if not candidates:
+            distinct = {value for value in shared.get(match[1], []) if value and value != OVERRIDE}
+            candidates = list(distinct) if len(distinct) == 1 else []
+        return candidates[0] if candidates else match[0]
+
+    for _ in range(depth):
+        if "$(" not in reference:
+            break
+        expanded = REFERENCE.sub(replace, reference)
+        if expanded == reference:
+            break
+        reference = expanded
+    return reference
+
+
+def unsafe(reference):
+    """Judge a reference that still has MSBuild syntax by its literal prefix."""
+    prefix = reference.split("$(", 1)[0]
+    if ":" not in prefix:
+        return True
+    repository, tag = prefix.rsplit(":", 1)
+    return repository == "cratis/chronicle" and not tag.startswith("local-")
+
+
+def build_references(path, content, shared):
+    """Read local shell builds and resolve MSBuild properties from the build files."""
     if path.suffix == ".sh":
         commands = [line for line in content.splitlines() if not line.lstrip().startswith("#")]
     else:
         commands = [html.unescape(command) for command in re.findall(r'Command="([^"]*)"', content)]
+    local = definitions(content)
     for command in commands:
         for match in BUILD.finditer(command):
             reference = match[1].strip("\"'")
             if path.suffix in MSBUILD:
-                def resolve(property_match):
-                    name = re.escape(property_match[1])
-                    values = re.findall(rf"<{name}\b[^>]*>([^<]*)</{name}>", content)
-                    return next((value.strip() for value in values if value.strip() and "$(" not in value), property_match[0])
-
-                reference = re.sub(r"\$\(([^)]+)\)", resolve, reference)
+                reference = resolve(reference, local, shared)
             yield reference
 
 
 def scan(root):
     """Count inspected source files and collect producers and runtime defaults, excluding outputs."""
-    producers, defaults = [], []
+    producers, defaults, stamps = [], [], []
+    readers = False
     files = 0
+    contents = []
 
     def walk_error(error):
         raise error
@@ -70,20 +107,29 @@ def scan(root):
             if path.suffix not in MSBUILD | {".sh", ".cs"}:
                 continue
             files += 1
-            content = path.read_text(encoding="utf-8")
-            relative = path.relative_to(root)
-            if path.suffix == ".cs":
-                defaults.extend((relative, match[1]) for match in DEFAULT.finditer(content))
-            else:
-                producers.extend((relative, reference) for reference in build_references(path, content))
-    return files, producers, defaults
+            contents.append((path, path.relative_to(root), path.read_text(encoding="utf-8")))
+
+    shared = {}
+    for path, _, content in contents:
+        if path.suffix in MSBUILD:
+            for name, values in definitions(content).items():
+                shared.setdefault(name, []).extend(values)
+    for path, relative, content in contents:
+        if path.suffix == ".cs":
+            defaults.extend((relative, match[1]) for match in DEFAULT.finditer(content))
+            readers = readers or '"Cratis.Chronicle.LocalImage"' in content
+        else:
+            producers.extend((relative, reference) for reference in build_references(path, content, shared))
+            if path.suffix in MSBUILD:
+                stamps.extend((relative, match[1]) for match in STAMP.finditer(content))
+    return files, producers, defaults, stamps, readers
 
 
 def main(argv):
     """Return 0 for a verified tree, 1 for violations, or 2 when unable to vouch."""
     root = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parents[2]
     try:
-        files, producers, defaults = scan(root)
+        files, producers, defaults, stamps, readers = scan(root)
     except (OSError, UnicodeError) as error:
         print(f"cannot vouch: {error}", file=sys.stderr)
         return 2
@@ -92,16 +138,25 @@ def main(argv):
     resolved = {normalise(reference) for _, reference in producers if "$(" not in reference}
     for path, reference in producers + defaults:
         if "$(" in reference:
-            violations.append((path, reference, "unresolvable image property"))
+            if unsafe(reference):
+                violations.append((path, reference, "unresolvable image property"))
         elif published(reference):
             violations.append((path, reference, "local Chronicle images must use local or local-* tags"))
     for path, reference in defaults:
         if normalise(reference) not in resolved:
             violations.append((path, reference, "no local build produces it"))
+    for path, value in stamps:
+        if value != "$(LocalImageName)":
+            violations.append((path, value, "the stamped image must be $(LocalImageName)"))
+    if stamps and not readers:
+        violations.append((stamps[0][0], stamps[0][1], "nothing reads the stamped image"))
     for path, reference, reason in violations:
         print(f"{path}: {reference}: {reason}", file=sys.stderr)
-    if not producers or not defaults:
-        print(f"cannot vouch: found {len(producers)} docker build producers and {len(defaults)} runtime defaults", file=sys.stderr)
+    if not producers or not (defaults or stamps):
+        print(
+            f"cannot vouch: found {len(producers)} docker build producers, {len(defaults)} runtime defaults and {len(stamps)} stamps",
+            file=sys.stderr,
+        )
         return 2
     if violations:
         return 1
@@ -110,7 +165,8 @@ def main(argv):
     print(
         f"Checked {files} files: {len(producers)} docker build producers "
         f"({msbuild} MSBuild, {len(producers) - msbuild} shell), "
-        f"{len(defaults)} CRATIS_CHRONICLE_LOCAL_IMAGE defaults; 0 claim a published tag."
+        f"{len(defaults) + len(stamps)} CRATIS_CHRONICLE_LOCAL_IMAGE defaults "
+        f"({len(defaults)} literal, {len(stamps)} stamped); 0 claim a published tag."
     )
     return 0
 

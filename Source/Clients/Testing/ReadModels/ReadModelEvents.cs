@@ -11,6 +11,7 @@ using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Testing.Events;
 using KernelEvents = KernelConcepts::Cratis.Chronicle.Concepts.Events;
 using KernelSequences = KernelCore::Cratis.Chronicle.EventSequences;
@@ -47,25 +48,54 @@ internal static class ReadModelEvents
         EventSequenceId? inputSequenceId = null)
     {
         var root = store.TestingStore;
-        var converter = new ExpandoObjectConverter(new TypeFormats());
-        var migrations = new KernelSequences::Migrations.EventTypeMigrations(root.Storage, converter);
-        var calculator = new KernelSequences::EventHashCalculator();
         var sequenceId = new KernelConcepts::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId(inputSequenceId?.Value ?? (persist ? SequenceId.Value : store.EventLog.Id.Value));
-        var storage = root.Store.GetNamespace(new(root.Namespace.Value)).GetEventSequence(sequenceId);
+        var sequence = root.Store.GetNamespace(new(root.Namespace.Value)).GetEventSequence(sequenceId);
+        var prepared = await PrepareForSequence(store.EventTypes, store.EventSerializer, root.Store.EventTypes, sequence, events, contexts, persist, seededEvents);
+        return (prepared, sequence);
+    }
+
+    /// <summary>
+    /// Prepares projection events using only an isolated sequence and local event metadata.
+    /// </summary>
+    /// <param name="eventTypes">The discovered event types.</param>
+    /// <param name="serializer">The event serializer.</param>
+    /// <param name="schemas">The event schemas and migrations.</param>
+    /// <param name="storage">The input sequence.</param>
+    /// <param name="events">The ordered input.</param>
+    /// <param name="contexts">Optional original contexts.</param>
+    /// <param name="persist">Whether to write the events to the input sequence.</param>
+    /// <param name="seededEvents">Optional routing for synthetic events.</param>
+    /// <returns>The events prepared for delivery.</returns>
+    /// <exception cref="SyntheticEventAppendFailed">A synthetic position was already occupied.</exception>
+    internal static async Task<KernelEvents::AppendedEvent[]> PrepareForSequence(
+        IEventTypes eventTypes,
+        IEventSerializer serializer,
+        IEventTypesStorage schemas,
+        IEventSequenceStorage storage,
+        IReadOnlyList<(EventSourceId EventSourceId, object Event)> events,
+        IReadOnlyList<EventContext>? contexts = null,
+        bool persist = true,
+        IReadOnlyList<ReadModelEvent>? seededEvents = null)
+    {
+        var converter = new ExpandoObjectConverter(new TypeFormats());
+
+        // This overload delivers migrations from the explicit event type definition, not from a store.
+        var migrations = new KernelSequences::Migrations.EventTypeMigrations(null!, converter);
+        var calculator = new KernelSequences::EventHashCalculator();
         var storedCount = (await storage.GetCount()).Value;
         var result = new KernelEvents::AppendedEvent[events.Count];
         for (var index = 0; index < events.Count; index++)
         {
             var input = events[index];
-            var type = store.EventTypes.GetEventTypeFor(input.Event.GetType());
+            var type = eventTypes.GetEventTypeFor(input.Event.GetType());
             var kernelType = new KernelEvents::EventType(new(type.Id.Value), new(type.Generation.Value));
-            var schema = await root.Store.EventTypes.GetFor(kernelType.Id, kernelType.Generation);
-            var serialized = await store.EventSerializer.Serialize(input.Event);
+            var schema = await schemas.GetFor(kernelType.Id, kernelType.Generation);
+            var serialized = await serializer.Serialize(input.Event);
 
             // Projection keys are case-sensitive even if the client serializer isn't.
             var json = JsonNode.Parse(serialized.ToJsonString(), new JsonNodeOptions { PropertyNameCaseInsensitive = false })!.AsObject();
             var content = converter.ToExpandoObject(json, schema.Schema);
-            var generations = await migrations.MigrateToAllGenerations(new KernelConcepts::Cratis.Chronicle.Concepts.EventStoreName(root.Name.Value), kernelType, json, content);
+            var generations = await migrations.MigrateToAllGenerations(await schemas.GetDefinition(kernelType.Id), kernelType, json, content);
             var originalContext = contexts is null ? null : KernelGrpc::Cratis.Chronicle.Services.Events.EventContextConverters.ToChronicle(contexts[index].ToContract());
             var context = (originalContext ?? KernelEvents::EventContext.Empty) with
             {
@@ -86,11 +116,11 @@ internal static class ReadModelEvents
                 var appended = await storage.Append(context.SequenceNumber, context.EventSourceType, context.EventSourceId, context.EventStreamType, context.EventStreamId, kernelType, context.CorrelationId, context.Causation, [], context.Tags, context.Occurred, generations, hashes);
                 if (appended.TryGetError(out var error)) throw new SyntheticEventAppendFailed(error.ToString()!);
             }
-            var latest = store.EventTypes.All.Where(candidate => candidate.Id == type.Id).MaxBy(candidate => candidate.Generation.Value)!;
+            var latest = eventTypes.All.Where(candidate => candidate.Id == type.Id).MaxBy(candidate => candidate.Generation.Value)!;
             var generation = new KernelEvents::EventTypeGeneration(latest.Generation.Value);
             result[index] = new(context with { EventType = new(kernelType.Id, generation) }, generations[generation]);
         }
 
-        return (result, storage);
+        return result;
     }
 }

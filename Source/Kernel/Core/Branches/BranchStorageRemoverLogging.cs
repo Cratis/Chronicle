@@ -21,4 +21,7 @@ internal static partial class BranchStorageRemoverLogging
 
     [LoggerMessage(LogLevel.Warning, "Could not remove storage of ended '{Scope}'; the removal will be retried")]
     internal static partial void FailedRemovingStorage(this ILogger<BranchStorageCleanup> logger, Exception exception, string scope);
+
+    [LoggerMessage(LogLevel.Debug, "Skipping storage removal for '{Scope}'; no removal is pending")]
+    internal static partial void SkippingStorageRemoval(this ILogger<BranchStorageCleanup> logger, string scope);
 }

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Contracts.Projections;
 using Cratis.Serialization;
 
 namespace Cratis.Chronicle.Projections.ModelBound;
@@ -41,6 +42,52 @@ static class ModelBoundCompositeKey
 
         return $"{WellKnownExpressions.Composite}({string.Join(',', parts.Select(part => $"{part}={part}"))})";
     }
+
+    /// <summary>
+    /// Rejects different composite declarations for the same target, without comparing scalar keys.
+    /// </summary>
+    /// <param name="target">The collection or join whose mappings are compared.</param>
+    /// <param name="expected">The first key expression, if one was already configured.</param>
+    /// <param name="actual">The other composite key expression.</param>
+    /// <exception cref="ConflictingCompositeKeyParts">The two composite key expressions differ.</exception>
+    internal static void EnsureMatchingParts(string target, PropertyExpression? expected, PropertyExpression actual)
+    {
+        if (expected is not null && IsComposite(expected.Value) && !string.Equals(expected.Value, actual.Value, StringComparison.Ordinal))
+        {
+            throw new ConflictingCompositeKeyParts(target, expected.Value, actual.Value);
+        }
+    }
+
+    /// <summary>
+    /// Validates that mappings to each child identity agree on the ordered composite key parts.
+    /// </summary>
+    /// <param name="definition">The model-bound projection definition to validate.</param>
+    internal static void ValidateChildren(ProjectionDefinition definition) =>
+        ValidateCollections(definition.Children.Concat(definition.Nested), string.Empty);
+
+    static void ValidateCollections(IEnumerable<KeyValuePair<string, ChildrenDefinition>> collections, string parentPath)
+    {
+        foreach (var (name, collection) in collections)
+        {
+            var path = string.IsNullOrEmpty(parentPath) ? name : $"{parentPath}.{name}";
+            var keys = collection.From.Values.Select(mapping => mapping.Key)
+                .Concat(collection.RemovedWith.Values.Select(mapping => mapping.Key))
+                .Concat(collection.Join.Values.Where(join => join.On == collection.IdentifiedBy).Select(join => join.Key))
+                .Concat(collection.RemovedWithJoin.Values.Select(mapping => mapping.Key));
+
+            PropertyExpression? expected = null;
+            foreach (var key in keys.Where(IsComposite))
+            {
+                EnsureMatchingParts($"child collection '{path}'", expected, key);
+                expected ??= key;
+            }
+
+            ValidateCollections(collection.Children.Concat(collection.Nested), path);
+        }
+    }
+
+    static bool IsComposite(string? expression) =>
+        expression?.StartsWith($"{WellKnownExpressions.Composite}(", StringComparison.Ordinal) == true;
 
     static string ResolvePart(Type eventType, string path, INamingPolicy namingPolicy) =>
         ProjectionPropertyPaths.NameOf(PropertyValidator.ValidatePropertyExists(eventType, path), namingPolicy);

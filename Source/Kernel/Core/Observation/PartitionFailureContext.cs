@@ -19,4 +19,11 @@ public readonly record struct PartitionFailureContext(
     [Id(0)] WebhookDeliveryFailurePolicy Policy = WebhookDeliveryFailurePolicy.Retry,
     [Id(1)] DeliveryFenceContext? DeliveryFence = null,
     [Id(2)] ReplayEpoch? ReplayEpoch = null,
-    [Id(3)] EventSequenceNumber? ReplayUpTo = null);
+    [Id(3)] EventSequenceNumber? ReplayUpTo = null)
+{
+    /// <summary>
+    /// Gets the lifecycle-scoped HTTP 410 report.
+    /// </summary>
+    [Id(4)]
+    public WebhookGoneDelivery? WebhookGone { get; init; }
+}

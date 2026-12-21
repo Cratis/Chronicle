@@ -424,6 +424,7 @@ public partial class Observer
         var failureKind = FailureKind.Unknown;
         Exception? failureException = null;
         var failurePolicy = WebhookDeliveryFailurePolicy.Retry;
+        WebhookGoneDelivery? webhookGone = null;
         var exceptionMessages = Enumerable.Empty<string>();
         var exceptionStackTrace = string.Empty;
         var tailEventSequenceNumber = preparationContext.NextEventSequenceNumber;
@@ -448,7 +449,8 @@ public partial class Observer
 
             // Record this partition as in-flight on the observer state and make it durable *before* the subscriber
             // is invoked. If the silo dies between this point and the post-handling state write, the marker survives
-            // on the reloaded observer state and drives partition catch-up on the next activation.
+            // on the reloaded observer state and drives partition catch-up on the next activation. A stalled marker
+            // write ends the delivery before dispatch because the save outcome is unknown.
             DeliveryFenceContext? deliveryFence = null;
             var inFlightPartitions = new HashSet<Key>(State.InFlightPartitions) { partition };
             State = State with { InFlightPartitions = inFlightPartitions };
@@ -535,11 +537,14 @@ public partial class Observer
                         failed = true;
                         failureKind = FailureKind.Handling;
                         failurePolicy = result.FailurePolicy;
+                        webhookGone = result.WebhookGone;
                         exceptionMessages = result.ExceptionMessages;
                         exceptionStackTrace = result.ExceptionStackTrace;
-                        tailEventSequenceNumber = result.HandledAnyEvents
-                            ? result.LastSuccessfulObservation
-                            : firstEvent.Context.SequenceNumber;
+                        tailEventSequenceNumber = result.HandledAnyEvents ? result.LastSuccessfulObservation : firstEvent.Context.SequenceNumber;
+                        if (webhookGone is not null && result.FailedAt.IsActualValue)
+                        {
+                            tailEventSequenceNumber = result.FailedAt;
+                        }
                     }
                     else if (result.State == ObserverSubscriberState.Disconnected)
                     {
@@ -627,7 +632,7 @@ public partial class Observer
                 if (handoff is not null) HoldLaterLiveRuns(handoff);
                 if (failureException is not null) activity?.RecordFailure(failureException);
                 else activity?.RecordFailure(FailureKindCode(failureKind));
-                return RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, new(failurePolicy, deliveryFence));
+                return RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, new PartitionFailureContext(failurePolicy, deliveryFence) { WebhookGone = webhookGone });
             }
         }
     }

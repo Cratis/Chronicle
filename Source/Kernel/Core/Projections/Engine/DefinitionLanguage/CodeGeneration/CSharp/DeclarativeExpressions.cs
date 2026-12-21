@@ -15,6 +15,8 @@ namespace Cratis.Chronicle.Projections.Engine.DeclarationLanguage.CodeGeneration
 /// </summary>
 static class DeclarativeExpressions
 {
+    const char FactorOperator = '*';
+
     enum ArithmeticKind
     {
         Add = 0,
@@ -48,8 +50,14 @@ static class DeclarativeExpressions
     {
         var normalized = Normalize(expression);
         var arithmetic = ArithmeticFor(normalized);
-        return arithmetic is null
-            ? SimpleOperation(property, normalized)
+        if (arithmetic is null)
+        {
+            return SimpleOperation(property, normalized);
+        }
+
+        // The fluent builder takes a single event property, so an operand scaled by a factor has no declarative form.
+        return arithmetic.Operand.Value.Contains(FactorOperator)
+            ? $"/* Not expressible with the declarative builder: {arithmetic.Kind.ToString().ToLowerInvariant()} on '{property.Path}' by a factor ('{arithmetic.Operand.Value}'). */"
             : $".{arithmetic.Kind}(m => m.{property.Path}).With(e => e.{arithmetic.Operand.Value})";
     }
 
@@ -119,6 +127,7 @@ static class DeclarativeExpressions
         WellKnownExpressions.Count => $".Count(m => m.{property.Path})",
         WellKnownExpressions.Null => $".Clear(m => m.{property.Path})",
         _ when ProjectionExpressions.OnceTemplate(expression) is { } template => $".SetOnce(m => m.{property.Path}).{Set(template)}",
+        _ when ProjectionExpressions.IsOnceEventSourceId(expression) => $".SetOnce(m => m.{property.Path}).ToEventSourceId()",
         _ => $".Set(m => m.{property.Path}).{Set(expression)}"
     };
 

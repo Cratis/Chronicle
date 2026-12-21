@@ -8,6 +8,7 @@ public class and_the_source_does_not_have_the_namespace : given.a_manager_over_s
     async Task Establish()
     {
         await _manager.Add(DefinitionFor());
+        _requestedKeys.Clear();
         await AttachNamespaceAdded();
     }
 

@@ -8,4 +8,5 @@ namespace Cratis.Chronicle.Chaos;
 /// </summary>
 /// <param name="Count">Number of contributions.</param>
 /// <param name="Sum">Total contribution.</param>
-public sealed record ChaosReductionModel(int Count, long Sum);
+/// <param name="HandledSequences">The ledger sequence numbers already applied to this source.</param>
+public sealed record ChaosReductionModel(int Count, long Sum, IReadOnlyList<ulong> HandledSequences);

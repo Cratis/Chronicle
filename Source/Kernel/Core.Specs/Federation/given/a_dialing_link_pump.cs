@@ -35,7 +35,7 @@ public class a_dialing_link_pump : a_link_pump
         _pullService
             .Read(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<ulong>(), Arg.Any<int>(), Arg.Any<IEnumerable<string>>(), Arg.Any<IReadOnlyList<FederationGrant>>())
             .Returns(call => Task.FromResult(new FederatedEventBatch(FederatedEventBatchStatus.Ok, LocalEventStore, [], call.ArgAt<ulong>(3), 0)));
-        _serveClient = new(_pullService, _options, NullLogger<FederationServeClient>.Instance, _timing);
+        _serveClient = new(_pullService, NullLogger<FederationServeClient>.Instance, _timing);
         _dialPump = new(
             _binding.Id,
             _registry,

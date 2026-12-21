@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Clients;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Occurrences;
@@ -130,9 +131,16 @@ public partial class ConnectedClients(
     /// <inheritdoc/>
     public Task OnClientDisconnected(ConnectionId connectionId, string reason)
     {
-        logger.ClientDisconnected(connectionId, reason);
-
-        var observers = _clients.Remove(connectionId, out var removed) ? removed.Observers.ToArray() : [];
+        ObserverKey[] observers = [];
+        if (_clients.Remove(connectionId, out var removed))
+        {
+            logger.ClientDisconnected(connectionId, reason);
+            observers = removed.Observers.ToArray();
+        }
+        else
+        {
+            logger.ClientDisconnectWithoutRegistration(connectionId, reason);
+        }
 
         _metrics.ConnectedClients(_clients.Count);
 
