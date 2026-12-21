@@ -12,6 +12,18 @@ public partial class JsonSchema
     /// </summary>
     internal bool HasContextualReference => Node.ContainsKey("$dynamicRef") || Node.ContainsKey("$recursiveRef");
 
+    /// <summary>
+    /// Gets the original declaration location and effective resource base, stable across reference resolution.
+    /// </summary>
+    internal (Uri Resource, JsonObject Root, string Origin) DeclarationIdentity
+    {
+        get
+        {
+            var scope = ResolutionScope;
+            return (scope.ResourceBase, scope.OriginRoot, scope.Origin);
+        }
+    }
+
     bool HasReferenceKeyword => Node["$ref"] is not null;
 
     string? ReferenceValue => Node["$ref"]?.GetValue<string>();
