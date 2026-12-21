@@ -23,8 +23,6 @@ A **surface** is one screen, endpoint, command, query, workflow, module or rule 
 
 Name the **failure class** by its violated property. Give it an **owning gate**: one check that finds every member that violates the property, including members added later. Prove the check catches a violation, then fix it. Never make a red check pass by weakening, skipping or deleting it; preserve the guarantee it protects.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
-
 This skill uses no application SDK and has no language-specific references. Use the repository's existing test or analysis tools. Names in examples are illustrative.
 
 ## When to use it

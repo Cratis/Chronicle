@@ -187,6 +187,7 @@ public partial class EventStore : IEventStore
     /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
     /// <param name="registrationMode">Registration mode captured for the lifetime of this handle.</param>
     /// <param name="startupTracker">Startup observation for the client cache entry, when owned by a client.</param>
+    /// <param name="reactorDeliveryShutdown">The reactor delivery shutdown shared by the client's stores.</param>
     /// <param name="clientLifetime">The lifetime of the client that created this store.</param>
     internal EventStore(
         EventStoreName eventStoreName,
@@ -210,6 +211,7 @@ public partial class EventStore : IEventStore
         ILoggerFactory loggerFactory,
         RegistrationMode registrationMode,
         EventStoreStartupTracker? startupTracker = null,
+        ReactorDeliveryShutdown? reactorDeliveryShutdown = null,
         CancellationToken clientLifetime = default)
     {
         StartupTracker = startupTracker;
@@ -331,6 +333,7 @@ public partial class EventStore : IEventStore
             Deliveries = Deliveries,
             StartPacer = startPacer,
             ClientLifetime = clientLifetime,
+            DeliveryShutdown = reactorDeliveryShutdown,
             MaxConcurrentPartitions = options.Value.Reactors.MaxConcurrentPartitions
         };
         Reactors = reactors;

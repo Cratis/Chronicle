@@ -30,6 +30,8 @@ specification SeatsLeftAfterTwoBookings
 
 To assert what a caller gets back, keep the `given` events and add `when query` with `then result` (the query's arguments are the lines under `when query`). Use `when append` only when the point is one particular event on top of the history, as below. A specification has at most one `when`, so a sequence of events belongs in `given`.
 
+For a projection text template, give `firstName = "Ada"` and `lastName = "Lovelace"` on the event and assert `fullName = "Ada Lovelace"` under `then readmodel`. To prove `set once`, follow the first fact with another for the same row that supplies different text, and assert that the first value remains.
+
 ## Caller-sourced query keys
 
 A query part declared `by <part> <Type> from $identity.id` or `from $identity.userName` (ESM v83) is filled from the caller. Specify it with `given caller`:

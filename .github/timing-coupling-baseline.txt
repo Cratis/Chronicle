@@ -126,6 +126,7 @@
 1 Source/Kernel/Server.Specs/for_MultiplexedObservation/given/a_multiplexed_host.cs  # readiness: bounded poll of a multiplexed host
 1 Source/Kernel/Server.Specs/for_ReloadingCertificateRefresher/when_the_reload_callback_keeps_throwing.cs  # readiness: bounded poll for the background refresher to observe a file change, 10-second deadline
 1 Source/Kernel/Storage.MongoDB.Specs/EventSequences/ReplicaSetMongoDBFixture.cs  # readiness
+1 Source/Kernel/Storage.MongoDB.Specs/for_EventStoreNamespaceStorage/given/BranchMergeReplicaSet.cs  # readiness: bounded poll for a new replica-set primary after a forced election; the driver exposes no election-complete signal
 1 Source/Kernel/Storage.MongoDB.Specs/Sinks/for_Sink/when_replay_names_belong_to_another_read_model.cs  # interleave: Task.Yield keeps the ownership read pending so a concurrent flush runs inside it
 1 Source/Kernel/Storage.Specs/EventTypes/for_EventTypeRegistry/when_reading/the_same_unloaded_event_store_from_many_readers.cs  # interleave: lets every reader start before the load completes
 1 Source/Kernel/Storage.Sql.Specs/EventStores/Namespaces/EventSequences/for_EventCursor/given/a_cursor_over_a_context_whose_async_disposal_suspends.cs  # interleave

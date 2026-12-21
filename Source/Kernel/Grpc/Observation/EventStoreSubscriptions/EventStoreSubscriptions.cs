@@ -329,9 +329,11 @@ internal sealed partial class EventStoreSubscriptions(
     /// <summary>
     /// Gets the authenticated caller as the creator, only while ownership is enforced and the caller can be identified.
     /// </summary>
-    PrincipalKey? ProvenCreator(CallContext context)
+    PrincipalKey? ProvenCreator(CallContext context) =>
+        options.Value.Authentication.EnforceStoreEntitlements && proof is not null ? IdentifiedCaller(context) : null;
+
+    PrincipalKey? IdentifiedCaller(CallContext context)
     {
-        if (!options.Value.Authentication.EnforceStoreEntitlements || proof is null) return null;
         var holder = PrincipalKey.From(SystemStoreGuard.HttpContextFor(context)?.User ?? httpContextAccessor?.HttpContext?.User, options.Value.Authentication);
         return holder.IsUnidentified || string.IsNullOrWhiteSpace(holder.Subject) ? null : holder;
     }

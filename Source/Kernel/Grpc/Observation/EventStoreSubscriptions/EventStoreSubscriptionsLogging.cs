@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
 /// </summary>
 internal static partial class EventStoreSubscriptionsLogging
 {
-    [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{EventStore}' was registered without event types and receives every event type from source event store '{SourceEventStore}'")]
+    [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{EventStore}' was registered without event types from source event store '{SourceEventStore}'; it receives no events (or keeps the event types it was registered with before)")]
     internal static partial void SubscriptionWithoutEventTypes(this ILogger logger, string eventStore, string subscriptionId, string sourceEventStore);
 
     [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{EventStore}' was not ready within {TimeoutSeconds} seconds; it may still activate asynchronously")]

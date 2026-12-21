@@ -48,6 +48,7 @@ Severity is the default: E Error, W Warning, I Info. Info never fails a build, e
 | `ARCCHR0033` W, `ARCCHR0035` W, `ARCCHR0036` W | Aggregate and read model on one source; aggregate committed before the decision ends; unproven exact scope coverage (Measure, On) |
 | `ARCCHR0034` I, `ARCCHR0038` I, `ARCCHR0040` I | Method-level `[Unprotected]` does not cover parameters; a stream guard widens to the source; prefer a read-model parameter over a reader or token |
 | `ARCCHR0037` E | A per-stream read model not on the command route |
+| `ARCCHR0041` W | A write to a Chronicle-backed read model through `IMongoCollection<T>`, `DbSet<T>`, `DbContext` or an EF bulk operation; append events instead |
 
 ## Chronicle client (CHR)
 

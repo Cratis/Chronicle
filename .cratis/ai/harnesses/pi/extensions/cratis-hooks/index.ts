@@ -419,7 +419,7 @@ export default function (pi: ExtensionAPI) {
 			if (run.failed) {
 				throw new Error(`The Cratis quality gate is installed at ${qualityGate} but could not be run, so nothing was verified.${notes}`);
 			}
-			if (run.code === 2) throw new Error(run.stderr.trim() || "A Cratis quality gate failed. Fix it and re-run the gate.");
+			if (run.code === 2) throw new Error(run.stderr.trim() || "A Cratis quality gate failed. Fix a failure this change caused and re-run the gate; report one that was already failing as unrelated.");
 			if (run.code !== 0) throw new Error(`The Cratis quality gate exited unexpectedly with code ${run.code ?? "none"}; treat the change as not verified.${notes}`);
 			const after = await workingTreeFingerprint(ctx.cwd, Math.min(FINGERPRINT_TIMEOUT_MS, remaining()), operationSignal);
 			reportInterrupted();
