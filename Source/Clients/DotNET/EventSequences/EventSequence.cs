@@ -1704,6 +1704,7 @@ public partial class EventSequence(
         AppendManyResult clientResult;
         if (hasKeys)
         {
+            IdempotentAppendSupport.RequireGuards(connection, request);
             clientResult = await IdempotentAppendSupport.Wrap(() => AppendManyKeyed(request, eventsToAppend, effectiveNamedTags, keys));
         }
         else

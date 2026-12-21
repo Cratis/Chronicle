@@ -3,6 +3,8 @@
 
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts.Clients;
+using Cratis.Chronicle.Contracts.Sequences;
+using Cratis.Chronicle.Events;
 using Grpc.Core;
 
 namespace Cratis.Chronicle.EventSequences;
@@ -31,6 +33,30 @@ internal static class IdempotentAppendSupport
         if (!IsSupported(connection))
         {
             throw new IdempotentAppendsNotSupported();
+        }
+    }
+
+    /// <summary>
+    /// Requires the keyed append guards capability when a batch checks sources it does not write.
+    /// </summary>
+    /// <param name="connection">The current kernel connection.</param>
+    /// <param name="request">The batch's events and resolved concurrency scopes.</param>
+    /// <exception cref="KeyedAppendGuardsNotSupported">The batch has guards and support is absent or unknown.</exception>
+    internal static void RequireGuards(IChronicleConnection connection, AppendManyForEventSourcesRequest request)
+    {
+        if (connection is IKernelCapabilities { CapabilitiesAreKnown: true } capabilities &&
+            capabilities.Capabilities.Contains(KernelCapabilities.KeyedAppendGuards))
+        {
+            return;
+        }
+
+        if (request.ConcurrencyScopes is not { } scopes) return;
+
+        var writtenSources = request.Events.Select(_ => _.EventSourceId).ToHashSet(StringComparer.Ordinal);
+        var guardOnlyScopes = scopes.Where(_ => !writtenSources.Contains(_.EventSourceId));
+        if (guardOnlyScopes.Any(_ => _.Scope.ExpectsNoMatchingEvent || new EventSequenceNumber(_.Scope.SequenceNumber).IsActualValue))
+        {
+            throw new KeyedAppendGuardsNotSupported();
         }
     }
 
