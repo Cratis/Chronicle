@@ -16,7 +16,7 @@ Declare `RemovedWithJoin<>()` inside `Children(...)`, alongside the events that 
 
 <ChronicleClientTabs snippet="projections/declarative/remove-with-join/basic" />
 
-The membership event routes to a user through `UsingParentKey(e => e.UserId)`. The child collection identifies each group through `IdentifiedBy(e => e.GroupId)`, while `Join` supplies the group's details. The deletion handler removes children matching its resolved key across users in this projection.
+The membership event routes to a user through its user ID as the parent key, and the child collection identifies each group by its group ID. In the C# and TypeScript examples, a `Join` on the group-created event supplies the group's details; the Kotlin, Java and Elixir examples take the child's fields from the membership event itself. The deletion handler removes children matching its resolved key across users in this projection.
 
 Keys default to the event source ID. The adding event's child key and the deletion event's removal key must resolve to the same group identifier. When that identifier is in event content instead, configure `UsingKey(...)` as in the explicit-key example below. Use `UsingParentKey(...)` when the parent identifier also comes from event content.
 
