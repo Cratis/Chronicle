@@ -206,7 +206,7 @@ public sealed class FederationLinkPump(
                 logger.LinkDenied(bindingId);
                 if (Dials)
                 {
-                    status.RecordDialFailed("The producer denied the link");
+                    status.RecordDialDenied();
                 }
 
                 SetStatus(FederationBindingStates.Denied, "The producer denied the link");

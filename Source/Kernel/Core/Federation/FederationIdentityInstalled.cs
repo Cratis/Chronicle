@@ -19,6 +19,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="ProtectedPrivateKey">The private key, wrapped by the key-encryption key with the identity and serial as associated data, base64.</param>
 /// <param name="Reason">Why it was installed, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
 /// <param name="StagingId">The pending key this install used, or null for a legacy install.</param>
+/// <param name="EnrollmentId">The id of the enrollment whose code this identity was obtained with, carried through renewals, or null for an identity installed before it was recorded.</param>
 [EventType]
 public record FederationIdentityInstalled(
     string Identity,
@@ -31,4 +32,5 @@ public record FederationIdentityInstalled(
     string Certificate,
     string ProtectedPrivateKey,
     string Reason,
-    string? StagingId = null);
+    string? StagingId = null,
+    string? EnrollmentId = null);

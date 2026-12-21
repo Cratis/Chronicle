@@ -120,6 +120,7 @@ message FederationEnrollmentStatusResponse {
    bool Connected = 9;
    SerializableDateTimeOffset LastExchange = 10;
    string LastError = 11;
+   bool Denied = 12;
 }
 message FederationGrantInformationResponse {
    string Id = 1;
