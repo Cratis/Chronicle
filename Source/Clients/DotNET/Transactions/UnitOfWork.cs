@@ -41,9 +41,6 @@ public partial class UnitOfWork : IUnitOfWork
     Dictionary<EventSourceId, List<ConcurrencyScope>> _concurrencyScopes = [];
 
     AppendManyResult _appendManyResult = new();
-
-    // The commit's own append outcome: later enrollment failures replace _appendManyResult but must not erase a temporary refusal.
-    AppendManyResult _commitResult = new();
     EventSequenceNumber? _lastCommittedEventSequenceNumber = EventSequenceNumber.Unavailable;
     Action<IUnitOfWork> _onCompleted;
     bool _isCommitted;
@@ -139,10 +136,10 @@ public partial class UnitOfWork : IUnitOfWork
     public bool IsSuccess => _appendManyResult.IsSuccess;
 
     /// <inheritdoc/>
-    public bool IsRetryable => _commitResult.IsRetryable && !_commitResult.HasConstraintViolations && !_commitResult.HasConcurrencyViolations;
+    public bool IsRetryable => _appendManyResult.IsRetryable && !_appendManyResult.HasConstraintViolations && !_appendManyResult.HasConcurrencyViolations;
 
     /// <inheritdoc/>
-    public TimeSpan? RetryAfter => IsRetryable ? _commitResult.RetryAfter : null;
+    public TimeSpan? RetryAfter => IsRetryable ? _appendManyResult.RetryAfter : null;
 
     /// <inheritdoc/>
     public EffectReceiptResult? EffectReceipt { get; private set; }
@@ -535,7 +532,6 @@ public partial class UnitOfWork : IUnitOfWork
         _requiredEnrollmentScopes.Clear();
         _enrollmentContributors.Clear();
         _appendManyResult = AppendManyResult.Success(CorrelationId.NotSet, []);
-        _commitResult = _appendManyResult;
     }
 
     void ThrowIfStagingAfterCompletion()

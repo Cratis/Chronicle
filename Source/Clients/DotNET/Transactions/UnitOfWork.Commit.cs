@@ -203,7 +203,6 @@ public partial class UnitOfWork
             _lastCommittedEventSequenceNumber = result.SequenceNumbers.MaxBy(_ => _.Value);
         }
         _appendManyResult = result;
-        _commitResult = result;
         if (_effectReceipt is null) return;
 
         EffectReceipt = result.EffectReceipt;
@@ -219,7 +218,6 @@ public partial class UnitOfWork
         if (appendOwner is not null || batch.ProtectedCommit || _effectReceipt is not null)
         {
             _appendManyResult = AppendManyResult.Failed(CorrelationId, [new AppendError(exception.Message)]);
-            _commitResult = _appendManyResult;
         }
     }
 
