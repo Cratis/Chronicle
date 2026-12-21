@@ -88,67 +88,71 @@ public record FederationEnrollmentStatus(
     {
     }
 
+#pragma warning disable SA1313 // Preserve released deconstruction parameter names for named positional patterns.
     /// <summary>
     /// Deconstructs the status into the shape published before the session state and the denial were added.
+    /// The parameter names match the ones the compiler generated for that shape, so named positional patterns keep compiling.
     /// </summary>
-    /// <param name="enrolled">Whether the kernel holds a certificate from an authority.</param>
-    /// <param name="identity">The identity in the certificate.</param>
-    /// <param name="serial">The serial number of the certificate.</param>
-    /// <param name="notAfter">When the certificate expires.</param>
-    /// <param name="renewAfter">When the certificate becomes due for renewal.</param>
-    /// <param name="endpoint">The public endpoint of the authority.</param>
-    /// <param name="authorityFingerprint">The SHA-256 fingerprint of the authority root.</param>
-    /// <param name="expired">Whether the certificate has expired.</param>
+    /// <param name="Enrolled">Whether the kernel holds a certificate from an authority.</param>
+    /// <param name="Identity">The identity in the certificate.</param>
+    /// <param name="Serial">The serial number of the certificate.</param>
+    /// <param name="NotAfter">When the certificate expires.</param>
+    /// <param name="RenewAfter">When the certificate becomes due for renewal.</param>
+    /// <param name="Endpoint">The public endpoint of the authority.</param>
+    /// <param name="AuthorityFingerprint">The SHA-256 fingerprint of the authority root.</param>
+    /// <param name="Expired">Whether the certificate has expired.</param>
     public void Deconstruct(
-        out bool enrolled,
-        out string identity,
-        out string serial,
-        out DateTimeOffset? notAfter,
-        out DateTimeOffset? renewAfter,
-        out string endpoint,
-        out string authorityFingerprint,
-        out bool expired)
+        out bool Enrolled,
+        out string Identity,
+        out string Serial,
+        out DateTimeOffset? NotAfter,
+        out DateTimeOffset? RenewAfter,
+        out string Endpoint,
+        out string AuthorityFingerprint,
+        out bool Expired)
     {
-        enrolled = Enrolled;
-        identity = Identity;
-        serial = Serial;
-        notAfter = NotAfter;
-        renewAfter = RenewAfter;
-        endpoint = Endpoint;
-        authorityFingerprint = AuthorityFingerprint;
-        expired = Expired;
+        Enrolled = this.Enrolled;
+        Identity = this.Identity;
+        Serial = this.Serial;
+        NotAfter = this.NotAfter;
+        RenewAfter = this.RenewAfter;
+        Endpoint = this.Endpoint;
+        AuthorityFingerprint = this.AuthorityFingerprint;
+        Expired = this.Expired;
     }
 
     /// <summary>
     /// Deconstructs the status into the shape published before the denial was added.
+    /// The parameter names match the ones the compiler generated for that shape, so named positional patterns keep compiling.
     /// </summary>
-    /// <param name="enrolled">Whether the kernel holds a certificate from an authority.</param>
-    /// <param name="identity">The identity in the certificate.</param>
-    /// <param name="serial">The serial number of the certificate.</param>
-    /// <param name="notAfter">When the certificate expires.</param>
-    /// <param name="renewAfter">When the certificate becomes due for renewal.</param>
-    /// <param name="endpoint">The public endpoint of the authority.</param>
-    /// <param name="authorityFingerprint">The SHA-256 fingerprint of the authority root.</param>
-    /// <param name="expired">Whether the certificate has expired.</param>
-    /// <param name="connected">Whether the session this kernel dialed to the authority is open.</param>
-    /// <param name="lastExchange">When the last successful exchange with the authority happened.</param>
-    /// <param name="lastError">The last failure of the session, scrubbed of secrets.</param>
+    /// <param name="Enrolled">Whether the kernel holds a certificate from an authority.</param>
+    /// <param name="Identity">The identity in the certificate.</param>
+    /// <param name="Serial">The serial number of the certificate.</param>
+    /// <param name="NotAfter">When the certificate expires.</param>
+    /// <param name="RenewAfter">When the certificate becomes due for renewal.</param>
+    /// <param name="Endpoint">The public endpoint of the authority.</param>
+    /// <param name="AuthorityFingerprint">The SHA-256 fingerprint of the authority root.</param>
+    /// <param name="Expired">Whether the certificate has expired.</param>
+    /// <param name="Connected">Whether the session this kernel dialed to the authority is open.</param>
+    /// <param name="LastExchange">When the last successful exchange with the authority happened.</param>
+    /// <param name="LastError">The last failure of the session, scrubbed of secrets.</param>
     public void Deconstruct(
-        out bool enrolled,
-        out string identity,
-        out string serial,
-        out DateTimeOffset? notAfter,
-        out DateTimeOffset? renewAfter,
-        out string endpoint,
-        out string authorityFingerprint,
-        out bool expired,
-        out bool connected,
-        out DateTimeOffset? lastExchange,
-        out string lastError)
+        out bool Enrolled,
+        out string Identity,
+        out string Serial,
+        out DateTimeOffset? NotAfter,
+        out DateTimeOffset? RenewAfter,
+        out string Endpoint,
+        out string AuthorityFingerprint,
+        out bool Expired,
+        out bool Connected,
+        out DateTimeOffset? LastExchange,
+        out string LastError)
     {
-        Deconstruct(out enrolled, out identity, out serial, out notAfter, out renewAfter, out endpoint, out authorityFingerprint, out expired);
-        connected = Connected;
-        lastExchange = LastExchange;
-        lastError = LastError;
+        Deconstruct(out Enrolled, out Identity, out Serial, out NotAfter, out RenewAfter, out Endpoint, out AuthorityFingerprint, out Expired);
+        Connected = this.Connected;
+        LastExchange = this.LastExchange;
+        LastError = this.LastError;
     }
+#pragma warning restore SA1313
 }
