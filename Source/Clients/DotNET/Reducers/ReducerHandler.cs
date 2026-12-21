@@ -113,6 +113,12 @@ public class ReducerHandler(
             return result;
         }
 
+        if (context?.CancellationToken.IsCancellationRequested == true)
+        {
+            // The delivery is discarded and redelivered, so observers must not see its result.
+            return result;
+        }
+
         var modelKey = new ReadModelKey(events.First().Context.EventSourceId.Value);
         var @namespace = eventStore.Namespace;
         var removed = result.ReadModelState == null;

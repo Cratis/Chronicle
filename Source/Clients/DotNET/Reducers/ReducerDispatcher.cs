@@ -91,7 +91,13 @@ internal sealed class ReducerDispatcher(
 
         if (cancellationToken.IsCancellationRequested)
         {
-            // The kernel redelivers the unacknowledged operation, so a result computed during shutdown is not published.
+            // The kernel redelivers the unacknowledged operation, so a result computed during shutdown is not published
+            // and nothing the discarded page computed may be remembered.
+            foreach (var discarded in partitions)
+            {
+                _stateCache.Forget(handler.Id, discarded.Partition ?? string.Empty);
+            }
+
             return;
         }
 
@@ -142,6 +148,13 @@ internal sealed class ReducerDispatcher(
                 {
                     _stateCache.Forget(handler.Id, partitionKey);
                     return new(partitionKey, ObservationState.Deferred, EventSequenceNumber.Unavailable, [], string.Empty) { RetryAfter = retryAfter };
+                }
+
+                if (reduceResult.IsSuccess && cancellationToken.IsCancellationRequested)
+                {
+                    // Cancelled while reducing: the reply is dropped, so the state must not be remembered either.
+                    _stateCache.Forget(handler.Id, partitionKey);
+                    return new(partitionKey, ObservationState.Success, reduceResult.LastSuccessfullyObservedEvent, [], string.Empty);
                 }
 
                 if (reduceResult.IsSuccess)

@@ -885,7 +885,7 @@ public partial class Reducers : IReducers
                     }
 
                     _logger.ReducerDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
-                    _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result))));
+                    _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)));
                     return Task.CompletedTask;
                 }
             })
@@ -1132,7 +1132,7 @@ public partial class Reducers : IReducers
     }
 
     Task ObserverMethod(SerializedMessages<ReducerMessage> messages, IReducerHandler handler, ReduceOperationMessage operation, CancellationToken cancellationToken) =>
-        _dispatcher.Dispatch(handler, operation, _eventStore.Namespace, result => messages.Publish(new(new(result))), cancellationToken);
+        _dispatcher.Dispatch(handler, operation, _eventStore.Namespace, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)), cancellationToken);
 
     Task RunDelivery(Func<CancellationToken, Task> dispatch, CancellationToken cancellationToken) =>
         DeliveryShutdown is { } shutdown ? shutdown.Run(dispatch, cancellationToken) : dispatch(cancellationToken);

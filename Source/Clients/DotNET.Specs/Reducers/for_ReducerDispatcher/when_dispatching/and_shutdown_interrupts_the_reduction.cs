@@ -17,7 +17,7 @@ public class and_shutdown_interrupts_the_reduction : given.a_reducer_dispatcher
             .Returns<Task<ReduceResult>>(async _ =>
             {
                 await _shutdown.CancelAsync();
-                throw new OperationCanceledException(_shutdown.Token);
+                return new ReduceResult(null, 3, ["cancelled"], "stack") { Error = new OperationCanceledException(_shutdown.Token) };
             });
     }
 
