@@ -46,6 +46,10 @@ Omit the callback to select all event types known to the C# client:
 
 <ChronicleClientTabs snippet="subscriptions/explicit-subscriptions/no-filter" />
 
+### Name event types explicitly
+
+A subscription names no event types when you omit the callback and the client knows no event types, for example because the application registers none at startup. Such a subscription receives no events; if it was registered before with event types, it keeps those event types instead. The .NET client logs a warning and registers such a subscription anyway. The next major release refuses it with `EventStoreSubscriptionHasNoEventTypes`. To prepare, name the event types the consumer needs with `WithEventType<T>()`, or make sure the client registers its event types before it subscribes.
+
 ## Which Namespaces a Subscription Observes
 
 Nothing needs configuring. A subscription observes the namespaces of the source event store that have the same name as a namespace of the target event store, compared case-insensitively. A subscription never creates a namespace in the source event store:
