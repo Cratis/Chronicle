@@ -187,6 +187,11 @@ internal sealed partial class EventStoreSubscriptions(
 
         foreach (var subscription in request.Subscriptions)
         {
+            if ((subscription.EventTypes?.Count ?? 0) == 0)
+            {
+                logger?.SubscriptionWithoutEventTypes(target, subscription.Identifier, subscription.SourceEventStore);
+            }
+
             var definition = ToDefinition(subscription, creator);
             var (sequence, revision) = await Register(destination, definition, creator, withRevisions);
             await Reconcile(target, definition.Identifier, manager, definition);
