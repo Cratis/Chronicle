@@ -214,9 +214,9 @@ public partial class ReadModels(
         };
 
         var response = await _chronicleServicesAccessor.Services.ReadModels.GetAllInstances(request);
-        var instances = response.Instances.Select(json => JsonSerializer.Deserialize<TReadModel>(json, jsonSerializerOptions)!);
 
-        return await Release(instances);
+        // The kernel has already released the instances.
+        return response.Instances.Select(json => JsonSerializer.Deserialize<TReadModel>(json, jsonSerializerOptions)!);
     }
 
     /// <inheritdoc/>

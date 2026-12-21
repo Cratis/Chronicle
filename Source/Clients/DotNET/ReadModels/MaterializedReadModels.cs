@@ -19,21 +19,23 @@ namespace Cratis.Chronicle.ReadModels;
 /// <param name="eventStore">The <see cref="IEventStore"/> to use.</param>
 /// <param name="projections">Projections to get read models from.</param>
 /// <param name="reducers">Reducers to get read models from.</param>
-/// <param name="schemaGenerator">Schema generator to use.</param>
+/// <param name="schemaGenerator">Formerly used for client-side release. Retained for compatibility.</param>
 /// <param name="chronicleServicesAccessor">Accessor for Chronicle services.</param>
 /// <param name="jsonSerializerOptions">The <see cref="JsonSerializerOptions"/> to use for JSON serialization.</param>
-/// <param name="logger">The <see cref="ILogger{T}"/> for logging.</param>
+/// <param name="logger">Formerly used to log client-side release. Retained for compatibility.</param>
 public class MaterializedReadModels(
     IEventStore eventStore,
     IProjections projections,
     IReducers reducers,
+#pragma warning disable CS9113 // Unused parameter retained for public constructor compatibility.
     IJsonSchemaGenerator schemaGenerator,
+#pragma warning restore CS9113
     IChronicleServicesAccessor chronicleServicesAccessor,
     JsonSerializerOptions jsonSerializerOptions,
+#pragma warning disable CS9113 // Unused parameter retained for public constructor compatibility.
     ILogger<MaterializedReadModels> logger) : IMaterializedReadModels
+#pragma warning restore CS9113
 {
-    readonly ReadModelReleaser _releaser = new(eventStore, schemaGenerator, chronicleServicesAccessor, jsonSerializerOptions, logger);
-
     /// <inheritdoc/>
     public async Task<IEnumerable<TReadModel>> GetInstances<TReadModel>(InstanceCountToSkip? skip = null, InstanceCount? take = null)
     {
@@ -65,13 +67,12 @@ public class MaterializedReadModels(
         };
 
         var response = await chronicleServicesAccessor.Services.MaterializedReadModels.GetInstances(request);
-        var instances = response.Instances
+
+        // The kernel has already released the instances.
+        return response.Instances
             .Select(json => JsonSerializer.Deserialize<TReadModel>(json, jsonSerializerOptions)!)
             .Skip(paging.LocalSkip)
             .Take(paging.LocalTake);
-
-        // Release (decrypt) the instances before returning
-        return await ReleaseInstances(instances);
     }
 
     /// <inheritdoc/>
@@ -104,20 +105,12 @@ public class MaterializedReadModels(
             PageSize = paging.PageSize
         };
 
-        // Each page is released one after the other, so a slower earlier page can never overtake a later one and
-        // leave the subscriber holding a stale page.
+        // The kernel has already released each page.
         return chronicleServicesAccessor.Services.MaterializedReadModels.ObserveInstances(request)
-            .Select(response => Observable.FromAsync(() =>
-            {
-                var instances = response.Instances
-                    .Select(json => JsonSerializer.Deserialize<TReadModel>(json, jsonSerializerOptions)!)
-                    .Skip(paging.LocalSkip)
-                    .Take(paging.LocalTake);
-
-                // Release (decrypt) the instances before returning
-                return ReleaseInstances(instances);
-            }))
-            .Concat();
+            .Select(response => response.Instances
+                .Select(json => JsonSerializer.Deserialize<TReadModel>(json, jsonSerializerOptions)!)
+                .Skip(paging.LocalSkip)
+                .Take(paging.LocalTake));
     }
 
     /// <summary>
@@ -163,6 +156,4 @@ public class MaterializedReadModels(
 
         return (0, coveringPageSize, skipCount, takeCount);
     }
-
-    Task<IEnumerable<TReadModel>> ReleaseInstances<TReadModel>(IEnumerable<TReadModel> instances) => _releaser.Release(instances);
 }
