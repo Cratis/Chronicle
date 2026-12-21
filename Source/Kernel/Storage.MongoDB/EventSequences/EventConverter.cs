@@ -33,10 +33,10 @@ public class EventConverter(
     /// <inheritdoc/>
     public async Task<AppendedEvent> ToAppendedEvent(Event @event)
     {
-        // Older redaction markers can still carry revisions. Never select one as current content.
-        if (@event.Type == GlobalEventTypes.Redaction && @event.Revisions.Any())
+        // Older markers can still carry revisions or hashes from before redaction.
+        if (@event.Type == GlobalEventTypes.Redaction)
         {
-            @event = @event with { Revisions = [] };
+            @event = @event with { Revisions = [], ContentHashes = new Dictionary<string, string>() };
         }
 
         var generationalContent = BuildGenerationalContent(@event);

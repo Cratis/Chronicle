@@ -20,6 +20,15 @@ public class and_the_marker_has_legacy_revisions(ReplicaSetMongoDBFixture fixtur
         _markerCorrelation = CorrelationId.New();
         (await _storage.AppendMany([EventAt(0)])).IsSuccess.ShouldBeTrue();
         await _storage.Redact(0, "first redaction", _markerCorrelation, [], [], DateTimeOffset.UtcNow);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task should_remove_legacy_hashes_and_revisions_without_replacing_the_marker(bool bySource, bool withRevisions)
+    {
         var revisions = new[] { "first revision", "second revision" }.Select(value => new EventRevision(
             EventTypeGeneration.First,
             CorrelationId.New(),
@@ -28,14 +37,10 @@ public class and_the_marker_has_legacy_revisions(ReplicaSetMongoDBFixture fixtur
             DateTimeOffset.UtcNow,
             new Dictionary<string, BsonDocument> { ["1"] = new BsonDocument("name", value) },
             new Dictionary<string, string>())).ToArray();
-        await _collection.UpdateOneAsync(_eventAtZero, Builders<Event>.Update.Set(e => e.Revisions, revisions));
-    }
+        await _collection.UpdateOneAsync(_eventAtZero, Builders<Event>.Update
+            .Set(e => e.Revisions, withRevisions ? revisions : [])
+            .Set(e => e.ContentHashes, new Dictionary<string, string> { ["1"] = "original-content-hash" }));
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task should_remove_legacy_revisions_without_replacing_the_marker(bool bySource)
-    {
         if (bySource)
         {
             (await _storage.Redact("some-source", "second redaction", null, CorrelationId.New(), [], [], DateTimeOffset.UtcNow)).ShouldBeEmpty();
@@ -48,5 +53,6 @@ public class and_the_marker_has_legacy_revisions(ReplicaSetMongoDBFixture fixtur
         var stored = await _collection.Find(_eventAtZero).SingleAsync();
         stored.CorrelationId.ShouldEqual(_markerCorrelation);
         stored.Revisions.ShouldBeEmpty();
+        stored.ContentHashes.ShouldBeEmpty();
     }
 }

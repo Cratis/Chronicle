@@ -483,8 +483,8 @@ public partial class EventSequenceStorage(
             }
         }
 
-        // A marker written by an earlier release can still have revisions. Remove them without
-        // changing the marker, including when another writer redacted after the original read.
+        // Clean up revisions and original hashes left on older markers without replacing the marker.
+        // This also handles another writer redacting after the original read.
         logger.RedactionAlreadyApplied(eventSequenceId, sequenceNumber);
         var cleanup = ClearRedactedHistory(sequenceNumber);
         var redactedRaw = await collection.FindOneAndUpdateAsync(
@@ -1043,11 +1043,16 @@ public partial class EventSequenceStorage(
         return ClassifyAppendFailure(error, writeIssued);
     }
 
-    static UpdateOneModel<Event> ClearRedactedHistory(EventSequenceNumber sequenceNumber) => new(
-        Builders<Event>.Filter.Eq(e => e.SequenceNumber, sequenceNumber) &
-        Builders<Event>.Filter.Eq(e => e.Type, GlobalEventTypes.Redaction) &
-        Builders<Event>.Filter.SizeGt(e => e.Revisions, 0),
-        Builders<Event>.Update.Set(e => e.Revisions, []));
+    static UpdateOneModel<Event> ClearRedactedHistory(EventSequenceNumber sequenceNumber)
+    {
+        IDictionary<string, string> noHashes = new Dictionary<string, string>();
+        var filter = Builders<Event>.Filter;
+        return new(
+            filter.Eq(e => e.SequenceNumber, sequenceNumber) &
+            filter.Eq(e => e.Type, GlobalEventTypes.Redaction) &
+            (filter.SizeGt(e => e.Revisions, 0) | filter.Ne(e => e.ContentHashes, noHashes)),
+            Builders<Event>.Update.Set(e => e.Revisions, []).Set(e => e.ContentHashes, noHashes));
+    }
 
     static EventSequenceNumber ToEventSequenceNumber(BsonValue value)
     {
