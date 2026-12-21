@@ -57,7 +57,7 @@ Adding or changing a closing declaration is not retroactive: it does not close s
 
 Closure prevents new appends in the selected scope. It does not erase stored events, revoke read access, delete an aggregate, or release values held by uniqueness constraints. Reads and replays continue. Treat compliance erasure and authorization as separate concerns.
 
-This distinction does not deprecate or remove `[Tombstone]`, change identity or wire fields, or introduce a migration.
+`[Tombstone]` is obsolete and produces a compiler warning. It will be removed in a future major release. Marking it obsolete does not change identity or wire fields and introduces no migration.
 
 ## Constraint or decision read
 

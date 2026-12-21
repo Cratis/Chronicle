@@ -24,6 +24,8 @@ public class an_event_sequence_storage : Specification
     protected EventStoreNamespaceName _namespaceName;
     protected EventSequenceId _eventSequenceId;
 
+    protected virtual long MaxBytesPerReadBatch => 0;
+
     void Establish()
     {
         _eventStoreName = new EventStoreName("test-event-store");
@@ -52,6 +54,9 @@ public class an_event_sequence_storage : Specification
             _identityStorage,
             _expandoObjectConverter,
             jsonSerializerOptions,
-            logger);
+            logger)
+        {
+            MaxBytesPerReadBatch = MaxBytesPerReadBatch
+        };
     }
 }

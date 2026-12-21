@@ -15,8 +15,9 @@ public class and_the_event_types_changed_while_every_namespace_has_a_record : gi
             _recorded.Add(name);
         }
 
-        await _manager.Add(Definition());
-        await _manager.Add(Definition(EventType, new EventType("0b3a0b0e-3a1f-4c7d-9d4a-5f1a7e9c2b11", EventTypeGeneration.First)));
+        await SeedPublishedRegistration(Definition());
+        _observersAreSubscribed = true;
+        _history.Commit(Definition(EventType, new EventType("0b3a0b0e-3a1f-4c7d-9d4a-5f1a7e9c2b11", EventTypeGeneration.First)));
     }
 
     async Task Because() => await Tick();

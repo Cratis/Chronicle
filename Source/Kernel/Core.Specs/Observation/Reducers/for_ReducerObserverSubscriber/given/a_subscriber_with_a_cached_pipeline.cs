@@ -26,6 +26,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
     protected IReducerPipeline _secondPipeline;
     protected DeliveryClock _clock;
     protected TestKitSilo _silo;
+    protected IConfigurationForObserverProvider _configuration;
     protected readonly ObserverSubscriberKey _key = new("the-reducer", "the-store", "the-namespace", EventSequenceId.Log, "the-partition", string.Empty);
 
     async Task Establish()
@@ -72,9 +73,9 @@ public class a_subscriber_with_a_cached_pipeline : Specification
             return null;
         });
 
-        var configuration = Substitute.For<IConfigurationForObserverProvider>();
-        configuration.GetFor(Arg.Any<string>()).Returns(new Observers());
-        silo.AddService(configuration);
+        _configuration = Substitute.For<IConfigurationForObserverProvider>();
+        _configuration.GetFor(Arg.Any<string>()).Returns(new Observers());
+        silo.AddService(_configuration);
 
         _clock = new DeliveryClock();
         silo.AddService<TimeProvider>(_clock);

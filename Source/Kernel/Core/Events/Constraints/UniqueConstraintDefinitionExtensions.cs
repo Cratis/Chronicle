@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Cratis.Chronicle.Concepts.Events;
@@ -43,7 +44,7 @@ public static class UniqueConstraintDefinitionExtensions
         return eventDefinition.Properties
                 .ToDictionary(
                     _ => _,
-                    property => new PropertyPath(property).GetValue(context.Content, ArrayIndexers.NoIndexers)?.ToString())
+                    property => KeyTextFor(new PropertyPath(property).GetValue(context.Content, ArrayIndexers.NoIndexers)))
                 .Where(kvp => kvp.Value != null)
                 .Select(kvp => new UniqueConstraintPropertyAndValue(kvp.Key, kvp.Value!));
     }
@@ -67,6 +68,9 @@ public static class UniqueConstraintDefinitionExtensions
         }
         return ComputeSha256Hash(concatenatedValue);
     }
+
+    static string? KeyTextFor(object? value) =>
+        UniqueConstraintInstant.TryGetUtc(value, out var utc) ? utc.ToString(CultureInfo.InvariantCulture) : value?.ToString();
 
     /// <summary>
     /// Computes the SHA-256 hash of the given input string.

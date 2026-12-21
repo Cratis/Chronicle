@@ -10,6 +10,7 @@ using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Cratis.Monads;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -24,6 +25,7 @@ namespace Cratis.Chronicle.Imports;
 /// <param name="grainFactory">The thread-safe grain factory for the off-activation job worker.</param>
 /// <param name="options">The <see cref="ChronicleOptions"/>.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="environment">The kernel's host environment.</param>
 /// <param name="entitlements">The local grant snapshot, if available.</param>
 /// <remarks>
 /// Validation holds no lock: it runs chunk by chunk on the event sequence, which keeps the import's claims between
@@ -39,6 +41,7 @@ public class ImportEventsStep(
     IGrainFactory grainFactory,
     IOptions<ChronicleOptions> options,
     ILogger<ImportEventsStep> logger,
+    IHostEnvironment environment,
     IStoreEntitlementsCache? entitlements = null) : JobStep<ImportEventsRequest, object, ImportEventsStepState>(state, throttle, logger), IImportEventsStep
 {
     const int MaxAttempts = 10;
@@ -68,6 +71,7 @@ public class ImportEventsStep(
             var jobStepKey = (JobStepKey)key!;
             var importKey = new ImportKey(jobStepKey.Scope, jobStepKey.Namespace, currentState.ImportId);
             var eventStore = storage.GetEventStore(importKey.EventStore).GetNamespace(importKey.Namespace);
+            var gateDirectory = options.Value.Imports.CommitGateDirectory;
             var work = new ImportCommitWork(
                 importKey,
                 grainFactory.GetGrain<IImport>(importKey),
@@ -77,7 +81,10 @@ public class ImportEventsStep(
                 MaxAttempts)
             {
                 MayAppend = () => ImportAppendAuthorization.Permits(options.Value.Authentication, importKey, currentState, entitlements),
-                Recover = (sequence, searchFrom, indexes, token) => Recover(importKey, sequence, (searchFrom, indexes), token)
+                Recover = (sequence, searchFrom, indexes, token) => Recover(importKey, sequence, (searchFrom, indexes), token),
+                AfterChunk = !string.IsNullOrEmpty(gateDirectory) && environment.IsDevelopment()
+                    ? (_, token) => ImportCommitGate.WhileHeld(gateDirectory, token)
+                    : null
             };
             await work.Run(cancellationToken);
             return JobStepResult.Succeeded(null);

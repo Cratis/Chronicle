@@ -23,7 +23,9 @@ public class a_reactor_that_executes_a_command_scope(ChronicleFixture fixture) :
         services.AddSingleton<AReactorThatExecutesACommand>();
     }
 
-    protected override void ConfigureWebHostBuilder(IWebHostBuilder builder) =>
+    protected override void ConfigureWebHostBuilder(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHostBuilder(builder);
         builder.ConfigureServices(services =>
         {
             // When this context's host is built, the commands registered above make the in-process kernel
@@ -34,6 +36,7 @@ public class a_reactor_that_executes_a_command_scope(ChronicleFixture fixture) :
                 services.AddCratisArcCore();
             }
         });
+    }
 
     static void RegisterArcActivitySource(IServiceCollection services, string typeName)
     {

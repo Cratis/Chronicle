@@ -19,7 +19,9 @@ public class when_two_target_casings_map_to_one_source_namespace : Specification
     async Task Establish()
     {
         var silo = new TestKitSilo();
-        silo.AddEventStoreStorage();
+        var storage = silo.AddEventStoreStorage();
+        silo.AddObserverDefinitions(storage);
+        var history = silo.AddCommittedSubscriptions(storage, "Target");
         silo.AddService(Substitute.For<ILocalSiloDetails>());
         var namespaces = Substitute.For<INamespaces>();
         namespaces.GetCanonical(Arg.Any<EventStoreNamespaceName>()).Returns(Task.FromResult<EventStoreNamespaceName?>("Cratis"));
@@ -31,7 +33,18 @@ public class when_two_target_casings_map_to_one_source_namespace : Specification
             _keys.Add(identity.ToString());
             return _observer;
         });
-        _manager = await silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>("Target");
+        _observer.IsSubscribed().Returns(true);
+        _observer.IsSubscriptionEstablished().Returns(true);
+        _observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
+        _observer.Subscribe<IEventStoreSubscriptionObserverSubscriber>(
+            ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), Arg.Any<object?>(), Arg.Any<bool>(), Arg.Any<ObserverFilters?>(), true, automatic: true)
+            .Returns(_ =>
+            {
+                _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription("Target", [EventType.Unknown]));
+                return Task.CompletedTask;
+            });
+        _manager = await silo.CreateGrainAsync<EventStoreSubscriptionsManager>("Target");
+        history.Commit(new EventStoreSubscriptionDefinition("Source", "Source", [EventType.Unknown]));
     }
 
     async Task Because()

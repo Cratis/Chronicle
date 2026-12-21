@@ -25,7 +25,7 @@ Telemetry is configured using standard OpenTelemetry environment variables:
 | `OTEL_EXPORTER_OTLP_HEADERS` | none | Additional headers (e.g. API keys for cloud backends) |
 | `OTEL_SERVICE_NAME` | `Chronicle` | Service name reported to the telemetry backend |
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the receiver you want Chronicle to use. Leaving it unset is not an opt-out: Chronicle registers OTLP exporters without requiring this variable.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the receiver you want Chronicle to use. Chronicle adds the OTLP exporter for logs, traces and metrics only when an endpoint is configured for that signal: `OTEL_EXPORTER_OTLP_ENDPOINT`, the signal's own `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, or `OTEL_EXPORTER_OTLP:Endpoint` in configuration. With none of them set, the kernel exports nothing over OTLP.
 
 ## Event source ids and log levels
 
@@ -39,7 +39,7 @@ For a local telemetry viewer, use the [.NET Aspire Dashboard](https://learn.micr
 
 ```yaml
 aspire-dashboard:
-  image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+  image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5
   environment:
     - DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true
     - ALLOW_UNSECURED_TRANSPORT=true

@@ -30,6 +30,8 @@ public class when_renewing : given.a_peer_enrollment
     [Fact] void should_not_renew_before_half_of_the_lifetime_has_passed() => _beforeHalfOfTheLifetime.ShouldBeFalse();
     [Fact] void should_renew_after_half_of_the_lifetime_has_passed() => _afterHalfOfTheLifetime.ShouldBeTrue();
     [Fact] void should_renew_once() => _transport.Renewals.ShouldEqual(1);
+    [Fact] void should_keep_the_enrollment_it_came_from() => _renewed.EnrollmentId.ShouldEqual(_original.EnrollmentId);
+    [Fact] void should_have_recorded_the_enrollment() => _original.EnrollmentId.ShouldNotBeNull();
     [Fact] void should_keep_the_identity() => _renewed.Identity.ShouldEqual(_original.Identity);
     [Fact] void should_get_a_new_certificate() => _renewed.Serial.ShouldNotEqual(_original.Serial);
     [Fact] void should_use_a_new_key() => _renewed.Certificate.GetECDsaPublicKey().ExportSubjectPublicKeyInfo().ShouldNotEqual(_originalKey);

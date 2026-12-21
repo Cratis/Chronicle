@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
-using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.EventSequences;
 using NSubstitute.ExceptionExtensions;
 
@@ -22,8 +21,8 @@ public class when_the_signed_append_throws : given.a_service_with_an_enforced_ca
 
     async Task Because() => _error = await Catch.Exception(() => _service.Add(_request));
 
-    [Fact] void should_release_the_reservation_with_its_token() =>
-        _subscriptionsManager.Received(1).ReleaseReservation(new EventStoreSubscriptionId("subscription"), ReservationToken());
+    [Fact] async Task should_not_publish_a_registration() =>
+        (await _committed.Store.Get("subscription")).ShouldBeNull();
 
     [Fact] void should_surface_the_append_failure() => _error.ShouldBeSame(_failure);
 }
