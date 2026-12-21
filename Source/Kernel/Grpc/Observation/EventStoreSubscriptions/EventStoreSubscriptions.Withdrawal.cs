@@ -32,7 +32,7 @@ internal sealed partial class EventStoreSubscriptions
         Registration? restore;
         try
         {
-            (outcome, restore) = await TryWithdraw(request.Revision, context, target, id, (history, manager));
+            (outcome, restore) = await TryWithdraw(request.Revision, context, (target, id), (history, manager));
         }
         finally
         {
@@ -97,6 +97,22 @@ internal sealed partial class EventStoreSubscriptions
         return decision?.IsAllowed is true;
     }
 
+    async Task<(WithdrawalDecision.Action Action, Registration? Restore)> ReadWithdrawal(
+        EventStoreSubscriptionHistory history,
+        (string Target, EventStoreSubscriptionId Id) subscription,
+        EventStoreSubscriptionRevision revision,
+        CallContext context)
+    {
+        EventStoreSubscriptionLifecycle before = new EventStoreSubscriptionLifecycle.NotLive([]);
+        var committed = await history.Read(subscription.Id, (position, lifecycle) =>
+        {
+            if (position.Value < revision.SequenceNumber) before = lifecycle;
+        });
+        return await MayWithdraw(context, subscription.Target, committed.Lifecycle)
+            ? WithdrawalDecision.Decide(committed, before, revision.SequenceNumber, revision.LifetimeStart)
+            : (WithdrawalDecision.Action.Changed, null);
+    }
+
     async Task<EventStoreSubscriptionRevision?> ReadCurrent(
         CallContext context, string target, EventStoreSubscriptionId id, (EventStoreSubscriptionHistory History, IEventStoreSubscriptionsManager Manager) log)
     {
@@ -117,10 +133,10 @@ internal sealed partial class EventStoreSubscriptions
     async Task<(EventStoreSubscriptionWithdrawalOutcome Outcome, Registration? Restore)> TryWithdraw(
         EventStoreSubscriptionRevision? revision,
         CallContext context,
-        string target,
-        EventStoreSubscriptionId id,
+        (string Target, EventStoreSubscriptionId Id) subscription,
         (EventStoreSubscriptionHistory History, IEventStoreSubscriptionsManager Manager) log)
     {
+        var id = subscription.Id;
         if (revision is null || !Guid.TryParse(revision.ManagerActivationId, out var activation))
         {
             return (EventStoreSubscriptionWithdrawalOutcome.Changed, null);
@@ -131,14 +147,7 @@ internal sealed partial class EventStoreSubscriptions
             return (EventStoreSubscriptionWithdrawalOutcome.Changed, null);
         }
 
-        EventStoreSubscriptionLifecycle before = new EventStoreSubscriptionLifecycle.NotLive([]);
-        var committed = await log.History.Read(id, (position, lifecycle) =>
-        {
-            if (position.Value < revision.SequenceNumber) before = lifecycle;
-        });
-        if (!await MayWithdraw(context, target, committed.Lifecycle)) return (EventStoreSubscriptionWithdrawalOutcome.Changed, null);
-
-        var (action, restore) = WithdrawalDecision.Decide(committed, before, revision.SequenceNumber, revision.LifetimeStart);
+        var (action, restore) = await ReadWithdrawal(log.History, subscription, revision, context);
         if (action == WithdrawalDecision.Action.NotActive) return (EventStoreSubscriptionWithdrawalOutcome.NotActive, null);
         if (action == WithdrawalDecision.Action.Changed) return (EventStoreSubscriptionWithdrawalOutcome.Changed, null);
 
