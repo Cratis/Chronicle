@@ -118,6 +118,42 @@ public class FederationEndpointPolicy(IOptions<ChronicleOptions> options, IHostE
     }
 
     /// <summary>
+    /// Open a socket to one of the addresses already checked by the policy, without looking up the host again.
+    /// </summary>
+    /// <param name="addresses">The addresses allowed by the policy.</param>
+    /// <param name="port">The remote port.</param>
+    /// <param name="cancellationToken">Cancellation for the connection attempt.</param>
+    /// <returns>The connected stream, which owns the socket.</returns>
+    /// <exception cref="SocketException">No approved address accepted the connection.</exception>
+    internal static async ValueTask<Stream> Connect(IPAddress[] addresses, int port, CancellationToken cancellationToken)
+    {
+        SocketException? failure = null;
+        foreach (var address in addresses)
+        {
+            Socket? socket = null;
+            try
+            {
+                socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                socket.NoDelay = true;
+                await socket.ConnectAsync(new IPEndPoint(address, port), cancellationToken);
+                var stream = new NetworkStream(socket, ownsSocket: true);
+                socket = null;
+                return stream;
+            }
+            catch (SocketException ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                socket?.Dispose();
+            }
+        }
+
+        throw failure ?? new SocketException((int)SocketError.HostNotFound);
+    }
+
+    /// <summary>
     /// Resolve a host name to its addresses.
     /// </summary>
     /// <param name="host">The host name.</param>
