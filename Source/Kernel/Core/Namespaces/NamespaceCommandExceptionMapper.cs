@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Cratis.Arc.Commands;
+using Cratis.Chronicle.Setup;
 
 namespace Cratis.Chronicle.Namespaces;
 
@@ -13,6 +14,7 @@ public sealed class NamespaceCommandExceptionMapper : ICommandExceptionMapper
     public bool TryMap(CommandContext context, Exception exception, [NotNullWhen(true)] out CommandResult? result)
     {
         var codes = NamespaceExceptionCodes.CodesFor(exception);
+        KernelCommandExecution.ReportFailure(context, exception, codes);
         if (codes.Count == 0)
         {
             result = null;
