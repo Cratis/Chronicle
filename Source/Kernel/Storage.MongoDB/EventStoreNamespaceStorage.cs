@@ -225,7 +225,9 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     /// </remarks>
     public async Task<IEnumerable<EventSequenceId>> GetEventSequences()
     {
-        var collection = _eventStoreNamespaceDatabase.GetCollection<EventSequenceState>(WellKnownCollectionNames.EventSequences);
+        // Merge discovery must see registrations before draining, even if the client prefers secondary reads.
+        var collection = _eventStoreNamespaceDatabase.GetCollection<EventSequenceState>(WellKnownCollectionNames.EventSequences)
+            .WithReadPreference(ReadPreference.Primary);
         var identifiers = await collection.DistinctAsync<string>("_id", FilterDefinition<EventSequenceState>.Empty).ConfigureAwait(false);
 
         return (await identifiers.ToListAsync().ConfigureAwait(false)).Select(_ => new EventSequenceId(_)).ToArray();

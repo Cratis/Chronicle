@@ -1319,6 +1319,13 @@ public partial class EventSequenceStorage(
         var options = new UpdateOptions { IsUpsert = true };
         if (session is null)
         {
+            // The merge still needs to discover this sequence after a primary election, even if later snapshots fail.
+            // A fenced save already has majority write concern at the transaction level.
+            if (Chronicle.EventSequences.EventSequence.IsBranchSequenceRegistration(state))
+            {
+                collection = collection.WithWriteConcern(WriteConcern.WMajority);
+            }
+
             await collection.UpdateOneAsync(filter, update, options, cancellationToken).ConfigureAwait(false);
             return;
         }
