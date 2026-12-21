@@ -37,7 +37,7 @@ Run from the application root, or add `--root <dir>`.
 
 | Command | Does |
 | --- | --- |
-| `cratis-l10n build` | Writes `localization-types.ts` (`MessageId`, `MessageParameters`) and `localization-loaders.ts` (`catalogLoaders`, `overrideLoaders`, `packLoaders`). |
+| `cratis-l10n build` | Writes `localization-types.ts` (`MessageId`, `MessageParameters`), `messages.ts` (accessors and `m`) and `localization-loaders.ts` (`localizationPolicy`, `catalogLoaders`, `overrideLoaders`, `packLoaders`). |
 | `cratis-l10n add <tag>` | Adds a language and seeds missing keys with English; existing translations stay. |
 | `cratis-l10n export` | Writes the English templates and their revision. Rerun after changing English or IDs, before sending files out. |
 | `cratis-l10n check` | Validates IDs, ICU syntax, placeholder names and types, and coverage. |
@@ -64,7 +64,7 @@ After import: run `cratis-l10n check`, then `cratis-l10n build`. If English chan
 ## Checks to run
 
 1. `cratis-l10n check` (exit code, warnings read).
-2. The project's type check and build, because `MessageId` and `MessageParameters` help only through your own typed wrapper around `t`; `t` itself accepts any string, so a typo is not a compile error.
+2. The project's type check and build: the generated accessors check arguments and `m` member names. `t` itself accepts any string, so a typo in a literal ID is not a compile error.
 3. The switch checks in `typescript-switcher.md` for one language.
 4. On the backend, the culture-selection checks in `csharp.md` or `go.md`.
 
@@ -89,7 +89,7 @@ Opt in to both checks for localized files: ESLint catches hard-coded UI text and
 
    The rule flags text with letters in JSX children or in `label`, `title`, `placeholder`, `aria-label`, `alt` or `header`, including literal parts of template strings. Calls, numbers and ordinary test IDs are not flagged. Use `additionalProps` to add label props, `props` to replace the defaults, or `allow` for exact text or `/regex/` exceptions. For a deliberate one-off, use `// eslint-disable-next-line @cratis/arc/no-untranslated-literal` (inside a JSX child list, use a JSX comment).
 2. Run `cratis-l10n check --usage` in CI, for example as the `check:l10n` script. It reports the file, line and missing ID and exits `1` on a missing literal `app.*` ID, including in a `locale.t(...)` call. It does not resolve dynamically supplied IDs. Use the generated accessors for messages known at authoring time.
-3. To start with only the localized files, set the following `usage` property in `localization.json` (excerpt). With no `include`, the scan covers project source files; `exclude` removes matches. `unused` is off by default; set it to `"warn"` to report unused IDs without failing, or `"error"` to fail. A literal app ID held in a constant counts as a use; the scan does not interpret generated accessor calls, so review unused reports before deleting IDs.
+3. To start with only the localized files, set the following `usage` property in `localization.json` (excerpt). With no `include`, the scan covers project source files; `exclude` removes matches. `unused` is off by default; set it to `"warn"` to report unused IDs without failing, or `"error"` to fail. Literal app IDs and calls to accessors imported from the generated `messages` module count as uses. IDs assembled only at runtime do not.
 
    ```json
    {

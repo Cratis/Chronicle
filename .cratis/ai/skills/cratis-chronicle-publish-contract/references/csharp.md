@@ -81,7 +81,7 @@ public class TrackClearance(ITracking tracking) : IReactor
 }
 ```
 
-When shared types lack origin, `[EventStore("dispatch")]` on the reactor or reducer chooses the external store. For a configured reactor source use `options.ExplicitArtifacts.RegisterReactor<TrackClearance>(ReactorRegistrationOptions.FromEventStore(sourceName))`. Never combine an observer source override with an explicit sequence. Local ownership does not select the local outbox: use `[EventSequence("outbox")]` on a reactor reading it.
+When shared types lack origin, `[EventStore("dispatch")]` on the reactor or reducer chooses the external store (naming the connected store itself selects its event log). For a configured reactor source use `options.ExplicitArtifacts.RegisterReactor<TrackClearance>(ReactorRegistrationOptions.FromEventStore(sourceName))`. Never combine an observer source override with an explicit sequence. Local ownership does not select the local outbox: use `[EventSequence("outbox")]` on a reactor reading it.
 
 ```csharp
 var inbox = consumer.GetEventSequence($"{EventSequenceId.InboxPrefix}dispatch");
@@ -89,7 +89,7 @@ var rows = await inbox.GetFromSequenceNumber(EventSequenceNumber.First, parcelId
 var received = rows.Any(row => row.Content is ParcelCleared cleared && cleared.Lane == lane);
 ```
 
-Poll to a deadline for a fresh parcel in disposable stores; verify its inbox types contain no inspection and the tracking update happened. If empty, check the source outbox first, then namespace, subscription, the type's registration in `tracking` and forwarding progress. Namespace matching ignores case; the subscription does not create a missing source namespace. First delivery starts at retained history; reconnect resumes at the checkpoint. Forwarding preserves source identity, stream route, tags and subject; don't leak inspection details through metadata. Permitted missing subject keys can be copied; blocked keys aren't restored. Manage protection of downstream copies separately. Replay the destination observer to repeat handling; replaying the source forwarder can append more inbox rows.
+Poll to a deadline for a fresh parcel in disposable stores; verify its inbox types contain no inspection and the tracking update happened. If empty, check the source outbox first, then namespace, subscription, the type's registration in `tracking` and forwarding progress. Namespace matching ignores case; the subscription does not create a missing source namespace. First delivery starts at retained history; reconnect resumes at the checkpoint. Forwarding preserves source identity, stream route, tags and subject; don't leak inspection details through metadata. Permitted missing subject keys can be copied; blocked keys aren't restored. If a protected value cannot be released for a reason other than recorded erasure, forwarding fails the partition. Fix the cause, then retry the partition. Manage protection of downstream copies separately. Replay the destination observer to repeat handling; replaying the source forwarder can append more inbox rows.
 
 ## Publish only changes to state
 

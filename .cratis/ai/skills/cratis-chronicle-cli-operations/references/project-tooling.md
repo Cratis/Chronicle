@@ -42,11 +42,14 @@ What `cratis update` changes beyond the CLI and the templates, and what it leave
   or with no tag that parses as a numeric version, is skipped.
 - **Installation method.** The running .NET global tool installation and a
   detected Homebrew installation on macOS are updated by the command itself; a
-  .NET local tool is not. `--version <version>` works only for the .NET global
-  tool; on a detected macOS Homebrew installation it exits 5 and updates
-  nothing. Any other native installation, including a Homebrew installation on
-  Linux, is not updated: the command ignores `--version`, prints how to update
-  it, still attempts the image and template refreshes, reports `updated: false`
+  .NET local tool is not. Only the .NET global tool updates
+  itself to a specified `--version <version>`; on a detected macOS Homebrew
+  installation it exits 5 and updates nothing. Any other native installation,
+  including a Homebrew installation on Linux, is not updated: the command only
+  prints how to update it. For WinGet and Chocolatey that printed `winget
+  upgrade`/`choco upgrade` command carries the normalized `--version` for you to
+  run yourself, and a version that does not parse exits 5 before anything
+  runs; other native methods ignore `--version`. It still attempts the image and template refreshes, reports `updated: false`
   in `-o json`, and exits 0. Exit 0
   therefore does not prove a newer CLI, and on the automatic paths `updated` can
   reflect the expected version rather than a verified one. Confirm with

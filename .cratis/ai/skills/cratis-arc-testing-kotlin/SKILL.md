@@ -25,7 +25,7 @@ license: MIT
 
 Arc's JVM test support runs the real command, one-shot query and observable-query pipelines in process, using the build's generated artifact module. It exercises pipeline authorization, validation, filters, scopes, response handling, rendering and emission guards, not host request handling. It does not start Spring Boot, HTTP or a Chronicle kernel, and it is not a production host or Screenplay.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`*.kt` → kotlin, `*.java` → java); only the project's languages are installed.
 
 ## Choose the harness
 

@@ -25,8 +25,6 @@ choice; a repository that selects `cratis/direct` has Direct own every decision,
 and its decision folder is a copy Direct syncs. A handoff can summarize a decision but never holds the only copy.
 Names and paths in examples are illustrative.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
-
 This workflow uses repository Markdown or the Direct interfaces below, not an application SDK.
 
 ## When to use it, and when not

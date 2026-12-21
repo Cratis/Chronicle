@@ -71,4 +71,4 @@ If inspection points to a write, identify the exact target and effect, preserve 
 - **Kernel path prefix** — set `workbench.basePath` when routing by path. Verify assets, API, streaming and WebSockets through the gateway; a prefix is not an access control.
 - **Application listener (C# only)** — when operators must reach the Workbench through an application deployment, host a separate listener using the application's Chronicle connection. Choose its bind address, port, base path and configuration section; optionally supply correlation, tenancy and identity settings. Bind to loopback for local access; authenticate remote traffic at a gateway and prevent direct access.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the project's languages are installed.
