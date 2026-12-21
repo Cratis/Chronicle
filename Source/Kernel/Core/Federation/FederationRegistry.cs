@@ -69,7 +69,7 @@ public class FederationRegistry(
     public Task<FederationDialOptions?> GetToldDial() => Read(_ => _.Dial);
 
     /// <inheritdoc/>
-    public async Task ConfigureDial(FederationDialOptions dial)
+    public async Task ConfigureDial(FederationDialOptions dial, bool restrictedToBinding)
     {
         Require(dial.EventStore, "an event store is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
         Require(dial.Namespace, "a namespace is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
@@ -85,7 +85,16 @@ public class FederationRegistry(
             FederationDial.BindingId,
             @event,
             history => EnsureInboxIsAvailable(FederationDial.Binding(dial)!, history.Bindings),
-            history => options.Value.Federation.Dial.Enabled || SameAs(history.Dial, dial));
+            history =>
+            {
+                // Decided against the folded history on every attempt, so a concurrent first binding by another silo is seen on retry.
+                if (restrictedToBinding)
+                {
+                    EnsureWithinBinding(dial, history.Dial);
+                }
+
+                return options.Value.Federation.Dial.Enabled || SameAs(history.Dial, dial);
+            });
     }
 
     /// <inheritdoc/>
@@ -330,6 +339,24 @@ public class FederationRegistry(
         var name = RequestContext.Get(WellKnownKeys.UserName) as string;
         var preferredName = RequestContext.Get(WellKnownKeys.UserPreferredUserName) as string;
         return new(subject, string.IsNullOrWhiteSpace(name) ? subject : name, string.IsNullOrWhiteSpace(preferredName) ? subject : preferredName);
+    }
+
+    void EnsureWithinBinding(FederationDialOptions dial, FederationDialOptions? told)
+    {
+        var configured = options.Value.Federation.Dial;
+        var bound = configured.Enabled ? configured : told;
+        if (bound is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(bound.EventStore, dial.EventStore, StringComparison.Ordinal) ||
+            !string.Equals(bound.Namespace, dial.Namespace, StringComparison.Ordinal))
+        {
+            throw new InvalidFederationBinding(
+                FederationDial.BindingId,
+                "the dial is already bound; an application can only adjust the logical source and serving for the event store and namespace it is bound to, and moving it needs an administrator");
+        }
     }
 
     async Task<TResult> Read<TResult>(Func<FederationHistory, TResult> select)

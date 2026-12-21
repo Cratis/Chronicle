@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Arc.Authorization;
 using Cratis.Arc.Commands.ModelBound;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Security;
@@ -28,14 +29,34 @@ public record ConfigureFederationDial(string EventStore, string Namespace, strin
     /// Handles the command.
     /// </summary>
     /// <param name="registry">The <see cref="IFederationRegistry"/> to configure the dial link with.</param>
+    /// <param name="identities">The <see cref="IFederationEnrolledIdentities"/> telling whether this kernel is enrolled.</param>
+    /// <param name="principalAccessor">The <see cref="ICurrentPrincipalAccessor"/> resolving the caller.</param>
+    /// <param name="administratorAuthorization">The <see cref="IAdministratorAuthorization"/> telling whether the caller may move the binding.</param>
     /// <returns>Awaitable task.</returns>
-    public Task Handle(IFederationRegistry registry) => registry.ConfigureDial(new()
+    /// <exception cref="InvalidFederationBinding">Thrown when a caller that is not an administrator calls before the kernel is enrolled.</exception>
+    public async Task Handle(
+        IFederationRegistry registry,
+        IFederationEnrolledIdentities identities,
+        ICurrentPrincipalAccessor principalAccessor,
+        IAdministratorAuthorization administratorAuthorization)
     {
-        Enabled = true,
-        EventStore = EventStore,
-        Namespace = Namespace,
-        LogicalSource = LogicalSource,
-        Serve = Serve,
-        ServeEventTypes = [.. ServeEventTypes]
-    });
+        var principal = principalAccessor.Current;
+        var isAdministrator = principal is not null && await administratorAuthorization.IsAuthorized(principal);
+        if (!isAdministrator && await identities.Get() is null)
+        {
+            throw new InvalidFederationBinding(FederationDial.BindingId, "this kernel is not enrolled yet; redeem an enrollment code first");
+        }
+
+        await registry.ConfigureDial(
+            new()
+            {
+                Enabled = true,
+                EventStore = EventStore,
+                Namespace = Namespace,
+                LogicalSource = LogicalSource,
+                Serve = Serve,
+                ServeEventTypes = [.. ServeEventTypes]
+            },
+            !isAdministrator);
+    }
 }
