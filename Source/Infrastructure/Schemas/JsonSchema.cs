@@ -22,6 +22,8 @@ public partial class JsonSchema
     ];
     static readonly TypeFormats _typeFormats = new();
     readonly JsonSchema? _root;
+    PropertyEntries? _propertiesCache;
+    object? _propertiesInitialization;
 
     /// <summary>
     /// Lazy caches for parsed and derived schema components.
@@ -38,7 +40,6 @@ public partial class JsonSchema
     /// assigned, so a concurrent reader never observes a half-populated dictionary or list (which previously surfaced as
     /// a property "not existing").
     /// </remarks>
-    volatile PropertyEntries? _propertiesCache;
     volatile List<JsonSchema>? _allOfCache;
     volatile List<JsonSchema>? _anyOfCache;
     volatile List<JsonSchema>? _oneOfCache;
@@ -70,6 +71,7 @@ public partial class JsonSchema
     /// <param name="root">Optional root schema for $ref resolution.</param>
     public JsonSchema(JsonObject node, JsonSchema? root = null)
     {
+        MaterializeNode(node);
         Node = node;
         _root = root;
         _resourceBase = root is null ? null : ResourceId(node, root.ResourceBase);
@@ -905,14 +907,11 @@ public partial class JsonSchema
 
     static string CombinePath(string? path, string name) => path is null ? name : $"{path}.{name}";
 
-    PropertyEntries GetProperties()
-    {
-        var cached = _propertiesCache;
-        if (cached is not null)
-        {
-            return cached;
-        }
+    PropertyEntries GetProperties() =>
+        Volatile.Read(ref _propertiesCache) ?? LazyInitializer.EnsureInitialized(ref _propertiesCache, ref _propertiesInitialization, BuildProperties);
 
+    PropertyEntries BuildProperties()
+    {
         var entries = new Dictionary<string, JsonSchemaProperty>(StringComparer.Ordinal);
         if (Node["properties"] is JsonObject properties)
         {
@@ -925,9 +924,7 @@ public partial class JsonSchema
             }
         }
 
-        // Publish one fully populated mutable dictionary; competing readers must not replace it.
-        var loaded = new PropertyEntries(entries);
-        return Interlocked.CompareExchange(ref _propertiesCache, loaded, null) ?? loaded;
+        return new PropertyEntries(entries);
     }
 
     List<JsonSchema> BuildSchemaList(string key)
@@ -1174,8 +1171,9 @@ public partial class JsonSchema
         static JsonNode? SerializeValue(object? value)
         {
             if (value is null) return null;
-            if (value is JsonNode jsonNode) return jsonNode.DeepClone();
-            return JsonSerializer.SerializeToNode(value);
+            var node = value is JsonNode jsonNode ? jsonNode.DeepClone() : JsonSerializer.SerializeToNode(value);
+            MaterializeNode(node);
+            return node;
         }
 
         static object? DeserializeValue(JsonNode jsonNode)
