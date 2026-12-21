@@ -18,5 +18,5 @@ public class and_the_failure_belongs_to_a_replay : given.a_retry_failed_partitio
     async Task Because() => _steps = await _job.PrepareRecoverySteps(_request);
 
     [Fact] void should_carry_the_replay_epoch_to_the_step() => ((HandleEventsForPartitionArguments)_steps[0].Request).ReplayEpoch.ShouldEqual(_epoch);
-    [Fact] void should_still_not_present_the_redelivery_as_a_replay() => ((HandleEventsForPartitionArguments)_steps[0].Request).EventObservationState.ShouldEqual(EventObservationState.None);
+    [Fact] void should_not_present_the_redelivery_as_a_replay_without_a_replay_bound() => ((HandleEventsForPartitionArguments)_steps[0].Request).EventObservationState.ShouldEqual(EventObservationState.None);
 }

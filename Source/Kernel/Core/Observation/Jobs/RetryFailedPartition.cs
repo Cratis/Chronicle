@@ -142,7 +142,7 @@ public class RetryFailedPartition(
                     request.Key,
                     request.FromSequenceNumber,
                     request.ReplayUpTo ?? EventSequenceNumber.Max,
-                    EventObservationState.None,
+                    ObservationStateFor(request),
                     request.EventTypes)
                 {
                     ReaderScope = request.ReaderScope,
@@ -154,6 +154,25 @@ public class RetryFailedPartition(
 
         return Task.FromResult<IImmutableList<JobStepDetails>>(steps);
     }
+
+    /// <summary>
+    /// Gets the state the retried events are delivered in.
+    /// </summary>
+    /// <param name="request">The <see cref="RetryFailedPartitionRequest"/> being recovered.</param>
+    /// <returns>
+    /// <see cref="EventObservationState.Replay"/> when the failure happened in a replay that was bounded, otherwise
+    /// <see cref="EventObservationState.None"/>.
+    /// </returns>
+    /// <remarks>
+    /// The step reads no further than the replay bound, so every event it delivers belongs to the replay and must
+    /// reach the subscriber as one - otherwise a handler excluded from replay runs again, and a receiver that picks
+    /// its deduplication receipt from the state treats the redelivery as live. A failure without a bound has no
+    /// boundary between replayed and live events, so it stays live rather than label later events as replayed.
+    /// </remarks>
+    static EventObservationState ObservationStateFor(RetryFailedPartitionRequest request) =>
+        request.ReplayEpoch is not null && request.ReplayUpTo is not null
+            ? EventObservationState.Replay
+            : EventObservationState.None;
 
     /// <summary>
     /// Check whether the event sequence still holds an event the failed partition has not handled.
