@@ -16,7 +16,7 @@ license: MIT
 
 Cratis Components ship the roles, keyboard models, focus management, error association and live regions of their own controls. The application still owns every name it supplies, translating built-in text the message packs lack, page structure, route-change announcements and the verification of its workflows.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. Cratis Components is React-only, so its props, enums and import paths are in the typescript reference. Names in examples are illustrative.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. Cratis Components is React-only, so its props, enums and import paths are in the typescript reference. Names in examples are illustrative.
 
 ## How it behaves
 

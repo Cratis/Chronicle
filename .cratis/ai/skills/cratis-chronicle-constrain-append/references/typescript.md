@@ -78,9 +78,11 @@ Apply `@unique('DispatchDecision')` to each of the **classes** `DispatchApproved
 
 For custom scope use `b.perEventStreamId().uniqueFor(DispatchApproved, 'Already decided', 'DispatchDecision')`. For an alternative, make a **separate** definition with a distinct `@constraint` ID, the same scope and `uniqueFor(DispatchDeclined, 'Already decided', 'DispatchDecision')`. Repeating `uniqueFor` on one builder replaces the captured type, rather than grouping it. The named reset decorator works for fluent occurrence rules too.
 
+Event-driven closure: put `@closesStream({ dimensions, eventStreamIdFrom, reopenedBy, name })` on the closing event class. A kernel that cannot enforce it fails registration with `ClosesStreamConstraintsNotSupported`.
+
 ## Not supported in this SDK
 
-- Retaining multiple values per owner and releasing one retained tuple: have the owning service register a kernel rule with these capabilities. A preflight lookup is not a reservation.
-- Event-driven closure declarations (shared owners, closure dimensions, payload stream ID, reopening events): register the closure from a capable owning service; a unique event rule blocks only the named events.
+- A preflight lookup is not a reservation; rely on the constraint, not a read-then-append check.
+- To keep several values per owner, call `withMode(UniqueConstraintMode.PerValue)` on the unique-constraint builder. Each value stays claimed until a removal event releases it: `removedWith(Event, e => e.value)` names the value to release, and without accessors the event releases every value its event source holds. The default `PerEventSource` keeps one value and a new claim releases the previous one.
 - Typed violation kind, offending event type and sequence number on `ConstraintViolation`, typed unavailable-index/retry metadata, and per-violation provider callbacks: map known IDs in the application; use structured details when present. Do not infer a collision or retryability from arbitrary `errors[].message`. After a confirmed index refusal, retry the unchanged append with backoff, not an ambiguous write.
 - Application-level reindex request: use the authenticated operator `POST /api/events/constraints/operator/reindex-constraints`, e.g. `{"eventStore":"Lockers","namespace":"default","eventSequenceId":"event-log","constraintNames":["PickupCode"]}`. Empty names select all applicable indexes. Check command errors, follow the job ID in `response` to successful completion in Workbench, then re-test contention.

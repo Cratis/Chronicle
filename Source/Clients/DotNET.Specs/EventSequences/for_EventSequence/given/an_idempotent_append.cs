@@ -26,14 +26,16 @@ public class an_idempotent_append : all_dependencies
     protected int _notifications;
     protected bool _capabilityAdvertised = true;
     protected bool _capabilitiesKnown = true;
+    protected IReadOnlyCollection<string> _additionalCapabilities = [];
     IDisposable _subscription;
 
     void Establish()
     {
-        _connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor, IKernelCapabilities>();
+        _connection = (IChronicleConnection)Substitute.For(
+            [typeof(IChronicleConnection), typeof(IChronicleServicesAccessor), typeof(IKernelCapabilities), typeof(IKernelServerVersion)], []);
         ((IChronicleServicesAccessor)_connection).Services.Returns(services);
         ((IKernelCapabilities)_connection).CapabilitiesAreKnown.Returns(_ => _capabilitiesKnown);
-        ((IKernelCapabilities)_connection).Capabilities.Returns(_ => _capabilityAdvertised ? [KernelCapabilities.IdempotentAppends] : []);
+        ((IKernelCapabilities)_connection).Capabilities.Returns(_ => _capabilityAdvertised ? [KernelCapabilities.IdempotentAppends, .. _additionalCapabilities] : _additionalCapabilities);
         _eventSequence = new("store", "namespace", EventSequenceId.Log, _connection, _eventTypes, _constraints, _eventSerializer, _correlationIdAccessor, _concurrencyScopeStrategies, _causationManager, _unitOfWorkManager, _identityProvider, JsonSerializerOptions.Default);
         _eventTypes.HasFor(typeof(string)).Returns(true);
         _eventTypes.GetEventTypeFor(typeof(string)).Returns(new EventType("created", EventTypeGeneration.First));
