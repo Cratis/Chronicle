@@ -65,7 +65,6 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
 
     sealed class FrozenClock : TimeProvider
     {
-        // Only a producer waiting for room reads the clock, and it does so under the dispatcher lock once it is waiting.
         const int Producers = 2;
         readonly ConcurrentDictionary<int, bool> _readers = new();
         readonly TaskCompletionSource _bothStartedWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -77,6 +76,7 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
 
         public override long GetTimestamp()
         {
+            // Only a producer waiting for room reads the clock, under the dispatcher lock once it is waiting.
             if (_readers.TryAdd(Environment.CurrentManagedThreadId, true) && _readers.Count >= Producers)
             {
                 _bothStartedWaiting.TrySetResult();
