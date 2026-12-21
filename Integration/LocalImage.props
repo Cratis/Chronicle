@@ -1,0 +1,17 @@
+<Project>
+    <!-- Each checkout builds and runs its own default local kernel image (#5608). A shared default tag made every
+         worktree on a machine overwrite, and then test, the same image, so a run could exercise another
+         checkout's kernel. The tag is derived from the checkout root; CRATIS_CHRONICLE_LOCAL_IMAGE still overrides it. -->
+    <PropertyGroup>
+        <ChronicleCheckoutRoot Condition="'$(ChronicleCheckoutRoot)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</ChronicleCheckoutRoot>
+        <_ChronicleCheckoutHash>$([MSBuild]::StableStringHash($(ChronicleCheckoutRoot.ToLowerInvariant()), 'Sha256'))</_ChronicleCheckoutHash>
+        <ChronicleCheckoutId>$(_ChronicleCheckoutHash.ToLowerInvariant().Substring(0, 12))</ChronicleCheckoutId>
+        <ChronicleLocalImageTag>local-$(ChronicleCheckoutId)</ChronicleLocalImageTag>
+    </PropertyGroup>
+
+    <!-- Items are evaluated after every property, so this sees the final LocalImageName of the importing project. -->
+    <ItemGroup Condition="'$(LocalImageName)' != ''">
+        <AssemblyMetadata Include="Cratis.Chronicle.LocalImage" Value="$(LocalImageName)" />
+        <Compile Include="$(MSBuildThisFileDirectory)Shared/LocalKernelImage.cs" Link="LocalKernelImage.cs" />
+    </ItemGroup>
+</Project>

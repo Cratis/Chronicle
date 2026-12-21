@@ -15,7 +15,7 @@ public class and_the_records_cannot_be_relied_on : given.a_manager_reading_durab
             _recorded.Add(name);
         }
 
-        await _manager.Add(Definition());
+        await SeedPublishedRegistration(Definition());
     }
 
     async Task Because() => await Tick();

@@ -276,7 +276,7 @@ internal sealed class ReducerDispatcher(
             return;
         }
 
-        await using var activatedReducer = activatedReducerResult.AsT0;
+        await using var activatedReducer = activatedReducerResult.GetResult();
         switch (replayState)
         {
             case ReplayState.BeginReplay when activatedReducer.Instance is ICanBeNotifiedWhenReplay notifiable:

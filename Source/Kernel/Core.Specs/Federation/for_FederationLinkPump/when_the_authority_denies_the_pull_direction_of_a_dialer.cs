@@ -24,5 +24,6 @@ public class when_the_authority_denies_the_pull_direction_of_a_dialer : given.a_
     [Fact] void should_wait_before_pulling_again() => _delay.ShouldEqual(_timing.DeniedBackoff);
     [Fact] void should_keep_the_connection_because_the_other_direction_may_still_be_allowed() => _dialClients.Closed.ShouldEqual(0);
     [Fact] void should_keep_serving_on_it() => _serve.Received.Count.ShouldEqual(1);
+    [Fact] void should_record_that_the_link_was_denied() => _status.DialDenials.ShouldEqual(1);
     [Fact] void should_not_reconnect() => _dialClients.Created.ShouldEqual(1);
 }

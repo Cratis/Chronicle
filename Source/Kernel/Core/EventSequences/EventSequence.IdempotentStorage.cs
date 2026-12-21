@@ -38,7 +38,7 @@ public partial class EventSequence
 
             if (result.IsSuccess)
             {
-                var settled = await SettleAppendedBatch(result.AsT0.ToList(), batch, correlationId, null);
+                var settled = await SettleAppendedBatch(result.GetResult().ToList(), batch, correlationId, null);
                 if (settled.Failure is not null)
                 {
                     await SettleUnknownKeys(requests, correlationId);
@@ -48,7 +48,7 @@ public partial class EventSequence
                 return;
             }
 
-            var failure = result.AsT1;
+            var failure = result.GetError();
             if (failure.IsT0)
             {
                 HandleAppendedDuplicateEventForMany(batch, failure.AsT0.NextAvailableSequenceNumber);

@@ -15,10 +15,10 @@ public class and_the_caller_mutates_the_key_buffer : Specification
     {
         var key = Encoding.ASCII.GetBytes("slice-1-reference-key");
         var encoder = new UniqueConstraintKeyedEncoder(key);
-        _expected = UniqueConstraintEncoder.Encode(Encoding.ASCII.GetBytes("slice-1-reference-key"), [new("x")]).AsT0.Value;
-        _before = encoder.EncodeValue([new("x")]).AsT0.Value;
+        _expected = UniqueConstraintEncoder.Encode(Encoding.ASCII.GetBytes("slice-1-reference-key"), [new("x")]).GetValue().Value;
+        _before = encoder.EncodeValue([new("x")]).GetValue().Value;
         Array.Clear(key);
-        _after = encoder.EncodeValue([new("x")]).AsT0.Value;
+        _after = encoder.EncodeValue([new("x")]).GetValue().Value;
     }
 
     [Fact] void should_have_used_the_original_key() => _before.ShouldEqual(_expected);

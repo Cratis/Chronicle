@@ -49,6 +49,7 @@ public sealed class FederationLinkPump(
     string? _dialSerial;
     FederationBindingState? _binding;
     IFederationPullConnection? _connection;
+    HashSet<string>? _servedEventTypes;
     ForwardedEventGuard? _guard;
     bool _resumed;
     ulong _cursor;
@@ -140,6 +141,11 @@ public sealed class FederationLinkPump(
         var selector = new FederationEventSelector(await subscriptions.Get(binding));
         var dials = dialClients is not null && FederationDial.IsDial(binding);
         var serves = dials && dial.Serve;
+        if (!serves)
+        {
+            StopServing();
+        }
+
         if (selector.EventTypeIds.Count == 0 && !serves)
         {
             // Nothing subscribes: pull nothing rather than everything.
@@ -165,12 +171,16 @@ public sealed class FederationLinkPump(
             {
                 _dialSerial = await dialClients!.GetCurrentSerial();
                 _connection = await dialClients.Create(binding);
-                serveClient?.Start(_connection, dial);
             }
             else
             {
                 _connection = clients.Create(binding);
             }
+        }
+
+        if (serves)
+        {
+            UpdateServing(_connection, binding, dial.ServeEventTypes);
         }
 
         if (selector.EventTypeIds.Count == 0)
@@ -206,7 +216,7 @@ public sealed class FederationLinkPump(
                 logger.LinkDenied(bindingId);
                 if (Dials)
                 {
-                    status.RecordDialFailed("The producer denied the link");
+                    status.RecordDialDenied();
                 }
 
                 SetStatus(FederationBindingStates.Denied, "The producer denied the link");
@@ -355,6 +365,33 @@ public sealed class FederationLinkPump(
         .Append(options.Value.Federation.CertificatePath)
         .Append(options.Value.Federation.CertificatePasswordPath);
 
+    void UpdateServing(IFederationPullConnection connection, FederationBindingState binding, IEnumerable<string> eventTypes)
+    {
+        if (serveClient is null || _servedEventTypes?.SetEquals(eventTypes) is true)
+        {
+            return;
+        }
+
+        var snapshot = new HashSet<string>(eventTypes, StringComparer.Ordinal);
+        serveClient.Start(connection, new()
+        {
+            Serve = true,
+            ServeEventTypes = snapshot,
+            EventStore = binding.TargetEventStore,
+            Namespace = binding.TargetNamespace
+        });
+        _servedEventTypes = snapshot;
+    }
+
+    void StopServing()
+    {
+        if (_servedEventTypes is not null)
+        {
+            serveClient?.Stop();
+            _servedEventTypes = null;
+        }
+    }
+
     void CloseConnection()
     {
         if (Dials)
@@ -362,7 +399,7 @@ public sealed class FederationLinkPump(
             status.RecordDialClosed();
         }
 
-        serveClient?.Stop();
+        StopServing();
         _connection?.Dispose();
         _connection = null;
     }

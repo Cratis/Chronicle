@@ -28,7 +28,9 @@ Set `CompositeKey` instead of `key` when a child is identified by two or more ev
 
 <ChronicleClientTabs snippet="projections/model-bound/children/composite-key" />
 
-Within a parent, an event with the same values for all key parts updates the same child. If any part differs, it identifies a different child. To update a child from a later event, add another `ChildrenFrom`. To remove it, use `RemovedWith`. List the same paths in the same order in every declaration for the collection. `RemovedWith` supports composite keys for read model projections, not graph nodes.
+Within a parent, an event with the same values for all key parts updates the same child. If any part differs, it identifies a different child. Use `Join` with `CompositeKey` on a child property to update existing matches without creating a child. Omit `on` to join on the child identity. Use another `ChildrenFrom` to create or update, or use `FromEvent` with `CompositeKey` on the child type when the event supplies the parent key. To remove a child, use `RemovedWith` or `RemovedWithJoin` with `CompositeKey`. `RemovedWith` supports composite keys for read model projections, not graph nodes.
+
+List the same paths in the same order in each composite key declaration that addresses the collection by its child identity. If the parts or their order disagree, building the projection definition throws `ConflictingCompositeKeyParts`.
 
 Parent routing is separate from child identity. `ChildrenFrom` excludes the composite parts when inferring `parentKey`; `RemovedWith` defaults to the event source id unless you pass `parentKey` explicitly.
 

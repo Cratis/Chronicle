@@ -9,9 +9,14 @@ namespace Cratis.Chronicle.Benchmarks.Shape;
 public enum ShapeWaveKind
 {
     /// <summary>
-    /// Ensure the event store and the namespace required by the harness.
+    /// Ensure the event store required by the harness.
     /// </summary>
     Store = 0,
+
+    /// <summary>
+    /// Ensure the namespace, once the event store exists.
+    /// </summary>
+    Namespace = 4,
 
     /// <summary>
     /// Register event types and event sources.

@@ -84,6 +84,11 @@ public partial class EventSequenceStorage(
         new(Builders<Event>.IndexKeys.Ascending(e => e.PublicationId), new CreateIndexOptions { Unique = true, Sparse = true, Name = "publication_identity" })
     ];
 
+    /// <summary>
+    /// Gets the estimated stored-content byte budget for each converted cursor batch.
+    /// </summary>
+    internal long MaxBytesPerReadBatch { get; init; }
+
     /// <inheritdoc/>
     public string SerializeContentForVerification(ExpandoObject content, JsonSchema schema) => EventContentBson.ToJson(SerializeContent(content, schema));
 
@@ -146,7 +151,7 @@ public partial class EventSequenceStorage(
     {
         var order = sort ?? EventSequenceQuerySort.Default;
         var collection = _collection;
-        var find = collection.Find(CreateFilterFor(criteria));
+        var find = collection.Find(CreateFilterFor(criteria), _cursorFindOptions);
         var sorted = order.By switch
         {
             EventSequenceQuerySortBy.Occurred => order.Descending ? find.SortByDescending(_ => _.Occurred) : find.SortBy(_ => _.Occurred),
@@ -161,11 +166,7 @@ public partial class EventSequenceStorage(
             .ToCursorAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return new EventCursor(converter, cursor)
-        {
-            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
-            ReadOperation = nameof(GetPage)
-        };
+        return CreateEventCursor(cursor, nameof(GetPage));
     }
 
     /// <inheritdoc/>
@@ -207,14 +208,10 @@ public partial class EventSequenceStorage(
             filter &= Builders<Event>.Filter.Eq(_ => _.EventStreamId, eventStreamId);
         }
 
-        var find = _collection.Find(filter);
+        var find = _collection.Find(filter, _cursorFindOptions);
         var sorted = descending ? find.SortByDescending(_ => _.SequenceNumber) : find.SortBy(_ => _.SequenceNumber);
         var cursor = await sorted.Limit(limit).ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        return new EventCursor(converter, cursor)
-        {
-            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
-            ReadOperation = nameof(GetWindow)
-        };
+        return CreateEventCursor(cursor, nameof(GetWindow));
     }
 
     /// <inheritdoc/>
@@ -390,7 +387,7 @@ public partial class EventSequenceStorage(
     public async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendMany(IEnumerable<EventToAppendToStorage> events)
     {
         var result = await AppendBatch(events, false);
-        return result.TryGetResult(out var appended) ? Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(appended) : result.AsT1.AsT0;
+        return result.TryGetResult(out var appended) ? Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(appended) : result.GetError().AsT0;
     }
 
     /// <inheritdoc/>
@@ -398,12 +395,8 @@ public partial class EventSequenceStorage(
     {
         var collection = _collection.WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary);
         var filter = Builders<Event>.Filter.Gte(e => e.SequenceNumber, first) & Builders<Event>.Filter.Lte(e => e.SequenceNumber, last);
-        var cursor = await collection.Find(filter).SortByAscendingSequenceNumber().ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        return new EventCursor(converter, cursor)
-        {
-            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
-            ReadOperation = nameof(ReadBackAppend)
-        };
+        var cursor = await collection.Find(filter, _cursorFindOptions).SortByAscendingSequenceNumber().ToCursorAsync(cancellationToken).ConfigureAwait(false);
+        return CreateEventCursor(cursor, nameof(ReadBackAppend));
     }
 
     /// <inheritdoc/>
@@ -537,7 +530,7 @@ public partial class EventSequenceStorage(
         }
 
         var bulkFilter = Builders<Event>.Filter.And([.. filters]);
-        using var cursor = await collection.Find(bulkFilter)
+        using var cursor = await collection.Find(bulkFilter, _cursorFindOptions)
                                            .SortByAscendingSequenceNumber()
                                            .ToCursorAsync()
                                            .ConfigureAwait(false);
@@ -937,11 +930,7 @@ public partial class EventSequenceStorage(
                                      .Limit(limit)
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return new EventCursor(converter, cursor)
-        {
-            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
-            ReadOperation = nameof(GetEventsWithLimit)
-        };
+        return CreateEventCursor(cursor, nameof(GetEventsWithLimit));
     }
 
     /// <inheritdoc/>
@@ -1230,11 +1219,7 @@ public partial class EventSequenceStorage(
                                      .SortByAscendingSequenceNumber()
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return new EventCursor(converter, cursor)
-        {
-            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
-            ReadOperation = operation
-        };
+        return CreateEventCursor(cursor, operation);
     }
 
     async Task<IEventCursor> ReadRange(
@@ -1287,12 +1272,15 @@ public partial class EventSequenceStorage(
                                      .SortByAscendingSequenceNumber()
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return new EventCursor(converter, cursor)
-        {
-            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
-            ReadOperation = operation
-        };
+        return CreateEventCursor(cursor, operation);
     }
+
+    EventCursor CreateEventCursor(IAsyncCursor<Event> cursor, string operation) => new(converter, cursor)
+    {
+        MaxBytesPerReadBatch = MaxBytesPerReadBatch,
+        ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+        ReadOperation = operation
+    };
 
     async Task<DuplicateEventSequenceNumber> AbortAndResolveNextAvailableSequenceNumber(IClientSessionHandle session)
     {

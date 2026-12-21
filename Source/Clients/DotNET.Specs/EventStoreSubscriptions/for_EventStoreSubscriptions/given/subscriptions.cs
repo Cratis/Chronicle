@@ -16,10 +16,11 @@ public class subscriptions : Specification
     protected Contracts.Observation.EventStoreSubscriptions.IEventStoreSubscriptions _service;
     protected Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition _request;
     protected IEnumerable<Chronicle.EventStoreSubscriptions.EventStoreSubscriptionDefinition> _definitions;
+    protected IEventTypes _types;
 
     void Establish()
     {
-        var types = Substitute.For<IEventTypes>();
+        var types = _types = Substitute.For<IEventTypes>();
         types.All.Returns(ImmutableList.Create(new EventType("customer", 3)));
         types.GetEventTypeFor(typeof(CustomerRegistered)).Returns(new EventType("customer", 3));
         var connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();

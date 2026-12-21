@@ -26,8 +26,8 @@ public partial class EventSequenceStorage : INamespaceFencedEventSequenceStorage
     public async Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> Append(NamespaceCommitContext context, EventToAppendToStorage @event)
     {
         var result = await AppendNamespaceBatch(context, [@event], false);
-        if (result.IsSuccess) return result.AsT0.Single();
-        return result.AsT1.AsT0;
+        if (result.IsSuccess) return result.GetResult().Single();
+        return result.GetError().AsT0;
     }
 
     /// <inheritdoc/>

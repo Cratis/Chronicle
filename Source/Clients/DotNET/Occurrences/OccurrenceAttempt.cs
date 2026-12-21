@@ -168,7 +168,7 @@ internal sealed class OccurrenceAttempt(
         await using var scope = services.CreateAsyncScope();
         var activation = activator.Activate(scope.ServiceProvider, handlerType);
         if (activation.TryGetException(out var failure)) throw failure;
-        await using var artifact = activation.AsT0;
+        await using var artifact = activation.GetResult();
         var trigger = JsonSerializer.Deserialize(payload, triggerType, jsonOptions) ?? throw new TriggerNotValid("A trigger payload must not be null.");
         var method = typeof(IOccurrenceHandler<>).MakeGenericType(triggerType).GetMethod(nameof(IOccurrenceHandler<object>.Handle))!;
         try

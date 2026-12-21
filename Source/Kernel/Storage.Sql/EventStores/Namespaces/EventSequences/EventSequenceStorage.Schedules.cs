@@ -40,6 +40,6 @@ public partial class EventSequenceStorage
 
         return delivering.Count > 0
             ? Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Failed(new SchedulesDelivering(delivering))
-            : Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Failed(appended.AsT1.AsT0);
+            : Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Failed(appended.GetError().AsT0);
     }
 }

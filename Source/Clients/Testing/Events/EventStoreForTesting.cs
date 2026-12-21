@@ -8,9 +8,7 @@ extern alias KernelGrpc;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Cratis.Chronicle.Auditing;
-using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Compliance.GDPR;
-using Cratis.Chronicle.Confidentiality;
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Events;
@@ -658,27 +656,8 @@ public class EventStoreForTesting : IEventStore, IDisposable
              (ambientArtifacts && ArtifactSharing.IsIndependent(ServiceProvider, providers)));
     }
 
-    JsonSchemaGenerator CreateJsonSchemaGenerator(ITypes? universe = null) => new(
-        new ComplianceMetadataResolver(
-            new KnownInstancesOf<ICanProvideComplianceMetadataForType>(Activate<ICanProvideComplianceMetadataForType>(ClientArtifactsProvider.ComplianceForTypesProviders)),
-            new KnownInstancesOf<ICanProvideComplianceMetadataForProperty>(Activate<ICanProvideComplianceMetadataForProperty>(ClientArtifactsProvider.ComplianceForPropertiesProviders))),
-        new SecurityMetadataResolver(
-            new KnownInstancesOf<ICanProvideSecurityMetadataForType>(Activate<ICanProvideSecurityMetadataForType>(ClientArtifactsProvider.SecurityForTypesProviders)),
-            new KnownInstancesOf<ICanProvideSecurityMetadataForProperty>(Activate<ICanProvideSecurityMetadataForProperty>(ClientArtifactsProvider.SecurityForPropertiesProviders))),
-        _namingPolicy,
-        universe is null ? null : DerivedTypes.For(universe));
-
-    T[] Activate<T>(IEnumerable<Type> artifactTypes)
-        where T : class =>
-        artifactTypes.Select(type =>
-        {
-            var activated = _artifactActivator.ActivateNonDisposable<T>(type);
-            if (activated.TryGetException(out var error))
-            {
-                throw new ClientArtifactActivationFailed(type, error);
-            }
-            return activated.AsT0;
-        }).ToArray();
+    JsonSchemaGenerator CreateJsonSchemaGenerator(ITypes? universe = null) =>
+        TestingSchemaGenerator.Create(ClientArtifactsProvider, _artifactActivator, _namingPolicy, universe);
 
     ReactorsImpl CreateReactors()
     {

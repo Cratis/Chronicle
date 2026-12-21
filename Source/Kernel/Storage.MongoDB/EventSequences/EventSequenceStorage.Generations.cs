@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Strings;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.EventSequences;
@@ -32,7 +33,7 @@ public partial class EventSequenceStorage
             stored.AppendedGeneration is { } appended ? new EventTypeGeneration(appended) : null,
             stored.Content.ToDictionary(_ => new EventTypeGeneration(uint.Parse(_.Key)), _ => EventContentBson.ToJson(_.Value)),
             stored.Revisions.Count(),
-            string.Empty,
+            ToConcurrencyToken(stored.Content),
             revisedContent is null ? null : latest!.EventTypeGeneration,
             revisedContent)
         {
@@ -56,11 +57,16 @@ public partial class EventSequenceStorage
         var filter = builder.Eq(_ => _.SequenceNumber, observed.SequenceNumber) &
             builder.Eq(_ => _.Type, observed.EventTypeId) & builder.Size(_ => _.Revisions, observed.RevisionCount);
         var contentField = nameof(Event.Content).ToCamelCase();
-        foreach (var (generation, content) in observed.Content)
+        var storedContent = FromConcurrencyToken(observed.ConcurrencyToken);
+        if (storedContent is null)
         {
-            var schema = await ResolveSchemaForSerialization(observed.EventTypeId, generation);
-            filter &= builder.Eq($"{contentField}.{generation.Value}", EventContentBson.FromJson(content, schema));
+            return false;
         }
+
+        // Match the whole stored content as read: any changed or added generation makes the snapshot stale.
+        // Rebuilding it from JSON would depend on the schema used when it was written. An explicit $eq keeps the
+        // decoded content from ever being read as query operators.
+        filter &= new BsonDocumentFilterDefinition<Event>(new BsonDocument(contentField, new BsonDocument("$eq", storedContent)));
 
         var updates = new List<UpdateDefinition<Event>>();
         foreach (var addition in additions)
@@ -78,5 +84,25 @@ public partial class EventSequenceStorage
         var result = await _collection.UpdateOneAsync(filter, Builders<Event>.Update.Combine(updates)).ConfigureAwait(false);
 
         return result.ModifiedCount == 1;
+    }
+
+    static string ToConcurrencyToken(IDictionary<string, BsonDocument> content) =>
+        Convert.ToBase64String(new BsonDocument(content.Select(_ => new BsonElement(_.Key, _.Value))).ToBson());
+
+    static BsonDocument? FromConcurrencyToken(string token)
+    {
+        if (string.IsNullOrEmpty(token))
+        {
+            return null;
+        }
+
+        try
+        {
+            return BsonSerializer.Deserialize<BsonDocument>(Convert.FromBase64String(token));
+        }
+        catch (Exception ex) when (ex is FormatException or BsonSerializationException or EndOfStreamException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 }

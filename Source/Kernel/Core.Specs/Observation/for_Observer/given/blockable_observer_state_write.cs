@@ -12,6 +12,9 @@ namespace Cratis.Chronicle.Observation.for_Observer.given;
 /// </summary>
 public class blockable_observer_state_write : IStorage<ObserverState>, IStorageStats
 {
+    readonly Lock _completion = new();
+    TaskCompletionSource _nextCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public ObserverState State { get; set; } = new();
@@ -20,6 +23,20 @@ public class blockable_observer_state_write : IStorage<ObserverState>, IStorageS
     public bool RecordExists { get; private set; }
     public bool Block { get; set; }
     public int Completed { get; private set; }
+
+    /// <summary>
+    /// Gets a task that completes when the next write after this call finishes.
+    /// </summary>
+    public Task NextCompletion
+    {
+        get
+        {
+            lock (_completion)
+            {
+                return _nextCompletion.Task;
+            }
+        }
+    }
 
     public Task ReadStateAsync()
     {
@@ -38,6 +55,15 @@ public class blockable_observer_state_write : IStorage<ObserverState>, IStorageS
         RecordExists = true;
         Stats.Writes++;
         Completed++;
+
+        TaskCompletionSource completed;
+        lock (_completion)
+        {
+            completed = _nextCompletion;
+            _nextCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        completed.TrySetResult();
     }
 
     public Task ClearStateAsync()

@@ -21,7 +21,7 @@ public class and_appended_generations_are_mixed : given.a_storage_for_appended_g
         var second = EventAt(1, 2) with { ContentHashes = first.ContentHashes };
         var result = await _storage.AppendMany([first, second]);
         result.IsSuccess.ShouldBeTrue();
-        _acknowledged = result.AsT0.ToArray();
+        _acknowledged = result.GetResult().ToArray();
         _first = Stored(0);
         _second = Stored(1);
         _read = await _storage.GetEventAt(0);

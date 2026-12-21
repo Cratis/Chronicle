@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Events.Constraints;
 using Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Services.given;
 using Cratis.Chronicle.Storage;
 using Grpc.Core;
@@ -37,7 +38,7 @@ public class when_a_contract_uses_the_ambient_request
     {
         using var caller = new an_entitled_caller(ns: "ns");
         var storage = Substitute.For<IStorage>();
-        var service = new Observation.EventStoreSubscriptions.EventStoreSubscriptions(Substitute.For<IGrainFactory>(), storage, Options.Create(new ChronicleOptions()), new HttpContextAccessor { HttpContext = caller.Http });
+        var service = new Observation.EventStoreSubscriptions.EventStoreSubscriptions(Substitute.For<IGrainFactory>(), storage, Options.Create(new ChronicleOptions()), Substitute.For<IEventSerializer>(), new HttpContextAccessor { HttpContext = caller.Http });
         var error = await Catch.Exception(() => service.GetSubscriptions(new GetEventStoreSubscriptionsRequest { TargetEventStore = "store" }));
         ((RpcException)error).StatusCode.ShouldEqual(StatusCode.PermissionDenied);
         storage.ReceivedCalls().ShouldBeEmpty();

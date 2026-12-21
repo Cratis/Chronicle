@@ -29,7 +29,7 @@ public class and_concurrency_violation_detected : given.a_concurrency_validator
     async Task Because() => _result = await _validator.Validate(_eventSourceId, _scope);
 
     [Fact] void should_return_violation() => _result.HasValue.ShouldBeTrue();
-    [Fact] void should_return_violation_with_expected_sequence_number() => _result.AsT0.ExpectedSequenceNumber.Value.ShouldEqual(42UL);
-    [Fact] void should_return_violation_with_actual_sequence_number() => _result.AsT0.ActualSequenceNumber.Value.ShouldEqual(44UL);
+    [Fact] void should_return_violation_with_expected_sequence_number() => _result.GetValue().ExpectedSequenceNumber.Value.ShouldEqual(42UL);
+    [Fact] void should_return_violation_with_actual_sequence_number() => _result.GetValue().ActualSequenceNumber.Value.ShouldEqual(44UL);
     [Fact] void should_call_storage_with_correct_parameters() => _eventSequenceStorage.Received(1).GetTailSequenceNumber(_scope.EventTypes, _eventSourceId, _scope.EventSourceType, _scope.EventStreamId, _scope.EventStreamType);
 }

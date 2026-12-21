@@ -10,6 +10,7 @@ using Cratis.Chronicle.Properties;
 using Cratis.Collections;
 using Cratis.Concepts;
 using Cratis.DependencyInjection;
+using Cratis.Monads;
 using Cratis.Reflection;
 using OneOf;
 
@@ -240,6 +241,14 @@ public class ObjectComparer : IObjectComparer
         }
     }
 
+    void CompareUnionValues(object? leftValue, object? rightValue, PropertyPath propertyPath, ObjectComparerMode mode, List<PropertyDifference> differences)
+    {
+        if ((leftValue?.GetType() ?? rightValue?.GetType()) is { } valueType)
+        {
+            CompareValues(valueType, leftValue, rightValue, propertyPath, mode, differences);
+        }
+    }
+
     void CompareValues(Type type, object? leftValue, object? rightValue, PropertyPath propertyPath, ObjectComparerMode mode, List<PropertyDifference> differences)
     {
         if (leftValue is null && rightValue is null) return;
@@ -263,21 +272,14 @@ public class ObjectComparer : IObjectComparer
         {
             CompareDictionaryValues((leftValue as IDictionary<string, object>)!, (rightValue as IDictionary<string, object>)!, propertyPath, mode, differences);
         }
+        else if (MonadTypes.IsMonad(type))
+        {
+            CompareUnionValues(((IMonadValue)leftValue!).Value, ((IMonadValue)rightValue!).Value, propertyPath, mode, differences);
+        }
         else if (type.IsAssignableTo(typeof(IOneOf)))
         {
             var valueProperty = type.GetProperty(nameof(IOneOf.Value));
-            var leftOneOfValue = valueProperty?.GetValue(leftValue);
-            var rightOneOfValue = valueProperty?.GetValue(rightValue);
-            var oneOfValueType = leftOneOfValue?.GetType() ?? rightOneOfValue?.GetType();
-
-            if (oneOfValueType is not null)
-            {
-                CompareValues(oneOfValueType, leftOneOfValue, rightOneOfValue, propertyPath, mode, differences);
-            }
-            else if (!Equals(leftOneOfValue, rightOneOfValue))
-            {
-                differences.Add(new PropertyDifference(propertyPath, leftValue, rightValue));
-            }
+            CompareUnionValues(valueProperty?.GetValue(leftValue), valueProperty?.GetValue(rightValue), propertyPath, mode, differences);
         }
         else if (type.IsDictionary())
         {

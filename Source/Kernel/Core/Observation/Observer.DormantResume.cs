@@ -203,7 +203,10 @@ public partial class Observer
         var silo = ServiceProvider.GetService<ILocalSiloDetails>()?.SiloAddress ?? SiloAddress.Zero;
         if (State.SubscribesToAllEvents)
         {
-            _subscription = new(_observerId, _observerKey, [], typeof(TSubscriber), silo, null, Definition.IsReplayable);
+            _subscription = new(_observerId, _observerKey, [], typeof(TSubscriber), silo, null, Definition.IsReplayable)
+            {
+                InstallationId = SubscriptionInstallationId.New()
+            };
             return true;
         }
 

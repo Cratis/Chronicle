@@ -2,9 +2,13 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Configuration;
 
@@ -142,6 +146,11 @@ public class ChronicleOptions : IValidatableObject
     public Telemetry Telemetry { get; init; } = new();
 
     /// <summary>
+    /// Gets the window in seconds for counting identical warnings and errors without exceptions. Zero disables counting.
+    /// </summary>
+    public int RepeatedLineWindowSeconds { get; init; } = RepeatedLineLog.DefaultWindowSeconds;
+
+    /// <summary>
     /// Gets the memory management configuration.
     /// </summary>
     public MemoryManagement Memory { get; init; } = new MemoryManagement();
@@ -150,6 +159,14 @@ public class ChronicleOptions : IValidatableObject
     /// Gets the observers configuration.
     /// </summary>
     public Observers Observers { get; init; } = new Observers();
+
+    /// <summary>
+    /// Gets the subscriber timeouts in whole seconds, keyed by the exact, case-sensitive full observer key.
+    /// </summary>
+    /// <remarks>
+    /// An observer without an entry inherits <see cref="Observers.SubscriberTimeout"/>.
+    /// </remarks>
+    public IDictionary<string, int> ObserverSubscriberTimeouts { get; init; } = new Dictionary<string, int>(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets the retry overrides for individual observers, keyed by the full observer key.
@@ -298,28 +315,7 @@ public class ChronicleOptions : IValidatableObject
     /// <param name="services">Service collection to add to.</param>
     /// <param name="configuration">Application configuration.</param>
     /// <exception cref="InvalidConnectionFile">Thrown when a connection setting that names a file cannot be resolved.</exception>
-    public static void AddConfiguration(IServiceCollection services, IConfiguration configuration)
-    {
-        // Load chronicle.json at the root level and bind it to the Cratis:Chronicle section
-        var chronicleJsonConfig = new ConfigurationBuilder()
-            .AddJsonFile("chronicle.json", optional: true, reloadOnChange: true)
-            .AddEnvironmentVariables(prefix: "Cratis__Chronicle__")
-            .Build();
-
-        // Add the chronicle.json values under the Cratis:Chronicle path
-        foreach (var kvp in chronicleJsonConfig.AsEnumerable().Where(kvp => kvp.Value is not null))
-        {
-            configuration[$"{SectionPath}:{kvp.Key}"] = kvp.Value;
-        }
-
-        ConnectionFiles.Resolve(configuration);
-
-        services
-            .AddOptions<ChronicleOptions>()
-            .BindConfiguration(SectionPath)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-    }
+    public static void AddConfiguration(IServiceCollection services, IConfiguration configuration) => AddConfiguration(services, configuration, null);
 
     /// <inheritdoc/>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
@@ -332,6 +328,7 @@ public class ChronicleOptions : IValidatableObject
             ValidatePatternDetection,
             ValidateSingleWriterLeaseAndAlerts,
             () => ObserverRetryOverrides.SelectMany(_ => _.Value.Validate(_.Key)),
+            ValidateObserverSubscriberTimeouts,
             ValidateConstraintIndexRepair,
             Histograms.Validate,
             ValidateShutdown,
@@ -342,6 +339,74 @@ public class ChronicleOptions : IValidatableObject
             ValidateCaptures,
             ValidateNeo4j
         }.SelectMany(_ => _());
+
+    /// <summary>
+    /// Adds the Chronicle configuration using the given file provider to resolve chronicle.json.
+    /// </summary>
+    /// <param name="services">Service collection to add to.</param>
+    /// <param name="configuration">Application configuration.</param>
+    /// <param name="fileProvider">The file provider, or null to use the default.</param>
+    internal static void AddConfiguration(IServiceCollection services, IConfiguration configuration, IFileProvider? fileProvider)
+    {
+        // Load chronicle.json at the root level and bind it to the Cratis:Chronicle section
+        var chronicleJsonConfig = new ConfigurationBuilder()
+            .AddJsonFile(fileProvider, "chronicle.json", optional: true, reloadOnChange: true)
+            .AddEnvironmentVariables(prefix: "Cratis__Chronicle__")
+            .Build();
+
+        // Preserve null timeout entries so that startup validation can reject them instead of treating them as absent.
+        var timeoutEntryPrefix = $"{nameof(ObserverSubscriberTimeouts)}{ConfigurationPath.KeyDelimiter}";
+        foreach (var kvp in chronicleJsonConfig.AsEnumerable().Where(kvp => kvp.Value is not null || kvp.Key.StartsWith(timeoutEntryPrefix, StringComparison.OrdinalIgnoreCase)))
+        {
+            configuration[$"{SectionPath}:{kvp.Key}"] = kvp.Value;
+        }
+
+        ConnectionFiles.Resolve(configuration);
+
+        services
+            .AddOptions<ChronicleOptions>()
+            .BindConfiguration(SectionPath)
+            .Configure<IConfiguration>((_, config) => ValidateObserverSubscriberTimeoutConfiguration(config.GetSection($"{SectionPath}:{nameof(ObserverSubscriberTimeouts)}")))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+    }
+
+    static void ValidateObserverSubscriberTimeoutConfiguration(IConfigurationSection section)
+    {
+        if (section.Value is not null)
+        {
+            throw new OptionsValidationException(Options.DefaultName, typeof(ChronicleOptions), [$"{section.Path} must map full observer keys to whole seconds."]);
+        }
+
+        // The configuration binder can silently skip invalid dictionary values.
+        foreach (var entry in section.GetChildren())
+        {
+            if (entry.GetChildren().Any() || !int.TryParse(entry.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            {
+                throw new OptionsValidationException(Options.DefaultName, typeof(ChronicleOptions), [$"{entry.Path} must be a whole number of seconds."]);
+            }
+        }
+    }
+
+    IEnumerable<ValidationResult> ValidateObserverSubscriberTimeouts()
+    {
+        var maximumSeconds = (int)ObserverSubscriberResponseTimeout.Ceiling.TotalSeconds;
+        foreach (var (key, seconds) in ObserverSubscriberTimeouts)
+        {
+            var member = $"{nameof(ObserverSubscriberTimeouts)}[{key}]";
+            if (!ObserverRetryOverride.IsFullObserverKey(key))
+            {
+                yield return new ValidationResult(
+                    $"{member} must be a full observer key '<observer id>#<event store>#<namespace>#<event sequence id>'.",
+                    [member]);
+            }
+
+            if (seconds < 1 || seconds > maximumSeconds)
+            {
+                yield return new ValidationResult($"{member} must be between 1 and {maximumSeconds} seconds, inclusive.", [member]);
+            }
+        }
+    }
 
     IEnumerable<ValidationResult> ValidateConstraintIndexRepair() => ConstraintIndexRepair.Validate();
 
@@ -462,6 +527,11 @@ public class ChronicleOptions : IValidatableObject
         if (Shutdown.HostShutdownReserve <= TimeSpan.Zero)
         {
             yield return new ValidationResult("Shutdown.HostShutdownReserve must be greater than zero.", ["Shutdown.HostShutdownReserve"]);
+        }
+
+        if (Shutdown.DrainTimeout < TimeSpan.Zero)
+        {
+            yield return new ValidationResult("Shutdown.DrainTimeout must not be negative; zero disables the drain.", ["Shutdown.DrainTimeout"]);
         }
     }
 

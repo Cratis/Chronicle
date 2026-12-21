@@ -100,6 +100,11 @@ public interface IFederationStatus
     void RecordDialFailed(string error);
 
     /// <summary>
+    /// Record that the authority denied the dialer link, so it is not connected. A later exchange clears it.
+    /// </summary>
+    void RecordDialDenied();
+
+    /// <summary>
     /// Get the dialer-side state of the session to the authority.
     /// </summary>
     /// <returns>The state, <see cref="FederationDialStatus.None"/> when nothing has been recorded.</returns>
