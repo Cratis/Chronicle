@@ -40,28 +40,58 @@ internal static class ReactorEffectKeys
     /// <param name="events">The events in the order the reactor returned them.</param>
     /// <returns>The events to append.</returns>
     /// <exception cref="IdempotentAppendsNotSupported">An event carries its own key and the kernel lacks idempotent appends.</exception>
-    internal static IReadOnlyList<EventForEventSourceId> Apply(ReactorContext reactorContext, IEventStore eventStore, IReadOnlyList<EventForEventSourceId> events)
-    {
-        if (events.Any(_ => _.IdempotencyKey is not null) && !eventStore.EventLog.SupportsIdempotentAppends)
-        {
-            throw new IdempotentAppendsNotSupported();
-        }
+    internal static IReadOnlyList<EventForEventSourceId> Apply(ReactorContext reactorContext, IEventStore eventStore, IReadOnlyList<EventForEventSourceId> events) =>
+        Apply(reactorContext, events, eventStore.EventLog.SupportsIdempotentAppends, false);
 
-        if (events.All(_ => _.IdempotencyKey is not null)) return events;
+    /// <summary>
+    /// Adds derived keys to a resolved reactor batch only if doing so preserves its concurrency guards.
+    /// </summary>
+    /// <param name="reactorContext">The context of the delivery.</param>
+    /// <param name="events">The events in the order the reactor returned them.</param>
+    /// <param name="supportsKeys">Whether the kernel supports keyed batches.</param>
+    /// <param name="requiresUnkeyedGuards">Whether the kernel requires an unkeyed append to validate the guards.</param>
+    /// <returns>The events with any applicable derived keys.</returns>
+    /// <exception cref="IdempotentAppendsNotSupported">The kernel lacks support for a caller-supplied key.</exception>
+    /// <exception cref="KeyedAppendGuardsNotSupported">The kernel cannot guard a batch that carries a caller-supplied key.</exception>
+    internal static IReadOnlyList<EventForEventSourceId> Apply(
+        ReactorContext reactorContext, IReadOnlyList<EventForEventSourceId> events, bool supportsKeys, bool requiresUnkeyedGuards)
+    {
+        RequireExplicitKeySupport(events, supportsKeys, requiresUnkeyedGuards);
+        if (events.All(_ => _.IdempotencyKey is not null) || reactorContext.Delivery is not { } delivery) return events;
+
+        if (!supportsKeys || requiresUnkeyedGuards)
+        {
+            ReportUnkeyed(reactorContext, requiresUnkeyedGuards);
+            return events;
+        }
 
         var result = new List<EventForEventSourceId>(events.Count);
         for (var index = 0; index < events.Count; index++)
         {
-            var key = events[index].IdempotencyKey is null ? ForReturned(reactorContext, eventStore, index) : null;
-            result.Add(key is null ? events[index] : events[index] with { IdempotencyKey = key });
+            var @event = events[index];
+            result.Add(@event.IdempotencyKey is not null ? @event : @event with { IdempotencyKey = delivery.ReturnedEffectKey(index) });
         }
 
         return result;
     }
 
-    static void ReportUnkeyed(ReactorContext reactorContext)
+    static void RequireExplicitKeySupport(IReadOnlyList<EventForEventSourceId> events, bool supportsKeys, bool requiresUnkeyedGuards)
     {
-        if (reactorContext.Logger is { } logger && _reportedUnkeyed.TryAdd(reactorContext.Delivery!.Reactor, 0))
+        if (supportsKeys && !requiresUnkeyedGuards) return;
+        if (!events.Any(_ => _.IdempotencyKey is not null)) return;
+        if (!supportsKeys) throw new IdempotentAppendsNotSupported();
+        throw new KeyedAppendGuardsNotSupported();
+    }
+
+    static void ReportUnkeyed(ReactorContext reactorContext, bool requiresUnkeyedGuards = false)
+    {
+        if (reactorContext.Logger is not { } logger || !_reportedUnkeyed.TryAdd(reactorContext.Delivery!.Reactor, 0)) return;
+
+        if (requiresUnkeyedGuards)
+        {
+            logger.UnkeyedGuardedReturnedEvents(reactorContext.Delivery.Reactor);
+        }
+        else
         {
             logger.UnkeyedReturnedEvents(reactorContext.Delivery.Reactor);
         }

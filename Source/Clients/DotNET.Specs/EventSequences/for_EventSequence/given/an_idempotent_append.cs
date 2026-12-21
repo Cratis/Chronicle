@@ -31,7 +31,8 @@ public class an_idempotent_append : all_dependencies
 
     void Establish()
     {
-        _connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor, IKernelCapabilities>();
+        _connection = (IChronicleConnection)Substitute.For(
+            [typeof(IChronicleConnection), typeof(IChronicleServicesAccessor), typeof(IKernelCapabilities), typeof(IKernelServerVersion)], []);
         ((IChronicleServicesAccessor)_connection).Services.Returns(services);
         ((IKernelCapabilities)_connection).CapabilitiesAreKnown.Returns(_ => _capabilitiesKnown);
         ((IKernelCapabilities)_connection).Capabilities.Returns(_ => _capabilityAdvertised ? [KernelCapabilities.IdempotentAppends, .. _additionalCapabilities] : _additionalCapabilities);
