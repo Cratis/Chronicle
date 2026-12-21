@@ -117,7 +117,7 @@ No receiver back-pressure response sleeps on a worker or trips the circuit break
 
 After handling `408`, `429`, and `410` separately, Chronicle treats other `4xx` responses as configuration problems. It records the failure and quarantines the entire observer, pausing all its delivery rather than spending the retry budget on unchanged credentials or URLs. Correct the configuration, then let [automatic recovery](#automatic-recovery-from-quarantine) check it or clear observer quarantine to resume immediately.
 
-A `410 Gone` immediately parks the partition with no automatic retries and logs the target authority. It does not retire the webhook. Correcting the receiver alone will not resume that partition; operator intervention is required.
+A `410 Gone` retires the webhook observer, parks the failed partition, and logs the target authority. Correcting the receiver alone does not resume delivery. Re-register the webhook to resume from the first unacknowledged event. If the target is temporarily unreachable during validation, Chronicle retries validation with backoff and keeps the observer retired until validation succeeds.
 
 After reactivation, Chronicle retains retry counts, deadlines, and the first event to deliver again, including that event. A failed automatic retry replaces its expired deadline with a new `RetryBackoff` deadline. Reactivation itself neither chooses new jitter nor consumes an attempt. Structured logs distinguish configuration rejection, `410` parking, circuit-open rejection, receiver back-pressure, and backoff attempts and deadlines. These webhook policies do not change retry behavior for other observers.
 
