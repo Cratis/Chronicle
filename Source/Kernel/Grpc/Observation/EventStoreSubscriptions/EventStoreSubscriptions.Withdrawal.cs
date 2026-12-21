@@ -24,7 +24,7 @@ internal sealed partial class EventStoreSubscriptions
         await SystemStoreGuard.Ensure(context, new(target), StoreAccess.Append | StoreAccess.Manage, namespaceAddressed: false);
 
         var id = new EventStoreSubscriptionId(request.Identifier);
-        var history = HistoryFor(storage.GetEventStore(target));
+        var history = new EventStoreSubscriptionHistory(storage.GetEventStore(target), serializer, proof);
         var manager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(target);
         var gate = GateFor(target, request.Identifier);
         await gate.WaitAsync();

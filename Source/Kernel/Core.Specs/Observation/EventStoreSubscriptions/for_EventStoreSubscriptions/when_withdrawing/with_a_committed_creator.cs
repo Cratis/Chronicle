@@ -27,22 +27,6 @@ public class with_a_committed_creator : given.a_pinned_registration
     static readonly EventStoreSubscriptionId _id = new("subscription");
     readonly Guid _activation = Guid.NewGuid();
     readonly IKernelEventProof _proof = new KernelEventProof(new EphemeralDataProtectionProvider());
-    static IOptions<ChronicleOptions> OptionsFor(bool enforce) => Options.Create(new ChronicleOptions
-    {
-        Authentication = new() { Authority = CreatorIssuer, EnforceStoreEntitlements = enforce }
-    });
-
-    void Establish()
-    {
-        _service = new(_grainFactory, _storage, OptionsFor(enforce: true), _history.Serializer, proof: _proof);
-        _manager.GetTouch(_id).Returns((_activation, 0UL));
-        _manager.TryAppendWithdrawal(_id, Arg.Any<(EventSequenceNumber, Guid, ulong)>(), Arg.Any<EventToAppend[]>(), Arg.Any<Identity>())
-            .Returns(_ =>
-            {
-                _history.Commit(_id, new EventStoreSubscriptionRemoved());
-                return true;
-            });
-    }
 
     [Fact]
     public async Task should_withdraw_the_creators_registration()
@@ -72,6 +56,19 @@ public class with_a_committed_creator : given.a_pinned_registration
         await _manager.DidNotReceive().TryAppendWithdrawal(_id, Arg.Any<(EventSequenceNumber, Guid, ulong)>(), Arg.Any<EventToAppend[]>(), Arg.Any<Identity>());
     }
 
+    [Fact]
+    public async Task should_not_accept_a_creator_without_a_matching_proof()
+    {
+        await using var services = Services(canManage: true);
+        var request = Commit(withCreator: true, signCreator: false);
+
+        var result = await _service.Withdraw(request, Context(services, CreatorIssuer));
+
+        result.Outcome.ShouldEqual(EventStoreSubscriptionWithdrawalOutcome.Changed);
+        result.Current.ShouldBeNull();
+        await _manager.DidNotReceive().TryAppendWithdrawal(_id, Arg.Any<(EventSequenceNumber, Guid, ulong)>(), Arg.Any<EventToAppend[]>(), Arg.Any<Identity>());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -89,6 +86,11 @@ public class with_a_committed_creator : given.a_pinned_registration
             await _manager.DidNotReceive().TryAppendWithdrawal(_id, Arg.Any<(EventSequenceNumber, Guid, ulong)>(), Arg.Any<EventToAppend[]>(), Arg.Any<Identity>());
         }
     }
+
+    static IOptions<ChronicleOptions> OptionsFor(bool enforce) => Options.Create(new ChronicleOptions
+    {
+        Authentication = new() { Authority = CreatorIssuer, EnforceStoreEntitlements = enforce }
+    });
 
     static CallContext Context(IServiceProvider services, string issuer) => new(new object(), new FakeServerCallContext(new DefaultHttpContext
     {
@@ -110,10 +112,23 @@ public class with_a_committed_creator : given.a_pinned_registration
         return new ServiceCollection().AddLogging().AddSingleton(decisions).AddSingleton(OptionsFor(enforce)).BuildServiceProvider();
     }
 
-    WithdrawEventStoreSubscription Commit(bool withCreator)
+    void Establish()
+    {
+        _service = new(_grainFactory, _storage, OptionsFor(enforce: true), _history.Serializer, proof: _proof);
+        _manager.GetTouch(_id).Returns((_activation, 0UL));
+        _manager.TryAppendWithdrawal(_id, Arg.Any<(EventSequenceNumber, Guid, ulong)>(), Arg.Any<EventToAppend[]>(), Arg.Any<Identity>())
+            .Returns(_ =>
+            {
+                _history.Commit(_id, new EventStoreSubscriptionRemoved());
+                return true;
+            });
+    }
+
+    WithdrawEventStoreSubscription Commit(bool withCreator, bool signCreator = true)
     {
         var registration = new EventStoreSubscriptionAdded("source", [_pin]);
-        if (withCreator)
+        if (withCreator) registration = registration with { Creator = new PrincipalKey(CreatorIssuer, CreatorSubject) };
+        if (withCreator && signCreator)
         {
             registration = EventStoreSubscriptionProvenance.Sign(
                 _proof,
@@ -121,7 +136,7 @@ public class with_a_committed_creator : given.a_pinned_registration
                 EventStoreNamespaceName.Default,
                 _id.Value,
                 EventSequenceNumber.BeforeFirst,
-                registration with { Creator = new PrincipalKey(CreatorIssuer, CreatorSubject) });
+                registration);
         }
 
         var position = _history.Commit(_id, registration).Value;
