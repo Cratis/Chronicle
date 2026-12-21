@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.Events.Constraints;
+using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -268,68 +269,67 @@ public partial class UniqueConstraintsStorage(EventStoreName eventStore, EventSt
         var tableName = GetTableName(name, scopeKey);
         await using var scope = await database.UniqueConstraintTable(eventStore, @namespace, tableName);
 
-        var eventSourceIdValue = eventSourceId.Value;
-        var entry = await scope.DbContext.Entries
-            .FirstOrDefaultAsync(u => u.EventSourceId == eventSourceIdValue, cancellationToken);
-
-        if (entry is not null)
-        {
-            entry.Value = value.Value;
-            entry.SequenceNumber = sequenceNumber.Value;
-            entry.Subject = subject;
-        }
-        else
-        {
-            scope.DbContext.Entries.Add(new UniqueConstraintIndexEntry
-            {
-                EventSourceId = eventSourceId.Value,
-                Value = value.Value,
-                SequenceNumber = sequenceNumber.Value,
-                Subject = subject
-            });
-        }
+        var entries = scope.DbContext.Entries;
+        var source = eventSourceId.Value;
+        var newValue = value.Value;
+        decimal newSequence = sequenceNumber.Value;
 
         try
         {
-            await scope.DbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException error) when (IsUniqueViolation(error))
-        {
-            scope.DbContext.ChangeTracker.Clear();
-            var owner = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(_ => _.Value == value.Value, cancellationToken);
-            if (owner is not null && owner.EventSourceId != eventSourceIdValue)
+            if (await UpdateExisting() != 0)
             {
-                throw new DuplicateUniqueConstraintValue(name, eventSourceId);
+                return;
             }
 
-            // A concurrent insert of this source won the primary-key race. Retry as an update,
-            // even if it claimed a different value; the unique value index still settles the move.
-            var winner = await scope.DbContext.Entries.FirstOrDefaultAsync(_ => _.EventSourceId == eventSourceIdValue, cancellationToken);
-            if (winner is null)
+            entries.Add(new UniqueConstraintIndexEntry
             {
+                EventSourceId = source,
+                Value = newValue,
+                SequenceNumber = newSequence,
+                Subject = subject
+            });
+            await scope.DbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception error) when (StorageWriteConflicts.IsUnique(error))
+        {
+            scope.DbContext.ChangeTracker.Clear();
+            await RefuseIfHeldByAnotherSource();
+
+            // A concurrent insert of this source can win the primary-key race. Retry the
+            // same atomic update; the unique value index still settles a move.
+            int updated;
+            try
+            {
+                updated = await UpdateExisting();
+            }
+            catch (Exception retryError) when (StorageWriteConflicts.IsUnique(retryError))
+            {
+                await RefuseIfHeldByAnotherSource();
                 throw;
             }
 
-            winner.Value = value.Value;
-            winner.SequenceNumber = sequenceNumber.Value;
-            winner.Subject = subject;
-            try
+            if (updated == 0)
             {
-                await scope.DbContext.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateException retryError) when (IsUniqueViolation(retryError))
-            {
-                scope.DbContext.ChangeTracker.Clear();
-                var retryOwner = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(_ => _.Value == value.Value, cancellationToken);
-                if (retryOwner is not null && retryOwner.EventSourceId != eventSourceIdValue)
-                {
-                    throw new DuplicateUniqueConstraintValue(name, eventSourceId);
-                }
-
                 throw;
             }
 
             _telemetry.RecoveredCollision("unique-constraint-source");
+        }
+
+        Task<int> UpdateExisting() => entries.Where(row => row.EventSourceId == source).ExecuteUpdateAsync(
+            set => set
+                .SetProperty(row => row.SequenceNumber, row => row.Value == newValue ? row.SequenceNumber : newSequence)
+                .SetProperty(row => row.Value, newValue)
+                .SetProperty(row => row.Subject, subject),
+            cancellationToken);
+
+        async Task RefuseIfHeldByAnotherSource()
+        {
+            var owner = await entries.AsNoTracking().FirstOrDefaultAsync(row => row.Value == newValue, cancellationToken);
+            if (owner is not null && owner.EventSourceId != source)
+            {
+                throw new DuplicateUniqueConstraintValue(name, eventSourceId);
+            }
         }
     }
 
