@@ -13,7 +13,7 @@ public class when_resolving_with_an_unknown_stream : given_registered_event_sour
     async Task Because()
     {
         var resolved = await EventSourceResolution.Resolve(_eventSources, new EventSourceName("ShoppingCart"), "ShoppingCart", "Payment", CorrelationId.New());
-        _result = resolved.AsT1;
+        _result = resolved.GetError();
     }
 
     [Fact] void should_fail() => _result.IsSuccess.ShouldBeFalse();

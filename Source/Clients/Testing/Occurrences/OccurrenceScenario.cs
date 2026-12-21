@@ -192,7 +192,7 @@ public sealed partial class OccurrenceScenario<THandler> : IDisposable
         var activator = new ClientArtifactsActivator(scope.ServiceProvider, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
         var activation = activator.Activate(scope.ServiceProvider, typeof(THandler));
         if (activation.TryGetException(out var exception)) throw exception;
-        await using var artifact = activation.AsT0;
+        await using var artifact = activation.GetResult();
         var trigger = JsonSerializer.Deserialize(payload, _triggerType, Cratis.Json.Globals.JsonSerializerOptions) ?? throw new TriggerNotValid("A trigger payload must not be null.");
         try
         {

@@ -37,9 +37,9 @@ public class and_properties_span_all_of_branches : Specification
     {
         _components = new UniqueConstraintComponentsBuilder(new ExpandoObjectConverter(new TypeFormats())).Build(
             new UniqueConstraintEventDefinition("event", ["quantity", "count", "literal"]), _content, _schema);
-        _encoded = UniqueConstraintEncoder.Encode(_key, _components).AsT0.Value;
+        _encoded = UniqueConstraintEncoder.Encode(_key, _components).GetValue().Value;
         _expected = UniqueConstraintEncoder.Encode(_key,
-            [new(9223372036854775806L, "int64"), new(7, "int32"), new("{ABCDEF01-2345-6789-ABCD-EF0123456789}")]).AsT0.Value;
+            [new(9223372036854775806L, "int64"), new(7, "int32"), new("{ABCDEF01-2345-6789-ABCD-EF0123456789}")]).GetValue().Value;
     }
 
     [Fact] void should_recognize_properties_in_every_branch() => _components.All(component => component.IsInSchema).ShouldBeTrue();

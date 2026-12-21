@@ -37,6 +37,6 @@ internal static class TestingSchemaGenerator
             {
                 throw new ClientArtifactActivationFailed(type, error);
             }
-            return activated.AsT0;
+            return activated.GetResult();
         }).ToArray();
 }

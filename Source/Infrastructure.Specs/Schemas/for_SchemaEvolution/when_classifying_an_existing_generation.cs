@@ -13,6 +13,12 @@ public class when_classifying_an_existing_generation : Specification
     [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""", SchemaEvolutionKind.Breaking)]
     [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""", SchemaEvolutionKind.Breaking)]
     [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":["integer","null"]}}}""", SchemaEvolutionKind.Additive)]
+    [InlineData("""{"type":"object","required":["born"],"properties":{"name":{"type":"string"},"born":{"type":"string","format":"date-time?"}}}""", SchemaEvolutionKind.Additive)]
+    [InlineData("""{"type":"object","required":["born"],"properties":{"name":{"type":"string"},"born":{"type":"string","format":"?"}}}""", SchemaEvolutionKind.Additive)]
+    [InlineData("""{"type":"object","required":["born"],"properties":{"name":{"type":"string"},"born":{"type":"string","format":"date-time"}}}""", SchemaEvolutionKind.Breaking)]
+    [InlineData("""{"type":"object","required":["Name"],"properties":{"name":{"type":"string"},"Name":{"type":"string","format":"?"}}}""", SchemaEvolutionKind.Breaking)]
+    [InlineData("""{"type":"object","properties":{"name":{"type":"string"},"Name":{"type":"string"}}}""", SchemaEvolutionKind.Breaking)]
+    [InlineData("""{"type":"object","allOf":[{"type":"object","properties":{"Name":{"type":"string"}}}],"properties":{"name":{"type":"string"}}}""", SchemaEvolutionKind.Breaking)]
     [InlineData("""{"type":"object","properties":{"name":{"type":"string","description":"annotation"}}}""", SchemaEvolutionKind.Identical)]
     [InlineData("""{"type":"object","properties":{"name":{"type":["string","null"]}}}""", SchemaEvolutionKind.Breaking)]
     [InlineData("""{"type":"object","properties":{}}""", SchemaEvolutionKind.Subset)]
@@ -31,8 +37,53 @@ public class when_classifying_an_existing_generation : Specification
     [Theory]
     [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":["integer","null"]}}}""")]
     [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""")]
+    [InlineData("""{"type":"object","required":["born"],"properties":{"name":{"type":"string"},"born":{"type":"string","format":"date-time?"}}}""")]
     public void should_recognize_an_older_client_after_a_required_nullable_or_defaulted_addition(string stored) => SchemaEvolution.Classify(
         JsonSchema.FromJson(stored), JsonSchema.FromJson(Stored)).ShouldEqual(SchemaEvolutionKind.Subset);
+
+    [Fact]
+    void should_not_recognize_an_older_client_of_names_differing_only_in_case() => SchemaEvolution.Classify(
+        JsonSchema.FromJson("""{"type":"object","required":["Name"],"properties":{"name":{"type":"string"},"Name":{"type":["string","null"]}}}"""),
+        JsonSchema.FromJson(Stored)).ShouldEqual(SchemaEvolutionKind.Breaking);
+
+    [Fact]
+    void should_reject_names_differing_only_in_case_in_an_inheriting_child() => SchemaEvolution.Classify(
+        JsonSchema.FromJson("""{"type":"object","properties":{"child":{"$ref":"#/$defs/child"}},"$defs":{"base":{"type":"object","properties":{"name":{"type":"string"}}},"child":{"type":"object","allOf":[{"$ref":"#/$defs/base"}]}}}"""),
+        JsonSchema.FromJson("""{"type":"object","properties":{"child":{"$ref":"#/$defs/child"}},"$defs":{"base":{"type":"object","properties":{"name":{"type":"string"}}},"child":{"type":"object","required":["Name"],"allOf":[{"$ref":"#/$defs/base"}],"properties":{"Name":{"type":"string","format":"?"}}}}}""")).ShouldEqual(SchemaEvolutionKind.Breaking);
+
+    [Fact]
+    void should_reject_a_case_collision_in_the_second_resource_scope()
+    {
+        const string incoming = """
+            {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "first": {
+                  "$id": "https://example.com/first",
+                  "properties": {
+                    "child": { "allOf": [{ "$ref": "#/$defs/base" }], "properties": { "name": { "type": "string" } } }
+                  },
+                  "$defs": { "base": { "properties": { "next": { "$ref": "#/$defs/base" } } } }
+                },
+                "second": {
+                  "$id": "https://example.com/second",
+                  "properties": {
+                    "child": { "allOf": [{ "$ref": "#/$defs/base" }], "properties": { "name": { "type": "string" } } }
+                  },
+                  "$defs": { "base": { "properties": { "Name": { "type": "string" } } } }
+                }
+              }
+            }
+            """;
+
+        SchemaEvolution.Classify(JsonSchema.FromJson(Stored), JsonSchema.FromJson(incoming)).ShouldEqual(SchemaEvolutionKind.Breaking);
+    }
+
+    [Fact]
+    void should_ignore_names_differing_only_in_case_in_examples() => SchemaEvolution.Classify(
+        JsonSchema.FromJson("""{"type":"object","examples":[{"properties":{"a":1,"A":2}}],"properties":{"name":{"type":"string"}}}"""),
+        JsonSchema.FromJson("""{"type":"object","examples":[{"properties":{"a":1,"A":2}}],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""")).ShouldEqual(SchemaEvolutionKind.Additive);
 
     [Fact]
     void should_reject_missing_protection_on_a_subset() => SchemaEvolution.Classify(

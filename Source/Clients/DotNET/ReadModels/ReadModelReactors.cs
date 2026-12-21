@@ -213,7 +213,7 @@ public class ReadModelReactors(
                 return;
             }
 
-            await using var instance = activated.AsT0;
+            await using var instance = activated.GetResult();
             await invoker.Invoke(eventStore, instance.Instance, method, readModel, changeContext, scope.ServiceProvider);
         }
         catch (Exception ex)

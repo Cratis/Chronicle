@@ -21,6 +21,11 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
     public List<string> Reasons { get; } = [];
 
     /// <summary>
+    /// Makes the identity one that was installed before the enrollment was recorded.
+    /// </summary>
+    public void ForgetTheEnrollment() => _identity = _identity! with { EnrollmentId = null };
+
+    /// <summary>
     /// Gets the reason and time of the pending key, when there is one.
     /// </summary>
     public (string Reason, DateTimeOffset StagedAt)? Pending { get; private set; }
@@ -80,7 +85,7 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
     public Task<FederationEnrolledIdentity?> Get() => Task.FromResult(_identity);
 
     /// <inheritdoc/>
-    public Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason, string? stagingId = null)
+    public Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason, string? stagingId = null, string? enrollmentId = null)
     {
         if (stagingId is not null && stagingId != _stagingId)
         {
@@ -96,7 +101,8 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
             new DateTimeOffset(certificate.NotBefore),
             new DateTimeOffset(certificate.NotAfter),
             endpoint,
-            FederationCertificateAuthority.Fingerprint(authority));
+            FederationCertificateAuthority.Fingerprint(authority),
+            enrollmentId);
         Reasons.Add(reason);
         return ClearPendingKey(_stagingId!);
     }

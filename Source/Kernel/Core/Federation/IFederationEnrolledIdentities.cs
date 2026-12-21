@@ -55,6 +55,7 @@ public interface IFederationEnrolledIdentities
     /// <param name="endpoint">The public endpoint of the authority.</param>
     /// <param name="reason">Why it is stored, see <see cref="FederationIssuanceReasons"/>.</param>
     /// <param name="stagingId">The staging used for this certificate, or null for a legacy install.</param>
+    /// <param name="enrollmentId">The id of the enrollment whose code the certificate was obtained with, carried through renewals, or null when not known.</param>
     /// <returns>Awaitable task.</returns>
-    Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason, string? stagingId = null);
+    Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason, string? stagingId = null, string? enrollmentId = null);
 }

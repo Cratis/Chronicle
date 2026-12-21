@@ -23,7 +23,7 @@ public class and_the_batch_is_larger_than_one_chunk : given.an_event_sequence_st
     }
 
     [Fact] void should_fail_for_the_occupied_number_in_the_second_chunk() => _result.IsSuccess.ShouldBeFalse();
-    [Fact] void should_report_the_next_available_sequence_number() => _result.AsT1.NextAvailableSequenceNumber.ShouldEqual(new EventSequenceNumber(1002));
+    [Fact] void should_report_the_next_available_sequence_number() => _result.GetError().NextAvailableSequenceNumber.ShouldEqual(new EventSequenceNumber(1002));
     [Fact] void should_not_persist_any_of_the_batch() => _storedCount.ShouldEqual(1);
     [Fact] void should_check_occupancy_once_per_chunk() => _commands.Commands.Count(command => command.Contains("EXISTS", StringComparison.OrdinalIgnoreCase)).ShouldEqual(2);
 }

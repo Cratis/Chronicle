@@ -10,7 +10,7 @@ public class when_initializing_twice : given.a_seeded_v2_store
 {
     Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure> _result;
     async Task Because() => _result = await _storage.InitializeAuthority(_definition.Name, _authority with { Phase = Run(1) });
-    [Fact] void should_refuse_replacement() => _result.AsT1.ShouldEqual(UniqueConstraintWriteFailure.AuthorityMismatch);
+    [Fact] void should_refuse_replacement() => _result.GetError().ShouldEqual(UniqueConstraintWriteFailure.AuthorityMismatch);
     [Fact] async Task should_keep_the_original_authority() => (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)_authority);
     [Fact] async Task should_keep_existing_claims() => (await _storage.GetFor(_source, _definition, _scope)).ShouldEqual([_value]);
 }

@@ -116,8 +116,8 @@ public partial class EventSequence
                 return new()
                 {
                     CorrelationId = correlationId,
-                    ConstraintViolations = failedEvents.SelectMany(r => r.Result.AsT1.ConstraintViolations).ToImmutableList(),
-                    Errors = failedEvents.SelectMany(r => r.Result.AsT1.Errors).ToImmutableList(),
+                    ConstraintViolations = failedEvents.SelectMany(r => r.Result.GetError().ConstraintViolations).ToImmutableList(),
+                    Errors = failedEvents.SelectMany(r => r.Result.GetError().Errors).ToImmutableList(),
                 };
             }
 
@@ -131,7 +131,7 @@ public partial class EventSequence
             var identity = await IdentityStorage.GetFor(causedBy.WithoutDuplicates());
             var validatedEvents = getValidAndCompliantEvents.ConvertAll(eventAndResult =>
             {
-                var (compliantEvent, compliantContent, constraintContext) = eventAndResult.Result.AsT0;
+                var (compliantEvent, compliantContent, constraintContext) = eventAndResult.Result.GetResult();
                 return (eventAndResult.Event, CompliantEvent: compliantEvent, CompliantContent: compliantContent, ConstraintContext: constraintContext);
             });
 
@@ -176,18 +176,18 @@ public partial class EventSequence
                 continue;
             }
 
-            var e = eventToAppend with { EventSourceType = resolvedEventSourceType.AsT0 };
+            var e = eventToAppend with { EventSourceType = resolvedEventSourceType.GetResult() };
             var result = await PrepareCompliantEvent(e.EventSourceType, e.EventSourceId, e.eventStreamType, e.eventStreamId, e.EventType, e.Content, correlationId, e.Subject, batchClaims, keyUses?[index]);
             validated.Add((e, result));
         }
 
-        await ReadPersistedConstraintClaims(validated.Where(_ => _.Result.IsSuccess).Select(_ => _.Result.AsT0.ConstraintValidationContext).ToList(), batchClaims);
+        await ReadPersistedConstraintClaims(validated.Where(_ => _.Result.IsSuccess).Select(_ => _.Result.GetResult().ConstraintValidationContext).ToList(), batchClaims);
 
         for (var index = 0; index < validated.Count; index++)
         {
             var (e, prepared) = validated[index];
             if (!prepared.IsSuccess) continue;
-            validated[index] = (e, await ValidateConstraints(prepared.AsT0, e.EventSourceType, e.EventSourceId, e.eventStreamId, e.EventType, correlationId));
+            validated[index] = (e, await ValidateConstraints(prepared.GetResult(), e.EventSourceType, e.EventSourceId, e.eventStreamId, e.EventType, correlationId));
         }
 
         return validated;

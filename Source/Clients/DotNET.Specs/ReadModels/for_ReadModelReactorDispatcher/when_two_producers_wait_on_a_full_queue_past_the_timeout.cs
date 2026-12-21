@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModelReactorDispatcher;
@@ -43,10 +44,9 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
                 producer.Start();
             }
 
-            // The clock stands still, so neither producer can time out until both are parked on the full queue.
-            _bothWaited = SpinWait.SpinUntil(
-                () => producers.All(producer => producer.ThreadState.HasFlag(ThreadState.WaitSleepJoin)),
-                TimeSpan.FromSeconds(10));
+            // The clock stands still, so neither producer can time out once both have started waiting on the full queue.
+            await _clock.BothStartedWaiting.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+            _bothWaited = true;
             _clock.Advance(TimeSpan.FromSeconds(1));
             _bothAdmitted = producers.All(producer => producer.Join(TimeSpan.FromSeconds(10)));
             _warnings = _logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(ILogger.Log));
@@ -65,11 +65,25 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
 
     sealed class FrozenClock : TimeProvider
     {
+        const int Producers = 2;
+        readonly ConcurrentDictionary<int, bool> _readers = new();
+        readonly TaskCompletionSource _bothStartedWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         long _ticks;
+
+        public Task BothStartedWaiting => _bothStartedWaiting.Task;
 
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public override long GetTimestamp()
+        {
+            // Only a producer waiting for room reads the clock, under the dispatcher lock once it is waiting.
+            if (_readers.TryAdd(Environment.CurrentManagedThreadId, true) && _readers.Count >= Producers)
+            {
+                _bothStartedWaiting.TrySetResult();
+            }
+
+            return Interlocked.Read(ref _ticks);
+        }
 
         public void Advance(TimeSpan time) => Interlocked.Add(ref _ticks, time.Ticks);
     }
