@@ -63,7 +63,7 @@ internal sealed class Imports(
                 var result = await global::Cratis.Chronicle.Imports.ImportProgress.GetImport((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Imports.ImportId)request.ImportId, storage, optionsOfChronicleOptions);
                 return result is null ? null : ToImportProgressResponse(result);
             },
-            exception => logger.QueryFailed(exception, "Imports", "GetImport"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Imports", "GetImport", correlationId));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Imports.ImportProgressResponse>> ObserveImport(global::Cratis.Chronicle.Contracts.Imports.ObserveImportRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -80,7 +80,7 @@ internal sealed class Imports(
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (global::Cratis.Chronicle.Contracts.Imports.ImportProgressResponse)ToImportProgressResponse(_));
             }, callContext.CancellationToken),
-            exception => logger.QueryFailed(exception, "Imports", "ObserveImport"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Imports", "ObserveImport", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Imports.AbandonImportResponse ToAbandonImportResponse(global::Cratis.Chronicle.Imports.ImportStatus source) =>
         new()

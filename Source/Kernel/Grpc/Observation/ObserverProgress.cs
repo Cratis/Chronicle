@@ -33,7 +33,7 @@ internal sealed class ObserverProgress(
                 var result = await global::Cratis.Chronicle.Observation.ObserverLag.GetObserverLag((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, request.EventSequenceId, (global::Cratis.Chronicle.Concepts.Observation.ObserverId)request.ObserverId, storage, grainFactory, dormantObservers);
                 return ToObserverLagResponse(result);
             },
-            exception => logger.QueryFailed(exception, "ObserverProgress", "GetObserverLag"));
+            (exception, correlationId) => logger.QueryFailed(exception, "ObserverProgress", "GetObserverLag", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Observation.ObserverLagResponse ToObserverLagResponse(global::Cratis.Chronicle.Observation.ObserverLag source) =>
         new()

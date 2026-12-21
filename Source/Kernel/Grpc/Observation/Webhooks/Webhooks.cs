@@ -60,7 +60,7 @@ internal sealed class Webhooks(
                 var result = await global::Cratis.Chronicle.Observation.Webhooks.WebhookSigningPublicKey.GetWebhookSigningKeys((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, grainFactory, storage);
                 return result.Select(ToWebhookSigningPublicKeyResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "Webhooks", "GetWebhookSigningKeys"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Webhooks", "GetWebhookSigningKeys", correlationId));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Observation.Webhooks.WebhookDetailsResponse>>> GetWebhooks(global::Cratis.Chronicle.Contracts.Observation.Webhooks.GetWebhooksRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -72,7 +72,7 @@ internal sealed class Webhooks(
                 var result = await global::Cratis.Chronicle.Observation.Webhooks.WebhookDetails.GetWebhooks((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage);
                 return result.Select(ToWebhookDetailsResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "Webhooks", "GetWebhooks"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Webhooks", "GetWebhooks", correlationId));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Observation.Webhooks.WebhookDetailsResponse>>> ObserveWebhooks(global::Cratis.Chronicle.Contracts.Observation.Webhooks.ObserveWebhooksRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -82,7 +82,7 @@ internal sealed class Webhooks(
             () => global::Cratis.Chronicle.Observation.Webhooks.WebhookDetails.ObserveWebhooks((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Observation.Webhooks.WebhookDetailsResponse>)_.Select(ToWebhookDetailsResponse).ToList()),
-            exception => logger.QueryFailed(exception, "Webhooks", "ObserveWebhooks"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Webhooks", "ObserveWebhooks", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Observation.Webhooks.WebhookSigningPublicKeyResponse ToWebhookSigningPublicKeyResponse(global::Cratis.Chronicle.Observation.Webhooks.WebhookSigningPublicKey source) =>
         new()

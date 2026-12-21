@@ -3,6 +3,9 @@
 
 using Cratis.Arc.Commands;
 using Cratis.Chronicle.Setup;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using ValidationResult = Cratis.Chronicle.Contracts.Validation.ValidationResult;
 using ValidationResultSeverity = Cratis.Chronicle.Contracts.Validation.ValidationResultSeverity;
 
@@ -21,8 +24,20 @@ namespace Cratis.Chronicle.Services;
 /// command (see <see cref="KernelCommandExecution"/>), so a host the kernel shares with an application can keep the
 /// application's command extension points away from it.
 /// </remarks>
-internal static class CommandExecutor
+internal static partial class CommandExecutor
 {
+    static readonly AsyncLocal<ILogger?> _callLogger = new();
+
+    /// <summary>Supplies the host logger during a gRPC call.</summary>
+    /// <param name="logger">The logger for command failures.</param>
+    /// <returns>A scope that restores the previous logger.</returns>
+    internal static IDisposable BeginLogging(ILogger logger)
+    {
+        var scope = new LoggingScope(_callLogger.Value);
+        _callLogger.Value = logger;
+        return scope;
+    }
+
     /// <summary>
     /// Executes a command through the pipeline, capturing the outcome.
     /// </summary>
@@ -31,16 +46,14 @@ internal static class CommandExecutor
     /// <returns>The <see cref="Contracts.Commands.CommandResult"/> describing the outcome.</returns>
     internal static async Task<Contracts.Commands.CommandResult> Execute(ICommandPipeline pipeline, object command)
     {
-        using var kernelCommand = KernelCommandExecution.Begin();
-        var result = await pipeline.Execute(command);
+        var (result, exceptionMessages) = await ExecutePipeline(() => pipeline.Execute(command));
         return new Contracts.Commands.CommandResult
         {
             CorrelationId = result.CorrelationId,
             IsAuthorized = result.IsAuthorized,
             AuthorizationFailureReason = result.AuthorizationFailureReason ?? string.Empty,
             ValidationResults = [.. result.ValidationResults.Select(ToContract)],
-            ExceptionMessages = [.. result.ExceptionMessages],
-            ExceptionStackTrace = result.ExceptionStackTrace ?? string.Empty
+            ExceptionMessages = exceptionMessages
         };
     }
 
@@ -58,25 +71,48 @@ internal static class CommandExecutor
         object command,
         Func<TDomainResponse, TResponse> mapResponse)
     {
-        using var kernelCommand = KernelCommandExecution.Begin();
-        var result = await pipeline.Execute<TDomainResponse>(command);
+        var (result, exceptionMessages) = await ExecutePipeline(() => pipeline.Execute<TDomainResponse>(command));
         var contractResult = new Contracts.Commands.CommandResult<TResponse>
         {
             CorrelationId = result.CorrelationId,
             IsAuthorized = result.IsAuthorized,
             AuthorizationFailureReason = result.AuthorizationFailureReason ?? string.Empty,
             ValidationResults = [.. result.ValidationResults.Select(ToContract)],
-            ExceptionMessages = [.. result.ExceptionMessages],
-            ExceptionStackTrace = result.ExceptionStackTrace ?? string.Empty
+            ExceptionMessages = exceptionMessages
         };
 
-        if (result.Response is not null)
+        if (exceptionMessages.Count == 0 && result.Response is not null)
         {
             contractResult.Response = mapResponse(result.Response);
         }
 
         return contractResult;
     }
+
+    static async Task<(TResult Result, IList<string> ExceptionMessages)> ExecutePipeline<TResult>(Func<Task<TResult>> execute)
+        where TResult : CommandResult
+    {
+        var logger = _callLogger.Value;
+        IReadOnlyList<string> publicCodes = [];
+        using var kernelCommand = KernelCommandExecution.Begin((context, exception, codes) =>
+        {
+            publicCodes = codes;
+            logger ??= context.ServiceProvider?.GetService<ILoggerFactory>()?.CreateLogger(typeof(CommandExecutor).FullName!);
+            if (logger is not null) CommandExecutionFailed(logger, exception, context.CorrelationId.Value);
+        });
+        var result = await execute();
+        if (!result.HasExceptions) return (result, []);
+
+        // Literal namespace outcomes are part of the command contract and may be acted upon by clients.
+        if (result.ExceptionMessages.SequenceEqual(publicCodes)) return (result, [.. publicCodes]);
+
+        // Other pipeline stages can append failures directly to a result. Log any detail retained there as well.
+        Arc.ExceptionDetailRedactor.Redact(result, false, logger ?? NullLogger.Instance);
+        return (result, [Arc.ExceptionDetailRedactor.RedactedMessage]);
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Command execution failed (correlation id: {CorrelationId})")]
+    static partial void CommandExecutionFailed(ILogger logger, Exception exception, Guid correlationId);
 
     static ValidationResult ToContract(Arc.Validation.ValidationResult result) => new()
     {
@@ -90,4 +126,9 @@ internal static class CommandExecutor
         Message = result.Message,
         Members = [.. result.Members]
     };
+
+    sealed class LoggingScope(ILogger? previous) : IDisposable
+    {
+        public void Dispose() => _callLogger.Value = previous;
+    }
 }

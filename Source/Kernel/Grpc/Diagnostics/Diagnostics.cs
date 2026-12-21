@@ -27,7 +27,7 @@ internal sealed class Diagnostics(
                 var result = await global::Cratis.Chronicle.Diagnostics.KernelBusiness.GetKernelBusiness(kernelLoad, observerJobGauges, localSiloDetails);
                 return ToKernelBusinessResponse(result);
             },
-            exception => logger.QueryFailed(exception, "Diagnostics", "GetKernelBusiness"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Diagnostics", "GetKernelBusiness", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Diagnostics.KernelBusinessResponse ToKernelBusinessResponse(global::Cratis.Chronicle.Diagnostics.KernelBusiness source) =>
         new()

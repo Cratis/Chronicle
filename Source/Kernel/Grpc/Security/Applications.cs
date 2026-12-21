@@ -44,7 +44,7 @@ internal sealed class Applications(
             () => global::Cratis.Chronicle.Security.Application.AllApplications(storage)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Security.ApplicationResponse>)_.Select(ToApplicationResponse).ToList()),
-            exception => logger.QueryFailed(exception, "Applications", "AllApplications"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Applications", "AllApplications", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Security.ApplicationResponse ToApplicationResponse(global::Cratis.Chronicle.Security.Application source) =>
         new()

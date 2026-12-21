@@ -27,7 +27,7 @@ internal sealed class Statistics(
                 var result = await global::Cratis.Chronicle.Statistics.EventStatistics.StatisticsForEventStore(statisticsReader, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore);
                 return ToEventStatisticsResponse(result);
             },
-            exception => logger.QueryFailed(exception, "Statistics", "StatisticsForEventStore"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Statistics", "StatisticsForEventStore", correlationId));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Statistics.EventStatisticsResponse>> StatisticsForNamespace(global::Cratis.Chronicle.Contracts.Statistics.StatisticsForNamespaceRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -43,7 +43,7 @@ internal sealed class Statistics(
                 var result = await global::Cratis.Chronicle.Statistics.EventStatistics.StatisticsForNamespace(statisticsReader, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace);
                 return ToEventStatisticsResponse(result);
             },
-            exception => logger.QueryFailed(exception, "Statistics", "StatisticsForNamespace"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Statistics", "StatisticsForNamespace", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Statistics.EventStatisticsResponse ToEventStatisticsResponse(global::Cratis.Chronicle.Statistics.EventStatistics source) =>
         new()

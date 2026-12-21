@@ -42,16 +42,16 @@ public static class ExecutorStubs
             internal static IObservable<TData> Canonicalize<TData>(Func<Task<IObservable<TData>>> query, System.Threading.CancellationToken cancellationToken) =>
                 throw new NotSupportedException();
 
-            internal static IObservable<QueryResult<TData>> Execute<TData>(Func<IObservable<TData>> query, Action<Exception>? onError = null) =>
+            internal static IObservable<QueryResult<TData>> Execute<TData>(Func<IObservable<TData>> query, Action<Exception, Guid>? onError = null) =>
                 throw new NotSupportedException();
 
-            internal static Task<QueryResult<TData>> Execute<TData>(Func<Task<TData>> query, Action<Exception>? onError = null) =>
+            internal static Task<QueryResult<TData>> Execute<TData>(Func<Task<TData>> query, Action<Exception, Guid>? onError = null) =>
                 throw new NotSupportedException();
 
-            internal static IObservable<QueryResult<TData>> Execute<TData>(ProtoBuf.Grpc.CallContext callContext, QueryRouting routing, Func<IObservable<TData>> query, Action<Exception>? onError = null) =>
+            internal static IObservable<QueryResult<TData>> Execute<TData>(ProtoBuf.Grpc.CallContext callContext, QueryRouting routing, Func<IObservable<TData>> query, Action<Exception, Guid>? onError = null) =>
                 throw new NotSupportedException();
 
-            internal static Task<QueryResult<TData>> Execute<TData>(ProtoBuf.Grpc.CallContext callContext, QueryRouting routing, Func<Task<TData>> query, Action<Exception>? onError = null) =>
+            internal static Task<QueryResult<TData>> Execute<TData>(ProtoBuf.Grpc.CallContext callContext, QueryRouting routing, Func<Task<TData>> query, Action<Exception, Guid>? onError = null) =>
                 throw new NotSupportedException();
         }
 
@@ -59,7 +59,7 @@ public static class ExecutorStubs
 
         internal static class ServiceLogMessages
         {
-            internal static void QueryFailed(this ILogger logger, Exception exception, string service, string query)
+            internal static void QueryFailed(this ILogger logger, Exception exception, string service, string query, Guid correlationId)
             {
             }
         }

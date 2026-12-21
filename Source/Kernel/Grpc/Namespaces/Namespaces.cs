@@ -71,7 +71,7 @@ internal sealed class Namespaces(
                 var result = await global::Cratis.Chronicle.Namespaces.NamespaceBinding.LookupNamespaceBinding((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, namespaceIncarnations);
                 return ToNamespaceBindingResponse(result);
             },
-            exception => logger.QueryFailed(exception, "Namespaces", "LookupNamespaceBinding"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Namespaces", "LookupNamespaceBinding", correlationId));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Namespaces.NamespaceNamesResponse>>> AllNamespaces(global::Cratis.Chronicle.Contracts.Namespaces.AllNamespacesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -83,7 +83,7 @@ internal sealed class Namespaces(
                 var result = await global::Cratis.Chronicle.Namespaces.NamespaceNames.AllNamespaces(request.EventStore, storage);
                 return result.Select(ToNamespaceNamesResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "Namespaces", "AllNamespaces"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Namespaces", "AllNamespaces", correlationId));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Namespaces.NamespaceNamesResponse>>> ObserveNamespaces(global::Cratis.Chronicle.Contracts.Namespaces.ObserveNamespacesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -93,7 +93,7 @@ internal sealed class Namespaces(
             () => global::Cratis.Chronicle.Namespaces.NamespaceNames.ObserveNamespaces(request.EventStore, storage)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Namespaces.NamespaceNamesResponse>)_.Select(ToNamespaceNamesResponse).ToList()),
-            exception => logger.QueryFailed(exception, "Namespaces", "ObserveNamespaces"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Namespaces", "ObserveNamespaces", correlationId));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Namespaces.NamespaceRemovalStatusResponse>> GetNamespaceRemovalStatus(global::Cratis.Chronicle.Contracts.Namespaces.GetNamespaceRemovalStatusRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -109,7 +109,7 @@ internal sealed class Namespaces(
                 var result = await global::Cratis.Chronicle.Namespaces.NamespaceRemovalStatus.GetNamespaceRemovalStatus((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, namespaceIncarnations);
                 return ToNamespaceRemovalStatusResponse(result);
             },
-            exception => logger.QueryFailed(exception, "Namespaces", "GetNamespaceRemovalStatus"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Namespaces", "GetNamespaceRemovalStatus", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Namespaces.NamespaceBindingResponse ToNamespaceBindingResponse(global::Cratis.Chronicle.Namespaces.NamespaceBinding source) =>
         new()

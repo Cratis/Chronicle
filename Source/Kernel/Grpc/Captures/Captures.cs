@@ -64,7 +64,7 @@ internal sealed class Captures(
                 var result = await global::Cratis.Chronicle.Captures.CaptureDetails.GetCaptures((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage);
                 return result.Select(ToCaptureDetailsResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "Captures", "GetCaptures"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Captures", "GetCaptures", correlationId));
 
     /// <inheritdoc/>
     public IObservable<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Captures.CaptureDetailsResponse>>> ObserveCaptures(global::Cratis.Chronicle.Contracts.Captures.ObserveCapturesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -74,7 +74,7 @@ internal sealed class Captures(
             () => global::Cratis.Chronicle.Captures.CaptureDetails.ObserveCaptures((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, storage)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Captures.CaptureDetailsResponse>)_.Select(ToCaptureDetailsResponse).ToList()),
-            exception => logger.QueryFailed(exception, "Captures", "ObserveCaptures"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Captures", "ObserveCaptures", correlationId));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Captures.CapturedEventResponse>>> CapturedEvents(global::Cratis.Chronicle.Contracts.Captures.CapturedEventsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -90,7 +90,7 @@ internal sealed class Captures(
                 var result = await global::Cratis.Chronicle.Captures.CapturedEvent.CapturedEvents((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, request.CaptureName, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, request.MaxEvents, storage, jsonSerializerOptions);
                 return result.Select(ToCapturedEventResponse).ToList();
             },
-            exception => logger.QueryFailed(exception, "Captures", "CapturedEvents"));
+            (exception, correlationId) => logger.QueryFailed(exception, "Captures", "CapturedEvents", correlationId));
 
     static global::Cratis.Chronicle.Contracts.Captures.SaveCaptureResponse ToSaveCaptureResponse(global::Cratis.Chronicle.Captures.SaveCaptureResult source) =>
         new()
