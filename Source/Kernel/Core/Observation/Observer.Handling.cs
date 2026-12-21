@@ -421,6 +421,7 @@ public partial class Observer
         }
 
         var failed = false;
+        var pausedOnBreakpoint = false;
         var failureKind = FailureKind.Unknown;
         Exception? failureException = null;
         var failurePolicy = WebhookDeliveryFailurePolicy.Retry;
@@ -450,6 +451,7 @@ public partial class Observer
             // is invoked. If the silo dies between this point and the post-handling state write, the marker survives
             // on the reloaded observer state and drives partition catch-up on the next activation.
             DeliveryFenceContext? deliveryFence = null;
+            ObserverSubscriberTarget? deliveredTo = null;
             var inFlightPartitions = new HashSet<Key>(State.InFlightPartitions) { partition };
             State = State with { InFlightPartitions = inFlightPartitions };
             RecordedHandlingState();
@@ -476,6 +478,7 @@ public partial class Observer
                     while (true)
                     {
                         var target = subscriberSelector.Select(_subscription, partition);
+                        deliveredTo = target;
 
                         // A webhook partition has one non-interleavable activation across live delivery and jobs,
                         // independent of which silo owns the observer or executes the job.
@@ -499,7 +502,7 @@ public partial class Observer
                         }
 
                         var subscriber = (GrainFactory.GetGrain(_subscription.SubscriberType, key) as IObserverSubscriber)!;
-                        var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }.WithDeadlines(subscriberTimeout, hold, _clock);
+                        var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }.WithDeadlines(subscriberTimeout, target.AbandonedDeliveryHoldFor(hold), _clock);
                         deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, context);
                         result = await subscriber.OnNextWithin(subscriberTimeout, partition, decryptedEvents, context, SubscriberCallMeasurement, CancellationToken.None);
                         if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
@@ -581,6 +584,7 @@ public partial class Observer
                     failed = true;
                     failureKind = ex.ToFailureKind();
                     failureException = ex;
+                    pausedOnBreakpoint = handoff is null && failureKind == FailureKind.Timeout && deliveredTo.MayPause();
                     var responseTimeoutSummary = SubscriberResponseTimedOut.SummaryFor(ex);
                     exceptionMessages = SubscriberTimeoutIdentity.IncludeIn(ex, responseTimeoutSummary is not null ? [responseTimeoutSummary] : ex.GetAllMessages().ToArray());
                     exceptionStackTrace = ex.StackTrace ?? string.Empty;
@@ -616,18 +620,19 @@ public partial class Observer
                 logger.ObserverFailedForUnknownReasonsAfterHandlingEvents(ex);
             }
 
-            Task RecordHandlingOutcome()
+            async Task RecordHandlingOutcome()
             {
                 if (!failed)
                 {
                     _metrics?.SuccessfulObservation(replay: false);
-                    return Task.CompletedTask;
+                    return;
                 }
 
                 if (handoff is not null) HoldLaterLiveRuns(handoff);
+                if (pausedOnBreakpoint && await ContinuePausedDeliveryInCatchUp(partition, eventsToHandle, deliveryFence)) return;
                 if (failureException is not null) activity?.RecordFailure(failureException);
                 else activity?.RecordFailure(FailureKindCode(failureKind));
-                return RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, new(failurePolicy, deliveryFence));
+                await RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, new(failurePolicy, deliveryFence));
             }
         }
     }

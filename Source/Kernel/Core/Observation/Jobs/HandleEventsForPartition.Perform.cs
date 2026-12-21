@@ -161,8 +161,12 @@ public partial class HandleEventsForPartition
             .Select(et => et.Id)
             .ToHashSet();
         var subscriberContext = CreateSubscriberContext(subscription, currentState);
-        var subscriberTimeout = await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
-        await DrainAbandonedDeliveryBeforeHandling(subscription, currentState, cancellationToken);
+
+        // A client paused on a breakpoint is waited for: a deadline would retry it while the handler still runs.
+        var subscriberTimeout = subscriberContext.MayPause()
+            ? TimeSpan.Zero
+            : await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
+        await DrainAbandonedDeliveryBeforeHandling(subscription, currentState, subscriberContext.MayPause(), cancellationToken);
         return new(currentState, events, subscriberContext, subscriberTimeout, nonRedactionEventTypeIds, subscription.Filters);
     }
 
@@ -425,12 +429,14 @@ public partial class HandleEventsForPartition
         };
     }
 
-    async Task DrainAbandonedDeliveryBeforeHandling(ObserverSubscription subscription, HandleEventsForPartitionState currentState, CancellationToken cancellationToken)
+    async Task DrainAbandonedDeliveryBeforeHandling(ObserverSubscription subscription, HandleEventsForPartitionState currentState, bool mayPause, CancellationToken cancellationToken)
     {
         _abandonedDeliveryHold = subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
             ? await configurationProvider.GetAbandonedDeliveryHoldForObserver(currentState.ObserverKey)
             : TimeSpan.Zero;
-        if (_abandonedDeliveryHold <= TimeSpan.Zero) return;
+
+        // A live delivery paused on a breakpoint is fenced whatever the configured hold, so the step waits for it.
+        if (_abandonedDeliveryHold <= TimeSpan.Zero && !mayPause) return;
         var drain = new AbandonedDeliveryDrain(_grainFactory, _clock, logger);
         foreach (var fence in (await _observer.GetDeliveryFences()).Where(fence => fence.Partition == currentState.Partition))
         {

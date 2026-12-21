@@ -69,6 +69,36 @@ public partial class Observer
         return false;
     }
 
+    /// <summary>
+    /// Hands a live batch whose client is paused on a debugger breakpoint over to a partition catch-up, instead of failing the partition.
+    /// </summary>
+    /// <remarks>
+    /// The live delivery has to stop waiting within the response timeout of the call that brought the batch, but the paused
+    /// handler is still running. Its original delivery stays fenced, and the catch-up waits for that fence to drain before it
+    /// delivers the batch, so the batch is never delivered again while the paused handler runs.
+    /// </remarks>
+    /// <param name="partition">The partition the batch belongs to.</param>
+    /// <param name="events">The events of the batch.</param>
+    /// <param name="context">The fence of the paused delivery.</param>
+    /// <returns>True if catch-up owns the batch; false if the partition must be failed as usual.</returns>
+    async Task<bool> ContinuePausedDeliveryInCatchUp(Key partition, AppendedEvent[] events, DeliveryFenceContext? context)
+    {
+        if (context?.ReleaseBy is not { } releaseBy ||
+            context.Targets is not { Count: > 0 } targets ||
+            !targets.All(AbandonedDeliveryDrain.IsValid))
+        {
+            return false;
+        }
+
+        if (_deliveryFences.Hold(new(partition, releaseBy, targets)))
+        {
+            await WriteStateAsync();
+        }
+
+        LogPausedDeliveryContinuesInCatchUp(logger, partition);
+        return await HandOverLargeLiveBatchToCatchUp(partition, events);
+    }
+
     async Task HoldAbandonedDelivery(Key partition, DeliveryFenceContext? context)
     {
         var hold = await configurationProvider.GetAbandonedDeliveryHoldForObserver(_observerKey);

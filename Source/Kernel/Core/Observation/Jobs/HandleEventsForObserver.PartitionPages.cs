@@ -112,6 +112,7 @@ public partial class HandleEventsForObserver
             }
 
             var target = subscriberSelector.Select(_subscription, batches[0].Partition);
+            subscriberTimeout = target.SubscriberTimeoutFor(subscriberTimeout);
             var subscriber = (IObserverPartitionPageSubscriber)grainFactory.GetGrain(_subscription.SubscriberType, _subscription.GetSubscriberKeyFor(ObserverSubscriberKey.AllPartitions, target.SiloAddress));
             var subscriberContext = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = _origin }
                 .WithDeadlines(subscriberTimeout, _abandonedDeliveryHold, _clock);

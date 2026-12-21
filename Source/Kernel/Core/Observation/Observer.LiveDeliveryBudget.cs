@@ -47,6 +47,9 @@ public partial class Observer
     [LoggerMessage(LogLevel.Warning, "Clamping live subscriber timeout from {ConfiguredTimeout} to {LiveTimeout} to leave Orleans response headroom")]
     static partial void LogLiveTimeoutClamped(ILogger logger, TimeSpan configuredTimeout, TimeSpan liveTimeout);
 
+    [LoggerMessage(LogLevel.Information, "Live delivery for partition {Partition} is paused on a debugger breakpoint; catch-up delivers the batch once the handler returns")]
+    static partial void LogPausedDeliveryContinuesInCatchUp(ILogger logger, Key partition);
+
     static bool ExceedsLiveBudget(Observers configuration, int eventCount) =>
         configuration.LiveDeliveryBudget > 0 && eventCount > configuration.LiveDeliveryBudget;
 

@@ -1119,6 +1119,7 @@ public partial class HandleEventsForObserver(
         {
             var decryptedEvents = await DecryptEvents(events);
             var target = subscriberSelector.Select(_subscription, partition);
+            subscriberTimeout = target.SubscriberTimeoutFor(subscriberTimeout);
 
             // PerformStep (and everything it calls, including this method) runs off the grain's activation
             // thread - see the <remarks> on JobStep.PerformStep. The ambient Grain.GrainFactory property
