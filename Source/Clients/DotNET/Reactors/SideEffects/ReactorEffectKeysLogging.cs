@@ -9,4 +9,7 @@ internal static partial class ReactorEffectKeysLogging
 {
     [LoggerMessage(LogLevel.Warning, "Reactor '{ReactorId}' returned events that are appended without idempotency keys because the connected Chronicle kernel does not advertise idempotent appends. A recovered partition or a replay appends them again. Upgrade the kernel to make them idempotent")]
     internal static partial void UnkeyedReturnedEvents(this ILogger logger, ReactorId reactorId);
+
+    [LoggerMessage(LogLevel.Warning, "Reactor '{ReactorId}' returned guarded events that are appended without idempotency keys because the connected Chronicle kernel does not confirm support for guards on keyed batches. A recovered partition or a replay can append them again. Upgrade the kernel to make them idempotent")]
+    internal static partial void UnkeyedGuardedReturnedEvents(this ILogger logger, ReactorId reactorId);
 }

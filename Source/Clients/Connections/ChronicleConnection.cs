@@ -41,7 +41,7 @@ namespace Cratis.Chronicle.Connections;
 /// <summary>
 /// Represents an implementation of <see cref="IChronicleConnection"/>.
 /// </summary>
-public sealed class ChronicleConnection : IChronicleConnection, IChronicleServicesAccessor, IGetServicesAsynchronously, IKernelCapabilities, IConnectionKeepAlive
+public sealed class ChronicleConnection : IChronicleConnection, IChronicleServicesAccessor, IGetServicesAsynchronously, IKernelCapabilities, IKernelServerVersion, IConnectionKeepAlive
 {
     /// <summary>
     /// How many times in a row resolving the servers fails before it is logged as an error rather than a warning.
@@ -76,6 +76,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     ConnectGate _connectGate = new();
     Task _tokenRefresh = Task.CompletedTask;
     ChronicleServerAddress? _currentServerAddress;
+    Version? _serverVersion;
 #pragma warning disable CA2213 // Disposal uses local snapshots detached under _attemptGate.
     GrpcChannel? _channel;
     IDisposable? _keepAliveSubscription;
@@ -304,6 +305,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     public bool CapabilitiesAreKnown { get; private set; }
 
     /// <inheritdoc/>
+    Version? IKernelServerVersion.ServerVersion => _serverVersion;
+
+    /// <inheritdoc/>
     bool IConnectionKeepAlive.IsSkipped => _skipKeepAlive;
 
     /// <inheritdoc/>
@@ -513,6 +517,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     {
         Capabilities = [];
         CapabilitiesAreKnown = false;
+        _serverVersion = null;
         CompatibilityResponse response;
 
         try
@@ -561,6 +566,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
 
         Capabilities = response.Capabilities.ToArray();
+        _serverVersion = Version.TryParse(response.ServerVersion, out var version) ? version : null;
         CapabilitiesAreKnown = true;
         _logger.CompatibilityCheckPassed(ChronicleClientIdentity.Version, ChronicleClientIdentity.ProtocolVersion, response.ServerVersion, response.ServerProtocolVersion);
     }
