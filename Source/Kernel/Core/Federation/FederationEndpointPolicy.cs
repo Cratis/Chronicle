@@ -133,8 +133,7 @@ public class FederationEndpointPolicy(IOptions<ChronicleOptions> options, IHostE
             Socket? socket = null;
             try
             {
-                socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-                socket.NoDelay = true;
+                socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
                 await socket.ConnectAsync(new IPEndPoint(address, port), cancellationToken);
                 var stream = new NetworkStream(socket, ownsSocket: true);
                 socket = null;
