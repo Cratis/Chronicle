@@ -141,7 +141,7 @@ public partial class EventStoreSubscriptionsManager(
     {
         if (reminderName == DiscoveryReminder)
         {
-            await DiscoverAndReconcile();
+            await DiscoverAndReconcile(fromReminder: true);
             return;
         }
 

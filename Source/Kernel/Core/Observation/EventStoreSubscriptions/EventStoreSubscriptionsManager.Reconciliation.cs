@@ -14,7 +14,13 @@ public partial class EventStoreSubscriptionsManager
     readonly HashSet<EventStoreSubscriptionId> _refreshPending = [];
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreName>> _formerSourcesPending = [];
 
-    async Task DiscoverAndReconcile()
+    /// <summary>
+    /// Reconciles every subscription the target knows of, from its rows and its committed history, and keeps the periodic
+    /// discovery reminder registered whether or not discovery succeeded. The reminder is the safety net that converges a
+    /// committed registration nothing triggered, such as one whose source event store appeared later.
+    /// </summary>
+    /// <param name="fromReminder">Whether the discovery reminder itself triggered this pass, so it is already registered.</param>
+    async Task DiscoverAndReconcile(bool fromReminder = false)
     {
         try
         {
@@ -30,13 +36,24 @@ public partial class EventStoreSubscriptionsManager
                     logger.ActivationRefreshFailed(ex, id);
                 }
             }
-
-            await RemoveReminder(DiscoveryReminder);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.DiscoveryFailed(ex, _targetEventStoreName);
+        }
+
+        if (fromReminder)
+        {
+            return;
+        }
+
+        try
+        {
             await this.RegisterOrUpdateReminder(DiscoveryReminder, _subscriptionReminderPeriod, _subscriptionReminderPeriod);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.DiscoveryReminderNotRegistered(ex, _targetEventStoreName);
         }
     }
 
