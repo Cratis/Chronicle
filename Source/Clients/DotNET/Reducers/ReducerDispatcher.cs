@@ -53,12 +53,14 @@ internal sealed class ReducerDispatcher(
     /// <param name="operation">The <see cref="ReduceOperationMessage"/> to dispatch.</param>
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the events are delivered for.</param>
     /// <param name="publish">Callback for publishing the <see cref="ReducerResult"/> of the batch.</param>
+    /// <param name="cancellationToken">Cancelled when the delivery should stop, for example because the client is shutting down.</param>
     /// <returns>Awaitable task.</returns>
     public async Task Dispatch(
         IReducerHandler handler,
         ReduceOperationMessage operation,
         EventStoreNamespaceName @namespace,
-        Action<ReducerResult> publish)
+        Action<ReducerResult> publish,
+        CancellationToken cancellationToken = default)
     {
         if (operation.ReplayState != ReplayState.None)
         {
@@ -87,6 +89,12 @@ internal sealed class ReducerDispatcher(
             new ParallelOptions { MaxDegreeOfParallelism = ObserverBatchSize.For(handler.ReducerType, handler.Invoker is IBatchReducerInvoker { HasBatchMethod: true }).MaxConcurrency },
             async (index, _) => outcomes[index] = await Reduce(partitions[index]));
 
+        if (cancellationToken.IsCancellationRequested)
+        {
+            // The kernel redelivers the unacknowledged operation, so a result computed during shutdown is not published.
+            return;
+        }
+
         publish(operation.Partitions.Count > 0
             ? new ReducerResult
             {
@@ -111,6 +119,7 @@ internal sealed class ReducerDispatcher(
             var lastEvent = partition.Events.Count > 0 ? (EventSequenceNumber)partition.Events[^1].Context.SequenceNumber : EventSequenceNumber.Unavailable;
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var appendedEvents = partition.Events.Select(ToAppendedEvent).ToList();
                 using var delivery = ObserverDeliveryScope.Enter(serviceProvider, DeliveryContextFor(handler, @namespace));
                 await using var serviceProviderScope = serviceProvider.CreateAsyncScope();
@@ -149,6 +158,12 @@ internal sealed class ReducerDispatcher(
 
                 _stateCache.Forget(handler.Id, partitionKey);
 
+                if (reduceResult.Error is { } reduceError && reduceError.IsInterruptedByShutdown(cancellationToken))
+                {
+                    logger.ReducingInterruptedByShutdown(reduceError, firstEvent, lastEvent, handler.Id);
+                    return PartitionOutcome.Failed(partitionKey, reduceError);
+                }
+
                 span?.Activity?.RecordFailure(reduceResult.ExceptionType ?? "reducer_error");
                 logger.ReducerFailed(handler.Id, firstEvent, lastEvent, string.Join(Environment.NewLine, reduceResult.ErrorMessages));
                 return new(partitionKey, ObservationState.Failed, reduceResult.LastSuccessfullyObservedEvent, reduceResult.ErrorMessages, reduceResult.StackTrace);
@@ -156,6 +171,12 @@ internal sealed class ReducerDispatcher(
             catch (Exception ex)
             {
                 _stateCache.Forget(handler.Id, partitionKey);
+                if (ex.IsInterruptedByShutdown(cancellationToken))
+                {
+                    logger.ReducingInterruptedByShutdown(ex, firstEvent, lastEvent, handler.Id);
+                    return PartitionOutcome.Failed(partitionKey, ex);
+                }
+
                 span?.Activity?.RecordFailure(ex);
                 logger.ErrorWhileHandlingEvents(ex, firstEvent, lastEvent, handler.Id);
                 return PartitionOutcome.Failed(partitionKey, ex);
@@ -176,7 +197,7 @@ internal sealed class ReducerDispatcher(
                 allEvents.Length > 0 ? allEvents.Min() : EventSequenceNumber.Unavailable,
                 allEvents.Length > 0 ? allEvents.Max() : EventSequenceNumber.Unavailable,
                 operation.DeliverWithinMilliseconds > 0 ? DateTimeOffset.UtcNow.AddMilliseconds(operation.DeliverWithinMilliseconds) : null,
-                handler.CancellationToken)
+                cancellationToken)
             {
                 CanDefer = operation.Partitions.Count > 0
             };

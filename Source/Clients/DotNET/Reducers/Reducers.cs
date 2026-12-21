@@ -17,6 +17,7 @@ using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Identities;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Reactors;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Serverless;
 using Cratis.Chronicle.Transactions;
@@ -208,6 +209,9 @@ public partial class Reducers : IReducers
 
     /// <summary>Gets the lifetime of the client that owns this registry.</summary>
     internal CancellationToken ClientLifetime { get; init; }
+
+    /// <summary>Gets the shared in-flight delivery tracker; once stopping, no further deliveries are admitted.</summary>
+    internal ReactorDeliveryShutdown? DeliveryShutdown { get; init; }
 
     /// <inheritdoc/>
     public Task Discover()
@@ -817,7 +821,7 @@ public partial class Reducers : IReducers
         }
     }
 
-    bool IsEnded(CancellationToken handlerToken) => handlerToken.IsCancellationRequested || ClientLifetime.IsCancellationRequested;
+    bool IsEnded(CancellationToken handlerToken) => handlerToken.IsCancellationRequested || ClientLifetime.IsCancellationRequested || DeliveryShutdown?.Stopping.IsCancellationRequested == true;
 
     bool CanReconnect(IReducerHandler handler, CancellationToken cancellationToken) =>
         !_released && !IsEnded(cancellationToken) && IsCurrent(handler);
@@ -854,14 +858,17 @@ public partial class Reducers : IReducers
 
         // https://github.com/dotnet/reactive/issues/459
         var subscription = operationsToObserve
+            .Where(_ => !IsEnded(cancellationToken))
             .Select(events =>
             {
                 var receivedAt = TimeProvider.System.GetUtcNow();
                 lease?.Release();
                 backoff.StreamDelivered();
-                async Task Deliver()
+                Task Deliver() => RunDelivery(Dispatch, cancellationToken);
+
+                async Task Dispatch(CancellationToken deliveryToken)
                 {
-                    await ObserverMethod(messages, handler, events);
+                    await ObserverMethod(messages, handler, events, deliveryToken);
                     _logger.EventHandlingCompleted(handler.Id);
                 }
 
@@ -872,6 +879,11 @@ public partial class Reducers : IReducers
 
                 Task Reject(DeliveryRejection rejection)
                 {
+                    if (IsEnded(cancellationToken))
+                    {
+                        return Task.CompletedTask;
+                    }
+
                     _logger.ReducerDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
                     _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result))));
                     return Task.CompletedTask;
@@ -1119,8 +1131,11 @@ public partial class Reducers : IReducers
         }
     }
 
-    Task ObserverMethod(SerializedMessages<ReducerMessage> messages, IReducerHandler handler, ReduceOperationMessage operation) =>
-        _dispatcher.Dispatch(handler, operation, _eventStore.Namespace, result => messages.Publish(new(new(result))));
+    Task ObserverMethod(SerializedMessages<ReducerMessage> messages, IReducerHandler handler, ReduceOperationMessage operation, CancellationToken cancellationToken) =>
+        _dispatcher.Dispatch(handler, operation, _eventStore.Namespace, result => messages.Publish(new(new(result))), cancellationToken);
+
+    Task RunDelivery(Func<CancellationToken, Task> dispatch, CancellationToken cancellationToken) =>
+        DeliveryShutdown is { } shutdown ? shutdown.Run(dispatch, cancellationToken) : dispatch(cancellationToken);
 
     bool ShouldReducerBeActive(Type reducerType, Type readModelType)
     {
