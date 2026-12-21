@@ -46,7 +46,7 @@ public class and_erasure_is_confirmed_while_reading_a_later_page : given.a_mater
 
     [Fact] void should_not_release_plaintext_from_the_earlier_page() => _error.ShouldBeOfExactType<EncryptionKeyErased>();
 
-    async Task<IEnumerable<(ExpandoObject, bool)>> ReleasePage(IEnumerable<ExpandoObject> instances)
+    async Task<IEnumerable<(ExpandoObject Instance, bool Released)>> ReleasePage(IEnumerable<ExpandoObject> instances)
     {
         using var scope = ReleaseKeys.BeginScope(_clock);
         ReleaseKeys.Track(_keys, (EventStore, EventStoreNamespace, "subject"), _pair);
