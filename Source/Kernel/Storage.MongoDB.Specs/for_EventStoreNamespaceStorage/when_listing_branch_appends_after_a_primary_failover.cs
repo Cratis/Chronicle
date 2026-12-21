@@ -64,13 +64,9 @@ public class when_listing_branch_appends_after_a_primary_failover(given.BranchMe
         _events = events;
     }
 
-    [Fact]
-    void should_discover_and_read_the_acknowledged_event_from_the_new_primary()
-    {
-        _registrationConcern.ShouldEqual(new BsonString("majority"));
-        _listed.ShouldEqual([_sequence]);
-        _events.Select(e => e.Context.EventSourceId).ShouldEqual([_order]);
-    }
+    [Fact] void should_register_the_sequence_with_majority_write_concern() => _registrationConcern.ShouldEqual(new BsonString("majority"));
+    [Fact] void should_discover_the_sequence_on_the_new_primary() => _listed.ShouldEqual([_sequence]);
+    [Fact] void should_read_the_acknowledged_event_from_the_new_primary() => _events.Select(e => e.Context.EventSourceId).ShouldEqual([_order]);
 
     EventStoreNamespaceStorage NamespaceOn(MongoClient client)
     {

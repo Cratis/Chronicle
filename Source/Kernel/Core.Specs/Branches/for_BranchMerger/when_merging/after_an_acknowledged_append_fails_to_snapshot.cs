@@ -101,7 +101,8 @@ public class after_an_acknowledged_append_fails_to_snapshot : an_event_sequence_
         return cursor;
     }
 
-    [Fact] void should_acknowledge_the_append_despite_its_failed_snapshot() => (_append.IsSuccess && _snapshotFailed).ShouldBeTrue();
+    [Fact] void should_acknowledge_the_append() => _append.IsSuccess.ShouldBeTrue();
+    [Fact] void should_have_failed_the_snapshot() => _snapshotFailed.ShouldBeTrue();
     [Fact] void should_merge_the_acknowledged_event() => _merged.ShouldEqual(1);
     [Fact] void should_copy_the_acknowledged_source() => _copied.Single().EventSourceId.ShouldEqual(_eventSourceId);
 }
