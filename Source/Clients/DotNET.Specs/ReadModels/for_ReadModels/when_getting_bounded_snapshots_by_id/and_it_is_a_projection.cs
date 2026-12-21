@@ -30,7 +30,7 @@ public class and_it_is_a_projection : given.all_dependencies
     async Task Because() => _page = await _readModels.GetSnapshotsById<Order>("key", new(From: 0UL, To: 50UL, Limit: 1, ContinuationToken: new("previous-page")));
 
     [Fact] void should_send_the_supplied_bounds() =>
-        (_request.From, _request.To, _request.Limit, _request.ContinuationToken).ShouldEqual(((ulong?)0, (ulong?)50, (int?)1, "previous-page"));
+        (_request.From, _request.To, _request.Limit, _request.ContinuationToken).ShouldEqual(((ulong?)0, (ulong?)50, 1, "previous-page"));
 
     [Fact] void should_return_the_snapshot() => _page.Snapshots.Single().Instance.Quantity.ShouldEqual(2);
     [Fact] void should_return_the_token_from_the_last_snapshot() => _page.ContinuationToken.ShouldEqual(new ReadModelSnapshotContinuationToken("next-page"));

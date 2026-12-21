@@ -503,13 +503,14 @@ public partial class ReadModels(
 
         var data = response.Data.ToList();
         var token = data.LastOrDefault()?.ContinuationToken;
-        return new(
-            [.. data.Select(snapshot => new ReadModelSnapshot<TReadModel>(
+        var snapshots = data
+            .Select(snapshot => new ReadModelSnapshot<TReadModel>(
                 JsonSerializer.Deserialize<TReadModel>(snapshot.Instance, jsonSerializerOptions)!,
                 snapshot.Events.ToClient(eventStore.Name, eventStore.Namespace, eventTypes, jsonSerializerOptions),
                 snapshot.Occurred,
-                snapshot.CorrelationId))],
-            string.IsNullOrEmpty(token) ? null : new(token));
+                snapshot.CorrelationId))
+            .ToArray();
+        return new(snapshots, string.IsNullOrEmpty(token) ? null : new(token));
     }
 
     /// <summary>
