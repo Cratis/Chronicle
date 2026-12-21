@@ -45,7 +45,7 @@ public class ReadModelsCompliance(
             : [];
 
         var json = expandoObjectConverter.ToJsonObject(instance, schema);
-        var applied = await HandleBySubject(
+        var (applied, _) = await HandleBySubject(
             json,
             defaultSubject,
             subjects,
@@ -111,11 +111,12 @@ public class ReadModelsCompliance(
         // does not declare, so kernel bookkeeping is taken off first (Cratis/Chronicle#3585). Callers that go through
         // ReadModelChangeBookkeeping.Split have already done it; the strip is kept as a defensive guard.
         var withoutBookkeeping = ReadModelChangeBookkeeping.WithoutUndeclaredBookkeeping(instance, schema);
-        return await HandleBySubject(
+        var (released, _) = await HandleBySubject(
             withoutBookkeeping,
             subject,
             subjects.ToDictionary(_ => _.Key, _ => _.Value, StringComparer.Ordinal),
             (owner, slice) => complianceManager.Release(eventStore, eventStoreNamespace, schema, owner, slice));
+        return released;
     }
 
     /// <inheritdoc/>
@@ -124,10 +125,18 @@ public class ReadModelsCompliance(
         EventStoreNamespaceName eventStoreNamespace,
         JsonSchema schema,
         ExpandoObject instance)
+        => (await ReleaseWithStatus(eventStore, eventStoreNamespace, schema, instance)).Instance;
+
+    /// <inheritdoc/>
+    public async Task<(ExpandoObject Instance, bool Released)> ReleaseWithStatus(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        ExpandoObject instance)
     {
         if (!schema.HasSchemaMetadata())
         {
-            return instance;
+            return (instance, false);
         }
 
         var dict = (IDictionary<string, object?>)instance;
@@ -139,16 +148,16 @@ public class ReadModelsCompliance(
             : [];
         if (string.IsNullOrEmpty(identifier) && subjects.Count == 0)
         {
-            return instance;
+            return (instance, false);
         }
 
         var json = expandoObjectConverter.ToJsonObject(instance, schema);
-        var released = await HandleBySubject(
+        var (instanceAfterRelease, released) = await HandleBySubject(
             json,
             identifier,
             subjects,
             (subject, slice) => complianceManager.Release(eventStore, eventStoreNamespace, schema, subject, slice));
-        return expandoObjectConverter.ToExpandoObject(released, schema);
+        return (expandoObjectConverter.ToExpandoObject(instanceAfterRelease, schema), released);
     }
 
     /// <inheritdoc/>
@@ -157,18 +166,26 @@ public class ReadModelsCompliance(
         EventStoreNamespaceName eventStoreNamespace,
         JsonSchema schema,
         IEnumerable<ExpandoObject> instances)
+        => (await ReleaseWithStatus(eventStore, eventStoreNamespace, schema, instances)).Select(row => row.Instance).ToList();
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<(ExpandoObject Instance, bool Released)>> ReleaseWithStatus(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        IEnumerable<ExpandoObject> instances)
     {
         using var scope = ReleaseKeys.BeginScope();
-        var result = new List<ExpandoObject>();
+        var result = new List<(ExpandoObject Instance, bool Released)>();
         foreach (var instance in instances)
         {
-            result.Add(await Release(eventStore, eventStoreNamespace, schema, instance));
+            result.Add(await ReleaseWithStatus(eventStore, eventStoreNamespace, schema, instance));
         }
 
-        return await ReleaseKeys.Complete<IEnumerable<ExpandoObject>>(() => result);
+        return await ReleaseKeys.Complete<IEnumerable<(ExpandoObject Instance, bool Released)>>(() => result);
     }
 
-    static async Task<JsonObject> HandleBySubject(
+    static async Task<(JsonObject Instance, bool Released)> HandleBySubject(
         JsonObject json,
         string? defaultSubject,
         Dictionary<string, string> subjects,
@@ -178,8 +195,8 @@ public class ReadModelsCompliance(
         if (subjects.Count == 0)
         {
             return string.IsNullOrEmpty(defaultSubject)
-                ? json
-                : await action(defaultSubject, json);
+                ? (json, false)
+                : (await action(defaultSubject, json), true);
         }
 
         var result = (json.DeepClone() as JsonObject)!;
@@ -192,6 +209,7 @@ public class ReadModelsCompliance(
             .Where(_ => !string.IsNullOrEmpty(_.Subject))
             .GroupBy(_ => _.Subject!, StringComparer.Ordinal);
 
+        var released = false;
         foreach (var group in groups)
         {
             var slice = new JsonObject();
@@ -201,12 +219,13 @@ public class ReadModelsCompliance(
             }
 
             var handled = await action(group.Key, slice);
+            released = true;
             foreach (var (property, value) in handled)
             {
                 result[property] = value?.DeepClone();
             }
         }
 
-        return await ReleaseKeys.Complete(() => result);
+        return await ReleaseKeys.Complete(() => (result, released));
     }
 }

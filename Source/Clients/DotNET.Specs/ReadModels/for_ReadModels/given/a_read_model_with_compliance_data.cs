@@ -10,7 +10,7 @@ using Grpc.Core;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModels.given;
 
-public class a_caller_without_release_permission : all_dependencies
+public class a_read_model_with_compliance_data : all_dependencies
 {
     protected const string FirstInstance = """{"Id":"first","Name":"Released One"}""";
     protected const string SecondInstance = """{"Id":"second","Name":"Released Two"}""";

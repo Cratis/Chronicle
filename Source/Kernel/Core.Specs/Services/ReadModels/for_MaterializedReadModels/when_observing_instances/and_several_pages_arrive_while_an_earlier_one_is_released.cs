@@ -21,7 +21,7 @@ public class and_several_pages_arrive_while_an_earlier_one_is_released : for_Rea
 {
     static readonly TimeSpan _deadline = TimeSpan.FromSeconds(10);
 
-    readonly TaskCompletionSource<IEnumerable<ExpandoObject>> _slowRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource<IEnumerable<(ExpandoObject, bool)>> _slowRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _firstReleaseStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly List<ObserveInstancesResponse> _responses = [];
@@ -40,7 +40,7 @@ public class and_several_pages_arrive_while_an_earlier_one_is_released : for_Rea
         _sink.ObserveInstances(Arg.Any<ReadModelContainerName?>(), Arg.Any<int>(), Arg.Any<int>()).Returns(_pages);
         _sink.GetInstances(Arg.Any<ReadModelContainerName?>(), Arg.Any<int>(), Arg.Any<int>()).Returns(new ReadModelInstances([], 4));
 
-        _complianceHelper.Release(
+        _complianceHelper.ReleaseWithStatus(
             Arg.Any<EventStoreName>(),
             Arg.Any<EventStoreNamespaceName>(),
             Arg.Any<JsonSchema>(),
@@ -61,7 +61,7 @@ public class and_several_pages_arrive_while_an_earlier_one_is_released : for_Rea
                     return _slowRelease.Task;
                 }
 
-                return Task.FromResult<IEnumerable<ExpandoObject>>(instances);
+                return Task.FromResult<IEnumerable<(ExpandoObject, bool)>>(instances.Select(row => (row, true)));
             });
 
         _materializedService = new(_grainFactory, _readBindings, _complianceHelper, NullLogger<MaterializedReadModels>.Instance, NamespaceCasingContext.Create());
@@ -87,7 +87,7 @@ public class and_several_pages_arrive_while_an_earlier_one_is_released : for_Rea
             () => _completed.TrySetResult());
 
         await _firstReleaseStarted.Task.WaitAsync(_deadline);
-        _slowRelease.SetResult([Named("first")]);
+        _slowRelease.SetResult([(Named("first"), true)]);
 
         // The source has completed, so the result completes once everything that was going to be sent has been.
         await _completed.Task.WaitAsync(_deadline);

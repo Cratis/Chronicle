@@ -66,7 +66,41 @@ internal class ReadModelReleaser(
     /// schema metadata at all - then costs one lookup rather than one per instance, and the sequence is handed back
     /// untouched instead of being copied into a new list only to hold the same references.
     /// </remarks>
-    public async Task<IEnumerable<TReadModel>> Release<TReadModel>(IEnumerable<TReadModel> instances)
+    public Task<IEnumerable<TReadModel>> Release<TReadModel>(IEnumerable<TReadModel> instances) => ReleaseWhereNeeded(instances);
+
+    /// <summary>
+    /// Deserialize the selected rows before handing them to the caller, releasing only those the kernel did not handle.
+    /// </summary>
+    /// <typeparam name="TReadModel">Type of read model to deserialize.</typeparam>
+    /// <param name="instances">The raw instances.</param>
+    /// <param name="releasedByKernel">The kernel's per-row status. Older kernels omit it.</param>
+    /// <param name="skip">The number of leading rows to omit.</param>
+    /// <param name="take">The maximum number of rows to return.</param>
+    /// <returns>The selected, released instances.</returns>
+    public async Task<IEnumerable<TReadModel>> DeserializeAndRelease<TReadModel>(
+        IEnumerable<string> instances,
+        IList<bool> releasedByKernel,
+        int skip = 0,
+        int take = int.MaxValue)
+    {
+        var rows = instances.Skip(skip).Take(take)
+            .Select(json => JsonSerializer.Deserialize<TReadModel>(json, jsonSerializerOptions)!)
+            .ToArray();
+        return Enumerable.Range(0, rows.Length).All(WasReleased)
+            ? rows
+            : await ReleaseWhereNeeded(rows, WasReleased);
+
+        bool WasReleased(int index) => skip + index < releasedByKernel.Count && releasedByKernel[skip + index];
+    }
+
+    static bool ShouldFlushBatch(int batchCount, int batchBytes, int payloadBytes) =>
+        // Even a payload that exceeds the target byte budget gets its own batch.
+        batchCount > 0 && (batchCount == MaxBatchItems || payloadBytes > MaxBatchBytes - batchBytes);
+
+    Subject? GetSubjectForRelease<TReadModel>(JsonSchema schema, TReadModel instance, bool alreadyReleased) =>
+        alreadyReleased || instance is null ? null : ResolveSubject(schema, instance);
+
+    async Task<IEnumerable<TReadModel>> ReleaseWhereNeeded<TReadModel>(IEnumerable<TReadModel> instances, Func<int, bool>? wasReleased = null)
     {
         var schema = schemaGenerator.GenerateForReadModel(typeof(TReadModel));
         if (!schema.HasSchemaMetadata())
@@ -82,7 +116,7 @@ internal class ReadModelReleaser(
         {
             var index = result.Count;
             result.Add(instance);
-            var subject = instance is null ? null : ResolveSubject(schema, instance);
+            var subject = GetSubjectForRelease(schema, instance, wasReleased?.Invoke(index) == true);
             if (subject is null)
             {
                 continue;
@@ -108,10 +142,6 @@ internal class ReadModelReleaser(
 
         return result;
     }
-
-    static bool ShouldFlushBatch(int batchCount, int batchBytes, int payloadBytes) =>
-        // Even a payload that exceeds the target byte budget gets its own batch.
-        batchCount > 0 && (batchCount == MaxBatchItems || payloadBytes > MaxBatchBytes - batchBytes);
 
     async Task<TReadModel> ReleaseAgainst<TReadModel>(JsonSchema schema, TReadModel instance)
     {

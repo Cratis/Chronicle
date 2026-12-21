@@ -65,4 +65,17 @@ public interface IMaterializedReadModelStore
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,
         ReadModelDefinition definition);
+
+    /// <summary>
+    /// Get every instance of a read model.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the read model belongs to.</param>
+    /// <param name="eventStoreNamespace">The <see cref="EventStoreNamespaceName"/> the read model belongs to.</param>
+    /// <param name="definition">The <see cref="ReadModelDefinition"/> to get instances for.</param>
+    /// <returns>The instances and whether the release pass ran for each, in the same order.</returns>
+    async Task<IEnumerable<(ExpandoObject Instance, bool Released)>> GetAllInstancesWithReleaseStatus(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        ReadModelDefinition definition) =>
+        (await GetAllInstances(eventStore, eventStoreNamespace, definition)).Select(instance => (instance, false));
 }

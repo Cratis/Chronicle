@@ -24,7 +24,7 @@ public class and_the_sink_holds_more_than_one_page : given.a_materialized_read_m
 
     [Fact] void should_page_through_every_instance() => _result.Count().ShouldEqual(InstanceCount);
     [Fact] void should_keep_the_order_the_sink_returned_them_in() => _result.ShouldEqual(_stored);
-    [Fact] void should_release_every_page() => _compliance.Received(3).Release(
+    [Fact] void should_release_every_page() => _compliance.Received(3).ReleaseWithStatus(
         EventStore,
         EventStoreNamespace,
         Arg.Any<JsonSchema>(),

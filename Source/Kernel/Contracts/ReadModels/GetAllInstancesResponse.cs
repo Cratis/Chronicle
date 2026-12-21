@@ -20,4 +20,11 @@ public class GetAllInstancesResponse
     /// </summary>
     [ProtoMember(2)]
     public ulong ProcessedEventsCount { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the kernel ran the compliance release pass for each row in <see cref="Instances"/>, in the same order.
+    /// A missing status or <see langword="false"/> leaves release to the client.
+    /// </summary>
+    [ProtoMember(3)]
+    public IList<bool> ReleasedByKernel { get; set; } = [];
 }

@@ -42,17 +42,18 @@ internal sealed class MaterializedReadModels(
         var (instances, totalCount) = await binding.GetInstances(skip, request.PageSize);
 
         var schema = definition.GetSchemaForLatestGeneration();
-        var releasedInstances = await complianceHelper.Release(
+        var releasedInstances = await complianceHelper.ReleaseWithStatus(
             request.EventStore,
             request.Namespace,
             schema,
             instances);
 
-        var instancesAsJson = releasedInstances.Select(instance => JsonSerializer.Serialize(instance.WithoutInitializationState(schema))).ToList();
+        var instancesAsJson = releasedInstances.Select(row => JsonSerializer.Serialize(row.Instance.WithoutInitializationState(schema))).ToList();
         binding.Lease.Check();
         return new()
         {
             Instances = instancesAsJson,
+            ReleasedByKernel = releasedInstances.Select(row => row.Released).ToList(),
             TotalCount = totalCount,
             Page = request.Page,
             PageSize = request.PageSize
@@ -90,18 +91,19 @@ internal sealed class MaterializedReadModels(
                 .SelectLatestSequentially(
                     instances => state.binding.ForObservation(async () =>
                     {
-                        var releasedInstances = await complianceHelper.Release(
+                        var releasedInstances = await complianceHelper.ReleaseWithStatus(
                             request.EventStore,
                             request.Namespace,
                             state.schema,
                             instances);
 
-                        var instancesAsJson = releasedInstances.Select(instance => JsonSerializer.Serialize(instance.WithoutInitializationState(state.schema))).ToList();
+                        var instancesAsJson = releasedInstances.Select(row => JsonSerializer.Serialize(row.Instance.WithoutInitializationState(state.schema))).ToList();
                         var (_, totalCount) = await state.binding.GetInstances(state.skip, request.PageSize);
 
                         return new ObserveInstancesResponse
                         {
                             Instances = instancesAsJson,
+                            ReleasedByKernel = releasedInstances.Select(row => row.Released).ToList(),
                             TotalCount = (int)totalCount,
                             Page = request.Page,
                             PageSize = request.PageSize

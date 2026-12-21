@@ -6,13 +6,14 @@ using Cratis.Chronicle.Contracts.ReadModels;
 namespace Cratis.Chronicle.ReadModels.for_ReadModels;
 
 [PerFactSpecificationLifecycle]
-public class when_getting_instances_and_it_is_materialized_with_compliance_data : given.a_caller_without_release_permission
+public class when_getting_instances_and_it_is_materialized_with_compliance_data : given.a_read_model_with_compliance_data
 {
     void Establish()
     {
         var readModelsService = Substitute.For<Contracts.ReadModels.IReadModels>();
         readModelsService.GetAllInstances(Arg.Any<GetAllInstancesRequest>()).Returns(new GetAllInstancesResponse
         {
+            ReleasedByKernel = [true, true],
             Instances = [FirstInstance, SecondInstance]
         });
         _services.ReadModels.Returns(readModelsService);

@@ -8,14 +8,14 @@ using Cratis.Chronicle.Contracts.ReadModels;
 namespace Cratis.Chronicle.ReadModels.for_MaterializedReadModels.when_observing_instances;
 
 [PerFactSpecificationLifecycle]
-public class with_compliance_data : for_ReadModels.given.a_caller_without_release_permission
+public class with_compliance_data : for_ReadModels.given.a_read_model_with_compliance_data
 {
     void Establish()
     {
         ObserveInstancesResponse[] pages =
         [
-            new() { Instances = [FirstInstance] },
-            new() { Instances = [SecondInstance] }
+            new() { Instances = [FirstInstance], ReleasedByKernel = [true] },
+            new() { Instances = [SecondInstance], ReleasedByKernel = [true] }
         ];
         var materialized = Substitute.For<Contracts.ReadModels.IMaterializedReadModels>();
         materialized.ObserveInstances(Arg.Any<ObserveInstancesRequest>()).Returns(pages.ToObservable());

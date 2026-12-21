@@ -100,13 +100,13 @@ public class all_dependencies : Specification
         _localSiloDetails.SiloAddress.Returns(SiloAddress.New(new IPEndPoint(IPAddress.Loopback, 11111), 0));
 
         // Mock the Release methods to return the input unchanged by default.
-        _complianceHelper.Release(
+        _complianceHelper.ReleaseWithStatus(
             Arg.Any<EventStoreName>(),
             Arg.Any<EventStoreNamespaceName>(),
             Arg.Any<JsonSchema>(),
             Arg.Any<IEnumerable<ExpandoObject>>())
-            .Returns(callInfo => Task.FromResult<IEnumerable<ExpandoObject>>(
-                callInfo.ArgAt<IEnumerable<ExpandoObject>>(3).ToList()));
+            .Returns(call => Task.FromResult<IEnumerable<(ExpandoObject, bool)>>(
+                call.ArgAt<IEnumerable<ExpandoObject>>(3).Select(row => (row, false)).ToList()));
 
         _complianceHelper.Release(
             Arg.Any<EventStoreName>(),
@@ -114,6 +114,13 @@ public class all_dependencies : Specification
             Arg.Any<JsonSchema>(),
             Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult(callInfo.ArgAt<ExpandoObject>(3)));
+
+        _complianceHelper.ReleaseWithStatus(
+            Arg.Any<EventStoreName>(),
+            Arg.Any<EventStoreNamespaceName>(),
+            Arg.Any<JsonSchema>(),
+            Arg.Any<ExpandoObject>())
+            .Returns(call => Task.FromResult((call.ArgAt<ExpandoObject>(3), false)));
 
         ConfigureJsonCompliance();
 

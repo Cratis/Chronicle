@@ -32,4 +32,11 @@ public class ObserveInstancesResponse
     /// </summary>
     [ProtoMember(4)]
     public int PageSize { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the kernel ran the compliance release pass for each row in <see cref="Instances"/>, in the same order.
+    /// A missing status or <see langword="false"/> leaves release to the client.
+    /// </summary>
+    [ProtoMember(5)]
+    public IList<bool> ReleasedByKernel { get; set; } = [];
 }

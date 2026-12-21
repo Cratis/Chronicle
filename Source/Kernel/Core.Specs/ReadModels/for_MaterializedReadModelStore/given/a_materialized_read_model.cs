@@ -61,12 +61,13 @@ public class a_materialized_read_model : Specification
                 Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult(callInfo.ArgAt<ExpandoObject>(3)));
 
-        _compliance.Release(
-                Arg.Any<EventStoreName>(),
-                Arg.Any<EventStoreNamespaceName>(),
-                Arg.Any<JsonSchema>(),
-                Arg.Any<IEnumerable<ExpandoObject>>())
-            .Returns(callInfo => Task.FromResult(callInfo.ArgAt<IEnumerable<ExpandoObject>>(3)));
+        _compliance.ReleaseWithStatus(
+            Arg.Any<EventStoreName>(),
+            Arg.Any<EventStoreNamespaceName>(),
+            Arg.Any<JsonSchema>(),
+            Arg.Any<IEnumerable<ExpandoObject>>())
+            .Returns(call => Task.FromResult<IEnumerable<(ExpandoObject, bool)>>(
+                call.ArgAt<IEnumerable<ExpandoObject>>(3).Select(row => (row, false)).ToList()));
 
         _readBindings = Substitute.For<IReadModelReadBindings>();
         _readBindings.Resolve(EventStore, EventStoreNamespace, _definition).Returns(new ReadModelReadBinding(_sink, null) { Lease = SinkProvenanceLease.Exempt });

@@ -87,11 +87,18 @@ public class MaterializedReadModelStore(
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,
         ReadModelDefinition definition)
+        => (await GetAllInstancesWithReleaseStatus(eventStore, eventStoreNamespace, definition)).Select(row => row.Instance).ToList();
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<(ExpandoObject Instance, bool Released)>> GetAllInstancesWithReleaseStatus(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        ReadModelDefinition definition)
     {
         var binding = await readBindings.Resolve(eventStore, eventStoreNamespace, definition);
         using var scope = ReleaseKeys.BeginScope();
         var schema = definition.GetSchemaForLatestGeneration();
-        var instances = new List<ExpandoObject>();
+        var instances = new List<(ExpandoObject Instance, bool Released)>();
         var skip = 0;
 
         while (true)
@@ -103,7 +110,7 @@ public class MaterializedReadModelStore(
                 break;
             }
 
-            instances.AddRange(await compliance.Release(eventStore, eventStoreNamespace, schema, pageInstances));
+            instances.AddRange(await compliance.ReleaseWithStatus(eventStore, eventStoreNamespace, schema, pageInstances));
             skip += pageInstances.Count;
 
             if (skip >= page.TotalCount)
@@ -112,7 +119,7 @@ public class MaterializedReadModelStore(
             }
         }
 
-        var released = await ReleaseKeys.Complete<IEnumerable<ExpandoObject>>(() => instances);
+        var released = await ReleaseKeys.Complete<IEnumerable<(ExpandoObject Instance, bool Released)>>(() => instances);
         binding.Lease.Check();
         return released;
     }

@@ -16,7 +16,7 @@ public class and_the_sink_is_empty : given.a_materialized_read_model
     async Task Because() => _result = await _store.GetAllInstances(EventStore, EventStoreNamespace, _definition);
 
     [Fact] void should_return_no_instances() => _result.ShouldBeEmpty();
-    [Fact] void should_not_release_anything() => _compliance.DidNotReceive().Release(
+    [Fact] void should_not_release_anything() => _compliance.DidNotReceive().ReleaseWithStatus(
         Arg.Any<EventStoreName>(),
         Arg.Any<EventStoreNamespaceName>(),
         Arg.Any<JsonSchema>(),

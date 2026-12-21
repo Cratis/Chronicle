@@ -20,7 +20,7 @@ public class a_revocable_observation : for_ReadModels.given.all_dependencies
     protected readonly TaskCompletionSource _subscribed = new();
     protected readonly TaskCompletionSource _releaseStarted = new();
     protected readonly TaskCompletionSource _countStarted = new();
-    protected readonly TaskCompletionSource<IEnumerable<ExpandoObject>> _release = new();
+    protected readonly TaskCompletionSource<IEnumerable<(ExpandoObject, bool)>> _release = new();
     protected readonly TaskCompletionSource<ReadModelInstances> _count = new();
     protected readonly TaskCompletionSource<Exception> _ended = new();
     protected readonly Subject<IEnumerable<ExpandoObject>> _source = new();
@@ -47,7 +47,7 @@ public class a_revocable_observation : for_ReadModels.given.all_dependencies
             _countStarted.TrySetResult();
             return _count.Task.WaitAsync(TimeSpan.FromSeconds(5));
         });
-        _complianceHelper.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<IEnumerable<ExpandoObject>>())
+        _complianceHelper.ReleaseWithStatus(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<IEnumerable<ExpandoObject>>())
             .Returns(_ =>
             {
                 _releaseStarted.TrySetResult();

@@ -422,6 +422,7 @@ internal sealed class ReadModels(
             var reducerReadModelDefinition = await storage.GetEventStore(request.EventStore).ReadModels.Get(definition.Identifier);
             var readModelSchema = reducerReadModelDefinition.GetSchemaForLatestGeneration();
             var reducedReadModels = new List<string>();
+            var reducerReleasedByKernel = new List<bool>();
 
             var orderedReducerEvents = reducerEvents.OrderBy(@event => @event.Context.SequenceNumber).ToList();
             foreach (var eventsForPartition in orderedReducerEvents
@@ -443,25 +444,16 @@ internal sealed class ReadModels(
                     continue;
                 }
 
-                var dictionary = (IDictionary<string, object?>)reduceResult.ReadModelState;
-                var subject = GetOrInferSubject(dictionary);
-                if (!string.IsNullOrWhiteSpace(subject))
-                {
-                    dictionary[WellKnownProperties.Subject] = subject;
-                }
-
-                var decrypted = await complianceHelper.Release(
-                    request.EventStore,
-                    request.Namespace,
-                    readModelSchema,
-                    reduceResult.ReadModelState);
+                var (decrypted, released) = await ReleaseReplayInstance(request, readModelSchema, reduceResult.ReadModelState);
 
                 reducedReadModels.Add(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema).ToJsonString(jsonSerializerOptions));
+                reducerReleasedByKernel.Add(released);
             }
 
             return new GetAllInstancesResponse
             {
                 Instances = reducedReadModels,
+                ReleasedByKernel = reducerReleasedByKernel,
                 ProcessedEventsCount = (ulong)reducerEvents.Count
             };
         }
@@ -507,27 +499,19 @@ internal sealed class ReadModels(
         var result = await projection.Process(request.Namespace, events);
         var schema = readModelDefinition.GetSchemaForLatestGeneration();
         var readModels = new List<string>();
+        var releasedByKernel = new List<bool>();
         foreach (var instance in result)
         {
-            var dictionary = (IDictionary<string, object?>)instance;
-            var subject = GetOrInferSubject(dictionary);
-            if (!string.IsNullOrWhiteSpace(subject))
-            {
-                dictionary[WellKnownProperties.Subject] = subject;
-            }
-
-            var decrypted = await complianceHelper.Release(
-                request.EventStore,
-                request.Namespace,
-                schema,
-                instance);
+            var (decrypted, released) = await ReleaseReplayInstance(request, schema, instance);
 
             readModels.Add(SerializeInstance(decrypted, schema));
+            releasedByKernel.Add(released);
         }
 
         return new GetAllInstancesResponse
         {
             Instances = readModels,
+            ReleasedByKernel = releasedByKernel,
             ProcessedEventsCount = (ulong)events.Count
         };
     }
@@ -724,14 +708,27 @@ internal sealed class ReadModels(
         };
     }
 
+    Task<(ExpandoObject Instance, bool Released)> ReleaseReplayInstance(GetAllInstancesRequest request, JsonSchema schema, ExpandoObject instance)
+    {
+        var dictionary = (IDictionary<string, object?>)instance;
+        var subject = GetOrInferSubject(dictionary);
+        if (!string.IsNullOrWhiteSpace(subject))
+        {
+            dictionary[WellKnownProperties.Subject] = subject;
+        }
+
+        return complianceHelper.ReleaseWithStatus(request.EventStore, request.Namespace, schema, instance);
+    }
+
     async Task<GetAllInstancesResponse> GetAllMaterializedInstances(GetAllInstancesRequest request, Concepts.ReadModels.ReadModelDefinition definition)
     {
-        var instances = await materializedReadModels.GetAllInstances(request.EventStore, request.Namespace, definition);
+        var instances = await materializedReadModels.GetAllInstancesWithReleaseStatus(request.EventStore, request.Namespace, definition);
         var schema = definition.GetSchemaForLatestGeneration();
 
         return new GetAllInstancesResponse
         {
-            Instances = instances.Select(instance => SerializeInstance(instance, schema)).ToList(),
+            Instances = instances.Select(row => SerializeInstance(row.Instance, schema)).ToList(),
+            ReleasedByKernel = instances.Select(row => row.Released).ToList(),
             ProcessedEventsCount = 0
         };
     }

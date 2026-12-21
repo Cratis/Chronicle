@@ -35,6 +35,7 @@ message GetAllInstancesRequest {
 message GetAllInstancesResponse {
    repeated string Instances = 1;
    uint64 ProcessedEventsCount = 2;
+   repeated bool ReleasedByKernel = 3 [packed = false];
 }
 message GetDefinitionsRequest {
    string EventStore = 1;
@@ -73,6 +74,7 @@ message GetInstancesResponse {
    int64 TotalCount = 2;
    int32 Page = 3;
    int32 PageSize = 4;
+   repeated bool ReleasedByKernel = 5 [packed = false];
 }
 message GetOccurrencesRequest {
    string EventStore = 1;
@@ -103,6 +105,7 @@ message ObserveInstancesResponse {
    int32 TotalCount = 2;
    int32 Page = 3;
    int32 PageSize = 4;
+   repeated bool ReleasedByKernel = 5 [packed = false];
 }
 enum ReadModelChangeType {
    Added = 0;

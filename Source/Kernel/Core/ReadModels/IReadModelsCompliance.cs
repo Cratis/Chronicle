@@ -79,6 +79,21 @@ public interface IReadModelsCompliance
         ExpandoObject instance);
 
     /// <summary>
+    /// Release (decrypt) compliance- and security-annotated properties in a single read model instance.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the read model belongs to.</param>
+    /// <param name="eventStoreNamespace">The <see cref="EventStoreNamespaceName"/> the read model belongs to.</param>
+    /// <param name="schema">The <see cref="JsonSchema"/> describing the read model's properties.</param>
+    /// <param name="instance">The read model instance to decrypt.</param>
+    /// <returns>The instance and whether the release pass ran.</returns>
+    async Task<(ExpandoObject Instance, bool Released)> ReleaseWithStatus(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        ExpandoObject instance) =>
+        (await Release(eventStore, eventStoreNamespace, schema, instance), false);
+
+    /// <summary>
     /// Release (decrypt) compliance- and security-annotated properties in a collection of read model instances.
     /// </summary>
     /// <param name="eventStore">The <see cref="EventStoreName"/> the read models belong to.</param>
@@ -91,4 +106,19 @@ public interface IReadModelsCompliance
         EventStoreNamespaceName eventStoreNamespace,
         JsonSchema schema,
         IEnumerable<ExpandoObject> instances);
+
+    /// <summary>
+    /// Release (decrypt) compliance- and security-annotated properties in a collection of read model instances.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the read models belong to.</param>
+    /// <param name="eventStoreNamespace">The <see cref="EventStoreNamespaceName"/> the read models belong to.</param>
+    /// <param name="schema">The <see cref="JsonSchema"/> describing the read models' properties.</param>
+    /// <param name="instances">The collection of instances to decrypt.</param>
+    /// <returns>The instances and whether the release pass ran for each, in the input order.</returns>
+    async Task<IEnumerable<(ExpandoObject Instance, bool Released)>> ReleaseWithStatus(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        IEnumerable<ExpandoObject> instances) =>
+        (await Release(eventStore, eventStoreNamespace, schema, instances)).Select(instance => (instance, false));
 }

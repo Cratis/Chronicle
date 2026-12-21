@@ -16,7 +16,7 @@ public class and_an_earlier_page_is_released_slower_than_a_later_one : for_ReadM
 {
     static readonly TimeSpan _deadline = TimeSpan.FromSeconds(10);
 
-    readonly TaskCompletionSource<IEnumerable<ExpandoObject>> _slowRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource<IEnumerable<(ExpandoObject, bool)>> _slowRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _firstReleaseStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _bothPagesSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly List<ObserveInstancesResponse> _responses = [];
@@ -32,7 +32,7 @@ public class and_an_earlier_page_is_released_slower_than_a_later_one : for_ReadM
         _sink.ObserveInstances(Arg.Any<ReadModelContainerName?>(), Arg.Any<int>(), Arg.Any<int>()).Returns(_pages);
         _sink.GetInstances(Arg.Any<ReadModelContainerName?>(), Arg.Any<int>(), Arg.Any<int>()).Returns(new ReadModelInstances([], 2));
 
-        _complianceHelper.Release(
+        _complianceHelper.ReleaseWithStatus(
             Arg.Any<EventStoreName>(),
             Arg.Any<EventStoreNamespaceName>(),
             Arg.Any<JsonSchema>(),
@@ -46,7 +46,7 @@ public class and_an_earlier_page_is_released_slower_than_a_later_one : for_ReadM
                     return _slowRelease.Task;
                 }
 
-                return Task.FromResult<IEnumerable<ExpandoObject>>(instances);
+                return Task.FromResult<IEnumerable<(ExpandoObject, bool)>>(instances.Select(row => (row, false)));
             });
 
         _materializedService = new(_grainFactory, _readBindings, _complianceHelper, NullLogger<MaterializedReadModels>.Instance, NamespaceCasingContext.Create());
@@ -75,12 +75,15 @@ public class and_an_earlier_page_is_released_slower_than_a_later_one : for_ReadM
             error => _bothPagesSent.TrySetException(error));
 
         await _firstReleaseStarted.Task.WaitAsync(_deadline);
-        _slowRelease.SetResult([Named("first")]);
+        _slowRelease.SetResult([(Named("first"), true)]);
         await _bothPagesSent.Task.WaitAsync(_deadline);
     }
 
     [Fact] void should_send_the_earlier_page_first() => _responses[0].Instances.Single().ShouldContain("first");
     [Fact] void should_send_the_later_page_last() => _responses[1].Instances.Single().ShouldContain("second");
+
+    [Fact] void should_keep_the_release_status_with_its_page() =>
+        _responses.Select(response => response.ReleasedByKernel.Single()).ToArray().ShouldEqual(new[] { true, false });
 
     static ExpandoObject Named(string name)
     {

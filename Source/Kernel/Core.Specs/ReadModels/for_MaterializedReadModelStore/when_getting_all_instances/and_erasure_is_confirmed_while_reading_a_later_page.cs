@@ -29,7 +29,7 @@ public class and_erasure_is_confirmed_while_reading_a_later_page : given.a_mater
             _paused.SetResult();
             return _laterPage.Task;
         });
-        _compliance.Release(EventStore, EventStoreNamespace, Arg.Any<JsonSchema>(), Arg.Any<IEnumerable<ExpandoObject>>())
+        _compliance.ReleaseWithStatus(EventStore, EventStoreNamespace, Arg.Any<JsonSchema>(), Arg.Any<IEnumerable<ExpandoObject>>())
             .Returns(call => ReleasePage(call.ArgAt<IEnumerable<ExpandoObject>>(3)));
     }
 
@@ -46,10 +46,10 @@ public class and_erasure_is_confirmed_while_reading_a_later_page : given.a_mater
 
     [Fact] void should_not_release_plaintext_from_the_earlier_page() => _error.ShouldBeOfExactType<EncryptionKeyErased>();
 
-    async Task<IEnumerable<ExpandoObject>> ReleasePage(IEnumerable<ExpandoObject> instances)
+    async Task<IEnumerable<(ExpandoObject, bool)>> ReleasePage(IEnumerable<ExpandoObject> instances)
     {
         using var scope = ReleaseKeys.BeginScope(_clock);
         ReleaseKeys.Track(_keys, (EventStore, EventStoreNamespace, "subject"), _pair);
-        return await ReleaseKeys.Complete(() => instances);
+        return await ReleaseKeys.Complete(() => instances.Select(row => (row, true)));
     }
 }
