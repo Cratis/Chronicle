@@ -52,6 +52,35 @@ public class when_classifying_an_existing_generation : Specification
         JsonSchema.FromJson("""{"type":"object","properties":{"child":{"$ref":"#/$defs/child"}},"$defs":{"base":{"type":"object","properties":{"name":{"type":"string"}}},"child":{"type":"object","required":["Name"],"allOf":[{"$ref":"#/$defs/base"}],"properties":{"Name":{"type":"string","format":"?"}}}}}""")).ShouldEqual(SchemaEvolutionKind.Breaking);
 
     [Fact]
+    void should_reject_a_case_collision_in_the_second_resource_scope()
+    {
+        const string incoming = """
+            {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "first": {
+                  "$id": "https://example.com/first",
+                  "properties": {
+                    "child": { "allOf": [{ "$ref": "#/$defs/base" }], "properties": { "name": { "type": "string" } } }
+                  },
+                  "$defs": { "base": { "properties": { "next": { "$ref": "#/$defs/base" } } } }
+                },
+                "second": {
+                  "$id": "https://example.com/second",
+                  "properties": {
+                    "child": { "allOf": [{ "$ref": "#/$defs/base" }], "properties": { "name": { "type": "string" } } }
+                  },
+                  "$defs": { "base": { "properties": { "Name": { "type": "string" } } } }
+                }
+              }
+            }
+            """;
+
+        SchemaEvolution.Classify(JsonSchema.FromJson(Stored), JsonSchema.FromJson(incoming)).ShouldEqual(SchemaEvolutionKind.Breaking);
+    }
+
+    [Fact]
     void should_ignore_names_differing_only_in_case_in_examples() => SchemaEvolution.Classify(
         JsonSchema.FromJson("""{"type":"object","examples":[{"properties":{"a":1,"A":2}}],"properties":{"name":{"type":"string"}}}"""),
         JsonSchema.FromJson("""{"type":"object","examples":[{"properties":{"a":1,"A":2}}],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""")).ShouldEqual(SchemaEvolutionKind.Additive);

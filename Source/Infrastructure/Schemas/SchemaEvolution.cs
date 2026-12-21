@@ -65,10 +65,10 @@ public static class SchemaEvolution
 
     static bool HasNamesDifferingOnlyInCase(JsonSchema schema) => HasNamesDifferingOnlyInCase(schema, []);
 
-    static bool HasNamesDifferingOnlyInCase(JsonSchema? schema, HashSet<string> walked)
+    static bool HasNamesDifferingOnlyInCase(JsonSchema? schema, HashSet<(Uri Resource, JsonObject Root, string Origin)> walked)
     {
-        // Walks schema declarations only - properties, array items, composition and definitions - never annotation data
-        // such as examples. A $ref resolves to a fresh copy each time, so a declaration already walked is recognized by its JSON.
+        // Walk schema declarations, not annotations. A $ref produces a clone, and identical declarations can resolve
+        // references differently, so recognize visited declarations by their original location and resource scope.
         if (schema is null)
         {
             return false;
@@ -81,7 +81,7 @@ public static class SchemaEvolution
             actual = target;
         }
 
-        if (!walked.Add(actual.ToJson()))
+        if (!walked.Add(actual.DeclarationIdentity))
         {
             return false;
         }
