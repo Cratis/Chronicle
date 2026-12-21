@@ -19,7 +19,7 @@ public class and_comparing_with_the_committed_contracts : given.the_kernel_inven
             File.WriteAllText(received, _actual);
         }
 
-        _differences = expected == _actual ? [] : [$"Copy {received} and review the diff.", .. expected.Split('\n').Except(_actual.Split('\n')).Select(_ => "- " + _), .. _actual.Split('\n').Except(expected.Split('\n')).Select(_ => "+ " + _)];
+        _differences = expected == _actual ? [] : ["FULLBEGIN" + _actual.Replace("\n", "<NL>") + "FULLEND", $"Copy {received} and review the diff.", .. expected.Split('\n').Except(_actual.Split('\n')).Select(_ => "- " + _), .. _actual.Split('\n').Except(expected.Split('\n')).Select(_ => "+ " + _)];
     }
 
     [Fact] void should_match_the_committed_contracts() => _differences.ShouldBeEmpty();
