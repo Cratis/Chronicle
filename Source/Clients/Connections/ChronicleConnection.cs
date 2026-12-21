@@ -311,7 +311,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     {
         get
         {
+            ClientStopping.ThrowIfCancellationRequested();
             ConnectIfNotConnected();
+            ClientStopping.ThrowIfCancellationRequested();
             return _services;
         }
     }
@@ -336,6 +338,11 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             field = value;
         }
     } = CallDeadlineInterceptor.DefaultDeadline;
+
+    /// <summary>
+    /// Gets the owning client's shutdown signal, which stops new service calls before the transport is disposed.
+    /// </summary>
+    internal CancellationToken ClientStopping { get; init; }
 
     /// <summary>
     /// Gets the longest a connect attempt waits for one server to complete its handshake while another server is
@@ -390,10 +397,12 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <inheritdoc/>
     public async ValueTask<IServices> GetServices(CancellationToken cancellationToken)
     {
+        ClientStopping.ThrowIfCancellationRequested();
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsEstablished)
         {
             await Connect().WaitAsync(cancellationToken);
+            ClientStopping.ThrowIfCancellationRequested();
             EnsureServicesMatchCurrentChannel();
         }
 
