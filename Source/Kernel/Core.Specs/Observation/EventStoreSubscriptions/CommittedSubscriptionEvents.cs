@@ -14,18 +14,18 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
 internal sealed class CommittedSubscriptionEvents
 {
+    readonly IEventSequenceStorage _sequence = Substitute.For<IEventSequenceStorage>();
     readonly List<AppendedEvent> _events = [];
     readonly Dictionary<EventSequenceNumber, object> _content = [];
     readonly Dictionary<EventStoreSubscriptionId, EventStoreSubscriptionDefinition> _definitions = [];
 
     internal CommittedSubscriptionEvents(IEventStoreStorage store, EventStoreName name)
     {
-        var sequence = Substitute.For<IEventSequenceStorage>();
-        store.GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.System).Returns(sequence);
-        sequence.GetTailSequenceNumber().Returns(_ => _events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.BeforeFirst);
-        sequence.GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), 1, true, Arg.Any<EventSourceId?>(), eventTypes: Arg.Any<IEnumerable<EventType>?>())
+        store.GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.System).Returns(_sequence);
+        _sequence.GetTailSequenceNumber().Returns(_ => _events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.BeforeFirst);
+        _sequence.GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), 1, true, Arg.Any<EventSourceId?>(), eventTypes: Arg.Any<IEnumerable<EventType>?>())
             .Returns(call => Cursor(Through((EventSequenceNumber)call[1], (EventSourceId?)call[4]).TakeLast(1)));
-        sequence.GetRange(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<IEnumerable<EventType>?>())
+        _sequence.GetRange(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<IEnumerable<EventType>?>())
             .Returns(call => FailRead ? throw new InvalidOperationException("Cannot read lifecycle.") : Cursor(Through((EventSequenceNumber)call[1], (EventSourceId?)call[2])));
 
         Serializer.Deserialize(Arg.Any<AppendedEvent>()).Returns(call => _content[call.Arg<AppendedEvent>().Context.SequenceNumber]);
@@ -52,6 +52,12 @@ internal sealed class CommittedSubscriptionEvents
     internal EventStoreName Name { get; }
     internal Action<EventStoreSubscriptionDefinition>? OnSave { get; set; }
     internal bool FailRead { get; set; }
+
+    internal int SystemSequenceReads => _sequence.ReceivedCalls().Count();
+
+    internal IEnumerable<EventSourceId?> HistoryReadScopes => _sequence.ReceivedCalls()
+        .Where(call => call.GetMethodInfo().Name == nameof(IEventSequenceStorage.GetRange))
+        .Select(call => (EventSourceId?)call.GetArguments()[2]);
 
     internal EventSequenceNumber Commit(EventStoreSubscriptionDefinition definition) => Commit(definition.Identifier, new EventStoreSubscriptionAdded(definition.SourceEventStore, definition.EventTypes)
     {
