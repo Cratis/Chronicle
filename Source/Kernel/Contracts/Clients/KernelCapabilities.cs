@@ -73,4 +73,9 @@ public static class KernelCapabilities
     /// is the expected one. This is for discovery; a kernel without it answers that operation as unimplemented and removes nothing.
     /// </summary>
     public const string NamespaceRemovalIncarnations = "namespace-removal-incarnations";
+
+    /// <summary>
+    /// The kernel issues registration revisions and supports conditional withdrawal of event store subscriptions.
+    /// </summary>
+    public const string EventStoreSubscriptionWithdrawal = "event-store-subscription-withdrawal";
 }

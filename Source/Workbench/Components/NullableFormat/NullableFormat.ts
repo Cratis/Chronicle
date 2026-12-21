@@ -53,6 +53,35 @@ export const hasMissingRequiredValue = (content: Record<string, Json>, schema: J
 export const hasEmptyNullableValue = (content: Record<string, Json>, schema: JsonSchema): boolean =>
     Object.entries(schema.properties ?? {}).some(([name, property]) => acceptsNull(property) && isEmpty(content[name]));
 
+const isInvalidString = (value: string, format?: string): boolean => {
+    switch (baseFormat(format)) {
+        case 'email':
+            return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+        case 'uri':
+            return !/^https?:\/\/.+/.test(value);
+        default:
+            return false;
+    }
+};
+
+const isInvalidProvidedValue = (value: Json | undefined, property: SchemaProperty): boolean => {
+    if (isEmpty(value)) return false;
+    if (property.type === 'string' && typeof value === 'string') return isInvalidString(value, property.format);
+    if (property.type === 'number' || property.type === 'integer') return isNaN(Number(value));
+    return false;
+};
+
+/**
+ * Whether any provided value fails the editor's value checks: an email or uri format, or a number that is not one.
+ * The object content editor reports one verdict for all fields and counts an empty nullable value as an error,
+ * so when a nullable value is left empty this is what keeps the errors of the values that were provided.
+ * @param content The event content.
+ * @param schema The event schema.
+ * @returns True if a provided value is invalid for its property.
+ */
+export const hasInvalidProvidedValue = (content: Record<string, Json>, schema: JsonSchema): boolean =>
+    Object.entries(schema.properties ?? {}).some(([name, property]) => isInvalidProvidedValue(content[name], property));
+
 /**
  * Leaves out the nullable properties that have no value.
  * @param content The event content.

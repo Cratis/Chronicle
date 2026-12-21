@@ -30,6 +30,8 @@ The three arguments are:
 
 Choose a stable subscription ID that is unique within the target event store. The kernel stores the definition under this ID. Repeating an identical registration does not create another subscription; changing the definition under the same ID updates that subscription.
 
+Subscriptions converge on their latest committed registration once every Chronicle kernel silo runs this release; a mixed or downgraded cluster keeps the previous behaviour.
+
 A name that describes the consuming relationship is easier to recognize later:
 
 <ChronicleClientTabs snippet="subscriptions/explicit-subscriptions/naming-convention" />
@@ -75,6 +77,8 @@ The default is `Compatibility`. Existing subscriptions continue to send generati
 
 ## Waiting Until a Subscription Listens
 
+Readiness waits until the installed observer in every observed namespace matches the registration.
+
 A `Compatibility` subscription is added even when it does not listen to its event types before the kernel's subscription readiness timeout; the kernel logs a warning instead of failing the registration. In the .NET client, a caller that must know the subscription listens before it publishes can ask with `WaitUntilReady(subscriptionId, timeout)` on the event store's subscriptions. The kernel caps the timeout at its configured readiness timeout, and a timeout of zero answers `NotReady` without checking. The answer is `Ready`, `NotReady`, or `Unknown` when the kernel predates the check. `Unknown` does not mean the subscription is ready. Call it again or retry later on `NotReady`.
 
 ## Accessing Forwarded Events
@@ -107,6 +111,24 @@ the same subscription, including its exact pins and delivery policy when you opt
 ## Subscription Lifecycle
 
 The kernel persists the definition under the ID you supply and manages forwarding independently of the client connection. Subscriptions survive client disconnections and are re-established when the kernel starts, even if the consuming application is offline. Remove a subscription explicitly when the relationship is no longer needed.
+
+### Take back a registration
+
+A kernel advertising `event-store-subscription-withdrawal` supports `AddWithRevisions` and `Withdraw`. `AddWithRevisions` returns a revision for an appended registration even when it did not become ready in time. A covered registration appends nothing and returns no revision. If you may need to take back a registration, add one subscription per call: a later failure in a batch can leave an earlier registration committed without returning its revision.
+
+Pass that revision and the subscription ID to `Withdraw`. Withdrawal is conditional regardless of how the original registration was appended. It commits either a removal or an atomic removal and restoration of the preceding live definition. It does not wait for observers to reconcile.
+
+- `Withdrawn`: the removal or restoration committed.
+- `Changed`: the log moved, the lifetime changed, or the manager can no longer verify the revision. An identical covered add, even from another holder, invalidates the revision without adding a log entry. A manager reactivation also invalidates revisions from its previous activation.
+- `NotActive`: the registration at the supplied revision is no longer live, for example because it was redacted.
+
+The response also carries `Current`, the revision of whatever is live afterwards, such as a restored definition. `Current` is empty when nothing is live or when the kernel could not read it after deciding the outcome; the outcome is still authoritative, so do not retry a `Withdrawn` result. Anyone holding `Current` with the same permissions can withdraw that definition too, just as they could remove it.
+
+Revisions are tied to the activation of the kernel's subscription manager. If the manager is deactivated, for example after being idle or when its silo restarts, outstanding revisions return `Changed`. Read the subscription again and decide from its current state.
+
+Redaction preserves the sequence number. A redaction already visible when withdrawal reads history can change the lifetime or block the registration. A redaction between that read and the conditional append is not detected by the sequence comparison; a restoration can therefore include content redacted during that window.
+
+During a rolling upgrade, an older kernel does not support these operations or record covered adds for the revision check. Wait for all kernels to advertise the capability before relying on conditional withdrawal across the cluster.
 
 ## Typical Setup Pattern
 

@@ -26,11 +26,14 @@ public class when_matching_a_composite : Specification
     void Because() => _rendered = ChildIdentifierFilter.Matching("children.key", _raw, _converter, _path)
         .Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry));
 
+    [Fact] void should_only_match_on_the_field() => _rendered.Names.ShouldContainOnly(["children.key"]);
+
     [Fact]
-    void should_match_both_stored_orders_and_the_legacy_raw_form() => _rendered.ShouldEqual(new BsonDocument("children.key", new BsonDocument("$in", new BsonArray
-    {
+    void should_match_both_stored_orders_and_both_orders_of_the_legacy_raw_form() => _rendered["children.key"]["$in"].AsBsonArray.ShouldContainOnly(
+    [
         new BsonDocument { ["_id"] = "a", ["code"] = 123 },
         new BsonDocument { ["code"] = 123, ["_id"] = "a" },
-        new BsonDocument { ["id"] = "a", ["code"] = "123" }
-    })));
+        new BsonDocument { ["id"] = "a", ["code"] = "123" },
+        new BsonDocument { ["code"] = "123", ["id"] = "a" }
+    ]);
 }

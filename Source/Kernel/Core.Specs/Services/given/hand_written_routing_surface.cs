@@ -28,6 +28,9 @@ public static class hand_written_routing_surface
     /// <summary>The request is refused for every caller.</summary>
     public const string Refused = "refused";
 
+    /// <summary>The method rejects the reserved store as invalid before checking store access.</summary>
+    public const string Reserved = "reserved";
+
     /// <summary>The method is not routed by an event store; the reason follows the prefix.</summary>
     public const string Exempt = "exempt: ";
 
@@ -93,6 +96,8 @@ public static class hand_written_routing_surface
         ["Reactors.HasReactor"] = Admin,
         ["Reducers.Observe"] = Exempt + "registration stream; the registration message is refused for System (see when_a_reducer_registers_for_the_system_store)",
         ["EventStoreSubscriptions.Add"] = Exempt + "refuses the reserved System store already",
+        ["EventStoreSubscriptions.AddWithRevisions"] = Reserved,
+        ["EventStoreSubscriptions.Withdraw"] = Reserved,
         ["EventStoreSubscriptions.Remove"] = Exempt + "refuses the reserved System store already",
         ["EventStoreSubscriptions.WaitUntilReady"] = Exempt + "refuses the reserved System store already",
         ["EventStoreSubscriptions.GetSubscriptions"] = Refused,

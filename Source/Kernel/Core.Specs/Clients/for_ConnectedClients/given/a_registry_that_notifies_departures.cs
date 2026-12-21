@@ -17,6 +17,7 @@ public class a_registry_that_notifies_departures : Specification
 {
     protected ConnectedClients _clients;
     protected IClientDepartureNotifier _notifier;
+    protected ILogger<ConnectedClients> _logger;
     protected ConnectionId _connection = ConnectionId.New();
     protected ConnectionId _otherConnection = ConnectionId.New();
     protected ObserverKey _first = Key("first");
@@ -34,8 +35,9 @@ public class a_registry_that_notifies_departures : Specification
                 _notifications.Writer.TryWrite((call.Arg<ConnectionId>(), call.Arg<IReadOnlyCollection<ObserverKey>>().ToArray()));
                 return Task.CompletedTask;
             });
+        _logger = Substitute.For<ILogger<ConnectedClients>>();
         _clients = new ConnectedClients(
-            Substitute.For<ILogger<ConnectedClients>>(),
+            _logger,
             Substitute.For<IMeter<ConnectedClients>>(),
             Options.Create(new ChronicleOptions()),
             Substitute.For<IStorage>(),

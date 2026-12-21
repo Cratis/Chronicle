@@ -9,14 +9,17 @@ public class when_asking_for_something_no_graph_declares : Specification
 
     GraphScenario _scenario;
     Exception _error;
+    Task<Unrelated?> _read;
 
     async Task Because()
     {
         _scenario = new GraphScenario();
-        _error = await Catch.Exception(() => _scenario.Node<Unrelated>(Guid.NewGuid()));
+        _read = _scenario.Node<Unrelated>(Guid.NewGuid());
+        _error = await Catch.Exception(() => _read);
     }
 
     void Destroy() => _scenario.Dispose();
 
+    [Fact] void should_report_it_through_the_returned_task() => _read.IsFaulted.ShouldBeTrue();
     [Fact] void should_say_that_no_graph_declares_it() => _error.ShouldBeOfExactType<NoGraphDeclaresElement>();
 }

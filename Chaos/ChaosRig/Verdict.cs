@@ -24,10 +24,11 @@ internal static class Verdict
         var behind = input.ExpectedObservers.Count(id => !input.Observers.Any(observer => observer.Id == id && HasCaughtUp(observer, tail)));
         var violations = HealthViolations(input, byId);
         var reactorDuplicates = input.SideLedger.GroupBy(id => id).Sum(group => Math.Max(0, group.Count() - 1));
-        var result = new VerdictResult(lost, duplicates, Gaps(input.Events), behind, ModelMismatches(input.Events, input.Projections), ModelMismatches(input.Events, input.Reductions), input.FailedPartitions, reactorDuplicates, violations);
-        return !input.Settled && !result.HasFindings
-            ? result with { InconclusiveReason = "Final snapshot has no durability or liveness findings, but three stable durable-position samples were not observed before the settle deadline." }
-            : result;
+        var result = new VerdictResult(lost, duplicates, Gaps(input.Events), behind, ModelMismatches(input.Events, input.Projections), ModelMismatches(input.Events, input.Reductions), input.FailedPartitions, reactorDuplicates, violations)
+        {
+            ExpectedFencingRecoveries = input.KernelExits.Count(exit => exit.ExpectedFencing)
+        };
+        return ScoreRecovery(input, result, LivenessViolations(input, byId));
     }
 
     static bool HasCaughtUp(ObserverValue observer, ulong tail)
@@ -40,20 +41,44 @@ internal static class Verdict
     static List<string> HealthViolations(VerdictInput input, Dictionary<string, int> byId)
     {
         var result = new List<string>();
-        DrainViolations(input, result);
+        WorkloadViolations(input, result);
         LedgerViolations(input, byId, result);
-        if (byId.Keys.Except(input.SideLedger).Any()) result.Add("Reactor side-ledger missing events.");
+        if (input.KernelExits.Any(exit => !exit.ExpectedFencing)) result.Add("Unexpected or unrestored kernel exit.");
         if (input.SideLedger.Except(byId.Keys).Any()) result.Add("Reactor side-ledger has unknown events.");
         if (input.Events.Select(item => item.Sequence).Distinct().Count() != input.Events.Count) result.Add("Repeated sequence numbers.");
+        if (input.ExpectedStateDocuments != input.ExpectedObservers.Count) result.Add("Missing or repeated kernel observer state documents.");
         return result;
     }
 
-    static void DrainViolations(VerdictInput input, List<string> result)
+    static List<string> LivenessViolations(VerdictInput input, Dictionary<string, int> byId)
     {
-        WorkloadViolations(input, result);
+        var result = new List<string>();
+        if (byId.Keys.Except(input.SideLedger).Any()) result.Add("Reactor side-ledger missing events.");
         if (input.InFlightPartitions != 0) result.Add($"In-flight partitions: {input.InFlightPartitions}");
         if (input.PendingJobs != 0) result.Add($"Pending jobs: {input.PendingJobs}");
-        if (input.ExpectedStateDocuments != input.ExpectedObservers.Count) result.Add("Missing or repeated kernel observer state documents.");
+        return result;
+    }
+
+    static VerdictResult ScoreRecovery(VerdictInput input, VerdictResult result, IReadOnlyList<string> liveness)
+    {
+        // A persisted reminder may keep ticking after its first due time. Only defer a verdict if recovery
+        // has not reached that first opportunity (or if a delivery is still fenced).
+        var pending = input.RecoveryDeadlines.Where(deadline => deadline.EligibleAt > input.SettleCutoff).Distinct().OrderBy(deadline => deadline.EligibleAt).ToArray();
+        if (!input.Settled && pending.Length != 0)
+        {
+            var deadlines = string.Join(", ", pending.Select(deadline => $"{deadline.Kind} {deadline.EligibleAt:O}"));
+            return result with
+            {
+                InconclusiveReason = $"Recovery not yet eligible at the settle deadline: {deadlines}.",
+                PendingRecovery = pending,
+                UnresolvedLiveness = liveness
+            };
+        }
+
+        result = result with { Violations = [..result.Violations, ..liveness] };
+        return !input.Settled && !result.HasFindings
+            ? result with { InconclusiveReason = "Final snapshot has no durability or liveness findings, but three stable durable-position samples were not observed before the settle deadline." }
+            : result;
     }
 
     static void WorkloadViolations(VerdictInput input, List<string> result)
