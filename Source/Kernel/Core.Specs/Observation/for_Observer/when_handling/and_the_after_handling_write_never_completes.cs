@@ -21,24 +21,18 @@ public class and_the_after_handling_write_never_completes : given.an_observer_wh
 
     async Task Because()
     {
-        int writesBeforeRelease;
+        Task released;
         try
         {
             _error = await HandleWhileTheWriteStalls();
-            writesBeforeRelease = _stateWrite.Completed;
+            released = _stateWrite.NextCompletion;
         }
         finally
         {
             _stateWrite.Release.TrySetResult();
         }
 
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10), TimeProvider.System);
-        while (_stateWrite.Completed <= writesBeforeRelease)
-        {
-            deadline.Token.ThrowIfCancellationRequested();
-            await Task.Yield();
-        }
-
+        await released.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
         _writesAfterRelease = _stateWrite.Completed;
         await _observer.SetHandledStats(1);
         _writesAfterNextChange = _stateWrite.Completed;
