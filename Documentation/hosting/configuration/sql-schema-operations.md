@@ -25,7 +25,7 @@ The operation discovers the cluster database, the System event store and its Def
 | --- | --- |
 | Cluster and event stores | Versioned cluster and event-store schemas |
 | Namespaces and jobs | Namespace and jobs migrations; event-log, system, outbox and shared named-tag tables; existing sequence tables, including inboxes |
-| Read-model databases | Database readiness and `chronicle_sink_cycle_receipts`, including its `CreatedAt` index; not arbitrary read-model tables |
+| Read-model databases | Database readiness, `chronicle_sink_cycle_receipts` including its `CreatedAt` index, and `chronicle_sink_applied_positions`; not arbitrary read-model tables |
 
 Multi-write SQL sink cycles use the receipt table to commit atomically. If only its `CreatedAt` index is missing, provisioning creates that index.
 
@@ -46,7 +46,7 @@ Run a read-only schema probe:
 
 For a container, set `Cratis__Chronicle__Storage__SchemaAction=VerifyAndExit` instead. Verification reads migration history and table metadata. It does not register stores, acquire schema migration locks, create databases or schemas, or apply migrations.
 
-The check covers versioned Entity Framework (EF) schemas, well-known sequence tables, and the `chronicle_sink_cycle_receipts` table with its `CreatedAt` index. It does not check future dynamically shaped read-model or constraint tables. A missing or drifted receipt table fails with `SchemaNotCurrent`; verification does not create or repair it.
+The check covers versioned Entity Framework (EF) schemas, well-known sequence tables, the `chronicle_sink_cycle_receipts` table with its `CreatedAt` index, and the `chronicle_sink_applied_positions` table. It does not check future dynamically shaped read-model or constraint tables. A missing or drifted receipt table, or a missing applied-positions table, fails with `SchemaNotCurrent`; verification does not create or repair it.
 
 Require exit code `0` from the migration job and readiness probe before rolling out replicas. Then configure normal replicas with:
 
@@ -119,7 +119,7 @@ The runtime identity still needs permissions for Chronicle's dynamic per-table o
 
 Per-sequence upgrades add nullable `OriginalContent` and `Revisions` columns in both Migrate and Verify modes. SQL storage keeps the existing content columns current so earlier nodes still read revised content. Originals already overwritten by a revision before this release are lost and are not backfilled; such events report no original content. Revisions made by earlier nodes are served but are not recorded in history. A redaction by an earlier node can leave history in those columns: new readers ignore it immediately, and the next new-node table initialization clears it from redacted rows. SQL content verification remains unavailable.
 
-The `chronicle_sink_cycle_receipts` table is different: Verify mode does not create it. Run `--migrate-only` first, including after an upgrade. A Verify replica fails at startup with `SchemaNotCurrent` if the receipt table or its required index is missing or drifted in any known event store and namespace, including the system store and default namespaces. It does not report ready or repair the table.
+The `chronicle_sink_cycle_receipts` and `chronicle_sink_applied_positions` tables are different: Verify mode does not create them. Run `--migrate-only` first, including after an upgrade. A Verify replica fails at startup with `SchemaNotCurrent` if the receipt table or its required index is missing or drifted, or the applied-positions table is missing, in any known event store and namespace, including the system store and default namespaces. It does not report ready or repair the table.
 
 `--verify-schema` checks the same receipt schema. Multi-write cycles also fail with `SchemaNotCurrent` if the receipt schema is missing or drifted when accessed at runtime.
 
