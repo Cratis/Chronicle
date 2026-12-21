@@ -237,8 +237,8 @@ Redeeming a code makes the kernel connect to the endpoint in the code, so the ke
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `AllowedHosts` | empty | When set, an enrollment code may only name these hosts. |
-| `AllowRestrictedAddresses` | `false` | Allow the endpoint to resolve to the internal-only addresses above. A `Development` environment allows it regardless. |
+| `AllowedHosts` | empty | When set, the kernel only enrolls with and dials these hosts. |
+| `AllowRestrictedAddresses` | `false` | Allow enrollment and dialing to connect to the internal-only addresses above. A `Development` environment allows it regardless. |
 | `FailureDuration` | 10 seconds | How long every failed attempt to reach the authority takes. |
 
 To see where things stand, use `client.Federation.GetEnrollments()` and `GetIssuedCertificates()` on the authority, and `GetStatus()` on an enrolled kernel. To cut a customer off, call `client.Federation.Revoke(enrollmentId)`. It revokes the enrollment and every certificate issued from it, and takes effect at once. Creating, revoking and listing enrollments and certificates needs the `chronicle.federation.manage` capability, which administrators hold and an operator application can be given (see [Let an operator application manage hosted federation](#let-an-operator-application-manage-hosted-federation)).
@@ -395,7 +395,9 @@ Because the authority decides the target from the policy, the dialer names no ev
 
 #### Telling a kernel to dial at runtime
 
-A kernel that was enrolled by redeeming a code needs no `Federation:Dial` configuration. Tell it which event store the link feeds with `IChronicleClient.Federation.ConfigureDial(eventStore, logicalSource)`, or with the `ConfigureFederationDial` command. It takes the same settings as the table above, starts dialing without a restart, remembers them across restarts, and is idempotent. Configuration that enables dialing wins over it. An application that redeems a code for its own kernel, such as the Direct connection page of a product, calls it right after the redemption, so the first exchange happens as soon as the code is accepted.
+A kernel that was enrolled by redeeming a code needs no `Federation:Dial` configuration. Tell it which event store the link feeds with `IChronicleClient.Federation.ConfigureDial(eventStore, logicalSource)`, or with the `ConfigureFederationDial` command. The kernel starts dialing without a restart, remembers the settings across restarts, and ignores repeated requests with the same settings. Configuration that enables dialing wins over the runtime settings. An application that redeems a code for its own kernel, such as the Direct connection page of a product, calls it right after the redemption so the first exchange happens as soon as the code is accepted.
+
+The .NET client defaults `serve` to `true` when you call `ConfigureDial`. To dial without serving the local outbox, pass `serve: false`, or set `Serve` to `false` when sending `ConfigureFederationDial` directly. The kernel uses the command's `Serve` value as sent: an omitted gRPC `Serve` field is `false`. With `Federation:Dial` configuration, serving is also off unless you set `Serve` to `true`.
 
 ### Audit trail
 
