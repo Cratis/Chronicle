@@ -1090,7 +1090,10 @@ public partial class HandleEventsForObserver(
         _abandonedDeliveryHold = _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
             ? await configurationProvider.GetAbandonedDeliveryHoldForObserver(observerKey)
             : TimeSpan.Zero;
-        if (_abandonedDeliveryHold <= TimeSpan.Zero) return;
+
+        // A delivery that is still running is fenced, whatever the configured hold; without a hold, only a delivery to a client
+        // that may pause creates one.
+        if (!_subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))) return;
         var drain = new AbandonedDeliveryDrain(grainFactory, _clock, logger);
         foreach (var fence in await _observer.GetDeliveryFences())
         {

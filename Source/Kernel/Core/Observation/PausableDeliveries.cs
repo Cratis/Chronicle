@@ -16,6 +16,12 @@ namespace Cratis.Chronicle.Observation;
 internal static class PausableDeliveries
 {
     /// <summary>
+    /// How much earlier than <see cref="ObserverSubscriberResponseTimeout.Ceiling"/> a job delivery to a paused client gives up,
+    /// so the subscriber answers before Orleans abandons the call.
+    /// </summary>
+    internal static readonly TimeSpan AbandonMargin = TimeSpan.FromMinutes(1);
+
+    /// <summary>
     /// Gets whether a delivery to the target may pause on a debugger breakpoint.
     /// </summary>
     /// <param name="target">The target the delivery goes to.</param>
@@ -46,4 +52,18 @@ internal static class PausableDeliveries
     /// <returns>The longest a subscriber call can run for a target that may pause; otherwise the configured hold.</returns>
     internal static TimeSpan AbandonedDeliveryHoldFor(this ObserverSubscriberTarget? target, TimeSpan configured) =>
         target.MayPause() ? ObserverSubscriberResponseTimeout.Ceiling : configured;
+
+    /// <summary>
+    /// Gets the deadlines a job step delivers to a client that may pause with.
+    /// </summary>
+    /// <remarks>
+    /// There is no delivery deadline, so the result of a handler a developer steps through is accepted. The subscriber gives
+    /// up just before the Orleans response ceiling and answers with a discarded result instead of leaving the step with a
+    /// timeout, and the deadline gives the step a fence for the delivery.
+    /// </remarks>
+    /// <param name="context">The context the delivery is made with.</param>
+    /// <param name="clock">The clock.</param>
+    /// <returns>The context for this dispatch.</returns>
+    internal static ObserverSubscriberContext WithPausableDeadlines(this ObserverSubscriberContext context, TimeProvider clock) =>
+        context with { DeliverBy = null, AbandonAt = clock.GetUtcNow() + ObserverSubscriberResponseTimeout.Ceiling - AbandonMargin };
 }

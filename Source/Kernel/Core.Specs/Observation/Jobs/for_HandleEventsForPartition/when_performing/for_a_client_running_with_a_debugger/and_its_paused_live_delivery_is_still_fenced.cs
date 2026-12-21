@@ -13,20 +13,25 @@ namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_pe
 public class and_its_paused_live_delivery_is_still_fenced : given.a_job_step_delivering_to_a_debugged_client
 {
     readonly TaskCompletionSource _pausedHandlerReturns = new();
+    readonly TaskCompletionSource _draining = new(TaskCreationOptions.RunContinuationsAsynchronously);
     DeliveryFence _fence;
     bool _deliveredWhilePaused;
 
     void Establish()
     {
         _fence = FencePausedLiveDelivery();
-        _client.Drain().Returns(_pausedHandlerReturns.Task);
+        _client.Drain().Returns(_ =>
+        {
+            _draining.TrySetResult();
+            return _pausedHandlerReturns.Task;
+        });
         _client.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>()).Returns(ObserverSubscriberResult.Ok(first_event_sequence_number));
     }
 
     async Task Because()
     {
         var perform = _jobStep.InvokePerformStep(_performState);
-        await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System);
+        await _draining.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
         _deliveredWhilePaused = perform.IsCompleted || _client.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IObserverSubscriber.OnNext));
         _pausedHandlerReturns.SetResult();
         await perform;

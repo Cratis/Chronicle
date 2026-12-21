@@ -186,7 +186,9 @@ public partial class HandleEventsForPartition
             }
 
             var handleEventsResult = await HandleBatch(plan, cancellationToken);
-            if (_subscriber is IWebhookObserverSubscriber && cancellationToken.IsCancellationRequested)
+
+            // A stopped step abandons a delivery to a paused client without failing the partition; the next step drains its fence.
+            if ((_subscriber is IWebhookObserverSubscriber || plan.Context.MayPause()) && cancellationToken.IsCancellationRequested)
             {
                 return CancelledResult(plan.State.Partition, progress.LastHandled);
             }
@@ -323,7 +325,9 @@ public partial class HandleEventsForPartition
     async Task<JobStepResult> FailBatch(HandleEventsForPartitionState currentState, PerformProgress progress, BatchFailure failure)
     {
         var failedAt = progress.LastAttempted.IsActualValue ? progress.LastAttempted : currentState.StartEventSequenceNumber;
-        if (failure.Kind == FailureKind.Timeout && _subscriber is not IWebhookObserverSubscriber)
+
+        // A delivery to a paused client already waited as long as a call can run, so running the step again would only wait again.
+        if (failure.Kind == FailureKind.Timeout && _subscriber is not IWebhookObserverSubscriber && !_deliveryTarget.MayPause())
         {
             // The observer is not told yet: it is the grain that was too busy to answer, and the job runs the
             // step again before it reports the partition. A webhook timeout is different: it is a delivery
@@ -435,8 +439,9 @@ public partial class HandleEventsForPartition
             ? await configurationProvider.GetAbandonedDeliveryHoldForObserver(currentState.ObserverKey)
             : TimeSpan.Zero;
 
-        // A live delivery paused on a breakpoint is fenced whatever the configured hold, so the step waits for it.
-        if (_abandonedDeliveryHold <= TimeSpan.Zero && !mayPause) return;
+        // A delivery that is still running is fenced, whatever the configured hold; without a hold, only a delivery to a client
+        // that may pause creates one. The step waits for it rather than delivering the batch beside it.
+        if (!subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient)) && !mayPause) return;
         var drain = new AbandonedDeliveryDrain(_grainFactory, _clock, logger);
         foreach (var fence in (await _observer.GetDeliveryFences()).Where(fence => fence.Partition == currentState.Partition))
         {
@@ -453,10 +458,14 @@ public partial class HandleEventsForPartition
             if (eventsToHandle.Length != 0)
             {
                 var decryptedEvents = await DecryptEvents(eventsToHandle);
-                var subscriberContext = plan.Context
-                    .WithDeadlines(plan.Timeout, _abandonedDeliveryHold, _clock);
+                var mayPause = plan.Context.MayPause();
+                var subscriberContext = mayPause
+                    ? plan.Context.WithPausableDeadlines(_clock)
+                    : plan.Context.WithDeadlines(plan.Timeout, _abandonedDeliveryHold, _clock);
                 _deliveryFence = AbandonedDeliveryDrain.Capture(_deliverySubscription, plan.State.Partition, _deliveryTarget, subscriberContext);
-                var deliveryCancellation = _subscriber is IWebhookObserverSubscriber ? cancellationToken : CancellationToken.None;
+
+                // Stopping the step must not wait for a handler paused on a breakpoint.
+                var deliveryCancellation = _subscriber is IWebhookObserverSubscriber || mayPause ? cancellationToken : CancellationToken.None;
                 var result = await _subscriber!.OnNextWithin(plan.Timeout, plan.State.Partition, decryptedEvents, subscriberContext, _subscriberCallMeasurement, deliveryCancellation);
                 return (result, decryptedEvents);
             }

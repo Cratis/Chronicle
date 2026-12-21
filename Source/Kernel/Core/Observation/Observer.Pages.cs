@@ -128,6 +128,14 @@ public partial class Observer
 
     async Task DeliverPageWithinBudget(List<ObserverPartitionBatch> candidates, Observers configuration)
     {
+        // A client paused on a breakpoint is fenced per partition, which only one-at-a-time delivery can do.
+        // Its partitions are therefore not paged, and each goes through ordinary live handling instead.
+        var target = subscriberSelector.Select(_subscription, candidates[0].Partition);
+        if (target.MayPause())
+        {
+            return;
+        }
+
         logger.DeliveringPage(candidates.Sum(_ => _.Events.Count), candidates.Count);
 
         // Every partition of the page is in flight until it is settled, and that is made durable before the subscriber sees any of it,
@@ -153,7 +161,6 @@ public partial class Observer
 
                 var subscriberTimeout = GetLiveSubscriberTimeout(configuration.GetSubscriberTimeout());
                 var hold = await GetClientDeliveryHold();
-                var target = subscriberSelector.Select(_subscription, candidates[0].Partition);
                 var subscriber = (IObserverPartitionPageSubscriber)GrainFactory.GetGrain(_subscription.SubscriberType, _subscription.GetSubscriberKeyFor(ObserverSubscriberKey.AllPartitions, target.SiloAddress));
                 var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }
                     .WithDeadlines(subscriberTimeout, target.AbandonedDeliveryHoldFor(hold), _clock);
@@ -162,15 +169,15 @@ public partial class Observer
                 foreach (var candidate in candidates)
                 {
                     _prefetchedPartitions[candidate.Partition] = pageResult.Results.TryGetValue(candidate.Partition, out var result)
-                        ? new(result, null, fence)
-                        : new(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not answer for the partition"), null, fence);
+                        ? new(result, null, fence, target)
+                        : new(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not answer for the partition"), null, fence, target);
                 }
             }
             catch (Exception ex)
             {
                 foreach (var candidate in candidates)
                 {
-                    _prefetchedPartitions[candidate.Partition] = new(null, ex, fence);
+                    _prefetchedPartitions[candidate.Partition] = new(null, ex, fence, target);
                 }
             }
         }
@@ -217,5 +224,5 @@ public partial class Observer
             (filters.Tags.Any() && !events.Any(_ => _.Context.Tags.Any(t => filters.Tags.Contains(t.Value))));
     }
 
-    sealed record PrefetchedDelivery(ObserverSubscriberResult? Result, Exception? Failure, DeliveryFenceContext? Fence);
+    sealed record PrefetchedDelivery(ObserverSubscriberResult? Result, Exception? Failure, DeliveryFenceContext? Fence, ObserverSubscriberTarget Target);
 }

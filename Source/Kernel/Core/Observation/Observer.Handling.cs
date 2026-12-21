@@ -492,6 +492,7 @@ public partial class Observer
                         {
                             // The page this partition belongs to has already been delivered; this is its settlement.
                             deliveryFence = prefetched.Fence;
+                            deliveredTo = prefetched.Target;
                             if (prefetched.Failure is not null)
                             {
                                 throw prefetched.Failure;
@@ -504,7 +505,9 @@ public partial class Observer
                         var subscriber = (GrainFactory.GetGrain(_subscription.SubscriberType, key) as IObserverSubscriber)!;
                         var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }.WithDeadlines(subscriberTimeout, target.AbandonedDeliveryHoldFor(hold), _clock);
                         deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, context);
+                        if (target.MayPause()) await FenceDeliveryThatMayPause(partition, deliveryFence);
                         result = await subscriber.OnNextWithin(subscriberTimeout, partition, decryptedEvents, context, SubscriberCallMeasurement, CancellationToken.None);
+                        if (target.MayPause()) await ReleaseFenceOfEndedDelivery(partition, deliveryFence);
                         if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
 
                         // A disconnected result from one client instance only removes that instance —
@@ -580,11 +583,14 @@ public partial class Observer
                 }
                 catch (Exception ex)
                 {
+                    failureKind = ex.ToFailureKind();
+                    pausedOnBreakpoint = failureKind == FailureKind.Timeout && deliveredTo.MayPause();
+
+                    // Only a timeout leaves a paused handler running; any other failure ended the delivery.
+                    if (deliveredTo.MayPause() && !pausedOnBreakpoint) await ReleaseFenceOfEndedDelivery(partition, deliveryFence);
                     if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
                     failed = true;
-                    failureKind = ex.ToFailureKind();
                     failureException = ex;
-                    pausedOnBreakpoint = handoff is null && failureKind == FailureKind.Timeout && deliveredTo.MayPause();
                     var responseTimeoutSummary = SubscriberResponseTimedOut.SummaryFor(ex);
                     exceptionMessages = SubscriberTimeoutIdentity.IncludeIn(ex, responseTimeoutSummary is not null ? [responseTimeoutSummary] : ex.GetAllMessages().ToArray());
                     exceptionStackTrace = ex.StackTrace ?? string.Empty;
@@ -629,7 +635,10 @@ public partial class Observer
                 }
 
                 if (handoff is not null) HoldLaterLiveRuns(handoff);
-                if (pausedOnBreakpoint && await ContinuePausedDeliveryInCatchUp(partition, eventsToHandle, deliveryFence)) return;
+
+                // A gap delivery leaves the cursor where it is, so the handoff routes to a catch-up that drains the fence.
+                if (pausedOnBreakpoint && handoff is not null && await KeepPausedDeliveryFenced(partition, deliveryFence)) return;
+                if (pausedOnBreakpoint && handoff is null && await ContinuePausedDeliveryInCatchUp(partition, eventsToHandle, deliveryFence)) return;
                 if (failureException is not null) activity?.RecordFailure(failureException);
                 else activity?.RecordFailure(FailureKindCode(failureKind));
                 await RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, new(failurePolicy, deliveryFence));
