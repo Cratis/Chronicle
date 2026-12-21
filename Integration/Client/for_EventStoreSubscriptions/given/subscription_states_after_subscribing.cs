@@ -16,7 +16,8 @@ public class subscription_states_after_subscribing(ChronicleFixture chronicleInP
     {
         foreach (var (id, sourceEventStore, configure) in subscriptions)
         {
-            await EventStore.Subscriptions.Subscribe(id, sourceEventStore, configure);
+            // A subscription must name at least one event type; these specifications are about the stored state, not the types.
+            await EventStore.Subscriptions.Subscribe(id, sourceEventStore, configure ?? (builder => builder.WithEventType<SubscriptionHistoryPublished>()));
             _subscribedIds.Add(id.Value);
         }
 
