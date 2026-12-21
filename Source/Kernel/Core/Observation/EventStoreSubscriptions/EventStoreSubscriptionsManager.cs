@@ -35,7 +35,6 @@ public partial class EventStoreSubscriptionsManager(
 {
     const string DiscoveryReminder = "event-store-subscriptions-discovery";
     const string SubscriptionReminderPrefix = "event-store-subscription-subscribe:";
-    static readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(10);
     static readonly TimeSpan _subscriptionReminderDelay = TimeSpan.FromMilliseconds(100);
 
     // The reminder is a safety net. A subscription is checked when it is added, when the grain activates, when a namespace
@@ -45,6 +44,11 @@ public partial class EventStoreSubscriptionsManager(
 
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreNamespaceName>> _pendingRevocations = [];
     EventStoreName _targetEventStoreName = EventStoreName.NotSet;
+
+    /// <summary>
+    /// Gets or sets the clock used to time legacy subscription polls.
+    /// </summary>
+    internal TimeProvider PollingTimeProvider { get; set; } = TimeProvider.System;
 
     IEventStoreStorage TargetStorage => storage.GetEventStore(_targetEventStoreName);
     EventStoreSubscriptionObservers Observers => new(GrainFactory, _targetEventStoreName);
@@ -77,9 +81,10 @@ public partial class EventStoreSubscriptionsManager(
     public async Task WaitUntilSubscribed(EventStoreSubscriptionId subscriptionId, TimeSpan timeout)
     {
         var namespaces = (await Observers.TargetNamespaces()).ToArray();
-        var deadline = DateTime.UtcNow + timeout;
+        var polling = new EventStoreSubscriptionPolling(PollingTimeProvider, timeout);
 
         // Legacy callers hold this turn, so the reactor cannot publish the definition for them.
+        // Check the deadline after each look so the last wait still gets a readiness check.
         EventStoreSubscriptionDefinition? definition = null;
         do
         {
@@ -93,7 +98,7 @@ public partial class EventStoreSubscriptionsManager(
                 }
             }
         }
-        while (await WaitToRetry(deadline));
+        while (await polling.WaitToRetry());
 
         if (definition is null)
         {
@@ -170,28 +175,6 @@ public partial class EventStoreSubscriptionsManager(
         return Task.CompletedTask;
 
         static Task OnError(Exception exception) => Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Waits before the next poll, saying whether there is still time to poll again.
-    /// </summary>
-    /// <param name="deadline">When the caller's timeout runs out.</param>
-    /// <returns>True when the caller waited and should look again, false when the deadline has passed.</returns>
-    /// <remarks>
-    /// The deadline is tested here, after a look has already happened, rather than before one. Testing it first
-    /// means an exhausted budget produces a timeout describing state nobody examined - and worse, that the
-    /// registration poll spending the budget skips the readiness check entirely, which is the check that would
-    /// have said the subscription was ready all along.
-    /// </remarks>
-    static async Task<bool> WaitToRetry(DateTime deadline)
-    {
-        if (DateTime.UtcNow >= deadline)
-        {
-            return false;
-        }
-
-        await Task.Delay(_pollInterval);
-        return true;
     }
 
     async Task<bool> HasCurrentEventTypesWithoutFailing(EventStoreSubscriptionDefinition definition)

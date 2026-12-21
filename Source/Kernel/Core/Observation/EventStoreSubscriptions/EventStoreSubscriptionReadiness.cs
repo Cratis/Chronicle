@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Diagnostics;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Storage;
@@ -16,9 +15,6 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <param name="observers">The subscription observers in the source stores.</param>
 internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventStore, EventStoreSubscriptionHistory history, EventStoreSubscriptionObservers observers)
 {
-    static readonly TimeSpan _initialPollInterval = TimeSpan.FromMilliseconds(10);
-    static readonly TimeSpan _maximumPollInterval = TimeSpan.FromMilliseconds(250);
-
     /// <summary>
     /// The result of waiting for a committed registration.
     /// </summary>
@@ -44,8 +40,7 @@ internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventSt
     /// <returns>The readiness outcome.</returns>
     internal async Task<Outcome> Wait(EventStoreSubscriptionId id, TimeSpan timeout, EventSequenceNumber? sequence = null, EventStoreSubscriptionDefinition? requested = null)
     {
-        var elapsed = Stopwatch.StartNew();
-        var pollInterval = _initialPollInterval;
+        var polling = new EventStoreSubscriptionPolling(TimeProvider.System, timeout);
         do
         {
             var before = await ReadRegistration(id, sequence, requested);
@@ -73,17 +68,8 @@ internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventSt
                     }
                 }
             }
-
-            var remaining = timeout - elapsed.Elapsed;
-            if (remaining <= TimeSpan.Zero)
-            {
-                return Outcome.TimedOut;
-            }
-
-            await Task.Delay(remaining < pollInterval ? remaining : pollInterval);
-            pollInterval = pollInterval * 2 < _maximumPollInterval ? pollInterval * 2 : _maximumPollInterval;
         }
-        while (elapsed.Elapsed < timeout);
+        while (await polling.WaitToRetry() && polling.HasTimeLeft);
 
         return Outcome.TimedOut;
     }
