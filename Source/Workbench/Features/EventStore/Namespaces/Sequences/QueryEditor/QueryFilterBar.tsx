@@ -7,7 +7,7 @@ import { Chip } from '@cratis/components/Display';
 import { InputTags, type InputTagsRootValueChangeEvent } from 'primereact/inputtags';
 import { InputText } from 'primereact/inputtext';
 import strings from 'Strings';
-import { HistogramForQueryEditor } from 'Features/Sequences';
+import { WindowedSequenceHistogram } from 'Features/Sequences';
 import { SequenceQueryState, areSequenceQueryStatesEqual } from './SequenceQueryState';
 import {
     applyCustomFilterValue,
@@ -54,11 +54,11 @@ export interface QueryFilterBarProps {
 
 const useQueryEditorHistogram = (state: SequenceQueryState, eventStore: string) => {
     // Use the coarse histogram to pick a resolution and reuse it if that resolution is already day.
-    const [coarseHistogram] = HistogramForQueryEditor.use(toHistogramArguments(state, eventStore, 'day'));
+    const [coarseHistogram] = WindowedSequenceHistogram.use(toHistogramArguments(state, eventStore, 'day'));
     const coarseSpan = useMemo(() => spanOf(toHistogramBuckets(coarseHistogram.data)), [coarseHistogram.data]);
     const resolution = coarseSpan ? resolutionForSpan(coarseSpan.max - coarseSpan.min) : 'day';
 
-    const [detailedHistogram] = HistogramForQueryEditor.when(resolution !== 'day').use(toHistogramArguments(state, eventStore, resolution));
+    const [detailedHistogram] = WindowedSequenceHistogram.when(resolution !== 'day').use(toHistogramArguments(state, eventStore, resolution));
     const histogram = resolution === 'day' ? coarseHistogram : detailedHistogram;
     const buckets = useMemo(() => toHistogramBuckets(histogram.data), [histogram.data]);
     const span = useMemo(() => spanOf(buckets), [buckets]);

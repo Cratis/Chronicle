@@ -21,6 +21,13 @@ public sealed class JoinAttribute<TEvent>(string? on = default, string? eventPro
     public string? On { get; } = on;
 
     /// <summary>
+    /// Gets the event property paths that together form the key for a child collection join.
+    /// When set, at least two distinct paths are required and this replaces the event source identifier.
+    /// When joining on the child identity, use the same paths in the same order as in <see cref="ChildrenFromAttribute{TEvent}.CompositeKey"/>.
+    /// </summary>
+    public string[]? CompositeKey { get; init; }
+
+    /// <summary>
     /// Gets the name of the property on the event.
     /// </summary>
     public string? EventPropertyName { get; } = eventPropertyName;

@@ -5,6 +5,10 @@ description: How the Chronicle kernel is organised, how to build and test it loc
 
 The Chronicle kernel stores events, runs observers and processes projections. When contributing, start with the part of `Source/Kernel` that owns the behaviour you want to change, then work with its neighbouring specs.
 
+[From durable append to live delivery and catch-up](./append-to-delivery.md) explains why a successful append does not mean an observer has finished or a read model is current.
+
+[State ownership and recovery](./state-and-recovery.md) explains which stored records drive restart and why a saved read model is not an observer checkpoint.
+
 ## Find the implementation
 
 - `Core` contains the Orleans grains and application behaviour, grouped into areas such as `EventSequences`, `Observation`, `Projections` and `Namespaces`.
@@ -38,6 +42,12 @@ dotnet test Source/Kernel/Core.Specs/Core.Specs.csproj --configuration Release -
 ```
 
 For checks that exercise the client and kernel together, follow [integration tests](../integration-tests.md).
+
+## Write kernel log messages
+
+1. Name the subject of a Warning or Error in the message template: include the event store and namespace when available, plus the observer, projection, job, or connection the message concerns. A logging scope can add context, but it does not replace the template fields.
+2. Use Debug for a line written once per member of a fan-out, such as each observer, namespace, or partition. At Information or Warning, report the cause once instead. A client disconnect is Information once per disconnected connection; unsubscribing each reactor is Debug.
+3. A Warning or Error without an exception that repeats with identical structured values is written once per window and then counted. The summary repeats the full message. Keep the distinguishing values structured so that messages for different subjects are written separately. See [Repeated log entries](../../hosting/configuration/root-properties.md#repeated-log-entries) for the windows and limits.
 
 ## Contribution guides
 

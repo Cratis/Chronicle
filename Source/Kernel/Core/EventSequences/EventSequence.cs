@@ -210,9 +210,10 @@ public partial class EventSequence(
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Flushes any state accumulated since the last periodic write so a subsequent activation can warm-start from it.
-    /// Correctness does not depend on this write — <see cref="EventSequencesStorageProvider"/> rebuilds the state from
-    /// the event tail on activation — it only lets the next activation skip re-deriving the per-event-type tails.
+    /// Flushes any state accumulated since the last periodic write. The event tail can repair sequence numbers, but it
+    /// cannot recover the mutation epoch. This callback awaits the write even after the kernel shutdown drain deadline:
+    /// canceling a submitted storage request does not guarantee it won't commit after a newer activation saves its state.
+    /// Orleans still enforces its own deactivation timeout.
     /// </remarks>
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
     {

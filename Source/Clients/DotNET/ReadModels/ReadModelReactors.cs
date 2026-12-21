@@ -59,7 +59,7 @@ public class ReadModelReactors(
             generation = ++_generation;
             previous = _subscriptions.ToList();
             _subscriptions.Clear();
-            dispatcher = new(Options.MaxConcurrency, Options.MaxPendingInvocations);
+            dispatcher = new(Options.MaxConcurrency, Options.MaxPendingInvocations, Options.PendingInvocationsWaitTimeout, logger, TimeProvider.System);
 
             // Stop the dispatcher before disposing subscriptions, including during synchronous subscription setup.
             _subscriptions.Add(dispatcher);

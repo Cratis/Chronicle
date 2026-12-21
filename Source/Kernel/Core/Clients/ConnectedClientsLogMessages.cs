@@ -16,8 +16,11 @@ internal static partial class ConnectedClientsLogMessages
     [LoggerMessage(LogLevel.Information, "Restored client with connection identifier '{ConnectionId}', which the registry had lost while it stayed connected.")]
     internal static partial void ClientRestored(this ILogger<ConnectedClients> logger, string connectionId);
 
-    [LoggerMessage(LogLevel.Debug, "Disconnected client with connection identifier '{ConnectionId}'. Reason: {Reason}")]
+    [LoggerMessage(LogLevel.Information, "Disconnected client with connection identifier '{ConnectionId}'. Reason: {Reason}")]
     internal static partial void ClientDisconnected(this ILogger<ConnectedClients> logger, string connectionId, string reason);
+
+    [LoggerMessage(LogLevel.Debug, "Disconnect reported for unregistered client with connection identifier '{ConnectionId}'. Reason: {Reason}")]
+    internal static partial void ClientDisconnectWithoutRegistration(this ILogger<ConnectedClients> logger, string connectionId, string reason);
 
     [LoggerMessage(LogLevel.Warning, "Could not tell observer '{ObserverId}' that client '{ConnectionId}' was dropped. The observer watchdog hands it over instead.")]
     internal static partial void FailedToNotifyObserver(this ILogger<ClientDepartureNotifier> logger, string connectionId, string observerId, Exception exception);

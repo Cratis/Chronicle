@@ -65,7 +65,9 @@ static class RemovedWithExtensions
 
         targetRemovedWithJoin[eventTypeId] = new RemovedWithJoinDefinition
         {
-            Key = ApplyNamingPolicy(namingPolicy, key)
+            Key = ModelBoundCompositeKey.Read(attr) is { } compositeKey
+                ? ModelBoundCompositeKey.Build(eventType, compositeKey, namingPolicy)
+                : ApplyNamingPolicy(namingPolicy, key)
         };
     }
 

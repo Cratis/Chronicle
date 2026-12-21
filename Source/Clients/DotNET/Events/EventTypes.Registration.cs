@@ -96,8 +96,8 @@ public partial class EventTypes
     {
         var artifacts = CurrentArtifacts;
         var eventTypes = artifacts.EventTypes.Distinct().Select(type => artifacts is ExplicitArtifactCatalog catalog
-            ? catalog.GetEventDescriptorFor(type, _eventStore.Name)
-            : EventTypeDescriptor.FromDeclaration(type, _eventStore.Name)).ToArray();
+            ? catalog.GetEventDescriptorFor(type, _eventStoreName)
+            : EventTypeDescriptor.FromDeclaration(type, _eventStoreName)).ToArray();
         var duplicate = eventTypes
             .GroupBy(_ => _.EventType)
             .Where(_ => _.Count() > 1)
@@ -121,7 +121,8 @@ public partial class EventTypes
     {
         _adoptedDiscovery = null;
         _adoptedSchemaCopies = null;
-        var precise = _eventStore.Connection is IKernelCapabilities capabilities &&
+        var store = _eventStore ?? throw new InvalidOperationException("Event types can only be registered when they belong to an event store.");
+        var precise = store.Connection is IKernelCapabilities capabilities &&
             capabilities.Capabilities.Contains(KernelCapabilities.PreciseEventTypeSchemas);
         _schemasByEventType = _typesByEventType.ToFrozenDictionary(entry => entry.Key, entry => precise
             ? _jsonSchemaGenerator.Generate(entry.Value, this)
@@ -204,7 +205,7 @@ public partial class EventTypes
 
         return new()
         {
-            EventStore = _eventStore.Name,
+            EventStore = _eventStoreName,
             Types = registrations,
             DisableValidation = !_enableEventTypeGenerationValidation
         };

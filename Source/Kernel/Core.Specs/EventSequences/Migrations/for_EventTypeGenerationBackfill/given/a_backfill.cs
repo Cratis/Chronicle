@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Json;
@@ -18,6 +19,9 @@ public class a_backfill : Specification
 {
     protected static readonly EventTypeId TypeId = "backfilled-type";
     protected IStorage _storage;
+    protected IEventStoreNamespaceStorage _namespaceStorage;
+    protected EventStoreNamespaceName _namespace = EventStoreNamespaceName.Default;
+    protected IEnumerable<EventSequenceId> _listedSequences = [];
     protected IEventSequenceStorage _sequence;
     protected IEventTypesStorage _eventTypes;
     protected StoredEventGenerations _snapshot;
@@ -35,28 +39,44 @@ public class a_backfill : Specification
         _definition = new(TypeId, EventTypeOwner.Server, false, [new(1, first), new(2, second), new(3, third)], [new(1, 2, [], new JsonObject(), new JsonObject()), new(2, 3, [], new JsonObject { ["renamed"] = "value" }, new JsonObject { ["value"] = "renamed" })]);
         _snapshot = new(0, TypeId, "source", Subject.NotSet, 1, new Dictionary<EventTypeGeneration, string> { [1] = """{"value":"original","details":"keep me"}""", [2] = """{"value":"derived"}""" }, 0, "observed");
         _storage = Substitute.For<IStorage>();
-        _sequence = Substitute.For<IEventSequenceStorage>();
         _eventTypes = Substitute.For<IEventTypesStorage>();
-        var store = _storage.GetEventStore((Concepts.EventStoreName)"store");
+        var store = _storage.GetEventStore((EventStoreName)"store");
         store.EventTypes.Returns(_eventTypes);
-        store.GetNamespace((Concepts.EventStoreNamespaceName)"default").GetEventSequence(WellKnownEventSequences.EventLog).Returns(_sequence);
         _eventTypes.GetDefinition(TypeId).Returns(_ => _definition);
-        _sequence.GetStoredGenerations(0).Returns(_ => _snapshot);
-        _sequence.TryAddGenerations(Arg.Any<StoredEventGenerations>(), Arg.Any<IEnumerable<GenerationToAdd>>()).Returns(call =>
+        _namespaceStorage = store.GetNamespace(_namespace);
+        _namespaceStorage.GetEventSequences().Returns(_ => Task.FromResult(_listedSequences));
+        _sequence = RegisterSequence(EventSequenceId.Log);
+        var converter = new ExpandoObjectConverter(new TypeFormats());
+        _backfill = new(_storage, new EventTypeMigrations(_storage, converter), Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator());
+    }
+
+    protected IEventSequenceStorage RegisterSequence(EventSequenceId id, IEventStoreNamespaceStorage? namespaceStorage = null)
+    {
+        var sequence = Substitute.For<IEventSequenceStorage>();
+        (namespaceStorage ?? _namespaceStorage).GetEventSequence(id).Returns(sequence);
+        sequence.GetStoredGenerations(0).Returns(_ => _snapshot);
+        sequence.TryAddGenerations(Arg.Any<StoredEventGenerations>(), Arg.Any<IEnumerable<GenerationToAdd>>()).Returns(call =>
         {
             var observed = call.Arg<StoredEventGenerations>();
             _writes.Add(observed);
             _additions.AddRange(call.Arg<IEnumerable<GenerationToAdd>>());
             return _writeResult(observed);
         });
-        var cursor = Substitute.For<IEventCursor>();
-        cursor.MoveNext().Returns(true, false);
-        cursor.Current.Returns([new AppendedEvent(EventContext.From("store", "default", new(TypeId, 2), EventSourceType.Default, "source", EventStreamType.All, EventStreamId.Default, 0, CorrelationId.NotSet), new ExpandoObject())]);
-        _sequence.GetFromSequenceNumber(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>()).Returns(cursor);
-        var converter = new ExpandoObjectConverter(new TypeFormats());
-        _backfill = new(_storage, new EventTypeMigrations(_storage, converter), Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator());
+        sequence.GetFromSequenceNumber(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>()).Returns(_ => CreateCursor());
+        return sequence;
     }
 
-    protected Task Perform() => _backfill.Perform("store", "default", TypeId, NullLogger.Instance, CancellationToken.None);
+    protected Task Perform() => _backfill.Perform("store", _namespace, TypeId, NullLogger.Instance, CancellationToken.None);
     protected string AddedValue() => (string)((IDictionary<string, object?>)_additions[0].Content)["renamed"]!;
+
+    protected Task VerifyScansFromTheBeginning(int count, IEventSequenceStorage? sequence = null) =>
+        (sequence ?? _sequence).Received(count).GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: Arg.Any<IEnumerable<EventType>?>());
+
+    IEventCursor CreateCursor()
+    {
+        var cursor = Substitute.For<IEventCursor>();
+        cursor.MoveNext().Returns(true, false);
+        cursor.Current.Returns([new AppendedEvent(EventContext.From("store", _namespace, new(TypeId, 2), EventSourceType.Default, "source", EventStreamType.All, EventStreamId.Default, 0, CorrelationId.NotSet), new ExpandoObject())]);
+        return cursor;
+    }
 }

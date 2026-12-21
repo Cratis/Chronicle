@@ -57,6 +57,9 @@ public class ImportCommitWork(
     /// </summary>
     internal Func<EventSequenceId, EventSequenceNumber, HashSet<long>, CancellationToken, Task<Dictionary<long, AppendedEvent>>>? Recover { get; init; }
 
+    /// <summary>Gets the optional test pacing hook between checkpointed chunks.</summary>
+    internal Func<int, CancellationToken, Task>? AfterChunk { get; init; }
+
     /// <summary>
     /// Runs the work from wherever the import stands.
     /// </summary>
@@ -246,6 +249,11 @@ public class ImportCommitWork(
 
             // An operator failed the import, or its retention ran out; nothing more is committed.
             if (record.State != ImportState.Committing) return false;
+
+            if (AfterChunk is { } afterChunk && chunkIndex + 1 < record.ExpectedChunks)
+            {
+                await afterChunk(chunkIndex, cancellationToken);
+            }
         }
 
         return true;

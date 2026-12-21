@@ -24,7 +24,7 @@ public class when_mapping_exit_codes : for_Verdict.given.a_snapshot
     [Fact] void should_report_projection_lag_even_without_the_window() => Verdict.Compare(Input with { Projections = [], Settled = false }).ExitCode.ShouldEqual(1);
     [Fact] void should_report_reducer_lag_even_without_the_window() => Verdict.Compare(Input with { Reductions = [], Settled = false }).ExitCode.ShouldEqual(1);
     [Fact] void should_report_event_loss_even_without_the_window() => Verdict.Compare(Input with { Events = [], Settled = false }).ExitCode.ShouldEqual(1);
-    [Fact] void should_report_pending_jobs_even_without_the_window() => Verdict.Compare(Input with { PendingJobs = 1, Settled = false }).ExitCode.ShouldEqual(1);
+    [Fact] void should_report_pending_jobs_even_without_the_window() => Verdict.Compare(Input with { Jobs = [RunningJob], Settled = false }).ExitCode.ShouldEqual(1);
     [Fact] void should_report_in_flight_partitions_even_without_the_window() => Verdict.Compare(Input with { InFlightPartitions = 1, Settled = false }).ExitCode.ShouldEqual(1);
     [Fact] void should_report_content_violations_even_without_the_window() => Verdict.Compare(Input with { Events = [Input.Events[0] with { Payload = 8 }], Settled = false }).ExitCode.ShouldEqual(1);
 }

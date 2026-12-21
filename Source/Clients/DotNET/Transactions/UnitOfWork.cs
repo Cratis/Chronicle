@@ -694,20 +694,11 @@ public partial class UnitOfWork : IUnitOfWork
 
     sealed class LegacyStagedEvents : StagedEvents
     {
-        readonly Dictionary<EventSourceId, List<EventForEventSourceId>> _eventsBySource = [];
+        readonly List<EventForEventSourceId> _events = [];
 
-        public void Add(EventForEventSourceId @event)
-        {
-            if (!_eventsBySource.TryGetValue(@event.EventSourceId, out var events))
-            {
-                events = [];
-                _eventsBySource[@event.EventSourceId] = events;
-            }
+        public void Add(EventForEventSourceId @event) => _events.Add(@event);
 
-            events.Add(@event);
-        }
-
-        public override IEnumerable<EventForEventSourceId> GetEvents() => _eventsBySource.Values.SelectMany(_ => _);
+        public override IEnumerable<EventForEventSourceId> GetEvents() => _events;
     }
 
     sealed class OrderedStagedEvents(IReadOnlyList<EventForEventSourceId> events) : StagedEvents

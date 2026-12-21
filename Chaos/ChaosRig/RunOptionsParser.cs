@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Security.Cryptography;
+using Cratis.Chronicle.Configuration;
 
 namespace Cratis.Chronicle.Chaos;
 
@@ -24,7 +25,10 @@ internal static class RunOptionsParser
         var seed = values.TryGetValue("--seed", out var supplied) ? int.Parse(supplied, CultureInfo.InvariantCulture) : RandomNumberGenerator.GetInt32(int.MaxValue);
         var faults = ParseFaults(values.GetValueOrDefault("--faults", "all"));
         var output = values.GetValueOrDefault("--output", Path.Combine("Chaos", "runs", $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{seed}"));
-        return new(seed, Duration(values.GetValueOrDefault("--duration", "2m")), Duration(values.GetValueOrDefault("--settle", "60s")), faults, output, values.ContainsKey("--keep-containers"), values.ContainsKey("--self-test-violation"));
+
+        // Leave time to collect stable samples after the default fence expires. Explicit bounds remain useful for diagnosis.
+        var settle = values.TryGetValue("--settle", out var requested) ? Duration(requested) : TimeSpan.FromSeconds(ObservationDefaults.AbandonedDeliveryHold) + TimeSpan.FromMinutes(1);
+        return new(seed, Duration(values.GetValueOrDefault("--duration", "2m")), settle, faults, output, values.ContainsKey("--keep-containers"), values.ContainsKey("--self-test-violation"));
     }
 
     static Dictionary<string, string> Values(string[] args)

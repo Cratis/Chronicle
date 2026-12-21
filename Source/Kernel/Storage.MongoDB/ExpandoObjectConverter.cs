@@ -58,6 +58,8 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
 
         foreach (var element in document.Elements)
         {
+            if (IsShadowedByMongoDBKey(document, element)) continue;
+
             object? value;
             var name = GetNameForPropertyInExpandoObject(element);
 
@@ -261,6 +263,7 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
             var expandoObjectAsDictionary = expandoObject as IDictionary<string, object>;
             foreach (var element in document.Elements)
             {
+                if (IsShadowedByMongoDBKey(document, element)) continue;
                 expandoObjectAsDictionary[GetNameForPropertyInExpandoObject(element)] = ConvertUnknownSchemaTypeToClrType(element.Value)!;
             }
             return expandoObject;
@@ -357,4 +360,15 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
     }
 
     string GetNameForPropertyInBsonDocument(string name) => name.ToMongoDBPropertyName();
+
+    /// <summary>
+    /// Gets whether an authored "id" gives way to "_id" in the same document. Both become the same member, so a document holding
+    /// both (only a hand-made or corrupted one does) keeps "_id", the field every write path and filter treats as the identifier,
+    /// whichever comes first.
+    /// </summary>
+    /// <param name="document">The document holding the element.</param>
+    /// <param name="element">The element.</param>
+    /// <returns>True when the element is skipped.</returns>
+    bool IsShadowedByMongoDBKey(BsonDocument document, BsonElement element) =>
+        element.Name == "id" && document.Contains("_id");
 }

@@ -259,7 +259,7 @@ public partial class Observer
 
         if (await ConnectedClientsLocator.Find(GrainFactory, _subscription.SiloAddress, connectedClient.ConnectionId) is null)
         {
-            logger.WatchdogClientDisconnected(connectedClient.ConnectionId);
+            logger.WatchdogClientDisconnected(connectedClient.ConnectionId, _observerId, _observerKey.EventStore, _observerKey.Namespace);
             await PromoteSupersededRegistrationOrUnsubscribe();
         }
     }
@@ -301,7 +301,7 @@ public partial class Observer
             {
                 // Each restart starts a new replay job. A replay that keeps failing must not be restarted on every tick,
                 // so the next restart is held back by a growing delay (#5667).
-                logger.WatchdogReplayJobMissing();
+                logger.WatchdogReplayJobMissing(_observerId, _observerKey.EventStore, _observerKey.Namespace);
                 var attempt = _replayRestarts.Record(StalledJobsTimeProvider.GetUtcNow());
                 if (attempt > 1)
                 {
@@ -321,7 +321,7 @@ public partial class Observer
                 return false;
             }
 
-            logger.WatchdogCatchupJobMissing();
+            logger.WatchdogCatchupJobMissing(_observerId, _observerKey.EventStore, _observerKey.Namespace);
             await TransitionTo<Routing>();
             return true;
         }
