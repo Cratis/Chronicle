@@ -41,7 +41,7 @@ public class and_the_handler_fails : given.a_command_pipeline
         correlationId.ShouldEqual(_correlationId.Value);
         messages.ShouldEqual<string>([Arc.ExceptionDetailRedactor.RedactedMessage]);
         stackTrace.ShouldBeEmpty();
-        logger.Entries.Any(entry => ReferenceEquals(entry.Exception, exception) && entry.CorrelationId == correlationId).ShouldBeTrue();
+        logger.Entries.Exists(entry => ReferenceEquals(entry.Exception, exception) && entry.CorrelationId == correlationId).ShouldBeTrue();
     }
 
     async Task<(bool Success, Guid CorrelationId, IList<string> Messages, string StackTrace)> Execute()

@@ -33,6 +33,7 @@ public static class GrpcServiceRegistrations
         {
             // Use the same host environment that enables ASP.NET Core's developer exception page.
             grpc.EnableDetailedErrors = provider.GetService<IHostEnvironment>()?.IsDevelopment() is true;
+
             // Without this the server keeps ASP.NET Core's 4 MB receive limit while the clients allow themselves 100 MB.
             grpc.MaxReceiveMessageSize = chronicle.Value.MaxReceiveMessageSize;
             grpc.MaxSendMessageSize = chronicle.Value.MaxSendMessageSize;
