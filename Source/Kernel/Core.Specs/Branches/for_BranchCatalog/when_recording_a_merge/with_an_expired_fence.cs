@@ -15,7 +15,7 @@ public class with_an_expired_fence : given.a_branch_catalog
     {
         await StartSimulation();
         _token = (await _catalog.BeginMerge(_scope)).Token;
-        _clock.Now += BranchCatalog.MergeFenceLifetime;
+        _clock.Advance(BranchCatalog.MergeFenceLifetime);
         _appended.Clear();
     }
 

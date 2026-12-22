@@ -14,13 +14,14 @@ public class when_configuring_a_dial_and_another_silo_takes_the_inbox : given.a_
         using var otherSilo = CreateRegistry();
         var binding = Binding();
         _beforeDialAppend = () => otherSilo.Bind(binding);
-        _failure = await Catch.Exception(() => _registry.ConfigureDial(new FederationDialOptions
+        var dial = new FederationDialOptions
         {
             Enabled = true,
             EventStore = binding.TargetEventStore,
             Namespace = binding.TargetNamespace,
             LogicalSource = binding.LogicalSource
-        }));
+        };
+        _failure = await Catch.Exception(() => _registry.ConfigureDial(dial, false));
     }
 
     [Fact] void should_refuse_to_overwrite_the_other_links_inbox() =>

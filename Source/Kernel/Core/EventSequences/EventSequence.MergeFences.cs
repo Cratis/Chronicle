@@ -13,14 +13,20 @@ public partial class EventSequence
 {
     static readonly TimeSpan _mergeFenceLease = TimeSpan.FromMinutes(5);
 
-    readonly Dictionary<Guid, (HashSet<EventSourceId> Sources, DateTimeOffset Expires)> _mergeFences = [];
+    readonly Dictionary<Guid, (HashSet<EventSourceId> Sources, long RenewedAt)> _mergeFences = [];
+    readonly Dictionary<Guid, long> _lapsedMergeFences = [];
     Guid? _mergeAppendToken;
 
     /// <inheritdoc/>
     public Task<IReadOnlyCollection<EventSourceId>> FenceForMerge(Guid token, IReadOnlyCollection<EventSourceId> eventSources)
     {
-        var now = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetTimestamp();
         DropExpiredMergeFences(now);
+        if (_lapsedMergeFences.ContainsKey(token))
+        {
+            return Task.FromResult(eventSources);
+        }
+
         var sources = eventSources.ToHashSet();
         if (_mergeFences.TryGetValue(token, out var existing))
         {
@@ -40,7 +46,7 @@ public partial class EventSequence
     /// <inheritdoc/>
     public async Task<IdempotentAppendManyResult> AppendMergeBatch(Guid token, IEnumerable<EventToAppend> events, IReadOnlyList<IdempotencyKey?> idempotencyKeys, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScopes concurrencyScopes)
     {
-        var now = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetTimestamp();
         DropExpiredMergeFences(now);
         var batch = events.ToArray();
         if (!_mergeFences.TryGetValue(token, out var fence) || batch.Any(@event => !fence.Sources.Contains(@event.EventSourceId)))
@@ -49,6 +55,11 @@ public partial class EventSequence
         }
 
         KeepMergeFence(token, fence.Sources, now);
+        if (batch.Length == 0)
+        {
+            return new(AppendManyResult.Success(correlationId, []));
+        }
+
         _mergeAppendToken = token;
         try
         {
@@ -69,28 +80,40 @@ public partial class EventSequence
 
     bool IsFencedByMerge(EventSourceId source)
     {
-        DropExpiredMergeFences(_timeProvider.GetUtcNow());
+        DropExpiredMergeFences(_timeProvider.GetTimestamp());
         return _mergeFences.Any(fence => fence.Key != _mergeAppendToken && fence.Value.Sources.Contains(source));
     }
 
     bool HasLiveMergeFence()
     {
-        DropExpiredMergeFences(_timeProvider.GetUtcNow());
+        DropExpiredMergeFences(_timeProvider.GetTimestamp());
         return _mergeFences.Count > 0;
     }
 
-    void KeepMergeFence(Guid token, HashSet<EventSourceId> sources, DateTimeOffset now)
+    void KeepMergeFence(Guid token, HashSet<EventSourceId> sources, long now)
     {
-        _mergeFences[token] = (sources, now + _mergeFenceLease);
+        _mergeFences[token] = (sources, now);
         DelayDeactivation(_mergeFenceLease);
     }
 
-    void DropExpiredMergeFences(DateTimeOffset now)
+    void DropExpiredMergeFences(long now)
     {
-        if (_mergeFences.Count == 0) return;
+        PruneLapsedTokens(now);
         foreach (var (token, fence) in _mergeFences)
         {
-            if (fence.Expires <= now) _mergeFences.Remove(token);
+            if (_timeProvider.GetElapsedTime(fence.RenewedAt, now) >= _mergeFenceLease)
+            {
+                _mergeFences.Remove(token);
+                _lapsedMergeFences[token] = now;
+            }
+        }
+    }
+
+    void PruneLapsedTokens(long now)
+    {
+        foreach (var (token, lapsedAt) in _lapsedMergeFences)
+        {
+            if (_timeProvider.GetElapsedTime(lapsedAt, now) >= _mergeFenceLease) _lapsedMergeFences.Remove(token);
         }
     }
 }
