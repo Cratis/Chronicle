@@ -262,16 +262,6 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         var id = GetIdString(key);
         await using var scope = await OpenActiveScope();
 
-        if (mode == SinkWriteMode.ExactlyOnceRootJoins)
-        {
-            mode = SinkWriteMode.Always;
-            if (HasRootJoinLayout && eventSequenceNumber.IsActualValue &&
-                RootJoinClaim(key, changeset.Incoming, eventSequenceNumber) is { } claim && await EnsureAppliedPositions())
-            {
-                return await ApplyCycle(new CycleWrite { Scope = scope, Key = key, Id = id, Changeset = changeset, SequenceNumber = eventSequenceNumber, Mode = mode }, claim);
-            }
-        }
-
         if (changeset.HasBeenRemoved())
         {
             await RemoveEntry(scope, id);

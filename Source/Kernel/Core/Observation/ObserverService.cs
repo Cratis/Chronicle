@@ -89,7 +89,14 @@ public class ObserverService(
     });
 
     /// <inheritdoc/>
-    public Task BeginReplayPartitionFor(ObserverDetails observerDetails, Key partition) => Run(observerDetails, true, () => ForEachReplayHandler(handler => handler.BeginReplayPartitionFor(observerDetails, partition)));
+    public Task BeginReplayPartitionFor(ObserverDetails observerDetails, Key partition) => Run(observerDetails, true, async () =>
+    {
+        var results = await Task.WhenAll(replayHandlers.Select(handler => handler.BeginReplayPartitionFor(observerDetails, partition)));
+        if (observerDetails.Type == ObserverType.Projection)
+        {
+            EnsureReplayStarted(results);
+        }
+    });
 
     /// <inheritdoc/>
     public Task EndReplayPartitionFor(ObserverDetails observerDetails, Key partition) => Run(observerDetails, true, () => ForEachReplayHandler(handler => handler.EndReplayPartitionFor(observerDetails, partition)));

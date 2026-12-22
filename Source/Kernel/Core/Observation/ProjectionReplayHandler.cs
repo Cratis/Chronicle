@@ -241,8 +241,6 @@ public class ProjectionReplayHandler(
 
         if (partition is not null && projection.SupportsExactlyOnceJoinWrites)
         {
-            // Replay start awaits this hook. The observer service discards handler results, so propagate a clear
-            // failure as an exception: starting the steps with a stale ledger would silently skip events.
             if (binding is not null)
             {
                 await binding.Pipeline.ClearAppliedPartition(partition);
@@ -253,7 +251,7 @@ public class ProjectionReplayHandler(
                 var sink = await namespaceStorage.Sinks.GetWithoutProvisioning(projection.ReadModel);
                 if (await sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins))
                 {
-                    await sink.ClearAppliedPartition(partition);
+                    await sink.ClearAppliedPartition(partition, new(projection.Identifier, projection.EventSequenceId));
                 }
             }
         }

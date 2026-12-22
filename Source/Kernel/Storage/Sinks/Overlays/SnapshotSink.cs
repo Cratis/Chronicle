@@ -67,7 +67,7 @@ public class SnapshotSink(
     public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => inner.CanGuaranteeExactlyOnceWrites(write);
 
     /// <inheritdoc/>
-    public Task ClearAppliedPartition(Key partition) => inner.ClearAppliedPartition(partition);
+    public Task ClearAppliedPartition(Key partition, ProjectionSinkWriter writer) => inner.ClearAppliedPartition(partition, writer);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => inner.EnsureProvenance();
@@ -145,6 +145,14 @@ public class SnapshotSink(
 
         await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
         return await inner.ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode);
+    }
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyRootJoinChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, ProjectionSinkWriter writer)
+    {
+        // Preserving fork-point copies does not split the write to the origin: forward the entire cycle and its outcome.
+        await PreserveForBranches(key, changeset, eventSequenceNumber, SinkWriteMode.ExactlyOnceRootJoins);
+        return await inner.ApplyRootJoinChanges(key, changeset, eventSequenceNumber, writer);
     }
 
     /// <inheritdoc/>

@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.Sinks;
@@ -42,6 +43,25 @@ public class when_selecting_a_write_mode_for_root_joins : given.a_save_changes_s
             ((EventId)call.GetArguments()[1]!).Name == "SinkCannotWriteExactlyOnce").ShouldEqual(1);
     }
 
+    [Fact]
+    public async Task should_write_exactly_once_after_a_transient_capability_check_failure()
+    {
+        _projection.SupportsExactlyOnceJoinWrites.Returns(true);
+        _projection.EventSequenceId.Returns(EventSequenceId.Log);
+        var writer = new ProjectionSinkWriter(_projection.Identifier, EventSequenceId.Log);
+        var sink = Substitute.For<ISink>();
+        var failure = new InvalidOperationException("injected");
+        sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins).Returns(Task.FromException<bool>(failure), Task.FromResult(true));
+        sink.ApplyRootJoinChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), writer)
+            .Returns(SinkWriteResult.Applied([]));
+        var step = new SaveChanges(sink, Substitute.For<IChangesetStorage>(), true, _logger);
+
+        (await Catch.Exception(() => step.Perform(_projection, _context))).ShouldEqual(failure);
+        await step.Perform(_projection, _context);
+
+        await sink.Received(1).ApplyRootJoinChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), writer);
+    }
+
     [Theory]
     [InlineData(true, true, false, SinkWriteMode.ExactlyOnceRootJoins)]
     [InlineData(true, true, true, SinkWriteMode.ExactlyOnceRootJoins)]
@@ -55,6 +75,8 @@ public class when_selecting_a_write_mode_for_root_joins : given.a_save_changes_s
         sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins).Returns(capable);
         var mode = SinkWriteMode.FencedGlobal;
         sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Do<SinkWriteMode>(value => mode = value))
+            .Returns(SinkWriteResult.Applied([]));
+        sink.ApplyRootJoinChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Do<ProjectionSinkWriter>(_ => mode = SinkWriteMode.ExactlyOnceRootJoins))
             .Returns(SinkWriteResult.Applied([]));
         var step = new SaveChanges(sink, Substitute.For<IChangesetStorage>(), enabled, Substitute.For<ILogger<SaveChanges>>());
 

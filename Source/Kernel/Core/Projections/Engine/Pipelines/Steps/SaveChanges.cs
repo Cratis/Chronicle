@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
@@ -23,8 +24,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     readonly ILogger<SaveChanges> _logger;
     readonly IProjectionFuturesStore? _projectionFutures;
     readonly ReadModelContainerName? _changesetContainer;
-    readonly Lazy<Task<bool>> _sinkWritesDocumentExactlyOnce;
-    readonly Lazy<Task<bool>> _sinkWritesRootJoinsExactlyOnce;
+    readonly ConcurrentDictionary<ExactlyOnceWrite, Lazy<Task<bool>>> _sinkCapabilities = new();
     int _reportedSinkCannotWriteExactlyOnce;
 
     /// <summary>
@@ -58,8 +58,6 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         _logger = logger;
         _projectionFutures = futuresStore;
         _changesetContainer = changesetContainer;
-        _sinkWritesDocumentExactlyOnce = new(() => sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document));
-        _sinkWritesRootJoinsExactlyOnce = new(() => sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins));
     }
 
     /// <summary>
@@ -234,6 +232,11 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     async Task<SinkWriteResult> ApplyToSink(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
     {
         var mode = await WriteModeFor(projection, context);
+        if (mode == SinkWriteMode.ExactlyOnceRootJoins)
+        {
+            return await _sink.ApplyRootJoinChanges(context.Key, context.Changeset, context.Event.Context.SequenceNumber, new(projection.Identifier, projection.EventSequenceId));
+        }
+
         return foldedFutureSaves.Length > 0
             ? await _sink.ApplyChangesImmediatelyWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
             : await _sink.ApplyChangesWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
@@ -328,7 +331,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         if (_guardWritesOnWatermark && (projection.SupportsExactlyOnceWrites || projection.SupportsExactlyOnceJoinWrites))
         {
             var rootJoins = projection.SupportsExactlyOnceJoinWrites;
-            if (await (rootJoins ? _sinkWritesRootJoinsExactlyOnce : _sinkWritesDocumentExactlyOnce).Value)
+            if (await SinkCanGuaranteeExactlyOnce(rootJoins ? ExactlyOnceWrite.RootJoins : ExactlyOnceWrite.Document))
             {
                 return rootJoins ? SinkWriteMode.ExactlyOnceRootJoins : SinkWriteMode.ExactlyOnce;
             }
@@ -352,5 +355,19 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         return _guardWritesOnWatermark && projection.IsEventSourceKeyed && !context.IsNewInstance
             ? SinkWriteMode.OnlyWhenAdvancingWatermark
             : SinkWriteMode.Always;
+    }
+
+    async Task<bool> SinkCanGuaranteeExactlyOnce(ExactlyOnceWrite write)
+    {
+        var check = _sinkCapabilities.GetOrAdd(write, static (kind, sink) => new(() => sink.CanGuaranteeExactlyOnceWrites(kind)), _sink);
+        try
+        {
+            return await check.Value;
+        }
+        catch
+        {
+            _sinkCapabilities.TryRemove(new KeyValuePair<ExactlyOnceWrite, Lazy<Task<bool>>>(write, check));
+            throw;
+        }
     }
 }

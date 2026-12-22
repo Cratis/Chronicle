@@ -61,8 +61,9 @@ public interface ISink
     /// Clears the position recorded by the sink for a root-join partition before starting its replay.
     /// </summary>
     /// <param name="partition">The observer partition to replay.</param>
+    /// <param name="writer">The projection and sequence whose position to clear.</param>
     /// <returns>The clear operation, or a completed task when the sink keeps no root-join positions.</returns>
-    Task ClearAppliedPartition(Key partition) => Task.CompletedTask;
+    Task ClearAppliedPartition(Key partition, ProjectionSinkWriter writer) => Task.CompletedTask;
 
     /// <summary>
     /// Revalidates database provenance before a retained pipeline starts another operation.
@@ -241,6 +242,17 @@ public interface ISink
     /// <returns>The requested write's outcome and failures from it and drained buffered writes.</returns>
     async Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
         SinkWriteResult.Applied(await ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode));
+
+    /// <summary>
+    /// Apply a root-join cycle and record its event position atomically.
+    /// </summary>
+    /// <param name="key">Key of the read model to upsert.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
+    /// <param name="writer">The projection and sequence owning the applied position.</param>
+    /// <returns>The write result.</returns>
+    Task<SinkWriteResult> ApplyRootJoinChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, ProjectionSinkWriter writer) =>
+        throw new NotSupportedException();
 
     /// <summary>
     /// Begin bulk operation mode.

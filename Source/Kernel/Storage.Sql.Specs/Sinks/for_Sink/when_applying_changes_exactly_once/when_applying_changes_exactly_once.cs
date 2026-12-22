@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Properties;
@@ -25,6 +26,8 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_applying_changes_exac
 public abstract class when_applying_changes_exactly_once<THarness> : a_cycle_with_failure_injection<THarness>
     where THarness : ISqlSinkHarness
 {
+    static readonly ProjectionSinkWriter _writer = new("projection", EventSequenceId.Log);
+
     [Theory]
     [InlineData("J", 10, true, 20)]
     [InlineData("R", 10, true, 20)]
@@ -93,7 +96,7 @@ public abstract class when_applying_changes_exactly_once<THarness> : a_cycle_wit
             {
                 // A second SQLite connection cannot write through this transaction's lock. Inject the unique-key
                 // conflict on its own connection and let rollback remove the injected competing row.
-                var hash = SinkAppliedPosition.Digest("incoming");
+                var hash = Sink.RootJoinPartitionKey((Key)"incoming", _writer);
                 var stored = unchecked((long)((ulong)competingSequence ^ (1UL << 63)));
                 await ExecuteOn(command, $"INSERT INTO {WellKnownTableNames.SinkAppliedPositions} (ReadModelKey, PartitionKey, ReadModel, Partition, EventSequenceNumber) SELECT ReadModelKey, '{hash}', ReadModel, 'incoming', {stored} FROM {WellKnownTableNames.SinkAppliedPositions} WHERE Partition = 'seed'");
             }
@@ -117,13 +120,35 @@ public abstract class when_applying_changes_exactly_once<THarness> : a_cycle_wit
         await Deliver(_sink, "R", "R", 20, Set(("x", 20)));
         await Deliver(_sink, "N", "N", 30, Set(("x", 30)));
 
-        await _sink.ClearAppliedPartition(new Key("R", ArrayIndexers.NoIndexers));
+        await _sink.ClearAppliedPartition(new Key("R", ArrayIndexers.NoIndexers), _writer);
 
         (await Deliver(_sink, "R", "R", 10, Set(("x", 11)))).IsSuperseded.ShouldBeFalse();
         (await Value("R")).ShouldEqual(11);
         (await Deliver(_sink, "R", "R", 20, Set(("x", 21)))).IsSuperseded.ShouldBeFalse();
         (await Value("R")).ShouldEqual(21);
         (await Deliver(_sink, "N", "N", 30, Set(("x", -1)))).IsSuperseded.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_apply_and_clear_positions_independently_for_each_writer(bool differentProjection)
+    {
+        var otherWriter = differentProjection
+            ? _writer with { ProjectionId = "another-projection" }
+            : _writer with { EventSequenceId = "another-sequence" };
+        var partition = new Key("X", ArrayIndexers.NoIndexers);
+        await Deliver(_sink, "X", "row", 100, Set(("x", 1)));
+        (await Value("row")).ShouldEqual(1);
+        (await _sink.ApplyRootJoinChanges((Key)"row", ChangesFor("X", 100, Set(("x", 2))), 100, otherWriter)).IsSuperseded.ShouldBeFalse();
+        (await Value("row")).ShouldEqual(2);
+        (await Deliver(_sink, "X", "row", 100, Set(("x", -1)))).IsSuperseded.ShouldBeTrue();
+
+        await _sink.ClearAppliedPartition(partition, _writer);
+
+        (await _sink.ApplyRootJoinChanges((Key)"row", ChangesFor("X", 100, Set(("x", -1))), 100, otherWriter)).IsSuperseded.ShouldBeTrue();
+        (await Deliver(_sink, "X", "row", 100, Set(("x", 3)))).IsSuperseded.ShouldBeFalse();
+        (await Value("row")).ShouldEqual(3);
     }
 
     [Theory]
@@ -183,16 +208,19 @@ public abstract class when_applying_changes_exactly_once<THarness> : a_cycle_wit
     }
 
     protected static Task<SinkWriteResult> Deliver(ISink sink, string partition, string key, ulong sequence, params Change[] changes) =>
-        Write(sink, partition, key, sequence, SinkWriteMode.ExactlyOnceRootJoins, changes);
+        sink.ApplyRootJoinChanges((Key)key, ChangesFor(partition, sequence, changes), sequence, _writer);
 
     protected async Task<int> Value(string key) => Convert.ToInt32((await Row(key))!["x"]);
 
-    static Task<SinkWriteResult> Write(ISink sink, string partition, string key, ulong sequence, SinkWriteMode mode, params Change[] changes)
+    static Task<SinkWriteResult> Write(ISink sink, string partition, string key, ulong sequence, SinkWriteMode mode, params Change[] changes) =>
+        sink.ApplyChangesWithResult((Key)key, ChangesFor(partition, sequence, changes), sequence, mode);
+
+    static IChangeset<AppendedEvent, ExpandoObject> ChangesFor(string partition, ulong sequence, params Change[] changes)
     {
         var incoming = new AppendedEvent(EventContext.Empty with { EventSourceId = partition, SequenceNumber = sequence }, new ExpandoObject());
         var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
         changeset.Incoming.Returns(incoming);
         changeset.Changes.Returns(changes);
-        return sink.ApplyChangesWithResult(new Key(key, ArrayIndexers.NoIndexers), changeset, sequence, mode);
+        return changeset;
     }
 }

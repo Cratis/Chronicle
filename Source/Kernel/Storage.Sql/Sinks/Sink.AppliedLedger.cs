@@ -1,6 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
+using System.Globalization;
+using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
@@ -19,7 +22,7 @@ public partial class Sink
     bool HasRootJoinLayout => _compositeKey is null && !_columns.Any(column => column.IsCompositeKey);
 
     /// <inheritdoc/>
-    public async Task ClearAppliedPartition(Key partition)
+    public async Task ClearAppliedPartition(Key partition, ProjectionSinkWriter writer)
     {
         if (!await CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins))
         {
@@ -27,14 +30,43 @@ public partial class Sink
         }
 
         await using var scope = await OpenActiveScope();
-        var partitionKey = SinkAppliedPosition.Digest($"{partition}");
+        var partitionKey = RootJoinPartitionKey(partition, writer);
         await RootJoinPositionsFor(scope.DbContext, scope.DbContext.TableName)
             .Where(position => position.PartitionKey == partitionKey).ExecuteDeleteAsync();
+    }
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyRootJoinChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, ProjectionSinkWriter writer)
+    {
+        if (RootJoinClaim(key, changeset.Incoming, eventSequenceNumber) is { } claim &&
+            await CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins))
+        {
+            await using var scope = await OpenActiveScope();
+            return await ApplyCycle(new CycleWrite
+            {
+                Scope = scope,
+                Key = key,
+                Id = GetIdString(key),
+                Changeset = changeset,
+                SequenceNumber = eventSequenceNumber,
+                Mode = SinkWriteMode.Always
+            }, (claim.Partition, claim.Position, writer));
+        }
+
+        return await ApplyChangesWithResult(key, changeset, eventSequenceNumber, SinkWriteMode.Always);
     }
 
     static string RootJoinContainerKey(string table) =>
         // Document keys contain only hex digits. Join keys have a distinct prefix and fit the same indexed column.
         $"J{SinkAppliedPosition.Digest(table)[..63]}";
+
+    internal static string RootJoinPartitionKey(Key partition, ProjectionSinkWriter writer)
+    {
+        var projection = writer.ProjectionId.Value;
+        var sequence = writer.EventSequenceId.Value;
+        // Length prefixes keep the three values unambiguous even when their text contains separators.
+        return SinkAppliedPosition.Digest(string.Create(CultureInfo.InvariantCulture, $"{projection.Length}:{projection}{sequence.Length}:{sequence}{partition}"));
+    }
 
     static IQueryable<SinkAppliedPosition> RootJoinPositionsFor(ReadModelDbContext context, string table)
     {
@@ -52,6 +84,11 @@ public partial class Sink
 
     static (Key Partition, EventSequenceNumber Position)? RootJoinClaim(Key key, AppendedEvent? incoming, EventSequenceNumber sequenceNumber)
     {
+        if (!sequenceNumber.IsActualValue)
+        {
+            return null;
+        }
+
         if (incoming is null || key.Kind == KeyKind.Composite)
         {
             return null;
@@ -62,7 +99,7 @@ public partial class Sink
         return ((Key)incoming.Context.EventSourceId, original.IsActualValue ? original : sequenceNumber);
     }
 
-    sealed class RootJoinPositions(ReadModelDbContext context) : IAppliedPositions
+    sealed class RootJoinPositions(ReadModelDbContext context, ProjectionSinkWriter writer) : IAppliedPositions
     {
         public async Task<EventSequenceNumber> Get(ReadModelIdentifier readModel, Key partition)
         {
@@ -88,13 +125,13 @@ public partial class Sink
             }
 
             var table = readModel.Value;
-            context.SinkAppliedPositions.Add(new(RootJoinContainerKey(table), SinkAppliedPosition.Digest($"{partition}"), table, $"{partition}", stored));
+            context.SinkAppliedPositions.Add(new(RootJoinContainerKey(table), RootJoinPartitionKey(partition, writer), table, $"{partition}", stored));
             await context.SaveChangesAsync();
         }
 
         IQueryable<SinkAppliedPosition> For(ReadModelIdentifier readModel, Key partition)
         {
-            var key = SinkAppliedPosition.Digest($"{partition}");
+            var key = RootJoinPartitionKey(partition, writer);
             return RootJoinPositionsFor(context, readModel.Value).Where(position => position.PartitionKey == key);
         }
     }

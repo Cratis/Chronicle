@@ -61,16 +61,39 @@ public class ReplayObserverPartition(
     protected override async Task OnBeforeStartingJobSteps()
     {
         await EnsureReplaySupported();
-        await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+        if (Request.ObserverType == ObserverType.Projection)
+        {
+            await ClearAppliedPartition();
+        }
+        else
+        {
+            await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+        }
     }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// Only the admission check is repeated: a persisted partition replay of a projection whose stored definition is
-    /// globally scoped must not continue writing into the shared sink. The replay itself is not begun again, so
-    /// reactors and reducers are not told twice that their partition replay started.
-    /// </remarks>
     protected override Task OnBeforeResumingJobSteps() => EnsureReplaySupported();
+
+    /// <inheritdoc/>
+    protected override async Task OnBeforeDispatchingJobSteps(JobStepDispatchContext context)
+    {
+        if (Request.ObserverType != ObserverType.Projection || State.ReplayPartitionLedgerCleared)
+        {
+            return;
+        }
+
+        // Older job documents have no flag. Choreography persists Scheduled before dispatching a step;
+        // a step that was already dispatched must not have its position reset on resume.
+        var steps = await Storage.JobSteps.GetForJob(JobId);
+        steps.RethrowError();
+        if (steps.AsT0.Any(step => step.Status is JobStepStatus.Scheduled or JobStepStatus.Running or JobStepStatus.CompletedSuccessfully or JobStepStatus.CompletedWithFailure ||
+            step.StatusChanges.Any(change => change.Status is JobStepStatus.Scheduled or JobStepStatus.Running)))
+        {
+            return;
+        }
+
+        await ClearAppliedPartition();
+    }
 
     /// <inheritdoc/>
     protected override async Task<bool> CanResume()
@@ -224,6 +247,21 @@ public class ReplayObserverPartition(
         {
             // Without a known held-back position or proof of full coverage, catch-up must start at First.
             return (EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable);
+        }
+    }
+
+    async Task ClearAppliedPartition()
+    {
+        await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+        State.ReplayPartitionLedgerCleared = true;
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch
+        {
+            State.ReplayPartitionLedgerCleared = false;
+            throw;
         }
     }
 

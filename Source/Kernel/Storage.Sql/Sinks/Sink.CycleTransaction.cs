@@ -68,7 +68,7 @@ public partial class Sink
     static bool IsVerifyDrift(bool verifying, Exception exception) =>
         verifying && IsMissingReceiptTable(exception);
 
-    async Task<SinkWriteResult> ApplyCycle(CycleWrite write, (Key Partition, EventSequenceNumber Position)? claim = null)
+    async Task<SinkWriteResult> ApplyCycle(CycleWrite write, (Key Partition, EventSequenceNumber Position, ProjectionSinkWriter Writer)? claim = null)
     {
         var nonJoinedChanges = write.Changeset.Changes
             .Where(c => c is not Joined and not ChildRemovedFromAll)
@@ -82,7 +82,7 @@ public partial class Sink
 
             var directOutcome = DirectWriteOutcome.NoWrite;
             var applied = await ExactlyOnceApplication.ApplyOnce(
-                new RootJoinPositions(write.Scope.DbContext),
+                new RootJoinPositions(write.Scope.DbContext, position.Writer),
                 write.Scope.DbContext.TableName,
                 position.Partition,
                 position.Position,

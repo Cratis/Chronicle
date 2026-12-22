@@ -87,7 +87,7 @@ public partial class ProjectionPipeline(
         if (await sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins))
         {
             await EnsureProvenance();
-            await sink.ClearAppliedPartition(partition);
+            await sink.ClearAppliedPartition(partition, new(projection.Identifier, projection.EventSequenceId));
         }
     }
 
