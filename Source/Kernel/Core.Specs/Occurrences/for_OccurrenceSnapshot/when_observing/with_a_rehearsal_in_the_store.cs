@@ -22,7 +22,8 @@ public class with_a_rehearsal_in_the_store : given.a_durable_snapshot
         var rehearsal = BranchScope.ForRehearsal(_namespace, "Staging").ScopedNamespace;
         var own = new InMemorySequence(_storeName, rehearsal, EventSequenceId.Log, Substitute.For<IIdentityStorage>());
         var rehearsalStorage = Substitute.For<IEventStoreNamespaceStorage>();
-        rehearsalStorage.GetEventSequence(EventSequenceId.Log).Returns(BranchEventSequences.For(rehearsal, EventSequenceId.Log, own, () => _store));
+        var sequence = BranchEventSequences.For(rehearsal, EventSequenceId.Log, own, () => _store);
+        rehearsalStorage.GetEventSequence(EventSequenceId.Log).Returns(sequence);
         _store.GetNamespace(rehearsal).Returns(rehearsalStorage);
         _store.Namespaces.GetAll().Returns(Task.FromResult<IEnumerable<NamespaceState>>([
             new(_namespace, DateTimeOffset.UnixEpoch), new(rehearsal, DateTimeOffset.UnixEpoch)]));

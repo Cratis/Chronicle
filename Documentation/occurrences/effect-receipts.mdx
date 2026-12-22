@@ -66,6 +66,15 @@ Without protected reads, the unit records `NoEvents` through the receipt-only op
 
 An append refused before the atomic write records no receipt. A transport failure can instead leave the outcome unknown, so look up the receipt before retrying. Classify the failure before deciding whether to record a permanent refusal: concurrency conflicts, transport failures and handler exceptions must remain retryable rather than being sealed as successful no-event effects.
 
+## Receipts in branches and rehearsals
+
+A [rehearsal or branch](../rehearsals/index.mdx) records and looks up its own receipts, and an application-scoped occurrence lists them beside the receipts of the other namespaces.
+
+- A receipt recorded in the origin is not found in the rehearsal or branch. An effect the origin has already settled can therefore run again there and append its events again.
+- Merging copies events, not receipts, and then deletes what the rehearsal or branch stored. If the same occurrence is delivered in the origin afterwards, its effect finds no receipt and can append the events again.
+
+Do not merge a rehearsal or branch that settled effects of occurrences the origin also handles.
+
 ## Response and recovery limits
 
 - A response is optional opaque JSON, limited to 64 KiB of serialized UTF-8. Oversized responses throw `EffectReceiptResponseTooLarge` before transport.
