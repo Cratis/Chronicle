@@ -376,11 +376,7 @@ var hostBuilder = builder.Host
     _.ValidateScopes = false;
     _.ValidateOnBuild = false;
 })
-.AddCratisArc(options =>
-{
-    options.GeneratedApis.RoutePrefix = "api";
-    options.GeneratedApis.SegmentsToSkipForRoute = 2;
-})
+.AddCratisArc(KernelHostComposition.ConfigureArc)
 .AddCratisMongoDB(
    configureOptions: mongo =>
    {

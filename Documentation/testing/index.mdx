@@ -62,9 +62,9 @@ Use these references for Chronicle-only specs. `Cratis.Chronicle.Testing` brings
 
 ### Application hosts that reference Testing
 
-If your application host references `Cratis.Chronicle.Testing`, register the Chronicle client as usual. Testing keeps kernel commands and queries out of the application's Arc endpoints without changing application commands, queries, or authorization policies. Registration order between Arc and Chronicle does not matter.
+Referencing `Cratis.Chronicle.Testing` does not expose the kernel's commands or queries through your application's Arc endpoints, even if you don't register the Chronicle client. Only hosts that run the Chronicle kernel opt in to its artifacts. Application commands, queries, and authorization policies are unchanged.
 
-A dependency-injection container that also hosts the kernel keeps its kernel commands and queries. The kernel still needs them to dispatch its own work through Arc. This includes the in-process silo used by the xUnit fixtures. Chronicle identifies that host through the kernel's administrator authorization policy, regardless of registration order.
+A dependency-injection container that also hosts the kernel keeps its kernel commands and queries. The kernel still needs them to dispatch its own work through Arc. This includes the in-process silo used by the xUnit fixtures. The Chronicle client also uses the kernel's administrator authorization policy to recognize a shared kernel host, regardless of registration order.
 
 For custom Arc providers, register individual `ICommandHandlerProvider` and `IQueryPerformerProvider` implementations. Do not replace the `IInstancesOf<ICommandHandlerProvider>` or `IInstancesOf<IQueryPerformerProvider>` collections. Testing rejects a replacement during client registration if it is already present, or at host startup if added afterward. The error explains how to register individual providers instead.
 

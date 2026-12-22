@@ -153,6 +153,8 @@ public static class ChronicleServerSiloBuilderExtensions
             builder.Services.AddCratisArcCore();
         }
 
+        // Opt in on the silo's provider, including when it reuses a fully configured Arc host.
+        builder.Services.Configure<ArcOptions>(_ => _.Artifacts.Include(typeof(WellKnownServices).Assembly));
         builder.Services.TryAddSingleton<IConnectionReservationVerifier, ConnectionReservationVerifier>();
         builder.Services.TryAddSingleton(new InProcessKernelHost());
         builder.Services.TryAddSingleton<Cratis.Chronicle.Services.InProcessServicesLease>();
