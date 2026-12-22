@@ -95,12 +95,12 @@ public class and_the_immediate_projection_subject_differs_from_the_request_key :
         _afterErasure = await _service.GetInstanceByKey(request);
     }
 
-    [Fact] void should_release_using_the_owner_instead_of_the_request_key() => JsonNode.Parse(_result.ReadModel)!["name"]!.GetValue<string>().ShouldEqual(Plaintext);
-    [Fact] void should_release_the_other_contributing_subject() => JsonNode.Parse(_result.ReadModel)!["otherName"]!.GetValue<string>().ShouldEqual("other name");
-    [Fact] void should_erase_only_the_personal_data_for_the_erased_owner() => JsonNode.Parse(_afterErasure.ReadModel)!["name"]!.GetValue<string>().ShouldEqual(string.Empty);
-    [Fact] void should_keep_the_other_owners_personal_data() => JsonNode.Parse(_afterErasure.ReadModel)!["otherName"]!.GetValue<string>().ShouldEqual("other name");
-    [Fact] void should_keep_subject_confidentiality_after_erasure() => JsonNode.Parse(_afterErasure.ReadModel)!["subjectSecret"]!.GetValue<string>().ShouldEqual("subject secret");
-    [Fact] void should_keep_namespace_confidentiality_after_erasure() => JsonNode.Parse(_afterErasure.ReadModel)!["namespaceSecret"]!.GetValue<string>().ShouldEqual("namespace secret");
-    [Fact] void should_keep_global_confidentiality_after_erasure() => JsonNode.Parse(_afterErasure.ReadModel)!["globalSecret"]!.GetValue<string>().ShouldEqual("global secret");
-    [Fact] void should_strip_subject_metadata_from_the_reply() => JsonNode.Parse(_result.ReadModel)!.AsObject().ContainsKey(WellKnownProperties.Subjects).ShouldBeFalse();
+    [Fact] public void should_release_using_the_owner_instead_of_the_request_key() => JsonNode.Parse(_result.ReadModel)!["name"]!.GetValue<string>().ShouldEqual(Plaintext);
+    [Fact] public void should_release_the_other_contributing_subject() => JsonNode.Parse(_result.ReadModel)!["otherName"]!.GetValue<string>().ShouldEqual("other name");
+    [Fact] public void should_erase_only_the_personal_data_for_the_erased_owner() => JsonNode.Parse(_afterErasure.ReadModel)!["name"]!.GetValue<string>().ShouldEqual(string.Empty);
+    [Fact] public void should_keep_the_other_owners_personal_data() => JsonNode.Parse(_afterErasure.ReadModel)!["otherName"]!.GetValue<string>().ShouldEqual("other name");
+    [Fact] public void should_keep_subject_confidentiality_after_erasure() => JsonNode.Parse(_afterErasure.ReadModel)!["subjectSecret"]!.GetValue<string>().ShouldEqual("subject secret");
+    [Fact] public void should_keep_namespace_confidentiality_after_erasure() => JsonNode.Parse(_afterErasure.ReadModel)!["namespaceSecret"]!.GetValue<string>().ShouldEqual("namespace secret");
+    [Fact] public void should_keep_global_confidentiality_after_erasure() => JsonNode.Parse(_afterErasure.ReadModel)!["globalSecret"]!.GetValue<string>().ShouldEqual("global secret");
+    [Fact] public void should_strip_subject_metadata_from_the_reply() => JsonNode.Parse(_result.ReadModel)!.AsObject().ContainsKey(WellKnownProperties.Subjects).ShouldBeFalse();
 }

@@ -88,7 +88,7 @@ public class and_a_protected_enum_is_migrated_twice : Specification
         """)!.AsObject(),
         new JsonObject());
 
-    [Fact] void should_complete_the_second_migration() => _error.ShouldBeNull();
-    [Fact] void should_map_the_enum_to_the_new_value() => ((IDictionary<string, object?>)_converter.ToExpandoObject(_released, _thirdSchema))["status"].ShouldEqual(7);
-    [Fact] void should_protect_the_target_enum() => _protectedTarget["status"]!.GetValue<string>().ShouldNotEqual("Accepted");
+    [Fact] public void should_complete_the_second_migration() => _error.ShouldBeNull();
+    [Fact] public void should_map_the_enum_to_the_new_value() => ((IDictionary<string, object?>)_converter.ToExpandoObject(_released, _thirdSchema))["status"].ShouldEqual(7);
+    [Fact] public void should_protect_the_target_enum() => _protectedTarget["status"]!.GetValue<string>().ShouldNotEqual("Accepted");
 }
