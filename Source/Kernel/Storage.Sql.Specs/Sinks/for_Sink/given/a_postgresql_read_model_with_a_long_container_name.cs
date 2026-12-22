@@ -1,7 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Storage.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.given;
@@ -25,9 +29,32 @@ public abstract class a_postgresql_read_model_with_a_long_container_name(Postgre
 
     protected string SecondBackup => $"{Container}-20260607120000-22222222";
 
+    protected ReplayContext FirstReplay => ReplayContext() with { ContainerName = Container, RevertContainerName = FirstBackup };
+
+    protected ReadModelDefinition OtherReadModel => CreateReadModelDefinition() with { Identifier = "other-model", ContainerName = OtherLiveTable };
+
+    string OtherLiveTable => PrimaryKeyNames.TableIdentifier(DatabaseType.PostgreSql, FirstBackup);
+
     protected override PostgreSqlSinkHarness CreateSqlHarness() => new() { Fixture = fixture };
 
     protected override ReadModelDefinition CreateReadModelDefinition() => base.CreateReadModelDefinition() with { ContainerName = Container };
+
+    protected void RegisterReadModels(params ReadModelDefinition[] registered) =>
+        _sqlHarness.RegisteredReadModels = () => Task.FromResult<IEnumerable<ReadModelDefinition>>(registered);
+
+    protected async Task WriteToOtherLiveTable(bool register)
+    {
+        var other = OtherReadModel;
+        var sink = _sqlHarness.CreateSink(other);
+        await sink.ApplyChanges(_key, ChangesetSettingCountTo(7), 41UL, SinkWriteMode.ExactlyOnce);
+        if (register)
+        {
+            RegisterReadModels(CreateReadModelDefinition(), other);
+            _sink = _sqlHarness.CreateSink(CreateReadModelDefinition());
+        }
+    }
+
+    protected async Task<int?> OtherLiveCount() => await TableExists(OtherLiveTable) ? await StoredCount(OtherLiveTable) : null;
 
     protected Task Write(int count) => _sink.ApplyChanges(_key, ChangesetSettingCountTo(count), ++_sequenceNumber);
 
