@@ -23,7 +23,7 @@ public class when_this_kernel_is_told_to_dial_and_configuration_dials : given.a_
 
     async Task Because()
     {
-        await _registry.ConfigureDial(new() { Enabled = true, EventStore = "customer", Namespace = "prod", LogicalSource = "Direct" });
+        await _registry.ConfigureDial(new() { Enabled = true, EventStore = "customer", Namespace = "prod", LogicalSource = "Direct" }, false);
         _bindings = await _registry.GetBindings();
     }
 
