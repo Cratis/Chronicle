@@ -22,12 +22,14 @@ public partial class Observer
         var jobStarted = false;
         try
         {
-            return await TryRecoverFailedPartition(partition, () =>
-            {
-                jobStarted = true;
-                onJobStarted?.Invoke();
-            },
-            failureId);
+            return await TryRecoverFailedPartition(
+                partition,
+                () =>
+                {
+                    jobStarted = true;
+                    onJobStarted?.Invoke();
+                },
+                failureId);
         }
         finally
         {
