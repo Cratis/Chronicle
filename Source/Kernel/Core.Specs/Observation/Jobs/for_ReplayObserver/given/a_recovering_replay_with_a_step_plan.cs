@@ -9,6 +9,7 @@ using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.given;
 
