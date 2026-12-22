@@ -170,7 +170,7 @@ public partial class Observer
             {
                 if (requestedByOperator)
                 {
-                    await TryRecoverFailedPartitionForOperator(partition.Partition);
+                    await RecoverReleasedPartitionForOperator(partition);
                 }
                 else
                 {
@@ -229,5 +229,6 @@ public partial class Observer
         _partitionsAwaitingRecovery.Clear();
         _partitionsAwaitingRecoveryLookup.Clear();
         _releasedRecoveriesAwaiting.Clear();
+        _operatorRecoveriesAwaitingReminder.Clear();
     }
 }

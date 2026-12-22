@@ -27,17 +27,15 @@ public partial class Observer
     /// </summary>
     readonly Dictionary<FailedPartitionId, bool> _releasedRecoveriesAwaiting = [];
 
-    void HoldRecoveryUntilCaughtUp(FailedPartition failure) => _recoveriesHeldByCatchUp.TryAdd(failure.Id, false);
+    /// <summary>
+    /// The released recoveries an operator asked for that got no job. Their next retry reminder queues them again.
+    /// </summary>
+    readonly HashSet<FailedPartitionId> _operatorRecoveriesAwaitingReminder = [];
 
-    void MarkHeldRecoveryAsRequestedByOperator(Key partition)
-    {
-        if (Failures.TryGet(partition, out var failure) && _recoveriesHeldByCatchUp.ContainsKey(failure.Id))
-        {
-            _recoveriesHeldByCatchUp[failure.Id] = true;
-        }
-    }
-
-    void QueueRecoveriesReleasedByCatchUp()
+    /// <summary>
+    /// Queues the recoveries that catch-up no longer holds back.
+    /// </summary>
+    internal void QueueRecoveriesReleasedByCatchUp()
     {
         if (_recoveriesHeldByCatchUp.Count == 0) return;
 
@@ -50,19 +48,57 @@ public partial class Observer
             _recoveriesHeldByCatchUp.Remove(id);
             if (failure is null) continue;
 
-            if (_partitionsAwaitingRecoveryLookup.Add(id))
-            {
-                _partitionsAwaitingRecovery.Enqueue(id);
-                _releasedRecoveriesAwaiting[id] = requestedByOperator;
-            }
-            else if (requestedByOperator)
-            {
-                _releasedRecoveriesAwaiting[id] = true;
-            }
-
+            QueueReleasedRecovery(id, requestedByOperator);
             released = true;
         }
 
         if (released) SchedulePartitionRecoveryTurn();
+    }
+
+    void HoldRecoveryUntilCaughtUp(FailedPartition failure) => _recoveriesHeldByCatchUp.TryAdd(failure.Id, false);
+
+    void MarkHeldRecoveryAsRequestedByOperator(Key partition)
+    {
+        if (Failures.TryGet(partition, out var failure) && _recoveriesHeldByCatchUp.ContainsKey(failure.Id))
+        {
+            _recoveriesHeldByCatchUp[failure.Id] = true;
+        }
+    }
+
+    void QueueReleasedRecovery(FailedPartitionId id, bool requestedByOperator)
+    {
+        if (_partitionsAwaitingRecoveryLookup.Add(id))
+        {
+            _partitionsAwaitingRecovery.Enqueue(id);
+            _releasedRecoveriesAwaiting[id] = requestedByOperator;
+        }
+        else if (requestedByOperator)
+        {
+            _releasedRecoveriesAwaiting[id] = true;
+        }
+    }
+
+    /// <summary>
+    /// Starts a released recovery an operator asked for, and keeps the request for the next retry reminder if no job came out.
+    /// </summary>
+    /// <param name="failure">The failure to recover.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The reminder registered when no job comes out is an automatic retry, which skips a partition that has used up its
+    /// attempts. The reminder also backs off, so a start that keeps failing is not retried in a tight loop.
+    /// </remarks>
+    async Task RecoverReleasedPartitionForOperator(FailedPartition failure)
+    {
+        var jobStarted = false;
+        await TryRecoverFailedPartitionForOperator(failure.Partition, () => jobStarted = true);
+        if (jobStarted || CannotRecoverFromReminder() || IsObserverReplaying() || _recoveriesHeldByCatchUp.ContainsKey(failure.Id)) return;
+        if (Failures.Partitions.Any(_ => _.Id == failure.Id)) _operatorRecoveriesAwaitingReminder.Add(failure.Id);
+    }
+
+    void ForgetHeldRecovery(FailedPartitionId id)
+    {
+        _recoveriesHeldByCatchUp.Remove(id);
+        _releasedRecoveriesAwaiting.Remove(id);
+        _operatorRecoveriesAwaitingReminder.Remove(id);
     }
 }

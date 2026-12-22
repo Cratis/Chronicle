@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
@@ -98,6 +99,29 @@ public class when_catch_up_releases_a_partition_with_a_held_recovery : given.an_
         await FireScheduledTurns();
 
         await ShouldHaveStartedRecoveries(0);
+    }
+
+    [Fact]
+    public async Task should_drop_the_recovery_when_the_observer_was_unsubscribed_while_it_waited()
+    {
+        await HoldPartition();
+        await _observer.TryStartRecoverJobForFailedPartition(Partition);
+        await _observer.CaughtUp(_catchUp, 1UL, 1UL);
+        await _observer.Unsubscribe();
+        await FireScheduledTurns();
+
+        await ShouldHaveStartedRecoveries(0);
+    }
+
+    [Fact]
+    public async Task should_start_the_recovery_when_routing_releases_a_hold_whose_job_is_gone()
+    {
+        await HoldPartition();
+        await _observer.TryStartRecoverJobForFailedPartition(Partition);
+        await _observer.TransitionTo<Routing>();
+        await FireScheduledTurns();
+
+        await ShouldHaveStartedRecoveries(1);
     }
 
     [Fact]

@@ -758,8 +758,23 @@ public partial class Observer(
             await UnregisterReminderNamed(reminderName);
         }
 
+        var requestedByOperator = Failures.Partitions
+            .Where(partition => IsRetryReminderFor(partition, reminderName) && _operatorRecoveriesAwaitingReminder.Remove(partition.Id))
+            .Select(_ => _.Id)
+            .ToArray();
         if (CannotRecoverFromReminder())
         {
+            return;
+        }
+
+        if (requestedByOperator.Length > 0)
+        {
+            foreach (var id in requestedByOperator)
+            {
+                QueueReleasedRecovery(id, requestedByOperator: true);
+            }
+
+            SchedulePartitionRecoveryTurn();
             return;
         }
 

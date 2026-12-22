@@ -583,6 +583,7 @@ public partial class Observer
                 await RemoveReminder(partition);
                 failures.State.Remove(partition.Partition);
                 ForgetRecoveryStart(partition.Partition);
+                ForgetHeldRecovery(partition.Id);
             }
 
             State = State with { FailedPartitionCount = 0 };
@@ -632,6 +633,7 @@ public partial class Observer
             _alertEndings[failure.Id] = AlertClearedReason.Recovered;
             failures.State.Remove(partition);
             ForgetRecoveryStart(partition);
+            ForgetHeldRecovery(failure.Id);
             State = State with { FailedPartitionCount = State.FailedPartitionCount - 1 };
         }
 
@@ -697,6 +699,11 @@ public partial class Observer
             ReplayUpTo = failedPartition.ReplayUpTo
         };
 
+    bool IsStillFailing(FailedPartition failedPartition) => Failures.Partitions.Any(_ => _.Id == failedPartition.Id);
+
+    bool CanStillStartRecovery(FailedPartition failedPartition) =>
+        !IsHeldByCatchUp(failedPartition.Partition) && IsStillFailing(failedPartition);
+
     async Task<JobId> StartRecoveryJob(FailedPartition failedPartition, RetryFailedPartitionRequest request, Action? onStartAttempted = null)
     {
         var jobId = await _jobsManager.StartOrResumeObserverJobReportingDrops<IRetryFailedPartition, RetryFailedPartitionRequest>(
@@ -709,17 +716,28 @@ public partial class Observer
             onResumeRefused: null,
             concludedJobs: null,
             maxJobsToDrop: RetryJobDropsAvailable,
-            onJobsDropped: ConsumeRetryJobDrops);
+            onJobsDropped: ConsumeRetryJobDrops,
+            canStart: () => CanStillStartRecovery(failedPartition));
+
+        if (jobId == JobId.NotSet && IsHeldByCatchUp(failedPartition.Partition))
+        {
+            // Catch-up took the partition while the jobs were looked up.
+            logger.FailedPartitionRetryDidNotStart(failedPartition.Partition, "CatchUpInFlight");
+            HoldRecoveryUntilCaughtUp(failedPartition);
+            return jobId;
+        }
 
         // The retry reminder was unregistered when it fired. Without a job nothing would retry this partition again.
         if (jobId == JobId.NotSet)
         {
+            if (!IsStillFailing(failedPartition)) return jobId;
             await RegisterRetryReminderAfterNoJob(failedPartition);
         }
         else
         {
             _retriesWithoutJob.Remove(failedPartition.Id);
             _recoveriesHeldByCatchUp.Remove(failedPartition.Id);
+            _operatorRecoveriesAwaitingReminder.Remove(failedPartition.Id);
         }
 
         return jobId;

@@ -13,13 +13,17 @@ public partial class Observer
 
     bool CanStartRecovery() => !IsRetired && !_removed && !IsQuarantined && KeyOwnsDefinition;
 
-    async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartitionForOperator(Key partition)
+    async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartitionForOperator(Key partition, Action? onJobStarted = null)
     {
         var releasedFailure = await ReleaseAutomaticRetryLimit(partition);
         var jobStarted = false;
         try
         {
-            return await TryRecoverFailedPartition(partition, () => jobStarted = true);
+            return await TryRecoverFailedPartition(partition, () =>
+            {
+                jobStarted = true;
+                onJobStarted?.Invoke();
+            });
         }
         finally
         {
