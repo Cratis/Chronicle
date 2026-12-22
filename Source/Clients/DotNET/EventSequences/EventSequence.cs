@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using Cratis.Chronicle.Auditing;
 using Cratis.Chronicle.Connections;
@@ -1122,6 +1123,8 @@ public partial class EventSequence(
     static EventStreamId ResolveEventStreamId(EventStreamId? value) =>
         string.IsNullOrEmpty(value?.Value) ? (EventStreamId)EventStreamId.Default : value;
 
+    static ReadOnlyCollection<string> CaptureSubmittedTags(IEnumerable<string> tags) => tags.ToList().AsReadOnly();
+
     static void ThrowIfUnknownEventType(IEventTypes eventTypes, Type eventClrType)
     {
         if (!eventTypes.HasFor(eventClrType))
@@ -2093,17 +2096,6 @@ public partial class EventSequence(
         }
 
         NotifyAppendedEvents(handler, results);
-    }
-
-    static IReadOnlyList<string> CaptureSubmittedTags(IEnumerable<string> tags)
-    {
-        var snapshot = new List<string>();
-        foreach (var tag in tags)
-        {
-            snapshot.Add(tag);
-        }
-
-        return snapshot.AsReadOnly();
     }
 
     void NotifyAppendedEvents(Action<IEnumerable<AppendedEventWithResult>> handler, IEnumerable<AppendedEventWithResult> events)

@@ -21,13 +21,7 @@ public class a_single_source_batch_with_static_and_call_tags : given.an_append_w
 
     [Fact] void should_send_the_distinct_shared_tags_in_order() => _request.Tags.ToArray().ShouldEqual(["static", "call"]);
 
-    [Fact]
-    void should_capture_the_same_batch_tags_for_both_events()
-    {
-        _notifications.Length.ShouldEqual(2);
-        foreach (var notification in _notifications)
-        {
-            notification.SubmittedTags.ToArray().ShouldEqual(["static", "call", "call"]);
-        }
-    }
+    [Fact] void should_notify_for_both_events() => _notifications.Length.ShouldEqual(2);
+    [Fact] void should_capture_the_batch_tags_for_the_first_event() => _notifications[0].SubmittedTags.ToArray().ShouldEqual(["static", "call", "call"]);
+    [Fact] void should_capture_the_batch_tags_for_the_second_event() => _notifications[1].SubmittedTags.ToArray().ShouldEqual(["static", "call", "call"]);
 }
