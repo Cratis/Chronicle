@@ -21,6 +21,7 @@ using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Cratis.Monads;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +89,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     Task<bool>? _readLayout;
     bool _layoutResolvedForRead;
     LegacyCompositeKey? _compositeKey;
+    string? _shortenableReplayTableName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Sink"/> class.
@@ -194,10 +196,10 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// seeing the previous state until the replay is promoted.
     /// </remarks>
     /// <exception cref="ReplayNotAdmitted">Replay routing was refused for the table.</exception>
-    string ActiveTableName => _replayingTables.StateFor(_eventStoreName, _namespace, _tableName) switch
+    string ActiveTableName => _replayingTables.RoutingFor(_eventStoreName, _namespace, _tableName) switch
     {
-        ReplayingTables.ReplayState.Refused => throw new ReplayNotAdmitted(_tableName),
-        ReplayingTables.ReplayState.Replaying => ReplayTableNameFor(_tableName),
+        { State: ReplayingTables.ReplayState.Refused } => throw new ReplayNotAdmitted(_tableName),
+        { ReplayTable: { } replayTable } => replayTable,
         _ => _tableName
     };
 
@@ -427,20 +429,29 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         // the swap in EndReplay. PrepareInitialRun routes through ActiveTableName, which now
         // resolves to the replay name.
         await NamePrimaryKeyAfterPrimaryTable();
-        _replayingTables.Begin(_eventStoreName, _namespace, _tableName);
+        _replayingTables.Begin(_eventStoreName, _namespace, _tableName, await ReplayTableName());
         await PrepareInitialRun();
         await EnsureIndexes();
         await BeginBulk();
     }
 
     /// <inheritdoc/>
+    /// <exception cref="ReplayTableIsMissing">The replay table of a long container name does not exist.</exception>
     public async Task ResumeReplay(ReplayContext context)
     {
         await EnsureReplayEntryIsOwned();
 
         // Re-enter replay mode after an interruption without wiping the replay table — it
         // already contains the work the previous run produced before it was paused.
-        _replayingTables.Begin(_eventStoreName, _namespace, _tableName);
+        var replayTable = await ReplayTableName();
+        if (await IsShortenedReplayTableMissing(replayTable))
+        {
+            // Refused rather than left alone: a failed resume does not stop the job from handling events.
+            _replayingTables.Refuse(_eventStoreName, _namespace, _tableName);
+            throw new ReplayTableIsMissing(_tableName, replayTable);
+        }
+
+        _replayingTables.Begin(_eventStoreName, _namespace, _tableName, replayTable);
         await EnsureIndexes();
         await BeginBulk();
     }
@@ -448,6 +459,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     /// <exception cref="ReplayTableBecameEmpty">The rebuilt table lost its rows before a promotion attempt.</exception>
     /// <exception cref="UnverifiedReplayBackup">An existing backup cannot be distinguished from a legacy half-swap.</exception>
+    /// <exception cref="ReplayTableIsMissing">The replay table of a long container name does not exist.</exception>
     public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
     {
         try
@@ -462,6 +474,14 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             }
 
             throw;
+        }
+
+        // Promoting opens the replay table, which would create it and publish it as an empty rebuild.
+        var replayTable = await ReplayTableName();
+        if (await IsShortenedReplayTableMissing(replayTable))
+        {
+            _replayingTables.End(_eventStoreName, _namespace, _tableName);
+            throw new ReplayTableIsMissing(_tableName, replayTable);
         }
 
         await EnsureDestinationAvailable(context.RevertContainerName);
@@ -534,11 +554,24 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         await scope.DbContext.EnsureReplayPromotions();
         var database = scope.DbContext.Database;
         var databaseType = database.GetDatabaseType();
-        var physicalName = PrimaryKeyNames.TableIdentifier(databaseType, containerName.Value);
         var revertName = containerName.Value;
+        var truncatedName = PrimaryKeyNames.TableIdentifier(databaseType, revertName);
         await database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await database.BeginTransactionAsync();
+
+            // A promotion records where it put its backup. Without a record it is where the database truncates the name to.
+            var recorded = await scope.DbContext.ReplayPromotions
+                .Where(promotion => promotion.RevertContainerName == revertName)
+                .Select(promotion => promotion.BackupTableName)
+                .ToListAsync();
+            var physicalName = recorded.Find(name => name is not null) ?? truncatedName;
+            var backupNameWasReused = recorded.Count > 0 && recorded.TrueForAll(name => name is null);
+
+            // A replay that produced nothing has no backup, and a long backup name can truncate to the live table.
+            var reachesTheLiveTable = recorded.Count == 0
+                && revertName != _tableName
+                && truncatedName == PrimaryKeyNames.TableIdentifier(databaseType, _tableName);
             var belongsToAnotherReplay = await scope.DbContext.ReplayPromotions
                 .AnyAsync(promotion => promotion.BackupTableName == physicalName && promotion.RevertContainerName != revertName);
             if (belongsToAnotherReplay && refuseReplayBackup)
@@ -546,9 +579,10 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
                 throw new UnverifiedReplayBackup(_tableName, physicalName);
             }
 
-            if (!belongsToAnotherReplay)
+            var removesTable = !belongsToAnotherReplay && !backupNameWasReused && !reachesTheLiveTable;
+            if (removesTable)
             {
-                await ExecuteDdl(scope, BuildDropSql(scope, containerName.Value));
+                await ExecuteDdl(scope, BuildDropSql(scope, physicalName));
             }
 
             // Retention calls Remove for each unique logical revert name, even after the read model's
@@ -558,9 +592,9 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
 
             // Removing a container forgets what was applied to it. Never try a missing table inside the drop transaction.
-            if (!belongsToAnotherReplay && await AppliedPositionsExist(scope.DbContext))
+            if (removesTable && await AppliedPositionsExist(scope.DbContext))
             {
-                var positions = PositionsOf(scope.DbContext, containerName.Value);
+                var positions = PositionsOf(scope.DbContext, physicalName);
                 await positions.Clear();
                 if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
                 {
@@ -593,13 +627,40 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         var owner = ReplayContainerNames.OwnerOfReplayName(_tableName, _readModelIdentifier, registered);
         if (owner is not null)
         {
-            var replayTable = ReplayTableNameFor(_tableName);
+            var replayTable = await ReplayTableName();
             _logger.RefusedReplayOfTableOwnedByAnotherReadModel(_readModelIdentifier, replayTable, owner.Identifier);
             throw new ReplayTableBelongsToAnotherReadModel(replayTable, _readModelIdentifier, owner.Identifier, owner.ContainerName);
         }
     }
 
-    static string ReplayTableNameFor(string baseName) => ReplayContainerNames.ReplayFor(baseName);
+    async Task<string> ReplayTableName()
+    {
+        // Only a name PostgreSQL would truncate depends on the database, so only that one needs a connection to decide.
+        var logicalName = ReplayContainerNames.ReplayFor(_tableName);
+        if (ReplayTableNames.FitsEveryDatabase(logicalName))
+        {
+            return logicalName;
+        }
+
+        if (_shortenableReplayTableName is null)
+        {
+            await using var scope = await OpenScope(_tableName);
+            _shortenableReplayTableName = ReplayTableNames.For(scope.DbContext.Database.GetDatabaseType(), _tableName);
+        }
+
+        return _shortenableReplayTableName;
+    }
+
+    async Task<bool> IsShortenedReplayTableMissing(string replayTable)
+    {
+        if (replayTable == ReplayContainerNames.ReplayFor(_tableName))
+        {
+            return false;
+        }
+
+        await using var scope = await OpenScope(_tableName);
+        return !await TableMigrator<ReadModelDbContext>.TableExists(scope.DbContext, replayTable);
+    }
 
     /// <summary>
     /// Opens a fresh scope routed at <see cref="ActiveTableName"/>. Caller owns the scope and

@@ -68,6 +68,7 @@ When events from several event sources update the same read model, Chronicle rec
 - **Before the upgrade**, let open replays finish and stop every node cleanly. The upgrade does not make a read model skip an event. Any event from before the upgrade that is delivered again can be applied twice, so a value can be too high until you replay the projection. A clean stop makes this unlikely.
 - **Before a rollback**, let open replays finish. If one is still open, start it again on the older release instead of resuming it. The older release does not see the new records, so an event delivered again after the rollback can also be applied twice.
 - **After a rollback**, let every replay finish before upgrading again. The older release deletes the read model before its records, so an interrupted replay can leave records behind without the read model. If a replay was resumed or interrupted on the older release, replay that projection after the next upgrade. Otherwise its read model can miss events that are delivered again.
+- **Long names on PostgreSQL.** A read model whose container name is longer than 56 bytes now rebuilds in a differently named table. A replay of it that was open before the upgrade is not resumed or promoted; start it again. A leftover table with the old name is not used. Drop it only when no replay is open and it is not a read model's own table.
 
 ## Roll out administrator authorization
 

@@ -90,6 +90,11 @@ container of a branch or a rehearsal. They receive the same events with the same
 - The change is delivered in three steps: the contract with the in-memory sink, then SQL, then MongoDB. Until its step is delivered,
   a provider keeps its positions by read model, as before.
 
+PostgreSQL truncates identifiers to 63 bytes, so long replay and backup names could address one table. There, and only there,
+a name that does not fit is a truncated prefix and a digest of the full name; SQL Server and SQLite keep the full name, so their
+open replays stay resumable. A shortened replay table that does not exist is neither resumed nor promoted. Backups an earlier
+release left under a truncated name keep being rescued as before, and are never taken over by a new backup.
+
 ## Alternatives considered
 
 - **Keep the read model as the key and clear the positions when a replay begins or a read model is removed.** This is what exists
