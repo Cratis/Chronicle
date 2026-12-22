@@ -38,5 +38,5 @@ public class when_serializing_erased_paths : Specification
     [Fact] void should_preserve_generational_content() => _result.GenerationalContent.Single(_ => _.Key == 1).Value.ShouldEqual("generation");
     [Fact]
     void should_append_a_tag_without_renumbering_existing_members() => _members.ShouldEqual<IEnumerable<(string Name, int Tag)>>([
-        ("Id", 1), ("Context", 2), ("Content", 3), ("OriginalContent", 4), ("Revisions", 5), ("GenerationalContent", 6), ("RevisedGeneration", 7), ("ErasedProperties", 8)]);
+        ("Id", 1), ("Context", 2), ("Content", 3), ("OriginalContent", 4), ("Revisions", 5), ("GenerationalContent", 6), ("RevisedGeneration", 7), ("ErasedProperties", 8), ("HistoryWithheld", 9)]);
 }
