@@ -10,7 +10,7 @@ namespace Cratis.Chronicle.Events.for_EventContentDefaults.when_filling;
 
 public class an_event_of_types_that_double_at_every_level : given.types_that_double_at_every_level
 {
-    static readonly JsonSchema _schema = SchemaWithReference("""{}""");
+    static readonly JsonSchema _schema = SchemaWithReference("{}");
 
     AppendedEvent _event;
     IDictionary<string, object?> _deepest;
