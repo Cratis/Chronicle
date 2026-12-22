@@ -12,6 +12,7 @@ export const getFailureKindLabel = (kind: FailureKind): string => {
         case FailureKind.timeout: return kinds.timeout;
         case FailureKind.disconnected: return kinds.disconnected;
         case FailureKind.waitingForHandler: return kinds.waitingForHandler;
+        case FailureKind.protectedContentUnavailable: return kinds.protectedContentUnavailable;
         default: return kinds.unknown;
     }
 };

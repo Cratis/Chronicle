@@ -974,7 +974,8 @@
                     "handling": "Handling",
                     "timeout": "Timeout",
                     "disconnected": "Disconnected",
-                    "waitingForHandler": "Waiting for handler"
+                    "waitingForHandler": "Waiting for handler",
+                    "protectedContentUnavailable": "Key store unavailable"
                 },
                 "details": {
                     "observer": "Observer",
