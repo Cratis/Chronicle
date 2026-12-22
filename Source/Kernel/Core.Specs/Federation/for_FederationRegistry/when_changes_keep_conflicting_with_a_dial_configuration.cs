@@ -21,7 +21,7 @@ public class when_changes_keep_conflicting_with_a_dial_configuration : given.a_f
 
             return Task.CompletedTask;
         };
-        _failure = await Catch.Exception(() => _registry.ConfigureDial(new FederationDialOptions { Enabled = true, EventStore = "customer" }));
+        _failure = await Catch.Exception(() => _registry.ConfigureDial(new FederationDialOptions { Enabled = true, EventStore = "customer" }, false));
     }
 
     [Fact] void should_fail_visibly_without_appending_after_three_conflicts() =>
