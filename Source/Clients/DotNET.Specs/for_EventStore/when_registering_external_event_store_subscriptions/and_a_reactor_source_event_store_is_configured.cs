@@ -49,6 +49,7 @@ public class and_a_reactor_source_event_store_is_configured : Specification
         _store = (EventStore)RuntimeHelpers.GetUninitializedObject(typeof(EventStore));
         Set("_eventStoreName", new EventStoreName("current"));
         Set("_clientArtifactsProvider", artifacts);
+        Set("_contributions", ImplicitSubscriptionContributionsForSpecifications.CreateUnsupported());
         Set("<EventTypes>k__BackingField", registry);
         Set("<Reactors>k__BackingField", reactors);
         Set("<Reducers>k__BackingField", Substitute.For<IReducers>());
