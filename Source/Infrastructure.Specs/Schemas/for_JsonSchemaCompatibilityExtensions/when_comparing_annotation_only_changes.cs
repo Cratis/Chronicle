@@ -19,7 +19,7 @@ public class when_comparing_annotation_only_changes : Specification
             """);
         _annotated = JsonSchema.FromJson("""
             {
-              "type":"object","title":"Event","description":"An event","deprecated":true,"examples":[{}],"$comment":"Generated",
+              "$schema":"http://json-schema.org/draft-07/schema#","type":"object","title":"Event","description":"An event","deprecated":true,"examples":[{}],"$comment":"Generated",
               "properties":{
                 "value":{"type":"string","title":"Value","description":"A value","deprecated":true,"examples":["value"],"$comment":"Generated"},
                 "untyped":{"default":null,"description":"Legacy","deprecated":true,"examples":[null],"$comment":"Generated"},
