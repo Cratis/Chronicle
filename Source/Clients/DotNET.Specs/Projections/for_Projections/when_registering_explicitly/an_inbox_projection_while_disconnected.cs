@@ -9,5 +9,5 @@ public class an_inbox_projection_while_disconnected : given.projections_for_expl
 {
     Task Because() => _projections.Register<Inventory>(projection => projection.FromEventSequence($"{EventSequenceId.InboxPrefix}other").From<ItemAdded>());
 
-    [Fact] void should_not_request_an_external_subscription() => _ensureExternalSubscription.DidNotReceive()(Arg.Any<string>());
+    [Fact] void should_not_request_an_external_subscription() => _ensureExternalSubscription.DidNotReceive()(Arg.Any<string>(), Arg.Any<string>());
 }

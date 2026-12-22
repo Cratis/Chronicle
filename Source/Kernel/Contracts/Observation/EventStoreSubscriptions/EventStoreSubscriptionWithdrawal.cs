@@ -16,7 +16,7 @@ public class EventStoreSubscriptionWithdrawal
     public EventStoreSubscriptionWithdrawalOutcome Outcome { get; set; }
 
     /// <summary>
-    /// Gets or sets the latest committed revision, or null if the subscription is not live or the revision could not be read after the outcome was decided.
+    /// Gets or sets the latest revision the caller may withdraw, or null if no revision is withdrawable or it could not be read.
     /// </summary>
     [ProtoMember(2)]
     public EventStoreSubscriptionRevision? Current { get; set; }

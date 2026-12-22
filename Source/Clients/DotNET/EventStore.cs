@@ -65,6 +65,7 @@ public partial class EventStore : IEventStore
     readonly IClientArtifactsProvider _clientArtifactsProvider;
     readonly IReactorSideEffectHandlers _reactorSideEffectHandlers;
     readonly ILogger<EventStore> _logger;
+    readonly EventStoreSubscriptions.ImplicitSubscriptionContributions _contributions;
     readonly IActivitySource<EventSequence> _activitySource;
     readonly ChronicleTelemetryOptions _telemetry;
     readonly EventTagResolver _tagResolver;
@@ -385,6 +386,7 @@ public partial class EventStore : IEventStore
             GenerationDelivery = options.Value.EventGenerationDelivery,
             SoftwareVersion = options.Value.SoftwareVersion,
             ExternalEventStoreSubscriptionRequired = EnsureExternalEventStoreSubscription,
+            ExternalEventStoreSubscriptionWithdrawn = WithdrawExternalEventStoreSubscription,
             Graphs = new(clientArtifactsProvider, artifactActivator, namingPolicy, EventTypes, schemaGenerator, options.Value.DefaultGraphSinkTypeId, options.Value.DefaultGraphSinkName)
         };
 
@@ -403,6 +405,10 @@ public partial class EventStore : IEventStore
 
         Webhooks = new Webhooks.Webhooks(EventTypes, this, loggerFactory.CreateLogger<Webhooks.Webhooks>());
         ExternalServices = new ExternalServices.ExternalServices(this, loggerFactory.CreateLogger<ExternalServices.ExternalServices>());
+        _contributions = new(
+            new EventStoreSubscriptions.ContributionGateway(_servicesAccessor, Name.Value),
+            () => connection is IKernelCapabilities { CapabilitiesAreKnown: true } capabilities && capabilities.Capabilities.Contains(Contracts.Clients.KernelCapabilities.EventStoreSubscriptionContributions),
+            System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? string.Empty);
         Subscriptions = new EventStoreSubscriptions.EventStoreSubscriptions(EventTypes, this, loggerFactory.CreateLogger<EventStoreSubscriptions.EventStoreSubscriptions>());
         FailedPartitions = new FailedPartitions(this);
         Observers = new Observers(this);
@@ -688,10 +694,21 @@ public partial class EventStore : IEventStore
     /// Ensures a subscription to the source event store with the full set of event types required by this event store.
     /// </summary>
     /// <param name="sourceStore">The source event store to subscribe to.</param>
+    /// <param name="projectionId">The identifier of the runtime-registered projection that needs the subscription.</param>
     /// <returns>A task representing the subscription registration.</returns>
-    internal Task EnsureExternalEventStoreSubscription(string sourceStore) => SubscribeToExternalEventStores(
+    internal Task EnsureExternalEventStoreSubscription(string sourceStore, string projectionId) => SubscribeToExternalEventStores(
         ClientObserverHosting.IsAvailable(Connection) ? GetClientObserverExternalSubscriptions(_eventStoreName.Value) : [],
-        sourceStore);
+        sourceStore,
+        _contributions.ProjectionOwner(projectionId));
+
+    /// <summary>
+    /// Withdraws what a runtime-registered projection contributed to the source event store's subscription.
+    /// </summary>
+    /// <param name="sourceStore">The source event store.</param>
+    /// <param name="projectionId">The identifier of the projection.</param>
+    /// <returns>A task representing the withdrawal.</returns>
+    internal Task WithdrawExternalEventStoreSubscription(string sourceStore, string projectionId) =>
+        _contributions.Withdraw(_contributions.ProjectionOwner(projectionId), sourceStore);
 
     async Task RegisterAllCore()
     {
@@ -1147,7 +1164,7 @@ public partial class EventStore : IEventStore
 
     Task RegisterProjectionExternalEventStoreSubscriptionsAsync() => SubscribeToExternalEventStores([]);
 
-    async Task SubscribeToExternalEventStores(Dictionary<string, List<EventTypeId>> observerExternalSubscriptions, string? sourceStore = null)
+    async Task SubscribeToExternalEventStores(Dictionary<string, List<EventTypeId>> observerExternalSubscriptions, string? sourceStore = null, string? owner = null)
     {
         // Merge with projection external event store references (already filtered by GetExternalEventStoreSubscriptions)
         var allByStore = new Dictionary<string, HashSet<EventTypeId>>();
@@ -1164,21 +1181,27 @@ public partial class EventStore : IEventStore
             if (sourceStore is not null && kvp.Key != sourceStore) continue;
 
             var audiences = AudiencesFor(kvp.Key);
-            await Subscriptions.Subscribe(
-                new EventStoreSubscriptionId(kvp.Key),
-                kvp.Key,
-                builder =>
+            void Configure(IEventStoreSubscriptionBuilder builder)
+            {
+                foreach (var id in kvp.Value)
                 {
-                    foreach (var id in kvp.Value)
-                    {
-                        builder.WithEventType(id);
-                    }
+                    builder.WithEventType(id);
+                }
 
-                    foreach (var audience in audiences)
-                    {
-                        builder.ForAudience(audience);
-                    }
-                });
+                foreach (var audience in audiences)
+                {
+                    builder.ForAudience(audience);
+                }
+            }
+
+            // What this application needs is contributed as its own, so another application subscribing to the same store is not overwritten.
+            // A kernel that cannot take contributions is registered the way it always was.
+            var subscriptionId = new EventStoreSubscriptionId(kvp.Key);
+            var builder = new EventStoreSubscriptions.EventStoreSubscriptionBuilder(EventTypes, subscriptionId, kvp.Key);
+            Configure(builder);
+            if (await _contributions.TryContribute(owner ?? _contributions.PassOwner, builder.Build())) continue;
+
+            await Subscriptions.Subscribe(subscriptionId, kvp.Key, Configure);
         }
     }
 
