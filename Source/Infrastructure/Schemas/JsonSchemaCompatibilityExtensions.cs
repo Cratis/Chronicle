@@ -16,7 +16,7 @@ public static class JsonSchemaCompatibilityExtensions
     const string FormatKey = "format";
     const string DetailsKey = "details";
     static readonly string[] _protectionKeys = ["compliance", "security"];
-    static readonly string[] _annotationKeywords = ["title", "description", "deprecated", "examples", "$comment", "contentEncoding"];
+    static readonly string[] _annotationKeywords = ["title", "description", "deprecated", "examples", "$comment", "contentEncoding", JsonSchemaAnnotations.AddedInPlace];
 
     /// <summary>
     /// Determines whether a generated schema still describes the stored data.
@@ -91,7 +91,7 @@ public static class JsonSchemaCompatibilityExtensions
     public static bool EqualsIgnoringTitles(string stored, string incoming) => EqualsIgnoringAnnotations(stored, incoming);
 
     /// <summary>
-    /// Retains typed defaulted properties when a legacy client submits their default-only representation.
+    /// Retains typed defaulted properties and stored optionality for properties added in place.
     /// </summary>
     /// <param name="stored">The stored schema.</param>
     /// <param name="generated">The incoming schema.</param>
@@ -102,6 +102,7 @@ public static class JsonSchemaCompatibilityExtensions
         var generatedNode = JsonNode.Parse(generated.ToJson())!.AsObject();
         DefaultOnlyPropertyRefinement.RetainPreciseProperties(storedNode, generatedNode);
         DefaultOnlyPropertyRefinement.RetainNullableMarkers(storedNode, generatedNode);
+        SchemaEvolution.RetainInPlaceAdditions(storedNode, generatedNode);
         return new JsonSchema(generatedNode);
     }
 
