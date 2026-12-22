@@ -314,6 +314,34 @@ public class ProjectionFactory(
 
     static IReadOnlyList<EventTypeSchema> AsList(IEnumerable<EventTypeSchema> schemas) => schemas as IReadOnlyList<EventTypeSchema> ?? [.. schemas];
 
+    static bool HasUnmatchedJoinFallback(ProjectionLevel level, HashSet<EventTypeId> keyedFromEventTypeIds, EventType eventType) =>
+        !level.IsChild &&
+        !level.IsNested &&
+        level.Definition.SubscribesToAllEvents &&
+        level.Definition.FromEvery.UnmatchedJoinFallback &&
+        !keyedFromEventTypeIds.Contains(eventType.Id);
+
+    static KeyResolver WithUnmatchedJoinFallback(KeyResolver joinKeyResolver, KeyResolver everyEventKeyResolver, PropertyPath joinOnProperty) =>
+        async (eventSequenceStorage, sink, @event) =>
+        {
+            var result = await joinKeyResolver(eventSequenceStorage, sink, @event);
+            if (result is not ResolvedKey resolved)
+            {
+                return result;
+            }
+
+            // The join writes under the value it was resolved with, so only a miss under the write's own predicate is a
+            // miss. Only an opted-in projection asks; without the fallback the join resolves exactly as it always has.
+            var joinValue = resolved.JoinKey ?? resolved.Key.Value;
+            if (joinValue is not null && await sink.HasJoinMatch(joinOnProperty, joinValue))
+            {
+                return resolved with { JoinMatch = JoinMatch.Matched };
+            }
+
+            var everyEventKey = await everyEventKeyResolver(eventSequenceStorage, sink, @event);
+            return everyEventKey is ResolvedKey fallback ? fallback with { JoinMatch = JoinMatch.UnmatchedWithFallback } : everyEventKey;
+        };
+
     static async ValueTask<long?> RevisionOf(IEventTypesStorage eventTypes) =>
         eventTypes is EventTypeRegistry registry ? (await registry.GetSnapshot()).Revision : null;
 
@@ -1061,9 +1089,9 @@ public class ProjectionFactory(
     /// event types that do not exist yet. Give it one subscription against every event instead, skipping event
     /// types already mapped by root `from`, derivative or join registrations so those do not get the
     /// every-event mappers applied again. Removal registrations do not carry every-event mappers.
-    /// Known limitation: a join-only event whose join matches no read model receives no all-event
-    /// fallback under its own event source id. A fallback would require observing join matches
-    /// before routing the event, rather than independently subscribing to the same event twice.
+    /// A join-only event whose join matches no read model receives no all-event fallback under its own
+    /// event source id, unless the from-every definition opts in with UnmatchedJoinFallback; see
+    /// the join subscription setup.
     /// </summary>
     /// <param name="level">The <see cref="ProjectionLevel"/> being set up.</param>
     /// <param name="propertyMappersForEveryEventType">The mappers applied to every event.</param>
@@ -1115,9 +1143,19 @@ public class ProjectionFactory(
         {
             var mergedJoinProperties = GetMergedJoinProperties(joinDefinition, level.Schema, context.EventTypeSchemas.SchemaFor(eventType, projection.GenerationDelivery)?.Schema, autoMap.AutoMap, autoMap.NoAutoMapProperties);
             var propertyMappers = mergedJoinProperties.ConvertAll(kvp => ResolvePropertyMapper(projection, level.AccessorPath + kvp.Key, kvp.Value, eventType, context.EventTypeSchemas.SchemaFor(eventType, projection.GenerationDelivery)?.Schema));
-            propertyMappers.AddRange(everyEventMappers.ClaimFor(eventType.Id));
-            var joinObservable = projection.Event
-                .WhereEventTypeEquals(eventType, projection.GenerationDelivery)
+            var claimedEveryEventMappers = everyEventMappers.ClaimFor(eventType.Id);
+            propertyMappers.AddRange(claimedEveryEventMappers);
+            var events = projection.Event.WhereEventTypeEquals(eventType, projection.GenerationDelivery);
+            if (HasUnmatchedJoinFallback(level, keyedFromEventTypeIds, eventType))
+            {
+                // An unmatched root join applies only the every-event mappers, as an ordinary keyed write under the
+                // from-every key. Everything else stays on the join path, so the event is never applied twice.
+                events.Where(_ => _.JoinMatch == JoinMatch.UnmatchedWithFallback)
+                    .Project(level.AccessorPath, level.IdentifiedBy, claimedEveryEventMappers, subscriptions: projection.Subscriptions);
+                events = events.Where(_ => _.JoinMatch != JoinMatch.UnmatchedWithFallback);
+            }
+
+            var joinObservable = events
                 .Join(level.AccessorPath + joinDefinition.On, !level.IsNested && keyedFromEventTypeIds.Contains(eventType.Id));
 
             ProjectJoined(level, joinObservable, propertyMappers);
@@ -1217,7 +1255,17 @@ public class ProjectionFactory(
         var fromEventTypes = projectionDefinition.From
             .Where(_ => _.Key != projectionDefinition.FromEventProperty?.Event)
             .Select(kvp => GetEventTypeWithKeyResolver(projection, kvp.Key, kvp.Value.Key, actualIdentifiedByProperty, hasParent, kvp.Value.ParentKey)).ToArray();
-        var joinEventTypes = projectionDefinition.Join.Select(kvp => GetEventTypeWithKeyResolverForJoin(projection, kvp.Key, kvp.Value.Key, actualIdentifiedByProperty, kvp.Value.On)).ToArray();
+        var keyedFromEventTypeIds = projectionDefinition.From.Keys.Select(_ => _.Id)
+            .Concat(projectionDefinition.FromDerivatives?.SelectMany(_ => _.EventTypes.Select(type => type.Id)) ?? [])
+            .ToHashSet();
+        var fallbackEnabled = !hasParent && projectionDefinition.SubscribesToAllEvents && projectionDefinition.FromEvery.UnmatchedJoinFallback;
+        var joinEventTypes = projectionDefinition.Join.Select(kvp => GetEventTypeWithKeyResolverForJoin(
+            projection,
+            kvp.Key,
+            kvp.Value.Key,
+            actualIdentifiedByProperty,
+            kvp.Value.On,
+            fallbackEnabled && !keyedFromEventTypeIds.Contains(kvp.Key.Id) ? projectionDefinition.FromEvery.Key : null)).ToArray();
         var removedWithEventTypes = projectionDefinition.RemovedWith.Select(kvp => GetEventTypeWithKeyResolver(projection, kvp.Key, kvp.Value.Key, actualIdentifiedByProperty, hasParent, kvp.Value.ParentKey)).ToArray();
         var removedWithJoinEventTypes = hasParent
             ? projectionDefinition.RemovedWithJoin.Select(kvp => GetEventTypeWithKeyResolverForJoin(projection, kvp.Key, kvp.Value.Key, actualIdentifiedByProperty, actualIdentifiedByProperty)).ToArray()
@@ -1345,7 +1393,7 @@ public class ProjectionFactory(
         return result;
     }
 
-    EventTypeWithKeyResolver GetEventTypeWithKeyResolverForJoin(Projection projection, EventType eventType, PropertyExpression key, PropertyPath actualIdentifiedByProperty, PropertyPath joinOnProperty)
+    EventTypeWithKeyResolver GetEventTypeWithKeyResolverForJoin(Projection projection, EventType eventType, PropertyExpression key, PropertyPath actualIdentifiedByProperty, PropertyPath joinOnProperty, PropertyExpression? unmatchedJoinFallbackKey = null)
     {
         // A ROOT join resolves its declared event property (or defaults to the event source id) without
         // coercion to the read model's key type: the join-ON value can be a string while the root key is a Guid.
@@ -1356,6 +1404,10 @@ public class ProjectionFactory(
             ? GetKeyResolverFor(projection, key, actualIdentifiedByProperty).Resolver
             : GetRootJoinKeyResolver(key);
         keyResolver = keyResolvers.ForJoin(projection, keyResolver, actualIdentifiedByProperty, joinOnProperty);
+        if (unmatchedJoinFallbackKey is not null)
+        {
+            keyResolver = WithUnmatchedJoinFallback(keyResolver, GetKeyResolverFor(projection, unmatchedJoinFallbackKey, actualIdentifiedByProperty).Resolver, joinOnProperty);
+        }
 
         // A join matches the event against existing roots by a joined value, collapsing distinct event sources onto
         // one document, so it is never purely event-source-keyed.

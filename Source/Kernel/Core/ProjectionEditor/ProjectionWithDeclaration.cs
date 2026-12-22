@@ -12,8 +12,9 @@ namespace Cratis.Chronicle.ProjectionEditor;
 /// <param name="Identifier">Identifier of the projection.</param>
 /// <param name="ContainerName">The container name of the read model the projection projects to (collection, table, etc.).</param>
 /// <param name="Declaration">Declaration in the form of projection declaration language representation of the projection.</param>
+/// <param name="DeclarationUnavailableReason">Why the projection cannot be shown as a declaration; empty when <paramref name="Declaration"/> holds it.</param>
 [ReadModel]
-public record ProjectionWithDeclaration(string Identifier, string ContainerName, string Declaration)
+public record ProjectionWithDeclaration(string Identifier, string ContainerName, string Declaration, string DeclarationUnavailableReason)
 {
     /// <summary>
     /// Gets all projections with their declaration representation.
@@ -24,6 +25,6 @@ public record ProjectionWithDeclaration(string Identifier, string ContainerName,
     public static async Task<IEnumerable<ProjectionWithDeclaration>> AllProjectionsWithDeclarations(IProjections projections, string eventStore)
     {
         var declarations = await projections.GetAllDeclarations(new GetAllDeclarationsRequest { EventStore = eventStore });
-        return declarations.Select(d => new ProjectionWithDeclaration(d.Identifier, d.ContainerName, d.Declaration));
+        return declarations.Select(d => new ProjectionWithDeclaration(d.Identifier, d.ContainerName, d.Declaration, d.DeclarationUnavailableReason));
     }
 }

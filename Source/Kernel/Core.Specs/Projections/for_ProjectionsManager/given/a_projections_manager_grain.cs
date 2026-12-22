@@ -34,6 +34,7 @@ public class a_projections_manager_grain : Specification
     protected TestKitSilo _silo;
     protected IProjectionsServiceClient _projectionsServiceClient;
     protected IProjectionDefinitionComparer _definitionComparer;
+    protected ILanguageService _languageService = Substitute.For<ILanguageService>();
     protected IProjection _projectionGrain;
     protected IProjectionFactory _projectionFactory;
     protected Engine.IProjection _engineProjection;
@@ -137,7 +138,7 @@ public class a_projections_manager_grain : Specification
         silo.AddService(_projectionFactory);
         silo.AddService<TimeProvider>(_clock);
         silo.AddService(_projectionsServiceClient);
-        silo.AddService(Substitute.For<ILanguageService>());
+        silo.AddService(_languageService);
         silo.AddService(_rootStorage);
         silo.AddService(_provenance);
         var siloDetails = Substitute.For<ILocalSiloDetails>();

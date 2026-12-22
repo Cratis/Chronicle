@@ -36,6 +36,11 @@ public record ProjectionEventContext(
     bool _isKeyUnresolvable;
 
     /// <summary>
+    /// Gets the outcome of matching a root join event against existing read models.
+    /// </summary>
+    public JoinMatch JoinMatch { get; init; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the read model instance did not exist before this event
     /// and is therefore being created for the first time.
     /// </summary>

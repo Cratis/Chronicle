@@ -10,4 +10,10 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// </summary>
 /// <param name="Key">The resolved key.</param>
 /// <param name="JoinKey">Optional key to use when applying direct joins.</param>
-public record ResolvedKey(Key Key, object? JoinKey = null) : KeyResolverResult;
+public record ResolvedKey(Key Key, object? JoinKey = null) : KeyResolverResult
+{
+    /// <summary>
+    /// Gets the outcome of matching a root join against existing read models.
+    /// </summary>
+    public JoinMatch JoinMatch { get; init; }
+}

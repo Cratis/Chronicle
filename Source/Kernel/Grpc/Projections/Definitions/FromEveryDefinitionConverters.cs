@@ -23,7 +23,8 @@ internal static class FromEveryDefinitionConverters
         {
             Properties = definition.Properties.ToDictionary(_ => (string)_.Key, _ => _.Value),
             IncludeChildren = definition.IncludeChildren,
-            Key = definition.Key
+            Key = definition.Key,
+            UnmatchedJoinFallback = definition.UnmatchedJoinFallback
         };
     }
 
@@ -40,7 +41,8 @@ internal static class FromEveryDefinitionConverters
             contract.Properties.ToDictionary(_ => new PropertyPath(_.Key), _ => _.Value),
             contract.IncludeChildren)
         {
-            Key = string.IsNullOrEmpty(contract.Key) ? WellKnownExpressions.EventSourceId : contract.Key
+            Key = string.IsNullOrEmpty(contract.Key) ? WellKnownExpressions.EventSourceId : contract.Key,
+            UnmatchedJoinFallback = contract.UnmatchedJoinFallback
         };
     }
 }

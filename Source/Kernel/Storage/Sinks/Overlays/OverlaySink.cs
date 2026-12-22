@@ -296,6 +296,41 @@ public class OverlaySink(
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A join writes to the overlay's own container, so the own sink answers with its own predicate. In a live run the
+    /// join first copies the origin's instances it reaches that the overlay does not own and that existed at the fork,
+    /// so one of those is a match as well when the own sink's join write would match it after the copy. Finding an instance
+    /// compares loosely, so it alone does not tell. A replay sees only its own instances.
+    /// </remarks>
+    public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
+    {
+        if (await own.HasJoinMatch(joinOnProperty, joinValue))
+        {
+            return true;
+        }
+
+        if (_replay.IsActive)
+        {
+            return false;
+        }
+
+        foreach (var (key, instance) in await Scan(origin, joinOnProperty, joinValue))
+        {
+            if (!await IsShadowedOrRemoved(key) && !IsNewerThanFork(instance) &&
+                await own.WouldMatchJoin(joinOnProperty, joinValue, key, instance))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance) =>
+        own.WouldMatchJoin(joinOnProperty, joinValue, key, instance);
+
+    /// <inheritdoc/>
     public async Task<Option<Key>> TryFindRootKeyByChildValueInRoot(PropertyPath childPropertyPath, object childValue, Key rootKey)
     {
         if (_replay.IsActive || await own.FindOrDefault(rootKey) is not null)

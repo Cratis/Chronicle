@@ -658,6 +658,29 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
+    {
+        var segments = joinOnProperty.Segments.ToArray();
+        if (joinValue is null || segments.Length == 0)
+        {
+            return false;
+        }
+
+        await EnsureLayout();
+        var rootColumn = FindColumn(segments[0].Value);
+        if (rootColumn is null)
+        {
+            return false;
+        }
+
+        // The same candidate query and predicate the join write applies, so a scalar column matches here as it does there.
+        await using var scope = await OpenActiveScope();
+        var identityPath = rootColumn.IsJson ? segments.Skip(1).Select(segment => segment.Value).ToArray() : null;
+        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath);
+        return entries.Exists(entry => EntryMatchesJoin(entry, rootColumn, segments, joinValue));
+    }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyCollection<Key>> FindKeysHoldingChild(ChildRemovedFromAll childRemoved)
     {
         await EnsureLayout();

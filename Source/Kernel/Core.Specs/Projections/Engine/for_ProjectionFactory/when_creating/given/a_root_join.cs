@@ -36,8 +36,13 @@ public class a_root_join : Specification
     protected ResolvedKey _resolvedKey;
     protected ILogger<ProjectionFactory> _logger;
     protected virtual PropertyExpression JoinKey => "lookup.id";
+    protected virtual bool UnmatchedJoinFallback => false;
+    protected virtual bool SubscribesToAll => UnmatchedJoinFallback;
+    protected virtual PropertyExpression EveryKey => WellKnownExpressions.EventSourceId;
+    protected virtual string EventJoinValue => JoinValue;
     protected virtual string JoinValue => "00000000-0000-0000-0000-000000000011";
     protected virtual string JoinSource => "unrelated-event-source";
+    protected IDictionary<string, object?> RowFor(object key) => _sink.Collection[key];
     protected IDictionary<string, object?> Root => _sink.Collection[_rootId];
     protected int WarningCount => _logger.ReceivedCalls().Count(call =>
         call.GetMethodInfo().Name == nameof(ILogger.Log) && (LogLevel)call.GetArguments()[0]! == LogLevel.Warning);
@@ -63,7 +68,7 @@ public class a_root_join : Specification
             storage,
             _logger);
         var schema = await JsonSchema.FromJsonAsync("""
-            {"type":"object","properties":{"id":{"type":"string","format":"guid"},"joinValue":{"type":"string"},"name":{"type":"string"}}}
+            {"type":"object","properties":{"id":{"type":"string","format":"guid"},"joinValue":{"type":"string"},"count":{"type":"integer"},"name":{"type":"string"}}}
             """);
         var readModel = new ReadModelDefinition(
             "test-model",
@@ -92,16 +97,23 @@ public class a_root_join : Specification
             },
             new Dictionary<PropertyPath, ChildrenDefinition>(),
             [],
-            new FromEveryDefinition(new Dictionary<PropertyPath, string>(), false),
+            new FromEveryDefinition(
+                SubscribesToAll ? new Dictionary<PropertyPath, string> { ["count"] = WellKnownExpressions.Count } : new Dictionary<PropertyPath, string>(),
+                false)
+            {
+                Key = EveryKey,
+                UnmatchedJoinFallback = UnmatchedJoinFallback
+            },
             new Dictionary<EventType, RemovedWithDefinition>(),
             new Dictionary<EventType, RemovedWithJoinDefinition>(),
-            AutoMap: AutoMap.Disabled);
+            AutoMap: AutoMap.Disabled,
+            SubscribesToAllEvents: SubscribesToAll);
         _projection = await factory.Create(eventStore, @namespace, definition, readModel, []);
         _sink = new InMemorySink(readModel, formats);
         _sink.Collection[_rootId] = new { id = _rootId, joinValue = JoinValue, name = "before" }.AsExpandoObject();
         dynamic content = new ExpandoObject();
         content.lookup = new ExpandoObject();
-        content.lookup.id = JoinValue;
+        content.lookup.id = EventJoinValue;
         content.name = "after";
         _event = new AppendedEvent(
             EventContext.EmptyWithEventSourceId(JoinSource) with { EventType = _joinedEventType, SequenceNumber = 1 },
@@ -113,7 +125,7 @@ public class a_root_join : Specification
         _resolvedKey = (ResolvedKey)await _projection.GetKeyResolverFor(_joinedEventType)(_eventSequenceStorage, _sink, _event);
         var state = await _sink.FindOrDefault(_resolvedKey.Key) ?? new ExpandoObject();
         var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), _event, state);
-        _projection.OnNext(new ProjectionEventContext(_resolvedKey.Key, _event, changeset, ProjectionOperationType.Join, false, _resolvedKey.JoinKey));
+        _projection.OnNext(new ProjectionEventContext(_resolvedKey.Key, _event, changeset, ProjectionOperationType.Join, false, _resolvedKey.JoinKey) { JoinMatch = _resolvedKey.JoinMatch });
         var failures = await _sink.ApplyChanges(_resolvedKey.Key, changeset, _event.Context.SequenceNumber);
         failures.ShouldBeEmpty();
     }
