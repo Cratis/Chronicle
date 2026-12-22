@@ -38,7 +38,7 @@ public class a_page_query : Specification
         _sequence.GetWindow(default!, default!, 0, false).ReturnsForAnyArgs(_cursor);
         _cursor.MoveNext().Returns(true, false);
         _cursor.Current.Returns(_ => _window);
-        _compliance.Release(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>())
+        _compliance.ReleaseForPublicRead(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>())
             .Returns(call =>
             {
                 _released = call.Arg<IEnumerable<Concepts.Events.AppendedEvent>>().ToArray();
