@@ -221,7 +221,7 @@ public partial class ProjectionsManager
     /// <returns>True if a recorded registrant changed.</returns>
     bool RecordRegistrant(IEnumerable<ProjectionDefinition> definitions, string? registrant)
     {
-        if (!_claimBasedRetirement || string.IsNullOrEmpty(registrant)) return false;
+        if (string.IsNullOrEmpty(registrant)) return false;
 
         var changed = false;
 

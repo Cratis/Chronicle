@@ -15,8 +15,10 @@ public class Registration
     public bool AcceptAsynchronously { get; init; } = true;
 
     /// <summary>
-    /// Gets a value indicating whether a client's full projection set may retire projections that the client registered.
-    /// Defaults to false. Enable only after a stop-start from a build that never wrote registrant records.
+    /// Gets a value indicating whether the registrant of each projection is stored, so a client's full projection set can
+    /// retire projections that client registered before the kernel restarted. Defaults to false, which only retires what was
+    /// registered since the event store was last activated. Enable only when the data stores never held registrant records,
+    /// or they were removed after the last older kernel stopped.
     /// </summary>
     public bool ClaimBasedRetirement { get; init; }
 

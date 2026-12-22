@@ -36,6 +36,9 @@ public sealed class CachingProjectionDefinitionsStorage(IProjectionDefinitionsSt
     public Task Delete(ProjectionId id) => inner.Delete(id);
 
     /// <inheritdoc/>
+    public Task DeleteWithRegistrant(ProjectionId id) => inner.DeleteWithRegistrant(id);
+
+    /// <inheritdoc/>
     public Task Save(ProjectionDefinition definition) => inner.Save(definition);
 
     /// <inheritdoc/>

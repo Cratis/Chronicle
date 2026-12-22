@@ -97,14 +97,16 @@ public partial class ProjectionsManager
 
     /// <summary>
     /// Whether a stored projection may be retired by a full set from the given registrant. Without a registrant
-    /// the owner alone decides (kernel callers). With a registrant, retirement must be enabled and confirmed by a stored claim.
+    /// the owner alone decides (kernel callers); with one, only projections that same registrant registered qualify,
+    /// so applications sharing an event store never retire each other's projections. What each registrant registered is
+    /// known for this activation only, unless claim-based retirement is enabled; it then also has to be stored.
     /// </summary>
     /// <param name="identifier">The stored projection identifier.</param>
     /// <param name="registrant">The registrant of the full set, if any.</param>
     /// <returns>True if it may be retired by this registrant.</returns>
     bool IsRegisteredBy(ProjectionId identifier, string? registrant) =>
         string.IsNullOrEmpty(registrant) ||
-        (_claimBasedRetirement && State.Registrants.TryGetValue(identifier.Value, out var recorded) && recorded == registrant &&
+        (State.Registrants.TryGetValue(identifier.Value, out var recorded) && recorded == registrant &&
             !_unconfirmedRegistrants.Contains(identifier.Value));
 
     async Task StopObserverFor(ProjectionDefinition orphan, EventStoreNamespaceName @namespace)

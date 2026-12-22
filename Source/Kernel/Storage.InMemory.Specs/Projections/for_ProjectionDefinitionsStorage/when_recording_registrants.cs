@@ -20,7 +20,7 @@ public class when_recording_registrants : given.a_projection_definition
         await _storage.SetRegistrants(new Dictionary<ProjectionId, string> { [_definition.Identifier] = "second" });
         await _storage.Save(_definition);
         _recorded = await _storage.GetRegistrants();
-        await _storage.Delete(_definition.Identifier);
+        await _storage.DeleteWithRegistrant(_definition.Identifier);
         _afterDelete = await _storage.GetRegistrants();
     }
 

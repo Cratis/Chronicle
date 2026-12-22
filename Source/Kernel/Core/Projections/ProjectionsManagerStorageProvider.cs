@@ -27,7 +27,6 @@ public class ProjectionsManagerStorageProvider(IStorage storage, IOptions<Chroni
         if (!options.Value.Registration.ClaimBasedRetirement)
         {
             actualGrainState.State!.Projections = projections;
-            actualGrainState.State.Registrants = new Dictionary<string, string>();
             return;
         }
 

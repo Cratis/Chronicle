@@ -37,9 +37,15 @@ public sealed class ProjectionDefinitionsStorage : IProjectionDefinitionsStorage
     /// <inheritdoc/>
     public Task Delete(ProjectionId id)
     {
-        _registrants.TryRemove(id, out _);
         _definitions.TryRemove(id, out _);
         return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task DeleteWithRegistrant(ProjectionId id)
+    {
+        _registrants.TryRemove(id, out _);
+        return Delete(id);
     }
 
     /// <inheritdoc/>

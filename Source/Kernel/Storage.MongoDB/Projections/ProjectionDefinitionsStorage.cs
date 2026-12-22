@@ -82,11 +82,15 @@ public class ProjectionDefinitionsStorage(
     }
 
     /// <inheritdoc/>
-    public async Task Delete(ProjectionId id)
+    public Task Delete(ProjectionId id) =>
+        Collection.DeleteOneAsync(_ => _.Id == id);
+
+    /// <inheritdoc/>
+    public async Task DeleteWithRegistrant(ProjectionId id)
     {
         // Removing the registrant first means an interrupted delete leaves the projection without a registrant, never with a stale one.
         await Registrants.DeleteOneAsync(_ => _.Id == id);
-        await Collection.DeleteOneAsync(_ => _.Id == id);
+        await Delete(id);
     }
 
     /// <inheritdoc/>

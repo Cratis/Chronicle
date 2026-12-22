@@ -59,8 +59,16 @@ public interface IProjectionDefinitionsStorage
     /// </summary>
     /// <param name="id"><see cref="ProjectionId"/> of the <see cref="ProjectionDefinition"/> to delete.</param>
     /// <returns>Awaitable task.</returns>
-    /// <remarks>The recorded registrant of the projection is removed as well.</remarks>
+    /// <remarks>Recorded registrants are neither read nor changed. Use <see cref="DeleteWithRegistrant"/> to remove the registrant as well.</remarks>
     Task Delete(ProjectionId id);
+
+    /// <summary>
+    /// Delete a <see cref="ProjectionDefinition"/> and its recorded registrant by its <see cref="ProjectionId"/>.
+    /// </summary>
+    /// <param name="id"><see cref="ProjectionId"/> of the <see cref="ProjectionDefinition"/> to delete.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>An interrupted delete can leave the definition without a registrant, but never a registrant without its definition.</remarks>
+    Task DeleteWithRegistrant(ProjectionId id);
 
     /// <summary>
     /// Save a <see cref="ProjectionDefinition"/>.

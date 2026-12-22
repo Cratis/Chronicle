@@ -19,7 +19,7 @@ public class when_recording_registrants : given.a_populated_definition
         await _storage.Save(_definition);
         var recorded = await _storage.GetRegistrants();
 
-        await _storage.Delete(_definition.Identifier);
+        await _storage.DeleteWithRegistrant(_definition.Identifier);
         var afterDelete = await _storage.GetRegistrants();
 
         recorded[_definition.Identifier].ShouldEqual("second");

@@ -30,7 +30,7 @@ public class when_recording_registrants(MongoDBFixture fixture) : for_Projection
             await storage.Save(_definition);
             var recorded = await storage.GetRegistrants();
 
-            await storage.Delete(_definition.Identifier);
+            await storage.DeleteWithRegistrant(_definition.Identifier);
             var afterDelete = await storage.GetRegistrants();
 
             recorded[_definition.Identifier].ShouldEqual("second");
