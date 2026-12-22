@@ -70,7 +70,7 @@ public class when_identifying_read_model_key_from_parent_hierarchy_with_one_leve
                 parentId = ParentKey
             }.AsExpandoObject());
 
-        _rootProjection = Substitute.For<IProjection>();
+        _rootProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _rootProjection.Path.Returns(new ProjectionPath("Root"));
         _rootProjection.EventTypes.Returns(
         [
@@ -79,7 +79,7 @@ public class when_identifying_read_model_key_from_parent_hierarchy_with_one_leve
         _rootProjection.OwnEventTypes.Returns([_rootEventType]);
         _rootProjection.IdentifiedByProperty.Returns(PropertyPath.NotSet);
 
-        _childProjection = Substitute.For<IProjection>();
+        _childProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _childProjection.Path.Returns(new ProjectionPath("Root.Children"));
         _childProjection.HasParent.Returns(true);
         _childProjection.Parent.Returns(_rootProjection);

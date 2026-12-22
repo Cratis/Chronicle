@@ -23,12 +23,14 @@ public class when_rejecting_breaking_evolution : given.additive_evolution_enable
     [InlineData(true, """{"type":"object","properties":{"name":{"type":"string","format":"email"},"age":{"type":"integer"}}}""")]
     [InlineData(false, """{"type":"object","properties":{"name":{"type":"string","maxLength":10},"age":{"type":"integer"}}}""")]
     [InlineData(true, """{"type":"object","properties":{"name":{"type":"string","maxLength":10},"age":{"type":"integer"}}}""")]
-    [InlineData(false, """{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""")]
-    [InlineData(true, """{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""")]
+    [InlineData(false, """{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}""")]
+    [InlineData(true, """{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}""")]
     [InlineData(false, """{"type":"object","properties":{"fullName":{"type":"string"}}}""")]
     [InlineData(true, """{"type":"object","properties":{"fullName":{"type":"string"}}}""")]
-    [InlineData(false, """{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""")]
-    [InlineData(true, """{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""")]
+    [InlineData(false, """{"type":"object","required":["name","age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""")]
+    [InlineData(true, """{"type":"object","required":["name","age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""")]
+    [InlineData(false, """{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":["integer","null"],"default":42,"$comment":"chronicle:json-required"}}}""")]
+    [InlineData(true, """{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":["integer","null"],"default":42,"$comment":"chronicle:json-required"}}}""")]
     public async Task should_reject_a_breaking_change_disguised_as_an_addition(bool strict, string incoming)
     {
         _subject = new EventTypeRegistrar(

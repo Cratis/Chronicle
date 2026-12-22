@@ -12,7 +12,7 @@ public class and_the_root_has_only_children : given.a_set_initial_state_step_wit
 
     void Establish()
     {
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.ChildrenPropertyPath.Returns(new PropertyPath("Children"));
         _projection.ChildProjections.Returns([child]);
         _context = CreateContext(ProjectionOperationType.From | ProjectionOperationType.ChildrenAffected);

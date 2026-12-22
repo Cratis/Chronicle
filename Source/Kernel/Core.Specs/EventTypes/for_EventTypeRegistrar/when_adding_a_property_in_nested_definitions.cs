@@ -16,12 +16,13 @@ public class when_adding_a_property_in_nested_definitions : given.additive_evolu
 
     async Task Because()
     {
-        _check = (await _subject.Check("test-store", [Registration(Addition)], _storage)).Single();
-        await Register(Addition);
+        var registration = RegistrationWithDefaults(Addition, ("/$defs/address/properties/zip", "4200"));
+        _check = (await _subject.Check("test-store", [registration], _storage)).Single();
+        await Register(registration);
     }
 
     [Fact] void should_accept_the_addition() => _check.Accepted.ShouldBeTrue();
     [Fact] void should_report_additive() => _check.Classification.ShouldEqual("Additive");
-    [Fact] void should_keep_the_nested_addition() => _definition.Generations.Single().Schema.ToJson().ShouldContain("zip");
+    [Fact] void should_record_the_nested_default() => _definition.Generations.Single().Schema.Node["$defs"]!["address"]!["properties"]!["zip"]!["default"]!.GetValue<int>().ShouldEqual(4200);
     [Fact] void should_conditionally_replace_the_existing_generation() => _eventTypesStorage.Received(1).TryReplaceSchema(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration>(), Arg.Any<JsonSchema>(), Arg.Any<JsonSchema>());
 }

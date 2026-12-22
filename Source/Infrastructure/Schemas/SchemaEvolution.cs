@@ -38,6 +38,76 @@ public static class SchemaEvolution
         return IsPropertySetChange(incoming, stored, true) ? SchemaEvolutionKind.Subset : SchemaEvolutionKind.Breaking;
     }
 
+    /// <summary>
+    /// Keeps properties added in place optional so existing payloads and older clients remain valid.
+    /// </summary>
+    /// <param name="stored">The existing generation.</param>
+    /// <param name="replacement">The compatible replacement schema.</param>
+    /// <returns>The replacement with its new properties marked and optional.</returns>
+    public static JsonSchema KeepAdditionsOptional(JsonSchema stored, JsonSchema replacement)
+    {
+        var original = ToObject(stored);
+        var candidate = ToObject(replacement);
+        foreach (var (previous, incoming, _, _) in DefaultOnlyPropertyRefinement.Pairs(original, candidate))
+        {
+            if (incoming["properties"] is not JsonObject properties)
+            {
+                continue;
+            }
+
+            var oldProperties = previous["properties"] as JsonObject;
+            foreach (var (name, property) in properties.Where(_ => oldProperties?.ContainsKey(_.Key) != true))
+            {
+                MarkAddition(property);
+                RemoveRequiredProperty(previous, incoming, name);
+            }
+        }
+
+        return new JsonSchema(candidate);
+    }
+
+    /// <summary>
+    /// Carries forward the stored markers and keeps marked properties optional on re-registration.
+    /// </summary>
+    /// <param name="stored">The stored schema declarations.</param>
+    /// <param name="generated">The incoming schema declarations to refine.</param>
+    internal static void RetainInPlaceAdditions(JsonNode? stored, JsonNode? generated)
+    {
+        foreach (var (previous, incoming, _, _) in DefaultOnlyPropertyRefinement.Pairs(stored, generated))
+        {
+            if (previous["properties"] is not JsonObject oldProperties || incoming["properties"] is not JsonObject properties)
+            {
+                continue;
+            }
+
+            foreach (var (name, _) in oldProperties.Where(_ => IsMarkedAddition(_.Value)))
+            {
+                MarkAddition(properties[name]);
+                RetainOptionality(previous, incoming, name);
+            }
+        }
+    }
+
+    static bool IsMarkedAddition(JsonNode? property) =>
+        property is JsonObject declaration && declaration[JsonSchemaAnnotations.AddedInPlace] is JsonValue marker &&
+        marker.TryGetValue<bool>(out var addedInPlace) && addedInPlace;
+
+    static void MarkAddition(JsonNode? property)
+    {
+        if (property is JsonObject declaration)
+        {
+            declaration[JsonSchemaAnnotations.AddedInPlace] = true;
+        }
+    }
+
+    static void RetainOptionality(JsonObject previous, JsonObject incoming, string name)
+    {
+        if (!IsRequired(previous, name) && IsRequired(incoming, name))
+        {
+            RemoveRequiredProperty(previous, incoming, name);
+        }
+    }
+
     static bool IsPropertySetChange(JsonSchema stored, JsonSchema incoming, bool subset)
     {
         // Payload validation looks properties up by name ignoring case, so a superset with two names that differ only
@@ -105,9 +175,13 @@ public static class SchemaEvolution
     static bool IsCompatible(JsonSchema baseline, JsonSchema proposed) =>
         baseline.DifferingKeywords(baseline.MorePrecise(proposed)) is null;
 
-    static int? PruneAdditions(JsonObject stored, JsonObject incoming, bool allowDefault)
+    static int? PruneAdditions(JsonObject stored, JsonObject incoming, bool subset)
     {
-        var additions = PruneProperties(stored, incoming, allowDefault);
+        var additions = PruneProperties(stored, incoming, subset);
+        if (stored["items"] is JsonObject storedItem && incoming["items"] is JsonObject incomingItem)
+        {
+            additions += PruneAdditions(storedItem, incomingItem, subset);
+        }
         foreach (var keyword in _definitionKeywords)
         {
             if (incoming[keyword] is not JsonObject definitions)
@@ -116,7 +190,7 @@ public static class SchemaEvolution
             }
 
             var storedDefinitions = stored[keyword] as JsonObject;
-            additions += PruneDefinitions(storedDefinitions, definitions, allowDefault);
+            additions += PruneDefinitions(storedDefinitions, definitions, subset);
 
             if (storedDefinitions is null && definitions.Count == 0)
             {
@@ -127,14 +201,14 @@ public static class SchemaEvolution
         return additions;
     }
 
-    static int? PruneDefinitions(JsonObject? stored, JsonObject incoming, bool allowDefault)
+    static int? PruneDefinitions(JsonObject? stored, JsonObject incoming, bool subset)
     {
         int? additions = 0;
         foreach (var definition in incoming.ToArray())
         {
             if (stored?[definition.Key] is JsonObject existing && definition.Value is JsonObject candidate)
             {
-                additions += PruneAdditions(existing, candidate, allowDefault);
+                additions += PruneAdditions(existing, candidate, subset);
             }
             else if (stored?.ContainsKey(definition.Key) != true)
             {
@@ -145,7 +219,7 @@ public static class SchemaEvolution
         return additions;
     }
 
-    static int? PruneProperties(JsonObject stored, JsonObject incoming, bool allowDefault)
+    static int? PruneProperties(JsonObject stored, JsonObject incoming, bool subset)
     {
         if (incoming["properties"] is not JsonObject properties)
         {
@@ -156,7 +230,7 @@ public static class SchemaEvolution
         int? additions = 0;
         foreach (var property in properties.ToArray())
         {
-            additions += PruneProperty(storedProperties, incoming, property, allowDefault);
+            additions += PruneProperty(storedProperties, incoming, property, subset);
         }
 
         if (storedProperties is null && properties.Count == 0)
@@ -176,59 +250,75 @@ public static class SchemaEvolution
         }
     }
 
-    static int? PruneProperty(JsonObject? stored, JsonObject incoming, KeyValuePair<string, JsonNode?> property, bool allowDefault)
+    static int? PruneProperty(JsonObject? stored, JsonObject incoming, KeyValuePair<string, JsonNode?> property, bool subset)
     {
         if (stored?.ContainsKey(property.Key) == true)
         {
             if (stored[property.Key] is JsonObject existing && property.Value is JsonObject candidate)
             {
-                return PruneAdditions(existing, candidate, allowDefault);
+                return PruneAdditions(existing, candidate, subset);
             }
 
             return 0;
         }
 
-        if (IsRequired(incoming, property.Key) && !RemoveSafeRequiredAddition(incoming, property, allowDefault))
+        var required = IsRequired(incoming, property.Key);
+        if (!CanPruneAddition(property.Value, required, subset))
         {
             return null;
+        }
+
+        if (required)
+        {
+            RemoveRequiredPropertyEntry(incoming, property.Key);
         }
 
         incoming["properties"]!.AsObject().Remove(property.Key);
         return 1;
     }
 
-    static bool RemoveSafeRequiredAddition(JsonObject schema, KeyValuePair<string, JsonNode?> property, bool allowDefault)
+    static bool CanPruneAddition(JsonNode? property, bool required, bool subset)
     {
-        if (!CanOmitRequiredProperty(property.Value, allowDefault))
+        if (subset)
         {
-            return false;
+            return !required || CanOmitLegacyRequiredProperty(property);
         }
 
-        var required = schema["required"]!.AsArray();
-        required.Remove(required.First(_ => _?.GetValue<string>() == property.Key));
-        return true;
+        // Registration checks whether an addition needs a default. A boolean schema cannot carry the marker
+        // needed for idempotent re-registration.
+        return property is JsonObject declaration ? !JsonSchemaAnnotations.RequiresJsonPresence(declaration) : !required;
     }
 
-    static bool CanOmitRequiredProperty(JsonNode? property, bool allowDefault)
+    static void RemoveRequiredProperty(JsonObject stored, JsonObject incoming, string name)
     {
-        if (property is not JsonObject definition)
-        {
-            return false;
-        }
+        RemoveRequiredPropertyEntry(incoming, name);
+        RemoveEmptyRequired(stored, incoming);
+    }
 
-        // Legacy stored-side defaults remain compatible with older registrations. New required,
-        // non-nullable additions are unsafe: payload validation does not materialize defaults.
-        if (allowDefault && definition.ContainsKey("default"))
+    static void RemoveRequiredPropertyEntry(JsonObject schema, string name)
+    {
+        if (schema["required"] is JsonArray required)
         {
-            return true;
+            for (var index = required.Count - 1; index >= 0; index--)
+            {
+                if (required[index]?.GetValue<string>() == name)
+                {
+                    required.RemoveAt(index);
+                }
+            }
         }
+    }
 
-        // The same rule payload validation applies to a missing required property (JsonSchemaExtensions.IsNullable):
-        // "null" in the type, or a trailing ? on the format for a formatted type that has nowhere else to declare it.
-        return (definition["type"] is JsonArray types && ContainsName(types, "null"))
+    /// <summary>
+    /// Preserves omission compatibility for historically required nullable or defaulted additions.
+    /// </summary>
+    /// <param name="property">The property omitted by the older client.</param>
+    /// <returns>Whether the legacy required property was treated as omittable.</returns>
+    static bool CanOmitLegacyRequiredProperty(JsonNode? property) =>
+        property is JsonObject definition && (definition.ContainsKey("default")
+            || (definition["type"] is JsonArray types && ContainsName(types, "null"))
             || (definition["type"] is JsonValue type && type.TryGetValue<string>(out var single) && single == "null")
-            || (definition["format"] is JsonValue format && format.TryGetValue<string>(out var value) && value.EndsWith('?'));
-    }
+            || (definition["format"] is JsonValue format && format.TryGetValue<string>(out var value) && value.EndsWith('?')));
 
     static bool IsRequired(JsonObject schema, string property) =>
         schema["required"] is JsonArray required && ContainsName(required, property);

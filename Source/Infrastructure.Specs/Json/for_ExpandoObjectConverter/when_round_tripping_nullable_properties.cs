@@ -44,10 +44,10 @@ public class when_round_tripping_nullable_properties : Specification
         _explicitNullResult = _converter.ToExpandoObject(JsonNode.Parse("""{"text":null,"amount":null,"optionalCount":null}""")!.AsObject(), _schema);
     }
 
-    [Fact] void should_omit_nullable_nulls_from_stored_content() => _nullDocument.ContainsKey("amount").ShouldBeFalse();
+    [Fact] void should_keep_an_explicit_null_in_stored_content() => _nullDocument.ContainsKey("amount").ShouldBeTrue();
     [Fact] void should_read_nullable_null_as_null() => ReadValue(_nullResult, "amount").ShouldBeNull();
     [Fact] void should_read_an_absent_nullable_property_as_null() => ReadValue(_absentResult, "amount").ShouldBeNull();
-    [Fact] void should_treat_explicit_null_and_absent_equivalently() => _explicitNullResult.ShouldEqual(_absentResult);
+    [Fact] void should_not_materialize_an_absent_nullable_property() => _absentResult.ContainsKey("amount").ShouldBeFalse();
     [Fact] void should_read_an_explicit_nullable_null_as_null() => ReadValue(_explicitNullResult, "amount").ShouldBeNull();
     [Fact] void should_preserve_non_null_text() => _valueResult["text"].ShouldEqual("present");
     [Fact] void should_preserve_a_non_null_nullable_decimal() => _valueResult["amount"].ShouldEqual(193.58m);

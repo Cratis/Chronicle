@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
 using System.Reactive.Linq;
@@ -19,6 +20,7 @@ using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.Projections.Json;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine.Expressions;
@@ -53,6 +55,9 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// <param name="eventCompliance">Optional <see cref="IEventCompliance"/> for releasing stored join events before projecting them.</param>
 /// <param name="eventGenerationRelease">The pinned-generation release boundary for stored key and join events.</param>
 /// <param name="graphProjectionFactory">Optional <see cref="IGraphProjectionFactory"/> for projections that target a graph.</param>
+/// <param name="contentDefaults">Optional <see cref="IEventContentDefaults"/> filling absent properties of events the projection reads from storage itself.</param>
+/// <param name="schemaCache">The effective protection schema cache.</param>
+/// <param name="typeFormats">Optional <see cref="ITypeFormats"/> for typing a join key to the read model property it is compared with.</param>
 [Singleton]
 public class ProjectionFactory(
     IReadModelPropertyExpressionResolvers propertyMapperExpressionResolvers,
@@ -64,7 +69,10 @@ public class ProjectionFactory(
     ILogger<ProjectionFactory> logger,
     IEventCompliance? eventCompliance = null,
     IEventGenerationRelease? eventGenerationRelease = null,
-    IGraphProjectionFactory? graphProjectionFactory = null) : IProjectionFactory
+    IGraphProjectionFactory? graphProjectionFactory = null,
+    IEventContentDefaults? contentDefaults = null,
+    IEventTypeSchemaCache? schemaCache = null,
+    ITypeFormats? typeFormats = null) : IProjectionFactory
 {
     /// <summary>
     /// The versioned algorithm for complete, registration-metadata-independent definition content.
@@ -92,6 +100,9 @@ public class ProjectionFactory(
     static readonly TypeFormats _templateTypeFormats = new();
 
     readonly ProjectionPlanCache _plans = new();
+    readonly IEventContentDefaults _contentDefaults = contentDefaults ?? new EventContentDefaults(new TypeFormats());
+    readonly IEventTypeSchemaCache _schemaCache = schemaCache ?? new EventTypeSchemaCache(storage);
+    readonly ITypeFormats _typeFormats = typeFormats ?? new TypeFormats();
 
     /// <summary>
     /// Gets the number of plans held, one per compiled projection however many namespaces run it.
@@ -313,6 +324,34 @@ public class ProjectionFactory(
     }
 
     static IReadOnlyList<EventTypeSchema> AsList(IEnumerable<EventTypeSchema> schemas) => schemas as IReadOnlyList<EventTypeSchema> ?? [.. schemas];
+
+    static bool HasUnmatchedJoinFallback(ProjectionLevel level, HashSet<EventTypeId> keyedFromEventTypeIds, EventType eventType) =>
+        !level.IsChild &&
+        !level.IsNested &&
+        level.Definition.SubscribesToAllEvents &&
+        level.Definition.FromEvery.UnmatchedJoinFallback &&
+        !keyedFromEventTypeIds.Contains(eventType.Id);
+
+    static KeyResolver WithUnmatchedJoinFallback(KeyResolver joinKeyResolver, KeyResolver everyEventKeyResolver, PropertyPath joinOnProperty) =>
+        async (eventSequenceStorage, sink, @event) =>
+        {
+            var result = await joinKeyResolver(eventSequenceStorage, sink, @event);
+            if (result is not ResolvedKey resolved)
+            {
+                return result;
+            }
+
+            // The join writes under the value it was resolved with, so only a miss under the write's own predicate is a
+            // miss. Only an opted-in projection asks; without the fallback the join resolves exactly as it always has.
+            var joinValue = resolved.JoinKey ?? resolved.Key.Value;
+            if (joinValue is not null && await sink.HasJoinMatch(joinOnProperty, joinValue))
+            {
+                return resolved with { JoinMatch = JoinMatch.Matched };
+            }
+
+            var everyEventKey = await everyEventKeyResolver(eventSequenceStorage, sink, @event);
+            return everyEventKey is ResolvedKey fallback ? fallback with { JoinMatch = JoinMatch.UnmatchedWithFallback } : everyEventKey;
+        };
 
     static async ValueTask<long?> RevisionOf(IEventTypesStorage eventTypes) =>
         eventTypes is EventTypeRegistry registry ? (await registry.GetSnapshot()).Revision : null;
@@ -730,6 +769,24 @@ public class ProjectionFactory(
         async Task<AppendedEvent> ReleaseStoredEvent(EventType pin, AppendedEvent storedEvent) =>
             (await eventGenerationRelease!.Release(eventStore, [pin], pinnedSchemas, [storedEvent])).Single();
 
+        // Fill the stored generation using current protection, even when its own schema predates classification.
+        var storedSchemas = new ConcurrentDictionary<EventType, EventTypeSchema>();
+        async Task<AppendedEvent> FillStoredEvent(AppendedEvent storedEvent)
+        {
+            var storedType = storedEvent.Context.EventType;
+            if (!storedSchemas.TryGetValue(storedType, out var schema))
+            {
+                await storage.GetEventStore(eventStore).EventTypes.EnsureSchemasFor(storedSchemas, [storedEvent]);
+                if (!storedSchemas.TryGetValue(storedType, out schema))
+                {
+                    return storedEvent;
+                }
+            }
+
+            var effective = await _schemaCache.GetProtectionSchemaFor(eventStore, storedType.Id, storedType.Generation, schema.Schema);
+            return _contentDefaults.Fill(storedEvent, effective);
+        }
+
         // Phase 1: Create the projection structure with all parent-child relationships
         var (projection, childProjections, actualIdentifiedByProperty) = await CreateProjectionStructure(
             context,
@@ -737,7 +794,7 @@ public class ProjectionFactory(
             target,
             path,
             target.Definition.GenerationDelivery,
-            target.Definition.GenerationDelivery == EventGenerationDelivery.Pinned ? ReleaseStoredEvent : null);
+            target.Definition.GenerationDelivery == EventGenerationDelivery.Pinned ? ReleaseStoredEvent : (_, storedEvent) => FillStoredEvent(storedEvent));
 
         // Phase 2: Resolve events for all projections now that parent relationships are established
         ResolveEventsRecursively(projection, childProjections, target.Definition, actualIdentifiedByProperty, isChild);
@@ -830,11 +887,17 @@ public class ProjectionFactory(
             new(nestedDefinition, nestedSchema, nestedPropertyPath, level.IdentifiedBy),
             level.IsChild,
             IsNested: true,
-            NestedAutoMap: new(nestedAutoMap, nestedNoAutoMapProperties));
+            NestedAutoMap: new(nestedAutoMap, nestedNoAutoMapProperties),
+            Owner: level.IsNested ? level.Owner : level);
 
         SetupNestedFromSubscriptions(nestedLevel, context, everyEventMappers);
 
-        if (!projection.HasParent)
+        if (projection.HasParent)
+        {
+            SetupNestedJoinsBeneathChildren(nestedLevel, context, everyEventMappers);
+            SetupNestedJoinBackfillFromChild(nestedLevel, context);
+        }
+        else
         {
             SetupJoinSubscriptions(nestedLevel, context, everyEventMappers, nestedDefinition.From.Keys.Select(_ => _.Id).ToHashSet());
         }
@@ -861,9 +924,88 @@ public class ProjectionFactory(
         {
             logger.NestedRemovalViaJoinNotSupported(projection.Identifier.Value, nestedPropertyPath.Path);
         }
-        if (projection.HasParent && nestedDefinition.Join.Count > 0)
+    }
+
+    void SetupNestedJoinsBeneathChildren(ProjectionLevel level, SubscriptionContext context, EveryEventMappers everyEventMappers)
+    {
+        // A join source can match a nested object in several children, of several roots. SaveChanges finds the roots
+        // holding a child whose nested on-property equals the join key, and maps every such child by its own identifier.
+        var projection = level.Projection;
+        var autoMap = level.AutoMapSettings;
+        foreach (var (eventType, joinDefinition) in level.Definition.Join)
         {
-            logger.NestedJoinInChildrenNotSupported(projection.Identifier.Value, nestedPropertyPath.Path);
+            var eventSchema = context.EventTypeSchemas.SchemaFor(eventType, projection.GenerationDelivery)?.Schema;
+            var mergedJoinProperties = GetMergedJoinProperties(joinDefinition, level.Schema, eventSchema, autoMap.AutoMap, autoMap.NoAutoMapProperties);
+            var propertyMappers = mergedJoinProperties.ConvertAll(kvp => ResolvePropertyMapper(projection, level.AccessorPath + kvp.Key, kvp.Value, eventType, eventSchema));
+            propertyMappers.AddRange(everyEventMappers.ClaimFor(eventType.Id));
+            var mappings = new ChildJoinMappings(projection, projection, propertyMappers, NestedJoinTarget(level, joinDefinition));
+            projection.Subscriptions.Add(projection.Event
+                .WhereEventTypeEquals(eventType, projection.GenerationDelivery)
+                .Subscribe(eventContext => eventContext.ChildJoinMappings.Add(mappings)));
+        }
+    }
+
+    Func<AppendedEvent, ArrayIndexer?> NestedJoinTarget(ProjectionLevel level, JoinDefinition joinDefinition)
+    {
+        // Each join carries its own target: an event type has one key resolver per projection, so two nested joins on
+        // the same event would otherwise share the first join's on-property. The key is typed to the nested
+        // on-property, as stored children hold it, so an untyped event source id still matches a Guid property.
+        var projection = level.Projection;
+        var onPropertyInChild = PropertyPath.CreateFrom([.. (level.AccessorPath + joinDefinition.On).Segments.Skip(projection.ChildrenPropertyPath.Segments.Count())]);
+        var targetType = level.Schema.GetTargetTypeForPropertyPath(joinDefinition.On, _typeFormats);
+        var keyProvider = GetRootJoinKeyValueProvider(joinDefinition.Key);
+        return @event =>
+        {
+            var key = keyProvider?.Invoke(@event) ?? EventValueProviders.EventSourceId(@event);
+            return key is null ? null : new ArrayIndexer(projection.ChildrenPropertyPath, onPropertyInChild, ToTargetType(targetType, key));
+        };
+
+        static object ToTargetType(Type? targetType, object key)
+        {
+            if (targetType is null)
+            {
+                return key;
+            }
+
+            try
+            {
+                return DecimalValues.ConvertTo(targetType, key);
+            }
+            catch (Exception exception) when (exception is InvalidCastException or FormatException or OverflowException or ArgumentException)
+            {
+                // A key that is not of the property's type cannot match a stored child either way; keep it as it is.
+                return key;
+            }
+        }
+    }
+
+    void SetupNestedJoinBackfillFromChild(ProjectionLevel nestedLevel, SubscriptionContext context)
+    {
+        // A child's own from can set the on-property of a nested object at any depth directly. Backfill the joined
+        // values from it as the nested block's own from does, unless that from already sets the on-property for the
+        // same event.
+        if (nestedLevel.Owner is not { } childLevel)
+        {
+            return;
+        }
+
+        var projection = childLevel.Projection;
+        var nestedPathInChild = PropertyPath.CreateFrom([.. nestedLevel.AccessorPath.Segments.Skip(childLevel.AccessorPath.Segments.Count())]);
+        var nestedAutoMap = nestedLevel.AutoMapSettings;
+        foreach (var (eventType, fromDefinition) in childLevel.Definition.From.Where(_ => _.Key != childLevel.Definition.FromEventProperty?.Event))
+        {
+            var eventSchema = context.EventTypeSchemas.SchemaFor(eventType, projection.GenerationDelivery)?.Schema;
+            var childProperties = GetMergedFromProperties(fromDefinition, childLevel.Schema, eventSchema, projection.AutoMap, projection.NoAutoMapProperties);
+            var nestedProperties = nestedLevel.Definition.From.TryGetValue(eventType, out var nestedFrom)
+                ? GetMergedFromProperties(nestedFrom, nestedLevel.Schema, eventSchema, nestedAutoMap.AutoMap, nestedAutoMap.NoAutoMapProperties)
+                : [];
+            var joins = nestedLevel.Definition.Join.Where(join =>
+                childProperties.Exists(property => property.Key == nestedPathInChild + join.Value.On) &&
+                !nestedProperties.Exists(property => property.Key == join.Value.On));
+            foreach (var join in joins)
+            {
+                SetupResolvedJoin(nestedLevel, context, projection.Event.WhereEventTypeEquals(eventType, projection.GenerationDelivery), join);
+            }
         }
     }
 
@@ -880,10 +1022,7 @@ public class ProjectionFactory(
 
             var fromObservable = projection.Event.WhereEventTypeEquals(eventType, projection.GenerationDelivery);
             projection.Subscriptions.Add(fromObservable.ProjectNested(propertyMappers).Subscribe());
-            if (!projection.HasParent)
-            {
-                SetupJoinsForFromDefinition(level, context, new(new(fromDefinition, eventType), fromObservable));
-            }
+            SetupJoinsForFromDefinition(level, context, new(new(fromDefinition, eventType), fromObservable));
         }
     }
 
@@ -1061,9 +1200,9 @@ public class ProjectionFactory(
     /// event types that do not exist yet. Give it one subscription against every event instead, skipping event
     /// types already mapped by root `from`, derivative or join registrations so those do not get the
     /// every-event mappers applied again. Removal registrations do not carry every-event mappers.
-    /// Known limitation: a join-only event whose join matches no read model receives no all-event
-    /// fallback under its own event source id. A fallback would require observing join matches
-    /// before routing the event, rather than independently subscribing to the same event twice.
+    /// A join-only event whose join matches no read model receives no all-event fallback under its own
+    /// event source id, unless the from-every definition opts in with UnmatchedJoinFallback; see
+    /// the join subscription setup.
     /// </summary>
     /// <param name="level">The <see cref="ProjectionLevel"/> being set up.</param>
     /// <param name="propertyMappersForEveryEventType">The mappers applied to every event.</param>
@@ -1115,9 +1254,19 @@ public class ProjectionFactory(
         {
             var mergedJoinProperties = GetMergedJoinProperties(joinDefinition, level.Schema, context.EventTypeSchemas.SchemaFor(eventType, projection.GenerationDelivery)?.Schema, autoMap.AutoMap, autoMap.NoAutoMapProperties);
             var propertyMappers = mergedJoinProperties.ConvertAll(kvp => ResolvePropertyMapper(projection, level.AccessorPath + kvp.Key, kvp.Value, eventType, context.EventTypeSchemas.SchemaFor(eventType, projection.GenerationDelivery)?.Schema));
-            propertyMappers.AddRange(everyEventMappers.ClaimFor(eventType.Id));
-            var joinObservable = projection.Event
-                .WhereEventTypeEquals(eventType, projection.GenerationDelivery)
+            var claimedEveryEventMappers = everyEventMappers.ClaimFor(eventType.Id);
+            propertyMappers.AddRange(claimedEveryEventMappers);
+            var events = projection.Event.WhereEventTypeEquals(eventType, projection.GenerationDelivery);
+            if (HasUnmatchedJoinFallback(level, keyedFromEventTypeIds, eventType))
+            {
+                // An unmatched root join applies only the every-event mappers, as an ordinary keyed write under the
+                // from-every key. Everything else stays on the join path, so the event is never applied twice.
+                events.Where(_ => _.JoinMatch == JoinMatch.UnmatchedWithFallback)
+                    .Project(level.AccessorPath, level.IdentifiedBy, claimedEveryEventMappers, subscriptions: projection.Subscriptions);
+                events = events.Where(_ => _.JoinMatch != JoinMatch.UnmatchedWithFallback);
+            }
+
+            var joinObservable = events
                 .Join(level.AccessorPath + joinDefinition.On, !level.IsNested && keyedFromEventTypeIds.Contains(eventType.Id));
 
             ProjectJoined(level, joinObservable, propertyMappers);
@@ -1165,9 +1314,42 @@ public class ProjectionFactory(
         var joinEventSchema = context.EventTypeSchemas.SchemaFor(joinEventType, level.Projection.GenerationDelivery)?.Schema;
         var mergedJoinProperties = GetMergedJoinProperties(joinDefinition, level.Schema, joinEventSchema, autoMap.AutoMap, autoMap.NoAutoMapProperties);
         var joinPropertyMappers = mergedJoinProperties.Select(kvp => ResolvePropertyMapper(level.Projection, level.AccessorPath + kvp.Key, kvp.Value, joinEventType, joinEventSchema)).ToArray();
-        Func<AppendedEvent, Task<AppendedEvent>>? releaseEvent = level.Projection.GenerationDelivery == EventGenerationDelivery.Pinned ? storedEvent => level.Projection.ReleaseEvent(joinEventType, storedEvent) : null;
-        var resolvedJoin = fromObservable.ResolveJoin(context.EventSequenceStorage, joinEventType, level.AccessorPath + joinDefinition.On, logger, eventCompliance, joinEventSchema, releaseEvent, level.Projection.DateTimes.ForProjection);
+        Task<AppendedEvent> ReleaseEvent(AppendedEvent storedEvent) => level.Projection.GenerationDelivery == EventGenerationDelivery.Pinned
+            ? level.Projection.ReleaseEvent(joinEventType, storedEvent)
+            : ReleaseCompatibilityJoinEvent(context, storedEvent);
+        var resolvedJoin = fromObservable.ResolveJoin(
+            context.EventSequenceStorage,
+            joinEventType,
+            level.AccessorPath + joinDefinition.On,
+            logger,
+            releasePinnedEvent: ReleaseEvent,
+            forProjection: level.Projection.DateTimes.ForProjection);
         ProjectJoined(level, resolvedJoin, joinPropertyMappers);
+    }
+
+    async Task<AppendedEvent> ReleaseCompatibilityJoinEvent(SubscriptionContext context, AppendedEvent storedEvent)
+    {
+        var eventStore = context.Plan.EventStore;
+        var eventTypes = context.EventTypesStorage ?? storage.GetEventStore(eventStore).EventTypes;
+        var schemas = new Dictionary<EventType, EventTypeSchema>();
+        await eventTypes.EnsureSchemasFor(schemas, [storedEvent]);
+
+        if (eventCompliance is not null && storedEvent.Context.Subject?.IsSet == true)
+        {
+            return await ProjectionEventContextExtensions.ReleaseJoinEventWithHistory(storedEvent, eventCompliance, schemas);
+        }
+
+        // Without a subject there is no release. The default filler skips protected fields in every payload.
+        foreach (var (type, schema) in schemas)
+        {
+            var effective = await _schemaCache.GetProtectionSchemaFor(eventStore, type.Id, type.Generation, schema.Schema);
+            schemas[type] = schema with { Schema = effective };
+        }
+
+        var filled = schemas.TryGetValue(storedEvent.Context.EventType, out var current)
+            ? _contentDefaults.Fill(storedEvent, current.Schema)
+            : storedEvent;
+        return _contentDefaults.FillJoinHistory(filled, schemas);
     }
 
     PropertyMapper<AppendedEvent, ExpandoObject> ResolveEveryEventPropertyMapper(Projection projection, PropertyPath propertyPath, string expression) =>
@@ -1217,7 +1399,17 @@ public class ProjectionFactory(
         var fromEventTypes = projectionDefinition.From
             .Where(_ => _.Key != projectionDefinition.FromEventProperty?.Event)
             .Select(kvp => GetEventTypeWithKeyResolver(projection, kvp.Key, kvp.Value.Key, actualIdentifiedByProperty, hasParent, kvp.Value.ParentKey)).ToArray();
-        var joinEventTypes = projectionDefinition.Join.Select(kvp => GetEventTypeWithKeyResolverForJoin(projection, kvp.Key, kvp.Value.Key, actualIdentifiedByProperty, kvp.Value.On)).ToArray();
+        var keyedFromEventTypeIds = projectionDefinition.From.Keys.Select(_ => _.Id)
+            .Concat(projectionDefinition.FromDerivatives?.SelectMany(_ => _.EventTypes.Select(type => type.Id)) ?? [])
+            .ToHashSet();
+        var fallbackEnabled = !hasParent && projectionDefinition.SubscribesToAllEvents && projectionDefinition.FromEvery.UnmatchedJoinFallback;
+        var joinEventTypes = projectionDefinition.Join.Select(kvp => GetEventTypeWithKeyResolverForJoin(
+            projection,
+            kvp.Key,
+            kvp.Value.Key,
+            actualIdentifiedByProperty,
+            kvp.Value.On,
+            fallbackEnabled && !keyedFromEventTypeIds.Contains(kvp.Key.Id) ? projectionDefinition.FromEvery.Key : null)).ToArray();
         var removedWithEventTypes = projectionDefinition.RemovedWith.Select(kvp => GetEventTypeWithKeyResolver(projection, kvp.Key, kvp.Value.Key, actualIdentifiedByProperty, hasParent, kvp.Value.ParentKey)).ToArray();
         var removedWithJoinEventTypes = hasParent
             ? projectionDefinition.RemovedWithJoin.Select(kvp => GetEventTypeWithKeyResolverForJoin(projection, kvp.Key, kvp.Value.Key, actualIdentifiedByProperty, actualIdentifiedByProperty)).ToArray()
@@ -1326,12 +1518,11 @@ public class ProjectionFactory(
                 GetEventTypeWithKeyResolver(projection, f.Key, f.Value.Key, actualIdentifiedByProperty, hasParent, f.Value.ParentKey),
                 ProjectionOperationType.From)));
 
-            if (!hasParent)
-            {
-                result.AddRange(nestedDefinition.Join.Select(j => (
-                    GetEventTypeWithKeyResolverForJoin(projection, j.Key, j.Value.Key, actualIdentifiedByProperty, nestedPath + j.Value.On),
-                    ProjectionOperationType.Join)));
-            }
+            result.AddRange(nestedDefinition.Join.Select(j => (
+                hasParent
+                    ? GetEventTypeWithKeyResolverForNestedJoinBeneathChildren(projection, j.Key, j.Value.Key, nestedPath + j.Value.On)
+                    : GetEventTypeWithKeyResolverForJoin(projection, j.Key, j.Value.Key, actualIdentifiedByProperty, nestedPath + j.Value.On),
+                ProjectionOperationType.Join)));
 
             result.AddRange(nestedDefinition.RemovedWith.Select(r => (
                 GetEventTypeWithKeyResolver(projection, r.Key, r.Value.Key, actualIdentifiedByProperty, hasParent, r.Value.ParentKey),
@@ -1343,7 +1534,7 @@ public class ProjectionFactory(
         return result;
     }
 
-    EventTypeWithKeyResolver GetEventTypeWithKeyResolverForJoin(Projection projection, EventType eventType, PropertyExpression key, PropertyPath actualIdentifiedByProperty, PropertyPath joinOnProperty)
+    EventTypeWithKeyResolver GetEventTypeWithKeyResolverForJoin(Projection projection, EventType eventType, PropertyExpression key, PropertyPath actualIdentifiedByProperty, PropertyPath joinOnProperty, PropertyExpression? unmatchedJoinFallbackKey = null)
     {
         // A ROOT join resolves its declared event property (or defaults to the event source id) without
         // coercion to the read model's key type: the join-ON value can be a string while the root key is a Guid.
@@ -1354,22 +1545,39 @@ public class ProjectionFactory(
             ? GetKeyResolverFor(projection, key, actualIdentifiedByProperty).Resolver
             : GetRootJoinKeyResolver(key);
         keyResolver = keyResolvers.ForJoin(projection, keyResolver, actualIdentifiedByProperty, joinOnProperty);
+        if (unmatchedJoinFallbackKey is not null)
+        {
+            keyResolver = WithUnmatchedJoinFallback(keyResolver, GetKeyResolverFor(projection, unmatchedJoinFallbackKey, actualIdentifiedByProperty).Resolver, joinOnProperty);
+        }
 
         // A join matches the event against existing roots by a joined value, collapsing distinct event sources onto
         // one document, so it is never purely event-source-keyed.
         return new EventTypeWithKeyResolver(eventType, keyResolver);
     }
 
+    EventTypeWithKeyResolver GetEventTypeWithKeyResolverForNestedJoinBeneathChildren(Projection projection, EventType eventType, PropertyExpression key, PropertyPath joinOnProperty)
+    {
+        // The join key is compared with the nested on-property of each child, not with the child's identifier, so it
+        // keeps the event's value untyped as a root join does. The child's array indexer carries the on-property
+        // relative to the child, which SaveChanges uses to find every child holding the join key.
+        var onPropertyInChild = PropertyPath.CreateFrom([.. joinOnProperty.Segments.Skip(projection.ChildrenPropertyPath.Segments.Count())]);
+        var keyResolver = keyResolvers.ForJoin(projection, GetRootJoinKeyResolver(key), onPropertyInChild, joinOnProperty);
+        return new EventTypeWithKeyResolver(eventType, keyResolver);
+    }
+
     KeyResolver GetRootJoinKeyResolver(PropertyExpression key)
     {
-        if (!CanResolveKey(key) || !new EventContentExpressionResolver().CanResolve(key))
-        {
-            return keyResolvers.FromEventSourceId;
-        }
-
         // A missing property falls back to the event source id, as a root join did before it honored its key.
-        return keyResolvers.FromEventValueProviderWithFallbackToEventSourceId(new EventContentExpressionResolver().Resolve(key));
+        var keyProvider = GetRootJoinKeyValueProvider(key);
+        return keyProvider is null
+            ? keyResolvers.FromEventSourceId
+            : keyResolvers.FromEventValueProviderWithFallbackToEventSourceId(keyProvider);
     }
+
+    ValueProvider<AppendedEvent>? GetRootJoinKeyValueProvider(PropertyExpression key) =>
+        CanResolveKey(key) && new EventContentExpressionResolver().CanResolve(key)
+            ? new EventContentExpressionResolver().Resolve(key)
+            : null;
 
     void WarnUnsupportedRootJoinKey(Projection projection, ProjectionDefinition definition)
     {
@@ -1467,7 +1675,8 @@ public class ProjectionFactory(
         ProjectionTarget Target,
         bool IsChild,
         bool IsNested = false,
-        AutoMapSettings? NestedAutoMap = null)
+        AutoMapSettings? NestedAutoMap = null,
+        ProjectionLevel? Owner = null)
     {
         public ProjectionDefinition Definition => Target.Definition;
 
