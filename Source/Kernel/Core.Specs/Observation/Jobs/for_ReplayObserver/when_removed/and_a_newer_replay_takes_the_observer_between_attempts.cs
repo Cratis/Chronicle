@@ -14,8 +14,9 @@ public class and_a_newer_replay_takes_the_observer_between_attempts : given.a_re
     void Establish()
     {
         _request = _request with { OwnershipEpoch = 6 };
-        var newer = ObserverState.Empty with { ObserverWideClaim = new(ClaimHolderKind.ObserverReplay, null, new(7), EventSequenceNumber.First, []) };
-        _observer.GetState().Returns(_ => _taken ? newer : ObserverState.Empty);
+        var current = ObserverState.Empty with { ObserverWideClaim = new(ClaimHolderKind.ObserverReplay, _jobId, new(6), EventSequenceNumber.First, []) };
+        var newer = current with { ObserverWideClaim = new(ClaimHolderKind.ObserverReplay, null, new(7), EventSequenceNumber.First, []) };
+        _observer.GetState().Returns(_ => _taken ? newer : current);
         _stateStorage.State.Progress.TotalSteps = 1;
         _job.NotificationRetryDelay = TimeSpan.Zero;
         _replayServiceClient.AbandonReplayFor(Arg.Any<ObserverDetails>()).Returns(_ =>

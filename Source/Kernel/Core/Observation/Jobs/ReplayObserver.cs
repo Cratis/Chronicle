@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -203,7 +204,7 @@ public partial class ReplayObserver(
         await EnsureNotReplaced();
         await EnsureReplaySupported();
         await DeleteAllOtherJobsForObserver();
-        await replayStateServiceClient.BeginReplayFor(State.ObserverDetails);
+        await replayStateServiceClient.BeginReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
@@ -268,7 +269,7 @@ public partial class ReplayObserver(
             }
         }
 
-        await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails);
+        await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
@@ -451,11 +452,11 @@ public partial class ReplayObserver(
         if (!promote && Request.ObserverType != ObserverType.Reactor)
         {
             logger.AbandoningReplay(Request.ObserverKey.ObserverId);
-            await replayStateServiceClient.AbandonReplayFor(State.ObserverDetails);
+            await replayStateServiceClient.AbandonReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
             return false;
         }
 
-        await replayStateServiceClient.EndReplayFor(State.ObserverDetails);
+        await replayStateServiceClient.EndReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
         return true;
     }
 
@@ -469,9 +470,8 @@ public partial class ReplayObserver(
     /// observer moves past them.
     /// </para>
     /// <para>
-    /// Ownership is checked again before every attempt, and a newer replay that took the observer is left alone. The
-    /// check fails open: when the observer's state cannot be read, or the job carries no ownership epoch, the replay is
-    /// ended. The teardown is not bound to the sink's replay generation.
+    /// Ownership must be verified before every attempt. Each silo closes only the window owned by this job, and
+    /// context storage deletes only an entry owned by this job, even if a replacement starts after the check.
     /// </para>
     /// <para>
     /// When every attempt fails, or the replay is refused, the observer is deliberately not notified. Releasing it
@@ -527,12 +527,12 @@ public partial class ReplayObserver(
     /// <summary>
     /// Checks, without notifying the observer or failing the job, that this job may still end its replay.
     /// </summary>
-    /// <returns>True if no newer replay owns the observer and the replay is not refused.</returns>
+    /// <returns>True if this job still owns the observer and the replay is not refused.</returns>
     async Task<bool> MayEndCancelledReplay()
     {
-        if (IsReplacedIn(await ObserverStateForFence()))
+        if (!OwnsCancelledReplay(await ObserverStateForFence()))
         {
-            logger.ReplacedReplaySkipsCancellation(JobId, Request.ObserverKey.ObserverId);
+            logger.CancelledReplayOwnershipNotVerified(JobId, Request.ObserverKey.ObserverId);
             return false;
         }
 
@@ -547,6 +547,14 @@ public partial class ReplayObserver(
             logger.CancelledReplayRefused(exception, Request.ObserverKey.ObserverId);
             return false;
         }
+    }
+
+    bool OwnsCancelledReplay(ObserverState? state)
+    {
+        if (state?.ObserverWideClaim is not { Holder: ClaimHolderKind.ObserverReplay } claim) return false;
+        if (claim.Job is { } job && job != JobId) return false;
+
+        return Request.OwnershipEpoch is ulong epoch ? claim.Epoch.Value == epoch : claim.Job == JobId;
     }
 
     Task NotifyObserverOfRefusal(IObserver observer, ReplayObserverRequest request) => NotifyObserverWithRetry(() => observer.ReleaseRefusedReplay(request, JobId));

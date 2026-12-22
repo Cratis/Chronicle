@@ -36,8 +36,8 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Information, "The replay of observer '{ObserverId}' was removed. Cancelling it and keeping the read model as it was before it started")]
     internal static partial void CancellingReplay(this ILogger<ReplayObserver> logger, ObserverId observerId);
 
-    [LoggerMessage(LogLevel.Information, "Replay job {JobId} for observer '{ObserverId}' was replaced by a newer replay. Not cancelling it, so the newer replay is left alone")]
-    internal static partial void ReplacedReplaySkipsCancellation(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId);
+    [LoggerMessage(LogLevel.Warning, "Could not verify that replay job {JobId} still owns observer '{ObserverId}'. The replay is not cancelled")]
+    internal static partial void CancelledReplayOwnershipNotVerified(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId);
 
     [LoggerMessage(LogLevel.Warning, "Could not end the cancelled replay of observer '{ObserverId}' on every silo (attempt {Attempt})")]
     internal static partial void CancelledReplayTeardownFailed(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId, int attempt);

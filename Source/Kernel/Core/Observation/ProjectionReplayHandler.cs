@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.ReadModels;
@@ -45,7 +46,10 @@ public class ProjectionReplayHandler(
                 projection.ReadModel.Identifier);
             await replayManager.ApplyRetentionPolicy(await VersionsToKeepFor(observerDetails));
             var replayContexts = namespaceStorage.ReplayContexts;
-            return await replayContexts.Establish(new(projection.ReadModel.Identifier, projection.ReadModel.LatestGeneration), projection.ReadModel.ContainerName);
+            var type = new ReadModelType(projection.ReadModel.Identifier, projection.ReadModel.LatestGeneration);
+            return observerDetails.ReplayJobId is Guid replayJobId
+                ? await replayContexts.Establish(type, projection.ReadModel.ContainerName, replayJobId)
+                : await replayContexts.Establish(type, projection.ReadModel.ContainerName);
         },
         async (pipeline, _, context) =>
         {
@@ -63,6 +67,11 @@ public class ProjectionReplayHandler(
         },
         async (pipeline, projection, context) =>
         {
+            if (context.ReplayJobId is Guid replayJobId && replayJobId != observerDetails.ReplayJobId)
+            {
+                return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
+            }
+
             await pipeline.ResumeReplay(context);
             var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
             return Result<ICanHandleReplayForObserver.Error>.Success();
@@ -105,23 +114,32 @@ public class ProjectionReplayHandler(
         pipeline => pipeline.LeaveReplay());
 
     /// <inheritdoc/>
-    public async Task<Result<ICanHandleReplayForObserver.Error>> AbandonReplayFor(ObserverDetails observerDetails) => await DoWorkOnPipeline(
+    public Task<Result<ICanHandleReplayForObserver.Error>> AbandonReplayFor(ObserverDetails observerDetails) =>
+        AbandonReplayFor(observerDetails, mayCloseLocalReplay: true);
+
+    /// <inheritdoc/>
+    public async Task<Result<ICanHandleReplayForObserver.Error>> AbandonReplayFor(ObserverDetails observerDetails, bool mayCloseLocalReplay) => await DoWorkOnPipeline(
         observerDetails,
         async projection =>
         {
             var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
             return await namespaceStorage.ReplayContexts.TryGet(projection.ReadModel.Identifier);
         },
-        async (pipeline, projection, _) =>
+        async (pipeline, projection, context) =>
         {
-            await Abandon(pipeline);
+            if (mayCloseLocalReplay && (context.ReplayJobId is null || context.ReplayJobId == observerDetails.ReplayJobId))
+            {
+                await Abandon(pipeline);
+            }
+
             var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
-            await namespaceStorage.ReplayContexts.Evict(projection.ReadModel.Identifier);
+            var expectedReplayJobId = mayCloseLocalReplay && context.ReplayJobId is null ? null : observerDetails.ReplayJobId;
+            await namespaceStorage.ReplayContexts.Evict(projection.ReadModel.Identifier, expectedReplayJobId);
             return Result<ICanHandleReplayForObserver.Error>.Success();
         },
 
         // Another silo has already evicted the context; this silo still has to stop writing to the replay container.
-        Abandon);
+        mayCloseLocalReplay ? Abandon : null);
 
     /// <inheritdoc/>
     public async Task<Result<ICanHandleReplayForObserver.Error>> FlushReplayFor(ObserverDetails observerDetails)
