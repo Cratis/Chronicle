@@ -16,7 +16,9 @@ internal class ContributeToEventStoreSubscriptionValidator : CommandValidator<Co
     /// </summary>
     public ContributeToEventStoreSubscriptionValidator()
     {
+        RuleFor(_ => _.EventStore).RequiredEventStore();
         RuleFor(_ => _.EventStore).NotSystemEventStore();
+        RuleFor(_ => _.TargetEventStore).RequiredEventStore();
         RuleFor(_ => _.TargetEventStore).NotSystemEventStore();
     }
 }

@@ -16,7 +16,9 @@ internal class WithdrawEventStoreSubscriptionContributionValidator : CommandVali
     /// </summary>
     public WithdrawEventStoreSubscriptionContributionValidator()
     {
+        RuleFor(_ => _.EventStore).RequiredEventStore();
         RuleFor(_ => _.EventStore).NotSystemEventStore();
+        RuleFor(_ => _.TargetEventStore).RequiredEventStore();
         RuleFor(_ => _.TargetEventStore).NotSystemEventStore();
     }
 }
