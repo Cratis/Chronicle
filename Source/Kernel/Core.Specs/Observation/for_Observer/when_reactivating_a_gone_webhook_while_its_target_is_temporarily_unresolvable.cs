@@ -32,7 +32,9 @@ public class when_reactivating_a_gone_webhook_while_its_target_is_temporarily_un
     [Fact] void should_clear_retirement_after_validation_succeeds() => _stateStorage.State.WebhookRetirement.ShouldBeNull();
     [Fact] void should_deliver_from_the_parked_cursor_to_the_replay_boundary() => _delivered.ShouldEqual([(EventSequenceNumber)42UL, (EventSequenceNumber)60UL]);
     [Fact] void should_remove_the_reactivation_reminder_after_validation_succeeds() => ShouldRemoveReactivationReminder();
+    [Fact] void should_not_keep_the_retry_in_the_manager() =>
+        _managerSilo.ReminderRegistry.Mock.Verify(registry => registry.RegisterOrUpdateReminder(It.IsAny<GrainId>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()), Times.Never);
 
     void ShouldSchedule(TimeSpan delay) =>
-        _managerSilo.ReminderRegistry.Mock.Verify(registry => registry.RegisterOrUpdateReminder(It.IsAny<GrainId>(), _reminderName, delay, delay), Times.Once);
+        _silo.ReminderRegistry.Mock.Verify(registry => registry.RegisterOrUpdateReminder(It.IsAny<GrainId>(), _reminderName, delay, delay), Times.Once);
 }

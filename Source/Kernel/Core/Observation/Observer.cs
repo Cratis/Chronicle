@@ -753,6 +753,12 @@ public partial class Observer(
             return;
         }
 
+        if (TryGetReactivationLifecycle(reminderName, out var retiredLifecycleId))
+        {
+            await ReceiveWebhookReactivationReminder(reminderName, retiredLifecycleId, status);
+            return;
+        }
+
         if (!Failures.Partitions.Any(_ => IsRetryReminderFor(_, reminderName) && _.Deferral is not null))
         {
             await UnregisterReminderNamed(reminderName);
@@ -1097,7 +1103,8 @@ public partial class Observer(
         bool recovering = false,
         bool reactivateRetired = true,
         bool automatic = false,
-        EventGenerationDelivery generationDelivery = EventGenerationDelivery.Compatibility)
+        EventGenerationDelivery generationDelivery = EventGenerationDelivery.Compatibility,
+        TimeSpan? reactivationDelay = null)
         where TObserverSubscriber : IObserverSubscriber
     {
         await using var admission = await AdmitRehearsalObserverStart();
@@ -1184,7 +1191,12 @@ public partial class Observer(
             if (webhookSubscription)
             {
                 await SetUpSubscription<TObserverSubscriber>(type, eventTypes, siloAddress, subscriberArgs, isReplayable, filters, generationDelivery);
-                if (!await ValidateStoredWebhookTarget()) return;
+
+                // Automatic and recovering calls have returned above, so only an explicit registration retries.
+                PendingWebhookReactivation? reactivation = clearingWebhookRetirement
+                    ? new(State.AlertLifecycleId, reactivationDelay ?? _minimumReactivationDelay)
+                    : null;
+                if (!await ValidateStoredWebhookTarget(reactivation)) return;
                 if (clearingWebhookRetirement) await BeginAlertLifecycle();
             }
 

@@ -6,7 +6,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Webhooks;
 using Cratis.Chronicle.Namespaces;
-using Cratis.Chronicle.Observation.Webhooks.Validation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans.BroadcastChannel;
@@ -26,7 +25,6 @@ public class Webhooks(
     ILogger<Webhooks> logger) : Grain<WebhooksState>, IWebhooks, IOnBroadcastChannelSubscribed, IRemindable
 {
     const string SubscriptionReminderPrefix = "webhook-subscribe:";
-    const string ReactivationReminderPrefix = "webhook-reactivate:";
 
     EventStoreName _eventStoreName = EventStoreName.NotSet;
 
@@ -70,15 +68,8 @@ public class Webhooks(
         var definition = State.Webhooks.FirstOrDefault(_ => _.Identifier == webhookId);
         if (definition?.IsActive is not true) return;
 
-        var reminderName = $"{ReactivationReminderPrefix}{webhookId}";
-        if (await ReactivateRetired(definition))
-        {
-            await RemoveReminder(reminderName);
-        }
-        else
-        {
-            await ScheduleReactivation(reminderName, webhookId, TimeSpan.FromMinutes(1));
-        }
+        var namespaces = await GetGoneRetiredNamespaces(webhookId);
+        await Task.WhenAll(namespaces.Select(namespaceName => SubscribeIfNotSubscribed(definition, namespaceName, SubscriptionIntent.Registration)));
     }
 
     /// <inheritdoc/>
@@ -189,13 +180,7 @@ public class Webhooks(
     /// <inheritdoc/>
     public async Task ReceiveReminder(string reminderName, TickStatus status)
     {
-        if (TryGetWebhookIdFromReminder(reminderName, ReactivationReminderPrefix, out var retiredWebhookId))
-        {
-            await RetryReactivation(reminderName, retiredWebhookId, status);
-            return;
-        }
-
-        if (!TryGetWebhookIdFromReminder(reminderName, SubscriptionReminderPrefix, out var webhookId))
+        if (!TryGetWebhookIdFromReminder(reminderName, out var webhookId))
         {
             return;
         }
@@ -208,7 +193,7 @@ public class Webhooks(
         }
 
         var namespaces = await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll();
-        var retryDelay = NextRetryDelay(status);
+        var retryDelay = TimeSpan.FromMinutes(Math.Clamp(status.Period.TotalMinutes * 2, 1, 10));
         if (await SetDefinitionAndSubscribe(namespaces, definition, SubscriptionIntent.Automatic, retryDelay: retryDelay))
         {
             await RemoveReminder(reminderName);
@@ -227,29 +212,8 @@ public class Webhooks(
         static Task OnError(Exception exception) => Task.CompletedTask;
     }
 
-    static TimeSpan NextRetryDelay(TickStatus status) => TimeSpan.FromMinutes(Math.Clamp(status.Period.TotalMinutes * 2, 1, 10));
-
     static async Task<bool> ShouldSkipRetiredObserver(IObserver observer, SubscriptionIntent intent) =>
         intent != SubscriptionIntent.Registration && (await observer.GetInformation())?.State.WebhookRetirement is not null;
-
-    static bool TryGetWebhookIdFromReminder(string reminderName, string prefix, out WebhookId webhookId)
-    {
-        if (!reminderName.StartsWith(prefix, StringComparison.Ordinal))
-        {
-            webhookId = WebhookId.Unspecified;
-            return false;
-        }
-
-        var id = reminderName[prefix.Length..];
-        if (string.IsNullOrWhiteSpace(id))
-        {
-            webhookId = WebhookId.Unspecified;
-            return false;
-        }
-
-        webhookId = new WebhookId(id);
-        return true;
-    }
 
     Task OnNamespaceAdded(NamespaceAdded added) =>
         NamespaceSubscriptionSetup.Run(State.Webhooks, ServiceProvider.GetService<ISubscriptionAdmission>(), definition => SubscribeIfNotSubscribed(definition, added.Namespace));
@@ -291,49 +255,6 @@ public class Webhooks(
         var observers = await Task.WhenAll(namespaces.Where(namespaceName => !Concepts.Branches.BranchScope.IsScoped(namespaceName))
             .Select(async namespaceName => (Namespace: namespaceName, Information: await GetObserver(definition, namespaceName).GetInformation())));
         return observers.Where(observer => observer.Information?.State.WebhookRetirement is not null).Select(observer => observer.Namespace);
-    }
-
-    async Task RetryReactivation(string reminderName, WebhookId webhookId, TickStatus status)
-    {
-        var definition = State.Webhooks.FirstOrDefault(_ => _.Identifier == webhookId);
-        if (definition?.IsActive is not true || await ReactivateRetired(definition))
-        {
-            await RemoveReminder(reminderName);
-            return;
-        }
-
-        await ScheduleReactivation(reminderName, webhookId, NextRetryDelay(status));
-    }
-
-    async Task<bool> ReactivateRetired(WebhookDefinition definition)
-    {
-        var namespaces = await GetGoneRetiredNamespaces(definition.Identifier);
-        if (!namespaces.Any()) return true;
-
-        await Task.WhenAll(namespaces.Select(namespaceName => SubscribeIfNotSubscribed(definition, namespaceName, SubscriptionIntent.Registration)));
-        if (!(await GetGoneRetiredNamespaces(definition.Identifier)).Any()) return true;
-
-        // Only the observer can clear retirement. Check why the reactivation may still be pending.
-        var targetPolicy = ServiceProvider.GetRequiredService<IWebhookTargetPolicy>();
-        var validation = await targetPolicy.EvaluateForDelivery(definition.Target.Url, _eventStoreName);
-        if (validation.IsAllowed && definition.Target.Authorization.IsT2)
-        {
-            validation = await targetPolicy.EvaluateForDelivery(definition.Target.Authorization.AsT2.Authority, _eventStoreName);
-        }
-
-        if (!validation.IsAllowed && !validation.IsIndeterminate)
-        {
-            logger.ReactivationAbandoned(definition.Identifier);
-            return true;
-        }
-
-        return false;
-    }
-
-    async Task ScheduleReactivation(string reminderName, WebhookId webhookId, TimeSpan delay)
-    {
-        await this.RegisterOrUpdateReminder(reminderName, delay, delay);
-        logger.ReactivationDeferred(webhookId, delay);
     }
 
     async Task<bool> SubscribeIfNotSubscribed(WebhookDefinition definition, EventStoreNamespaceName namespaceName, SubscriptionIntent intent = SubscriptionIntent.Update, TimeSpan? retryDelay = null)
@@ -415,5 +336,24 @@ public class Webhooks(
         {
             await this.UnregisterReminder(reminder);
         }
+    }
+
+    bool TryGetWebhookIdFromReminder(string reminderName, out WebhookId webhookId)
+    {
+        if (!reminderName.StartsWith(SubscriptionReminderPrefix, StringComparison.Ordinal))
+        {
+            webhookId = WebhookId.Unspecified;
+            return false;
+        }
+
+        var id = reminderName[SubscriptionReminderPrefix.Length..];
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            webhookId = WebhookId.Unspecified;
+            return false;
+        }
+
+        webhookId = new WebhookId(id);
+        return true;
     }
 }

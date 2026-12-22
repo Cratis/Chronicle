@@ -66,7 +66,7 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
             _observerKey.EventSequenceId,
             ["Event1", "Event2"],
             new("https://receiver.example/hook", WebhookAuthorization.None, new Dictionary<string, string>()));
-        _reminderName = $"webhook-reactivate:{definition.Identifier}";
+        _eventStoreStorage.Webhooks.Get(Arg.Any<WebhookId>()).Returns(definition);
         var namespaces = Substitute.For<INamespaces>();
         namespaces.GetAll().Returns([_observerKey.Namespace]);
         var proxy = Substitute.For<IObserver>();
@@ -103,11 +103,12 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
             WebhookGone = new(lifecycle, _fault with { Occurred = _fault.Occurred.AddSeconds(1) })
         });
         await ReportAlerts();
+        _reminderName = $"webhook-reactivate:{_stateStorage.State.AlertLifecycleId:N}";
     }
 
     protected async Task Reregister()
     {
-        _manager = await _managerSilo.CreateGrainAsync<WebhookManager>(_observerKey.EventStore.Value);
+        _manager ??= await _managerSilo.CreateGrainAsync<WebhookManager>(_observerKey.EventStore.Value);
         var factory = Substitute.For<IGrainFactory>();
         factory.GetGrain<IWebhooks>(_observerKey.EventStore.Value).Returns(_manager);
         var reactor = new WebhookReactor(factory, NullLogger<WebhookReactor>.Instance);
@@ -115,10 +116,10 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
     }
 
     protected Task TickReactivation(TimeSpan period) =>
-        _manager.ReceiveReminder(_reminderName, new TickStatus(DateTime.UtcNow, period, DateTime.UtcNow));
+        _observer.ReceiveReminder(_reminderName, new TickStatus(DateTime.UtcNow, period, DateTime.UtcNow));
 
     protected void ShouldRemoveReactivationReminder() =>
-        _managerSilo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), It.Is<IGrainReminder>(reminder => reminder.ReminderName == _reminderName)), Times.Once);
+        _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), It.Is<IGrainReminder>(reminder => reminder.ReminderName == _reminderName)), Times.Once);
 
     protected async Task DeliverParkedEvents()
     {

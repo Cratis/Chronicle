@@ -13,7 +13,7 @@ public partial class Observer
 {
     bool _storedWebhookPolicyWarningLogged;
 
-    async Task<bool> ValidateStoredWebhookTarget()
+    async Task<bool> ValidateStoredWebhookTarget(PendingWebhookReactivation? reactivation = null)
     {
         if (!await IsStoredWebhook())
         {
@@ -48,16 +48,20 @@ public partial class Observer
             return true;
         }
 
-        return await RejectStoredWebhookTarget(validation);
+        return await RejectStoredWebhookTarget(validation, reactivation);
     }
 
-    async Task<bool> RejectStoredWebhookTarget(WebhookTargetValidation validation)
+    async Task<bool> RejectStoredWebhookTarget(WebhookTargetValidation validation, PendingWebhookReactivation? reactivation)
     {
         if (validation.IsIndeterminate)
         {
-            if (IsQuarantined) return false;
-            await Unsubscribe();
-            _subscriptionSetupFailed = true;
+            if (!IsQuarantined)
+            {
+                await Unsubscribe();
+                _subscriptionSetupFailed = true;
+            }
+
+            if (reactivation is { } pending) await ArmWebhookReactivation(pending);
             return false;
         }
 
