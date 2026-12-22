@@ -22,7 +22,10 @@ public class ReadModelDefinitionsStorage(
     public async Task<IEnumerable<ReadModelDefinition>> GetAll()
     {
         var filter = Builders<ReadModel>.Filter.Empty;
-        var readModels = await Collection.Find(filter).ToListAsync();
+
+        // Retention decides from these definitions whether a collection can be dropped, so they are never read from a
+        // secondary that lags behind.
+        var readModels = await Collection.WithReadPreference(ReadPreference.Primary).Find(filter).ToListAsync();
         var readModelDefinitions = new List<ReadModelDefinition>();
         foreach (var readModel in readModels)
         {

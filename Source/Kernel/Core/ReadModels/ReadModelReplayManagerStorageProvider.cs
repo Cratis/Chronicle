@@ -52,7 +52,7 @@ public class ReadModelReplayManagerStorageProvider(IStorage storage) : IGrainSto
                 .Select(definition => definition.ContainerName.Value)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var occurrence in actualGrainState.State.RemovedOccurrences)
+            foreach (var occurrence in actualGrainState.State.RemovedOccurrences.ToArray())
             {
                 if (!liveContainers.Contains(occurrence.RevertContainerName.Value))
                 {
@@ -60,10 +60,13 @@ public class ReadModelReplayManagerStorageProvider(IStorage storage) : IGrainSto
                 }
 
                 await namespaceStorage.ReplayedReadModels.Remove(occurrence);
+
+                // Forgotten one by one: if a later one fails, the retry must not come back for this one, whose
+                // container may be protected now and no longer be by then.
+                actualGrainState.State.RemovedOccurrences.Remove(occurrence);
             }
         }
 
         actualGrainState.State.NewOccurrences.Clear();
-        actualGrainState.State.RemovedOccurrences.Clear();
     }
 }
