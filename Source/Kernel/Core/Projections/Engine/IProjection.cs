@@ -102,6 +102,11 @@ public interface IProjection
     bool SupportsExactlyOnceWrites => false;
 
     /// <summary>
+    /// Gets whether the root and its joins can be written in one cycle, keyed by the incoming event source.
+    /// </summary>
+    bool SupportsExactlyOnceJoinWrites => false;
+
+    /// <summary>
     /// Gets why a globally scoped projection cannot use <see cref="SupportsFencedGlobalWrites"/>; null when it can, or when it is not global.
     /// </summary>
     string? FencedGlobalIneligibilityReason => null;

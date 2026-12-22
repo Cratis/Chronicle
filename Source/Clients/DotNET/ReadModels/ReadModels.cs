@@ -600,10 +600,7 @@ public partial class ReadModels(
                     IsPublic = descriptor.PublicationEligibility
                 }
             },
-            Schema = (eventStore.Connection is Connections.IKernelCapabilities capabilities &&
-                capabilities.Capabilities.Contains(Contracts.Clients.KernelCapabilities.PreciseEventTypeSchemas)
-                    ? schemaGenerator.Generate(eventTargetType, eventTypes)
-                    : schemaGenerator.GenerateLegacyEventType(eventTargetType, eventTypes)).ToJson(),
+            Schema = schemaGenerator.GenerateEventTypeSchema(eventTargetType, eventTypes, eventStore.Connection.GetPreciseEventTypeSchemaSupport()).ToJson(),
             Indexes = [],
             ObserverType = observerType,
             ObserverIdentifier = observerIdentifier

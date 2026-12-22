@@ -26,10 +26,10 @@ public class ReplayObserverPartition(
     JsonSerializerOptions jsonSerializerOptions,
     ILogger<ReplayObserverPartition> logger) : Job<ReplayObserverPartitionRequest, JobStateWithLastHandledEvent>, IReplayObserverPartition
 {
-    bool _refusalNotificationScheduled;
+    bool _releaseScheduled;
 
     /// <summary>
-    /// Gets the retained notification releasing an observer after a refused partition replay.
+    /// Gets the retained notification releasing an observer after a partition replay that was refused or failed to start.
     /// </summary>
     internal Task CompletionNotification { get; private set; } = Task.CompletedTask;
 
@@ -60,17 +60,49 @@ public class ReplayObserverPartition(
     /// <inheritdoc/>
     protected override async Task OnBeforeStartingJobSteps()
     {
-        await EnsureReplaySupported();
-        await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+        try
+        {
+            await EnsureReplaySupported();
+            if (Request.ObserverType == ObserverType.Projection)
+            {
+                await ClearAppliedPartition();
+            }
+            else
+            {
+                await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+            }
+        }
+        catch
+        {
+            // The job fails without running a step and will not report back; the failed start is all the observer sees.
+            await FailAndReleaseHeldPartition();
+            throw;
+        }
     }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// Only the admission check is repeated: a persisted partition replay of a projection whose stored definition is
-    /// globally scoped must not continue writing into the shared sink. The replay itself is not begun again, so
-    /// reactors and reducers are not told twice that their partition replay started.
-    /// </remarks>
     protected override Task OnBeforeResumingJobSteps() => EnsureReplaySupported();
+
+    /// <inheritdoc/>
+    protected override async Task OnBeforeDispatchingJobSteps(JobStepDispatchContext context)
+    {
+        if (Request.ObserverType != ObserverType.Projection || State.ReplayPartitionLedgerCleared)
+        {
+            return;
+        }
+
+        // Older job documents have no flag. Choreography persists Scheduled before dispatching a step;
+        // a step that was already dispatched must not have its position reset on resume.
+        var steps = await Storage.JobSteps.GetForJob(JobId);
+        steps.RethrowError();
+        if (steps.AsT0.Any(step => step.Status is JobStepStatus.Scheduled or JobStepStatus.Running or JobStepStatus.CompletedSuccessfully or JobStepStatus.CompletedWithFailure ||
+            step.StatusChanges.Any(change => change.Status is JobStepStatus.Scheduled or JobStepStatus.Running)))
+        {
+            return;
+        }
+
+        await ClearAppliedPartition();
+    }
 
     /// <inheritdoc/>
     protected override async Task<bool> CanResume()
@@ -227,6 +259,21 @@ public class ReplayObserverPartition(
         }
     }
 
+    async Task ClearAppliedPartition()
+    {
+        await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+        State.ReplayPartitionLedgerCleared = true;
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch
+        {
+            State.ReplayPartitionLedgerCleared = false;
+            throw;
+        }
+    }
+
     async Task EnsureReplaySupported(ReplayObserverPartitionRequest? request = null)
     {
         request ??= Request;
@@ -236,19 +283,51 @@ public class ReplayObserverPartition(
         }
         catch (GlobalProjectionReplayNotSupported)
         {
-            if (!_refusalNotificationScheduled)
-            {
-                _refusalNotificationScheduled = true;
-
-                // Release the held partition without advancing its watermark or resolving its failures.
-                // Retain rather than await: the observer can still be waiting for this job's Start turn.
-                CompletionNotification = NotifyObserverOfRefusal(request);
-            }
-
+            ScheduleReleaseOfHeldPartition(request);
             throw;
         }
     }
 
-    async Task NotifyObserverOfRefusal(ReplayObserverPartitionRequest request) => await GrainFactory.GetGrain<IObserver>(request.ObserverKey)
+    /// <summary>
+    /// Releases the partition once it is durable that this job will never replay it.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// While the stored job still says it is starting, recovery can resume it and it keeps the partition. Releasing then
+    /// would let the replay clear the ledger under live delivery. The job framework records the reason for the failure.
+    /// </remarks>
+    async Task FailAndReleaseHeldPartition()
+    {
+        if (_releaseScheduled)
+        {
+            return;
+        }
+
+        var status = State.Status;
+        State.Status = JobStatus.Failed;
+        if ((await WriteState()).TryGetException(out _))
+        {
+            State.Status = status;
+            return;
+        }
+
+        ScheduleReleaseOfHeldPartition(Request);
+    }
+
+    void ScheduleReleaseOfHeldPartition(ReplayObserverPartitionRequest request)
+    {
+        if (_releaseScheduled)
+        {
+            return;
+        }
+
+        _releaseScheduled = true;
+
+        // Release the held partition without advancing its watermark or resolving its failures.
+        // Retain rather than await: the observer can still be waiting for this job's Start turn.
+        CompletionNotification = ReleaseHeldPartition(request);
+    }
+
+    async Task ReleaseHeldPartition(ReplayObserverPartitionRequest request) => await GrainFactory.GetGrain<IObserver>(request.ObserverKey)
         .ReleaseRefusedPartitionReplay(request, request.Key, request.HeldBackFrom);
 }

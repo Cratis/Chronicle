@@ -118,7 +118,7 @@ public class ReadModelsManager(
     public async Task UpdateDefinition(ReadModelDefinition definition)
     {
         definition.Sink.EnsureReadModelSupported();
-        definition = WithResolvedSink(definition);
+        definition = RefinedAgainstStored(WithResolvedSink(definition));
         EnsureSinglePublisher([definition]);
         ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced([definition], State.ReadModels, allowContainerChange: true));
         await ApplyDefinitions([definition]);
@@ -148,7 +148,7 @@ public class ReadModelsManager(
 
         // Store each definition with the sink it resolves to, so a change of that sink - the read model's own, the client's
         // default or the kernel's - is a change of the stored definition. The implicit default resolves to the definition as sent.
-        definitions = definitions.Select(WithResolvedSink).ToArray();
+        definitions = definitions.Select(WithResolvedSink).Select(RefinedAgainstStored).ToArray();
 
         EnsureSinglePublisher(definitions);
         return definitions.ToArray();
@@ -290,6 +290,9 @@ public class ReadModelsManager(
         await ReadModelDefinitionProvenance.EnsureDestinations(null, provenance, eventStore, definitions, namespaces, _sinkConfigurations);
         return true;
     }
+
+    ReadModelDefinition RefinedAgainstStored(ReadModelDefinition definition) =>
+        ReadModelDefinitions.RefinedAgainst(State.ReadModels.FirstOrDefault(_ => _.Identifier == definition.Identifier), definition);
 
     bool IsCompleted(ReadModelDefinition definition) =>
         _completed.TryGetValue(definition.Identifier, out var completed) && ReadModelDefinitions.AreEqual(completed, definition);

@@ -19,15 +19,24 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 public class SqlEventSequenceWindowHarness : IEventSequenceWindowHarness
 {
     readonly string _tableName = $"window_{Guid.NewGuid():N}";
-    readonly string? _provider = Environment.GetEnvironmentVariable("CHRONICLE_SQL_SPECS_PROVIDER");
-    readonly string _connectionString = Environment.GetEnvironmentVariable("CHRONICLE_SQL_SPECS_CONNECTION_STRING") ?? $"DataSource=window_{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+    string? _provider = Environment.GetEnvironmentVariable("CHRONICLE_SQL_SPECS_PROVIDER");
+    string _connectionString = Environment.GetEnvironmentVariable("CHRONICLE_SQL_SPECS_CONNECTION_STRING") ?? $"DataSource=window_{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
     readonly IEventSequenceMigrator _migrator = new EventSequenceMigrator(
         new TableMigrator<EventSequenceDbContext>(Substitute.For<ILogger<TableMigrator<EventSequenceDbContext>>>()),
         Substitute.For<ILogger<EventSequenceMigrator>>());
     SqliteConnection? _connection;
 
     /// <inheritdoc/>
-    public async Task<IEventSequenceStorage> CreateStorage()
+    public Task<IEventSequenceStorage> CreateStorage() => CreateStorage("window-store", "window-namespace", null);
+
+    internal Task<IEventSequenceStorage> CreateStorage(EventStoreName store, EventStoreNamespaceName tenant, IEventTypesStorage eventTypes, string provider, string connectionString)
+    {
+        _provider = provider;
+        _connectionString = connectionString;
+        return CreateStorage(store, tenant, eventTypes);
+    }
+
+    async Task<IEventSequenceStorage> CreateStorage(EventStoreName store, EventStoreNamespaceName tenant, IEventTypesStorage? eventTypes)
     {
         if (_provider is null)
         {
@@ -46,13 +55,13 @@ public class SqlEventSequenceWindowHarness : IEventSequenceWindowHarness
         var identities = Substitute.For<IIdentityStorage>();
         identities.GetFor(Arg.Any<IEnumerable<IdentityId>>()).Returns(Identity.System);
         return new EventSequenceStorage(
-            "window-store",
-            "window-namespace",
+            store,
+            tenant,
             _tableName,
             database,
             identities,
             Substitute.For<ILogger<EventSequenceStorage>>(),
-            Substitute.For<IEventTypesStorage>(),
+            eventTypes ?? Substitute.For<IEventTypesStorage>(),
             new Json.ExpandoObjectConverter(new Schemas.TypeFormats()));
     }
 

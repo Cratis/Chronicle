@@ -554,6 +554,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Projections.Engine.for_ExactlyOnceJoinClassification.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Projections.Engine.for_FencedGlobalEligibility.",
             "weight": 0.0005174992447227868
         },
@@ -667,6 +671,10 @@
         },
         {
             "prefix": "Cratis.Chronicle.Projections.for_ImmediateProjectionKey.",
+            "weight": 0.0005174992447227868
+        },
+        {
+            "prefix": "Cratis.Chronicle.Projections.for_InMemoryChanges.",
             "weight": 0.0005174992447227868
         },
         {

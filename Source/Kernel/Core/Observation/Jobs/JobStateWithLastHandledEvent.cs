@@ -70,6 +70,11 @@ public class JobStateWithLastHandledEvent : JobState
     public bool SucceededWithoutHandlingAnyEvents => HandledAllEvents && !LastHandledEventSequenceNumber.IsActualValue;
 
     /// <summary>
+    /// Gets or sets a value indicating whether a projection partition replay cleared its sink ledger before dispatch.
+    /// </summary>
+    public bool ReplayPartitionLedgerCleared { get; set; }
+
+    /// <summary>
     /// The <see cref="ObserverKey"/>.
     /// </summary>
     public IObserverJobRequest ObserverRequest => (IObserverJobRequest)Request;

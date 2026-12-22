@@ -39,9 +39,9 @@ public abstract class LifecycleFanOutContract : Specification
         _pending = (await OpenStorage().GetPending(100)).Where(_ => _.Occurrence.Id == _intent.Occurrence.Id).ToArray();
     }
 
-    [Fact] void should_insert_the_first_intent() => _first.ShouldBeTrue();
-    [Fact] void should_refuse_to_replace_the_snapshot() => _duplicate.ShouldBeFalse();
-    [Fact] void should_retain_the_original_namespaces() => _durable!.Namespaces.ShouldContainOnly("first", "second");
-    [Fact] void should_not_move_progress_backwards() => _durable!.Progress.ShouldEqual(1);
-    [Fact] void should_not_list_completed_intents_as_pending() => _pending.ShouldBeEmpty();
+    [Fact] public void should_insert_the_first_intent() => _first.ShouldBeTrue();
+    [Fact] public void should_refuse_to_replace_the_snapshot() => _duplicate.ShouldBeFalse();
+    [Fact] public void should_retain_the_original_namespaces() => _durable!.Namespaces.ShouldContainOnly("first", "second");
+    [Fact] public void should_not_move_progress_backwards() => _durable!.Progress.ShouldEqual(1);
+    [Fact] public void should_not_list_completed_intents_as_pending() => _pending.ShouldBeEmpty();
 }
