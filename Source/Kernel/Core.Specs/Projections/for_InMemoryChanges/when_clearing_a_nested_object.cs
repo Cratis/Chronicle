@@ -15,9 +15,9 @@ public class when_clearing_a_nested_object
     [InlineData(true)]
     void should_clear_the_target_on_the_root_or_child(bool insideChild)
     {
-        var target = new { id = "child", details = new { value = "old" } }.AsExpandoObject();
-        var otherChild = new { id = "other", details = new { value = "keep" } }.AsExpandoObject();
-        var state = insideChild ? new { items = new[] { otherChild, target } }.AsExpandoObject() : target;
+        var target = new { id = "child", details = new { value = "old" } };
+        var otherChild = new { id = "other", details = new { value = "keep" } };
+        var state = insideChild ? new { items = new[] { otherChild, target } }.AsExpandoObject() : target.AsExpandoObject();
         var indexers = insideChild ? new ArrayIndexers([new("[items]", "id", "child")]) : ArrayIndexers.NoIndexers;
         var path = insideChild ? "[items].details" : "details";
 
