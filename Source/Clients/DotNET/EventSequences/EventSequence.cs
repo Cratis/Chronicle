@@ -1125,6 +1125,8 @@ public partial class EventSequence(
 
     static ReadOnlyCollection<string> CaptureSubmittedTags(IEnumerable<string> tags) => tags.ToList().AsReadOnly();
 
+    static ImmutableList<Tag> ToContextTags(IEnumerable<string>? tags) => (tags ?? []).Distinct().Select(tag => new Tag(tag)).ToImmutableList();
+
     static void ThrowIfUnknownEventType(IEventTypes eventTypes, Type eventClrType)
     {
         if (!eventTypes.HasFor(eventClrType))
@@ -1286,6 +1288,7 @@ public partial class EventSequence(
                 {
                     Causation = causation,
                     CausedBy = identity,
+                    Tags = ToContextTags(allTags),
                     NamedTags = resolvedNamedTags,
                     Subject = subject ?? new Subject(eventSourceId.Value),
                     EventSource = routing?.EventSource ?? EventSourceName.NotSet
@@ -1789,6 +1792,7 @@ public partial class EventSequence(
                 {
                     Causation = eventCausations[i],
                     CausedBy = identity,
+                    Tags = ToContextTags(eventsToAppend[i].Tags),
                     NamedTags = effectiveNamedTags[i],
                     Subject = new Subject(eventsToAppend[i].Subject ?? evt.EventSourceId.Value),
                     EventSource = routings[i]?.EventSource ?? EventSourceName.NotSet
@@ -2085,6 +2089,7 @@ public partial class EventSequence(
             {
                 Causation = causation,
                 CausedBy = identity,
+                Tags = ToContextTags(submittedTags),
                 NamedTags = namedTags[i],
                 Subject = new Subject(eventsToAppend[i].Subject ?? eventSourceId.Value)
             };
