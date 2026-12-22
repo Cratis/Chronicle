@@ -148,8 +148,15 @@ public partial class Observer
                 continue;
             }
 
-            var partition = Failures.Partitions.FirstOrDefault(_ => _.Id == failedPartitionId && (requestedByOperator || !_.IsQuarantined));
-            if (partition is null)
+            var partition = Failures.Partitions.FirstOrDefault(_ => _.Id == failedPartitionId);
+            if (wasHeldByCatchUp && partition is not null && IsPartitionReplaying(partition.Partition))
+            {
+                // The replay reads the partition again, so the operator's request is dropped. An automatic retry is
+                // refused before it starts and backs off until the replay is done.
+                requestedByOperator = false;
+            }
+
+            if (partition is null || (partition.IsQuarantined && !requestedByOperator))
             {
                 continue;
             }

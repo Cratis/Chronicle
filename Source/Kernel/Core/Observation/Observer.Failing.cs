@@ -111,7 +111,7 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task<PartitionRecoveryOutcome> TryStartRecoverJobForFailedPartition(Key partition)
     {
-        var (outcome, startFailed) = await TryRecoverFailedPartitionForOperator(partition);
+        var (outcome, startFailed) = await TryRecoverFailedPartitionForOperator(partition, Failures.TryGet(partition, out var failure) ? failure.Id : null);
         if (startFailed)
         {
             throw new FailedPartitionRecoveryCouldNotStart(partition, _observerKey);
@@ -228,7 +228,7 @@ public partial class Observer
     static TimeSpan GetRetryReminderPeriod(TimeSpan retryDelay) =>
         retryDelay > _minimumRetryReminderPeriod ? retryDelay : _minimumRetryReminderPeriod;
 
-    async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartition(Key partition, Action? onJobStarted = null)
+    async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartition(Key partition, Action? onJobStarted = null, FailedPartitionId? failureId = null)
     {
         await using var admission = await AdmitRehearsalObserverStart();
         ThrowIfSealed();
@@ -241,7 +241,7 @@ public partial class Observer
             return (PartitionRecoveryOutcome.ObserverQuarantined, false);
         }
 
-        if (!Failures.TryGet(partition, out var failure))
+        if (!Failures.TryGet(partition, out var failure) || !IsExpectedFailure(failure, failureId))
         {
             logger.SkippingFailedPartitionRecoveryBecausePartitionNotFound(partition);
             return (PartitionRecoveryOutcome.PartitionNotFound, false);
@@ -256,6 +256,7 @@ public partial class Observer
         await _alertMutationLock.WaitAsync();
         try
         {
+            if (!IsStillFailing(failure)) return (PartitionRecoveryOutcome.PartitionNotFound, false);
             if (failure.Deferral is { } deferral)
             {
                 failure.RecoveryCursor = new(deferral.ResumeFrom, FailedPartitionRecoveryMode.Live, null);
@@ -702,7 +703,9 @@ public partial class Observer
     bool IsStillFailing(FailedPartition failedPartition) => Failures.Partitions.Any(_ => _.Id == failedPartition.Id);
 
     bool CanStillStartRecovery(FailedPartition failedPartition) =>
-        !IsHeldByCatchUp(failedPartition.Partition) && IsStillFailing(failedPartition);
+        !IsHeldByCatchUp(failedPartition.Partition) && !IsPartitionReplaying(failedPartition.Partition) && IsStillFailing(failedPartition);
+
+    bool IsPartitionReplaying(Key partition) => State.ReplayingPartitions.Contains(partition);
 
     async Task<JobId> StartRecoveryJob(FailedPartition failedPartition, RetryFailedPartitionRequest request, Action? onStartAttempted = null)
     {
