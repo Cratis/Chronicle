@@ -8,7 +8,7 @@ namespace Cratis.Chronicle.EventTypes.for_EventTypeRegistrar.when_checking;
 public class and_only_annotations_differ : given.all_dependencies
 {
     const string StoredSchema = """{"type":"object","properties":{"name":{"type":"string"}}}""";
-    const string AnnotatedSchema = """{"type":"object","title":"Some","description":"d","$comment":"c","examples":[{"name":"x"}],"properties":{"name":{"type":"string","deprecated":true,"description":"The name","contentEncoding":"base64"}}}""";
+    const string AnnotatedSchema = """{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","title":"Some","description":"d","$comment":"c","examples":[{"name":"x"}],"properties":{"name":{"type":"string","deprecated":true,"description":"The name","contentEncoding":"base64"}}}""";
     IReadOnlyList<EventTypeCheckResult> _results;
 
     void Establish() => StoredEventTypes(StoredEventType("some-event", (1, StoredSchema)));

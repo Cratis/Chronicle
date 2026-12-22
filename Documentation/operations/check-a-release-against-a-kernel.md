@@ -22,7 +22,7 @@ The command takes an event store name and the same event type registrations a cl
 
 A registration whose schema or migration cannot be read is rejected with the reason, and does not stop the other registrations from being checked.
 
-Schema differences that registration tolerates, such as `title`, `description`, `examples`, `deprecated`, `$comment` and `contentEncoding`, are not reported.
+Schema differences that registration tolerates, such as `title`, `description`, `examples`, `deprecated`, `$comment`, `contentEncoding` and `$schema`, are not reported.
 
 ## Read the result
 
