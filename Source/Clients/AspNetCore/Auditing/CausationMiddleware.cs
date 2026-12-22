@@ -3,8 +3,11 @@
 
 using Cratis.Chronicle.Auditing;
 using Cratis.Collections;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 
 namespace Cratis.Chronicle.AspNetCore.Auditing;
@@ -74,6 +77,21 @@ public class CausationMiddleware(ICausationManager causationManager, RequestDele
     /// </summary>
     public static readonly CausationType CausationType = new("ASP.NET Request");
 
+    readonly CausationRequestDetails _requestDetails;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="CausationMiddleware"/> class with the configured request details.
+    /// </summary>
+    /// <param name="causationManager">The <see cref="ICausationManager"/> to use.</param>
+    /// <param name="next">The next middleware.</param>
+    /// <param name="options">The <see cref="ChronicleAspNetCoreOptions"/> deciding which request details to record.</param>
+    [ActivatorUtilitiesConstructor]
+    public CausationMiddleware(ICausationManager causationManager, RequestDelegate next, IOptions<ChronicleAspNetCoreOptions> options)
+        : this(causationManager, next)
+    {
+        _requestDetails = options.Value.CausationRequestDetails;
+    }
+
     /// <summary>
     /// Invoke the middleware.
     /// </summary>
@@ -83,35 +101,57 @@ public class CausationMiddleware(ICausationManager causationManager, RequestDele
     {
         if (!context.Request.Path.StartsWithSegments("/.cratis"))
         {
-            var properties = new Dictionary<string, string>
-                {
-                    { CausationRouteProperty, context.Request.Path },
-                    { CausationMethodProperty, context.Request.Method },
-                    { CausationHostProperty, context.Request.Host.Value ?? string.Empty },
-                    { CausationProtocolProperty, context.Request.Protocol },
-                    { CausationSchemeProperty, context.Request.Scheme },
-                    { CausationQueryProperty, context.Request.QueryString.ToString() },
-                };
+            // Anything but All, including undefined values, records the reduced set.
+            var properties = _requestDetails == CausationRequestDetails.All
+                ? GetAllDetails(context)
+                : GetRouteTemplateDetails(context);
 
-            if (context.GetEndpoint() is RouteEndpoint { RoutePattern.RawText: { Length: > 0 } template })
-            {
-                properties[CausationRouteTemplateProperty] = template;
-            }
-
-            if (context.Request.Headers.Origin != StringValues.Empty)
-            {
-                properties[CausationOriginProperty] = context.Request.Headers.Origin.ToString();
-            }
-
-            if (context.Request.Headers.Origin != StringValues.Empty)
-            {
-                properties[CausationRefererProperty] = context.Request.Headers.Referer.ToString();
-            }
-
-            context.Request.RouteValues.ForEach(_ => properties.Add($"{CausationRouteValuePrefix}:{_.Key}", _.Value?.ToString() ?? string.Empty));
             causationManager.Add(CausationType, properties);
         }
 
         await next(context);
+    }
+
+    static Dictionary<string, string> GetAllDetails(HttpContext context)
+    {
+        var properties = new Dictionary<string, string>
+            {
+                { CausationRouteProperty, context.Request.Path },
+                { CausationMethodProperty, context.Request.Method },
+                { CausationHostProperty, context.Request.Host.Value ?? string.Empty },
+                { CausationProtocolProperty, context.Request.Protocol },
+                { CausationSchemeProperty, context.Request.Scheme },
+                { CausationQueryProperty, context.Request.QueryString.ToString() },
+            };
+
+        AddRouteTemplate(context, properties);
+
+        if (context.Request.Headers.Origin != StringValues.Empty)
+        {
+            properties[CausationOriginProperty] = context.Request.Headers.Origin.ToString();
+        }
+
+        if (context.Request.Headers.Origin != StringValues.Empty)
+        {
+            properties[CausationRefererProperty] = context.Request.Headers.Referer.ToString();
+        }
+
+        context.Request.RouteValues.ForEach(_ => properties.Add($"{CausationRouteValuePrefix}:{_.Key}", _.Value?.ToString() ?? string.Empty));
+        return properties;
+    }
+
+    static Dictionary<string, string> GetRouteTemplateDetails(HttpContext context)
+    {
+        var properties = new Dictionary<string, string> { { CausationMethodProperty, context.Request.Method } };
+        AddRouteTemplate(context, properties);
+        return properties;
+    }
+
+    static void AddRouteTemplate(HttpContext context, Dictionary<string, string> properties)
+    {
+        if (context.GetEndpoint() is RouteEndpoint { RoutePattern.RawText: { Length: > 0 } template })
+        {
+            properties[CausationRouteTemplateProperty] = template;
+        }
     }
 }
