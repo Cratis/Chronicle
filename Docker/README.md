@@ -54,6 +54,8 @@ Set the initial administrator's password with `Cratis__Chronicle__Authentication
 | `11111` | Orleans silo-to-silo communication, when running more than one instance |
 | `30000` | Orleans gateway |
 
+The Orleans ports, `11111` and `30000`, do not use Chronicle's HTTP authentication, so they must not be publicly reachable.
+
 ## Configuration
 
 The kernel requires explicit storage connection details. The Development and Local images start an embedded MongoDB and, only when nothing else supplies a connection (no environment variable, no connection details file and no storage connection in a `chronicle.json` in the working directory), default to `mongodb://localhost:27017`. The Production and slim images have no embedded database and fail to start with a clear message until you configure the connection.
