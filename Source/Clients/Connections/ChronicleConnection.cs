@@ -53,6 +53,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     static readonly CompatibilityState _unknownCompatibility = new([], false, null);
     static readonly TimeSpan _firstCompatibilityRepeatDelay = TimeSpan.FromSeconds(1);
     static readonly TimeSpan _longestCompatibilityRepeatDelay = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan _compatibilityRepeatCallDeadline = TimeSpan.FromSeconds(30);
 
     readonly ChronicleConnectionString _connectionString;
     readonly int _connectTimeout;
@@ -459,6 +460,20 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     /// <inheritdoc/>
     public void ReportSessionLost(ConnectionId connectionId) => _sessionResetPolicy.ReportSessionLost(connectionId);
+
+    /// <summary>
+    /// Gives the calls of a repeated compatibility check their own deadline and cancellation, which the contract
+    /// operations have no way to take.
+    /// </summary>
+    /// <param name="callInvoker">The call invoker of the channel.</param>
+    /// <param name="cancellationToken">The token that cancels the calls.</param>
+    /// <returns>The bounded call invoker.</returns>
+    /// <remarks>
+    /// Interceptors added last run first, so the authentication interceptor sees both and stops waiting for a token.
+    /// </remarks>
+    internal static CallInvoker BoundRepeatedCalls(CallInvoker callInvoker, CancellationToken cancellationToken) => callInvoker
+        .Intercept(new CallDeadlineInterceptor(_compatibilityRepeatCallDeadline, TimeProvider.System))
+        .Intercept(new CallCancellationInterceptor(cancellationToken));
 
     /// <summary>
     /// Decides how reactors and reducers observe: over one multiplexed stream when it is enabled and the kernel advertises it,
@@ -1118,7 +1133,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             : new ConnectionTimedOut(DescribeCurrentEndpoint(), _connectTimeout);
     }
 
-    async Task AskForCompatibility(IConnectionService connectionService, Func<bool>? isCurrent, Action<RpcException> unanswered)
+    async Task AskForCompatibility(IConnectionService connectionService, Func<bool>? isCurrent, Action<RpcException> unanswered, CancellationToken abandoned = default)
     {
         CompatibilityResponse response;
 
@@ -1137,7 +1152,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             // A server from before the check moved server-side does not have this method. Fall back to the older
             // exchange it does have, so upgrading the client does not silently drop the check against those servers.
             // Such a server predates the capabilities handshake, so it is known to advertise no capabilities.
-            await CheckCompatibilityAgainstOlderServer(connectionService);
+            abandoned.ThrowIfCancellationRequested();
+            await CheckCompatibilityAgainstOlderServer(connectionService, abandoned);
             PublishCompatibility(new([], true, null), isCurrent);
             return;
         }
@@ -1146,6 +1162,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             unanswered(ex);
             return;
         }
+
+        // An answer nobody waits for is dropped: a later repeat asks again and reports what it gets.
+        abandoned.ThrowIfCancellationRequested();
 
         if (!response.IsCompatible)
         {
@@ -1230,11 +1249,13 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             _compatibilityRepeatCancellation = cancellation;
         }
 
-        var connectionService = CreateConnectionService(address, callInvoker, clientFactory);
-        CompatibilityCheckRepeat = ExecutionContextDetached.Start(() => RepeatCompatibilityCheck(connectionService, () => OwnsAttempt(gate, channel), cancellation));
+        CompatibilityCheckRepeat = ExecutionContextDetached.Start(() => RepeatCompatibilityCheck(
+            abandoned => CreateConnectionService(address, BoundRepeatedCalls(callInvoker, abandoned), clientFactory),
+            () => OwnsAttempt(gate, channel),
+            cancellation));
     }
 
-    async Task RepeatCompatibilityCheck(IConnectionService connectionService, Func<bool> isCurrent, CancellationTokenSource cancellation)
+    async Task RepeatCompatibilityCheck(Func<CancellationToken, IConnectionService> connectionServiceFor, Func<bool> isCurrent, CancellationTokenSource cancellation)
     {
         var token = cancellation.Token;
         var delay = _firstCompatibilityRepeatDelay;
@@ -1250,7 +1271,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
                 try
                 {
-                    await AskForCompatibility(connectionService, isCurrent, error => _logger.CompatibilityCheckStillUnanswered(error.GetType().Name)).ConfigureAwait(false);
+                    await AskAgainForCompatibility(connectionServiceFor, isCurrent, token).ConfigureAwait(false);
                 }
                 catch (IncompatibleServerException)
                 {
@@ -1286,6 +1307,30 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
             cancellation.Dispose();
         }
+    }
+
+    async Task AskAgainForCompatibility(Func<CancellationToken, IConnectionService> connectionServiceFor, Func<bool> isCurrent, CancellationToken session)
+    {
+        // The expiry runs before the call is made, so the time it takes to start the call counts against it.
+        using var expiry = new CancellationTokenSource(_compatibilityRepeatCallDeadline, _timeProvider);
+        using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(session, expiry.Token);
+
+        // Checked where the answer is recorded, so nothing is published once the call is abandoned or the repeat
+        // cancelled - not even by the older-server fallback, which records an answer after a call that failed.
+        var cancelled = abandoned.Token;
+        var call = AskForCompatibility(
+            connectionServiceFor(cancelled),
+            () => !cancelled.IsCancellationRequested && isCurrent(),
+            error => _logger.CompatibilityCheckStillUnanswered(error.GetType().Name),
+            abandoned.Token);
+
+        // An abandoned call can still fail later; observe that so it does not surface as an unobserved exception.
+        _ = call.ContinueWith(
+            static done => _ = done.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        await call.WaitAsync(abandoned.Token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1645,13 +1690,15 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// Runs the pre-server-side compatibility check against a server too old to have <c language="csharp">CheckCompatibility</c>.
     /// </summary>
     /// <param name="connectionService">The connection service to ask.</param>
+    /// <param name="abandoned">Cancelled when a repeated check stopped waiting for this call. Not cancellable during connect.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="IncompatibleServerException">Thrown when the server no longer serves this client's contracts.</exception>
-    async Task CheckCompatibilityAgainstOlderServer(IConnectionService connectionService)
+    async Task CheckCompatibilityAgainstOlderServer(IConnectionService connectionService, CancellationToken abandoned)
     {
         try
         {
             var serverSchema = await connectionService.GetDescriptorSet();
+            abandoned.ThrowIfCancellationRequested();
             var result = CompatibilityValidator.Validate(
                 CompatibilityValidator.GenerateClientSchema(),
                 serverSchema.SchemaDefinition,
@@ -1671,8 +1718,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
             _logger.CompatibilityCheckPassed(ChronicleClientIdentity.Version, ChronicleClientIdentity.ProtocolVersion, "unknown", "unknown");
         }
-        catch (RpcException ex)
+        catch (RpcException ex) when (!abandoned.CanBeCanceled || ex.StatusCode is not (StatusCode.DeadlineExceeded or StatusCode.Cancelled))
         {
+            // A repeat whose call expired or was cancelled lets the failure through, so it counts as unanswered.
             _logger.FailedToRetrieveServerDescriptorSet(ex.GetType().Name);
         }
     }
