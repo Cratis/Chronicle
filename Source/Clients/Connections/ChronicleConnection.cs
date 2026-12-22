@@ -41,7 +41,7 @@ namespace Cratis.Chronicle.Connections;
 /// <summary>
 /// Represents an implementation of <see cref="IChronicleConnection"/>.
 /// </summary>
-public sealed class ChronicleConnection : IChronicleConnection, IChronicleServicesAccessor, IGetServicesAsynchronously, IKernelCapabilities, IKernelServerVersion, IConnectionKeepAlive
+public sealed class ChronicleConnection : IChronicleConnection, IChronicleServicesAccessor, IGetServicesAsynchronously, IKernelCapabilities, IKernelServerVersion, IKernelCompatibilityCheck, IConnectionKeepAlive
 {
     /// <summary>
     /// How many times in a row resolving the servers fails before it is logged as an error rather than a warning.
@@ -306,6 +306,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     /// <inheritdoc/>
     Version? IKernelServerVersion.ServerVersion => _serverVersion;
+
+    /// <inheritdoc/>
+    bool IKernelCompatibilityCheck.IsSkipped => _skipCompatibilityCheck;
 
     /// <inheritdoc/>
     bool IConnectionKeepAlive.IsSkipped => _skipKeepAlive;

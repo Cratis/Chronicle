@@ -21,11 +21,13 @@ internal static class ReactorEffectKeys
     /// <param name="index">The zero-based position of the event in the returned value.</param>
     /// <param name="batchIndex">The zero-based batch index for an ordered append, or <see langword="null"/> for other returned effects.</param>
     /// <returns>The derived key, or <see langword="null"/> when there is no delivery or the kernel lacks idempotent appends.</returns>
+    /// <exception cref="ReactorEffectKeysNotEstablished">The kernel's capabilities have not been established.</exception>
     internal static IdempotencyKey? ForReturned(ReactorContext reactorContext, IEventStore eventStore, int index, int? batchIndex = null)
     {
         if (reactorContext.Delivery is null) return null;
         if (!eventStore.EventLog.SupportsIdempotentAppends)
         {
+            if (IdempotentAppendSupport.IsUndetermined(eventStore.Connection)) throw new ReactorEffectKeysNotEstablished();
             ReportUnkeyed(reactorContext);
             return null;
         }
@@ -42,8 +44,15 @@ internal static class ReactorEffectKeys
     /// <param name="batchIndex">The zero-based batch index for an ordered append, or <see langword="null"/> for other returned effects.</param>
     /// <returns>The events to append.</returns>
     /// <exception cref="IdempotentAppendsNotSupported">An event carries its own key and the kernel lacks idempotent appends.</exception>
+    /// <exception cref="ReactorEffectKeysNotEstablished">The kernel's capabilities have not been established.</exception>
     internal static IReadOnlyList<EventForEventSourceId> Apply(ReactorContext reactorContext, IEventStore eventStore, IReadOnlyList<EventForEventSourceId> events, int? batchIndex = null) =>
-        Apply(reactorContext, events, eventStore.EventLog.SupportsIdempotentAppends, requiresUnkeyedGuards: false, batchIndex: batchIndex);
+        Apply(
+            reactorContext,
+            events,
+            eventStore.EventLog.SupportsIdempotentAppends,
+            requiresUnkeyedGuards: false,
+            supportUndetermined: IdempotentAppendSupport.IsUndetermined(eventStore.Connection),
+            batchIndex: batchIndex);
 
     /// <summary>
     /// Adds derived keys to a resolved reactor batch only if doing so preserves its concurrency guards.
@@ -52,18 +61,26 @@ internal static class ReactorEffectKeys
     /// <param name="events">The events in the order the reactor returned them.</param>
     /// <param name="supportsKeys">Whether the kernel supports keyed batches.</param>
     /// <param name="requiresUnkeyedGuards">Whether the kernel requires an unkeyed append to validate the guards.</param>
+    /// <param name="supportUndetermined">Whether the kernel's capabilities have not been established.</param>
     /// <param name="batchIndex">The zero-based batch index for an ordered append, or <see langword="null"/> for other returned effects.</param>
     /// <returns>The events with any applicable derived keys.</returns>
     /// <exception cref="IdempotentAppendsNotSupported">The kernel lacks support for a caller-supplied key.</exception>
     /// <exception cref="KeyedAppendGuardsNotSupported">The kernel cannot guard a batch that carries a caller-supplied key.</exception>
+    /// <exception cref="ReactorEffectKeysNotEstablished">The kernel's capabilities have not been established.</exception>
     internal static IReadOnlyList<EventForEventSourceId> Apply(
-        ReactorContext reactorContext, IReadOnlyList<EventForEventSourceId> events, bool supportsKeys, bool requiresUnkeyedGuards, int? batchIndex = null)
+        ReactorContext reactorContext,
+        IReadOnlyList<EventForEventSourceId> events,
+        bool supportsKeys,
+        bool requiresUnkeyedGuards,
+        bool supportUndetermined,
+        int? batchIndex = null)
     {
         RequireExplicitKeySupport(events, supportsKeys, requiresUnkeyedGuards);
         if (events.All(_ => _.IdempotencyKey is not null) || reactorContext.Delivery is not { } delivery) return events;
 
         if (!supportsKeys || requiresUnkeyedGuards)
         {
+            if (supportUndetermined) throw new ReactorEffectKeysNotEstablished();
             ReportUnkeyed(reactorContext, requiresUnkeyedGuards);
             return events;
         }

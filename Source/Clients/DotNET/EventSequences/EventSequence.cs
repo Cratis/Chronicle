@@ -1798,7 +1798,11 @@ public partial class EventSequence(
         if (returnedBy is not null)
         {
             events = ReactorEffectKeys.Apply(
-                returnedBy, events, IdempotentAppendSupport.IsBatchSupported(connection), IdempotentAppendSupport.RequiresUnkeyedGuards(connection, request));
+                returnedBy,
+                events,
+                IdempotentAppendSupport.IsBatchSupported(connection),
+                IdempotentAppendSupport.RequiresUnkeyedGuards(connection, request),
+                IdempotentAppendSupport.IsUndetermined(connection));
         }
         else if (events.Any(_ => _.IdempotencyKey is not null) && IdempotentAppendSupport.RequiresUnkeyedGuards(connection, request))
         {
