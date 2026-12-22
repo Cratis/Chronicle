@@ -32,7 +32,8 @@ public class Webhooks(
     {
         Update = 0,
         Automatic = 1,
-        Registration = 2
+        Registration = 2,
+        Reminder = 3
     }
 
     /// <inheritdoc/>
@@ -214,7 +215,7 @@ public class Webhooks(
 
         var namespaces = await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll();
         var retryDelay = TimeSpan.FromMinutes(Math.Clamp(status.Period.TotalMinutes * 2, 1, 10));
-        if (await SetDefinitionAndSubscribe(namespaces, definition, SubscriptionIntent.Automatic, retryDelay: retryDelay))
+        if (await SetDefinitionAndSubscribe(namespaces, definition, SubscriptionIntent.Reminder, retryDelay: retryDelay))
         {
             await RemoveReminder(reminderName);
         }
@@ -287,7 +288,9 @@ public class Webhooks(
 
         var observer = GetObserver(definition, namespaceName);
 
-        if (await IsGoneRetired(observer))
+        // A reminder tick must not trust this read. It interleaves, so a Subscribe whose caller timed out can still be
+        // about to clear the retirement. Subscribing waits for that turn and leaves a retirement in place.
+        if (intent != SubscriptionIntent.Reminder && await IsGoneRetired(observer))
         {
             if (intent != SubscriptionIntent.Registration) return true;
 
@@ -297,7 +300,7 @@ public class Webhooks(
             await this.RegisterOrUpdateReminder($"{SubscriptionReminderPrefix}{definition.Identifier}", recovery, recovery);
         }
 
-        var automatic = intent == SubscriptionIntent.Automatic;
+        var automatic = intent is SubscriptionIntent.Automatic or SubscriptionIntent.Reminder;
 
         // Always call Subscribe — for [KeepAlive] grains the in-memory
         // subscription state can be stale after databases are dropped.

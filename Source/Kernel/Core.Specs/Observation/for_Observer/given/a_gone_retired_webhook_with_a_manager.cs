@@ -52,6 +52,9 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
     protected string _reminderName;
     protected bool _validationUnavailable;
     protected bool _validationPermanentlyRejected;
+    protected int _validations;
+    TaskCompletionSource? _validationHold;
+    Task? _heldTurn;
     IPersistentState<HandleEventsForPartitionState> _stepState;
     RetryFailedPartitionRequest _retry;
 
@@ -91,9 +94,9 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
         proxy.CanResumeFailedPartition(Arg.Any<Key>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>())
             .Returns(call => _observer.CanResumeFailedPartition(call.ArgAt<Key>(0), call.ArgAt<FailedPartitionId?>(1), call.ArgAt<Guid?>(2)));
         proxy.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), null, true, null, true, false)
-            .Returns(call => _observer.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, call.Arg<EventTypeSet>(), SiloAddress.Zero));
+            .Returns(call => InObserverTurn(() => _observer.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, call.Arg<EventTypeSet>(), SiloAddress.Zero)));
         proxy.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), null, true, null, false, true)
-            .Returns(call => _observer.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, call.Arg<EventTypeSet>(), SiloAddress.Zero, reactivateRetired: false, automatic: true));
+            .Returns(call => InObserverTurn(() => _observer.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, call.Arg<EventTypeSet>(), SiloAddress.Zero, reactivateRetired: false, automatic: true)));
         proxy.NeedsSubscriptionRecovery(Arg.Any<EventTypeSet>()).Returns(call => _observer.NeedsSubscriptionRecovery(call.Arg<EventTypeSet>()));
         _managerSilo.AddProbe(_ => _managerNamespaces);
         _managerSilo.AddProbe(key => key.ToString().Contains(_otherNamespace.Value) ? _otherObserver : proxy);
@@ -103,12 +106,7 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
         _managerSilo.AddService(_webhookTargetPolicy);
         _managerSilo.StorageManager.GetStorage<WebhooksState>(typeof(WebhookManager).FullName).State = new() { Webhooks = [_definition] };
         _webhookTargetPolicy.EvaluateForDelivery(Arg.Any<string>(), Arg.Any<EventStoreName?>(), Arg.Any<CancellationToken>())
-            .Returns(_ => (_validationPermanentlyRejected, _validationUnavailable) switch
-            {
-                (true, _) => new WebhookTargetValidation(false, "denied"),
-                (_, true) => new WebhookTargetValidation(false, "temporarily unavailable") { IsIndeterminate = true },
-                _ => WebhookTargetValidation.Allowed
-            });
+            .Returns(_ => ValidateTarget());
         ConfigureReplay(proxy);
 
         var lifecycle = _stateStorage.State.AlertLifecycleId;
@@ -179,6 +177,19 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
     protected Task<IGrainReminder?> GetSubscriptionReminder() =>
         _managerSilo.ReminderRegistry.GetReminder(default, $"webhook-subscribe:{_definition.Identifier}");
 
+    /// <summary>
+    /// Holds the next Subscribe in target validation, before it clears the retirement. Its caller times out meanwhile,
+    /// as does every other caller that has to wait for the observer's turn. Reads that interleave still answer.
+    /// </summary>
+    protected void HoldNextSubscribe() => _validationHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    protected async Task ReleaseHeldSubscribe()
+    {
+        _validationHold!.SetResult();
+        _validationHold = null;
+        await _heldTurn!;
+    }
+
     protected async Task DeliverParkedEvents()
     {
         await _silo.TimerRegistry.FireAllAsync();
@@ -196,6 +207,30 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
             new JobStepKey(JobId.New(), _observerKey.EventStore, _observerKey.Namespace));
         await step.Prepare(arguments);
         await step.InvokePerformStep(_stepState.State);
+    }
+
+    async Task<WebhookTargetValidation> ValidateTarget()
+    {
+        _validations++;
+        if (_validationHold is { } hold) await hold.Task;
+
+        return (_validationPermanentlyRejected, _validationUnavailable) switch
+        {
+            (true, _) => new WebhookTargetValidation(false, "denied"),
+            (_, true) => new WebhookTargetValidation(false, "temporarily unavailable") { IsIndeterminate = true },
+            _ => WebhookTargetValidation.Allowed
+        };
+    }
+
+    Task InObserverTurn(Func<Task> call)
+    {
+        if (_heldTurn is { IsCompleted: false }) return Task.FromException(new TimeoutException());
+
+        var turn = call();
+        if (_validationHold is null) return turn;
+
+        _heldTurn = turn;
+        return Task.FromException(new TimeoutException());
     }
 
     void ConfigureReplay(IObserver proxy)

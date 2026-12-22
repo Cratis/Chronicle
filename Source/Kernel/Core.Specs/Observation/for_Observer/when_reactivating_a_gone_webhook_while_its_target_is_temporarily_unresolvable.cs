@@ -11,6 +11,7 @@ public class when_reactivating_a_gone_webhook_while_its_target_is_temporarily_un
     WebhookRetirement? _retirementAfterRegistration;
     EventSequenceNumber _cursorAfterRegistration;
     IGrainReminder? _subscriptionReminderWhileRetired;
+    int _validationsFromSubscriptionReminder;
 
     async Task Because()
     {
@@ -19,7 +20,9 @@ public class when_reactivating_a_gone_webhook_while_its_target_is_temporarily_un
         _retirementAfterRegistration = _stateStorage.State.WebhookRetirement;
         _cursorAfterRegistration = _failedPartitionsState.Partitions.Single().EffectiveRecoveryCursor.Position;
         await TickAndDeliverRetry(TimeSpan.FromMinutes(1));
+        var validations = _validations;
         await TickSubscription();
+        _validationsFromSubscriptionReminder = _validations - validations;
         _subscriptionReminderWhileRetired = await GetSubscriptionReminder();
 
         _validationUnavailable = false;
@@ -38,5 +41,6 @@ public class when_reactivating_a_gone_webhook_while_its_target_is_temporarily_un
     [Fact] void should_deliver_from_the_parked_cursor_to_the_replay_boundary() => _delivered.ShouldEqual([(EventSequenceNumber)42UL, (EventSequenceNumber)60UL]);
     [Fact] void should_remove_the_reactivation_reminder_after_validation_succeeds() => ShouldRemoveReactivationReminder();
     [Fact] void should_not_keep_the_retry_in_the_manager_while_retired() => _subscriptionReminderWhileRetired.ShouldBeNull();
+    [Fact] void should_not_contact_the_target_from_the_subscription_reminder() => _validationsFromSubscriptionReminder.ShouldEqual(0);
     [Fact] async Task should_not_keep_the_retry_in_the_manager_once_reactivated() => (await GetSubscriptionReminder()).ShouldBeNull();
 }
