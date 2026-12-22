@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using Cratis.Arc.Connections;
+using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -51,26 +52,49 @@ public partial class Sink
     static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
         eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined() && !IsMultiWrite(changeset.Changes);
 
-    static bool IsMissingTable(Exception exception, string table)
+    /// <summary>
+    /// Tells whether the table of positions exists where an unqualified statement finds it, which can be another schema than the
+    /// one new tables are created in.
+    /// </summary>
+    /// <param name="context">The context to look through, using its connection and current transaction.</param>
+    /// <returns>True if it exists, false if not.</returns>
+    static Task<bool> AppliedPositionsExist(ReadModelDbContext context)
     {
-        for (var current = (Exception?)exception; current is not null; current = current.InnerException)
+        const string table = WellKnownTableNames.SinkAppliedPositions;
+        var database = context.Database;
+        var databaseType = database.GetDatabaseType();
+        const string postgreSqlName = $"\"{table}\"";
+        const string sqlServerName = $"[{table}]";
+        return databaseType switch
         {
-            if (current.Message.Contains(table, StringComparison.Ordinal) &&
-                (current.Message.Contains("no such table", StringComparison.OrdinalIgnoreCase) ||
-                 current.Message.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
-                 current.Message.Contains("Invalid object name", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-        }
-
-        return false;
+            DatabaseType.PostgreSql => database.SqlQuery<int>($"SELECT 1 AS \"Value\" WHERE to_regclass({postgreSqlName}) IS NOT NULL").AnyAsync(),
+            DatabaseType.SqlServer => database.SqlQuery<int>($"SELECT 1 AS [Value] WHERE OBJECT_ID({sqlServerName}, 'U') IS NOT NULL").AnyAsync(),
+            _ => TableExists(database, databaseType, table)
+        };
     }
 
-    static Task<int> DeleteAppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel)
+    AppliedPositions PositionsOf(ReadModelDbContext context, string table) => new(
+        context,
+        _readModelIdentifier,
+        SinkAppliedPosition.DestinationPrefix(_eventStoreName.Value, _namespace.Value, PrimaryKeyNames.TableIdentifier(context.Database.GetDatabaseType(), table)));
+
+    /// <summary>
+    /// Moves the positions of the replay table to the primary table, inside the transaction that renames the tables.
+    /// </summary>
+    /// <param name="context">The context whose transaction renames the tables.</param>
+    /// <param name="replayName">The replay table.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task PromoteAppliedPositions(ReadModelDbContext context, string replayName)
     {
-        var readModelKey = SinkAppliedPosition.Digest(readModel.Value);
-        return context.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey).ExecuteDeleteAsync();
+        if (!await AppliedPositionsExist(context))
+        {
+            return;
+        }
+
+        var primary = PositionsOf(context, _tableName);
+        await primary.Clear();
+        await primary.ClearFromEarlierReleases();
+        await PositionsOf(context, replayName).MoveTo(primary);
     }
 
     /// <summary>
@@ -95,9 +119,13 @@ public partial class Sink
 
         var id = GetIdString(key);
         var partition = changeset.Incoming is { } incoming ? (Key)incoming.Context.EventSourceId : key;
-        await using var scope = await OpenActiveScope();
+
+        // One reading of the name decides both the table and the positions, so a replay that ends meanwhile cannot separate them.
+        var table = ActiveTableName;
+        await using var scope = await OpenScope(table);
         var context = scope.DbContext;
         context.Database.AutoSavepointsEnabled = false;
+        var positions = PositionsOf(context, table);
         var strategy = context.Database.CreateExecutionStrategy();
         var applied = false;
         var reruns = 0;
@@ -111,7 +139,7 @@ public partial class Sink
                         // A retry after a lost commit acknowledgment finds the position it recorded and applies nothing again.
                         applied = false;
                         context.ChangeTracker.Clear();
-                        if (await new AppliedPositions(context).TryClaim(_readModelIdentifier, partition, eventSequenceNumber))
+                        if (await positions.TryClaim(partition, eventSequenceNumber))
                         {
                             var entry = await GetOrAttachEntity(scope, id, key);
                             ApplyChangesToEntity(entry, changes, key.ArrayIndexers);
@@ -134,13 +162,47 @@ public partial class Sink
         return applied ? _appliedWrite : SinkWriteResult.Superseded;
     }
 
-    sealed class AppliedPositions(ReadModelDbContext context)
+    /// <summary>
+    /// The positions of one destination, reached through the transaction of the context.
+    /// </summary>
+    /// <param name="context">The context to read and write through.</param>
+    /// <param name="readModel">The read model the destination holds.</param>
+    /// <param name="destinationPrefix">What the keys of the destination start with.</param>
+    sealed class AppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel, string destinationPrefix)
     {
-        public async Task<bool> TryClaim(ReadModelIdentifier readModel, Key partition, EventSequenceNumber eventSequenceNumber)
+        readonly string _readModelKey = SinkAppliedPosition.Digest(readModel.Value);
+        readonly string _destinationPrefix = destinationPrefix;
+
+        IQueryable<SinkAppliedPosition> OfReadModel => context.SinkAppliedPositions.Where(position => position.ReadModelKey == _readModelKey);
+
+        IQueryable<SinkAppliedPosition> OfDestination => OfReadModel.Where(position => position.PartitionKey.StartsWith(_destinationPrefix));
+
+        public Task<int> Clear() => OfDestination.ExecuteDeleteAsync();
+
+        /// <summary>
+        /// Deletes the positions of earlier releases, which do not tell which destination they belong to.
+        /// </summary>
+        /// <returns>The number of deleted positions.</returns>
+        /// <remarks>
+        /// This release ignores them, but an earlier one would use them after a rollback, and hide events from the replaced documents.
+        /// </remarks>
+        public Task<int> ClearFromEarlierReleases() =>
+            OfReadModel.Where(position => !position.PartitionKey.StartsWith(SinkAppliedPosition.DestinationMarker)).ExecuteDeleteAsync();
+
+        public Task<int> MoveTo(AppliedPositions target)
         {
-            var (readModelKey, partitionKey) = KeysOf(readModel, partition);
+            var prefix = target._destinationPrefix;
+#pragma warning disable CA1845 // EF translates the expression to SQL, and it cannot translate spans.
+            return OfDestination.ExecuteUpdateAsync(setters =>
+                setters.SetProperty(position => position.PartitionKey, position => prefix + position.PartitionKey.Substring(prefix.Length)));
+#pragma warning restore CA1845
+        }
+
+        public async Task<bool> TryClaim(Key partition, EventSequenceNumber eventSequenceNumber)
+        {
+            var partitionKey = SinkAppliedPosition.PartitionKeyIn(_destinationPrefix, $"{partition}");
             var stored = SinkCycleReceipt.ToStored(eventSequenceNumber.Value);
-            var positions = context.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey && position.PartitionKey == partitionKey);
+            var positions = OfReadModel.Where(position => position.PartitionKey == partitionKey);
 
             if (await AdvanceEarlierPosition(positions, stored) > 0)
             {
@@ -153,7 +215,7 @@ public partial class Sink
             }
 
             // A lower position can appear after the update missed. Inserting then collides on the key and reruns the claim.
-            context.SinkAppliedPositions.Add(new SinkAppliedPosition(readModelKey, partitionKey, readModel.Value, $"{partition}", stored));
+            context.SinkAppliedPositions.Add(new SinkAppliedPosition(_readModelKey, partitionKey, readModel.Value, $"{partition}", stored));
             await context.SaveChangesAsync();
             return true;
         }
@@ -177,8 +239,5 @@ public partial class Sink
             stored < 0
                 ? positions.AnyAsync(position => position.EventSequenceNumber < 0 && position.EventSequenceNumber >= stored)
                 : positions.AnyAsync(position => position.EventSequenceNumber < 0 || position.EventSequenceNumber >= stored);
-
-        static (string ReadModelKey, string PartitionKey) KeysOf(ReadModelIdentifier readModel, Key partition) =>
-            (SinkAppliedPosition.Digest(readModel.Value), SinkAppliedPosition.Digest($"{partition}"));
     }
 }

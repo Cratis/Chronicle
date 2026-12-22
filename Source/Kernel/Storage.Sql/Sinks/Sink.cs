@@ -494,19 +494,31 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task PrepareInitialRun()
     {
-        await using var scope = await OpenScope(ActiveTableName);
-        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-        await scope.DbContext.SaveChangesAsync();
+        var table = ActiveTableName;
+        await using var scope = await OpenScope(table);
 
-        // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
-        try
-        {
-            await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
-        }
-        catch (Exception exception) when (IsMissingTable(exception, WellKnownTableNames.SinkAppliedPositions))
-        {
-            // No exactly-once write was ever made on this database, so there is nothing to forget.
-        }
+        var context = scope.DbContext;
+        var positions = PositionsOf(context, table);
+        await context.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
+            async () =>
+            {
+                context.ChangeTracker.Clear();
+                context.Entries.RemoveRange(context.Entries);
+                await context.SaveChangesAsync();
+
+                // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild. The
+                // positions go last: a write that commits in between keeps its row and loses its position, which hides nothing. The
+                // first such write also creates the table, so look for it only now. A statement on a missing table would abort.
+                if (await AppliedPositionsExist(context))
+                {
+                    await positions.Clear();
+                    if (string.Equals(table, _tableName, StringComparison.Ordinal))
+                    {
+                        await positions.ClearFromEarlierReleases();
+                    }
+                }
+            },
+            () => Task.FromResult(false));
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
@@ -542,13 +554,14 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // are idempotent if a commit acknowledgment is lost and the strategy repeats this body.
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
 
-            // Only removing the primary forgets its positions. Never try a missing table inside the drop transaction.
-            if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
+            // Removing a container forgets what was applied to it. Never try a missing table inside the drop transaction.
+            if (!belongsToAnotherReplay && await AppliedPositionsExist(scope.DbContext))
             {
-                var positionsTable = scope.DbContext.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!;
-                if (await TableExists(database, databaseType, positionsTable))
+                var positions = PositionsOf(scope.DbContext, containerName.Value);
+                await positions.Clear();
+                if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
                 {
-                    await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
+                    await positions.ClearFromEarlierReleases();
                 }
             }
 

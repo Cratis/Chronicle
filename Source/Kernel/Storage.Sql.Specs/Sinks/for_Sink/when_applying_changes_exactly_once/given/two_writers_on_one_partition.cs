@@ -73,7 +73,9 @@ public abstract class two_writers_on_one_partition<THarness> : for_Sink.given.an
     protected async Task<ulong> StoredPosition()
     {
         var readModelKey = SinkAppliedPosition.Digest(CreateReadModelDefinition().Identifier.Value);
-        var partitionKey = SinkAppliedPosition.Digest($"{_key}");
+        var partitionKey = SinkAppliedPosition.PartitionKeyIn(
+            SinkAppliedPosition.DestinationPrefix("test-event-store", "test-namespace", ContainerName),
+            $"{_key}");
         await using var context = OpenInspectionContext();
         var stored = await context.SinkAppliedPositions
             .Where(position => position.ReadModelKey == readModelKey && position.PartitionKey == partitionKey)
