@@ -122,6 +122,10 @@ A kernel advertising `event-store-subscription-withdrawal` supports `AddWithRevi
 
 Pass that revision and the subscription ID to `Withdraw`. A registration cannot be withdrawn while it has live contributions. The revision must identify the last committed event, which must be an intact registration. A successful withdrawal commits either a removal or an atomic removal and restoration of the preceding registration, without restoring contributed types. It does not wait for observers to reconcile.
 
+A contribution made or withdrawn after the registration makes its revision permanently unusable, even when no contributions remain. An identical add is covered and returns no new revision. Once no contributions remain, use `Unsubscribe` to remove the subscription.
+
+A registration that changes the source event store, the delivery mode, or the tags discards the existing contributions. Withdrawing that registration does not bring them back.
+
 - `Withdrawn`: the removal or restoration committed.
 - `Changed`: contributions remain, the log moved, the lifetime changed, or the manager can no longer verify the revision. An identical covered add, even from another holder, invalidates the revision without adding a log entry. A manager reactivation also invalidates revisions from its previous activation.
 - `NotActive`: the registration at the supplied revision is no longer live, for example because it was redacted.
