@@ -17,7 +17,7 @@ compatibility: Requires react, @cratis/components and @cratis/arc.react.
 - Limits and alternatives
 - Verify
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. Cratis Components is React-only, so its props, enums, imports and examples are in the typescript reference. Names in examples are illustrative.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. Cratis Components is React-only, so its props, enums, imports and examples are in the typescript reference. Names in examples are illustrative.
 
 ## What the list surfaces are
 

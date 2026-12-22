@@ -19,6 +19,8 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <param name="proof">The proof service when creator verification is enabled.</param>
 internal sealed class EventStoreSubscriptionHistory(IEventStoreStorage eventStore, IEventSerializer? serializer, IKernelEventProof? proof)
 {
+    static readonly EventType[] _registrationTypes = [typeof(EventStoreSubscriptionAdded).GetEventType(), typeof(EventStoreSubscriptionRemoved).GetEventType()];
+
     readonly Storage.EventSequences.IEventSequenceStorage _sequence = eventStore.GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.System);
 
     /// <summary>
@@ -61,7 +63,7 @@ internal sealed class EventStoreSubscriptionHistory(IEventStoreStorage eventStor
     }
 
     /// <summary>
-    /// Finds subscription identifiers with committed lifecycle events.
+    /// Finds subscription identifiers with intact registrations or removals.
     /// </summary>
     /// <returns>The identifiers found at the captured system tail.</returns>
     internal async Task<IReadOnlyCollection<EventStoreSubscriptionId>> Discover()
@@ -73,10 +75,11 @@ internal sealed class EventStoreSubscriptionHistory(IEventStoreStorage eventStor
             return ids;
         }
 
-        using var cursor = await _sequence.GetRange(EventSequenceNumber.First, tail, eventTypes: EventStoreSubscriptionProvenance.ScopeTypes);
+        // Rows still seed discovery and the source-specific cleanup reminder survives deletion of a row whose source was erased.
+        using var cursor = await _sequence.GetRange(EventSequenceNumber.First, tail, eventTypes: _registrationTypes);
         while (await cursor.MoveNext())
         {
-            foreach (var @event in cursor.Current.Where(EventStoreSubscriptionLifecycle.IsRegistrationEvent))
+            foreach (var @event in cursor.Current)
             {
                 ids.Add(new EventStoreSubscriptionId(@event.Context.EventSourceId.Value));
             }

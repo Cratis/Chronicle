@@ -43,7 +43,7 @@ public class and_concurrency_violation_detected_with_a_conflicting_event : given
     async Task Because() => _result = await _validator.Validate(_eventSourceId, _scope);
 
     [Fact] void should_return_violation() => _result.HasValue.ShouldBeTrue();
-    [Fact] void should_still_report_the_tail_as_the_actual_sequence_number() => _result.AsT0.ActualSequenceNumber.Value.ShouldEqual(44UL);
-    [Fact] void should_report_the_type_of_the_first_event_after_the_expected_sequence_number() => _result.AsT0.ConflictingEventTypeId.ShouldEqual(_conflictingEventType.Id);
-    [Fact] void should_report_the_sequence_number_of_the_first_event_after_the_expected_sequence_number() => _result.AsT0.ConflictingSequenceNumber.ShouldEqual(new EventSequenceNumber(43UL));
+    [Fact] void should_still_report_the_tail_as_the_actual_sequence_number() => _result.GetValue().ActualSequenceNumber.Value.ShouldEqual(44UL);
+    [Fact] void should_report_the_type_of_the_first_event_after_the_expected_sequence_number() => _result.GetValue().ConflictingEventTypeId.ShouldEqual(_conflictingEventType.Id);
+    [Fact] void should_report_the_sequence_number_of_the_first_event_after_the_expected_sequence_number() => _result.GetValue().ConflictingSequenceNumber.ShouldEqual(new EventSequenceNumber(43UL));
 }

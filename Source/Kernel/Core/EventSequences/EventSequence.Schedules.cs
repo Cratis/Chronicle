@@ -139,7 +139,7 @@ public partial class EventSequence
             return Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(committed.Events);
         }
 
-        var failure = result.AsT1;
+        var failure = result.GetError();
         if (failure.TryPickT1(out var delivering, out var duplicate))
         {
             schedules.Delivering = delivering.Keys;

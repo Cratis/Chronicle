@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Monads;
+
 namespace Cratis.Chronicle.Tools.GrpcCodeGenerator;
 
 /// <summary>
@@ -176,6 +178,7 @@ public static class SharedTypeRegistry
             !type.IsGenericType &&
             !TypeHelper.IsReadModelType(type) &&
             !TypeHelper.IsConceptType(type) &&
+            !MonadTypes.IsMonad(type) &&
             !TypeHelper.IsOneOfType(type) &&
             (type.IsEnum || (type.IsClass && !type.IsAbstract));
     }

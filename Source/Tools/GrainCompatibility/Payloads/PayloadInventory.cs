@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Serialization;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Tools.GrainCompatibility.Payloads;
 
@@ -139,9 +140,14 @@ public static class PayloadInventory
                 return new(name, name, PayloadKind.Concept, null, PayloadTypeName.Of(underlying), []);
             }
 
+            if (MonadTypes.IsMonad(type))
+            {
+                return DescribeOneOf(name, MonadTypes.GetCaseTypes(type));
+            }
+
             if (GenericBase(type, _ => _.Name.Contains("OneOfBase", StringComparison.Ordinal)) is { } oneOf)
             {
-                return DescribeOneOf(name, oneOf);
+                return DescribeOneOf(name, oneOf.GetGenericArguments());
             }
 
             // A type with a generated Orleans serializer is written as its members, whatever JSON converter it also carries
@@ -163,9 +169,9 @@ public static class PayloadInventory
             return new(alias ?? name, name, kind, alias, null, properties);
         }
 
-        PayloadTypeContract DescribeOneOf(string name, Type oneOf)
+        PayloadTypeContract DescribeOneOf(string name, IReadOnlyList<Type> caseTypes)
         {
-            var cases = oneOf.GetGenericArguments().Select((argument, index) => Member($"case{index}", argument, null)).ToArray();
+            var cases = caseTypes.Select((argument, index) => Member($"case{index}", argument, null)).ToArray();
             return new(name, name, PayloadKind.OneOf, null, null, cases);
         }
 

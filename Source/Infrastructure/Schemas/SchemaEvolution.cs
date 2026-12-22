@@ -110,6 +110,13 @@ public static class SchemaEvolution
 
     static bool IsPropertySetChange(JsonSchema stored, JsonSchema incoming, bool subset)
     {
+        // Payload validation looks properties up by name ignoring case, so a superset with two names that differ only
+        // in case cannot validate any payload. Such a change is never an in-place addition.
+        if (HasNamesDifferingOnlyInCase(incoming))
+        {
+            return false;
+        }
+
         var original = ToObject(stored);
         var candidate = ToObject(incoming);
         var additions = PruneAdditions(original, candidate, subset);
@@ -124,6 +131,43 @@ public static class SchemaEvolution
         // the stored-to-client direction too, so omitted protection metadata is not tolerated.
         var (baseline, proposed) = subset ? (pruned, stored) : (stored, pruned);
         return IsCompatible(baseline, proposed);
+    }
+
+    static bool HasNamesDifferingOnlyInCase(JsonSchema schema) => HasNamesDifferingOnlyInCase(schema, []);
+
+    static bool HasNamesDifferingOnlyInCase(JsonSchema? schema, HashSet<(Uri Resource, JsonObject Root, string Origin)> walked)
+    {
+        // Walk schema declarations, not annotations. A $ref produces a clone, and identical declarations can resolve
+        // references differently, so recognize visited declarations by their original location and resource scope.
+        if (schema is null)
+        {
+            return false;
+        }
+
+        // Only a $ref is followed: ActualSchema would collapse an allOf to its base and lose the declaring schema's own properties.
+        var actual = schema;
+        for (var hops = 0; actual.HasReference && actual.Reference is { } target && hops < 32; hops++)
+        {
+            actual = target;
+        }
+
+        if (!walked.Add(actual.DeclarationIdentity))
+        {
+            return false;
+        }
+
+        var properties = actual.FlattenedProperties;
+        return HasDuplicates(properties.Select(_ => _.Name))
+            || properties.Any(_ => HasNamesDifferingOnlyInCase(_, walked))
+            || HasNamesDifferingOnlyInCase(actual.Item, walked)
+            || actual.AllOf.Any(_ => HasNamesDifferingOnlyInCase(_, walked))
+            || actual.Definitions.Values.Any(_ => HasNamesDifferingOnlyInCase(_, walked));
+    }
+
+    static bool HasDuplicates(IEnumerable<string> names)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return names.Any(name => !seen.Add(name));
     }
 
     static JsonObject ToObject(JsonSchema schema) => JsonNode.Parse(schema.ToJson())!.AsObject();
@@ -240,7 +284,8 @@ public static class SchemaEvolution
             return !required || CanOmitLegacyRequiredProperty(property);
         }
 
-        // A boolean schema cannot carry the marker needed for idempotent re-registration.
+        // Registration checks whether an addition needs a default. A boolean schema cannot carry the marker
+        // needed for idempotent re-registration.
         return property is JsonObject declaration ? !JsonSchemaAnnotations.RequiresJsonPresence(declaration) : !required;
     }
 
@@ -270,8 +315,10 @@ public static class SchemaEvolution
     /// <param name="property">The property omitted by the older client.</param>
     /// <returns>Whether the legacy required property was treated as omittable.</returns>
     static bool CanOmitLegacyRequiredProperty(JsonNode? property) =>
-        property is JsonObject definition && (definition.ContainsKey("default") ||
-            (definition["type"] is JsonArray types && ContainsName(types, "null")));
+        property is JsonObject definition && (definition.ContainsKey("default")
+            || (definition["type"] is JsonArray types && ContainsName(types, "null"))
+            || (definition["type"] is JsonValue type && type.TryGetValue<string>(out var single) && single == "null")
+            || (definition["format"] is JsonValue format && format.TryGetValue<string>(out var value) && value.EndsWith('?')));
 
     static bool IsRequired(JsonObject schema, string property) =>
         schema["required"] is JsonArray required && ContainsName(required, property);

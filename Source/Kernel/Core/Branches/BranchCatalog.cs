@@ -62,7 +62,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     readonly Dictionary<(BranchName Name, BranchId Id, DateTimeOffset LastChanged), (TimeSpan Delay, DateTimeOffset NextAttemptAt)> _removalRetries = [];
     readonly Dictionary<Guid, string> _rehearsalObserverStarts = [];
-    readonly Dictionary<EventStoreNamespaceName, (Guid Token, DateTimeOffset Deadline)> _mergeFences = [];
+    readonly Dictionary<EventStoreNamespaceName, (Guid Token, long RenewedAt)> _mergeFences = [];
     readonly Dictionary<EventStoreNamespaceName, HashSet<EventSequenceId>> _confirmedSequences = [];
     BranchCatalogKey _key = default!;
     IBranchCatalogStorage? _catalogStorage;
@@ -406,7 +406,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             return null;
         }
 
-        if (current.Deadline > _clock.GetUtcNow())
+        if (_clock.GetElapsedTime(current.RenewedAt) < MergeFenceLifetime)
         {
             return current.Token;
         }
@@ -417,21 +417,21 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
     void KeepMergeFence(EventStoreNamespaceName scopedNamespace, Guid token)
     {
-        var now = _clock.GetUtcNow();
-        _mergeFences[scopedNamespace] = (token, now + MergeFenceLifetime);
+        var now = _clock.GetTimestamp();
+        _mergeFences[scopedNamespace] = (token, now);
         DelayDeactivationForMergeFences(now);
     }
 
     void RemoveMergeFence(EventStoreNamespaceName scopedNamespace)
     {
         _mergeFences.Remove(scopedNamespace);
-        DelayDeactivationForMergeFences(_clock.GetUtcNow());
+        DelayDeactivationForMergeFences(_clock.GetTimestamp());
     }
 
-    void DelayDeactivationForMergeFences(DateTimeOffset now)
+    void DelayDeactivationForMergeFences(long now)
     {
-        var deadline = _mergeFences.Count > 0 ? _mergeFences.Values.Max(fence => fence.Deadline) : now;
-        DelayDeactivation(deadline > now ? deadline - now : TimeSpan.Zero);
+        var remaining = _mergeFences.Values.Select(fence => MergeFenceLifetime - _clock.GetElapsedTime(fence.RenewedAt, now)).DefaultIfEmpty().Max();
+        DelayDeactivation(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
     }
 
     async Task<BranchDescriptor> ConfirmWritable(BranchScope scope, EventSequenceId? sequenceId)

@@ -27,7 +27,7 @@ public class and_generation_hashes_are_provided : given.an_event_sequence_storag
             new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero),
             new Dictionary<EventTypeGeneration, ExpandoObject> { [EventTypeGeneration.First] = new(), [(EventTypeGeneration)2] = new() },
             new Dictionary<EventTypeGeneration, EventHash> { [EventTypeGeneration.First] = "first-hash", [(EventTypeGeneration)2] = "second-hash" });
-        _acknowledged = result.AsT0;
+        _acknowledged = result.GetResult();
         _readBack = await _storage.GetEventAt(EventSequenceNumber.First);
     }
 

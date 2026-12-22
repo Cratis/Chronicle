@@ -117,6 +117,6 @@ internal sealed class ReadModelProjectionDefinition(
             throw new ProjectionDefinitionBuildFailed(projectionType, exception);
         }
 
-        return result.AsT0;
+        return result.GetResult();
     }
 }

@@ -718,7 +718,7 @@ the [quarantine probe policy](#quarantine-probe-policy); operators can also reco
 fall back to the retry budget, without sleeping in the HTTP pipeline. A valid deferral
 and an open-circuit rejection do not consume retry attempts. See
 [webhook delivery policy](../webhooks/index.mdx#receiver-back-pressure-and-permanent-failures)
-for configuration-error pauses, immediate `410` parking, and manual recovery.
+for configuration-error pauses, `410` retirement, and manual recovery.
 
 For example, `Cratis__Chronicle__Webhooks__Validation=Enforce` enables blocking, and
 `Cratis__Chronicle__Webhooks__AllowedHosts__0=hooks.example.com` approves one host. OAuth authorities
@@ -749,8 +749,9 @@ must be at least the initial delay, and the multiplier must be at least one. Inv
 are rejected before probe delivery. Deadlines are persisted, not resampled at startup.
 
 Checks retain observer quarantine until one pending event succeeds. A circuit-open or
-valid `Retry-After` result is not proof of health. `410 Gone`, legacy parked failures with
-no explicit receiver policy, and unrelated watchdog quarantines need an operator.
+valid `Retry-After` result is not proof of health. A webhook retired by `410 Gone` resumes only
+when it is registered again. Legacy parked failures with no explicit receiver policy and
+unrelated watchdog quarantines need an operator.
 Disable checks to keep all automatic delivery paused while investigating a receiver.
 See [automatic recovery](../webhooks/index.mdx#automatic-recovery-from-quarantine)
 for progress, at-least-once semantics, observability, and manual overrides.

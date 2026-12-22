@@ -10,6 +10,7 @@
 - Mapping lines
 - Dictionary entries
 - Expressions
+  - Text templates
 - Projection fragment
 - Joins
 - Children and nested objects
@@ -137,9 +138,28 @@ An explicit line wins over automatic mapping for the same target. A mapping whos
 | `$eventContext.eventSourceId`, `$eventContext.eventType` | Other occurrence metadata. |
 | `$causedBy.subject`, `$causedBy.name`, `$causedBy.userName` | The identity recorded as the cause. |
 | `"text"`, `42`, `true` | A literal. |
-| `` `Order ${orderNumber}` `` | A template string, in backticks; a double-quoted string is a plain literal. Compiles, but refused at executable binding (`PLAY0268`). |
+| `` `Order ${orderNumber}` `` | An executable text template in a `from` or `join` assignment; double quotes make a plain literal. See Text templates below. |
 
 `$eventContext.` is the event's metadata. It is a different namespace from the command-side `$context.`; neither falls back to the other.
+
+### Text templates
+
+In a `from` or `join` handler, use ``fullName = `${firstName} ${lastName}` `` to set a scalar text property. `set` overwrites; `set once` keeps an existing value. Projection templates require ESM v68 support. Check that the target admits templates and that the Chronicle kernel evaluates them; passing specifications alone does not prove target support.
+
+Each `${…}` reads a scalar event property path, `$eventSourceId`, an admitted scalar `$eventContext` path or a `$causedBy` member. The reference evaluator supports `$causedBy.subject`, `.name` and `.userName`; an admitted context path can still require a host evaluator. Holes are reads, not arbitrary expressions.
+
+Parts concatenate in order: text is unchanged, booleans are `true` or `false`, and numbers use invariant formatting. Null or an absent optional value contributes empty text without trimming surrounding text; an absent required number contributes `0`.
+
+| Diagnostic | What to change |
+| --- | --- |
+| `PLAY1202` | Use `set` or `set once` on scalar text, not a collection, a non-text target or an arithmetic operand. |
+| `PLAY1203` | A template key or parent key reaching the binder is refused. Map the stored identity property instead. A template in a typed composite key part fails earlier, at source compilation (`PLAY0073`). |
+| `PLAY1204` | A graph mapping cannot use a template. Read the desired text from an event property. |
+| `PLAY1205` | Move the assignment from `every` or `all` to a `from` or `join` handler. |
+| `PLAY1206` | Use literal text or an admitted scalar read. Date-times, including `$eventContext.occurred` and DateTime-based concepts, can format in host-local time and fail even at source compilation. Map the date-time separately or read already formatted text. |
+| `PLAY1207` | A projection template cannot contain a literal `${` or escape a hole with `\${`. Use a plain string or read the literal text from an event property. |
+
+`PLAY1201`, the blanket projection-template refusal, is retired.
 
 ## Projection fragment
 

@@ -49,6 +49,13 @@ public static class KernelCapabilities
     public const string IdempotentAppends = "idempotent-appends";
 
     /// <summary>
+    /// While a keyed batch still has events to write, the kernel validates guard-only concurrency scopes for sources the batch does not write.
+    /// It re-checks scopes for sources whose batch events are all durable from their highest durable event in the batch,
+    /// retaining the submitted expectation if it is higher. A fully settled replay skips concurrency checks.
+    /// </summary>
+    public const string KeyedAppendGuards = "keyed-append-guards";
+
+    /// <summary>
     /// The kernel stores events to append at a due time, replaceable and cancellable by key, through the ScheduleAppend and CancelScheduledAppend operations.
     /// </summary>
     public const string ScheduledAppends = "scheduled-appends";
@@ -78,4 +85,9 @@ public static class KernelCapabilities
     /// The kernel issues registration revisions and supports conditional withdrawal of event store subscriptions.
     /// </summary>
     public const string EventStoreSubscriptionWithdrawal = "event-store-subscription-withdrawal";
+
+    /// <summary>
+    /// The kernel supports bounded and paged read model snapshot queries.
+    /// </summary>
+    public const string BoundedReadModelSnapshots = "bounded-read-model-snapshots";
 }

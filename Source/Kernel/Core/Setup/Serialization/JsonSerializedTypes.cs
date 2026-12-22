@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Setup.Serialization;
 
@@ -26,7 +27,12 @@ internal static class JsonSerializedTypes
             return false;
         }
 
-        // OneOfBase derivatives have their own serializer.
+        if (MonadTypes.IsMonad(type))
+        {
+            return false;
+        }
+
+        // Other OneOfBase derivatives have their own serializer.
         var current = type;
         while (current != typeof(object) && current is not null)
         {

@@ -192,5 +192,5 @@ Python applications use Arc for Python and the Chronicle Python client (`cratis-
 
 - [Runtime ownership](references/runtime-ownership.md): read it to learn who enforces what, the refusal results a host returns, how screens and elements render, how an operator suspends a part, how to inspect and override availability while developing, and why Stage refuses a gate or provided value.
 - [Complete example](references/complete-example.md): read it to combine a shared availability with a provided value, write grouped gates and persona audiences, or gate on the fields of a record.
-- [Rehearsals](references/rehearsals.md): declare a `rehearsal`, its preset (`grants`, `suspends`), settings and who may select it. Review PLAY1213–PLAY1223.
+- [Rehearsals](references/rehearsals.md): presets (`grants`, `suspends`), settings and caller-only access policies. Review PLAY1213–PLAY1223 and PLAY1259.
 - [Review checks](references/review-checks.md): read it to review a model that uses `audience`, `availability`, `available` or `provide`, including the diagnostic index with repairs.

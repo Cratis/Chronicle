@@ -17,7 +17,7 @@ compatibility: Requires @cratis/arc.react.mvvm, tsyringe and react-router-dom in
 - Pitfalls
 - Related skills
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. Arc MVVM exists only for React front ends, so its syntax is in the typescript reference whatever SDK the backend uses; no backend SDK takes part. This file names that reference's sections (for example, see Dialogs in your language reference). Names in examples are illustrative.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. Arc MVVM exists only for React front ends, so its syntax is in the typescript reference whatever SDK the backend uses; no backend SDK takes part. This file names that reference's sections (for example, see Dialogs in your language reference). Names in examples are illustrative.
 
 ## What it is
 
