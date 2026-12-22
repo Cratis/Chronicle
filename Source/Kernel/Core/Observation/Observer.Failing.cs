@@ -317,7 +317,15 @@ public partial class Observer
         await _alertMutationLock.WaitAsync();
         try
         {
-            if (!IsCurrentRecovery(partition, episodeId, deferralId)) return;
+            if (IsRetired || !IsCurrentRecovery(partition, episodeId, deferralId)) return;
+
+            // A 410 reported against an earlier alert lifecycle (e.g. from a job step that outlived a re-registration)
+            // must not retire the current registration, but the delivery still failed and is handled as an ordinary failure.
+            if (context.WebhookGone is { } reported && reported.LifecycleId != _alertLifecycleId)
+            {
+                context = context with { WebhookGone = null };
+            }
+
             var config = await GetRetryConfiguration();
             using var scope = logger.BeginObserverScope(_observerId, _observerKey);
             _metrics?.PartitionFailed();
@@ -352,6 +360,13 @@ public partial class Observer
             _metrics?.LegacyPartitionRetryAttempt();
             var webhook = typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType);
             if (webhook) SetWebhookFailureMetadata(failure, context.Policy, sequenceNumber);
+            if (webhook && context.Policy == WebhookDeliveryFailurePolicy.ParkPartition && context.WebhookGone is { } gone)
+            {
+                ResetWebhookProbeBudget(failure, gone.LifecycleId);
+                await SaveFailedPartition(partition);
+                await CommitWebhookRetirement(gone.Retirement);
+                return;
+            }
 
             if (!IsQuarantined)
             {

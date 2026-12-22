@@ -40,9 +40,9 @@ public class an_authority_refusal : a_seeded_v2_store
     {
         var result = await _storage.TryTransition(_definition.Name, _current, phase);
         result.IsSuccess.ShouldBeTrue();
-        _current = result.AsT0;
+        _current = result.GetResult();
     }
 
-    protected bool AllRefused => _results.All(_ => !_.IsSuccess && _.AsT1 == UniqueConstraintWriteFailure.AuthorityMismatch);
+    protected bool AllRefused => _results.All(_ => !_.IsSuccess && _.GetError() == UniqueConstraintWriteFailure.AuthorityMismatch);
     protected bool ClaimsUnchanged => _retained.SequenceEqual([_value]) && _retainedOtherScope.SequenceEqual([_otherValue]) && _sequence == (EventSequenceNumber)10 && _subjectRemoved;
 }

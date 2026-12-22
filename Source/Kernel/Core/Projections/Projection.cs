@@ -63,6 +63,12 @@ public class Projection(
 
     readonly ObserverManager<INotifyProjectionDefinitionsChanged> _definitionObservers = new(TimeSpan.FromDays(365 * 4), logger);
     readonly Dictionary<EventStoreNamespaceName, EngineProjection> _projectionsByNamespace = new();
+
+    /// <summary>
+    /// Namespaces whose projection moved to another event sequence and has not started its rebuild yet. A later edit on the new
+    /// sequence sees no move of its own, so the requirement is carried here until a replay starts or a recommendation is stored.
+    /// </summary>
+    readonly HashSet<EventStoreNamespaceName> _rebuildsForSequenceMove = [];
     string _identifierPropertyName = "id";
     long _definitionEvolution;
 
@@ -688,10 +694,17 @@ public class Projection(
             currentDefinition,
             objectComparer);
 
+        // A move to another sequence (own inbox to the event log) carries a position numbered in the old sequence;
+        // only a rebuild from the start of the new one is correct, whatever the policy.
+        if (previousDefinition.EventSequenceId != currentDefinition.EventSequenceId)
+        {
+            _rebuildsForSequenceMove.UnionWith(namespaces);
+        }
+
         foreach (var @namespace in namespaces)
         {
             var plan = DefinitionEvolutionPlan.FullReplay;
-            if (addedEventTypes.Length > 0)
+            if (addedEventTypes.Length > 0 && !_rebuildsForSequenceMove.Contains(@namespace))
             {
                 var eventSequence = storage.GetEventStore(key.EventStore).GetNamespace(@namespace).GetEventSequence(currentDefinition.EventSequenceId);
 
@@ -712,19 +725,22 @@ public class Projection(
             : GenerationInitializationProgress.NotStarted;
         foreach (var (@namespace, plan) in namespacePlans)
         {
+            var sequenceChanged = _rebuildsForSequenceMove.Contains(@namespace);
             switch (plan.Operation)
             {
                 case DefinitionEvolutionOperation.NoAction:
                     logger.ProjectionEvolutionNeedsNoAction(key.ProjectionId, @namespace);
                     break;
-                case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global && initializationProgress == GenerationInitializationProgress.NotStarted:
+                case DefinitionEvolutionOperation.FullReplay when (sequenceChanged || policy.Allows(plan.Operation)) && currentDefinition.Scope != ProjectionScope.Global && initializationProgress == GenerationInitializationProgress.NotStarted:
                     this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, evolution, 0));
                     break;
-                case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global:
+                case DefinitionEvolutionOperation.FullReplay when (sequenceChanged || policy.Allows(plan.Operation)) && currentDefinition.Scope != ProjectionScope.Global:
                     await AddReplayRecommendation(key, @namespace, currentDefinition, changeId, GenerationInitializationReplayNotSupported.StartRefusedReason);
+                    _rebuildsForSequenceMove.Remove(@namespace);
                     break;
                 default:
                     await AddReplayRecommendation(key, @namespace, currentDefinition, changeId);
+                    _rebuildsForSequenceMove.Remove(@namespace);
                     break;
             }
         }
@@ -772,6 +788,7 @@ public class Projection(
             }
 
             await AddReplayRecommendationFromDefinition(key, @namespace, State, changeId, exception);
+            _rebuildsForSequenceMove.Remove(@namespace);
             return;
         }
 
@@ -811,6 +828,10 @@ public class Projection(
                 logger.AutoReplayingProjection(key.ProjectionId, @namespace);
                 break;
         }
+
+        // Retries return above, so this outcome is final for the change: a replay runs, or the recommendation it leaves
+        // carries the rebuild. A failed recommendation write also skips this removal by throwing.
+        _rebuildsForSequenceMove.Remove(@namespace);
     }
 
     async Task AddReplayRecommendationFromDefinition(

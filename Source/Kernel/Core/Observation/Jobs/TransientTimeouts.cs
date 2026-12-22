@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
-using OneOf.Types;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -160,8 +159,8 @@ internal static class TransientTimeouts
     /// <remarks>
     /// The wait runs in the step's background work, never in an activation turn.
     /// </remarks>
-    internal static async Task<Catch<TResult, None>> RetryOnceOnTimeout<TResult>(
-        Func<Task<Catch<TResult, None>>> attempt,
+    internal static async Task<Catch<TResult, OneOf.Types.None>> RetryOnceOnTimeout<TResult>(
+        Func<Task<Catch<TResult, OneOf.Types.None>>> attempt,
         TimeSpan delay,
         Action<Exception> onRetry,
         CancellationToken cancellationToken)

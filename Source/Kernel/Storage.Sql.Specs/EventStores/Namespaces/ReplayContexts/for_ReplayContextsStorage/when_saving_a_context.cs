@@ -25,7 +25,7 @@ public class when_saving_a_context : given.a_migrated_namespace_database
     async Task Because()
     {
         await _storage.Save(_context);
-        (await _storage.TryGet(_context.Type.Identifier)).TryPickT0(out _retrieved, out _);
+        (await _storage.TryGet(_context.Type.Identifier)).TryGetResult(out _retrieved);
     }
 
     [Fact] void should_get_the_saved_context_back() => _retrieved.ShouldEqual(_context);

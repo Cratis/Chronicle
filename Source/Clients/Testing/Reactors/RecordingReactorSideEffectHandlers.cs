@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventSources;
+using Cratis.Chronicle.Reactors;
 using Cratis.Chronicle.Reactors.SideEffects;
 using Cratis.Monads;
 
@@ -11,14 +12,16 @@ namespace Cratis.Chronicle.Testing.Reactors;
 
 /// <summary>
 /// An <see cref="IReactorSideEffectHandlers"/> that records the side effects a reactor returns — events and commands
-/// alike — for assertion, instead of appending or executing them. Used by <see cref="ReactorScenario{TReactor}"/> when
-/// no explicit handlers are supplied, so a return-style reactor can be asserted directly.
+/// alike — instead of executing them when there are no explicit handlers. With explicit handlers it records outcomes
+/// of <see cref="AppendBatches"/> handled by the built-in append handler.
 /// </summary>
 /// <param name="isClaimedReturnType">Checks whether a registered host handler claims a synchronous return type.</param>
-sealed class RecordingReactorSideEffectHandlers(Func<Type, bool> isClaimedReturnType) : IReactorSideEffectHandlers
+/// <param name="explicitHandlers">The handlers to execute instead of just recording returned values, if supplied.</param>
+sealed class RecordingReactorSideEffectHandlers(Func<Type, bool> isClaimedReturnType, IReactorSideEffectHandlers? explicitHandlers) : IReactorSideEffectHandlers
 {
     readonly List<object> _produced = [];
     readonly List<ProducedEvent> _producedEvents = [];
+    readonly List<AppendBatchOutcome> _appendBatchOutcomes = [];
 
     /// <summary>
     /// Gets the side effects the reactor produced, flattened — collections are expanded and
@@ -31,6 +34,11 @@ sealed class RecordingReactorSideEffectHandlers(Func<Type, bool> isClaimedReturn
     /// </summary>
     public IReadOnlyList<ProducedEvent> ProducedEvents => _producedEvents;
 
+    /// <summary>
+    /// Gets the observed append batches in delivery and batch order.
+    /// </summary>
+    public IReadOnlyList<AppendBatchOutcome> AppendBatchOutcomes => _appendBatchOutcomes.AsReadOnly();
+
     /// <inheritdoc/>
     public bool CanHandle(ReactorContext reactorContext, object value)
     {
@@ -39,21 +47,37 @@ sealed class RecordingReactorSideEffectHandlers(Func<Type, bool> isClaimedReturn
             return CanHandle(reactorContext, reactorContext.EventStore, value);
         }
 
-        return true;
+        return explicitHandlers?.CanHandle(reactorContext, value) ?? true;
     }
 
     /// <inheritdoc/>
-    public bool CanHandle(ReactorContext reactorContext, IEventStore eventStore, object value) => true;
+    public bool CanHandle(ReactorContext reactorContext, IEventStore eventStore, object value) =>
+        explicitHandlers?.CanHandle(reactorContext, eventStore, value) ?? true;
 
     /// <inheritdoc/>
-    public bool CanHandleReturnType(Type type) => isClaimedReturnType(type);
+    public bool CanHandleReturnType(Type type) => explicitHandlers?.CanHandleReturnType(type) ?? isClaimedReturnType(type);
 
     /// <inheritdoc/>
     Task<Result<ReactorSideEffectFailure>> IReactorSideEffectHandlers.Handle(ReactorContext reactorContext, IEventStore eventStore, object value)
     {
-        foreach (var item in Flatten(value))
+        if (explicitHandlers is not null)
         {
-            Record(item, reactorContext, eventStore);
+            var context = value is AppendBatches
+                ? reactorContext with { AppendBatchCompleted = (index, batch, result) => RecordBatch(reactorContext, index, batch, result) }
+                : reactorContext;
+            return explicitHandlers.Handle(context, eventStore, value);
+        }
+
+        if (value is AppendBatches appendBatches)
+        {
+            RecordBatches(appendBatches, reactorContext, eventStore);
+        }
+        else
+        {
+            foreach (var item in Flatten(value))
+            {
+                Record(item, reactorContext, eventStore);
+            }
         }
 
         return Task.FromResult(Result.Success<ReactorSideEffectFailure>());
@@ -95,6 +119,22 @@ sealed class RecordingReactorSideEffectHandlers(Func<Type, bool> isClaimedReturn
                 break;
         }
     }
+
+    void RecordBatches(AppendBatches appendBatches, ReactorContext reactorContext, IEventStore eventStore)
+    {
+        for (var index = 0; index < appendBatches.Batches.Count; index++)
+        {
+            var batch = appendBatches.Batches[index];
+            RecordBatch(reactorContext, index, batch, null);
+            foreach (var item in batch)
+            {
+                Record(item, reactorContext, eventStore);
+            }
+        }
+    }
+
+    void RecordBatch(ReactorContext reactorContext, int index, IReadOnlyList<object> batch, AppendManyResult? result) =>
+        _appendBatchOutcomes.Add(new(reactorContext.Delivery!, index, batch, result));
 
     void Record(object item, ReactorContext reactorContext, IEventStore eventStore)
     {

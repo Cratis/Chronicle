@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.Events.Constraints;
+using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -268,68 +269,45 @@ public partial class UniqueConstraintsStorage(EventStoreName eventStore, EventSt
         var tableName = GetTableName(name, scopeKey);
         await using var scope = await database.UniqueConstraintTable(eventStore, @namespace, tableName);
 
-        var eventSourceIdValue = eventSourceId.Value;
-        var entry = await scope.DbContext.Entries
-            .FirstOrDefaultAsync(u => u.EventSourceId == eventSourceIdValue, cancellationToken);
+        var claim = new UniqueConstraintIndexEntry
+        {
+            EventSourceId = eventSourceId.Value,
+            Value = value.Value,
+            SequenceNumber = sequenceNumber.Value,
+            Subject = subject
+        };
 
-        if (entry is not null)
+        if (await TryWrite()) return;
+        if (await RetrySpeculativeInsert())
         {
-            entry.Value = value.Value;
-            entry.SequenceNumber = sequenceNumber.Value;
-            entry.Subject = subject;
-        }
-        else
-        {
-            scope.DbContext.Entries.Add(new UniqueConstraintIndexEntry
-            {
-                EventSourceId = eventSourceId.Value,
-                Value = value.Value,
-                SequenceNumber = sequenceNumber.Value,
-                Subject = subject
-            });
+            _telemetry.RecoveredCollision("unique-constraint-source");
+            return;
         }
 
-        try
-        {
-            await scope.DbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException error) when (IsUniqueViolation(error))
-        {
-            scope.DbContext.ChangeTracker.Clear();
-            var owner = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(_ => _.Value == value.Value, cancellationToken);
-            if (owner is not null && owner.EventSourceId != eventSourceIdValue)
-            {
-                throw new DuplicateUniqueConstraintValue(name, eventSourceId);
-            }
+        throw new DuplicateUniqueConstraintValue(name, eventSourceId);
 
-            // A concurrent insert of this source won the primary-key race. Retry as an update,
-            // even if it claimed a different value; the unique value index still settles the move.
-            var winner = await scope.DbContext.Entries.FirstOrDefaultAsync(_ => _.EventSourceId == eventSourceIdValue, cancellationToken);
-            if (winner is null)
-            {
-                throw;
-            }
-
-            winner.Value = value.Value;
-            winner.SequenceNumber = sequenceNumber.Value;
-            winner.Subject = subject;
+        async Task<bool> TryWrite()
+        {
             try
             {
-                await scope.DbContext.SaveChangesAsync(cancellationToken);
+                await UniqueConstraintSourceUpsert.Write(scope.DbContext, claim, cancellationToken);
+                return true;
             }
-            catch (DbUpdateException retryError) when (IsUniqueViolation(retryError))
+            catch (Exception error) when (StorageWriteConflicts.IsUnique(error))
             {
-                scope.DbContext.ChangeTracker.Clear();
-                var retryOwner = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(_ => _.Value == value.Value, cancellationToken);
-                if (retryOwner is not null && retryOwner.EventSourceId != eventSourceIdValue)
-                {
-                    throw new DuplicateUniqueConstraintValue(name, eventSourceId);
-                }
-
-                throw;
+                return false;
             }
+        }
 
-            _telemetry.RecoveredCollision("unique-constraint-source");
+        async Task<bool> RetrySpeculativeInsert()
+        {
+            // PostgreSQL can hit the value index during a concurrent insert before resolving
+            // a conflict on the source key. Retry the full upsert if no other source holds it.
+            if (!scope.DbContext.Database.IsNpgsql()) return false;
+
+            var heldByAnotherSource = await scope.DbContext.Entries.AnyAsync(
+                row => row.Value == claim.Value && row.EventSourceId != claim.EventSourceId, cancellationToken);
+            return !heldByAnotherSource && await TryWrite();
         }
     }
 

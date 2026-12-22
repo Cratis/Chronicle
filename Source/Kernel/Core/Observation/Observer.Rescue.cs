@@ -38,7 +38,7 @@ public partial class Observer
         // A deferral interleaves with the lookups above and its retry then owns the partition's recovery.
         if (HasPartitionRecoveryPending) return;
 
-        logger.WatchdogRescuingStrandedObserver(State.NextEventSequenceNumber);
+        logger.WatchdogRescuingStrandedObserver(State.NextEventSequenceNumber, _observerId, _observerKey.EventStore, _observerKey.Namespace);
         await TransitionTo<Routing>();
     }
 
@@ -120,7 +120,7 @@ public partial class Observer
             // Nothing subscribed means nothing was ever going to drive a catch-up forward - route the observer on
             // regardless, so it settles into Disconnected (or wherever routing decides) instead of being left
             // stuck in whatever state it happened to be in when the flag came down.
-            logger.WatchdogRescuingStrandedCatchupPreparation();
+            logger.WatchdogRescuingStrandedCatchupPreparation(_observerId, _observerKey.EventStore, _observerKey.Namespace);
             _isPreparingCatchup = false;
             NotePreparationEnded();
             await TransitionTo<Routing>();
@@ -133,7 +133,7 @@ public partial class Observer
             return false;
         }
 
-        logger.WatchdogRescuingStrandedCatchupPreparation();
+        logger.WatchdogRescuingStrandedCatchupPreparation(_observerId, _observerKey.EventStore, _observerKey.Namespace);
         _isPreparingCatchup = false;
         NotePreparationEnded();
         _catchupRecoveryAttempts++;

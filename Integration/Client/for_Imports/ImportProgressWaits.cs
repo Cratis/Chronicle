@@ -18,5 +18,14 @@ public static class ImportProgressWaits
             .ToTask(deadline.Token);
     }
 
+    public static async Task WaitForCommitCheckpoint(this IEventImport import, TimeSpan timeout)
+    {
+        using var deadline = new CancellationTokenSource(timeout);
+        var progress = await import.Progress
+            .FirstAsync(progress => IsTerminal(progress.State) || (progress.State == ImportState.Committing && progress.EventsCommitted > 0))
+            .ToTask(deadline.Token);
+        progress.State.ShouldEqual(ImportState.Committing);
+    }
+
     public static bool IsTerminal(ImportState state) => state is ImportState.Completed or ImportState.Failed or ImportState.Abandoned;
 }

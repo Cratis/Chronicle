@@ -27,6 +27,7 @@ public class a_projection_adding_historical_event_mappings : a_projection_grain_
     protected IEventSequenceStorage _eventSequence;
     protected Observation.IObserver _observer;
     protected List<string> _startedReplays;
+    protected List<string> _observerIdentities = [];
 
     async Task Establish()
     {
@@ -70,7 +71,11 @@ public class a_projection_adding_historical_event_mappings : a_projection_grain_
         _observer = Substitute.For<Observation.IObserver>();
         SetProjectedEventTypes([_existingEventType, _addedEventType]);
         SetObserverEventTypes([_existingEventType, _addedEventType]);
-        _silo.AddProbe(_ => _observer);
+        _silo.AddProbe<Observation.IObserver>(identity =>
+        {
+            _observerIdentities.Add(identity.ToString()!);
+            return _observer;
+        });
         _subscriber = Substitute.For<INotifyProjectionDefinitionsChanged>();
         await _grain.SubscribeDefinitionsChanged(_subscriber);
     }

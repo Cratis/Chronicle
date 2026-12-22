@@ -27,7 +27,7 @@ public class when_listing_requests_for_a_namespace : Specification
     [Fact]
     void should_send_event_types_and_event_sources_before_read_models_and_read_models_before_constraints_projections_and_observers()
     {
-        _session.Waves.Select(wave => wave.Kind).ShouldEqual([ShapeWaveKind.Store, ShapeWaveKind.Types, ShapeWaveKind.ReadModels, ShapeWaveKind.Observers]);
+        _session.Waves.Select(wave => wave.Kind).ShouldEqual([ShapeWaveKind.Store, ShapeWaveKind.Namespace, ShapeWaveKind.Types, ShapeWaveKind.ReadModels, ShapeWaveKind.Observers]);
         WaveOf<RegisterEventTypesRequest>().ShouldEqual(ShapeWaveKind.Types);
         WaveOf<RegisterEventSourcesRequest>().ShouldEqual(ShapeWaveKind.Types);
         WaveOf<RegisterManyRequest>().ShouldEqual(ShapeWaveKind.ReadModels);
@@ -38,11 +38,11 @@ public class when_listing_requests_for_a_namespace : Specification
     }
 
     [Fact]
-    void should_ensure_the_event_store_and_namespace_first()
+    void should_ensure_the_event_store_before_the_namespace()
     {
-        var store = _session.Waves[0].Requests;
-        store.OfType<EnsureEventStoreRequest>().Single().Name.ShouldEqual("synthetic");
-        var @namespace = store.OfType<EnsureNamespaceRequest>().Single();
+        _session.Waves[0].Requests.Single().ShouldBeOfExactType<EnsureEventStoreRequest>();
+        ((EnsureEventStoreRequest)_session.Waves[0].Requests[0]).Name.ShouldEqual("synthetic");
+        var @namespace = (EnsureNamespaceRequest)_session.Waves[1].Requests.Single();
         (@namespace.EventStore, @namespace.Namespace).ShouldEqual(("synthetic", "namespace-03"));
     }
 

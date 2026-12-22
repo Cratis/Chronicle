@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_committing_with
 
 public class with_a_non_enforcing_golden_batch : given.a_trusted_commit
 {
-    string _legacyArguments;
+    string _directArguments;
     string _currentArguments;
 
     async Task Because()
@@ -20,20 +20,20 @@ public class with_a_non_enforcing_golden_batch : given.a_trusted_commit
         var causation = Causation.Unknown();
         var scope = new ConcurrencyScope(100, "source");
 
-        // The pre-Enforce batch: legacy single-event staging groups by source, while missing scopes
-        // still resolve through today's strategy. This is the golden AppendMany input, not an Enforce plan.
+        // The direct append uses the same enrollment order as the unit of work, even across sources.
+        // Missing scopes still resolve through the configured strategy; this is not an Enforce plan.
         await _sequence.AppendMany(
             [
                 new("source", "first", causation),
-                new("source", "third", causation),
-                new("other", "second", causation)
+                new("other", "second", causation),
+                new("source", "third", causation)
             ],
             concurrencyScopes: new Dictionary<EventSourceId, ConcurrencyScope>
             {
                 ["source"] = scope,
                 ["other"] = ConcurrencyScope.NotSet
             });
-        _legacyArguments = JsonSerializer.Serialize(_request);
+        _directArguments = JsonSerializer.Serialize(_request);
 
         _unit.AddEventWithOptions(EventSequenceId.Log, "source", "first", causation, new()
         {
@@ -51,6 +51,6 @@ public class with_a_non_enforcing_golden_batch : given.a_trusted_commit
         _currentArguments = JsonSerializer.Serialize(_request);
     }
 
-    [Fact] void should_send_byte_identical_append_many_arguments() => _currentArguments.ShouldEqual(_legacyArguments);
+    [Fact] void should_send_byte_identical_append_many_arguments() => _currentArguments.ShouldEqual(_directArguments);
     [Fact] void should_not_compute_a_read_protection_plan() => _unit.GetAppendConditions().ShouldBeEmpty();
 }

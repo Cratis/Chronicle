@@ -318,7 +318,7 @@ internal sealed class Reactors(
                 }
                 if (access == ConnectionAccessOutcome.Denied)
                 {
-                    logger.ConnectionNotAvailableToCaller(registration.ConnectionId);
+                    logger.ConnectionNotAvailableToCaller(registration.ConnectionId, registration.EventStore, registration.Namespace);
                     handshake.FailVerification(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller.")), KernelRegistrationOutcome.Refused);
 
                     return;

@@ -261,11 +261,7 @@ export class BindingCheck {
 
 ## Log a connection string safely
 
-`toString()` returns the whole value, including user, password, `apiKey` and `certificatePassword`. So does `ChronicleOptions.connectionString`. Never log either. Render only the scheme and the addresses:
-
-```typescript
-const where = `${parsed.scheme}://${parsed.serverAddresses.map(({ host, port }) => `${host}:${port}`).join(',')}`;
-```
+`toString()` returns the whole value, including user, password, `apiKey` and `certificatePassword`. So does `ChronicleOptions.connectionString`. Never log either. Log `parsed.redacted`, or `ChronicleConnectionString.redact(raw)` for text you have not parsed: user info is masked, and a value with query options, or one that cannot be read safely, renders as `REDACTED`.
 
 ## Not supported in this SDK
 
@@ -278,4 +274,3 @@ const where = `${parsed.scheme}://${parsed.serverAddresses.map(({ host, port }) 
 - **Development-fallback warning and header-trust warning.** Use `requireChronicleBinding`, and configure Arc tenancy instead of the raw header.
 - **Event store start-up log at info level.** Log `store.name.value` and `store.namespace.value` yourself after the start-up check.
 - **Built-in health check, readiness wait or per-handle non-provisioning mode.** Use a bounded application probe for readiness; inspect existing names before opening an uncertain handle.
-- **Credential-safe rendering.** Render the scheme and addresses as shown above.

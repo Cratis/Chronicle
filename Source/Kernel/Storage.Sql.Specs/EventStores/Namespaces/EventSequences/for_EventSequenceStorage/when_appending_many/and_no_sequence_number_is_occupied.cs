@@ -21,7 +21,7 @@ public class and_no_sequence_number_is_occupied : given.an_event_sequence_storag
     }
 
     [Fact] void should_succeed() => _result.IsSuccess.ShouldBeTrue();
-    [Fact] void should_append_every_event() => _result.AsT0.Count().ShouldEqual(1000);
+    [Fact] void should_append_every_event() => _result.GetResult().Count().ShouldEqual(1000);
     [Fact] void should_persist_every_event() => _storedCount.ShouldEqual(1000);
     [Fact] void should_check_occupancy_once() => _commands.Commands.Count(command => command.Contains("EXISTS", StringComparison.OrdinalIgnoreCase)).ShouldEqual(1);
 }

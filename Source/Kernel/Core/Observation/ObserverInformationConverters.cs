@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Storage.Observation;
 
@@ -17,6 +18,11 @@ namespace Cratis.Chronicle.Observation;
 /// </remarks>
 internal static class ObserverInformationConverters
 {
+    /// <summary>
+    /// The most partitions listed per set; the full size is always reported as a count beside it.
+    /// </summary>
+    internal const int MaxListedPartitions = 100;
+
     /// <summary>
     /// Joins observer definitions with their state.
     /// </summary>
@@ -63,6 +69,17 @@ internal static class ObserverInformationConverters
             // An older writer can start a different episode without touching the reason fields.
             QuarantineReason = state.QuarantineReasonEpisodeId is { } reasonEpisodeId && reasonEpisodeId == state.QuarantineEpisodeId
                 ? state.QuarantineReason
-                : ObserverQuarantineReason.None
+                : ObserverQuarantineReason.None,
+            ReplayingPartitions = ListPartitions(state.ReplayingPartitions),
+            ReplayingPartitionCount = state.ReplayingPartitions.Count,
+            CatchingUpPartitions = ListPartitions(state.CatchingUpPartitions),
+            CatchingUpPartitionCount = state.CatchingUpPartitions.Count
         };
+
+    static string[] ListPartitions(ISet<Key> partitions) =>
+        partitions
+            .Select(partition => partition.ToString())
+            .Order(StringComparer.Ordinal)
+            .Take(MaxListedPartitions)
+            .ToArray();
 }

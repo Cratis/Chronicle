@@ -22,8 +22,8 @@ public class and_settling_publication_collisions : given.a_fenced_storage
         _conflict = await Cratis.Specifications.Catch.Exception(() => _fenced.TryGetPublication(_context, _publication with { Fingerprint = "changed" }));
     }
 
-    [Fact] void should_return_the_durable_identity() => _batch.AsT1.AsT1.Receipts[_publication.Id].SequenceNumber.ShouldEqual(EventSequenceNumber.First);
-    [Fact] void should_return_the_original_publication_slot() => _replay.AsT0.SequenceNumber.ShouldEqual(EventSequenceNumber.First);
+    [Fact] void should_return_the_durable_identity() => _batch.GetError().AsT1.Receipts[_publication.Id].SequenceNumber.ShouldEqual(EventSequenceNumber.First);
+    [Fact] void should_return_the_original_publication_slot() => _replay.GetResult().SequenceNumber.ShouldEqual(EventSequenceNumber.First);
     [Fact] void should_reject_changed_fingerprints() => _conflict.ShouldBeOfExactType<EventPublicationConflict>();
     [Fact] async Task should_not_append_retries() => (await _storage.GetCount()).Value.ShouldEqual(1UL);
 }

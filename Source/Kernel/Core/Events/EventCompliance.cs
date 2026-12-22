@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation;
@@ -91,22 +92,46 @@ public class EventCompliance(
     /// <param name="release">The strict release operation.</param>
     /// <returns>The released events.</returns>
     /// <exception cref="InvalidOperationException">Protected values could not be released.</exception>
+    /// <exception cref="TimeoutException">The release timed out; the original message and causes are not kept.</exception>
+    /// <exception cref="OperationCanceledException">The release was cancelled; only the cancellation token is kept.</exception>
     internal static async Task<AppendedEvent[]> ReleaseForForwarding(Func<Task<AppendedEvent[]>> release)
     {
         try
         {
             return await release();
         }
-        catch (Exception exception) when (exception is not (PinnedEventTypeGenerationUnavailable or EventTypeGenerationNotRegisteredForObserver or TimeoutException or OperationCanceledException))
+        catch (TimeoutException)
+        {
+            // Kept a timeout so it is still recorded as one, but without the original message or causes.
+            throw new TimeoutException("Protected event release timed out");
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            // A cancellation caused by a timeout (an HTTP request timeout) must still be classified as a timeout.
+            var timeout = cancelled.ToFailureKind() == FailureKind.Timeout ? new TimeoutException("Protected event release timed out") : null;
+            throw new OperationCanceledException("Protected event release was cancelled", timeout, cancelled.CancellationToken);
+        }
+        catch (Exception exception) when (exception is not (PinnedEventTypeGenerationUnavailable or EventTypeGenerationNotRegisteredForObserver))
         {
             // Failed partitions and delivery logs must not retain release messages or inner exceptions containing PII.
-            var types = new List<string>();
-            for (var cause = exception; cause is not null; cause = cause.InnerException)
-            {
-                types.Add(cause.GetType().Name);
-            }
-            throw new InvalidOperationException($"Protected event release failed: {string.Join(" -> ", types)}");
+            throw new InvalidOperationException($"Protected event release failed: {DescribeCauses(exception)}");
         }
+    }
+
+    /// <summary>
+    /// Describes an exception and its causes by type only, so no message reaches diagnostics.
+    /// </summary>
+    /// <param name="exception">The exception to describe.</param>
+    /// <returns>The cause types, outermost first; every cause of an <see cref="AggregateException"/> is listed in brackets.</returns>
+    static string DescribeCauses(Exception exception)
+    {
+        var name = exception.GetType().Name;
+        if (exception is AggregateException aggregate)
+        {
+            return $"{name} [{string.Join(", ", aggregate.InnerExceptions.Select(DescribeCauses))}]";
+        }
+
+        return exception.InnerException is { } inner ? $"{name} -> {DescribeCauses(inner)}" : name;
     }
 
     static bool TryReadObject(string content, out JsonObject? json)

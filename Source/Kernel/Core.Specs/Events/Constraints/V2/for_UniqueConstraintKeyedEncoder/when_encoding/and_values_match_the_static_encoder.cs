@@ -19,8 +19,8 @@ public class and_values_match_the_static_encoder : Specification
         var encoder = new UniqueConstraintKeyedEncoder(_key);
         UniqueConstraintComponent[] components = [new("I"), new(1.25d), new(Guid.Empty, "guid"), new(new[] { "a", "b" }), new(null)];
         var scope = new ResolvedConstraintScope("type", null, "stream");
-        _keyedValue = encoder.EncodeValue(components, true).AsT0.Value;
-        _staticValue = UniqueConstraintEncoder.Encode(_key, components, true).AsT0.Value;
+        _keyedValue = encoder.EncodeValue(components, true).GetValue().Value;
+        _staticValue = UniqueConstraintEncoder.Encode(_key, components, true).GetValue().Value;
         _keyedScope = encoder.EncodeScope(scope).Value;
         _staticScope = UniqueConstraintScopeToken.Encode(_key, scope).Value;
     }

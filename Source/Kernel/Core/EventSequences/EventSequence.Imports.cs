@@ -345,10 +345,10 @@ public partial class EventSequence
             var personalData = new ConstraintPersonalDataOfEvent(
                 e.Subject?.IsSet == true ? e.Subject : new Subject(e.EventSourceId.Value),
                 ConstraintPersonalData.PropertiesOf(protectionSchema));
-            var context = await EstablishConstraintContext(e.EventSourceId, e.EventType, correlationId, plaintext, resolved.AsT0, e.eventStreamType, e.eventStreamId, claims, personalData);
+            var context = await EstablishConstraintContext(e.EventSourceId, e.EventType, correlationId, plaintext, resolved.GetResult(), e.eventStreamType, e.eventStreamId, claims, personalData);
             return context.TryGetError(out var contextFailure)
                 ? (null, new(@event.Index, e.EventType, DescribeFailure(contextFailure)))
-                : (context.AsT0, null);
+                : (context.GetResult(), null);
         }
         catch (Exception ex)
         {
@@ -380,7 +380,7 @@ public partial class EventSequence
             var request = requests[absent[position]];
             if (!candidates[position].Result.IsSuccess)
             {
-                request.Result = new(candidates[position].Result.AsT1);
+                request.Result = new(candidates[position].Result.GetError());
                 continue;
             }
 
@@ -394,10 +394,10 @@ public partial class EventSequence
                     continue;
                 }
 
-                request.Fingerprint = fingerprint.AsT0;
+                request.Fingerprint = fingerprint.GetResult();
             }
 
-            var (value, content, context) = candidates[position].Result.AsT0;
+            var (value, content, context) = candidates[position].Result.GetResult();
             validated.Add((candidates[position].Event, value, content, context));
             accepted.Add(request);
             acceptedEvents.Add(events[absent[position]]);

@@ -7,7 +7,6 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Webhooks;
 using Cratis.Monads;
-using OneOf.Types;
 using HandledBatch = Cratis.Monads.Catch<(Cratis.Chronicle.Observation.ObserverSubscriberResult Result, Cratis.Chronicle.Concepts.Events.AppendedEvent[] HandledEvents), OneOf.Types.None>;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -37,6 +36,9 @@ public partial class HandleEventsForPartition
             ? failure with { Messages = SubscriberTimeoutIdentity.IncludeIn(exception, [TransientTimeouts.ShortMessageFor(exception)]), StackTrace = string.Empty }
             : failure;
     }
+
+    static bool IsUnacknowledgedSlice(AppendedEvent[]? slice, HandledBatch result) =>
+        slice is not null && !(result.TryGetResult(out var answer) && answer.Result.State == ObserverSubscriberState.Ok);
 
     async Task<Catch<JobStepResult>> PerformPreparedStep(HandleEventsForPartitionState currentState, CancellationToken cancellationToken)
     {
@@ -83,11 +85,11 @@ public partial class HandleEventsForPartition
         }
         catch (Exception e) when (TransientTimeouts.IsTimeout(e))
         {
-            return TimedOutResult(currentState, progress.LastHandled, e);
+            return TimedOutResult(currentState, progress.LastHandled, e, progress.AttemptedFailure);
         }
         catch (Exception e)
         {
-            return await FailedUnexpectedlyResult(currentState, progress.LastHandled, e);
+            return await FailedUnexpectedlyResult(currentState, progress.LastHandled, e, progress.AttemptedFailure);
         }
     }
 
@@ -163,7 +165,8 @@ public partial class HandleEventsForPartition
         var subscriberContext = CreateSubscriberContext(subscription, currentState);
         var subscriberTimeout = await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
         await DrainAbandonedDeliveryBeforeHandling(subscription, currentState, cancellationToken);
-        return new(currentState, events, subscriberContext, subscriberTimeout, nonRedactionEventTypeIds, subscription.Filters);
+        var legacyCallBounds = await configurationProvider.GetLegacyCallBoundsForObserver(currentState.ObserverKey, subscription);
+        return new(currentState, events, subscriberContext, subscriberTimeout, nonRedactionEventTypeIds, subscription.Filters, legacyCallBounds);
     }
 
     async Task<JobStepResult> DeliverBatches(DeliveryPlan plan, PerformProgress progress, CancellationToken cancellationToken)
@@ -181,15 +184,43 @@ public partial class HandleEventsForPartition
                 return ClosedResult(progress.LastHandled);
             }
 
-            var handleEventsResult = await HandleBatch(plan, cancellationToken);
-            if (_subscriber is IWebhookObserverSubscriber && cancellationToken.IsCancellationRequested)
+            var slices = await SlicesOf(plan);
+            progress.Sliced = slices[0] is not null;
+            for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
             {
-                return CancelledResult(plan.State.Partition, progress.LastHandled);
-            }
+                // The first slice was checked with the batch above; later ones are checked like later batches.
+                if (sliceIndex > 0)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        LogCancelled(progress.LastAttempted, plan.State.Partition);
+                        return ClosedResult(progress.LastHandled);
+                    }
 
-            var outcome = await ApplyBatchResult(plan, progress, handleEventsResult, cancellationToken);
-            if (outcome.Result is { } stopped) return stopped;
-            if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
+                    if (await IsClosedForResume(plan.State))
+                    {
+                        return ClosedResult(progress.LastHandled);
+                    }
+                }
+
+                var slice = slices[sliceIndex];
+                var handleEventsResult = await HandleBatch(plan, slice, cancellationToken);
+                if (_subscriber is IWebhookObserverSubscriber && cancellationToken.IsCancellationRequested)
+                {
+                    return CancelledResult(plan.State.Partition, progress.LastHandled);
+                }
+
+                var outcome = await ApplyBatchResult(plan, progress, handleEventsResult, slice, cancellationToken);
+                if (outcome.Result is { } stopped) return stopped;
+                if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
+
+                // An unacknowledged call stops the batch. If it left unsent slices, stop the scan as well.
+                if (IsUnacknowledgedSlice(slice, handleEventsResult))
+                {
+                    if (sliceIndex + 1 < slices.Count) return ClosedResult(progress.LastHandled);
+                    break;
+                }
+            }
 
             progress.LastScanned = GetLastScanned(progress.LastScanned, plan.Events);
         }
@@ -205,28 +236,53 @@ public partial class HandleEventsForPartition
         (currentState.EpisodeId is not null || _subscriber is IWebhookObserverSubscriber) &&
         !await _observer.CanResumeFailedPartition(currentState.Partition, currentState.EpisodeId, currentState.DeferralId);
 
-    async Task<HandledBatch> HandleBatch(DeliveryPlan plan, CancellationToken cancellationToken) =>
+    async Task<IReadOnlyList<AppendedEvent[]?>> SlicesOf(DeliveryPlan plan)
+    {
+        if (!plan.LegacyCallBounds.IsBounded)
+        {
+            return [null];
+        }
+
+        try
+        {
+            var prepared = ObserverEventPreparation.Prepare(plan.State.EventObservationState, plan.Events.Current, plan.NonRedactionEventTypeIds, plan.Filters);
+            if (prepared.Length == 0)
+            {
+                return [null];
+            }
+
+            var decrypted = await DecryptEvents(prepared);
+            return [.. plan.LegacyCallBounds.Split(decrypted).Select(slice => slice.ToArray())];
+        }
+        catch (Exception)
+        {
+            // Hand the batch over unsliced so the existing failure handling reports the preparation failure.
+            return [null];
+        }
+    }
+
+    async Task<HandledBatch> HandleBatch(DeliveryPlan plan, AppendedEvent[]? slice, CancellationToken cancellationToken) =>
         _subscriber is IWebhookObserverSubscriber or IAmOwnedByClient
-            ? await TryHandleEvents(plan, cancellationToken)
+            ? await TryHandleEvents(plan, slice, cancellationToken)
             : await TransientTimeouts.RetryOnceOnTimeout(
-                () => TryHandleEvents(plan, cancellationToken),
+                () => TryHandleEvents(plan, slice, cancellationToken),
                 TransientRetryDelay,
                 timeout => logger.RetryingAfterTimeout(plan.State.Partition, TransientTimeouts.ShortMessageFor(timeout)),
                 cancellationToken);
 
-    async Task<BatchOutcome> ApplyBatchResult(DeliveryPlan plan, PerformProgress progress, HandledBatch handleEventsResult, CancellationToken cancellationToken)
+    async Task<BatchOutcome> ApplyBatchResult(DeliveryPlan plan, PerformProgress progress, HandledBatch handleEventsResult, AppendedEvent[]? slice, CancellationToken cancellationToken)
     {
         if (handleEventsResult.TryGetException(out var handleEventsException))
         {
             var failure = FailureOf(handleEventsException);
-            progress.LastAttempted = plan.Events.Current.First().Context.SequenceNumber;
+            progress.LastAttempted = (slice ?? plan.Events.Current).First().Context.SequenceNumber;
             return BatchOutcome.Fail(failure);
         }
 
         if (handleEventsResult.TryGetResult(out var handledEventsResult))
         {
             var (eventObserverResult, handledEvents) = handledEventsResult;
-            return await ApplyObserverResult(plan, progress, new(eventObserverResult, handledEvents), cancellationToken);
+            return await ApplyObserverResult(plan, progress, new(eventObserverResult, handledEvents, slice), cancellationToken);
         }
 
         return BatchOutcome.Continue;
@@ -271,14 +327,15 @@ public partial class HandleEventsForPartition
         var handledCount = EventCount.Zero;
         if (eventObserverResult.LastSuccessfulObservation.IsActualValue)
         {
-            handledCount = plan.Events.Current.Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
+            handledCount = (batch.Dispatched ?? plan.Events.Current).Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
         }
 
         var failure = new BatchFailure(
             eventObserverResult.ExceptionMessages.ToArray(),
             eventObserverResult.ExceptionStackTrace,
             FailureKind.Handling,
-            eventObserverResult.FailurePolicy);
+            eventObserverResult.FailurePolicy,
+            eventObserverResult.WebhookGone);
         if (eventObserverResult.HandledAnyEvents)
         {
             var failedEvent = batch.HandledEvents.FirstOrDefault(e => e.Context.SequenceNumber > eventObserverResult.LastSuccessfulObservation);
@@ -356,7 +413,7 @@ public partial class HandleEventsForPartition
         }
     }
 
-    JobStepResult TimedOutResult(HandleEventsForPartitionState currentState, EventSequenceNumber lastHandled, Exception timeout)
+    JobStepResult TimedOutResult(HandleEventsForPartitionState currentState, EventSequenceNumber lastHandled, Exception timeout, EventSequenceNumber? attempted = null)
     {
         // A grain call timing out is recorded once, briefly, and never escalated to the observer: the observer
         // is the grain that was too busy to answer.
@@ -366,16 +423,16 @@ public partial class HandleEventsForPartition
         return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
             CreateResult(lastHandled) with
             {
-                TransientFailure = new(currentState.Partition, NextFailedAt(currentState, lastHandled), messages)
+                TransientFailure = new(currentState.Partition, attempted ?? NextFailedAt(currentState, lastHandled), messages)
             },
             messages,
             string.Empty));
     }
 
-    async Task<Catch<JobStepResult>> FailedUnexpectedlyResult(HandleEventsForPartitionState currentState, EventSequenceNumber lastHandled, Exception e)
+    async Task<Catch<JobStepResult>> FailedUnexpectedlyResult(HandleEventsForPartitionState currentState, EventSequenceNumber lastHandled, Exception e, EventSequenceNumber? attempted = null)
     {
         logger.FailedPerforming(e, nameof(HandleEventsForPartition));
-        var failedAt = NextFailedAt(currentState, lastHandled);
+        var failedAt = attempted ?? NextFailedAt(currentState, lastHandled);
         if (!await TryReportPartitionFailed(currentState, failedAt, e))
         {
             return UnreportedFailure(currentState.Partition, failedAt, lastHandled, e);
@@ -439,14 +496,15 @@ public partial class HandleEventsForPartition
         }
     }
 
-    async Task<HandledBatch> TryHandleEvents(DeliveryPlan plan, CancellationToken cancellationToken)
+    async Task<HandledBatch> TryHandleEvents(DeliveryPlan plan, AppendedEvent[]? slice, CancellationToken cancellationToken)
     {
         try
         {
-            var eventsToHandle = ObserverEventPreparation.Prepare(plan.State.EventObservationState, plan.Events.Current, plan.NonRedactionEventTypeIds, plan.Filters);
+            // A slice is already prepared and decrypted.
+            var eventsToHandle = slice ?? ObserverEventPreparation.Prepare(plan.State.EventObservationState, plan.Events.Current, plan.NonRedactionEventTypeIds, plan.Filters);
             if (eventsToHandle.Length != 0)
             {
-                var decryptedEvents = await DecryptEvents(eventsToHandle);
+                var decryptedEvents = slice ?? await DecryptEvents(eventsToHandle);
                 var subscriberContext = plan.Context
                     .WithDeadlines(plan.Timeout, _abandonedDeliveryHold, _clock);
                 _deliveryFence = AbandonedDeliveryDrain.Capture(_deliverySubscription, plan.State.Partition, _deliveryTarget, subscriberContext);
@@ -456,7 +514,7 @@ public partial class HandleEventsForPartition
             }
 
             logger.NoMoreEventsToHandle(plan.State.Partition, plan.State.StartEventSequenceNumber, plan.State.EndEventSequenceNumber);
-            return default(None);
+            return default(OneOf.Types.None);
         }
         catch (Exception ex)
         {

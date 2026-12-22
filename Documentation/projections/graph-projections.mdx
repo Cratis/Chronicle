@@ -145,6 +145,8 @@ An event the projection cannot apply, for example the removal of a node that sti
 
 <ChronicleClientTabs snippet="projections/graph/testing" />
 
+Seeds and reads without a graph name use the first graph that declares the node label or edge type. When more than one graph declares it, target one graph with `scenario.InGraph("<graph name>")`, which has the same seed and read calls. Those calls only use the named graph: an unknown graph name or an element that graph does not declare is reported, never sent to another graph.
+
 ## Read a graph with views
 
 A **view** reads a graph back as a typed read model. It is anchored at one node and lists what to read from it: the node's properties, relations along edges to other views, and properties of the edge that was followed. Views only read. They do not change the graph, its schema or what is registered, and a graph without views behaves exactly as before.

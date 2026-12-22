@@ -97,6 +97,12 @@ recognize a persisted reason cannot safely replay that history. Do not roll back
 writing those grants. A roster without active administrators must be recovered through the server-local
 recovery configuration, not by disabling policy enforcement on a reachable node.
 
+## Branch and rehearsal merges
+
+Pause branch and rehearsal merges during the rolling upgrade. Resume them only after every silo runs the upgraded version: older silos can acknowledge an append before its sequence is recorded for merge discovery.
+
+The merge guarantee requires a single activation per event sequence. Enable `Cratis__Chronicle__Clustering__DistributedGrainDirectoryEnabled=true` on all silos before relying on this guarantee. Changing directory mode requires stopping all silos and restarting them together; do not change it during a rolling upgrade. This does not fence writes from duplicate activations at the storage layer.
+
 ## Connection reservation in a mixed-version cluster
 
 Updated nodes reserve a connection id across the cluster through a new grain. Nodes that have not been

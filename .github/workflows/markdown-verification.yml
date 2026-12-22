@@ -39,7 +39,7 @@ jobs:
           fetch-depth: 0
 
       - name: Lint Markdown and MDX files
-        uses: DavidAnson/markdownlint-cli2-action@v25
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           globs: 'Documentation/**/*.{md,mdx}'
 

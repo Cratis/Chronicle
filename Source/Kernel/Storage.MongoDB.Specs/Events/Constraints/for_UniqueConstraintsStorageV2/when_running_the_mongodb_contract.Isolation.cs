@@ -46,8 +46,8 @@ public partial class when_running_the_mongodb_contract
             () => _storage.TryTransition(_definition.Name, _authority, _authority.Phase),
             () => other.TryTransition(_definition.Name, _authority, _authority.Phase));
         results.Count(result => result.IsSuccess).ShouldEqual(1);
-        results.Single(result => result.IsSuccess).AsT0.Revision.Value.ShouldEqual(1L);
-        results.Single(result => !result.IsSuccess).AsT1.ShouldEqual(UniqueConstraintWriteFailure.AuthorityMismatch);
+        results.Single(result => result.IsSuccess).GetResult().Revision.Value.ShouldEqual(1L);
+        results.Single(result => !result.IsSuccess).GetError().ShouldEqual(UniqueConstraintWriteFailure.AuthorityMismatch);
     }
 
     [Fact]

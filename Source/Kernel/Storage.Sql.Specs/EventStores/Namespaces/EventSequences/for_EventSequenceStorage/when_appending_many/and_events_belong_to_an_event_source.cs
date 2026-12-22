@@ -21,7 +21,7 @@ public class and_events_belong_to_an_event_source : given.an_event_sequence_stor
             EventSource = "ShoppingCart"
         }, new EventToAppendToStorage(
             new EventSequenceNumber(1), EventSourceType.Default, "source", EventStreamType.All, EventStreamId.Default, _eventType, CorrelationId.New(), [], [], [], DateTimeOffset.UtcNow, new ExpandoObject(), EventHash.NotSet)]);
-        _appended = result.AsT0.ToArray();
+        _appended = result.GetResult().ToArray();
         _through = await _storage.GetEventAt(EventSequenceNumber.First);
         _without = await _storage.GetEventAt(new EventSequenceNumber(1));
     }

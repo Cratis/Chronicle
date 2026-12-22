@@ -21,5 +21,5 @@ public class and_kernel_reports_no_error_for_failure : given.an_event_sequence
 
     async Task Because() => _result = await _eventSequence.CompleteStream("transactions", "month");
 
-    [Fact] void should_preserve_the_legacy_already_completed_mapping() => _result.AsT1.ShouldEqual(CompleteStreamError.AlreadyCompleted);
+    [Fact] void should_preserve_the_legacy_already_completed_mapping() => _result.GetError().ShouldEqual(CompleteStreamError.AlreadyCompleted);
 }

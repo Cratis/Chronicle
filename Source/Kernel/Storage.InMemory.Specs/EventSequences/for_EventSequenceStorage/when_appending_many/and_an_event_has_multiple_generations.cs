@@ -22,7 +22,7 @@ public class and_an_event_has_multiple_generations : given.an_event_sequence_sto
             GenerationalContent = new Dictionary<EventTypeGeneration, ExpandoObject> { [EventTypeGeneration.First] = original, [new EventTypeGeneration(2)] = upcast },
             ContentHashes = new Dictionary<EventTypeGeneration, EventHash> { [EventTypeGeneration.First] = "original-hash", [new EventTypeGeneration(2)] = "migrated-hash" }
         };
-        _acknowledged = (await _storage.AppendMany([@event])).AsT0.Single();
+        _acknowledged = (await _storage.AppendMany([@event])).GetResult().Single();
     }
 
     [Fact] void should_store_both_generations() => _storage.Events.Single().GenerationalContent.Keys.ShouldContainOnly([1, 2]);

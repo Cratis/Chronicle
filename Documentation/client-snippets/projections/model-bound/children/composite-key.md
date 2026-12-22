@@ -3,11 +3,20 @@
 public record PullRequestRecorded(string Owner, string Repository, int Number, string Title);
 
 [EventType]
+public record PullRequestRenamed(string Owner, string Repository, int Number, string Title);
+
+[EventType]
 public record PullRequestRemoved(string Owner, string Repository, int Number);
 
 public record PullRequestKey(string Owner, string Repository, int Number);
 
-public record TrackedPullRequest([Key] PullRequestKey Id, string Title);
+public record TrackedPullRequest(
+    [Key] PullRequestKey Id,
+    [Join<PullRequestRenamed>(CompositeKey = new[]
+    {
+        nameof(PullRequestRenamed.Owner), nameof(PullRequestRenamed.Repository), nameof(PullRequestRenamed.Number)
+    })]
+    string Title);
 
 public record PullRequestDashboard(
     [Key] Guid Id,

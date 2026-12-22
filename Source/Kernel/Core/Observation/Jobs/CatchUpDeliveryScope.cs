@@ -26,7 +26,7 @@ internal sealed record CatchUpDeliveryScope(IEnumerable<Key> Partitions, bool Wa
         var result = await storage.GetForJob(job, JobStepStatus.Unknown, JobStepStatus.Scheduled, JobStepStatus.Running, JobStepStatus.Stopped, JobStepStatus.Removing);
         result.RethrowError();
         var partitions = new List<Key>();
-        foreach (var step in result.AsT0)
+        foreach (var step in result.GetResult())
         {
             // SQL lists base states, but retains the grain interface and the concrete state for a typed read.
             var storedType = step.GetType() == typeof(JobStepState) ? Type.GetType(step.Type.Value) : null;
@@ -61,6 +61,6 @@ internal sealed record CatchUpDeliveryScope(IEnumerable<Key> Partitions, bool Wa
 
         var persisted = await storage.Read<HandleEventsForPartitionState>(job, step.Id.JobStepId);
         persisted.RethrowError();
-        return persisted.IsT0 ? persisted.AsT0.Partition : null;
+        return persisted.IsSuccess ? persisted.GetResult().Partition : null;
     }
 }

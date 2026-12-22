@@ -63,7 +63,7 @@ Record participant wishes as requests, not observations; list unexercised entry 
 1. **Fix the bounds.** Record the application, environment, caller, screens and either the recording's frame range or the walk's budget. Before live intake, follow the [bounded walk](references/running-system.md). For documentation alone, follow Documentation-only intake in that reference.
 2. **Write the evidence ledger** in the work folder: one row per supported claim with locator, actor, input, outcome and class. Leave unknown values blank rather than guessing.
 3. **Open a separate comparison workspace**, in its own model folder. Do not add candidate declarations to the application model.
-4. **Record screens as free screens**: `title` as shown, `description` with the evidence class and locator, a scrubbed `image` if available, and a `data` need (no `via query`) for what the screen displays.
+4. **Record screens as free screens** (documented screen actions: see the intake reference): `title` as shown, `description` with the evidence class and locator, a scrubbed `image` if available, and a `data` need (no `via query`) for what the screen displays.
 5. **Record the caller** as a `persona` with what was seen (`description`, `goal`). Add a `policy` only when an access rule was observed or decided. Add a `user` for each test identity you will walk the candidate with.
 6. **Record the journey as a `storyline`**: one step per screen or element in evidence order, with a locator in each step note.
 7. **Add the inferred slices** (commands, events, read models, projections, queries), say in each slice `description` that it is inferred, and let the state-view slice adopt the free screen with `uses screen`. Add a storyline step for each inferred element in its place in the journey.
@@ -165,6 +165,7 @@ For replay, the booking input screen exposes `action BookRoom` with a command-bo
 
 Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
 
+- **Only some areas are wanted:** write a [scope statement](references/scope.md) first; score only in-scope areas.
 - **Documentation without ground truth:** preserve Stated claims, locators and explicit assumptions; report plausibility, not fidelity.
 - **The recording does not identify the subject or time window:** leave the storage inference unresolved. Never match a stored fact by a displayed name alone.
 - **Source or captured requests:** use `cratis-modeling-trace-existing-behavior` for generation, conformance and black-box replay. See Source-derived evidence in your language reference.
