@@ -29,8 +29,8 @@ public abstract class and_the_first_of_two_backups_of_a_long_container_name_is_r
         _live = await LiveCount();
     }
 
-    [Fact] void should_have_had_the_first_backup() => _firstBackupBeforeRemoval.ShouldEqual(5);
-    [Fact] void should_drop_the_first_backup() => _firstBackupExists.ShouldBeFalse();
-    [Fact] void should_keep_the_second_backup() => _secondBackup.ShouldEqual(1);
-    [Fact] void should_keep_the_live_documents() => _live.ShouldEqual(2);
+    [Fact] public void should_have_had_the_first_backup() => _firstBackupBeforeRemoval.ShouldEqual(5);
+    [Fact] public void should_drop_the_first_backup() => _firstBackupExists.ShouldBeFalse();
+    [Fact] public void should_keep_the_second_backup() => _secondBackup.ShouldEqual(1);
+    [Fact] public void should_keep_the_live_documents() => _live.ShouldEqual(2);
 }
