@@ -125,7 +125,11 @@ public class SinkCollections(
             await database.DropCollectionAsync(collectionName);
         }
 
-        await new AppliedLedger(database).Clear(readModel.Identifier);
+        // A revert collection pruned after a replay belongs to a read model that lives on, and still needs its positions to refuse a redelivery.
+        if (string.Equals(collectionName.Value, _names.Primary, StringComparison.Ordinal))
+        {
+            await new AppliedLedger(database).Clear(readModel.Identifier);
+        }
     }
 
     /// <inheritdoc/>

@@ -43,7 +43,7 @@ public class when_reading_a_page_of_header_events : for_QueryExecutor.given.a_ro
         sequence.GetWindow(default!, default!, 0, false).ReturnsForAnyArgs(cursor);
         cursor.MoveNext().Returns(true, false);
         cursor.Current.Returns(_stored);
-        compliance.Release(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
+        compliance.ReleaseForPublicRead(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
             .Returns(call => Task.FromResult(call.ArgAt<IEnumerable<Concepts.Events.AppendedEvent>>(0).ToArray()));
         _service = new(
             Substitute.For<ICommandPipeline>(),

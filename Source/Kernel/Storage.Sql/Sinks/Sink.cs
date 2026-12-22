@@ -152,7 +152,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         ILogger<Sink> logger,
         Func<Task<IEnumerable<ReadModelDefinition>>>? registeredReadModels)
     {
-        SinkProvenanceNames.EnsureNotReserved(readModel.ContainerName);
+        SinkProvenanceSchema.EnsureNotReserved(readModel.ContainerName);
         _logger = logger;
         _registeredReadModels = registeredReadModels;
         _telemetry = SqlStorageTelemetry.For(database);
@@ -254,7 +254,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             return SinkWriteResult.Applied(await ApplyGuardedUpsert(key, changeset, eventSequenceNumber));
         }
 
-        if (mode == SinkWriteMode.ExactlyOnce && IsExactlyOnceWrite(changeset, eventSequenceNumber) && await CanGuaranteeExactlyOnceWrites())
+        if (mode == SinkWriteMode.ExactlyOnce && IsExactlyOnceWrite(changeset, eventSequenceNumber) && await CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document))
         {
             return await ApplyExactlyOnce(key, changeset, eventSequenceNumber);
         }
@@ -495,18 +495,24 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     public async Task PrepareInitialRun()
     {
         await using var scope = await OpenScope(ActiveTableName);
-        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-        await scope.DbContext.SaveChangesAsync();
+        var context = scope.DbContext;
+        var database = context.Database;
+        await database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            context.ChangeTracker.Clear();
+            await using var transaction = await database.BeginTransactionAsync();
 
-        // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
-        try
-        {
-            await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
-        }
-        catch (Exception exception) when (IsMissingTable(exception, WellKnownTableNames.SinkAppliedPositions))
-        {
-            // No exactly-once write was ever made on this database, so there is nothing to forget.
-        }
+            // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
+            if (await HasAppliedPositionsTable(context))
+            {
+                await RootJoinPositionsFor(context, context.TableName).ExecuteDeleteAsync();
+                await DeleteAppliedPositions(context, _readModelIdentifier);
+            }
+
+            context.Entries.RemoveRange(context.Entries);
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        });
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
@@ -518,8 +524,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         await using var scope = await OpenScope(_tableName);
         await scope.DbContext.EnsureReplayPromotions();
         var database = scope.DbContext.Database;
-        var databaseType = database.GetDatabaseType();
-        var physicalName = PrimaryKeyNames.TableIdentifier(databaseType, containerName.Value);
+        var physicalName = PrimaryKeyNames.TableIdentifier(database.GetDatabaseType(), containerName.Value);
         var revertName = containerName.Value;
         await database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -531,9 +536,15 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
                 throw new UnverifiedReplayBackup(_tableName, physicalName);
             }
 
+            // Never try a missing table inside the drop transaction, and do not create one only to clear it.
+            var hasPositions = await HasAppliedPositionsTable(scope.DbContext);
             if (!belongsToAnotherReplay)
             {
                 await ExecuteDdl(scope, BuildDropSql(scope, containerName.Value));
+                if (hasPositions)
+                {
+                    await RootJoinPositionsFor(scope.DbContext, containerName.Value).ExecuteDeleteAsync();
+                }
             }
 
             // Retention calls Remove for each unique logical revert name, even after the read model's
@@ -542,14 +553,10 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // are idempotent if a commit acknowledgment is lost and the strategy repeats this body.
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
 
-            // Only removing the primary forgets its positions. Never try a missing table inside the drop transaction.
-            if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
+            // Only removing the primary forgets the positions of its document writes.
+            if (hasPositions && string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
             {
-                var positionsTable = scope.DbContext.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!;
-                if (await TableExists(database, databaseType, positionsTable))
-                {
-                    await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
-                }
+                await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
             }
 
             await transaction.CommitAsync();
