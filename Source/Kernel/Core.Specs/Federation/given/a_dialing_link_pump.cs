@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.Federation.given;
 /// </summary>
 public class a_dialing_link_pump : a_link_pump
 {
+    protected readonly ControllableTimeProvider _clock = new();
     protected FakeServe _serve;
     protected FakeDialClients _dialClients;
     protected IFederationPullService _pullService;
@@ -57,6 +58,7 @@ public class a_dialing_link_pump : a_link_pump
             _options,
             NullLogger<FederationLinkPump>.Instance,
             _timing,
+            timeProvider: _clock,
             dialClients: _dialClients,
             serveClient: _serveClient);
     }

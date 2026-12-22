@@ -47,6 +47,8 @@ public sealed class FederationLinkPump(
     static readonly TimeSpan _reissueCheck = TimeSpan.FromSeconds(2);
     readonly FederationConsumerTiming _timing = timing ?? FederationConsumerTiming.Default;
     readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    readonly Lock _serialLookupLock = new();
+    Task<string?>? _serialLookup;
     string? _dialSerial;
     string? _deniedSerial;
     DateTimeOffset _deniedUntil;
@@ -114,6 +116,11 @@ public sealed class FederationLinkPump(
 
     async Task<TimeSpan?> StepCore(CancellationToken cancellationToken)
     {
+        if (await DenialDelay(cancellationToken) is { } retry)
+        {
+            return retry;
+        }
+
         var federation = options.Value.Federation;
         var dial = FederationDial.Effective(federation.Dial, federation.Dial.Enabled ? null : await registry.GetToldDial());
         var binding = federation.Enabled || dial.Enabled
@@ -154,17 +161,6 @@ public sealed class FederationLinkPump(
             // Nothing subscribes: pull nothing rather than everything.
             SetStatus(FederationBindingStates.Idle, null);
             return _timing.PollInterval;
-        }
-
-        if (dials && _deniedUntil > _timeProvider.GetUtcNow())
-        {
-            // A denied dialer is retried rarely, unless it was given a new certificate meanwhile, as when a new enrollment code replaced a revoked
-            // one: that is checked often, because it is cheap, and the new certificate is tried at once.
-            if (await dialClients!.GetCurrentSerial() == _deniedSerial)
-            {
-                var remaining = _deniedUntil - _timeProvider.GetUtcNow();
-                return remaining < _reissueCheck ? remaining : _reissueCheck;
-            }
         }
 
         _deniedUntil = default;
@@ -255,6 +251,53 @@ public sealed class FederationLinkPump(
 
             default:
                 return Fail("The producer answered with an unknown status", "protocol");
+        }
+    }
+
+    async Task<TimeSpan?> DenialDelay(CancellationToken cancellationToken)
+    {
+        if (_deniedUntil <= _timeProvider.GetUtcNow())
+        {
+            return null;
+        }
+
+        // Until the retry is due, check only the certificate identity. A replacement is tried at once.
+        try
+        {
+            if (await GetSerialForProbe().WaitAsync(cancellationToken) != _deniedSerial)
+            {
+                return null;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // A local lookup failure says nothing about the connection, which can still serve the other direction.
+            logger.LinkFailed(bindingId, "certificate check", FederationErrorScrubber.Scrub(exception, Secrets()));
+        }
+
+        var remaining = _deniedUntil - _timeProvider.GetUtcNow();
+        if (remaining <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        return remaining < _reissueCheck ? remaining : _reissueCheck;
+    }
+
+    Task<string?> GetSerialForProbe()
+    {
+        lock (_serialLookupLock)
+        {
+            if (_serialLookup is not { IsCompleted: false })
+            {
+                _serialLookup = dialClients!.GetCurrentSerial();
+            }
+
+            return _serialLookup;
         }
     }
 
