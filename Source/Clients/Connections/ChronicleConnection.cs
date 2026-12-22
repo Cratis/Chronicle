@@ -86,7 +86,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     IDisposable? _keepAliveSubscription;
     CancellationTokenSource? _compatibilityRepeatCancellation;
 #pragma warning restore CA2213
-    TimeSpan _compatibilityRepeatDelay = _firstCompatibilityRepeatDelay;
     IServices _services;
     bool _servicesMatchCurrentChannel;
     bool _stopping;
@@ -528,9 +527,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// built with and the server does the one comparison. See <c language="csharp">Source/Kernel/Compatibility</c>.
     /// </remarks>
     internal Task CheckCompatibility(IConnectionService connectionService) => CheckCompatibilityFor(connectionService, null);
-
-    static TimeSpan LongerCompatibilityRepeatDelay(TimeSpan delay) =>
-        TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _longestCompatibilityRepeatDelay.Ticks));
 
     /// <summary>
     /// Gives work that was just moved off this thread a moment, in real time, to get going before the attempt's own clock is watched.
@@ -1204,10 +1200,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
 
             _compatibility = state;
-            if (state.CapabilitiesAreKnown)
-            {
-                _compatibilityRepeatDelay = _firstCompatibilityRepeatDelay;
-            }
         }
     }
 
@@ -1227,7 +1219,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
 
         CancellationTokenSource cancellation;
-        TimeSpan delay;
         lock (_attemptGate)
         {
             if (!OwnsAttempt(gate, channel) || _compatibility.CapabilitiesAreKnown)
@@ -1237,16 +1228,16 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
             cancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellationToken);
             _compatibilityRepeatCancellation = cancellation;
-            delay = _compatibilityRepeatDelay;
         }
 
         var connectionService = CreateConnectionService(address, callInvoker, clientFactory);
-        CompatibilityCheckRepeat = ExecutionContextDetached.Start(() => RepeatCompatibilityCheck(connectionService, () => OwnsAttempt(gate, channel), delay, cancellation));
+        CompatibilityCheckRepeat = ExecutionContextDetached.Start(() => RepeatCompatibilityCheck(connectionService, () => OwnsAttempt(gate, channel), cancellation));
     }
 
-    async Task RepeatCompatibilityCheck(IConnectionService connectionService, Func<bool> isCurrent, TimeSpan delay, CancellationTokenSource cancellation)
+    async Task RepeatCompatibilityCheck(IConnectionService connectionService, Func<bool> isCurrent, CancellationTokenSource cancellation)
     {
         var token = cancellation.Token;
+        var delay = _firstCompatibilityRepeatDelay;
         try
         {
             while (!token.IsCancellationRequested)
@@ -1263,7 +1254,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 }
                 catch (IncompatibleServerException)
                 {
-                    EndIncompatibleSession(isCurrent);
+                    // Already logged. The session is kept with the capabilities unknown; the next connect decides.
                     return;
                 }
                 catch (Exception ex)
@@ -1276,7 +1267,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                     return;
                 }
 
-                delay = LongerCompatibilityRepeatDelay(delay);
+                delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _longestCompatibilityRepeatDelay.Ticks));
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -1294,29 +1285,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
 
             cancellation.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Ends a session whose kernel turned out to be incompatible, so the check of the next connect decides.
-    /// </summary>
-    /// <param name="isCurrent">Whether the answer belongs to the current connection.</param>
-    /// <remarks>
-    /// The watchdog paces the reconnects. The delay before the first repeat grows each time, so a kernel that keeps
-    /// failing the check during connect and answering incompatible afterwards does not cause rapid reconnects. Without
-    /// keep-alive nothing reconnects, and the capabilities stay unknown.
-    /// </remarks>
-    void EndIncompatibleSession(Func<bool> isCurrent)
-    {
-        lock (_attemptGate)
-        {
-            if (_skipKeepAlive || !isCurrent())
-            {
-                return;
-            }
-
-            _compatibilityRepeatDelay = LongerCompatibilityRepeatDelay(_compatibilityRepeatDelay);
-            _watchDog.RequestReconnect();
         }
     }
 
