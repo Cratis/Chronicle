@@ -90,4 +90,9 @@ public static class KernelCapabilities
     /// The kernel supports bounded and paged read model snapshot queries.
     /// </summary>
     public const string BoundedReadModelSnapshots = "bounded-read-model-snapshots";
+
+    /// <summary>
+    /// The kernel can fold the supported hierarchical projections for a decision read, including nested clears.
+    /// </summary>
+    public const string HierarchicalDecisionReads = "hierarchical-decision-reads";
 }
