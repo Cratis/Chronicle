@@ -71,5 +71,5 @@ public class FencedBranchEventSequenceStorage(
     /// <param name="id">The effect receipt id.</param>
     /// <returns>The receipt, if found, and whether it is inherited.</returns>
     internal Task<(EffectReceipt? Receipt, bool Inherited)> FindEffectReceipt(NamespaceCommitContext context, string id) =>
-        base.FindEffectReceipt(id, key => Fenced.GetEffectReceipt(context, key));
+        FindEffectReceipt(id, key => Fenced.GetEffectReceipt(context, key));
 }

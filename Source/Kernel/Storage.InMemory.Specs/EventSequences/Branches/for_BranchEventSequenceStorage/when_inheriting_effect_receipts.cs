@@ -106,6 +106,31 @@ public class when_inheriting_effect_receipts : given.a_branch_of_an_event_log
         (await branch.GetEffectReceipt(ReceiptId))!.ShouldEqual(originReceipt);
     }
 
+    [Fact]
+    public async Task should_inherit_past_a_rehearsals_own_receipt_that_cannot_be_inherited()
+    {
+        var originReceipt = Receipt(EffectOutcome.Appended, EventSequenceId.Log, ForkPoint, ForkPoint);
+        ((IEffectReceiptStorage)_parent).GetEffectReceipt(ReceiptId).Returns(originReceipt);
+        (await _own.AppendManyWithEffectReceipt([], Receipt(EffectOutcome.NoEvents))).ShouldEqual(EffectReceiptWriteResult.Written);
+        var rehearsal = new BranchEventSequenceStorage(_own, new MirroredEventSequenceStorage(_parent), () => Task.FromResult<EventSequenceNumber?>(ForkPoint), rememberForkPoint: false);
+        var branch = new BranchEventSequenceStorage(_origin, rehearsal, () => Task.FromResult<EventSequenceNumber?>(new(ForkPoint + 1)));
+
+        (await branch.GetEffectReceipt(ReceiptId))!.ShouldEqual(originReceipt);
+    }
+
+    [Fact]
+    public async Task should_not_read_the_origin_when_the_namespace_fence_refuses()
+    {
+        var commit = new NamespaceCommitContext(NamespaceIncarnationId.New(), CancellationToken.None);
+        var own = Substitute.For<IEventSequenceStorage, IEffectReceiptStorage, INamespaceFencedEventSequenceStorage>();
+        var refusal = new InvalidOperationException("The namespace was removed.");
+        ((INamespaceFencedEventSequenceStorage)own).GetEffectReceipt(commit, ReceiptId).Returns(Task.FromException<EffectReceipt?>(refusal));
+        var branch = new FencedBranchEventSequenceStorage(own, _parent, () => Task.FromResult<EventSequenceNumber?>(ForkPoint));
+
+        (await Catch.Exception(() => branch.GetEffectReceipt(commit, ReceiptId))).ShouldEqual(refusal);
+        await ((IEffectReceiptStorage)_parent).DidNotReceiveWithAnyArgs().GetEffectReceipt(default!);
+    }
+
     static EffectReceipt Receipt(EffectOutcome outcome, EventSequenceId? sequence = null, ulong first = 0, ulong last = 0) => new(
         ReceiptId, new(_occurrence, 1), outcome, outcome == EffectOutcome.Appended ? sequence : null,
         outcome == EffectOutcome.Appended ? new(first) : null, outcome == EffectOutcome.Appended ? new(last) : null, [], "42", DateTimeOffset.UnixEpoch);

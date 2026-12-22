@@ -25,11 +25,13 @@ public class when_repeating_an_inherited_effect(context context) : Given<context
         EffectKey _key;
 
         public string LookedUpResponse;
-        public EffectReceiptStatus RepeatedStatus;
+
+        // Both the client and the kernel declare EffectReceiptStatus in the same namespace, so it cannot be named here.
+        public string RepeatedStatus;
         public string RepeatedResponse;
         public int BranchEvents;
         public int OriginEvents;
-        public EffectReceiptStatus RepeatedInOtherSequenceStatus;
+        public string RepeatedInOtherSequenceStatus;
 
         public override bool AutoDiscoverArtifacts => false;
         public override IEnumerable<Type> EventTypes => [typeof(PriceChanged)];
@@ -53,11 +55,11 @@ public class when_repeating_an_inherited_effect(context context) : Given<context
             var lookedUp = await simulation.Occurrences.GetEffectReceipt(_key);
             LookedUpResponse = lookedUp?.Response?.ToJsonString() ?? string.Empty;
             var repeated = await AppendEffect(simulation, EventSequenceId.Log, 30);
-            RepeatedStatus = repeated.Status;
+            RepeatedStatus = repeated.Status.ToString();
             RepeatedResponse = repeated.Receipt.Response!.ToJsonString();
             BranchEvents = (await simulation.EventLog.GetFromSequenceNumber(EventSequenceNumber.First, _product)).Count;
             OriginEvents = (await _origin.EventLog.GetFromSequenceNumber(EventSequenceNumber.First, _product)).Count;
-            RepeatedInOtherSequenceStatus = (await AppendEffect(simulation, "alternative", 40)).Status;
+            RepeatedInOtherSequenceStatus = (await AppendEffect(simulation, "alternative", 40)).Status.ToString();
         }
 
         async Task<EffectReceiptResult> AppendEffect(IEventStore store, EventSequenceId destination, int price)
@@ -72,9 +74,9 @@ public class when_repeating_an_inherited_effect(context context) : Given<context
 
     [Fact] void should_look_up_the_rehearsals_original_response() => Context.LookedUpResponse.ShouldEqual("20");
 
-    [Fact] void should_return_the_original_result_on_retry() => (Context.RepeatedStatus, Context.RepeatedResponse).ShouldEqual((EffectReceiptStatus.AlreadyRecorded, "20"));
+    [Fact] void should_return_the_original_result_on_retry() => (Context.RepeatedStatus, Context.RepeatedResponse).ShouldEqual(("AlreadyRecorded", "20"));
 
-    [Fact] void should_replay_even_if_the_retry_changes_destination() => Context.RepeatedInOtherSequenceStatus.ShouldEqual(EffectReceiptStatus.AlreadyRecorded);
+    [Fact] void should_replay_even_if_the_retry_changes_destination() => Context.RepeatedInOtherSequenceStatus.ShouldEqual("AlreadyRecorded");
 
     [Fact] void should_not_append_in_the_branch_or_the_rehearsal() => (Context.BranchEvents, Context.OriginEvents).ShouldEqual((1, 1));
 }

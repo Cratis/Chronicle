@@ -64,9 +64,7 @@ public partial class BranchEventSequenceStorage : IEffectReceiptStorage
             return (null, false);
         }
 
-        var receiptOrigin = origin is MirroredEventSequenceStorage mirror ? mirror.Production : origin;
-        if (receiptOrigin is not IEffectReceiptStorage receipts ||
-            await receipts.GetEffectReceipt(id) is not { } inherited || !IsWithinFork(inherited, fork))
+        if (await FindInheritable(origin, id, fork) is not { } inherited)
         {
             return (null, false);
         }
@@ -76,6 +74,19 @@ public partial class BranchEventSequenceStorage : IEffectReceiptStorage
         return local is null ? (inherited, true) : (local, false);
     }
 
+    static async Task<EffectReceipt?> FindInheritable(IEventSequenceStorage from, string id, EventSequenceNumber fork)
+    {
+        var source = from is MirroredEventSequenceStorage mirror ? mirror.Production : from;
+        if (source is BranchEventSequenceStorage branch)
+        {
+            return await branch.FindInheritableUpTo(id, fork);
+        }
+
+        return source is IEffectReceiptStorage receipts && await receipts.GetEffectReceipt(id) is { } receipt && IsWithinFork(receipt, fork)
+            ? receipt
+            : null;
+    }
+
     static bool IsWithinFork(EffectReceipt receipt, EventSequenceNumber fork) => receipt is
         {
             Outcome: EffectOutcome.Appended,
@@ -83,4 +94,23 @@ public partial class BranchEventSequenceStorage : IEffectReceiptStorage
             FirstSequenceNumber: { IsActualValue: true } first,
             LastSequenceNumber: { } last
         } && first.Value <= last.Value && IsUpTo(last, fork);
+
+    /// <summary>
+    /// Finds the receipt a branch forked from this one inherits. A receipt of this one that cannot be inherited does not
+    /// hide the receipt of an event the branch reads from further back.
+    /// </summary>
+    /// <param name="id">The effect receipt id.</param>
+    /// <param name="upTo">The fork point of the branch inheriting.</param>
+    /// <returns>The receipt, or null when there is none to inherit.</returns>
+    async Task<EffectReceipt?> FindInheritableUpTo(string id, EventSequenceNumber upTo)
+    {
+        if (own is IEffectReceiptStorage receipts && await receipts.GetEffectReceipt(id) is { } receipt && IsWithinFork(receipt, upTo))
+        {
+            return receipt;
+        }
+
+        return await ForkPoint() is { IsActualValue: true } fork
+            ? await FindInheritable(origin, id, fork.Value < upTo.Value ? fork : upTo)
+            : null;
+    }
 }
