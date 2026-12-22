@@ -17,7 +17,7 @@ public class and_stopped_while_recording_the_scan_marker : given.the_job_step
     {
         var run = _jobStep.BeginTestRun(_activation);
         var performing = run.Perform(new MigrateExistingEventsForTypeStepState { EventTypeId = _eventTypeId });
-        var recording = await _activation.Posted.WaitAsync(TimeSpan.FromSeconds(10));
+        var recording = await _activation.Posted.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
         run.Stop();
         _activation.Execute(recording);
         _result = await performing;
