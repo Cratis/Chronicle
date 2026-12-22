@@ -97,11 +97,11 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
             && (current.Contributions.Count == 0 || SameShape(current.Definition, incoming)))
         {
             // The same subscription: the registration widens what is already there and the contributions stay.
-            var previousLegacy = current.LegacyEventTypes is { } previousTypes ? current.Definition with { EventTypes = previousTypes } : null;
-            var legacy = EventStoreSubscriptionDefinitionWidening.Widen(previousLegacy, incoming).EventTypes.ToArray();
+            var legacy = EventStoreSubscriptionDefinitionWidening.Widen(current.LegacyDefinition, incoming).EventTypes.ToArray();
             return new Live(incoming with { EventTypes = Effective(legacy, current.Contributions) }, current.LifetimeStart, [])
             {
                 HasRecordedCreator = added.Creator is not null,
+                LastRegistrationPosition = context.SequenceNumber,
                 LegacyEventTypes = legacy,
                 Contributions = current.Contributions
             };
@@ -111,6 +111,7 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
         return new Live(incoming, current?.LifetimeStart ?? context.SequenceNumber, [])
         {
             HasRecordedCreator = added.Creator is not null,
+            LastRegistrationPosition = context.SequenceNumber,
             LegacyEventTypes = incoming.EventTypes.ToArray()
         };
     }
@@ -251,9 +252,27 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
         internal IReadOnlyCollection<EventType>? LegacyEventTypes { get; init; }
 
         /// <summary>
+        /// Gets the legacy registration, without any event types supplied by contributions.
+        /// </summary>
+        internal EventStoreSubscriptionDefinition? LegacyDefinition =>
+            LegacyEventTypes is { } types ? Definition with { EventTypes = types } : null;
+
+        /// <summary>
         /// Gets the event types each live contributor needs.
         /// </summary>
         internal IReadOnlyDictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>> Contributions { get; init; } = new Dictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>>();
+
+        /// <summary>
+        /// Gets the position of the last intact legacy registration, if any.
+        /// </summary>
+        internal EventSequenceNumber? LastRegistrationPosition { get; init; }
+
+        /// <summary>
+        /// Checks whether the tail is an intact registration with no live contributions.
+        /// </summary>
+        /// <param name="tail">The committed tail.</param>
+        /// <returns>Whether the registration can be withdrawn without affecting contributions.</returns>
+        internal bool CanWithdrawRegistrationAt(EventSequenceNumber tail) => LastRegistrationPosition == tail && Contributions.Count == 0;
     }
 
     /// <summary>
