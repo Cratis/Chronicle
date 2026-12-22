@@ -72,6 +72,10 @@ public static class GrpcServiceRegistrations
     /// <returns><see cref="IApplicationBuilder"/> for continuation.</returns>
     public static IApplicationBuilder MapGrpcServices(this IApplicationBuilder app)
     {
+        // The server never resolves the in-process service facade that otherwise publishes these. Without them, a service
+        // called while handling an HTTP request cannot find that request, and refuses administrators the System event store.
+        app.ApplicationServices.GetRequiredService<Services.InProcessServicesLease>().Publish(app.ApplicationServices);
+
         app.UseEndpoints(_ =>
         {
             _.MapGeneratedGrpcServices();

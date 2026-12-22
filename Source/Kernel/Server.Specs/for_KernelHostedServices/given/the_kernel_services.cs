@@ -24,6 +24,7 @@ namespace Cratis.Chronicle.Server.for_KernelHostedServices.given;
 /// </remarks>
 public class the_kernel_services : Specification
 {
+    protected WebApplicationBuilder _builder;
     protected IServiceCollection _services;
 
     void Establish()
@@ -33,18 +34,18 @@ public class the_kernel_services : Specification
             Storage = new Configuration.Storage { Type = StorageType.InMemory },
             Authentication = new Configuration.Authentication { Enabled = true, Authority = "https://identity.example" }
         };
-        var builder = WebApplication.CreateBuilder();
-        builder.Services.AddSingleton(Options.Create(options));
-        builder.Host.UseOrleans(silo => silo
+        _builder = WebApplication.CreateBuilder();
+        _builder.Services.AddSingleton(Options.Create(options));
+        _builder.Host.UseOrleans(silo => silo
             .UseLocalhostClustering()
             .AddChronicleToSilo(chronicle => chronicle.WithInMemory(options)));
-        builder.Services
+        _builder.Services
             .AddBindingsByConvention()
-            .AddChronicleTelemetry(builder.Configuration)
+            .AddChronicleTelemetry(_builder.Configuration)
             .AddSelfBindings()
             .AddGrpcServices();
-        builder.Services.AddChronicleAuthentication(options);
-        builder.Services.UseDeferredSiloStart();
-        _services = builder.Services;
+        _builder.Services.AddChronicleAuthentication(options);
+        _builder.Services.UseDeferredSiloStart();
+        _services = _builder.Services;
     }
 }
