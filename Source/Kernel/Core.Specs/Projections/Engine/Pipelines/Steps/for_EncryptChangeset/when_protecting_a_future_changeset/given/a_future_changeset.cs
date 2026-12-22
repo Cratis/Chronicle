@@ -52,7 +52,7 @@ public class a_future_changeset : Specification
             NullLogger<JsonSchemaMetadataManager>.Instance);
         var compliance = new ReadModelsCompliance(metadataManager, new ExpandoObjectConverter(new TypeFormats()));
         _step = new EncryptChangeset(compliance, new ObjectComparer(), "test-store", "test-namespace");
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.TargetReadModelSchema.Returns(schema);
         var @event = new AppendedEvent(
             EventContext.From("test-store", "test-namespace", EventType.Unknown, EventSourceType.Default, "future-owner", EventStreamType.All, EventStreamId.Default, EventSequenceNumber.First, CorrelationId.NotSet),

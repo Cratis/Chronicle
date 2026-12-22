@@ -42,6 +42,6 @@ public class join_inside_nested_children : for_LanguageService.given.a_language_
         _deepErrors = deepResult.Match(_ => CompilerErrors.Empty, errors => errors);
     }
 
-    [Fact] void should_reject_the_join_in_a_nested_child() => _errors.Errors.ShouldContain(_ => _.Message.Contains("'join' inside 'nested' under 'children' is not supported", StringComparison.Ordinal));
-    [Fact] void should_reject_the_join_at_deeper_nested_levels() => _deepErrors.Errors.ShouldContain(_ => _.Message.Contains("'join' inside 'nested' under 'children' is not supported", StringComparison.Ordinal));
+    [Fact] void should_accept_the_join_in_a_nested_child() => _errors.Errors.ShouldBeEmpty();
+    [Fact] void should_accept_the_join_at_deeper_nested_levels() => _deepErrors.Errors.ShouldBeEmpty();
 }

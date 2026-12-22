@@ -79,6 +79,7 @@ internal sealed class SelfReducerInvoker : IReducerInvoker, IBatchReducerInvoker
             }
             try
             {
+                context.CancellationToken.ThrowIfCancellationRequested();
                 var result = method.Invoke(null, method.GetParameters().Length == 3 ? [input.Event, current, input.Context] : [input.Event, current]);
                 if (result is Task task)
                 {
@@ -92,7 +93,7 @@ internal sealed class SelfReducerInvoker : IReducerInvoker, IBatchReducerInvoker
             catch (Exception error)
             {
                 var failure = error is TargetInvocationException { InnerException: not null } invocation ? invocation.InnerException! : error;
-                return new(current, last, failure.GetAllMessages(), failure.StackTrace ?? string.Empty);
+                return new(current, last, failure.GetAllMessages(), failure.StackTrace ?? string.Empty) { Error = failure };
             }
         }
 

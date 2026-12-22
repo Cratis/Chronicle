@@ -494,27 +494,25 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task PrepareInitialRun()
     {
-        await using (var scope = await OpenScope(ActiveTableName))
+        await using var scope = await OpenScope(ActiveTableName);
+        var context = scope.DbContext;
+        var database = context.Database;
+        await database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            var dbContext = scope.DbContext;
-            var hasPositions = await EnsureAppliedPositions();
-            await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            context.ChangeTracker.Clear();
+            await using var transaction = await database.BeginTransactionAsync();
+
+            // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
+            if (await HasAppliedPositionsTable(context))
             {
-                dbContext.ChangeTracker.Clear();
-                await using var transaction = await dbContext.Database.BeginTransactionAsync();
-                if (hasPositions)
-                {
-                    await RootJoinPositionsFor(dbContext, dbContext.TableName).ExecuteDeleteAsync();
-                }
+                await RootJoinPositionsFor(context, context.TableName).ExecuteDeleteAsync();
+                await DeleteAppliedPositions(context, _readModelIdentifier);
+            }
 
-                dbContext.Entries.RemoveRange(dbContext.Entries);
-                await dbContext.SaveChangesAsync();
-                await transaction.CommitAsync();
-            });
-        }
-
-        // Document writes retain their logical read-model positions, cleared as on the original rebuild path.
-        await ClearAppliedPositions();
+            context.Entries.RemoveRange(context.Entries);
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        });
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
@@ -525,7 +523,6 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         // replay's backup. Resolve ownership through the marker table on the primary's connection.
         await using var scope = await OpenScope(_tableName);
         await scope.DbContext.EnsureReplayPromotions();
-        var hasPositions = await EnsureAppliedPositions();
         var database = scope.DbContext.Database;
         var physicalName = PrimaryKeyNames.TableIdentifier(database.GetDatabaseType(), containerName.Value);
         var revertName = containerName.Value;
@@ -539,6 +536,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
                 throw new UnverifiedReplayBackup(_tableName, physicalName);
             }
 
+            // Never try a missing table inside the drop transaction, and do not create one only to clear it.
+            var hasPositions = await HasAppliedPositionsTable(scope.DbContext);
             if (!belongsToAnotherReplay)
             {
                 await ExecuteDdl(scope, BuildDropSql(scope, containerName.Value));
@@ -553,14 +552,15 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // physical name for a newer replay. Both operations
             // are idempotent if a commit acknowledgment is lost and the strategy repeats this body.
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
+
+            // Only removing the primary forgets the positions of its document writes.
+            if (hasPositions && string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
+            {
+                await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
+            }
+
             await transaction.CommitAsync();
         });
-
-        // Only the removal of the read model's own table forgets its positions: a replay backup removed later belongs to a read model that lives on.
-        if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
-        {
-            await ClearAppliedPositions();
-        }
     }
 
     async Task EnsureReplayEntryIsOwned()

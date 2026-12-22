@@ -13,6 +13,7 @@ public class and_delivery_is_compatibility : given.a_pinned_projection_grain
     async Task Because() => await Fold();
 
     [Fact] void should_keep_the_definition_unchanged() => _engineDefinition.ShouldEqual(_definition);
-    [Fact] void should_not_release_the_event() => _projection.DidNotReceive().ReleaseEvent(Arg.Any<EventType>(), Arg.Any<AppendedEvent>());
+    [Fact] void should_release_the_event_at_its_stored_generation() => _projection.Received(1).ReleaseEvent(_stored.Context.EventType, _stored);
+    [Fact] void should_not_release_the_event_to_its_pin() => _projection.DidNotReceive().ReleaseEvent(_pin, Arg.Any<AppendedEvent>());
     [Fact] void should_project_the_stored_event() => _projected.Event.ShouldBeSame(_stored);
 }

@@ -33,7 +33,7 @@ Compare successive reads to see whether progress changes. A single response desc
 
 ## Stop, resume, and delete
 
-Stop pauses a running job so it can be resumed later. Resolve the cause of a failure before requesting more processing. Delete requests removal of the job and its associated steps; completed and failed jobs cannot be removed through this operation.
+Stop pauses a running job so it can be resumed later. Resolve the cause of a failure before requesting more processing. Delete requests removal of the job and its associated steps; completed and failed jobs cannot be removed through this operation. Deleting a replay job cancels the replay: projections and reducers keep the read model they had before it started, and the observer continues from where it was before the replay.
 
 The following methods show the three separate requests, not a sequence to run against the same job:
 

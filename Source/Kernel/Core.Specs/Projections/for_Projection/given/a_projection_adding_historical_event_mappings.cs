@@ -82,7 +82,7 @@ public class a_projection_adding_historical_event_mappings : a_projection_grain_
 
     protected void SetProjectedEventTypes(IEnumerable<EventType> eventTypes)
     {
-        var projection = Substitute.For<Engine.IProjection>();
+        var projection = Substitute.For<Engine.IProjection>().ReleasingEventsAsStored();
         projection.EventTypes.Returns(eventTypes);
         _silo.ServiceProvider.GetRequiredService<IProjectionFactory>()
             .Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ReadModelDefinition>())

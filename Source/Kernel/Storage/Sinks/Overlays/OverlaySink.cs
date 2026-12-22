@@ -683,6 +683,9 @@ public class OverlaySink(
     static EventSequenceNumber WatermarkBefore(EventSequenceNumber eventSequenceNumber) =>
         IsAfterFirst(eventSequenceNumber) ? eventSequenceNumber - 1 : EventSequenceNumber.First;
 
+    static bool IsGuardedByWatermark(SinkWriteMode mode) =>
+        mode is SinkWriteMode.OnlyWhenAdvancingWatermark or SinkWriteMode.GuardedUpsert;
+
     /// <summary>
     /// Read an instance the rehearsal or branch does not have from the origin.
     /// </summary>
@@ -793,10 +796,9 @@ public class OverlaySink(
         var copied = !removed && touchesKey && !wasRemoved && await CopyOnFirstWrite(key, eventSequenceNumber);
         await CopyInstancesTouchedAcross(changes, changeset.Incoming, eventSequenceNumber);
 
-        // A copy is recorded just before the event that caused it, so the event itself still advances the watermark.
-        // At the very first position of the sequence nothing can come before it, and nothing of the rehearsal or branch
-        // has been applied to the copy yet, so there is nothing for a guard to protect.
-        var writeMode = copied && !IsAfterFirst(eventSequenceNumber) ? SinkWriteMode.Always : mode;
+        // A copy is recorded just before the event that caused it, except at the first position where the copy's
+        // watermark would block the event itself. Bypass only the watermark guard; ExactlyOnce still needs its ledger.
+        var writeMode = copied && !IsAfterFirst(eventSequenceNumber) && IsGuardedByWatermark(mode) ? SinkWriteMode.Always : mode;
         var failed = await write(key, changeset, writeMode);
 
         if (removed)

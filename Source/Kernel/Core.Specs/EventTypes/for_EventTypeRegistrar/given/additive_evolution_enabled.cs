@@ -45,5 +45,15 @@ public class additive_evolution_enabled : all_dependencies
         Schema = schema
     };
 
-    protected Task Register(string schema = Extended, string eventStore = "test-store") => _subject.Register(eventStore, [Registration(schema)], false, _storage, _eventTypesCacheClient, _patternCapture);
+    protected static EventTypeRegistration RegistrationWithDefaults(string schema, params (string Path, string Json)[] defaults)
+    {
+        var registration = Registration(schema);
+        registration.Generations.Add(new() { Generation = 1, Schema = schema, PropertyDefaults = defaults.ToDictionary(entry => entry.Path, entry => entry.Json) });
+        return registration;
+    }
+
+    protected Task<bool> Register(string schema = Extended, string eventStore = "test-store") => Register(Registration(schema), eventStore);
+
+    protected Task<bool> Register(EventTypeRegistration registration, string eventStore = "test-store") =>
+        _subject.Register(eventStore, [registration], false, _storage, _eventTypesCacheClient, _patternCapture);
 }

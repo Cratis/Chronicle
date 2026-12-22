@@ -11,12 +11,21 @@ namespace Cratis.Chronicle.Changes;
 internal static class ChildDifferenceExtensions
 {
     /// <summary>
-    /// Apply a difference recorded for a child to the child, addressed by the last segment of its path.
+    /// Apply a difference recorded for a child to the child, addressed relative to the collection holding it.
     /// </summary>
+    /// <remarks>
+    /// A path to an object nested in the child keeps its nested segments, so it is not flattened onto the child. Any
+    /// other path is addressed by its last segment.
+    /// </remarks>
     /// <param name="difference">The difference to apply.</param>
     /// <param name="child">The child to apply it to.</param>
-    internal static void ApplyToChild(this PropertyDifference difference, object child) =>
-        Apply(PropertyPath.CreateFrom([difference.PropertyPath.LastSegment]), difference, child, difference.ArrayIndexers);
+    /// <param name="childrenProperty">The property holding the children.</param>
+    internal static void ApplyToChild(this PropertyDifference difference, object child, PropertyPath childrenProperty)
+    {
+        var relativePath = RelativeToChildren(difference.PropertyPath, childrenProperty);
+        var isWithinChild = HasCollectionPrefix(difference.PropertyPath, childrenProperty) && !relativePath.Segments.Any(segment => segment is ArrayProperty);
+        Apply(isWithinChild ? relativePath : PropertyPath.CreateFrom([difference.PropertyPath.LastSegment]), difference, child, difference.ArrayIndexers);
+    }
 
     /// <summary>
     /// Apply a difference to a child that is being added, addressed relative to the collection holding it.
@@ -28,17 +37,19 @@ internal static class ChildDifferenceExtensions
     internal static void ApplyToNewChild(this PropertyDifference difference, object child, PropertyPath childrenProperty, ArrayIndexers arrayIndexers) =>
         Apply(RelativeToChildren(difference.PropertyPath, childrenProperty), difference, child, arrayIndexers);
 
-    static PropertyPath RelativeToChildren(PropertyPath differencePath, PropertyPath childrenProperty)
+    static bool HasCollectionPrefix(PropertyPath differencePath, PropertyPath childrenProperty)
     {
         var childSegments = childrenProperty.Segments.ToArray();
         var differenceSegments = differencePath.Segments.ToArray();
-        var hasCollectionPrefix = differenceSegments.Length > childSegments.Length &&
+        return differenceSegments.Length > childSegments.Length &&
             differenceSegments.Take(childSegments.Length).Select(segment => segment.Value)
                 .SequenceEqual(childSegments.Select(segment => segment.Value));
-        return PropertyPath.CreateFrom(hasCollectionPrefix
-            ? differenceSegments.Skip(childSegments.Length).ToArray()
-            : differenceSegments);
     }
+
+    static PropertyPath RelativeToChildren(PropertyPath differencePath, PropertyPath childrenProperty) =>
+        HasCollectionPrefix(differencePath, childrenProperty)
+            ? PropertyPath.CreateFrom([.. differencePath.Segments.Skip(childrenProperty.Segments.Count())])
+            : differencePath;
 
     static void Apply(PropertyPath propertyPath, PropertyDifference difference, object child, ArrayIndexers arrayIndexers)
     {

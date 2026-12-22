@@ -61,6 +61,7 @@ public class and_observers_with_event_store_attribute_are_combined_into_single_f
         _eventStore = (EventStore)RuntimeHelpers.GetUninitializedObject(typeof(EventStore));
         SetField("_eventStoreName", new EventStoreName("Lobby"));
         SetField("_clientArtifactsProvider", clientArtifactsProvider);
+        SetField("_contributions", ImplicitSubscriptionContributionsForSpecifications.CreateUnsupported());
         SetAutoProperty("EventTypes", eventTypes);
         SetAutoProperty("Reactors", reactors);
         SetAutoProperty("Reducers", reducers);

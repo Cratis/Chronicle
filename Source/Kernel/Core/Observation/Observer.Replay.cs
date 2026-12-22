@@ -16,6 +16,7 @@ public partial class Observer
 {
     const string ReplayCompletionReport = "a replay completion";
     const string ReplayRefusalReport = "a replay refusal";
+    const string ReplayCancellationReport = "a replay cancellation";
     const string ReplayPreparationFailureReport = "a replay preparation failure";
 
     /// <summary>

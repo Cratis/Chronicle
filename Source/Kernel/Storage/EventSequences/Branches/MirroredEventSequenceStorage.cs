@@ -36,6 +36,11 @@ public class MirroredEventSequenceStorage(IEventSequenceStorage production) : IE
     public bool SupportsRevisionTracking => production.SupportsRevisionTracking;
 
     /// <summary>
+    /// Gets the production storage whose events this view mirrors.
+    /// </summary>
+    internal IEventSequenceStorage Production => production;
+
+    /// <summary>
     /// Mark an event of production as a copy, at the sequence number it has in production.
     /// </summary>
     /// <param name="event">The event of production.</param>
