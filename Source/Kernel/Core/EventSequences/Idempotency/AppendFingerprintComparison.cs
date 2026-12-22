@@ -79,11 +79,12 @@ internal static class AppendFingerprintComparison
             }
 
             var identifier = values[0].Identifier;
-            var pair = await keys.TryGetAtRevisionFor(store, ns, identifier, part.Revision);
+            var (keyStore, keyNamespace) = KeyScopeFor(part.Kind, store, ns);
+            var pair = await keys.TryGetAtRevisionFor(keyStore, keyNamespace, identifier, part.Revision);
             if (pair is null)
             {
-                cache.EvictFromCache(store, ns, identifier);
-                pair = await keys.TryGetAtRevisionFor(store, ns, identifier, part.Revision);
+                cache.EvictFromCache(keyStore, keyNamespace, identifier);
+                pair = await keys.TryGetAtRevisionFor(keyStore, keyNamespace, identifier, part.Revision);
             }
 
             bool? matches = pair is not null && pair.Key.Fingerprint == part.KeyReference
@@ -93,7 +94,7 @@ internal static class AppendFingerprintComparison
                 : null;
             var candidate = new ComparisonPart(part, pair, matches);
             candidates.Add(candidate);
-            ReleaseKeys.ObserveForCompletion(keys, (store, ns, identifier), fence => candidate.Fence = fence);
+            ReleaseKeys.ObserveForCompletion(keys, (keyStore, keyNamespace, identifier), fence => candidate.Fence = fence);
             if (matches is false)
             {
                 var settlement = await ReleaseKeys.Complete(() => Settle(stored, candidates));
@@ -103,6 +104,12 @@ internal static class AppendFingerprintComparison
 
         return await ReleaseKeys.Complete(() => Settle(stored, candidates));
     }
+
+    // Installation-wide keys are not stored under the event store and namespace that use them.
+    static (EventStoreName Store, EventStoreNamespaceName Namespace) KeyScopeFor(ProtectionKind kind, EventStoreName store, EventStoreNamespaceName ns) =>
+        kind == ProtectionKind.EncryptedGlobal
+            ? (EncryptedValueKeyIdentifiers.GlobalEventStore, EncryptedValueKeyIdentifiers.GlobalNamespace)
+            : (store, ns);
 
     static bool IsPlainRetry(StoredAppendFingerprint stored, AppendFingerprintInput input, string plain) =>
         stored.ProtectedParts.Count == 0 && input.ProtectedValues.Count == 0 && plain == stored.Plain;
