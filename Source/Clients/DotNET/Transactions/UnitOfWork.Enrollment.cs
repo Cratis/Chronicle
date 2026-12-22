@@ -136,7 +136,13 @@ public partial class UnitOfWork
             _enrollmentNotificationFailure = exception;
 
             // Late staging after a temporarily refused commit must not erase the commit's retry outcome.
-            _appendManyResult = AppendManyResult.Failed(CorrelationId, [new AppendError(exception.Message)]) with { IsRetryable = IsRetryable, RetryAfter = RetryAfter };
+            var result = ReadAppendResult();
+            var retryable = CanRetry(result);
+            PublishAppendResult(AppendManyResult.Failed(CorrelationId, [new AppendError(exception.Message)]) with
+            {
+                IsRetryable = retryable,
+                RetryAfter = retryable ? result.RetryAfter : null
+            });
             throw;
         }
         finally

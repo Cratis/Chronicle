@@ -56,16 +56,14 @@ public partial class ChangesetConverter
 
         var childrenProperty = childAdded.ChildrenProperty.GetChildrenProperty();
         var arrayIndexers = new ArrayIndexers(childAdded.ArrayIndexers.All.Where(_ => !_.ArrayProperty.Equals(childAdded.ChildrenProperty)));
-        var property = converter.ToMongoDBProperty(childrenProperty, arrayIndexers);
-        updates.AddArrayFilters(property);
+        var property = updates.AddArrayFilters(converter.ToMongoDBProperty(childrenProperty, arrayIndexers));
 
         ApplyChildPush(updates, property.Property, bsonValue, childAdded.Ordering, childAdded.IdentifiedByProperty);
     }
 
     void ApplyNestedCleared(UpdateAccumulator updates, NestedCleared nestedCleared)
     {
-        var property = converter.ToMongoDBProperty(nestedCleared.NestedProperty, nestedCleared.ArrayIndexers);
-        updates.AddArrayFilters(property);
+        var property = updates.AddArrayFilters(converter.ToMongoDBProperty(nestedCleared.NestedProperty, nestedCleared.ArrayIndexers));
         updates.Unset(property.Property);
     }
 
@@ -73,8 +71,7 @@ public partial class ChangesetConverter
     {
         var childrenProperty = childRemoved.ChildrenProperty.GetChildrenProperty();
         var arrayIndexers = new ArrayIndexers(key.ArrayIndexers.All.Where(_ => !_.ArrayProperty.Equals(childRemoved.ChildrenProperty)));
-        var property = converter.ToMongoDBProperty(childrenProperty, arrayIndexers);
-        updates.AddArrayFilters(property);
+        var property = updates.AddArrayFilters(converter.ToMongoDBProperty(childrenProperty, arrayIndexers));
 
         var isPrimitive = ChildStateTypes.IsPrimitive(childRemoved.State);
         var identifiedByProperty = childRemoved.IdentifiedByProperty.ToMongoDB();

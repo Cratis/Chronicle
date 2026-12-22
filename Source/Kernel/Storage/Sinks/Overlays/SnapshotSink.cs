@@ -87,6 +87,14 @@ public class SnapshotSink(
         inner.TryFindRootKeyByChildValue(childPropertyPath, childValue);
 
     /// <inheritdoc/>
+    public Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue) =>
+        inner.HasJoinMatch(joinOnProperty, joinValue);
+
+    /// <inheritdoc/>
+    public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance) =>
+        inner.WouldMatchJoin(joinOnProperty, joinValue, key, instance);
+
+    /// <inheritdoc/>
     public Task<Option<Key>> TryFindRootKeyByChildValueInRoot(PropertyPath childPropertyPath, object childValue, Key rootKey) =>
         inner.TryFindRootKeyByChildValueInRoot(childPropertyPath, childValue, rootKey);
 

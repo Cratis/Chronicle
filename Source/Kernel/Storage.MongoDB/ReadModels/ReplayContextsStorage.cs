@@ -53,4 +53,11 @@ public class ReplayContextsStorage(IEventStoreNamespaceDatabase database) : IRep
         var filter = Builders<ReplayContext>.Filter.Eq(_ => _.ReadModel, readModel);
         return _collection.DeleteOneAsync(filter);
     }
+
+    /// <inheritdoc/>
+    public Task Remove(ReadModelIdentifier readModel, Guid? replayJobId)
+    {
+        var expectedJob = replayJobId?.ToString("D");
+        return _collection.DeleteOneAsync(context => context.ReadModel == readModel && context.ReplayJobId == expectedJob);
+    }
 }

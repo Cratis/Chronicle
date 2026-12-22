@@ -48,6 +48,7 @@ public class a_filtered_provider : all_dependencies
         var store = (EventStore)RuntimeHelpers.GetUninitializedObject(typeof(EventStore));
         Set(store, "_eventStoreName", new EventStoreName("current"));
         Set(store, "_clientArtifactsProvider", _clientArtifactsProvider);
+        Set(store, "_contributions", ImplicitSubscriptionContributionsForSpecifications.CreateUnsupported());
         Set(store, "<EventTypes>k__BackingField", _registry);
         Set(store, "<Reactors>k__BackingField", _reactors);
         Set(store, "<Reducers>k__BackingField", Substitute.For<IReducers>());
