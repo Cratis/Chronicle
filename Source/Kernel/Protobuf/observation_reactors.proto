@@ -8,6 +8,7 @@ message AppendedEvent {
    string OriginalContent = 3;
    repeated EventRevision Revisions = 4;
    map<int32,string> GenerationalContent = 5;
+   bool HistoryWithheld = 6;
 }
 message BranchReference {
    string Name = 1;

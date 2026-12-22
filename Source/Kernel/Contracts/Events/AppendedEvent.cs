@@ -40,5 +40,11 @@ public class AppendedEvent
     /// </summary>
     [ProtoMember(5, IsRequired = true)]
     public IDictionary<int, string> GenerationalContent { get; set; } = new Dictionary<int, string>();
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the history was withheld because of erasure or redaction.
+    /// </summary>
+    [ProtoMember(6)]
+    public bool HistoryWithheld { get; set; }
 }
 

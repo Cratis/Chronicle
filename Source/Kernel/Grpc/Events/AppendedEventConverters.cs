@@ -29,7 +29,8 @@ internal static class AppendedEventConverters
             Content = JsonSerializer.Serialize(publicEvent.Content, jsonSerializerOptions),
             OriginalContent = publicEvent.OriginalContent,
             Revisions = publicEvent.Revisions.Select(c => c.ToContract()).ToList(),
-            GenerationalContent = publicEvent.GenerationalContent.ToDictionary(kvp => kvp.Key, kvp => kvp.Value)
+            GenerationalContent = publicEvent.GenerationalContent.ToDictionary(kvp => kvp.Key, kvp => kvp.Value),
+            HistoryWithheld = publicEvent.HistoryWithheld
         };
     }
 
@@ -50,7 +51,10 @@ internal static class AppendedEventConverters
     /// <returns>Converted Chronicle version.</returns>
     public static AppendedEvent ToChronicle(this Contracts.Events.AppendedEvent @event, JsonSerializerOptions jsonSerializerOptions) => new(
             @event.Context.ToChronicle(),
-            JsonSerializer.Deserialize<ExpandoObject>(@event.Content, jsonSerializerOptions)!);
+            JsonSerializer.Deserialize<ExpandoObject>(@event.Content, jsonSerializerOptions)!)
+    {
+        HistoryWithheld = @event.HistoryWithheld
+    };
 
     /// <summary>
     /// Convert a <see cref="EventRevision"/> to a <see cref="Contracts.Events.EventRevision"/>.
