@@ -13,6 +13,7 @@ using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.EventSources;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.Compliance;
 using Cratis.Monads;
 
 namespace Cratis.Chronicle.EventSequences;
@@ -118,6 +119,7 @@ public partial class EventSequence
                     CorrelationId = correlationId,
                     ConstraintViolations = failedEvents.SelectMany(r => r.Result.GetError().ConstraintViolations).ToImmutableList(),
                     Errors = failedEvents.SelectMany(r => r.Result.GetError().Errors).ToImmutableList(),
+                    RefusedByErasedKey = failedEvents.Exists(r => r.Result.GetError().RefusedByErasedKey)
                 };
             }
 
@@ -145,9 +147,22 @@ public partial class EventSequence
             return new AppendManyResult
             {
                 CorrelationId = correlationId,
-                Errors = [new AppendError(ex.Message)]
+                Errors = [new AppendError(ex.Message)],
+                RefusedByErasedKey = IsCausedByErasedKey(ex)
             };
         }
+    }
+
+    static bool IsCausedByErasedKey(Exception exception)
+    {
+        // The refusal carries the erasure that caused it. When a new key is allowed, or when the erasure could not be
+        // read, a later attempt can succeed, so neither counts.
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is EncryptionKeyErased { Erasure.NewKeyAllowed: false }) return true;
+        }
+
+        return false;
     }
 
     async Task<List<(EventToAppend Event, Result<(ExpandoObject CompliantEvent, JsonObject CompliantContent, ConstraintValidationContext ConstraintValidationContext), AppendResult> Result)>> ValidateBatchEvents(

@@ -100,6 +100,16 @@ public class AppendResult
     public ConcurrencyViolation? ConcurrencyViolation { get; init; }
 
     /// <summary>
+    /// Gets whether the append was refused because the event has personal data for a subject whose encryption key was
+    /// deleted, and no new key is allowed for that subject. Nothing was written.
+    /// </summary>
+    /// <remarks>
+    /// Internal, because the gRPC contract is generated from the public members and clients do not get this flag.
+    /// </remarks>
+    [Id(8)]
+    internal bool RefusedByErasedKey { get; init; }
+
+    /// <summary>
     /// Create a successful result.
     /// </summary>
     /// <param name="correlationId"><see cref="CorrelationId"/> for the operation.</param>
@@ -161,6 +171,7 @@ public class AppendResult
         ConcurrencyViolation = ConcurrencyViolation,
         ConcurrencyCheckPerformed = performed,
         EffectReceipt = EffectReceipt,
-        EffectAlreadyRecorded = EffectAlreadyRecorded
+        EffectAlreadyRecorded = EffectAlreadyRecorded,
+        RefusedByErasedKey = RefusedByErasedKey
     };
 }

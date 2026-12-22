@@ -107,6 +107,16 @@ public class AppendManyResult
     public IEnumerable<ScheduledAppends.ScheduleAppendResult> Schedules { get; init; } = [];
 
     /// <summary>
+    /// Gets whether the batch was refused because an event has personal data for a subject whose encryption key was
+    /// deleted, and no new key is allowed for that subject. Nothing was written.
+    /// </summary>
+    /// <remarks>
+    /// Internal, because the gRPC contract is generated from the public members and clients do not get this flag.
+    /// </remarks>
+    [Id(9)]
+    internal bool RefusedByErasedKey { get; init; }
+
+    /// <summary>
     /// Create a successful result.
     /// </summary>
     /// <param name="correlationId"><see cref="CorrelationId"/> for the operation.</param>
@@ -169,6 +179,7 @@ public class AppendManyResult
         ConcurrencyCheckPerformed = performed,
         EffectReceipt = EffectReceipt,
         EffectAlreadyRecorded = EffectAlreadyRecorded,
-        Schedules = Schedules
+        Schedules = Schedules,
+        RefusedByErasedKey = RefusedByErasedKey
     };
 }

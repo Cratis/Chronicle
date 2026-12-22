@@ -1305,7 +1305,12 @@ public partial class EventSequence(
             State.SequenceNumber,
             ex);
 
-        return AppendResult.Failed(correlationId, [ex is EventPublicationConflict ? AppendError.EventPublicationConflict : ex.Message]);
+        return new AppendResult
+        {
+            CorrelationId = correlationId,
+            Errors = [ex is EventPublicationConflict ? AppendError.EventPublicationConflict : ex.Message],
+            RefusedByErasedKey = IsCausedByErasedKey(ex)
+        };
     }
 
     async Task<(ExpandoObject ExpandoObject, JsonObject CompliantContent)> MakeEventCompliant(EventSourceId eventSourceId, JsonSchema schema, JsonObject content, Subject? subject = null, List<ProtectedValueUse>? keyUses = null)

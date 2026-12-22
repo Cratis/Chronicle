@@ -805,6 +805,7 @@ orleans [Alias("Cratis.Chronicle.EventSequences.AppendManyResult")] Cratis.Chron
   [Id(6)] Errors: System.Collections.Generic.IEnumerable<Cratis.Chronicle.EventSequences.AppendError>
   [Id(7)] ConcurrencyViolations: System.Collections.Generic.IEnumerable<Cratis.Chronicle.EventSequences.Concurrency.ConcurrencyViolation>
   [Id(8)] Schedules: System.Collections.Generic.IEnumerable<Cratis.Chronicle.ScheduledAppends.ScheduleAppendResult>
+  [Id(9)] RefusedByErasedKey: bool
 enum Cratis.Chronicle.EventSequences.AppendOutcome : int
   AlreadyAppended = 1
   AlreadyAppendedAfterErasure = 2
@@ -818,6 +819,7 @@ orleans [Alias("Cratis.Chronicle.EventSequences.AppendResult")] Cratis.Chronicle
   [Id(5)] ConstraintViolations: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Events.Constraints.ConstraintViolation>
   [Id(6)] Errors: System.Collections.Generic.IEnumerable<Cratis.Chronicle.EventSequences.AppendError>
   [Id(7)] ConcurrencyViolation: Cratis.Chronicle.EventSequences.Concurrency.ConcurrencyViolation
+  [Id(8)] RefusedByErasedKey: bool
 orleans [Alias("Cratis.Chronicle.EventSequences.AppendedEventsQueueObserverSubscription")] Cratis.Chronicle.EventSequences.AppendedEventsQueueObserverSubscription
   [Id(0,Level=0,Constructor=true)] ObserverKey: Cratis.Chronicle.Concepts.Observation.ObserverKey
   [Id(1,Level=0,Constructor=true)] EventTypes: Cratis.Chronicle.Concepts.Events.EventTypeSet

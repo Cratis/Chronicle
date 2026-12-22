@@ -264,35 +264,77 @@ public class EventSeeding(
         // are then skipped on every later run. Leaving a rejected batch unrecorded is what makes offering
         // it again seed it, which is the only repair there is.
         var everyBatchAppended = true;
-        var anythingAppended = false;
-        foreach (var batch in seedableEvents.Chunk(SeedingBatchSize))
+        var outcome = new SeedingOutcome();
+        try
         {
-            var result = await AppendBatchWithIndexWait(_eventSequence, batch, causation, waitBudget);
-
-            if (!result.IsSuccess)
+            foreach (var batch in seedableEvents.Chunk(SeedingBatchSize))
             {
-                // Report and move on rather than throw. A rejected batch is usually a constraint violation,
-                // which is deterministic - throwing would take the host down on every start and would also
-                // strand the batches that did append, since their tracking is persisted below. The
-                // remaining batches are unrelated events that share nothing with the rejected one but a
-                // chunk index, so they are still worth appending.
-                ReportSeedBatchRefusal(batch.Length, result);
-
-                everyBatchAppended = false;
-                continue;
+                everyBatchAppended &= await SeedBatch(_eventSequence, batch, causation, waitBudget, outcome);
+            }
+        }
+        finally
+        {
+            // An append can throw. What was appended before it must still be recorded, or it is appended again the
+            // next time the seeds are offered. The caller still gets the exception.
+            if (outcome.AnythingAppended)
+            {
+                await state.WriteStateAsync();
             }
 
-            TrackSeededBatch(batch);
-
-            anythingAppended = true;
-        }
-
-        if (anythingAppended)
-        {
-            await state.WriteStateAsync();
+            foreach (var (eventType, count) in outcome.LeftOut)
+            {
+                logger.SeededEventsLeftOutByErasedKey(count, eventType.Value, _key.EventStore.Value, _key.Namespace.Value);
+            }
         }
 
         return everyBatchAppended ? SeedingResult.Complete : SeedingResult.Incomplete;
+    }
+
+    /// <summary>
+    /// Appends a batch and records it as seeded. When the batch is refused because of an erased key, its events are
+    /// offered one at a time, in order, so that only the events of the erased subject are left out.
+    /// </summary>
+    /// <param name="eventSequence">The event sequence to append to.</param>
+    /// <param name="batch">The events to append.</param>
+    /// <param name="causation">The causation of the append.</param>
+    /// <param name="waitBudget">The retry allowance shared by the run.</param>
+    /// <param name="outcome">Collects what was appended and what was left out.</param>
+    /// <returns>Whether nothing in the batch has to be offered again.</returns>
+    async Task<bool> SeedBatch(IEventSequence eventSequence, SeedableEvent[] batch, Causation[] causation, IndexWaitBudget waitBudget, SeedingOutcome outcome)
+    {
+        var result = await AppendBatchWithIndexWait(eventSequence, batch, causation, waitBudget);
+        if (result.IsSuccess)
+        {
+            TrackSeededBatch(batch);
+            outcome.AnythingAppended = true;
+            return true;
+        }
+
+        if (!result.RefusedByErasedKey)
+        {
+            // Report and move on rather than throw. A rejected batch is usually a constraint violation,
+            // which is deterministic - throwing would take the host down on every start and would also
+            // strand the batches that did append, since their tracking is persisted by the caller. The
+            // remaining batches are unrelated events that share nothing with the rejected one but a
+            // chunk index, so they are still worth appending.
+            ReportSeedBatchRefusal(batch.Length, result);
+            return false;
+        }
+
+        if (batch.Length == 1)
+        {
+            // Not recorded as seeded: if a new key is allowed later, the event is appended the next time it is offered.
+            outcome.LeaveOut(batch[0].Seeded.EventTypeId);
+            return true;
+        }
+
+        var complete = true;
+        foreach (var seedable in batch)
+        {
+            complete &= await SeedBatch(eventSequence, [seedable], causation, waitBudget, outcome);
+        }
+
+        return complete;
     }
 
     async Task<AppendManyResult> AppendBatchWithIndexWait(IEventSequence eventSequence, SeedableEvent[] batch, Causation[] causation, IndexWaitBudget waitBudget)
@@ -487,6 +529,15 @@ public class EventSeeding(
     /// <param name="Seeded">The <see cref="SeededEventEntry"/> to record once the event has been appended.</param>
     /// <param name="ToAppend">The <see cref="EventToAppend"/> to append to the event sequence.</param>
     record SeedableEvent(SeededEventEntry Seeded, EventToAppend ToAppend);
+
+    sealed class SeedingOutcome
+    {
+        public bool AnythingAppended { get; set; }
+
+        public Dictionary<EventTypeId, int> LeftOut { get; } = [];
+
+        public void LeaveOut(EventTypeId eventType) => LeftOut[eventType] = LeftOut.GetValueOrDefault(eventType) + 1;
+    }
 
     sealed class TrackedCounts
     {
