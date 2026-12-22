@@ -134,6 +134,20 @@ public interface ISink
         (await TryFindRootKeyByChildValue(joinOnProperty, joinValue)).TryGetValue(out _);
 
     /// <summary>
+    /// Gets whether a root-level join of the given value would write to an instance once this sink stores it.
+    /// </summary>
+    /// <param name="joinOnProperty">The property the join matches on.</param>
+    /// <param name="joinValue">The join value, as the join write receives it.</param>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="instance">The instance, which this sink does not have to hold yet.</param>
+    /// <returns>True if the join write would match the instance; otherwise false.</returns>
+    /// <remarks>
+    /// Read-only. A sink should convert the instance as <see cref="ReplaceIsolated"/> stores it and answer with the predicate
+    /// its own join write uses. The default is true, for a sink that cannot tell.
+    /// </remarks>
+    Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance) => Task.FromResult(true);
+
+    /// <summary>
     /// Find a root containing the child only within the specified read model instance.
     /// </summary>
     /// <param name="childPropertyPath">The property path to the child's identifier.</param>

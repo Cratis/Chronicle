@@ -67,4 +67,27 @@ internal record JoinFilterTarget(string Property, BsonValue Value)
     /// </summary>
     /// <returns>The filter.</returns>
     internal FilterDefinition<BsonDocument> ToFilter() => Builders<BsonDocument>.Filter.Eq(Property, Value);
+
+    /// <summary>
+    /// Check a document the way MongoDB evaluates <see cref="ToFilter"/>.
+    /// </summary>
+    /// <param name="document">The document, as it is stored.</param>
+    /// <returns>True when the filter selects the document; otherwise false.</returns>
+    internal bool Matches(BsonDocument document) => Matches(document, Property.Split('.'), 0);
+
+    bool Matches(BsonValue stored, string[] path, int index)
+    {
+        // Equality never crosses BSON types, apart from the numeric ones. An array matches on itself or on any element.
+        if (index == path.Length)
+        {
+            return stored.CompareTo(Value) == 0 || (stored is BsonArray values && values.Any(value => value.CompareTo(Value) == 0));
+        }
+
+        return stored switch
+        {
+            BsonDocument document => document.TryGetValue(path[index], out var next) && Matches(next, path, index + 1),
+            BsonArray items => items.OfType<BsonDocument>().Any(item => Matches(item, path, index)),
+            _ => false
+        };
+    }
 }
