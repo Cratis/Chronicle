@@ -53,8 +53,8 @@ public class when_catching_up_while_an_earlier_catch_up_awaits_admission : given
 
     void Because()
     {
-        var earlier = _turns.Call(() => _observer.CatchUp());
-        var later = _turns.Call(() => _observer.CatchUp());
+        var earlier = _turns.Call(_observer.CatchUp);
+        var later = _turns.Call(_observer.CatchUp);
         _turns.RunUntilIdle();
 
         _earlierAdmission.SetResult(_earlierLease);
