@@ -24,7 +24,7 @@ public class when_recovering_before_any_step_started : given.a_recovering_replay
 
         _stateStorage.State.Status.ShouldEqual(JobStatus.Failed);
         _stateStorage.State.StatusChanges.Select(change => change.Status).ShouldContainOnly(JobStatus.Failed);
-        _observer.ReceivedCalls().ShouldBeEmpty();
+        await _observer.DidNotReceive().Replay();
         _replayServiceClient.ReceivedCalls().ShouldBeEmpty();
     }
 }

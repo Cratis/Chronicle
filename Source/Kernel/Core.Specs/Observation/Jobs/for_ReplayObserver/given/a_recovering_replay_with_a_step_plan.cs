@@ -33,7 +33,7 @@ public class a_recovering_replay_with_a_step_plan : a_replay_observer_job
         _stateStorage.State.Request = _request;
         _stateStorage.State.Status = JobStatus.StartingSteps;
         _observer.IsSubscribed().Returns(true);
-        _observer.GetState().Returns(ObserverState.Empty with { RunningState = ObserverRunningState.Replaying });
+        _observer.GetState().Returns(ObserverState.Empty with { RunningState = ObserverRunningState.Replaying, IsReplaying = true });
         var stepId = JobStepId.New();
         _stateStorage.State.StepPlan = [new(stepId, typeof(IHandleEventsForObserver), JobStepStage.First, string.Empty, string.Empty)];
         _preparedStep = new() { Id = new(_jobId, stepId), IsPrepared = true };

@@ -27,11 +27,60 @@ public partial class ReplayObserver
         if (await AllStepsAreStillPrepared())
         {
             await GenerationInitializationReplay.EnsureStartAllowed(storage, Request.ObserverKey, Request.ObserverType);
-            await FailInterruptedReplay();
+            if (await ObserverHasRecordedTheReplay())
+            {
+                await FailInterruptedReplay();
+            }
+
             return false;
         }
 
         await EnsureUsableReplayContext();
+        return true;
+    }
+
+    /// <summary>
+    /// Ensures the observer has recorded that it is replaying, which is what makes it start a new job once this one has failed.
+    /// </summary>
+    /// <returns>True if it has; false if the job must be left as it is until the observer has been asked to replay.</returns>
+    /// <remarks>
+    /// The observer records the replay only after its job has started. If it stopped in between, this job is the only trace
+    /// of the replay, and failing it would lose the replay.
+    /// </remarks>
+    /// <exception cref="ObserverDidNotEnterReplay">The observer did not record a replay with this job.</exception>
+    async Task<bool> ObserverHasRecordedTheReplay()
+    {
+        var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
+        var observerState = await observer.GetState();
+        if (observerState.IsReplaying)
+        {
+            return true;
+        }
+
+        if (State.Status == JobStatus.Stopped)
+        {
+            // An observer that is entering replay resumes this job from its own turn, and records the replay when the resume is refused.
+            if (observerState.RunningState == ObserverRunningState.Replaying)
+            {
+                return true;
+            }
+
+            // Not awaited: entering replay resumes this job, so its turn would wait on this one.
+            if (observerState.RunningState is not (ObserverRunningState.Quarantined or ObserverRunningState.Disconnected) && await observer.IsSubscribed())
+            {
+                CompletionNotification = NotifyObserverWithRetry(() => observer.Replay());
+            }
+
+            return false;
+        }
+
+        // An observer that is still entering replay records it when the entry ends. The resume is retried until then.
+        var replayJobId = observerState.RunningState == ObserverRunningState.Replaying ? JobId.NotSet : await observer.Replay();
+        if (replayJobId != JobId || !(await observer.GetState()).IsReplaying)
+        {
+            throw new ObserverDidNotEnterReplay(Request.ObserverKey, JobId, replayJobId);
+        }
+
         return true;
     }
 
