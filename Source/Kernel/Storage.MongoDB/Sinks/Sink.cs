@@ -1676,13 +1676,12 @@ public partial class Sink(
     {
         var before = _primaryState ??= await GetPrimaryState(request.Collection.Database);
         var result = await ReadInstances(request);
-        if (result.TotalCount == 0 || !result.Instances.Any())
+
+        // The count and the page are separate reads, so even a page with rows can carry the count of the primary it replaced.
+        var after = await GetPrimaryState(request.Collection.Database);
+        if (after.PrimaryExists != before.PrimaryExists || after.PrimaryId != before.PrimaryId)
         {
-            var after = await GetPrimaryState(request.Collection.Database);
-            if (after.PrimaryExists != before.PrimaryExists || after.PrimaryId != before.PrimaryId)
-            {
-                throw new ReadModelPrimaryIsChanging(readModel.ContainerName);
-            }
+            throw new ReadModelPrimaryIsChanging(readModel.ContainerName);
         }
 
         return result;
