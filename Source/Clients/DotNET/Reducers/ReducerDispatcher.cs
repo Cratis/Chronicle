@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using Cratis.Chronicle.Contracts.Observation;
@@ -86,11 +85,11 @@ internal sealed class ReducerDispatcher(
         var partitions = operation.PartitionsOf();
         var batchContext = CreateBatchContext();
         var outcomes = new PartitionOutcome[partitions.Count];
-        var notifications = new ConcurrentQueue<Action>();
+        var notifications = new Action?[partitions.Count];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, partitions.Count),
             new ParallelOptions { MaxDegreeOfParallelism = ObserverBatchSize.For(handler.ReducerType, handler.Invoker is IBatchReducerInvoker { HasBatchMethod: true }).MaxConcurrency },
-            async (index, _) => outcomes[index] = await Reduce(partitions[index]));
+            async (index, _) => outcomes[index] = await Reduce(partitions[index], notify => notifications[index] = notify));
 
         if (cancellationToken.IsCancellationRequested)
         {
@@ -100,7 +99,7 @@ internal sealed class ReducerDispatcher(
             return;
         }
 
-        var admitted = publish(operation.Partitions.Count > 0
+        var reply = operation.Partitions.Count > 0
             ? new ReducerResult
             {
                 DeliveryId = operation.DeliveryId,
@@ -115,7 +114,19 @@ internal sealed class ReducerDispatcher(
                 LastSuccessfulObservation = outcomes[0].LastSuccessfulObservation,
                 ExceptionMessages = [.. outcomes[0].ExceptionMessages],
                 ExceptionStackTrace = outcomes[0].ExceptionStackTrace
-            });
+            };
+
+        bool admitted;
+        try
+        {
+            admitted = publish(reply);
+        }
+        catch
+        {
+            // The kernel may never have received the state, so it must not be used to resolve a later unchanged marker.
+            ForgetPage();
+            throw;
+        }
 
         if (!admitted)
         {
@@ -124,9 +135,14 @@ internal sealed class ReducerDispatcher(
             return;
         }
 
-        // Observers are told only once the kernel is going to hear about the result.
-        foreach (var notify in notifications)
+        // Observers are told only once the kernel is going to hear about the result, and only about partitions that succeeded.
+        for (var index = 0; index < outcomes.Length; index++)
         {
+            if (outcomes[index].State != ObservationState.Success || notifications[index] is not { } notify)
+            {
+                continue;
+            }
+
             try
             {
                 notify();
@@ -146,7 +162,7 @@ internal sealed class ReducerDispatcher(
             }
         }
 
-        async Task<PartitionOutcome> Reduce(ReducerPartition partition)
+        async Task<PartitionOutcome> Reduce(ReducerPartition partition, Action<Action> deferNotification)
         {
             var partitionKey = partition.Partition ?? string.Empty;
             var firstEvent = partition.Events.Count > 0 ? (EventSequenceNumber)partition.Events[0].Context.SequenceNumber : EventSequenceNumber.Unavailable;
@@ -169,7 +185,7 @@ internal sealed class ReducerDispatcher(
 
                 var initialState = initialStateJson is null ? null : JsonSerializer.Deserialize(initialStateJson, handler.ReadModelType, jsonSerializerOptions);
                 var reduceResult = handler is ReducerHandler reducerHandler
-                    ? await reducerHandler.OnNext(appendedEvents, initialState, serviceProviderScope.ServiceProvider, batchContext, notifications.Enqueue)
+                    ? await reducerHandler.OnNext(appendedEvents, initialState, serviceProviderScope.ServiceProvider, batchContext, deferNotification)
                     : await handler.OnNext(appendedEvents, initialState, serviceProviderScope.ServiceProvider);
 
                 if (reduceResult.RetryAfter is { } retryAfter)
