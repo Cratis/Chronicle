@@ -5,7 +5,6 @@ using System.Collections.Concurrent;
 using System.Dynamic;
 using System.Reactive.Linq;
 using System.Runtime.ExceptionServices;
-using System.Text.RegularExpressions;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -358,7 +357,7 @@ public partial class Sink(
 
     async Task<CollectionState> GetPrimaryState(IMongoDatabase database)
     {
-        var state = await GetCollectionState(database, readModel.ContainerName, CancellationToken.None);
+        var state = await CollectionIdentity.GetState(database, readModel.ContainerName, collections.PromotingCollectionName);
         if (state.IsPromotionInProgress)
         {
             logger.PrimaryReadDuringPromotion(readModel.Identifier, readModel.ContainerName, collections.PromotingCollectionName);
@@ -1730,7 +1729,7 @@ public partial class Sink(
             return await ReadPage(request, cancellationToken);
         }
 
-        var before = await GetCollectionState(collection.Database, containerName, cancellationToken);
+        var before = await CollectionIdentity.GetState(collection.Database, containerName, collections.PromotingCollectionName, cancellationToken);
         if (before.IsPromotionInProgress)
         {
             return null;
@@ -1742,30 +1741,8 @@ public partial class Sink(
             return page;
         }
 
-        var after = await GetCollectionState(collection.Database, containerName, cancellationToken);
+        var after = await CollectionIdentity.GetState(collection.Database, containerName, collections.PromotingCollectionName, cancellationToken);
         return after.IsPromotionInProgress || after.PrimaryExists != before.PrimaryExists || after.PrimaryId != before.PrimaryId ? null : page;
-    }
-
-    /// <summary>
-    /// Builds the listCollections filter matching either name. Deliberately not an operator document such as
-    /// $in: MongoDB Atlas shared and Flex tiers only accept a plain string or a regular expression for the
-    /// name filter and fail any other shape with "can't get regex from filter doc not a regex".
-    /// </summary>
-    /// <param name="names">The collection names to match exactly.</param>
-    /// <returns>The filter document.</returns>
-    static BsonDocument CollectionNameFilter(params string[] names) =>
-        new("name", new BsonRegularExpression($"^({string.Join('|', names.Select(Regex.Escape))})$"));
-
-    async Task<CollectionState> GetCollectionState(IMongoDatabase database, string containerName, CancellationToken cancellationToken)
-    {
-        var promotingName = collections.PromotingCollectionName;
-        var options = new ListCollectionsOptions { Filter = CollectionNameFilter(containerName, promotingName) };
-        using var cursor = await database.ListCollectionsAsync(options, cancellationToken);
-        var listed = await cursor.ToListAsync(cancellationToken);
-        var primary = listed.FirstOrDefault(collection => collection["name"] == containerName);
-        var promotingExists = listed.Exists(collection => collection["name"] == promotingName);
-        var primaryId = primary?.GetValue("info", new BsonDocument()).AsBsonDocument.GetValue("uuid", BsonNull.Value);
-        return new CollectionState(promotingExists, primary is not null, primaryId);
     }
 
     /// <summary>
@@ -2494,14 +2471,4 @@ public partial class Sink(
     sealed record BulkOutcome(FailedPartition[] Failures, Exception? Error);
 
     sealed record BulkDrain(BulkBatch? Queued, BulkBatch[] Batches);
-
-    sealed record CollectionState(bool PromotingExists, bool PrimaryExists, BsonValue? PrimaryId)
-    {
-        /// <summary>
-        /// Gets whether a promotion is in progress: only the window between renaming the primary aside and renaming the
-        /// rebuilt collection into place. A promoting collection next to an existing primary is a leftover of a
-        /// promotion that never finished.
-        /// </summary>
-        public bool IsPromotionInProgress => !PrimaryExists && PromotingExists;
-    }
 }

@@ -16,6 +16,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// </content>
 public partial class Sink
 {
+    const int CollectionAlreadyExists = 48;
+
     static readonly TransactionOptions _exactlyOnceTransaction = new(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority);
 
     Task<bool>? _supportsTransactions;
@@ -65,21 +67,91 @@ public partial class Sink
         var collection = Collection;
         using var session = await collection.Database.Client.StartSessionAsync();
         await EnsureLedgerIndexed(ledger);
-        var applied = await session.WithTransactionAsync(
-            async (transaction, _) => await ExactlyOnceApplication.ApplyOnce(
-                ledger.In(transaction, readModel.Identifier),
-                partition,
-                eventSequenceNumber,
-                () => collection.UpdateOneAsync(
-                    transaction,
-                    write.Filter,
-                    write.Converted.UpdateDefinition,
-                    new UpdateOptions { IsUpsert = write.IsUpsert, ArrayFilters = write.Converted.ArrayFilters })),
-            _exactlyOnceTransaction);
+        var applied = await WithExistingDestination(collection, () => session.WithTransactionAsync<bool?>(
+            async (transaction, _) =>
+            {
+                // The snapshot is opened before the collection is looked up, and both are repeated when the transaction is
+                // retried: a position is only ever recorded for the collection the document is written to.
+                await ledger.OpenSnapshot(transaction);
+                var destination = await LookUpDestination(collection);
+                if (destination is null)
+                {
+                    return null;
+                }
+
+                return await ExactlyOnceApplication.ApplyOnce(
+                    ledger.In(transaction, readModel.Identifier, destination),
+                    partition,
+                    eventSequenceNumber,
+                    () => collection.UpdateOneAsync(
+                        transaction,
+                        write.Filter,
+                        write.Converted.UpdateDefinition,
+                        new UpdateOptions { IsUpsert = write.IsUpsert, ArrayFilters = write.Converted.ArrayFilters }));
+            },
+            _exactlyOnceTransaction));
 
         // The document is read back from the collection from now on: nothing this window cached describes it any more.
         writes.AfterCommit(() => EvictBulkState(key));
         return applied ? SinkWriteResult.Applied([]) : SinkWriteResult.Superseded;
+    }
+
+    async Task<BsonBinaryData?> LookUpDestination(IMongoCollection<BsonDocument> collection)
+    {
+        var name = collection.CollectionNamespace.CollectionName;
+        var state = await CollectionIdentity.GetStateForExactlyOnceWrite(collection.Database, name, collections.PromotingCollectionName);
+        if (state.PrimaryExists)
+        {
+            return state.PrimaryId!.AsBsonBinaryData;
+        }
+
+        // Only the primary waits for a promotion: a claimed collection left behind must not block writing a replay.
+        return state.IsPromotionInProgress && string.Equals(name, readModel.ContainerName.Value, StringComparison.Ordinal)
+            ? throw new ReadModelPrimaryIsChanging(readModel.ContainerName)
+            : null;
+    }
+
+    /// <summary>
+    /// Writes to a destination that has to exist to have a UUID. A missing one is created here, outside the transaction, and the write is tried again.
+    /// </summary>
+    /// <param name="collection">The collection that is written.</param>
+    /// <param name="write">The write, returning null when the destination is missing.</param>
+    /// <returns>Whether the event was applied.</returns>
+    async Task<bool> WithExistingDestination(IMongoCollection<BsonDocument> collection, Func<Task<bool?>> write)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (await write() is { } applied)
+                {
+                    return applied;
+                }
+
+                if (attempt >= MaxPrimaryReadAttempts)
+                {
+                    throw new ReadModelPrimaryIsChanging(readModel.ContainerName);
+                }
+
+                await CreateDestination(collection);
+            }
+            catch (ReadModelPrimaryIsChanging) when (attempt < MaxPrimaryReadAttempts)
+            {
+            }
+
+            await Task.Delay(attempt == 1 ? 20 : 50);
+        }
+    }
+
+    async Task CreateDestination(IMongoCollection<BsonDocument> collection)
+    {
+        try
+        {
+            await collection.Database.CreateCollectionAsync(collection.CollectionNamespace.CollectionName);
+        }
+        catch (MongoCommandException exception) when (exception.Code == CollectionAlreadyExists)
+        {
+        }
     }
 
     /// <summary>

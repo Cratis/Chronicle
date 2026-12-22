@@ -40,6 +40,7 @@ public class SinkCollections(
 {
     const int NamespaceNotFound = 26;
     const int NamespaceExists = 48;
+    const int MaxSwapAttempts = 3;
 
     readonly SinkCollectionNames _names = RegisterCollectionRoles(readModel, database);
     readonly ILogger<SinkCollections> _logger = logger ?? NullLogger<SinkCollections>.Instance;
@@ -107,11 +108,7 @@ public class SinkCollections(
     public void AbandonReplay() => _routing = ReplayRouting.Primary;
 
     /// <inheritdoc/>
-    public async Task PrepareInitialRun()
-    {
-        await Clear(GetCollection(), _routing == ReplayRouting.Shadow);
-        await new AppliedLedger(database).Clear(readModel.Identifier);
-    }
+    public Task PrepareInitialRun() => Clear(GetCollection(), _routing == ReplayRouting.Shadow);
 
     /// <inheritdoc/>
     public async Task Remove(ReadModelContainerName collectionName)
@@ -119,17 +116,23 @@ public class SinkCollections(
         SinkProvenanceNames.EnsureNotReserved(collectionName.Value);
         Guard(SinkCollectionOperation.Drop, collectionName.Value, () => SinkCollectionGuards.ThrowIfCannotRemove(_names, collectionName.Value));
         await GuardGenerations(SinkCollectionOperation.Drop, collectionName.Value);
+        var id = await CollectionUuid(collectionName.Value);
         var collectionNames = await (await database.ListCollectionNamesAsync()).ToListAsync();
         if (collectionNames.Contains(collectionName.Value))
         {
             await database.DropCollectionAsync(collectionName);
         }
 
-        // A revert collection pruned after a replay belongs to a read model that lives on, and still needs its positions to refuse a redelivery.
+        var ledger = new AppliedLedger(database);
+        await Forget(ledger, id);
+
+        // A revert collection pruned after a replay belongs to a read model that lives on.
         if (string.Equals(collectionName.Value, _names.Primary, StringComparison.Ordinal))
         {
-            await new AppliedLedger(database).Clear(readModel.Identifier);
+            await ledger.ForgetEarlierReleaseRows(readModel.Identifier);
         }
+
+        await ledger.ForgetDroppedCollections();
     }
 
     /// <inheritdoc/>
@@ -165,9 +168,6 @@ public class SinkCollections(
         // Clear what this replay owns: the replay shadow. Should the mode have been changed underneath this call, the
         // collection resolved would be the primary, and the guard refuses rather than wiping the live read model.
         await Clear(GetCollection(), isReplaying: true);
-
-        // What was applied to the read model before is not in the rebuilt documents, so none of it may suppress an event of the replay.
-        await new AppliedLedger(database).Clear(readModel.Identifier);
     }
 
     /// <summary>
@@ -239,6 +239,12 @@ public class SinkCollections(
         // replay as a no-op.
         if (!await CollectionHasDocuments(ReplayCollectionName))
         {
+            if (await UnfinishedPromotion() is { } unfinished)
+            {
+                await SwapIntoPlace(context, unfinished);
+                return;
+            }
+
             await DropIfExists(ReplayCollectionName);
             return;
         }
@@ -250,33 +256,133 @@ public class SinkCollections(
             return;
         }
 
-        var claimed = await CollectionUuid(PromotingCollectionName);
-        if (await CollectionExists(_names.Primary))
-        {
-            try
-            {
-                await Rename(_names.Primary, context.RevertContainerName);
-            }
-            catch
-            {
-                // Hand the replay back so that a later end of the replay can still promote it - but only when the
-                // promoting collection is still the one this promotion claimed, never another replay's. A refused
-                // hand-back is logged by the guard; the failure that got us here is the one rethrown.
-                try
-                {
-                    await ThrowIfPromotingCollectionChanged(claimed);
-                    await Rename(PromotingCollectionName, ReplayCollectionName);
-                }
-                catch (SinkCollectionOperationRefused)
-                {
-                }
+        await SwapIntoPlace(context, await CollectionUuid(PromotingCollectionName));
+    }
 
-                throw;
+    /// <summary>
+    /// Finds a claimed collection whose promotion stopped after the read model was moved aside. Writers refuse to write
+    /// while it is like that, so the promotion has to be finished.
+    /// </summary>
+    /// <returns>The UUID of the claimed collection, or null when there is nothing to finish.</returns>
+    async Task<BsonValue?> UnfinishedPromotion()
+    {
+        if (await CollectionExists(ReplayCollectionName) || await CollectionExists(_names.Primary))
+        {
+            return null;
+        }
+
+        var claimed = await CollectionUuid(PromotingCollectionName);
+        if (claimed is null)
+        {
+            return null;
+        }
+
+        // Give a promoter that is still running the time to finish.
+        for (var poll = 0; poll < 10; poll++)
+        {
+            await Task.Delay(50);
+            if (await CollectionExists(_names.Primary) || !claimed.Equals(await CollectionUuid(PromotingCollectionName)))
+            {
+                return null;
             }
         }
 
+        return claimed;
+    }
+
+    async Task SwapIntoPlace(Chronicle.Storage.ReadModels.ReplayContext context, BsonValue? claimed)
+    {
+        Guard(SinkCollectionOperation.Rename, _names.Primary, () => SinkCollectionGuards.ThrowIfCannotMovePrimaryAside(_names, context.RevertContainerName));
+        var revert = context.RevertContainerName.Value;
+
+        try
+        {
+            // A writer can create the read model between the two renames; what it wrote is then moved aside too.
+            for (var attempt = 0; attempt < MaxSwapAttempts; attempt++)
+            {
+                var state = await PromotionState();
+                if (IsPromoted(state, claimed))
+                {
+                    return;
+                }
+
+                if (state.PrimaryExists && !await TryMovePrimaryAside(revert))
+                {
+                    break;
+                }
+
+                if (await TryMoveClaimedIntoPlace(claimed))
+                {
+                    return;
+                }
+            }
+
+            if (IsPromoted(await PromotionState(), claimed))
+            {
+                return;
+            }
+
+            Guard(SinkCollectionOperation.Rename, revert, () => throw new SinkCollectionOperationRefused(
+                SinkCollectionOperation.Rename,
+                revert,
+                $"the revert collection '{revert}' already exists; start a new replay"));
+        }
+        catch
+        {
+            // Hand the replay back so that a later end of the replay can still promote it - but only when the
+            // promoting collection is still the one this promotion claimed, never another replay's. A refused
+            // hand-back is logged by the guard; the failure that got us here is the one rethrown.
+            try
+            {
+                await ThrowIfPromotingCollectionChanged(claimed);
+                await Rename(PromotingCollectionName, ReplayCollectionName);
+            }
+            catch (SinkCollectionOperationRefused)
+            {
+            }
+
+            throw;
+        }
+    }
+
+    Task<CollectionState> PromotionState() => CollectionIdentity.GetState(database, _names.Primary, PromotingCollectionName);
+
+    bool IsPromoted(CollectionState state, BsonValue? claimed) => claimed?.Equals(state.PrimaryId) == true;
+
+    async Task<bool> TryMovePrimaryAside(string revert)
+    {
+        try
+        {
+            await Rename(_names.Primary, revert);
+        }
+        catch (MongoCommandException exception) when (IsNamespaceConflict(exception))
+        {
+            // Gone means another silo moved it aside; existing means the revert name is taken.
+            return exception.Code == NamespaceNotFound;
+        }
+
+        return true;
+    }
+
+    async Task<bool> TryMoveClaimedIntoPlace(BsonValue? claimed)
+    {
+        // Another silo finishing the same promotion takes the claimed collection with it.
+        if (IsPromoted(await PromotionState(), claimed))
+        {
+            return true;
+        }
+
         await ThrowIfPromotingCollectionChanged(claimed);
-        await Rename(PromotingCollectionName, _names.Primary);
+        try
+        {
+            await Rename(PromotingCollectionName, _names.Primary);
+        }
+        catch (MongoCommandException exception) when (exception.Code == NamespaceExists)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     async Task ThrowIfPromotingCollectionChanged(BsonValue? claimed)
@@ -290,7 +396,15 @@ public class SinkCollections(
         var name = collection.CollectionNamespace.CollectionName;
         Guard(SinkCollectionOperation.Clear, name, () => SinkCollectionGuards.ThrowIfCannotClear(_names, isReplaying, name));
         await GuardGenerations(SinkCollectionOperation.Clear, name);
+
+        // Positions go before the documents, so that a clear that stops half way never leaves one hiding an event,
+        // and again after them for what was written in between.
+        var ledger = new AppliedLedger(database);
+        var id = await CollectionUuid(name);
+        await Forget(ledger, id);
+        await ledger.ForgetEarlierReleaseRows(readModel.Identifier);
         await (writes ?? UnfencedSinkWrites.Instance).DeleteMany(collection, FilterDefinition<BsonDocument>.Empty);
+        await Forget(ledger, id);
     }
 
     async Task Rename(string source, string target)
@@ -381,13 +495,15 @@ public class SinkCollections(
         return names.Count > 0;
     }
 
-    async Task<BsonValue?> CollectionUuid(string name)
+    Task<BsonValue?> CollectionUuid(string name) => CollectionIdentity.Of(database, name);
+
+    async Task Forget(AppliedLedger ledger, BsonValue? collection)
     {
-        var options = new ListCollectionsOptions { Filter = new BsonDocument("name", name) };
-        var collections = await (await database.ListCollectionsAsync(options)).ToListAsync();
-        return collections.Count > 0 && collections[0].TryGetValue("info", out var info) && info.AsBsonDocument.TryGetValue("uuid", out var uuid)
-            ? uuid
-            : null;
+        // Without a UUID no position can have been recorded.
+        if (collection is not null)
+        {
+            await ledger.Forget(collection);
+        }
     }
 
     async Task<bool> CollectionHasDocuments(string name) =>
@@ -400,7 +516,9 @@ public class SinkCollections(
         await GuardGenerations(SinkCollectionOperation.Drop, name);
         if (await CollectionExists(name))
         {
+            var id = await CollectionUuid(name);
             await database.DropCollectionAsync(name);
+            await Forget(new AppliedLedger(database), id);
         }
     }
 }
