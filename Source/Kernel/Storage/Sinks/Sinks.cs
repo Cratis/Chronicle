@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Graphs;
 using Cratis.Types;
 
@@ -96,7 +97,7 @@ public class Sinks(
 
     static bool SameDefinition(ReadModelDefinition first, ReadModelDefinition second) =>
         first.Schemas.Count == second.Schemas.Count &&
-        first.Schemas.All(pair => second.Schemas.TryGetValue(pair.Key, out var schema) && pair.Value.ToJson() == schema.ToJson()) &&
+        first.Schemas.All(pair => second.Schemas.TryGetValue(pair.Key, out var schema) && pair.Value.HasSameContentAs(schema)) &&
         first.Indexes.SequenceEqual(second.Indexes);
 
     static bool CanServe(SinkEntry? entry, ReadModelDefinition readModel, bool initialize) =>

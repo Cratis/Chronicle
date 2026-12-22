@@ -29,7 +29,7 @@ internal static class ReadModelDefinitions
         first.Sink == second.Sink &&
         first.Indexes.SequenceEqual(second.Indexes) &&
         first.Schemas.Count == second.Schemas.Count &&
-        first.Schemas.All(pair => second.Schemas.TryGetValue(pair.Key, out var schema) && pair.Value.ToJson() == schema.ToJson());
+        first.Schemas.All(pair => second.Schemas.TryGetValue(pair.Key, out var schema) && pair.Value.HasSameContentAs(schema));
 
     /// <summary>
     /// Keeps what is known about properties a client could only describe by their default value.
@@ -57,14 +57,13 @@ internal static class ReadModelDefinitions
                 continue;
             }
 
-            var json = schema.ToJson();
-            if (stored.ToJson() == json)
+            if (stored.HasSameContentAs(schema))
             {
                 continue;
             }
 
             var precise = stored.RetainingPreciseProperties(schema);
-            if (precise.ToJson() != json)
+            if (precise.ToJson() != schema.ToJson())
             {
                 schemas[generation] = precise;
                 refined = true;

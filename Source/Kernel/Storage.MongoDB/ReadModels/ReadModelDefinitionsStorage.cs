@@ -80,7 +80,7 @@ public class ReadModelDefinitionsStorage(
         foreach (var (key, schema) in readModel.Schemas)
         {
             var generation = (ReadModelGeneration)key;
-            schemas[generation] = await JsonSchema.FromJsonAsync(schema.ToJson());
+            schemas[generation] = await JsonSchema.FromJsonAsync(schema.ToSchemaJson());
         }
         return new(
             readModel.Id,

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.ReadModels;
 
@@ -45,7 +46,7 @@ public static class ReadModelDefinitionExtensions
         foreach (var (generation, schema) in definition.Schemas)
         {
             if (!other.Schemas.TryGetValue(generation, out var otherSchema) ||
-                !string.Equals(schema.ToJson(), otherSchema.ToJson(), StringComparison.Ordinal))
+                !schema.HasSameContentAs(otherSchema))
             {
                 return false;
             }
