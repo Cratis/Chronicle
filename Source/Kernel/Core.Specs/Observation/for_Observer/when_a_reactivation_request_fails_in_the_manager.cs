@@ -22,7 +22,7 @@ public class when_a_reactivation_request_fails_in_the_manager : given.a_gone_ret
                 _faultReached = true;
                 throw new InvalidOperationException("Validation failed");
             });
-        _error = await Catch.Exception(async () => await DeliverRetries());
+        _error = await Catch.Exception(DeliverRetries);
     }
 
     [Fact] void should_deliver_one_request_to_the_manager() => _deliveredRetries.ShouldEqual(1);

@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-
 namespace Cratis.Chronicle.Observation.for_Observer;
 
 public class when_a_reactivation_request_reaches_the_manager_with_other_retired_namespaces : given.a_gone_retired_webhook_with_a_manager

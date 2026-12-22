@@ -17,7 +17,7 @@ public class when_a_webhook_reactivation_retry_cannot_be_registered : given.a_go
     async Task Because()
     {
         _validationUnavailable = true;
-        _error = await Catch.Exception(async () => await Reregister());
+        _error = await Catch.Exception(Reregister);
     }
 
     [Fact] void should_fail_the_registration() => _error.ShouldBeSame(_failure);
