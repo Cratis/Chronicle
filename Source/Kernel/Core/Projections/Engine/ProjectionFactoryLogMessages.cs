@@ -37,9 +37,6 @@ internal static partial class ProjectionFactoryLogMessages
     [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' declares children inside nested object '{NestedPath}', which is not supported; its child subscriptions were not created.")]
     internal static partial void NestedChildrenNotSupported(this ILogger<ProjectionFactory> logger, string projectionId, string nestedPath);
 
-    [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' declares a join inside nested object '{NestedPath}' under children, which is not supported; its join subscriptions were not created.")]
-    internal static partial void NestedJoinInChildrenNotSupported(this ILogger<ProjectionFactory> logger, string projectionId, string nestedPath);
-
     [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' declares remove via join inside nested object '{NestedPath}', which is not supported; its removal subscriptions were not created.")]
     internal static partial void NestedRemovalViaJoinNotSupported(this ILogger<ProjectionFactory> logger, string projectionId, string nestedPath);
 
