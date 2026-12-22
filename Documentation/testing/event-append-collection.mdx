@@ -46,6 +46,7 @@ Each entry in `All` pairs the event passed to the append with the operation's ou
 | `Event.Context.SequenceNumber` | `EventSequenceNumber` | Assigned position, or unavailable for a failed append |
 | `Event.Context.CorrelationId` | `CorrelationId` | The append's correlation ID |
 | `Event.Context.Causation` | `IEnumerable<Causation>` | The causation chain active at the time of the append |
+| `SubmittedTags` | `IReadOnlyList<string>?` | String tags in submission order, with duplicates retained: static event-type tags, per-event tags, then call tags. Single-source batches share the distinct static tags of all event types in the batch. Named tags are on `Event.Context.NamedTags`. An empty list means the event was submitted without string tags; `null` means the tags were not captured. |
 | `Result` | `AppendResult` | The outcome of the append operation |
 | `Result.IsSuccess` | `bool` | `true` when there are no constraint violations, concurrency violations, or errors |
 | `Result.SequenceNumber` | `EventSequenceNumber` | Assigned sequence number; `EventSequenceNumber.Unavailable` when the append failed |
