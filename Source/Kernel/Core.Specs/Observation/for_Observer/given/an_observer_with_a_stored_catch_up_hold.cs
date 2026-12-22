@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Observation.Jobs;
-using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using JobError = Cratis.Choreography.Storage.Jobs.JobError;
@@ -27,7 +26,7 @@ public class an_observer_with_a_stored_catch_up_hold : an_observer_with_subscrip
     {
         _stateStorage.State = _stateStorage.State with
         {
-            CurrentState = typeof(Disconnected).FullName!,
+            RunningState = ObserverRunningState.Disconnected,
             LastHandledEventSequenceNumber = 100UL,
             NextEventSequenceNumber = _seededPosition,
             CatchingUpPartitions = new HashSet<Key> { _partition },
