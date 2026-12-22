@@ -11,7 +11,7 @@ public class when_recording_only_the_route_template_with_explicit_placement_afte
     async Task Because() => await SendRequestWithPersonalData();
 
     [Fact] void should_reach_the_endpoint() => _response.StatusCode.ShouldEqual(HttpStatusCode.OK);
-    [Fact] void should_record_only_the_method_and_route_template() => _causationProperties.Keys.ShouldContainOnly(CausationMiddleware.CausationMethodProperty, CausationMiddleware.CausationRouteTemplateProperty);
-    [Fact] void should_record_the_method() => _causationProperties[CausationMiddleware.CausationMethodProperty].ShouldEqual("GET");
-    [Fact] void should_record_the_route_template() => _causationProperties[CausationMiddleware.CausationRouteTemplateProperty].ShouldEqual(Template);
+    [Fact] void should_record_only_the_method_and_route_template() => _causationProperties.Keys.ShouldContainOnly("method", "routeTemplate");
+    [Fact] void should_record_the_method() => _causationProperties["method"].ShouldEqual("GET");
+    [Fact] void should_record_the_route_template() => _causationProperties["routeTemplate"].ShouldEqual(Template);
 }

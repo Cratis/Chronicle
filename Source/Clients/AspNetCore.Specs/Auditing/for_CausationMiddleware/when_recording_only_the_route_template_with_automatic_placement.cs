@@ -11,5 +11,5 @@ public class when_recording_only_the_route_template_with_automatic_placement : g
     async Task Because() => await SendRequestWithPersonalData();
 
     [Fact] void should_reach_the_endpoint() => _response.StatusCode.ShouldEqual(HttpStatusCode.OK);
-    [Fact] void should_record_only_the_method_because_routing_has_not_run() => _causationProperties.Keys.ShouldContainOnly(CausationMiddleware.CausationMethodProperty);
+    [Fact] void should_record_only_the_method_because_routing_has_not_run() => _causationProperties.Keys.ShouldContainOnly("method");
 }

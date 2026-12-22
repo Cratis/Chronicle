@@ -7,6 +7,6 @@ public class when_recording_only_the_route_template_without_a_matched_endpoint :
 {
     async Task Because() => await _middleware.InvokeAsync(_httpContext);
 
-    [Fact] void should_record_only_the_method() => _causationProperties.Keys.ShouldContainOnly(CausationMiddleware.CausationMethodProperty);
-    [Fact] void should_record_the_method() => _causationProperties[CausationMiddleware.CausationMethodProperty].ShouldEqual(Method);
+    [Fact] void should_record_only_the_method() => _causationProperties.Keys.ShouldContainOnly("method");
+    [Fact] void should_record_the_method() => _causationProperties["method"].ShouldEqual(Method);
 }

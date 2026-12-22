@@ -27,7 +27,7 @@ public class when_recording_only_the_route_template : given.a_route_template_onl
 
     async Task Because() => await _middleware.InvokeAsync(_httpContext);
 
-    [Fact] void should_record_only_the_method_and_route_template() => _causationProperties.Keys.ShouldContainOnly(CausationMiddleware.CausationMethodProperty, CausationMiddleware.CausationRouteTemplateProperty);
-    [Fact] void should_record_the_method() => _causationProperties[CausationMiddleware.CausationMethodProperty].ShouldEqual(Method);
-    [Fact] void should_record_the_route_template() => _causationProperties[CausationMiddleware.CausationRouteTemplateProperty].ShouldEqual(Template);
+    [Fact] void should_record_only_the_method_and_route_template() => _causationProperties.Keys.ShouldContainOnly("method", "routeTemplate");
+    [Fact] void should_record_the_method() => _causationProperties["method"].ShouldEqual(Method);
+    [Fact] void should_record_the_route_template() => _causationProperties["routeTemplate"].ShouldEqual(Template);
 }
