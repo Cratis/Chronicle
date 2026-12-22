@@ -19,7 +19,9 @@ public static class JsonSchemaCompatibilityExtensions
     static readonly string[] _protectionKeys = ["compliance", "security"];
     static readonly string[] _annotationKeywords = ["title", "description", "deprecated", "examples", "$comment", "contentEncoding"];
 
-    // The dialect markers the Cratis clients write. Clients that write none describe the same shape.
+    /// <summary>
+    /// The dialect markers the Cratis clients write. Clients that write none describe the same shape.
+    /// </summary>
     static readonly string[] _clientDialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 
     /// <summary>
