@@ -101,6 +101,7 @@ static class EncryptedValueOperations
     /// <param name="keyIdentifier">The <see cref="EncryptionKeyIdentifier"/> the value was encrypted under.</param>
     /// <param name="value">The <see cref="JsonNode"/> to decrypt.</param>
     /// <param name="strict">Whether a missing key must fail instead of returning an empty value.</param>
+    /// <param name="throwWhenUnavailable">Whether an unreachable key store must fail instead of returning an empty value.</param>
     /// <returns>The decrypted <see cref="JsonNode"/>.</returns>
     /// <exception cref="MissingEncryptionKey">Strict release cannot find the confidentiality key.</exception>
     public static async Task<JsonNode> Release(
@@ -110,7 +111,8 @@ static class EncryptedValueOperations
         EventStoreNamespaceName eventStoreNamespace,
         EncryptionKeyIdentifier keyIdentifier,
         JsonNode value,
-        bool strict = false)
+        bool strict = false,
+        bool throwWhenUnavailable = false)
     {
         // A value carrying none of this encryption's shape was never protected under this key - display-only
         // resolution, or data written before the property was marked - so releasing it is a pass-through rather
@@ -123,7 +125,7 @@ static class EncryptedValueOperations
         if (strict) VerifySignedIdentity(encrypted, new(eventStore, eventStoreNamespace, keyIdentifier));
         using var scope = ReleaseKeys.BeginScope();
         var release = new ProtectedValueRelease(encryptionKeyStore, encryption, (eventStore, eventStoreNamespace, keyIdentifier), encrypted);
-        var released = strict ? await release.Release() : await release.ReleaseOrEmpty();
+        var released = strict || throwWhenUnavailable ? await release.Release() : await release.ReleaseOrEmpty();
 
         // Unlike PII, an [Encrypted] key is never deleted, so a missing key here is not an erasure outcome - it
         // means the value was encrypted by a process this store has no record of (a restored backup pointed at a

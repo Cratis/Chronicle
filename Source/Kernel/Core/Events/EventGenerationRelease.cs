@@ -37,11 +37,15 @@ public class EventGenerationRelease(
 
     /// <inheritdoc/>
     public Task<AppendedEvent[]> Release(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
-        Release(eventStore, new(pins, schemas), events, strict: false);
+        Release(eventStore, new(pins, schemas), events, Audience.Kernel);
 
     /// <inheritdoc/>
     public Task<AppendedEvent[]> ReleaseStrict(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
-        Release(eventStore, new(pins, schemas), events, strict: true);
+        Release(eventStore, new(pins, schemas), events, Audience.Forwarding);
+
+    /// <inheritdoc/>
+    public Task<AppendedEvent[]> ReleaseForDelivery(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
+        Release(eventStore, new(pins, schemas), events, Audience.OutsideKernel);
 
     static (string Content, EventHash Hash) GetRevisionContent(AppendedEvent @event, EventType revisionType)
     {
@@ -64,8 +68,10 @@ public class EventGenerationRelease(
         return (content, @event.GenerationalHashes.GetValueOrDefault((int)revisionType.Generation.Value, EventHash.NotSet));
     }
 
-    async Task<AppendedEvent[]> Release(EventStoreName eventStore, DeliverySchemas delivery, IEnumerable<AppendedEvent> events, bool strict)
+    async Task<AppendedEvent[]> Release(EventStoreName eventStore, DeliverySchemas delivery, IEnumerable<AppendedEvent> events, Audience audience)
     {
+        var strict = audience == Audience.Forwarding;
+        var outsideKernel = audience == Audience.OutsideKernel;
         using var batchScope = strict ? ReleaseKeys.BeginScope() : null;
         var pinsById = delivery.Pins.Distinct().ToDictionary(_ => _.Id);
         var schemas = delivery.Schemas;
@@ -92,33 +98,49 @@ public class EventGenerationRelease(
                 throw new PinnedEventTypeGenerationUnavailable(pin);
             }
 
-            releasedEvents.Add(await ReleasePinnedWithHistory(@event, pin, definition, schema.Schema));
+            try
+            {
+                releasedEvents.Add(await ReleasePinnedWithHistory(@event, pin, definition, schema.Schema));
+            }
+            catch (Exception exception) when (outsideKernel && ProtectedContentUnavailable.IsCausedByKeyStore(exception))
+            {
+                throw new ProtectedContentUnavailable(@event.Context.EventType.Id, @event.Context.SequenceNumber);
+            }
         }
 
         return strict ? await ReleaseKeys.Complete(releasedEvents.ToArray) : releasedEvents.ToArray();
 
         async Task<AppendedEvent[]> ReleaseUnpinned(AppendedEvent @event)
         {
-            if (!strict)
+            if (audience == Audience.Kernel)
             {
                 return await eventCompliance.Release([@event], schemas);
             }
 
+            // Erasure can only be established with the schema of the stored generation.
             await eventTypes.EnsureSchemasFor(schemas, [@event]);
-            return await eventCompliance.ReleaseStrict([@event], schemas);
+            return outsideKernel
+                ? await eventCompliance.ReleaseForDelivery([@event], schemas)
+                : await eventCompliance.ReleaseStrict([@event], schemas);
         }
 
         async Task<AppendedEvent> ReleasePinnedWithHistory(AppendedEvent @event, EventType pin, EventTypeDefinition definition, JsonSchema schema)
         {
             using var releaseScope = ReleaseKeys.BeginScope();
             await eventTypes.EnsureSchemasFor(schemas, [@event]);
-            var released = await ReleasePinned(@event, eventStore, pin, definition, schema, protectedMigrations, strict);
-            released = strict ? await eventCompliance.ReleaseHistoryStrict(released, schemas) : await eventCompliance.ReleaseHistory(released, schemas);
+            var released = await ReleasePinned(@event, eventStore, pin, definition, schema, protectedMigrations, new(schemas, audience));
+
+            // A delivery outside the kernel has its history released, or withheld, together with its content.
+            if (!outsideKernel)
+            {
+                released = strict ? await eventCompliance.ReleaseHistoryStrict(released, schemas) : await eventCompliance.ReleaseHistory(released, schemas);
+            }
+
             return await ReleaseKeys.Complete(() => released);
         }
     }
 
-    async Task<AppendedEvent> ReleasePinned(AppendedEvent @event, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, JsonSchema schema, ProtectedEventTypeMigrations protectedMigrations, bool strict)
+    async Task<AppendedEvent> ReleasePinned(AppendedEvent @event, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, JsonSchema schema, ProtectedEventTypeMigrations protectedMigrations, ContentDelivery contentDelivery)
     {
         var deliverySource = GetRevisionDeliverySource(@event, definition, pin);
         if (deliverySource.Context.EventType.Generation == pin.Generation)
@@ -136,13 +158,22 @@ public class EventGenerationRelease(
             return await ReleaseContent(selected);
         }
 
+        // Migration does not report erasure, so for a delivery outside the kernel establish it from what was stored.
+        var established = contentDelivery.Audience == Audience.OutsideKernel ? await ReleaseContent(deliverySource) : null;
+
         // The migration released the content; fill using the target's effective protection from the same definition.
         var migrated = await ReleaseMigrated(@event, deliverySource, eventStore, pin, definition, protectedMigrations);
-        return _contentDefaults.Fill(migrated, GenerationProtectionSchemas.For(definition, pin.Generation));
+        var filled = _contentDefaults.Fill(migrated, GenerationProtectionSchemas.For(definition, pin.Generation));
+        return established is null
+            ? filled
+            : established with { Content = filled.Content, Context = established.Context with { EventType = pin, Hash = EventHash.NotSet } };
 
-        Task<AppendedEvent> ReleaseContent(AppendedEvent selected) => strict
-            ? eventCompliance.ReleaseStrict(selected, schema)
-            : eventCompliance.Release(selected, schema);
+        async Task<AppendedEvent> ReleaseContent(AppendedEvent selected) => contentDelivery.Audience switch
+        {
+            Audience.Forwarding => await eventCompliance.ReleaseStrict(selected, schema),
+            Audience.OutsideKernel => (await eventCompliance.ReleaseForDelivery([selected], contentDelivery.Schemas)).Single(),
+            _ => await eventCompliance.Release(selected, schema)
+        };
     }
 
     async Task<AppendedEvent> ReleaseMigrated(AppendedEvent @event, AppendedEvent deliverySource, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, ProtectedEventTypeMigrations protectedMigrations)
@@ -196,5 +227,14 @@ public class EventGenerationRelease(
         };
     }
 
+    enum Audience
+    {
+        Kernel = 0,
+        Forwarding = 1,
+        OutsideKernel = 2
+    }
+
     readonly record struct DeliverySchemas(IEnumerable<EventType> Pins, IDictionary<EventType, EventTypeSchema> Schemas);
+
+    readonly record struct ContentDelivery(IDictionary<EventType, EventTypeSchema> Schemas, Audience Audience);
 }

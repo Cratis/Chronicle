@@ -69,4 +69,9 @@ public class EncryptedNamespaceValueHandler(
     /// <inheritdoc/>
     public Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
         EncryptedValueOperations.Release(encryptionKeyStore, encryption, eventStore, eventStoreNamespace, EncryptedValueKeyIdentifiers.ForNamespace(), value);
+
+    /// <inheritdoc/>
+    /// <remarks>Never reports erasure, and lets an unreachable key store fail so the caller decides what it means.</remarks>
+    public async Task<(JsonNode Value, bool IsErased)> ReleaseReportingErasure(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
+        (await EncryptedValueOperations.Release(encryptionKeyStore, encryption, eventStore, eventStoreNamespace, EncryptedValueKeyIdentifiers.ForNamespace(), value, throwWhenUnavailable: true), false);
 }

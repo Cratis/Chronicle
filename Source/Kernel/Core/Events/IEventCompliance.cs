@@ -94,4 +94,13 @@ public interface IEventCompliance
     /// <returns>The event with released and filled history.</returns>
     internal Task<AppendedEvent> ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
         ReleaseHistory(@event, eventTypeSchemas);
+
+    /// <summary>
+    /// Release events for delivery outside the kernel: to client reactors, client reducers and webhooks.
+    /// </summary>
+    /// <param name="events">The events to release.</param>
+    /// <param name="eventTypeSchemas">The schemas of the event types.</param>
+    /// <returns>The released events. An erased or redacted event carries no revision history, generations or hashes.</returns>
+    /// <exception cref="ProtectedContentUnavailable">The encryption key store could not answer.</exception>
+    Task<AppendedEvent[]> ReleaseForDelivery(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas);
 }

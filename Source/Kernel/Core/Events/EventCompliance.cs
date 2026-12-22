@@ -35,7 +35,8 @@ public class EventCompliance(
         Lenient = 0,
         Strict = 1,
         ReportErasure = 2,
-        PublicRead = 3
+        PublicRead = 3,
+        Delivery = 4
     }
 
     /// <inheritdoc/>
@@ -83,6 +84,11 @@ public class EventCompliance(
     public Task<AppendedEvent[]> ReleaseForPublicRead(
         IEnumerable<AppendedEvent> events,
         IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => ReleaseBatch(events, eventTypeSchemas, ReleaseMode.PublicRead);
+
+    /// <inheritdoc/>
+    public Task<AppendedEvent[]> ReleaseForDelivery(
+        IEnumerable<AppendedEvent> events,
+        IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => ReleaseBatch(events, eventTypeSchemas, ReleaseMode.Delivery);
 
     /// <inheritdoc/>
     public Task<AppendedEvent[]> ReleaseStrict(
@@ -184,10 +190,13 @@ public class EventCompliance(
     async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode, bool fillRecordedDefaults = false)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
-        var omitErased = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure;
+        var omitErased = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure or ReleaseMode.Delivery;
         var hasRevisionHistory = @event.IsRevised || @event.OriginalContent.Length != 0;
         var erased = omitErased && @event.ErasedProperties.Count != 0;
-        if (@event.Context.EventType.Id == GlobalEventTypes.Redaction || (erased && hasRevisionHistory))
+
+        // A delivery outside the kernel loses the history of an erased event, whether or not it was revised.
+        bool MustWithhold() => erased && (hasRevisionHistory || mode == ReleaseMode.Delivery);
+        if (@event.Context.EventType.Id == GlobalEventTypes.Redaction || MustWithhold())
         {
             return omitErased ? WithoutHistory(@event) : @event;
         }
@@ -243,7 +252,7 @@ public class EventCompliance(
 
         // Unrevised generation variants are needed for exact-generation decision reads. Keep them
         // after erasure only if they went through the applicable protection schema.
-        var result = await ReleaseKeys.Complete(() => fenceUnavailable || (erased && hasRevisionHistory)
+        var result = await ReleaseKeys.Complete(() => fenceUnavailable || MustWithhold()
             ? WithoutHistory(@event)
             : (erased ? WithoutHashes(@event) : @event) with
             {
@@ -285,27 +294,41 @@ public class EventCompliance(
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var releasedEvents = new List<AppendedEvent>();
-        foreach (var @event in events)
+        AppendedEvent? current = null;
+        try
         {
-            var released = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure ? @event with { ErasedProperties = [] } : @event;
-            if (eventTypeSchemas.TryGetValue(@event.Context.EventType, out var schema))
+            foreach (var @event in events)
             {
-                var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema.Schema);
-                if (!effective.HasSchemaMetadata())
+                current = @event;
+                var released = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure or ReleaseMode.Delivery ? @event with { ErasedProperties = [] } : @event;
+                if (eventTypeSchemas.TryGetValue(@event.Context.EventType, out var schema))
                 {
-                    released = _contentDefaults.Fill(released, effective);
+                    var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema.Schema);
+                    if (!effective.HasSchemaMetadata())
+                    {
+                        released = _contentDefaults.Fill(released, effective);
+                    }
+                    else if (@event.Context.Subject is not null)
+                    {
+                        released = await ReleaseCurrentForBatch(@event, effective, mode);
+                    }
                 }
-                else if (@event.Context.Subject is not null)
+
+                var result = await ReleaseHistory(released, eventTypeSchemas, mode);
+                releasedEvents.Add(mode switch
                 {
-                    released = await ReleaseCurrentForBatch(@event, effective, mode);
-                }
+                    ReleaseMode.PublicRead => result with { ErasedProperties = @event.ErasedProperties },
+                    ReleaseMode.Delivery => result with { ErasedProperties = [] },
+                    _ => result
+                });
             }
 
-            var result = await ReleaseHistory(released, eventTypeSchemas, mode);
-            releasedEvents.Add(mode == ReleaseMode.PublicRead ? result with { ErasedProperties = @event.ErasedProperties } : result);
+            return await ReleaseKeys.Complete(releasedEvents.ToArray);
         }
-
-        return await ReleaseKeys.Complete(releasedEvents.ToArray);
+        catch (Exception exception) when (mode == ReleaseMode.Delivery && current is not null && ProtectedContentUnavailable.IsCausedByKeyStore(exception))
+        {
+            throw new ProtectedContentUnavailable(current.Context.EventType.Id, current.Context.SequenceNumber);
+        }
     }
 
     async Task<AppendedEvent> ReleaseCurrentForBatch(AppendedEvent @event, JsonSchema schema, ReleaseMode mode)
@@ -317,7 +340,7 @@ public class EventCompliance(
 
         try
         {
-            return await ReleaseReportingErasureResolved(@event, schema);
+            return await ReleaseReportingErasureResolved(@event, schema, mode);
         }
         catch (EncryptionKeyFenceUnavailable) when (mode == ReleaseMode.PublicRead)
         {
@@ -343,9 +366,9 @@ public class EventCompliance(
             return (null, false, true, schema with { Schema = effective });
         }
 
-        if (mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure)
+        if (mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure or ReleaseMode.Delivery)
         {
-            var released = await ReleaseContentReportingErasure(@event, effective, json!);
+            var released = await ReleaseContentReportingErasure(@event, effective, json!, mode);
             return (released.Value, released.ErasedPaths.Count != 0, true, schema with { Schema = effective });
         }
 
@@ -357,14 +380,14 @@ public class EventCompliance(
 
     Task<AppendedEvent> ReleaseReportingErasureWithEffective(AppendedEvent @event, JsonSchema effective) =>
         @event.Context.Subject is not null
-            ? ReleaseReportingErasureResolved(@event, effective)
+            ? ReleaseReportingErasureResolved(@event, effective, ReleaseMode.ReportErasure)
             : Task.FromResult(effective.HasSchemaMetadata() ? @event : _contentDefaults.Fill(@event, effective));
 
-    async Task<AppendedEvent> ReleaseReportingErasureResolved(AppendedEvent @event, JsonSchema schema)
+    async Task<AppendedEvent> ReleaseReportingErasureResolved(AppendedEvent @event, JsonSchema schema, ReleaseMode mode)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var contentAsJson = expandoObjectConverter.ToJsonObject(@event.Content, schema);
-        var released = await ReleaseContentReportingErasure(@event, schema, contentAsJson);
+        var released = await ReleaseContentReportingErasure(@event, schema, contentAsJson, mode);
 
         var releasedEvent = @event with
         {
@@ -391,7 +414,7 @@ public class EventCompliance(
         }
 
         return mode == ReleaseMode.ReportErasure
-            ? ReleaseReportingErasureResolved(@event, effective)
+            ? ReleaseReportingErasureResolved(@event, effective, mode)
             : ReleaseResolved(@event, effective, mode == ReleaseMode.Strict);
     }
 
@@ -406,8 +429,9 @@ public class EventCompliance(
         return await ReleaseKeys.Complete(() => filled);
     }
 
-    Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseContentReportingErasure(AppendedEvent @event, JsonSchema schema, JsonObject content) =>
-        complianceManager.ReleaseReportingErasedProperties(@event.Context.EventStore, @event.Context.Namespace, schema, @event.Context.Subject.Value, content);
+    Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseContentReportingErasure(AppendedEvent @event, JsonSchema schema, JsonObject content, ReleaseMode mode) => mode == ReleaseMode.Delivery
+        ? complianceManager.ReleaseReportingErasedPropertiesForDelivery(@event.Context.EventStore, @event.Context.Namespace, schema, @event.Context.Subject.Value, content)
+        : complianceManager.ReleaseReportingErasedProperties(@event.Context.EventStore, @event.Context.Namespace, schema, @event.Context.Subject.Value, content);
 
     ValueTask<JsonSchema> GetEffectiveSchema(AppendedEvent @event, EventType eventType, JsonSchema schema) =>
         schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, eventType.Id, eventType.Generation, schema);

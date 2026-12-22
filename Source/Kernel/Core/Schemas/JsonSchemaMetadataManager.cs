@@ -2,10 +2,12 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage.Compliance;
 using Cratis.DependencyInjection;
@@ -174,7 +176,14 @@ public partial class JsonSchemaMetadataManager(
     }
 
     /// <inheritdoc/>
-    public async Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseReportingErasedProperties(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
+    public Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseReportingErasedProperties(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json) =>
+        ReleaseCollectingErasedPaths(eventStore, eventStoreNamespace, schema, identifier, json, holdUnavailable: false);
+
+    /// <inheritdoc/>
+    public Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseReportingErasedPropertiesForDelivery(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json) =>
+        ReleaseCollectingErasedPaths(eventStore, eventStoreNamespace, schema, identifier, json, holdUnavailable: true);
+
+    async Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseCollectingErasedPaths(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json, bool holdUnavailable)
     {
         var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         using var scope = ReleaseKeys.BeginScope();
@@ -182,7 +191,7 @@ public partial class JsonSchemaMetadataManager(
         var erasure = new ErasedPathCollector(eventStore, keysNamespace);
         if (schema.HasSchemaMetadata())
         {
-            await WalkObject(new MetadataWalk { Identifier = identifier, ActionName = SchemaMetadataActionFailed.ReleaseAction, Action = static (_, _, value) => Task.FromResult(value), Erasure = erasure, ReleaseAddress = (eventStore, keysNamespace), LegacyTypes = new() }, schema, result, string.Empty);
+            await WalkObject(new MetadataWalk { Identifier = identifier, ActionName = SchemaMetadataActionFailed.ReleaseAction, Action = static (_, _, value) => Task.FromResult(value), Erasure = erasure, HoldUnavailable = holdUnavailable, ReleaseAddress = (eventStore, keysNamespace), LegacyTypes = new() }, schema, result, string.Empty);
         }
 
         return await ReleaseKeys.Complete<(JsonObject, IReadOnlyList<string>)>(() => (result, erasure.Paths.Order(StringComparer.Ordinal).ToArray()));
@@ -714,6 +723,12 @@ public partial class JsonSchemaMetadataManager(
 
     JsonNode? DegradeOrThrow(MetadataWalk walk, string path, JsonSchema schema, Exception exception)
     {
+        // A delivery must wait for the key store rather than continue with an empty value.
+        if (walk.HoldUnavailable && ProtectedContentUnavailable.IsCausedByKeyStore(exception))
+        {
+            ExceptionDispatchInfo.Throw(exception);
+        }
+
         var failure = new SchemaMetadataActionFailed(walk.ActionName, path, walk.Identifier, exception);
         var unrecoverable = UnrecoverableProtectedValueReporter.Find(exception);
         if (unrecoverable is not null && walk.ReleaseAddress is { } address)
@@ -746,6 +761,8 @@ public partial class JsonSchemaMetadataManager(
         public required Func<IJsonSchemaMetadataValueHandler, string, JsonNode, Task<JsonNode>> Action { get; init; }
 
         public bool StrictRelease { get; init; }
+
+        public bool HoldUnavailable { get; init; }
 
         public (EventStoreName Store, EventStoreNamespaceName Namespace)? ReleaseAddress { get; init; }
 

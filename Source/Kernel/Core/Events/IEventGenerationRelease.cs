@@ -31,4 +31,15 @@ public interface IEventGenerationRelease
     /// <param name="events">The events to deliver.</param>
     /// <returns>The selected and released events.</returns>
     Task<AppendedEvent[]> ReleaseStrict(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events);
+
+    /// <summary>
+    /// Release events pinned to generations for delivery outside the kernel.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="pins">The pinned event types.</param>
+    /// <param name="schemas">The schemas of the event types.</param>
+    /// <param name="events">The events to release.</param>
+    /// <returns>The released events. An erased or redacted event carries no revision history, generations or hashes.</returns>
+    /// <exception cref="ProtectedContentUnavailable">The encryption key store could not answer.</exception>
+    Task<AppendedEvent[]> ReleaseForDelivery(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events);
 }

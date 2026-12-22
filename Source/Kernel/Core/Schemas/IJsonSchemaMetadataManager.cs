@@ -88,6 +88,18 @@ public interface IJsonSchemaMetadataManager
         (await Release(eventStore, eventStoreNamespace, schema, identifier, json), []);
 
     /// <summary>
+    /// Release protected values for delivery outside the kernel, reporting the paths confirmed erased.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the values are released for.</param>
+    /// <param name="eventStoreNamespace">The <see cref="EventStoreNamespaceName"/> the values are released for.</param>
+    /// <param name="schema">The <see cref="JsonSchema"/> describing the content.</param>
+    /// <param name="identifier">The identifier the values were protected under.</param>
+    /// <param name="json">The content to release.</param>
+    /// <returns>The released content and the erased property paths.</returns>
+    /// <remarks>Fails when the key store cannot answer, rather than releasing an empty value.</remarks>
+    Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseReportingErasedPropertiesForDelivery(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json);
+
+    /// <summary>
     /// Releases a document without substituting empty values for unavailable protected content.
     /// </summary>
     /// <param name="eventStore">The event store.</param>

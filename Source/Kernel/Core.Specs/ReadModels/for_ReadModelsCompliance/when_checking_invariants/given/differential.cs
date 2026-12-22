@@ -221,6 +221,9 @@ public static class differential
 
         public Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json) =>
             manager.Release(eventStore, eventStoreNamespace, schema, identifier, json);
+
+        public Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseReportingErasedPropertiesForDelivery(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json) =>
+            manager.ReleaseReportingErasedPropertiesForDelivery(eventStore, eventStoreNamespace, schema, identifier, json);
     }
 
     sealed class erased_release(PIICompliancePropertyValueHandler handler, IEncryption encryption) : IJsonSchemaMetadataValueHandler
