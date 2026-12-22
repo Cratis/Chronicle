@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
@@ -41,7 +42,7 @@ namespace Cratis.Chronicle.Connections;
 /// <summary>
 /// Represents an implementation of <see cref="IChronicleConnection"/>.
 /// </summary>
-public sealed class ChronicleConnection : IChronicleConnection, IChronicleServicesAccessor, IGetServicesAsynchronously, IKernelCapabilities, IKernelServerVersion, IConnectionKeepAlive
+public sealed class ChronicleConnection : IChronicleConnection, IChronicleServicesAccessor, IGetServicesAsynchronously, IKernelCapabilities, IKernelServerVersion, IKernelCompatibilityCheck, IConnectionKeepAlive
 {
     /// <summary>
     /// How many times in a row resolving the servers fails before it is logged as an error rather than a warning.
@@ -49,6 +50,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     internal const int ResolutionFailuresBeforeError = 10;
 
     static readonly TimeSpan _startGracePeriod = TimeSpan.FromMilliseconds(100);
+    static readonly CompatibilityState _unknownCompatibility = new([], false, null);
 
     readonly ChronicleConnectionString _connectionString;
     readonly int _connectTimeout;
@@ -76,7 +78,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     ConnectGate _connectGate = new();
     Task _tokenRefresh = Task.CompletedTask;
     ChronicleServerAddress? _currentServerAddress;
-    Version? _serverVersion;
+    volatile CompatibilityState _compatibility = _unknownCompatibility;
 #pragma warning disable CA2213 // Disposal uses local snapshots detached under _attemptGate.
     GrpcChannel? _channel;
     IDisposable? _keepAliveSubscription;
@@ -299,13 +301,16 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     public ChronicleServerAddress CurrentServerAddress => _currentServerAddress ?? _connectionString.ServerAddress;
 
     /// <inheritdoc/>
-    public IReadOnlyCollection<string> Capabilities { get; private set; } = [];
+    public IReadOnlyCollection<string> Capabilities => _compatibility.Capabilities;
 
     /// <inheritdoc/>
-    public bool CapabilitiesAreKnown { get; private set; }
+    public bool CapabilitiesAreKnown => _compatibility.CapabilitiesAreKnown;
 
     /// <inheritdoc/>
-    Version? IKernelServerVersion.ServerVersion => _serverVersion;
+    Version? IKernelServerVersion.ServerVersion => _compatibility.ServerVersion;
+
+    /// <inheritdoc/>
+    bool IKernelCompatibilityCheck.IsSkipped => _skipCompatibilityCheck;
 
     /// <inheritdoc/>
     bool IConnectionKeepAlive.IsSkipped => _skipKeepAlive;
@@ -515,9 +520,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// </remarks>
     internal async Task CheckCompatibility(IConnectionService connectionService)
     {
-        Capabilities = [];
-        CapabilitiesAreKnown = false;
-        _serverVersion = null;
+        _compatibility = _unknownCompatibility;
         CompatibilityResponse response;
 
         try
@@ -535,7 +538,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             // A server from before the check moved server-side does not have this method. Fall back to the older
             // exchange it does have, so upgrading the client does not silently drop the check against those servers.
             // Such a server predates the capabilities handshake, so it is known to advertise no capabilities.
-            CapabilitiesAreKnown = true;
+            _compatibility = new([], true, null);
             await CheckCompatibilityAgainstOlderServer(connectionService);
             return;
         }
@@ -565,9 +568,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             throw new IncompatibleServerException(message);
         }
 
-        Capabilities = response.Capabilities.ToArray();
-        _serverVersion = Version.TryParse(response.ServerVersion, out var version) ? version : null;
-        CapabilitiesAreKnown = true;
+        var serverVersion = Version.TryParse(response.ServerVersion, out var version) ? version : null;
+        _compatibility = new(response.Capabilities.ToImmutableArray(), true, serverVersion);
         _logger.CompatibilityCheckPassed(ChronicleClientIdentity.Version, ChronicleClientIdentity.ProtocolVersion, response.ServerVersion, response.ServerProtocolVersion);
     }
 
@@ -1867,4 +1869,12 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             _sessionResetPolicy.SessionDropped(droppedId);
         }
     }
+
+    /// <summary>
+    /// The capability check result, published as one snapshot so a reconnect never clears the capabilities before clearing the known flag.
+    /// </summary>
+    /// <param name="Capabilities">The capabilities advertised by the kernel.</param>
+    /// <param name="CapabilitiesAreKnown">Whether compatibility checking established the kernel's capabilities.</param>
+    /// <param name="ServerVersion">The kernel version, if available.</param>
+    sealed record CompatibilityState(IReadOnlyCollection<string> Capabilities, bool CapabilitiesAreKnown, Version? ServerVersion);
 }
