@@ -15,8 +15,8 @@ public class when_describing_a_refusal
     [Fact]
     public void should_say_what_to_do_about_a_hierarchy() =>
         new DecisionReadRefused(DecisionReadRefusalReason.Hierarchy, typeof(Model)).Message.ShouldEqual(
-            $"Decision read of '{typeof(Model)}' was refused: Hierarchy. The projection has children or nested objects, and a decision read only folds flat projections. " +
-            "Read a read model whose projection has no children or nested objects instead.");
+            $"Decision read of '{typeof(Model)}' was refused: Hierarchy. This projection hierarchy is not supported for this decision read. " +
+            "Decision reads support source-keyed nested objects on the root and direct children of a root with no event types of its own. A root with its own events cannot also have children.");
 
     record Model;
 }

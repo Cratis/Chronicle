@@ -55,7 +55,7 @@ Each attempt captures tail positions and folds the key's history of the model's 
 
 ## Why was my decision read refused?
 
-Check the typed reason on `DecisionReadRefused`. For a .NET projection, start with a flat model keyed by event source and an `Id` property that is a string or GUID. Joins, child collections and keys derived from other values are refused because the client cannot derive an exact guard for them.
+Check the typed reason on `DecisionReadRefused`. For a .NET projection, start with a model keyed by event source and an `Id` property that is a string or canonical GUID. Joins and keys derived from other values are refused because the client cannot derive an exact guard for them. Some hierarchies qualify: see [Admitted projections](../read-models/decision-reads.mdx#admitted-projections).
 
 Classic reducers cannot have filters or constructor dependencies other than `ILogger<T>`. Self-reducing read models are exempt from that dependency restriction, but not from the filter restriction. See [admitted projections](../read-models/decision-reads.mdx#admitted-projections) and [reducers](../read-models/decision-reads.mdx#reducers) for the full admission rules.
 

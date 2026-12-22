@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering_f
 /// A projection stored before registrants were recorded cannot be attributed to any application, so no
 /// application's full set may retire it.
 /// </summary>
-public class and_a_stored_projection_has_no_recorded_registrant : given.a_projections_manager_grain
+public class and_a_stored_projection_has_no_recorded_registrant : given.a_projections_manager_with_claim_based_retirement
 {
     ProjectionDefinition _mine;
     ProjectionDefinition _legacy;

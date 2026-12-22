@@ -252,6 +252,11 @@ public static class WellKnownCollectionNames
     public const string ProjectionDefinitions = "projections";
 
     /// <summary>
+    /// The collection that holds the recorded registrant of each projection.
+    /// </summary>
+    public const string ProjectionRegistrants = "projection-registrants";
+
+    /// <summary>
     /// The collection that holds the definitions of constraints.
     /// </summary>
     public const string Constraints = "constraints";

@@ -115,6 +115,48 @@ public static class JsonSchemaCompatibilityExtensions
     }
 
     /// <summary>
+    /// Retains stored properties, including their protection metadata, that a client submits as default-only.
+    /// </summary>
+    /// <param name="stored">The stored schema.</param>
+    /// <param name="generated">The incoming schema.</param>
+    /// <returns>The incoming schema with only its default-only properties refined.</returns>
+    /// <remarks>
+    /// Unlike <see cref="MorePrecise"/>, a removed nullable format marker is a change and is kept as submitted.
+    /// Use this for schemas that may change without a new generation.
+    /// </remarks>
+    public static JsonSchema RetainingPreciseProperties(this JsonSchema stored, JsonSchema generated)
+    {
+        var generatedNode = JsonNode.Parse(generated.ToJson())!.AsObject();
+        DefaultOnlyPropertyRefinement.RetainPreciseProperties(JsonNode.Parse(stored.ToJson()), generatedNode);
+        return new JsonSchema(generatedNode);
+    }
+
+    /// <summary>
+    /// Restores the complete declaration of default-only properties whose precise declaration carries protection metadata.
+    /// </summary>
+    /// <param name="legacy">The schema with default-only properties.</param>
+    /// <param name="precise">The precise schema of the same type.</param>
+    /// <returns>The legacy schema with its protected properties described precisely. Other properties keep the legacy shape.</returns>
+    /// <remarks>
+    /// The declaration is restored as a whole because the metadata can sit below the property, on the items of a collection for instance.
+    /// </remarks>
+    public static JsonSchema RestoringProtectedProperties(this JsonSchema legacy, JsonSchema precise)
+    {
+        var restored = JsonNode.Parse(legacy.ToJson())!.AsObject();
+        DefaultOnlyPropertyRefinement.RestoreProtectedProperties(JsonNode.Parse(precise.ToJson()), restored);
+        return new JsonSchema(restored);
+    }
+
+    /// <summary>
+    /// Finds default-only properties whose precise declaration carries protection metadata.
+    /// </summary>
+    /// <param name="legacy">The schema with default-only properties.</param>
+    /// <param name="precise">The precise schema of the same type.</param>
+    /// <returns>The schema paths of the properties.</returns>
+    public static IEnumerable<string> UnprotectedPropertyPaths(this JsonSchema legacy, JsonSchema precise) =>
+        DefaultOnlyPropertyRefinement.UnprotectedProperties(JsonNode.Parse(precise.ToJson()), JsonNode.Parse(legacy.ToJson())).Select(pair => pair.Path);
+
+    /// <summary>
     /// Checks whether existing protection metadata is retained in an incoming schema.
     /// </summary>
     /// <param name="stored">The stored schema.</param>

@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering_f
 /// Several applications share one event store and each registers its own full set. A full set from one of them
 /// must not retire the projections another application registered, which is not part of its set.
 /// </summary>
-public class and_another_application_registered_the_stored_projection : given.a_projections_manager_grain
+public class and_another_application_registered_the_stored_projection : given.a_projections_manager_with_claim_based_retirement
 {
     ProjectionDefinition _mine;
     ProjectionDefinition _theirs;

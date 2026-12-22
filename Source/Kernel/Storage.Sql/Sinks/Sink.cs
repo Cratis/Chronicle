@@ -153,7 +153,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         ILogger<Sink> logger,
         Func<Task<IEnumerable<ReadModelDefinition>>>? registeredReadModels)
     {
-        SinkProvenanceNames.EnsureNotReserved(readModel.ContainerName);
+        SinkProvenanceSchema.EnsureNotReserved(readModel.ContainerName);
         _logger = logger;
         _registeredReadModels = registeredReadModels;
         _telemetry = SqlStorageTelemetry.For(database);
@@ -255,7 +255,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             return SinkWriteResult.Applied(await ApplyGuardedUpsert(key, changeset, eventSequenceNumber));
         }
 
-        if (mode == SinkWriteMode.ExactlyOnce && IsExactlyOnceWrite(changeset, eventSequenceNumber) && await CanGuaranteeExactlyOnceWrites())
+        if (mode == SinkWriteMode.ExactlyOnce && IsExactlyOnceWrite(changeset, eventSequenceNumber) && await CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document))
         {
             return await ApplyExactlyOnce(key, changeset, eventSequenceNumber);
         }
@@ -535,8 +535,9 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
                 // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild. The
                 // positions go last: a write that commits in between keeps its row and loses its position, which hides nothing. The
                 // first such write also creates the table, so look for it only now. A statement on a missing table would abort.
-                if (await AppliedPositionsExist(context))
+                if (await HasAppliedPositionsTable(context))
                 {
+                    await RootJoinPositionsFor(context, table).ExecuteDeleteAsync();
                     await positions.Clear();
                     if (string.Equals(table, _tableName, StringComparison.Ordinal))
                     {
@@ -582,6 +583,9 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             }
 
             var removesTable = !belongsToAnotherReplay && !backupNameWasReused && !reachesReadModelTable;
+
+            // Probe the catalog rather than trying a missing ledger inside the drop transaction.
+            var hasPositions = removesTable && await HasAppliedPositionsTable(scope.DbContext);
             if (removesTable)
             {
                 await ExecuteDdl(scope, BuildDropSql(scope, physicalName));
@@ -593,15 +597,9 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // are idempotent if a commit acknowledgment is lost and the strategy repeats this body.
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
 
-            // Removing a container forgets what was applied to it. Never try a missing table inside the drop transaction.
-            if (removesTable && await AppliedPositionsExist(scope.DbContext))
+            if (hasPositions)
             {
-                var positions = PositionsOf(scope.DbContext, physicalName);
-                await positions.Clear();
-                if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
-                {
-                    await positions.ClearFromEarlierReleases();
-                }
+                await ClearDroppedTablePositions(scope.DbContext, physicalName, revertName, truncatedName);
             }
 
             await transaction.CommitAsync();

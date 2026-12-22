@@ -46,7 +46,7 @@ public class when_reading_with_erased_properties : Specification
         cursor.MoveNext().Returns(true, false, true, false);
         cursor.Current.Returns([_stored]);
         _compliance.ReleaseReportingErasure(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>()).Returns([_stored with { ErasedProperties = ["contacts[0].email"] }]);
-        _compliance.Release(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>()).Returns([_stored]);
+        _compliance.ReleaseForPublicRead(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>()).Returns([_stored]);
     }
 
     async Task Because()

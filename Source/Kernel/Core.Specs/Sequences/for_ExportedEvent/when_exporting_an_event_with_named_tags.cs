@@ -48,7 +48,7 @@ public class when_exporting_an_event_with_named_tags : Specification
         cursor.MoveNext().Returns(true, false);
         cursor.Current.Returns([appendedEvent]);
         eventSequence.GetPage(Arg.Any<EventSequenceQueryCriteria>(), 0, int.MaxValue, Arg.Any<EventSequenceQuerySort>()).Returns(cursor);
-        compliance.Release(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>())
+        compliance.ReleaseForPublicRead(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>())
             .Returns(call => Task.FromResult(call.ArgAt<IEnumerable<Concepts.Events.AppendedEvent>>(0).ToArray()));
         queryContextManager.Current.Returns(QueryContext.NotSet);
 
