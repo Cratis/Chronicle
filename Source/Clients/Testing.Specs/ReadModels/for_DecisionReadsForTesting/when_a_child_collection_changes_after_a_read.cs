@@ -18,17 +18,17 @@ public class when_a_child_collection_changes_after_a_read : Specification
     {
         _store = new EventStoreForTesting(null, new InMemoryClientArtifactsProvider
         {
-            EventTypes = [typeof(LineAdded)],
+            EventTypes = [typeof(DecisionLineAdded)],
             ModelBoundProjections = [typeof(Lines)]
         });
-        (await _store.EventLog.Append("order", new LineAdded("one", "first"))).IsSuccess.ShouldBeTrue();
-        (await _store.EventLog.Append("other-order", new LineAdded("one", "other"))).IsSuccess.ShouldBeTrue();
+        (await _store.EventLog.Append("order", new DecisionLineAdded("one", "first"))).IsSuccess.ShouldBeTrue();
+        (await _store.EventLog.Append("other-order", new DecisionLineAdded("one", "other"))).IsSuccess.ShouldBeTrue();
     }
 
     async Task Because()
     {
         _read = await _store.GetDecisionReads().GetDetached<Lines>("order");
-        (await _store.EventLog.Append("order", new LineAdded("two", "second"))).IsSuccess.ShouldBeTrue();
+        (await _store.EventLog.Append("order", new DecisionLineAdded("two", "second"))).IsSuccess.ShouldBeTrue();
         _conflict = (await _store.EventLog.AppendMany([], guardedBy: [_read])).ConcurrencyViolations.Any();
     }
 
@@ -38,10 +38,10 @@ public class when_a_child_collection_changes_after_a_read : Specification
     [Fact] void should_refuse_an_append_after_the_collection_changed() => _conflict.ShouldBeTrue();
 
     [EventType]
-    public record LineAdded(string LineId, string Name);
+    public record DecisionLineAdded(string LineId, string Name);
 
     public record Line(string Id, string Name);
 
     [Passive]
-    public record Lines(string Id, [ChildrenFrom<LineAdded>(key: nameof(LineAdded.LineId), identifiedBy: nameof(Line.Id), parentKey: "$eventSourceId")] IEnumerable<Line> Items);
+    public record Lines(string Id, [ChildrenFrom<DecisionLineAdded>(key: nameof(DecisionLineAdded.LineId), identifiedBy: nameof(Line.Id), parentKey: "$eventSourceId")] IEnumerable<Line> Items);
 }
