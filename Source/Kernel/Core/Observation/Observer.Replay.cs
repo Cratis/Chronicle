@@ -395,6 +395,7 @@ public partial class Observer
             else
             {
                 _partitionReplayJobs.Remove(partition);
+                await SettleReplayThatDidNotStart(partition, heldBackFrom, epochs[partition], result);
             }
         }
         catch

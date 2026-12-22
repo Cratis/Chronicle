@@ -78,7 +78,8 @@ public partial class Observer(
     IObserverGauges? observerGauges = null,
     IClusterReleases? clusterReleases = null,
     ISiloSupervisor? supervisor = null,
-    ICatchUpAdmission? catchUpAdmission = null) : StateMachine<ObserverState>, IObserver, IObserverDevelopmentReset, IRemindable, IDisposable
+    ICatchUpAdmission? catchUpAdmission = null,
+    IObserverServiceClient? observerServiceClient = null) : StateMachine<ObserverState>, IObserver, IObserverDevelopmentReset, IRemindable, IDisposable
 {
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly HashSet<JobId> _concludedCatchUpJobs = [];
@@ -603,7 +604,8 @@ public partial class Observer(
             _eventSequence,
             storage,
             CurrentPartitionHoldsVersion,
-            loggerFactory.CreateLogger<Routing>()),
+            loggerFactory.CreateLogger<Routing>(),
+            ScheduleOwnerlessReplayRepair),
 
         new Replay(
             _observerKey,

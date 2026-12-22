@@ -1,0 +1,275 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Branches;
+using Cratis.Chronicle.Concepts.Jobs;
+using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Recommendations;
+using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Observation.States;
+using Cratis.Chronicle.Recommendations;
+using Cratis.Chronicle.Releases;
+using Cratis.Chronicle.Storage.Observation;
+using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
+
+namespace Cratis.Chronicle.Observation;
+
+/// <content>
+/// Settles a partition that is held for a replay no job owns any more.
+/// </content>
+public partial class Observer
+{
+    static readonly TimeSpan _ownerlessReplayTimeout = TimeSpan.FromSeconds(20);
+    static readonly string[] _replayDidNotReport = ["The replay of this partition did not report back"];
+    readonly HashSet<Key> _ownerlessReplays = [];
+    IGrainTimer? _ownerlessReplayTimer;
+
+    void ScheduleOwnerlessReplayRepair(Key[] partitions)
+    {
+        _ownerlessReplays.UnionWith(partitions);
+        _ownerlessReplayTimer?.Dispose();
+        _ownerlessReplayTimer = this.RegisterGrainTimer(
+            RepairOwnerlessReplays,
+            new GrainTimerCreationOptions { DueTime = TimeSpan.Zero, Period = Timeout.InfiniteTimeSpan });
+    }
+
+    async Task RepairOwnerlessReplays(CancellationToken cancellationToken)
+    {
+        foreach (var partition in _ownerlessReplays.ToArray())
+        {
+            _ownerlessReplays.Remove(partition);
+            var claim = State.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionReplay);
+            if (claim is not null)
+            {
+                await RepairOwnerlessReplay(partition, claim.ResumePosition, claim.Epoch.Value);
+            }
+        }
+    }
+
+    async Task SettleReplayThatDidNotStart(Key partition, EventSequenceNumber heldBackFrom, ulong epoch, Result<JobId, StartJobError>? result)
+    {
+        if (result is null || !result.TryGetError(out var error)) return;
+
+        // A start that was not admitted stored no job; only the caller knows that.
+        if (error == StartJobError.NotAdmitted)
+        {
+            logger.OwnerlessReplayDidNotRun(partition);
+            await ReleaseRefusedPartitionReplay(partition, heldBackFrom, epoch);
+            return;
+        }
+
+        await RepairOwnerlessReplay(partition, heldBackFrom, epoch);
+    }
+
+    async Task RepairOwnerlessReplay(Key partition, EventSequenceNumber heldBackFrom, ulong epoch)
+    {
+        if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
+
+        try
+        {
+            var jobs = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs;
+            var stored = await jobs.GetJobs(new JobQuery { Take = 0 });
+            if (!stored.TryGetResult(out var all))
+            {
+                logger.KeepingOwnerlessReplayHold(partition, "JobLookupFailed");
+                return;
+            }
+
+            if (all.PartitionsHeldBy<ReplayObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition)) return;
+
+            var job = all.FirstOrDefault(_ => _.Request is ReplayObserverPartitionRequest request &&
+                request.ObserverKey == _observerKey && request.Key == partition && request.OwnershipEpoch == epoch);
+            if (job is null)
+            {
+                await RepairUnfinishedReplay(partition, null, EventSequenceNumber.First);
+                return;
+            }
+
+            await RepairReplayOfStoredJob(jobs, partition, job, epoch);
+        }
+#pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            logger.OwnerlessReplayRepairFailed(exception, partition);
+        }
+    }
+
+    async Task RepairReplayOfStoredJob(IJobStorage jobs, Key partition, JobState job, ulong epoch)
+    {
+        var request = (ReplayObserverPartitionRequest)job.Request;
+
+        // Decided from the status history: successful steps are removed, so a missing step never proves that nothing ran.
+        if (!job.WasEverPrepared())
+        {
+            logger.OwnerlessReplayDidNotRun(partition);
+            await ReleaseRefusedPartitionReplay(partition, request.HeldBackFrom, epoch);
+            return;
+        }
+
+        var replayEpoch = new ReplayEpoch(job.Id.Value);
+        if (Failures.TryGet(partition, out var failure) && failure.ReplayEpoch == replayEpoch)
+        {
+            await RemoveOwnerlessReplayHold(partition);
+            return;
+        }
+
+        var read = await jobs.Read<JobStateWithLastHandledEvent>(job.Id);
+        if (!read.TryGetResult(out var state))
+        {
+            logger.KeepingOwnerlessReplayHold(partition, "JobStateUnreadable");
+            return;
+        }
+
+        if (state.HandledAllEvents)
+        {
+            var replayedEventTypes = request.ReplaysAllEventTypes ? request.EventTypes.ToArray() : [];
+            await PartitionReplayed(request, partition, state.LastHandledEventSequenceNumber, state.LastScannedEventSequenceNumber, replayedEventTypes, job.Id);
+            return;
+        }
+
+        var resumeAt = Definition.Type == ObserverType.Projection ? await NextAfterCheckpoint(job.Id, state) : EventSequenceNumber.First;
+        await RepairUnfinishedReplay(partition, (replayEpoch, request), resumeAt);
+    }
+
+    async Task<EventSequenceNumber> NextAfterCheckpoint(JobId jobId, JobStateWithLastHandledEvent job)
+    {
+        var steps = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).JobSteps;
+        var listed = await steps.GetForJob(jobId);
+        listed.RethrowError();
+        var checkpoint = job.LastHandledEventSequenceNumber;
+        foreach (var step in listed.AsT0)
+        {
+            var read = await steps.Read<HandleEventsForPartitionState>(jobId, step.Id.JobStepId);
+            if (read.TryGetResult(out var progress) &&
+                progress.LastSuccessfullyHandledEventSequenceNumber.IsActualValue &&
+                (!checkpoint.IsActualValue || progress.LastSuccessfullyHandledEventSequenceNumber > checkpoint))
+            {
+                checkpoint = progress.LastSuccessfullyHandledEventSequenceNumber;
+            }
+        }
+
+        return checkpoint.IsActualValue ? checkpoint.Next() : EventSequenceNumber.First;
+    }
+
+    async Task RepairUnfinishedReplay(Key partition, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job, EventSequenceNumber projectionResumeAt)
+    {
+        if (Definition.Type == ObserverType.Reducer)
+        {
+            await RepairUnfinishedReducerReplay(partition, job);
+        }
+        else if (Definition.Type == ObserverType.Projection && job is not null)
+        {
+            await FailThenRemoveOwnerlessReplayHold(partition, projectionResumeAt, job);
+        }
+        else
+        {
+            // Starting the replay again is not done from here.
+            logger.KeepingOwnerlessReplayHold(partition, "ReplayMustBeStartedAgain");
+        }
+    }
+
+    async Task RepairUnfinishedReducerReplay(Key partition, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
+    {
+        var eventStore = storage.GetEventStore(_observerKey.EventStore);
+        var reducer = await eventStore.Reducers.Get(_observerKey.ObserverId.Value);
+        var rehearsal = BranchScope.TryParse(_observerKey.Namespace, out var scope) && scope.IsRehearsal;
+        if (rehearsal || !reducer.IsActive)
+        {
+            await RemoveOwnerlessReplayHold(partition);
+            return;
+        }
+
+        var other = await OtherBuilderOf(reducer.ReadModel);
+        if (other is not null)
+        {
+            logger.ReleasingOwnerlessReplayOfSharedReadModel(partition, reducer.ReadModel, other);
+            await RemoveOwnerlessReplayHold(partition);
+            return;
+        }
+
+        if (observerServiceClient is null || !SettleWritesFloor.IsReached(clusterReleases))
+        {
+            logger.KeepingOwnerlessReplayHold(partition, "ClusterCanNotSettleWrites");
+            return;
+        }
+
+        await observerServiceClient.SettleWritesFor(new(_observerKey, Definition.Type), partition).WaitAsync(_ownerlessReplayTimeout);
+        var readModel = await eventStore.ReadModels.Get(reducer.ReadModel);
+        var sink = await eventStore.GetNamespace(_observerKey.Namespace).Sinks.GetWithoutProvisioning(readModel);
+        var position = await sink.GetLastHandledPosition(partition).WaitAsync(_ownerlessReplayTimeout);
+        if (position.Outcome == LastHandledPositionOutcome.Unknown)
+        {
+            logger.KeepingReplayHoldWithoutReadablePosition(partition);
+            await RecommendReplayForHeldPartition();
+            return;
+        }
+
+        var resumeAt = position.Outcome == LastHandledPositionOutcome.NoRow ? EventSequenceNumber.First : position.SequenceNumber.Next();
+        await FailThenRemoveOwnerlessReplayHold(partition, resumeAt, job);
+    }
+
+    /// <summary>
+    /// Finds another observer that builds the read model. A definition that can not be read counts as one.
+    /// </summary>
+    /// <param name="readModel">The read model.</param>
+    /// <returns>The other observer, or null when the reducer builds the read model alone.</returns>
+    async Task<string?> OtherBuilderOf(ReadModelIdentifier readModel)
+    {
+        try
+        {
+            var eventStore = storage.GetEventStore(_observerKey.EventStore);
+            var projections = await eventStore.Projections.GetAll();
+            var reducers = await eventStore.Reducers.GetAll();
+            var others = projections.Where(_ => _.ReadModel == readModel).Select(_ => _.Identifier.Value)
+                .Concat(reducers.Where(_ => _.ReadModel == readModel).Select(_ => _.Identifier.Value));
+            return others.FirstOrDefault(_ => _ != _observerKey.ObserverId.Value);
+        }
+#pragma warning disable CA1031 // An unreadable definition may build this read model.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return "an unreadable definition";
+        }
+    }
+
+    async Task FailThenRemoveOwnerlessReplayHold(Key partition, EventSequenceNumber resumeAt, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
+    {
+        var upTo = job?.Request.ToSequenceNumber;
+        if (resumeAt == EventSequenceNumber.First || upTo == EventSequenceNumber.Max) upTo = null;
+        await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, new(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo));
+
+        // The hold only goes once the failure that takes over from it is recorded.
+        if (!Failures.TryGet(partition, out var failure) || (job is not null && failure.ReplayEpoch != job.Value.Epoch))
+        {
+            logger.KeepingOwnerlessReplayHold(partition, "FailureNotRecorded");
+            return;
+        }
+
+        await RemoveOwnerlessReplayHold(partition);
+    }
+
+    async Task RemoveOwnerlessReplayHold(Key partition)
+    {
+        if (!State.ReplayingPartitions.Remove(partition)) return;
+        _partitionHoldsVersion++;
+        RecordedHandlingState();
+        await WriteStateAsync();
+    }
+
+    async Task RecommendReplayForHeldPartition() =>
+        await GrainFactory.GetGrain<IRecommendationsManager>(0, new RecommendationsManagerKey(_observerKey.EventStore, _observerKey.Namespace))
+            .Add<IReplayCandidateRecommendation, ReplayCandidateRequest>(
+                "A partition stays held because the read model position of its reducer can not be read. Replaying the observer releases it.",
+                new()
+                {
+                    ObserverId = _observerKey.ObserverId,
+                    ObserverKey = _observerKey,
+                    ObserverType = Definition.Type,
+                    ChangeId = "held-partition-without-read-model-position"
+                });
+}

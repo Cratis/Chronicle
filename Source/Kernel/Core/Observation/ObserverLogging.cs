@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.EventSequences;
 using Microsoft.Extensions.Logging;
 
@@ -19,6 +20,21 @@ namespace Cratis.Chronicle.Observation;
 
 internal static partial class ObserverLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Replay of partition {Partition} did not run; releasing the partition so catch-up takes over")]
+    internal static partial void OwnerlessReplayDidNotRun(this ILogger<Observer> logger, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} stays held for a replay no job owns ({Reason})")]
+    internal static partial void KeepingOwnerlessReplayHold(this ILogger<Observer> logger, Key partition, string reason);
+
+    [LoggerMessage(LogLevel.Warning, "Could not settle the replay of partition {Partition}; it stays held")]
+    internal static partial void OwnerlessReplayRepairFailed(this ILogger<Observer> logger, Exception exception, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Releasing partition {Partition} although read model {ReadModel} is also built by {Other}; held events may be missing. A read model should have one projection or one reducer")]
+    internal static partial void ReleasingOwnerlessReplayOfSharedReadModel(this ILogger<Observer> logger, Key partition, ReadModelIdentifier readModel, string other);
+
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} stays held: the read model position of its reducer can not be read. Replay the observer to release it")]
+    internal static partial void KeepingReplayHoldWithoutReadablePosition(this ILogger<Observer> logger, Key partition);
+
     [LoggerMessage(LogLevel.Warning, "Could not backfill the live handoff after catch-up")]
     internal static partial void LiveHandoffFailed(this ILogger<Observer> logger, Exception exception);
 

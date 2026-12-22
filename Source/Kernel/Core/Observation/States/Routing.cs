@@ -29,7 +29,8 @@ public class Routing(
     IEventSequence eventSequence,
     IStorage storage,
     Func<int> holdsVersion,
-    ILogger<Routing> logger) : BaseObserverState
+    ILogger<Routing> logger,
+    Action<Key[]>? handOverOwnerlessReplays = null) : BaseObserverState
 {
     const int MaxHoldLookupAttempts = 3;
 
@@ -163,8 +164,14 @@ public class Routing(
         var ownedReplay = jobs.PartitionsHeldBy<ReplayObserverPartitionRequest>(observerKey, now, state);
         var ownerlessCatchUp = catchingUp.Where(partition => !ownedCatchUp.Contains(partition)).ToArray();
         var ownerlessReplay = replaying.Where(partition => !ownedReplay.Contains(partition)).ToArray();
+
+        // A replay whose claim says from where it holds the partition is not released blindly: it keeps its marker
+        // and the observer settles it outside this turn.
+        var claimed = handOverOwnerlessReplays is null ? [] : ownerlessReplay.Where(partition =>
+            (state.PartitionClaims ?? []).Any(claim => claim.Partition == partition && claim.Holder == ClaimHolderKind.PartitionReplay)).ToArray();
         var released = ownerlessCatchUp.Count(state.CatchingUpPartitions.Remove) +
-            ownerlessReplay.Count(state.ReplayingPartitions.Remove);
+            ownerlessReplay.Except(claimed).Count(state.ReplayingPartitions.Remove);
+        if (claimed.Length > 0) handOverOwnerlessReplays!(claimed);
 
         if (released > 0) logger.ReleasedPartitionHolds(released);
         if (heldCount > released) logger.KeptOwnedPartitionHolds(heldCount - released);

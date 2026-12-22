@@ -65,6 +65,11 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion SubscriptionContributions = new(19, 268, 0, "0");
 
     /// <summary>
+    /// The first release whose observer grain service can settle the writes it holds back for a read model key.
+    /// </summary>
+    public static readonly SemanticVersion SettleWrites = new(19, 270, 0, "0");
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>

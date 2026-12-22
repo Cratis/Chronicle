@@ -9,6 +9,7 @@ namespace Cratis.Chronicle.Observation;
 /// <summary>
 /// Defines a service that lives in each silo and can be called to notify about replay state changes for observers.
 /// </summary>
+[Version(1)]
 public interface IObserverService : IGrainService
 {
     /// <summary>
@@ -101,4 +102,15 @@ public interface IObserverService : IGrainService
     /// <param name="replay">Whether to flush replay handlers instead of catch-up handlers.</param>
     /// <returns>The identities of this silo's open bulk windows.</returns>
     Task<Guid[]> FlushFor(ObserverDetails observerDetails, bool replay);
+
+    /// <summary>
+    /// Settle the writes this silo holds back for one key of the read model a reducer maintains, leaving their outcomes unclaimed.
+    /// </summary>
+    /// <param name="observerDetails"><see cref="ObserverDetails"/> for the reducer.</param>
+    /// <param name="key">The <see cref="Key"/> of the read model instance.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Throws when the writes can not be settled or the read model can not be resolved. Nothing is recorded.
+    /// </remarks>
+    Task SettleWritesFor(ObserverDetails observerDetails, Key key);
 }

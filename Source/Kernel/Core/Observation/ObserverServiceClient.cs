@@ -67,6 +67,18 @@ public class ObserverServiceClient(IGrainFactory grainFactory, IServiceProvider 
     public async Task EndCatchupFor(ObserverDetails observerDetails) => await ForEachGrainService(service => service.EndCatchupFor(observerDetails));
 
     /// <inheritdoc/>
+    public async Task SettleWritesFor(ObserverDetails observerDetails, Key key)
+    {
+        var hosts = await _managementGrain.GetHosts(true);
+        if (hosts.Count == 0)
+        {
+            throw new ObserverFlushFailed();
+        }
+
+        await Task.WhenAll(hosts.Keys.Select(host => GetGrainService(host).SettleWritesFor(observerDetails, key)));
+    }
+
+    /// <inheritdoc/>
     public async Task<Guid[]> FlushFor(ObserverDetails observerDetails, bool replay) =>
         (await FlushAllFor(observerDetails, replay)).Values.SelectMany(windows => windows).ToArray();
 

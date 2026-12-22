@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
@@ -32,7 +33,8 @@ public class ObserverService(
     IInstancesOf<ICanHandleCatchupForObserver> catchupHandlers,
     ILoggerFactory loggerFactory,
     IShutdownDrainBudget stopBudget,
-    IGrainFactory grainFactory) : GrainService(grainId, silo, loggerFactory), IObserverService
+    IGrainFactory grainFactory,
+    IStorage? storage = null) : GrainService(grainId, silo, loggerFactory), IObserverService
 {
     readonly ObserverServiceDrain _drain = new();
     readonly ObserverReplayFence _replays = new();
@@ -127,6 +129,19 @@ public class ObserverService(
         EnsureCatchupFinalized(results);
         _drain.Ended(observerDetails, false);
     });
+
+    /// <inheritdoc/>
+    public async Task SettleWritesFor(ObserverDetails observerDetails, Key key)
+    {
+        var (eventStore, @namespace) = (observerDetails.Key.EventStore, observerDetails.Key.Namespace);
+        var eventStoreStorage = (storage ?? throw new ObserverFlushFailed()).GetEventStore(eventStore);
+        var reducer = await eventStoreStorage.Reducers.Get(observerDetails.Key.ObserverId.Value);
+        var readModel = await eventStoreStorage.ReadModels.Get(reducer.ReadModel);
+        var sink = await eventStoreStorage.GetNamespace(@namespace).Sinks.GetWithoutProvisioning(readModel);
+
+        // Asking for the position settles the writes held back without claiming their outcomes; the answer is not used.
+        await sink.GetLastHandledPosition(key);
+    }
 
     /// <inheritdoc/>
     public Task<Guid[]> FlushFor(ObserverDetails observerDetails, bool replay) => _drain.Run(observerDetails, replay, async () =>
