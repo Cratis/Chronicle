@@ -56,7 +56,7 @@ public class when_selecting_a_write_mode_for_root_joins : given.a_save_changes_s
             .Returns(SinkWriteResult.Applied([]));
         var step = new SaveChanges(sink, Substitute.For<IChangesetStorage>(), true, _logger);
 
-        (await Catch.Exception(() => step.Perform(_projection, _context))).ShouldEqual(failure);
+        (await Catch.Exception(async () => await step.Perform(_projection, _context))).ShouldEqual(failure);
         await step.Perform(_projection, _context);
 
         await sink.Received(1).ApplyRootJoinChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), writer);
@@ -69,7 +69,7 @@ public class when_selecting_a_write_mode_for_root_joins : given.a_save_changes_s
         _projection.EventSequenceId.Returns(EventSequenceId.Log);
         var step = new SaveChanges(NullSink.Instance, Substitute.For<IChangesetStorage>(), true, _logger);
 
-        (await Catch.Exception(() => step.Perform(_projection, _context))).ShouldBeNull();
+        (await Catch.Exception(async () => await step.Perform(_projection, _context))).ShouldBeNull();
     }
 
     [Theory]
