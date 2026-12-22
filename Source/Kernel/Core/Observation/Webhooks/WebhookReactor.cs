@@ -53,6 +53,15 @@ public class WebhookReactor(IGrainFactory grainFactory, ILogger<WebhookReactor> 
     }
 
     /// <summary>
+    /// Handles an explicit registration of an existing webhook.
+    /// </summary>
+    /// <param name="event">The registration fact.</param>
+    /// <param name="eventContext">The context of the event.</param>
+    /// <returns>Awaitable task.</returns>
+    public Task Reregistered(WebhookReregistered @event, EventContext eventContext) =>
+        grainFactory.GetGrain<IWebhooks>(eventContext.EventStore.Value).ReactivateAfterRegistration(new WebhookId(eventContext.EventSourceId.Value));
+
+    /// <summary>
     /// Handles basic authorization being set for a webhook.
     /// </summary>
     /// <param name="event">The event containing the authorization information.</param>

@@ -497,6 +497,38 @@ internal sealed class EventSequences(
             exception => logger.QueryFailed(exception, "EventSequences", "SequenceHistogramWithNamedTags"));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Sequences.SequenceHistogramWindowResponse>> WindowedSequenceHistogram(global::Cratis.Chronicle.Contracts.Sequences.WindowedSequenceHistogramRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        QueryExecutor.Execute<global::Cratis.Chronicle.Contracts.Sequences.SequenceHistogramWindowResponse>(
+            callContext,
+            new global::Cratis.Chronicle.Services.QueryRouting(request.EventStore, Namespace: request.Namespace, First: request.EventSequenceId),
+            async () =>
+            {
+                if (!string.IsNullOrEmpty(request.Namespace))
+                {
+                    request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
+                }
+                var result = await global::Cratis.Chronicle.Sequences.SequenceHistogramWindow.WindowedSequenceHistogram(storage, optionsOfChronicleOptions, timeProvider, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Resolution, request.EventSourceId, request.EventSourceType, request.EventStreamType, request.CorrelationId, request.EventTypeIds, request.Tags, request.OccurredFrom, request.OccurredTo);
+                return ToSequenceHistogramWindowResponse(result);
+            },
+            exception => logger.QueryFailed(exception, "EventSequences", "WindowedSequenceHistogram"));
+
+    /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Sequences.SequenceHistogramWindowResponse>> WindowedSequenceHistogramWithNamedTags(global::Cratis.Chronicle.Contracts.Sequences.WindowedSequenceHistogramWithNamedTagsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        QueryExecutor.Execute<global::Cratis.Chronicle.Contracts.Sequences.SequenceHistogramWindowResponse>(
+            callContext,
+            new global::Cratis.Chronicle.Services.QueryRouting(request.EventStore, Namespace: request.Namespace, First: request.EventSequenceId),
+            async () =>
+            {
+                if (!string.IsNullOrEmpty(request.Namespace))
+                {
+                    request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
+                }
+                var result = await global::Cratis.Chronicle.Sequences.SequenceHistogramWindow.WindowedSequenceHistogramWithNamedTags(storage, optionsOfChronicleOptions, timeProvider, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.NamedTags?.Select(x => x.ToApi()), request.Resolution, request.EventSourceId, request.EventSourceType, request.EventStreamType, request.CorrelationId, request.EventTypeIds, request.Tags, request.OccurredFrom, request.OccurredTo);
+                return ToSequenceHistogramWindowResponse(result);
+            },
+            exception => logger.QueryFailed(exception, "EventSequences", "WindowedSequenceHistogramWithNamedTags"));
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Sequences.StreamScopeCompletionResponse>> IsStreamScopeCompleted(global::Cratis.Chronicle.Contracts.Sequences.IsStreamScopeCompletedRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         QueryExecutor.Execute<global::Cratis.Chronicle.Contracts.Sequences.StreamScopeCompletionResponse>(
             callContext,
@@ -736,6 +768,15 @@ internal sealed class EventSequences(
             From = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.From,
             To = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.To,
             Count = source.Count
+        };
+
+    static global::Cratis.Chronicle.Contracts.Sequences.SequenceHistogramWindowResponse ToSequenceHistogramWindowResponse(global::Cratis.Chronicle.Sequences.SequenceHistogramWindow source) =>
+        new()
+        {
+            Buckets = source.Buckets.Select(ToSequenceHistogramBucketResponse).ToList(),
+            EffectiveFrom = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.EffectiveFrom,
+            EffectiveTo = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.EffectiveTo,
+            WasClamped = source.WasClamped
         };
 
     static global::Cratis.Chronicle.Contracts.Sequences.StreamScopeCompletionResponse ToStreamScopeCompletionResponse(global::Cratis.Chronicle.Sequences.StreamScopeCompletion source) =>

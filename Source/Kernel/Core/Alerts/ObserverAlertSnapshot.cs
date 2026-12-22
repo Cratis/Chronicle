@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Cratis.Chronicle.Concepts.Alerts;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Alerts;
 
@@ -13,7 +14,7 @@ namespace Cratis.Chronicle.Alerts;
 /// <remarks>
 /// Open incidents converge to this level. Unobserved intermediate episodes may be omitted. Ending hints are
 /// activation-local: after a crash an unknown partition ending defaults to Recovered and quarantine to Cleared.
-/// The Retired desired level always clears as Removed, whether or not resource cleanup has completed.
+/// Retirement clears prior operational incidents as Removed. A retained webhook fault remains actionable.
 /// </remarks>
 /// <param name="Observer">The observer key.</param>
 /// <param name="FailedPartitions">Current partition episodes.</param>
@@ -56,4 +57,10 @@ public record ObserverAlertSnapshot(
     /// </remarks>
     [Id(8)]
     public IReadOnlyDictionary<Guid, AlertClearedReason> Endings { get; init; } = ImmutableDictionary<Guid, AlertClearedReason>.Empty;
+
+    /// <summary>
+    /// Gets the webhook fault that remains operationally relevant after retirement.
+    /// </summary>
+    [Id(9)]
+    public WebhookRetirement? WebhookRetirement { get; init; }
 }

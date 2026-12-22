@@ -71,7 +71,7 @@ than the label, which only covers a sliver of it; and the filter panel, which po
 document body and positions itself from its trigger's *left* edge, is pulled back on screen by a
 class on the body while it is open. Both are commented where they happen.
 
-**The histogram is counted by the backend.** `HistogramForQueryEditor` applies the current filters,
+**The histogram is counted by the backend.** `WindowedSequenceHistogram` applies the current filters,
 including the selected occurrence range, independent of the loaded page. A coarse request picks a
 resolution; a second request runs only if another resolution is needed. The editor shows the effective
 histogram range when the backend clamps it. Clearing the selection removes the requested occurrence

@@ -60,6 +60,7 @@ public sealed class ObserverStateRowComparer : IEqualityComparer<ObserverState>,
         x.InFlightPartitions == y.InFlightPartitions &&
         x.HeldBackDeliveries == y.HeldBackDeliveries &&
         x.WebhookProbe == y.WebhookProbe &&
+        x.WebhookRetirement == y.WebhookRetirement &&
         x.DurableSubscription == y.DurableSubscription;
 
     static bool SameAlert(ObserverState x, ObserverState y) =>

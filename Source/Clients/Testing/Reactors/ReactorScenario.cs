@@ -44,7 +44,6 @@ public partial class ReactorScenario<TReactor> : IDisposable
     where TReactor : class
 {
     readonly Defaults _defaults;
-    readonly IReactorSideEffectHandlers? _sideEffectHandlers;
     readonly IEventStore? _explicitEventStore;
     readonly IServiceProvider? _explicitServiceProvider;
     readonly IEventTypes _eventTypes;
@@ -65,7 +64,7 @@ public partial class ReactorScenario<TReactor> : IDisposable
     /// </param>
     /// <param name="sideEffectHandlers">
     /// Optional <see cref="IReactorSideEffectHandlers"/> for processing events returned as side effects by handler methods.
-    /// When <see langword="null"/>, returned events are silently discarded.
+    /// When <see langword="null"/>, returned side effects are recorded instead of executed.
     /// </param>
     /// <param name="eventStore">
     /// Optional <see cref="IEventStore"/> passed to side effect handlers when they append events and used to materialize
@@ -103,13 +102,12 @@ public partial class ReactorScenario<TReactor> : IDisposable
         var selectedStore = eventStore ?? defaults.EventStore;
         _occurrences = new(_eventTypes, selectedStore.Name, selectedStore.Namespace);
         _explicitServiceProvider = serviceProvider;
-        _sideEffectHandlers = sideEffectHandlers;
         _explicitEventStore = eventStore;
         Services = new ServiceCollection();
         Services.AddLogging();
-        _recordingHandlers = new(type => EnsureServiceProvider()
-            .GetServices<IReactorSideEffectHandler>()
-            .Any(handler => handler.CanHandleReturnType(type)));
+        _recordingHandlers = new(
+            type => EnsureServiceProvider().GetServices<IReactorSideEffectHandler>().Any(handler => handler.CanHandleReturnType(type)),
+            sideEffectHandlers);
     }
 
     /// <summary>
@@ -160,6 +158,17 @@ public partial class ReactorScenario<TReactor> : IDisposable
     /// <see cref="IReactorSideEffectHandlers"/> was supplied to the constructor.
     /// </remarks>
     public IReadOnlyList<ProducedEvent> ProducedEvents => _recordingHandlers.ProducedEvents;
+
+    /// <summary>
+    /// Gets the outcomes of the reactor's returned <see cref="AppendBatches"/>, in delivery and batch order.
+    /// </summary>
+    /// <remarks>
+    /// By default this records the batches the reactor returned without appending them. With explicit handlers
+    /// that include <see cref="AppendBatchesResultHandler"/>, it records actual append results, including rejections
+    /// and already-appended results on redelivery. Empty batches have no append result; batches after a rejection
+    /// are not attempted or recorded.
+    /// </remarks>
+    public IReadOnlyList<AppendBatchOutcome> AppendBatchOutcomes => _recordingHandlers.AppendBatchOutcomes;
 
     /// <summary>
     /// Asserts that the reactor produced at least one side effect of type <typeparamref name="T"/>.
@@ -310,7 +319,7 @@ public partial class ReactorScenario<TReactor> : IDisposable
             throw new CannotActivateReactorForScenario(typeof(TReactor), exception);
         }
 
-        await using var activatedReactor = activationResult.AsT0;
+        await using var activatedReactor = activationResult.GetResult();
 
         var invoker = new ReactorInvoker(
             _eventTypes,
@@ -320,7 +329,7 @@ public partial class ReactorScenario<TReactor> : IDisposable
             typeof(TReactor),
             activatedReactor,
             NullLogger<ReactorInvoker>.Instance,
-            _sideEffectHandlers ?? _recordingHandlers,
+            _recordingHandlers,
             eventStore,
             new ReactorContextValuesBuilder(new KnownInstancesOf<IReactorContextValuesProvider>(
             [
@@ -334,7 +343,7 @@ public partial class ReactorScenario<TReactor> : IDisposable
             serviceProvider: serviceProvider)
         {
             RegisteredId = RegisteredObserverMetadata.ReactorIdFor(_defaults.ClientArtifactsProvider, typeof(TReactor)),
-            RegisteredEventSequenceId = typeof(TReactor).GetEventSequenceId(_eventTypes, eventStore.Name, _sideEffectHandlers ?? _recordingHandlers, _defaults.ClientArtifactsProvider)
+            RegisteredEventSequenceId = typeof(TReactor).GetEventSequenceId(_eventTypes, eventStore.Name, _recordingHandlers, _defaults.ClientArtifactsProvider)
         };
 
         // Batch methods receive the events of one call as one live page. The per-event methods then get the

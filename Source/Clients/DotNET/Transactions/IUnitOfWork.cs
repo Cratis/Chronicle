@@ -37,6 +37,17 @@ public interface IUnitOfWork : IDisposable
     bool IsSuccess { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the last commit was refused temporarily, so the same work may succeed when retried.
+    /// Never true when the commit had constraint or concurrency violations.
+    /// </summary>
+    bool IsRetryable => false;
+
+    /// <summary>
+    /// Gets the delay Chronicle suggests before retrying a temporarily refused commit, if any; null unless <see cref="IsRetryable"/> is true.
+    /// </summary>
+    TimeSpan? RetryAfter => null;
+
+    /// <summary>
     /// Gets the winning receipt after a successful receipted commit.
     /// </summary>
     EffectReceiptResult? EffectReceipt => null;
@@ -154,12 +165,11 @@ public interface IUnitOfWork : IDisposable
     /// <param name="events">The events to add, in commit order.</param>
     /// <param name="concurrencyScopes">The concurrency scopes to validate with the batch.</param>
     /// <remarks>
-    /// Both inputs are materialized before this method returns. Consecutive single-event enrollments retain
-    /// their legacy source-grouped order. Each call to this method forms a globally ordered segment between those
-    /// legacy segments, and commit flattens every segment into one append operation. A concurrency-scope key can be
-    /// an independent label when its scope does not narrow by event-source ID. For event-target labels, a missing or
-    /// <see cref="ConcurrencyScope.NotSet"/> scope retains the configured strategy. An independent non-target label
-    /// must use a concrete exact scope or <see cref="ConcurrencyScope.None"/>.
+    /// Both inputs are materialized before this method returns. Single-event enrollments and the events of each
+    /// call to this method are committed in the order they were enrolled, across event sources, in one append operation.
+    /// A concurrency-scope key can be an independent label when its scope does not narrow by event-source ID.
+    /// For event-target labels, a missing or <see cref="ConcurrencyScope.NotSet"/> scope retains the configured strategy.
+    /// An independent non-target label must use a concrete exact scope or <see cref="ConcurrencyScope.None"/>.
     /// </remarks>
     /// <exception cref="ConcurrencyScopeLabelMustBeSpecified">Thrown when an event target or scope label is unspecified, blank, or whitespace.</exception>
     /// <exception cref="ConcurrencyScopeEventSourceIdDoesNotMatchLabel">Thrown when a scope narrows by an event source different from its label.</exception>

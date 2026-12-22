@@ -15,6 +15,6 @@ public class and_scope_is_covered_by_a_broader_closure : given.an_event_sequence
 
     async Task Because() => _result = await _eventSequence.CompleteStream(new ClosedStreamScope(EventSourceId: "source", EventStreamId: "month"));
 
-    [Fact] void should_report_already_completed() => _result.AsT1.ShouldEqual(CompleteStreamError.AlreadyCompleted);
+    [Fact] void should_report_already_completed() => _result.GetError().ShouldEqual(CompleteStreamError.AlreadyCompleted);
     [Fact] async Task should_keep_only_the_broader_closure() => (await _closures.GetAll()).Count().ShouldEqual(1);
 }

@@ -13,7 +13,7 @@ public sealed class SqlCluster(bool postgres, string? image = null, bool stableP
     /// <summary>
     /// The image of the build under test, from the environment when CI supplies one.
     /// </summary>
-    public static readonly string CurrentImage = Environment.GetEnvironmentVariable("CRATIS_CHRONICLE_LOCAL_IMAGE") ?? "cratis/chronicle:local-development-slim";
+    public static readonly string CurrentImage = LocalKernelImage.Name;
 
     readonly string _image = image ?? CurrentImage;
     readonly INetwork _network = new NetworkBuilder().Build();
@@ -143,6 +143,7 @@ public sealed class SqlCluster(bool postgres, string? image = null, bool stableP
             _ports.AddRange(Enumerable.Range(0, 3).Select(_ => StableHostPorts.Next()));
         }
 
+        Console.WriteLine(await LocalKernelImage.Describe(_image, token));
         _nodes.AddRange(Enumerable.Range(0, 3).Select(index => BuildNode(index, _image)));
         try
         {

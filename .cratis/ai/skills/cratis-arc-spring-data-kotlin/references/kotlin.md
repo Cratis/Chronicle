@@ -428,6 +428,8 @@ Declaring a bean of one of these types replaces the auto-configured one.
 
 `MongoChange` carries `operation` (`INSERT`, `UPDATE`, `REPLACE`, `DELETE`, `INVALIDATE`), `collectionName`, `tenantId`, `documentKey` and `resumeToken`.
 
+By default the auto-configuration wraps every `MongoDatabaseFactory` bean so rehearsal and branch reads see their read-model overlays; a bean named `arcMongoReadModelOverlays` replaces that wrapping (for example with one that wraps nothing). Wrap a factory you build yourself, such as one per tenant, with `MongoReadModelOverlays.wrap(factory)`; an unwrapped factory reads production only.
+
 ## Not supported in this SDK
 
 - Tenant-routed JPA observations and repositories — `JpaObservableQuery` reads one entity manager factory. Read tenant data through contextual current state, or build your own tenant-selected query service.

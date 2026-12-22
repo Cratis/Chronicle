@@ -32,6 +32,7 @@ public class with_existing_webhook_unchanged : given.a_webhook_registrar
 
         _webhooksGrain = Substitute.For<IWebhooks>();
         _webhooksGrain.GetWebhookDefinitions().Returns([existingDefinition]);
+        _webhooksGrain.HasGoneRetiredObservers(existingDefinition.Identifier).Returns(true);
         _grainFactory.GetGrain<IWebhooks>(Arg.Any<string>()).Returns(_webhooksGrain);
 
         _webhookDefinitionComparer.Compare(Arg.Any<WebhookKey>(), Arg.Any<WebhookDefinition>(), Arg.Any<WebhookDefinition>())
@@ -49,10 +50,10 @@ public class with_existing_webhook_unchanged : given.a_webhook_registrar
 
     async Task Because() => await _registrar.Add("test-event-store", _webhooks);
 
-    [Fact] void should_not_append_any_events() =>
-        _eventSequence.DidNotReceive().Append(
+    [Fact] Task should_record_the_explicit_registration_without_a_definition_update() =>
+        _eventSequence.Received(1).Append(
             Arg.Any<EventSourceId>(),
-            Arg.Any<object>(),
+            Arg.Any<WebhookReregistered>(),
             Arg.Any<CorrelationId>(),
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Identity>(),

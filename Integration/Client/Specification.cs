@@ -15,6 +15,21 @@ public class Specification<TChronicleFixture>(TChronicleFixture fixture) : XUnit
     public override bool AutoDiscoverArtifacts => false;
 
     /// <inheritdoc/>
+    public override IReadOnlyDictionary<string, string?>? AdditionalHostConfiguration =>
+        ChronicleFixture is ChronicleConfigurableFixture { Options.Mode: ChronicleRuntimeMode.InProcess } configurable
+            ? new Dictionary<string, string?> { ["Cratis:Chronicle:Imports:CommitGateDirectory"] = configurable.ImportGateDirectory }
+            : base.AdditionalHostConfiguration;
+
+    /// <inheritdoc/>
+    protected override void ConfigureWebHostBuilder(IWebHostBuilder builder)
+    {
+        if (ChronicleFixture is ChronicleConfigurableFixture { Options.Mode: ChronicleRuntimeMode.InProcess })
+        {
+            builder.UseEnvironment(Environments.Development);
+        }
+    }
+
+    /// <inheritdoc/>
     protected override Action<Configuration.IChronicleBuilder>? GetStorageConfigurator(string mongoServer)
     {
         if (ChronicleFixture is not ChronicleFixture configurable ||

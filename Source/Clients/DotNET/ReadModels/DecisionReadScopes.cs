@@ -53,7 +53,7 @@ internal static class DecisionReadScopes
         };
     }
 
-    /// <summary>Matches read guards to caller IDs by wire identity without changing event payloads or legacy grouping.</summary>
+    /// <summary>Matches read guards to caller IDs by wire identity without changing event payloads or order.</summary>
     /// <param name="scopes">The read guards.</param>
     /// <param name="events">The events being guarded.</param>
     /// <returns>The guards keyed by the original event IDs, retaining independent read labels.</returns>

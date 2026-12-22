@@ -23,6 +23,7 @@ public class when_subscribing : Specification
     void Establish()
     {
         _eventTypes = Substitute.For<IEventTypes>();
+        _eventTypes.All.Returns(System.Collections.Immutable.ImmutableList.Create(new EventType("customer", 1)));
         _connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
         _servicesAccessor = _connection as IChronicleServicesAccessor;
         _servicesAccessor.Services.Returns(Substitute.For<IServices>());

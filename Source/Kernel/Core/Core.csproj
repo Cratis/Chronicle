@@ -37,6 +37,8 @@
         <InternalsVisibleTo Include="Cratis.Chronicle.XUnit.Integration" />
         <InternalsVisibleTo Include="Cratis.Chronicle.XUnit.Integration.v3" />
         <InternalsVisibleTo Include="Cratis.Chronicle.Testing" />
+        <!-- The shared unique-constraint contract replays events through the reindex step. -->
+        <InternalsVisibleTo Include="Cratis.Chronicle.Storage.Specs" />
         <!-- Storage specs race the real protection cache against each provider's definition cache. -->
         <InternalsVisibleTo Include="Cratis.Chronicle.Storage.MongoDB.Specs" />
         <InternalsVisibleTo Include="Cratis.Chronicle.Storage.Sql.Specs" />

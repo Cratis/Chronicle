@@ -23,5 +23,5 @@ public class and_scopes_conflict : Specification
 
     [Fact] void should_not_throw() => _error.ShouldBeNull();
     [Fact] void should_refuse_conflicting_scopes() => _result.IsSuccess.ShouldBeFalse();
-    [Fact] void should_identify_the_source_in_the_append_error() => _result.AsT1.Value.ShouldEqual("Conflicting concurrency scopes for event source 'source'.");
+    [Fact] void should_identify_the_source_in_the_append_error() => _result.GetError().Value.ShouldEqual("Conflicting concurrency scopes for event source 'source'.");
 }

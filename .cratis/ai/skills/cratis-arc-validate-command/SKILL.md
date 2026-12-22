@@ -9,7 +9,7 @@ compatibility: Requires an Arc backend with the command already declared.
 
 A command rule checks a bound command and returns findings against wire member names. Blocking findings stop execution before the handler. A validator holds input rules only (presence, format, range, cross-field input) and takes no dependencies; a rule that depends on stored state is a decision, made in `Handle`, or in `Provide` when data must first be acquired or combined. Validation is neither authorization nor a reservation of the state that was checked.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
 
 This skill does not cover Node (TypeScript) or JVM (Kotlin, Java) servers: use `cratis-arc-validation-typescript` (where installed) or `cratis-arc-validation-kotlin` (where installed) instead, which own rule authoring and its defaults for those SDKs.
 

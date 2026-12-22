@@ -36,6 +36,7 @@ These properties live at the root of `chronicle.json`.
 | startup.busySiloWaitLimit | time span | 02:00:00 | How long a startup step waits for a silo that is up but not answering before the server stops |
 | shutdown.drainTimeout | time span | 00:00:08 | Shared budget for joining local observer work and draining appended-event queues at shutdown |
 | crashDumps.retain | integer | 0 | Number of newest matching crash dump files to keep at startup; `0` disables pruning |
+| repeatedLineWindowSeconds | integer | 60 | Window for counting identical Warning and Error entries without exceptions; `0` disables this counting |
 
 ## Additive event type schema evolution
 
@@ -76,7 +77,7 @@ Timeouts against a silo the cluster does not report as active still count as att
 
 `shutdown.drainTimeout` gives all local observers and appended-event queues one shared shutdown deadline, rather than a separate timeout per observer. It defaults to eight seconds. `shutdown.hostShutdownReserve` adds five seconds by default for Orleans silo stop, reminders, and hosted services after draining. The server derives its host shutdown timeout from their sum: thirteen seconds by default. Chronicle caps the effective drain budget at the host shutdown timeout minus the configured reserve, and logs it at startup.
 
-Set `Cratis__Chronicle__Shutdown__DrainTimeout=00:00:05` to use a five-second drain budget, or `Cratis__Chronicle__Shutdown__HostShutdownReserve=00:00:07` to reserve seven seconds after draining. A zero drain timeout skips waiting. The host shutdown reserve must be greater than zero. Leave your orchestrator enough termination grace for the total host shutdown timeout.
+Set `Cratis__Chronicle__Shutdown__DrainTimeout=00:00:05` to use a five-second drain budget, or `Cratis__Chronicle__Shutdown__HostShutdownReserve=00:00:07` to reserve seven seconds after draining. A zero drain timeout skips waiting; a negative one is refused at startup. The host shutdown reserve must be greater than zero. Leave your orchestrator enough termination grace for the total host shutdown timeout.
 
 Shutdown refuses new observer service calls, joins admitted catch-up and replay work, and flushes local bulk windows without promoting an unfinished replay. If the deadline expires, Chronicle cancels MongoDB bulk writes and logs the affected observer, partitions, and event sequence numbers when available. Cancellation means the write outcome is unknown, not that MongoDB rolled it back. Unconfirmed writes do not advance handled positions; failed partitions are recorded best-effort only while time remains.
 
@@ -143,6 +144,19 @@ Environment variables use the `Cratis__Chronicle__ConnectedClients__` and `Crati
 ## Overload
 
 The `overload` section sets when a silo reports itself as [overloaded](health-endpoint.md#kernel-overload): `enabled` (true), `maxOldestPendingCallAgeSeconds` (15), `maxPendingCalls` (2000), `maxRunningCalls` (2000) and `recoverySeconds` (30). Environment variables use the `Cratis__Chronicle__Overload__` prefix.
+
+## Repeated log entries
+
+Each logging provider counts repeats independently, in two separate windows:
+
+- **Entries with an exception:** At Warning or above, the first failure for each logger category, message template, and root exception type is written in full per 10-second window. Repeats are counted; when too many failure kinds occur at once, untracked kinds share a separate budget. This window is not configurable.
+- **Warning and Error without an exception:** The first entry for each category, event ID, level, template, and set of named, typed values is written in full per 60-second window. The summary includes the full message, category, and number of additional occurrences, at the original level. Different values are written separately even if they render to the same text.
+
+Set `repeatedLineWindowSeconds` in `chronicle.json`, or use `Cratis__Chronicle__RepeatedLineWindowSeconds` in the environment. Set it to `0` to write every entry without an exception without changing how failures with exceptions are counted.
+
+Each provider tracks up to 1,024 distinct exception-less lines, with at most 4,096 characters of key and message per entry and a 1 MiB retained-size budget. Entries with unsupported values, oversized entries, and new lines that do not fit the budget are written without counting. Lines already being tracked can still be counted at capacity.
+
+Summaries use the `Cratis.Chronicle.Diagnostics.RepeatedFailureLog` category. They are written as windows end or on the next poll, which runs at the shorter active window. The provider also reports counts from running windows when it is disposed.
 
 ## Message sizes
 

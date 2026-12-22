@@ -60,12 +60,12 @@ public class and_the_caller_cancels : Specification
                 Substitute.For<IUniqueConstraintMigrator>(),
                 Substitute.For<IReadModelMigrator>());
             var ensureSchema = typeof(Database).GetMethod("EnsureSchema", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .CreateDelegate<Func<DbContext, SqlTarget, DatabaseType, bool, CancellationToken, Task>>(database);
+                .CreateDelegate<Func<DbContext, SqlTarget, DatabaseType, bool, TimeSpan, CancellationToken, Task>>(database);
             var contextOptions = new DbContextOptionsBuilder().UseSqlServer(SqlServerConnectionString).AddInterceptors(interceptor).WithoutServiceProviderCaching().Options;
             await using var context = new DbContext(contextOptions);
             try
             {
-                await ensureSchema(context, new SqlTarget(SqlServerConnectionString, "tenant", null), DatabaseType.SqlServer, verify, cancellationToken);
+                await ensureSchema(context, new SqlTarget(SqlServerConnectionString, "tenant", null), DatabaseType.SqlServer, verify, verify ? TimeSpan.Zero : SqlConnectionOpenRetry.ProvisionedDatabaseGrace, cancellationToken);
             }
             finally
             {

@@ -109,6 +109,11 @@ internal sealed class AppendedEventsQueueObserverLane
     public bool IsClosed => _isClosed;
 
     /// <summary>
+    /// Gets a value indicating whether the close requested a notice for events that will not be delivered live.
+    /// </summary>
+    public bool ReportsDiscarded => _reportsDiscarded;
+
+    /// <summary>
     /// Routes events to the lane.
     /// </summary>
     /// <param name="events">The events, in sequence order, that the observer subscribes to.</param>
@@ -139,15 +144,32 @@ internal sealed class AppendedEventsQueueObserverLane
     public void Complete() => _channel.Writer.TryComplete();
 
     /// <summary>
-    /// Stops the lane and discards everything routed to it that has not been delivered yet. A delivery already in
-    /// flight runs to completion.
+    /// Stops the lane and discards events that have not been dispatched. An observer call already in flight
+    /// runs to completion.
     /// </summary>
     /// <param name="reportDiscarded">Whether routed deliveries dropped because of the close are reported through the discarded callback; set when the observer is spilled to catch-up and has to learn what it will not receive live.</param>
     public void Close(bool reportDiscarded = false)
     {
-        _reportsDiscarded = reportDiscarded;
+        _reportsDiscarded |= reportDiscarded;
         _isClosed = true;
         _channel.Writer.TryComplete();
+    }
+
+    /// <summary>
+    /// Reports events dropped by a close that requested discard notices.
+    /// </summary>
+    /// <param name="events">The undispatched events, in sequence order.</param>
+    public void ReportDiscarded(IReadOnlyList<AppendedEvent> events)
+    {
+        if (events.Count == 0)
+        {
+            return;
+        }
+
+        if (IsClosed && ReportsDiscarded)
+        {
+            _discarded?.Invoke(this, events);
+        }
     }
 
     static bool IsInSequenceOrder(List<AppendedEvent> events)
@@ -222,11 +244,7 @@ internal sealed class AppendedEventsQueueObserverLane
 
                 if (_isClosed)
                 {
-                    // Closed before this delivery started: it never reaches the observer, which has to be told.
-                    if (_reportsDiscarded)
-                    {
-                        _discarded?.Invoke(this, events);
-                    }
+                    ReportDiscarded(events);
                 }
                 else
                 {

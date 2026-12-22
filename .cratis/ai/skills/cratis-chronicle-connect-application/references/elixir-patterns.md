@@ -27,7 +27,7 @@ The first argument is the scope (grouping key): a string, usually a user identit
 
 - **An added facet is not a filter:** in `get_patterns_at` and `get_usual_actions` a pattern answers when everything it was established on, apart from its action, appears in the question. A pattern established only on the day and time bucket therefore still answers a question that also names the aggregate type. Read `facets` to see what each row was established on, and keep only the actions the application offers in that situation before showing them.
 - **Facets:** use the `FacetName` functions as map keys: `command_type`, `initiator_type`, `initiator_id`, `on_behalf_of`, `caused_by_command`, `correlation_root_id`, `aggregate_type`, `year`, `month`, `day`, `time_bucket`. Values are strings.
-- **Options on every call:** `:client`, `:namespace`, `:minimum_confidence` (`0.0` to `1.0`) and `:max_results`; the last two default to the server's settings.
+- **Options:** every call takes `:client` and `:namespace`. `get_patterns`, `get_usual_actions` and `get_patterns_at` also take `:minimum_confidence` (`0.0` to `1.0`) and `:max_results`, which default to the server's settings; `get_patterns_for_scope` and `get_scopes` do not send them.
 - **Rows:** `%Patterns.BehaviorPattern{grouping_key, facets, occurrences, confidence, support, weight, first_seen, last_seen}`. The action a row answers for is its `command_type` facet; a row without it only describes a situation.
 - **Errors:** `{:error, :not_connected}` while the client has no channel; other failures are `{:error, reason}`; a client name that was never started raises `ArgumentError`. An error is never turned into an empty answer.
 - Querying every pattern of a store regardless of scope is not exposed.

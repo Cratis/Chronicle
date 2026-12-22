@@ -13,7 +13,7 @@ public class and_the_table_is_missing : Specification
 
     async Task Because()
     {
-        await using var context = new DbContext(new DbContextOptionsBuilder().UseSqlite($"Data Source={_path}").Options);
+        await using var context = new DbContext(new DbContextOptionsBuilder().UseSqlite($"Data Source={_path}").IgnoringManyServiceProviders().Options);
         try
         {
             await SinkAppliedPositionSchema.Validate(context);
