@@ -28,7 +28,7 @@ public class when_projecting_update_only_events : Specification
     {
         using var scenario = CreateScenario(modelBound);
         await scenario.Given.ForEventSource(EventSourceId.New())
-            .Events(new LineAdded(Guid.NewGuid(), 1), new OrderPaid(20), new OrderPlaced("Ada"));
+            .Events(new LineAdded(Guid.NewGuid(), 1), new OrderPaid(20), new PrepaidOrderPlaced("Ada"));
 
         scenario.Instance!.AmountPaid.ShouldEqual(0);
     }
@@ -40,7 +40,7 @@ public class when_projecting_update_only_events : Specification
     {
         using var scenario = CreateScenario(modelBound);
         await scenario.Given.ForEventSource(EventSourceId.New())
-            .Events(new LineAdded(Guid.NewGuid(), 1), new OrderPlaced("Ada"), new OrderPaid(20));
+            .Events(new LineAdded(Guid.NewGuid(), 1), new PrepaidOrderPlaced("Ada"), new OrderPaid(20));
 
         scenario.Instance!.AmountPaid.ShouldEqual(20);
     }
@@ -51,7 +51,7 @@ public class when_projecting_update_only_events : Specification
         if (!modelBound)
         {
             scenario.WithProjection(builder => builder
-                .From<OrderPlaced>(from => from.Set(order => order.Customer).To(@event => @event.Customer))
+                .From<PrepaidOrderPlaced>(from => from.Set(order => order.Customer).To(@event => @event.Customer))
                 .From<OrderPaid>(from => from.UpdateOnly().Set(order => order.AmountPaid).To(@event => @event.AmountPaid))
                 .Children(order => order.Lines, children => children
                     .IdentifiedBy(line => line.LineId)
@@ -62,7 +62,7 @@ public class when_projecting_update_only_events : Specification
     }
 
     [EventType]
-    public record OrderPlaced(string Customer);
+    public record PrepaidOrderPlaced(string Customer);
 
     [EventType]
     public record OrderPaid(int AmountPaid);
@@ -71,7 +71,7 @@ public class when_projecting_update_only_events : Specification
     public record LineAdded(Guid LineId, int Quantity);
 
     [Passive]
-    [FromEvent<OrderPlaced>]
+    [FromEvent<PrepaidOrderPlaced>]
     [FromEvent<OrderPaid>(updateOnly: true)]
     public record Order(
         [Key] Guid Id,
