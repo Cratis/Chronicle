@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using Cratis.Arc.Connections;
+using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;

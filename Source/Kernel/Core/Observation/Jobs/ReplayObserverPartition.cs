@@ -60,9 +60,9 @@ public class ReplayObserverPartition(
     /// <inheritdoc/>
     protected override async Task OnBeforeStartingJobSteps()
     {
-        await EnsureReplaySupported();
         try
         {
+            await EnsureReplaySupported();
             if (Request.ObserverType == ObserverType.Projection)
             {
                 await ClearAppliedPartition();
@@ -74,9 +74,8 @@ public class ReplayObserverPartition(
         }
         catch
         {
-            // The steps start after Start has answered the observer, so it never sees this failure. The job fails
-            // without running a step and will not report back; nothing else would release the partition.
-            ScheduleReleaseOfHeldPartition(Request);
+            // The job fails without running a step and will not report back; the failed start is all the observer sees.
+            await FailAndReleaseHeldPartition();
             throw;
         }
     }
@@ -287,6 +286,32 @@ public class ReplayObserverPartition(
             ScheduleReleaseOfHeldPartition(request);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Releases the partition once it is durable that this job will never replay it.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// While the stored job still says it is starting, recovery can resume it and it keeps the partition. Releasing then
+    /// would let the replay clear the ledger under live delivery. The job framework records the reason for the failure.
+    /// </remarks>
+    async Task FailAndReleaseHeldPartition()
+    {
+        if (_releaseScheduled)
+        {
+            return;
+        }
+
+        var status = State.Status;
+        State.Status = JobStatus.Failed;
+        if ((await WriteState()).TryGetException(out _))
+        {
+            State.Status = status;
+            return;
+        }
+
+        ScheduleReleaseOfHeldPartition(Request);
     }
 
     void ScheduleReleaseOfHeldPartition(ReplayObserverPartitionRequest request)
