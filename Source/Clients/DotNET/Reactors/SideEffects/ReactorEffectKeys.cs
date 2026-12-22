@@ -25,9 +25,11 @@ internal static class ReactorEffectKeys
     internal static IdempotencyKey? ForReturned(ReactorContext reactorContext, IEventStore eventStore, int index, int? batchIndex = null)
     {
         if (reactorContext.Delivery is null) return null;
+        var connection = eventStore.Connection;
+        var supportUndetermined = IdempotentAppendSupport.IsUndetermined(connection);
         if (!eventStore.EventLog.SupportsIdempotentAppends)
         {
-            if (IdempotentAppendSupport.IsUndetermined(eventStore.Connection)) throw new ReactorEffectKeysNotEstablished();
+            if (supportUndetermined || IdempotentAppendSupport.IsUndetermined(connection)) throw new ReactorEffectKeysNotEstablished();
             ReportUnkeyed(reactorContext);
             return null;
         }
@@ -45,14 +47,19 @@ internal static class ReactorEffectKeys
     /// <returns>The events to append.</returns>
     /// <exception cref="IdempotentAppendsNotSupported">An event carries its own key and the kernel lacks idempotent appends.</exception>
     /// <exception cref="ReactorEffectKeysNotEstablished">The kernel's capabilities have not been established.</exception>
-    internal static IReadOnlyList<EventForEventSourceId> Apply(ReactorContext reactorContext, IEventStore eventStore, IReadOnlyList<EventForEventSourceId> events, int? batchIndex = null) =>
-        Apply(
+    internal static IReadOnlyList<EventForEventSourceId> Apply(ReactorContext reactorContext, IEventStore eventStore, IReadOnlyList<EventForEventSourceId> events, int? batchIndex = null)
+    {
+        var connection = eventStore.Connection;
+        var supportUndetermined = IdempotentAppendSupport.IsUndetermined(connection);
+        var supportsKeys = eventStore.EventLog.SupportsIdempotentAppends;
+        return Apply(
             reactorContext,
             events,
-            eventStore.EventLog.SupportsIdempotentAppends,
+            supportsKeys,
             requiresUnkeyedGuards: false,
-            supportUndetermined: IdempotentAppendSupport.IsUndetermined(eventStore.Connection),
+            supportUndetermined: supportUndetermined || IdempotentAppendSupport.IsUndetermined(connection),
             batchIndex: batchIndex);
+    }
 
     /// <summary>
     /// Adds derived keys to a resolved reactor batch only if doing so preserves its concurrency guards.
