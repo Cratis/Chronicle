@@ -15,6 +15,7 @@ public class and_the_start_fails_after_the_job_was_stamped : given.an_observer_b
     Exception _error;
     bool _accepted;
     int _startedWhilePending;
+    int _startedBeforeTick;
     bool _nextJobRegistered;
 
     void Because()
@@ -37,12 +38,15 @@ public class and_the_start_fails_after_the_job_was_stamped : given.an_observer_b
             _error = exception;
         }
 
+        _startedBeforeTick = _started.Count;
+        _turns.Complete(_turns.Call(_observer.RunWatchdogAsync));
         _nextJobRegistered = _started.Count > 1 && RegisterWithItsClaim(_started.Count - 1);
     }
 
     [Fact] void should_refuse_the_registration() => _accepted.ShouldBeFalse();
     [Fact] void should_leave_it_to_the_acquisition_while_it_is_pending() => _startedWhilePending.ShouldEqual(1);
     [Fact] void should_report_the_original_failure() => _error.ShouldEqual(_failure);
+    [Fact] void should_leave_it_to_the_watchdog() => _startedBeforeTick.ShouldEqual(1);
     [Fact] void should_start_one_new_catch_up() => _started.Count.ShouldEqual(2);
     [Fact] void should_let_the_new_job_register_its_scope() => _nextJobRegistered.ShouldBeTrue();
 

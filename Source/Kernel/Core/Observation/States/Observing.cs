@@ -39,6 +39,11 @@ public class Observing(
     /// <inheritdoc/>
     public override ObserverRunningState RunningState => ObserverRunningState.Active;
 
+    /// <summary>
+    /// Gets a value indicating whether the check for missed events could not be answered, so the watchdog has to repeat it.
+    /// </summary>
+    internal bool MissedEventsCheckOwed { get; private set; }
+
     /// <inheritdoc/>
     protected override IImmutableList<Type> AllowedTransitions => new[]
     {
@@ -62,6 +67,7 @@ public class Observing(
     {
         using var scope = logger.BeginObservingScope(state, eventStore, @namespace, eventSequenceId);
         logger.Entering();
+        MissedEventsCheckOwed = false;
 
         logger.SubscribingToStream(state.NextEventSequenceNumber);
 
@@ -87,20 +93,34 @@ public class Observing(
 
         if (state.CatchingUpPartitions.Count == 0 && !await Observer.IsPreparingCatchup() && !await Observer.IsCatchUpBackedOff())
         {
-            var tailSequenceNumber = await eventSequence.GetTailSequenceNumber();
-            if (tailSequenceNumber.IsActualValue && state.NextEventSequenceNumber.IsActualValue && state.NextEventSequenceNumber <= tailSequenceNumber)
-            {
-                var eventTypes = subscription.IsSubscribed ? subscription.EventTypes : EventTypeSet.From(definitionState.State.EventTypes);
-                var nextUnhandled = await eventSequence.GetNextSequenceNumberGreaterOrEqualTo(state.NextEventSequenceNumber, eventTypes.ToList());
-                if (nextUnhandled.Match(n => n.IsActualValue, _ => false) && await AreMissedEventsForCatchUp(state, eventTypes))
-                {
-                    logger.EventsMissedAfterSubscription(state.NextEventSequenceNumber, tailSequenceNumber);
-                    await StateMachine.TransitionTo<Routing>();
-                }
-            }
+            if (await HasMissedEvents(state, subscription)) await StateMachine.TransitionTo<Routing>();
         }
 
         return state;
+    }
+
+    /// <summary>
+    /// Finds out whether events a catch-up has to handle are waiting that the queue subscription does not deliver.
+    /// </summary>
+    /// <param name="state">The observer state.</param>
+    /// <param name="subscription">The active subscription.</param>
+    /// <returns>True if there are; false if there are none, or if it cannot tell and <see cref="MissedEventsCheckOwed"/> is set.</returns>
+    internal async Task<bool> HasMissedEvents(ObserverState state, ObserverSubscription subscription)
+    {
+        bool? missed = false;
+        var tailSequenceNumber = await eventSequence.GetTailSequenceNumber();
+        if (tailSequenceNumber.IsActualValue && state.NextEventSequenceNumber.IsActualValue && state.NextEventSequenceNumber <= tailSequenceNumber)
+        {
+            var eventTypes = subscription.IsSubscribed ? subscription.EventTypes : EventTypeSet.From(definitionState.State.EventTypes);
+            var nextUnhandled = await eventSequence.GetNextSequenceNumberGreaterOrEqualTo(state.NextEventSequenceNumber, eventTypes.ToList());
+            if (nextUnhandled.Match(n => n.IsActualValue, _ => false)) missed = await AreMissedEventsForCatchUp(state, eventTypes);
+        }
+
+        MissedEventsCheckOwed = missed is null;
+        if (missed is not true) return false;
+
+        logger.EventsMissedAfterSubscription(state.NextEventSequenceNumber, tailSequenceNumber);
+        return true;
     }
 
     /// <summary>
@@ -143,11 +163,12 @@ public class Observing(
     /// <inheritdoc/>
     protected override async Task<ObserverState> Leave(ObserverState state)
     {
+        MissedEventsCheckOwed = false;
         await LeaveQueue();
         return state;
     }
 
-    async Task<bool> AreMissedEventsForCatchUp(ObserverState state, EventTypeSet eventTypes)
+    async Task<bool?> AreMissedEventsForCatchUp(ObserverState state, EventTypeSet eventTypes)
     {
         if (!await Observer.HasFailedPartitions()) return true;
 
@@ -158,9 +179,10 @@ public class Observing(
         }
         catch (Exception exception)
         {
-            // Routing assumes there is work when it cannot tell. Doing so here would route back and forth; the watchdog looks again.
+            // Routing assumes there is work when it cannot tell. Doing so here would route back and forth, so the check stays
+            // owed and the watchdog repeats it.
             logger.CouldNotDetermineMissedEvents(exception);
-            return false;
+            return null;
         }
     }
 }

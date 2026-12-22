@@ -46,6 +46,11 @@ public partial class Observer
 
     JobId _acquiredCatchUpJob = JobId.NotSet;
     JobId _registeredBeforeAcquisition = JobId.NotSet;
+
+    /// <summary>
+    /// The claim epoch the latest acquisition stamped its job with; null until it has.
+    /// </summary>
+    ulong? _acquiredCatchUpEpoch;
     int _catchUpsInFlight;
 
     bool IsBackingOffCatchUp => _catchUpBackoffUntil != default && DateTimeOffset.UtcNow < _catchUpBackoffUntil;
@@ -243,17 +248,26 @@ public partial class Observer
         var acquisition = new TaskCompletionSource<JobId>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingCatchUpAcquisition = acquisition.Task;
         _catchUpOwnershipEpoch++;
+        ExcludeRefusedCatchUpJob();
         _refusedCatchUpJobs.Clear();
         _acquiredCatchUpJob = JobId.NotSet;
+        _acquiredCatchUpEpoch = null;
         _registeredBeforeAcquisition = _registeredCatchUpJob;
         var jobId = JobId.NotSet;
         try
         {
             var stampedEpoch = default(ulong?);
             await LiveDeliveriesSettled();
-            jobId = await AcquireCatchUpJob(epoch => stampedEpoch = epoch);
+            jobId = await AcquireCatchUpJob(epoch => _acquiredCatchUpEpoch = stampedEpoch = epoch);
             ClaimCatchUpJob(jobId, stampedEpoch);
-            _acquiredCatchUpJob = jobId;
+            if (jobId != JobId.NotSet) _acquiredCatchUpJob = jobId;
+        }
+        catch
+        {
+            // Routing here would be lost when routing itself asked for the catch-up, as the failure ends its transition. The
+            // preparation is left to the recovery every failed start has, which must not take the refused job as its owner.
+            ExcludeRefusedCatchUpJob();
+            throw;
         }
         finally
         {
@@ -274,7 +288,22 @@ public partial class Observer
         if (jobId == JobId.NotSet) return;
 
         _refusedCatchUpJobs.Add(jobId);
+
+        // The job runs before the call starting it returns, and that call may fail. The claim it was stamped with identifies it.
+        if (_acquiredCatchUpJob == JobId.NotSet && ownershipEpoch is not null && ownershipEpoch == _acquiredCatchUpEpoch)
+        {
+            _acquiredCatchUpJob = jobId;
+        }
+
         await RecoverRefusedCatchUp();
+    }
+
+    /// <summary>
+    /// Keeps a refused job nobody has recovered from yet from being taken as an owner while it is still listed as running.
+    /// </summary>
+    void ExcludeRefusedCatchUpJob()
+    {
+        if (_refusedCatchUpJobs.Remove(_acquiredCatchUpJob)) RememberConcludedCatchUpJob(_acquiredCatchUpJob);
     }
 
     /// <summary>

@@ -113,7 +113,7 @@ public partial class Observer
     }
 
     async Task<bool> RecoveredBySettlingChecks() =>
-        await CheckDeferredRouting() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation();
+        await CheckDeferredRouting() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation() || await CheckOwedMissedEvents();
 
     async Task<bool> IsWaitingForEventLookupRetry() =>
         !IsQuarantined && _subscription.IsSubscribed && await GetCurrentState() is Routing { NextEventLookupFailed: true };
@@ -134,6 +134,56 @@ public partial class Observer
         await TransitionTo<Routing>();
         return true;
     }
+
+    /// <summary>
+    /// Repeats the check for missed events when it could not be answered on entering <see cref="Observing"/>.
+    /// </summary>
+    /// <returns>True if events were missed and the observer was routed, false otherwise.</returns>
+    /// <remarks>
+    /// The queue still holds the subscription, so the check for a stranded one does not find an event appended before it (#7007).
+    /// A lookup that keeps failing never routes; the check stays owed and is repeated once per tick.
+    /// </remarks>
+    async Task<bool> CheckOwedMissedEvents()
+    {
+        if (!CanCheckOwedMissedEvents() || await GetCurrentState() is not Observing { MissedEventsCheckOwed: true } observing)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!await observing.HasMissedEvents(State, _subscription)) return false;
+        }
+        catch (Exception ex)
+        {
+            logger.WatchdogMissedEventsCheckFailed(ex);
+            return false;
+        }
+
+        // The state may have been left, or something else may have started to drive the observer, while the lookup was awaited.
+        // Either way the position is evaluated again on the way back into observing.
+        if (!CanCheckOwedMissedEvents() || await GetCurrentState() != observing) return false;
+
+        await TransitionTo<Routing>();
+        return true;
+    }
+
+    /// <summary>
+    /// Gets whether nothing else is driving the observer past the events an owed check looks for.
+    /// </summary>
+    /// <returns>True if the check can run, false if it has to wait.</returns>
+    bool CanCheckOwedMissedEvents() =>
+        !IsQuarantined &&
+        _subscription.IsSubscribed &&
+        !State.IsReplaying &&
+        State.CatchingUpPartitions.Count == 0 &&
+        !_isPreparingCatchup &&
+        !IsBackingOffCatchUp &&
+        !IsWalkingEveryPartition &&
+        !HasCatchupOwnershipInFlight() &&
+        !IsResumingFromDormancy &&
+        !HasLiveHandoff &&
+        _liveDeliveriesInFlight == 0;
 
     async Task<bool> CheckDeferredRouting()
     {
