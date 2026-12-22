@@ -758,8 +758,9 @@ public partial class Observer(
             await UnregisterReminderNamed(reminderName);
         }
 
+        // A start that got no job put the partition back in quarantine, which an operator's request overrides.
         var requestedByOperator = Failures.Partitions
-            .Where(partition => IsRetryReminderFor(partition, reminderName) && _operatorRecoveriesAwaitingReminder.Remove(partition.Id))
+            .Where(partition => IsNamedByRetryReminder(partition, reminderName) && _operatorRecoveriesAwaitingReminder.Remove(partition.Id))
             .Select(_ => _.Id)
             .ToArray();
         if (CannotRecoverFromReminder())
@@ -934,8 +935,10 @@ public partial class Observer(
     }
 
     static bool IsRetryReminderFor(FailedPartition partition, string reminderName) =>
-        !partition.IsQuarantined &&
-        (PartitionReminderName(partition.Id) == reminderName || partition.Partition.ToString() == reminderName);
+        !partition.IsQuarantined && IsNamedByRetryReminder(partition, reminderName);
+
+    static bool IsNamedByRetryReminder(FailedPartition partition, string reminderName) =>
+        PartitionReminderName(partition.Id) == reminderName || partition.Partition.ToString() == reminderName;
 
     static void ThrowIfPinsMultipleGenerations(IEnumerable<EventType> eventTypes)
     {
