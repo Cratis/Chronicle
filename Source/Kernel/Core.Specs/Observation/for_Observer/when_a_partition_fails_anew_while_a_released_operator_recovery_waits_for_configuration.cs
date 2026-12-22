@@ -21,13 +21,13 @@ public class when_a_partition_fails_anew_while_a_released_operator_recovery_wait
         await _observer.CaughtUp(catchUp, 50UL, 50UL);
     }
 
-    // The scheduled alert report reads the configuration first, then the recovery turn, then the operator's retry of
-    // the failure that turn picked.
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
     public async Task should_leave_the_new_failure_alone(int failsAnewAtRead)
     {
+        // The scheduled alert report reads the configuration first, then the recovery turn, then the operator's retry of
+        // the failure that turn picked.
         _configurationProvider.GetFor(Arg.Any<string>()).Returns(_ =>
         {
             if (++_configurationReads == failsAnewAtRead) FailAnew();
