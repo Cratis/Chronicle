@@ -66,8 +66,11 @@ internal sealed class ReducerStateCache(int maxEntries)
             }
         }
 
-        var entry = new Entry(stream, state);
-        _states.AddOrUpdate(key, entry, (_, existing) => existing.Stream > stream ? existing : entry);
+        _states.AddOrUpdate(
+            key,
+            (_, written) => written,
+            (_, existing, written) => existing.Stream > written.Stream ? existing : written,
+            new Entry(stream, state));
     }
 
     /// <summary>
