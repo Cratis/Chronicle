@@ -91,7 +91,7 @@ public class EventSequenceSink(
 
     /// <inheritdoc/>
     /// <remarks>The append is idempotent on a deterministic publication identity, so a redelivered step returns the committed event.</remarks>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(true);
 
     /// <inheritdoc/>
     public async Task<ExpandoObject?> FindOrDefault(Key key)
@@ -151,7 +151,7 @@ public class EventSequenceSink(
             return [];
         }
 
-        if (mode == SinkWriteMode.ExactlyOnce && await WasPublished(lastPosition, eventSequenceNumber, publicationId))
+        if (mode is SinkWriteMode.ExactlyOnce or SinkWriteMode.ExactlyOnceRootJoins && await WasPublished(lastPosition, eventSequenceNumber, publicationId))
         {
             return [];
         }

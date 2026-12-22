@@ -12,7 +12,7 @@ public abstract class and_the_sink_is_asked_whether_it_can<THarness> : for_ISink
 {
     bool _can;
 
-    async Task Because() => _can = await _sink.CanGuaranteeExactlyOnceWrites();
+    async Task Because() => _can = await _sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document);
 
     [Fact] public void should_guarantee_exactly_once_writes() => _can.ShouldBeTrue();
 }

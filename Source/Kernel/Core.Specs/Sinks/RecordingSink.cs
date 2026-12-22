@@ -54,8 +54,10 @@ public class RecordingSink : ISink
     public Exception? GuaranteeFailure { get; set; }
 
     /// <inheritdoc/>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() =>
-        GuaranteeFailure is null ? Task.FromResult(GuaranteesExactlyOnce) : Task.FromException<bool>(GuaranteeFailure);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) =>
+        GuaranteeFailure is null
+            ? Task.FromResult(write == ExactlyOnceWrite.Document && GuaranteesExactlyOnce)
+            : Task.FromException<bool>(GuaranteeFailure);
 
     /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key) => Task.FromResult(Existing);

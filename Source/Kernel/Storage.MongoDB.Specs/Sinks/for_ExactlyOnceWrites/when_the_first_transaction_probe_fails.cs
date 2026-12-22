@@ -39,8 +39,8 @@ public class when_the_first_transaction_probe_fails : Specification
 
     async Task Because()
     {
-        _firstError = await Catch.Exception(_sink.CanGuaranteeExactlyOnceWrites);
-        _canGuarantee = await _sink.CanGuaranteeExactlyOnceWrites();
+        _firstError = await Catch.Exception(async () => await _sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document));
+        _canGuarantee = await _sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document);
     }
 
     [Fact] void should_report_the_failure() => _firstError.ShouldBeOfExactType<TimeoutException>();
