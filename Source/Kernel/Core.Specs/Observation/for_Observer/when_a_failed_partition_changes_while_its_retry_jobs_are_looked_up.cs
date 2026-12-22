@@ -14,7 +14,7 @@ public class when_a_failed_partition_changes_while_its_retry_jobs_are_looked_up 
 {
     const string Partition = "changing-partition";
     readonly JobId _catchUp = JobId.New();
-    Func<Task> _duringLookup;
+    Func<Task>? _duringLookup;
 
     void Establish()
     {
