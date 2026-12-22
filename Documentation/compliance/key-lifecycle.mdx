@@ -61,7 +61,7 @@ The built-in key stores apply these checks when they see a fence:
 
 Reads have a different boundary. Individual stores' `TryGetFor`, `HasFor` and `GetFor` still answer about material they hold; they do not validate it against the fence. A composed store checks readable members' fences before serving a key, but that does not cover every read path. When the key is absent, encrypted `[PII]` releases as the type's empty value, such as an empty string, `0`, `false` or `null`; see [Erasing a subject](erasing-a-subject). If a stale replica or recovered secret returns the key, old ciphertext may still decrypt.
 
-Sequence reads and observer deliveries release protected values in `GenerationalContent`, `OriginalContent` and revision content using each payload's generation schema and the event's subject. Erased values become empty values in history as well as current content. If a generation's schema is unavailable, its stored history content is returned unchanged.
+Sequence reads and observer deliveries release protected values in `GenerationalContent`, `OriginalContent` and revision content using each payload's generation schema and the event's subject. Erased values become empty values in history as well as current content. If a generation's schema is unavailable, its stored history content is returned unchanged. Client reactors, client reducers and webhooks differ for an erased event: they receive [no history at all](../events/redaction.mdx#history-withheld-from-client-observers).
 
 ### What it does *not* refuse
 

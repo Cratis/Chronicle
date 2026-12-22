@@ -101,6 +101,18 @@ The Azure store's read path does not validate returned material against the fenc
 
 Key Vault replicates within the region and, [asynchronously](https://learn.microsoft.com/en-us/azure/reliability/reliability-key-vault), to the paired region. After a Microsoft-managed failover, the vault is read-only and can serve the secrets that were replicated before it. A delete or an erasure fence written shortly before the failover can be missing in the secondary, and a read-only vault cannot take the repeat. Repeat the erasure once the primary is back, and verify the fence.
 
+## While the key store cannot answer
+
+An unreachable key store is not an erasure. When Chronicle cannot read the key for a protected event it has to deliver to a client reactor, a client reducer or a webhook, it holds the delivery instead of sending empty values. The whole batch that contains the event may wait with it.
+
+- The partition is listed as a failed partition with the failure kind **Key store unavailable**, and a warning in the server log names the key store.
+- Chronicle retries with growing delays and resumes by itself once the key store answers. These attempts do not count toward the retry limit, the webhook retry budget or quarantine.
+- Reading a client reducer's read model on demand fails with an error, because it has to release the events first.
+
+Projections are not held. They continue with empty values during an outage, as described in [issue 7038](https://github.com/Cratis/Chronicle/issues/7038). Holding deliveries also says nothing about read models that are already saved: do not treat them as safe from an outage, see [issue 7035](https://github.com/Cratis/Chronicle/issues/7035).
+
+A missing or erased key, and content that cannot be decrypted, are not outages and are handled as before.
+
 ## Writing the guarantee into your procedure
 
 Use Chronicle's result as evidence of the operations it completed. An error from a backend fails the erasure; a partial namespace-wide operation throws `EncryptionKeyErasureIncomplete`. Completed operations are logged at information level and incomplete ones at error level. [What Chronicle records](key-lifecycle.mdx#what-chronicle-records-and-what-is-still-yours) explains the subject binding and the actor information your application must supply.

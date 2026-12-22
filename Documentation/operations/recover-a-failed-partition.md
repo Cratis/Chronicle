@@ -13,6 +13,10 @@ Follow [Diagnostics](/chronicle/operations/diagnostics/) to identify the event s
 
 If the handler performs external work, check whether that work completed before the failure was reported. A retry can deliver the event again, and a replay can revisit earlier events too. Make those effects safe to repeat before starting recovery; [Delivery identity](/chronicle/reactors/delivery-identity/) explains how to recognize repeated deliveries.
 
+## When the key store is unavailable
+
+A partition with the failure kind **Key store unavailable** is waiting for the encryption key store, not for a code fix. Restore the key store; Chronicle then resumes the partition by itself. See [While the key store cannot answer](/chronicle/compliance/key-store-erasure-guarantees/#while-the-key-store-cannot-answer).
+
 ## Pick the recovery
 
 First decide whether the existing state is correct. Retry resumes processing; it does not undo bad state written before the failure. Replay is a rebuild, so choose only the scope whose history needs processing again.

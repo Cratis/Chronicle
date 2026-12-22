@@ -60,6 +60,14 @@ After replacement, Chronicle requests replay for affected observers marked repla
 
 A reactor or reducer that handles both the original event type and `EventRedacted` can process the marker when it reads that position. Use that handler to clean up derived state or request downstream cleanup. This is not an immediate notification to every consumer, and replay can run other handlers again; review their external effects.
 
+### History withheld from client observers
+
+When an event is redacted, or a subject's erasure leaves values in it that can no longer be read, client reactors, client reducers and webhooks do not receive its history: no original content, no revisions, no content for other generations, and no content hashes. This applies to live delivery, replay and retry, and to the events a client reducer is given when you read its read model on demand. An erased event still arrives with its current content, with empty values where the erased data was.
+
+A handler written for an earlier generation of the event type therefore cannot be given that generation for such an event. The .NET client falls back to the current content without raising an error, so check that those handlers cope with it.
+
+During a rolling upgrade, servers that are not yet upgraded deliver as they did before.
+
 ### Why subscribe to `EventRedacted`?
 
 A reducer's handler can remove or sanitise state derived from the original event. A reactor's handler can notify another system that it needs to remove a copy. Implement and monitor that work explicitly: receiving a marker does not prove the downstream cleanup succeeded.

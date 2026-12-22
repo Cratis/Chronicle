@@ -11,7 +11,7 @@ Chronicle records incidents and exports metrics; your monitoring backend or sche
 
 An observer is a reactor, reducer or projection that processes events. It tracks each event source in a separate partition, so a handler failure initially stops only that partition.
 
-Chronicle retries the failed partition with exponential backoff: waits of 2 seconds, doubling each time, capped at 10 minutes. Processing can recover on its own if, for example, an unavailable dependency comes back. After `MaxRetryAttempts` (10 by default), Chronicle quarantines the partition and stops retrying it. With the default settings, that happens roughly half an hour after the first failure. An operator must then resume it; see [My reactor throws and the stream seems stuck](/chronicle/troubleshooting/#my-reactor-throws-and-the-stream-seems-stuck).
+Chronicle retries the failed partition with exponential backoff: waits of 2 seconds, doubling each time, capped at 10 minutes. Processing can recover on its own if, for example, an unavailable dependency comes back. After `MaxRetryAttempts` (10 by default), Chronicle quarantines the partition and stops retrying it. With the default settings, that happens roughly half an hour after the first failure. An operator must then resume it; see [My reactor throws and the stream seems stuck](/chronicle/troubleshooting/#my-reactor-throws-and-the-stream-seems-stuck). Attempts made [while the encryption key store cannot answer](/chronicle/compliance/key-store-erasure-guarantees/#while-the-key-store-cannot-answer) do not count toward this limit.
 
 Failures can also stop the whole observer. If you configure `QuarantineOnFailedPartitionCount` or `QuarantineOnFailedPartitionPercentage` and cross that threshold, Chronicle quarantines the observer.
 
