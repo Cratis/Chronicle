@@ -42,7 +42,7 @@ public abstract class conformance(LeaseHarness harness) : a_lease(harness)
         _result = await Storage.TryAcquire(Claim, CancellationToken.None);
     }
 
-    [Fact] void should_create_a_usable_lease_table() => _result.Acquired.ShouldBeTrue();
-    [Fact] void should_preserve_the_existing_binding() => _existingBinding.ShouldEqual("existing_physical");
-    [Fact] void should_record_the_additive_migration() => _migrationRecorded.ShouldBeTrue();
+    [Fact] public void should_create_a_usable_lease_table() => _result.Acquired.ShouldBeTrue();
+    [Fact] public void should_preserve_the_existing_binding() => _existingBinding.ShouldEqual("existing_physical");
+    [Fact] public void should_record_the_additive_migration() => _migrationRecorded.ShouldBeTrue();
 }

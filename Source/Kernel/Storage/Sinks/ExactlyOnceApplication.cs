@@ -33,12 +33,31 @@ public static class ExactlyOnceApplication
     /// <param name="eventSequenceNumber">The sequence number of the event.</param>
     /// <param name="write">Writes the document; only called when the event has not been applied.</param>
     /// <returns><see langword="true"/> when the event was written; <see langword="false"/> when it had been applied already.</returns>
-    public static async Task<bool> ApplyOnce(
+    public static Task<bool> ApplyOnce(
         IAppliedPositions positions,
         ReadModelIdentifier readModel,
         Key partition,
         EventSequenceNumber eventSequenceNumber,
-        Func<Task> write)
+        Func<Task> write) =>
+        ApplyOnce(positions, readModel, partition, eventSequenceNumber, write, claimBeforeWrite: false);
+
+    /// <summary>
+    /// Writes an event once, optionally claiming its position before touching the read-model rows.
+    /// </summary>
+    /// <param name="positions">The positions bound to the transaction.</param>
+    /// <param name="readModel">The read model written.</param>
+    /// <param name="partition">The partition of the incoming event.</param>
+    /// <param name="eventSequenceNumber">The position of the incoming event.</param>
+    /// <param name="write">The write to make for an unapplied event.</param>
+    /// <param name="claimBeforeWrite">Whether to claim the position before the write; the claim still commits with the write.</param>
+    /// <returns>Whether the event was written.</returns>
+    internal static async Task<bool> ApplyOnce(
+        IAppliedPositions positions,
+        ReadModelIdentifier readModel,
+        Key partition,
+        EventSequenceNumber eventSequenceNumber,
+        Func<Task> write,
+        bool claimBeforeWrite)
     {
         var applied = await positions.Get(readModel, partition);
         if (applied.IsActualValue && applied >= eventSequenceNumber)
@@ -46,8 +65,16 @@ public static class ExactlyOnceApplication
             return false;
         }
 
-        await write();
-        await positions.Record(readModel, partition, eventSequenceNumber);
+        if (claimBeforeWrite)
+        {
+            await positions.Record(readModel, partition, eventSequenceNumber);
+            await write();
+        }
+        else
+        {
+            await write();
+            await positions.Record(readModel, partition, eventSequenceNumber);
+        }
         return true;
     }
 }

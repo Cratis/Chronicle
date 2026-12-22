@@ -29,12 +29,13 @@ public partial class Sink
         await using var scope = await OpenScope(replayName, ConnectionPurpose.Schema);
 
         await scope.DbContext.EnsureReplayPromotions();
+        var hasPositions = await EnsureAppliedPositions();
         var replayHasRows = await scope.DbContext.Entries.AsNoTracking().AnyAsync();
         var databaseType = scope.DbContext.Database.GetDatabaseType();
         var revertName = context.RevertContainerName.Value;
         var physicalRevert = PrimaryKeyNames.TableIdentifier(databaseType, revertName);
         var marker = new ReplayPromotion(ReplayPromotion.IdentifierFor(_tableName, revertName), _tableName, revertName, physicalRevert);
-        var promotion = new ReplayTablePromotion(replayName, revertName, physicalRevert, databaseType, replayHasRows, marker);
+        var promotion = new ReplayTablePromotion(replayName, revertName, physicalRevert, databaseType, replayHasRows, hasPositions, marker);
         var recoveryName = $"chronicle_replay_backup_{Guid.NewGuid():N}";
         var preservedLegacyBackup = false;
 
@@ -80,10 +81,15 @@ public partial class Sink
     /// <exception cref="UnverifiedReplayBackup">An existing backup cannot be distinguished from a legacy half-swap.</exception>
     async Task<bool> PromoteReplayTable(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion, string recoveryName)
     {
-        var (replayName, revertName, physicalRevert, databaseType, replayHasRows, marker) = promotion;
+        var (replayName, revertName, physicalRevert, databaseType, replayHasRows, hasPositions, marker) = promotion;
         if (!replayHasRows)
         {
             // No backup is touched on this path, so its ownership cannot block an empty replay.
+            if (hasPositions)
+            {
+                await RootJoinPositionsFor(scope.DbContext, replayName).ExecuteDeleteAsync();
+            }
+
             await ExecuteDdl(scope, BuildDropSql(scope, replayName));
             return false;
         }
@@ -115,6 +121,16 @@ public partial class Sink
         await PrimaryKeyConstraints.NameAfterTable(scope, _tableName);
         await ReadModelIndexes.NameAfterTable(scope.DbContext, revertName);
         await ReadModelIndexes.NameAfterTable(scope.DbContext, _tableName);
+
+        // Keep the live ledger until the table swap commits. An abandoned replay must not leave its
+        // positions attached to the live rows. Backups retain their own positions until removed.
+        if (hasPositions)
+        {
+            await RootJoinPositionsFor(scope.DbContext, revertName).ExecuteDeleteAsync();
+            await MoveRootJoinPositions(scope.DbContext, _tableName, revertName);
+            await MoveRootJoinPositions(scope.DbContext, replayName, _tableName);
+        }
+
         await RecordPromotion(scope.DbContext, marker);
         return preservedLegacyBackup;
     }
@@ -122,7 +138,7 @@ public partial class Sink
     async Task<bool> PreserveLegacyBackup(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion, string recoveryName)
     {
         var database = scope.DbContext.Database;
-        var (_, revertName, physicalRevert, databaseType, _, _) = promotion;
+        var (_, revertName, physicalRevert, databaseType, _, _, _) = promotion;
         if (!await TableExists(database, databaseType, revertName) ||
             await scope.DbContext.ReplayPromotions.AnyAsync(entry => entry.BackupTableName == physicalRevert && entry.ContainerName == _tableName))
         {
@@ -144,7 +160,7 @@ public partial class Sink
 
     async Task<bool> IsUnverifiableBackup(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion)
     {
-        var (_, revertName, physicalRevert, databaseType, _, _) = promotion;
+        var (_, revertName, physicalRevert, databaseType, _, _, _) = promotion;
         if (physicalRevert == revertName || !await TableExists(scope.DbContext.Database, databaseType, _tableName))
         {
             return true;
@@ -233,5 +249,6 @@ public partial class Sink
         string PhysicalRevert,
         DatabaseType DatabaseType,
         bool ReplayHasRows,
+        bool HasPositions,
         ReplayPromotion Marker);
 }

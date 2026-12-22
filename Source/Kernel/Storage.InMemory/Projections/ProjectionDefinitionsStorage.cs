@@ -15,6 +15,7 @@ namespace Cratis.Chronicle.Storage.InMemory.Projections;
 public sealed class ProjectionDefinitionsStorage : IProjectionDefinitionsStorage
 {
     readonly ConcurrentDictionary<ProjectionId, ProjectionDefinition> _definitions = new();
+    readonly ConcurrentDictionary<ProjectionId, string> _registrants = new();
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionDefinition>> GetAll() =>
@@ -41,6 +42,13 @@ public sealed class ProjectionDefinitionsStorage : IProjectionDefinitionsStorage
     }
 
     /// <inheritdoc/>
+    public Task DeleteWithRegistrant(ProjectionId id)
+    {
+        _registrants.TryRemove(id, out _);
+        return Delete(id);
+    }
+
+    /// <inheritdoc/>
     public Task Save(ProjectionDefinition definition)
     {
         _definitions[definition.Identifier] = definition;
@@ -58,5 +66,27 @@ public sealed class ProjectionDefinitionsStorage : IProjectionDefinitionsStorage
         }
 
         return Task.FromResult(false);
+    }
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants() =>
+        Task.FromResult<IReadOnlyDictionary<ProjectionId, string>>(new Dictionary<ProjectionId, string>(_registrants));
+
+    /// <inheritdoc/>
+    public Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants)
+    {
+        foreach (var (id, registrant) in registrants)
+        {
+            _registrants[id] = registrant;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task ClearRegistrants()
+    {
+        _registrants.Clear();
+        return Task.CompletedTask;
     }
 }

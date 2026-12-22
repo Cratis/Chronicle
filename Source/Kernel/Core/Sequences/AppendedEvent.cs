@@ -55,6 +55,13 @@ public record AppendedEvent(
 #pragma warning restore SA1313
 
     /// <summary>
+    /// Gets whether revision history was withheld by public release rather than absent.
+    /// </summary>
+    [ContractMember]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HistoryWithheld { get; init; }
+
+    /// <summary>
     /// Gets confirmed erased paths for JSON responses, omitting empty metadata for all reads.
     /// </summary>
     [JsonPropertyName("erasedProperties")]

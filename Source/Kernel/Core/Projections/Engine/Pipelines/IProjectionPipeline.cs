@@ -15,6 +15,13 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 public interface IProjectionPipeline
 {
     /// <summary>
+    /// Clears the applied position for the partition at this pipeline's destination before replay starts.
+    /// </summary>
+    /// <param name="partition">The observer partition.</param>
+    /// <returns>The clear operation.</returns>
+    Task ClearAppliedPartition(Key partition) => Task.CompletedTask;
+
+    /// <summary>
     /// Notifies about the beginning of a replay.
     /// </summary>
     /// <param name="context">The <see cref="ReplayContext"/> for the replay.</param>

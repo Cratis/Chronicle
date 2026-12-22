@@ -17,7 +17,7 @@ public class a_legacy_sink : ISink
 {
     public SinkTypeId TypeId => throw new NotSupportedException();
 
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(false);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(false);
     public Task<ExpandoObject?> FindOrDefault(Key key) => throw new NotSupportedException();
     public Task<ExpandoObject?> FindInPrimaryOrDefault(Key key) => throw new NotSupportedException();
     public Task<Option<Key>> TryFindRootKeyByChildValue(PropertyPath childPropertyPath, object childValue) => throw new NotSupportedException();
