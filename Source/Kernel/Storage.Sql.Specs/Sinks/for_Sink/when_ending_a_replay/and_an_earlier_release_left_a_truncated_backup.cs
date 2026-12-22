@@ -19,7 +19,9 @@ public abstract class and_an_earlier_release_left_a_truncated_backup(PostgreSqlF
 
     protected abstract bool HasCompletionMarker { get; }
 
-    // PostgreSQL truncated the logical backup name, so another replay of the same day has the same plain truncation.
+    /// <summary>
+    /// Gets the name PostgreSQL truncated the logical backup name to, which another replay of the same day shares.
+    /// </summary>
     protected string EarlierBackupTable => FirstBackup[..63];
 
     async Task Establish()

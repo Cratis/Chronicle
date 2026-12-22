@@ -52,7 +52,6 @@ public class and_the_table_of_a_long_container_name_is_missing_on_postgresql(Pos
             .ToArrayAsync();
     }
 
-    // Named rather than typed: the exception does not exist in the code these specifications first ran against.
     [Fact] void should_refuse_to_resume() => (_resumeError?.GetType().Name).ShouldEqual("ReplayTableIsMissing");
     [Fact] void should_refuse_to_end() => (_endError?.GetType().Name).ShouldEqual("ReplayTableIsMissing");
     [Fact] void should_keep_the_live_document() => _live.ShouldEqual(5);
