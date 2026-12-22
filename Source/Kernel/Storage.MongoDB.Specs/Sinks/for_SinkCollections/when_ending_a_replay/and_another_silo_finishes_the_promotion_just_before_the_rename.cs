@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Generations.Bindings;
 using Cratis.Chronicle.Storage.MongoDB.Generations.Bindings;
 using MongoDB.Bson;
 
