@@ -14,6 +14,7 @@ namespace Cratis.Chronicle.Observation.for_Observer;
 /// </summary>
 public class when_catching_up_while_an_earlier_catch_up_is_refused_admission : given.an_observer_with_subscription
 {
+    readonly given.grain_turns _turns = new();
     readonly TaskCompletionSource<IDisposable?> _earlierAdmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource<IDisposable?> _laterAdmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly IDisposable _lease = Substitute.For<IDisposable>();
@@ -33,13 +34,17 @@ public class when_catching_up_while_an_earlier_catch_up_is_refused_admission : g
         _jobsManager.ClearReceivedCalls();
     }
 
-    async Task Because()
+    void Because()
     {
-        var earlier = _observer.CatchUp();
-        var later = _observer.CatchUp();
+        var earlier = _turns.Call(() => _observer.CatchUp());
+        var later = _turns.Call(() => _observer.CatchUp());
+        _turns.RunUntilIdle();
+
         _earlierAdmission.SetResult(null);
+        _turns.RunUntilIdle();
+
         _laterAdmission.SetResult(_lease);
-        await Task.WhenAll(earlier, later).WaitAsync(TimeSpan.FromSeconds(10));
+        _turns.Complete(earlier, later);
     }
 
     [Fact]

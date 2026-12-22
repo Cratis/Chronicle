@@ -18,22 +18,20 @@ namespace Cratis.Chronicle.Observation.for_Observer;
 /// </summary>
 public class when_catching_up_while_an_earlier_catch_up_awaits_admission : given.an_observer_with_subscription
 {
-    readonly TaskCompletionSource _heldAdmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly List<IDisposable> _leases = [];
+    readonly given.grain_turns _turns = new();
+    readonly TaskCompletionSource<IDisposable?> _earlierAdmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource<IDisposable?> _laterAdmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly IDisposable _earlierLease = Substitute.For<IDisposable>();
+    readonly IDisposable _laterLease = Substitute.For<IDisposable>();
     readonly TaskCompletionSource _heldStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly List<(JobId Job, ulong? Epoch)> _started = [];
+    int _startedBeforeLaterAdmission;
     bool _firstJobRegistered;
 
     protected override ICatchUpAdmission CreateCatchUpAdmission()
     {
         var admission = Substitute.For<ICatchUpAdmission>();
-        admission.TryAdmit(Arg.Any<ObserverKey>(), Arg.Any<int>(), Arg.Any<ulong>()).Returns(async _ =>
-        {
-            var lease = Substitute.For<IDisposable>();
-            _leases.Add(lease);
-            await _heldAdmission.Task;
-            return (IDisposable?)lease;
-        });
+        admission.TryAdmit(Arg.Any<ObserverKey>(), Arg.Any<int>(), Arg.Any<ulong>()).Returns(_ => _earlierAdmission.Task, _ => _laterAdmission.Task);
         return admission;
     }
 
@@ -53,26 +51,29 @@ public class when_catching_up_while_an_earlier_catch_up_awaits_admission : given
             });
     }
 
-    async Task Because()
+    void Because()
     {
-        var earlier = _observer.CatchUp();
-        var later = _observer.CatchUp();
-        _heldAdmission.SetResult();
-        await Task.WhenAny(Task.WhenAll(earlier, later), Task.Delay(TimeSpan.FromMilliseconds(500)));
+        var earlier = _turns.Call(() => _observer.CatchUp());
+        var later = _turns.Call(() => _observer.CatchUp());
+        _turns.RunUntilIdle();
+
+        _earlierAdmission.SetResult(_earlierLease);
+        _turns.RunUntilIdle();
+        _startedBeforeLaterAdmission = _started.Count;
+
+        _laterAdmission.SetResult(_laterLease);
+        _turns.RunUntilIdle();
 
         var (job, epoch) = _started[0];
-        _firstJobRegistered = await _observer.RegisterCatchingUpPartitions(job, epoch, [(Key)"partition"]);
+        _turns.Complete(_turns.Call(async () => _firstJobRegistered = await _observer.RegisterCatchingUpPartitions(job, epoch, [(Key)"partition"])));
+
         _heldStart.SetResult();
-        await Task.WhenAll(earlier, later);
+        _turns.Complete(earlier, later);
     }
 
+    [Fact] void should_be_starting_the_first_job_when_the_later_catch_up_is_admitted() => _startedBeforeLaterAdmission.ShouldEqual(1);
     [Fact] void should_start_one_catch_up_job() => _started.Count.ShouldEqual(1);
     [Fact] void should_let_the_started_job_register_its_scope() => _firstJobRegistered.ShouldBeTrue();
-
-    [Fact]
-    void should_release_both_admissions()
-    {
-        _leases.Count.ShouldEqual(2);
-        foreach (var lease in _leases) lease.Received(1).Dispose();
-    }
+    [Fact] void should_release_the_earlier_admission() => _earlierLease.Received(1).Dispose();
+    [Fact] void should_release_the_later_admission() => _laterLease.Received(1).Dispose();
 }
