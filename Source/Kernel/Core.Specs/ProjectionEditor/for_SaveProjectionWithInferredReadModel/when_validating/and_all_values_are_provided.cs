@@ -4,7 +4,8 @@
 using Cratis.Arc.Commands;
 using Cratis.Arc.Testing.Commands;
 using Cratis.Chronicle.Concepts;
-using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,6 +14,7 @@ namespace Cratis.Chronicle.ProjectionEditor.for_SaveProjectionWithInferredReadMo
 public class and_all_values_are_provided : Specification
 {
     readonly CommandScenario<SaveProjectionWithInferredReadModel> _scenario = ChronicleCommandScenario.For<SaveProjectionWithInferredReadModel>();
+    IReadModelsManager _readModels;
     CommandResult _result;
 
     void Establish()
@@ -21,13 +23,16 @@ public class and_all_values_are_provided : Specification
         storage.HasEventStore(Arg.Any<EventStoreName>()).Returns(true);
         _scenario.Services.AddSingleton(storage);
 
-        var readModels = Substitute.For<IReadModels>();
-        readModels.GetDefinitions(Arg.Any<GetDefinitionsRequest>()).Returns(new GetDefinitionsResponse());
-        _scenario.Services.AddSingleton(readModels);
+        _readModels = Substitute.For<IReadModelsManager>();
+        _readModels.GetDefinitions().Returns(Array.Empty<ReadModelDefinition>());
+        var grainFactory = Substitute.For<IGrainFactory>();
+        grainFactory.GetGrain<IReadModelsManager>("some-event-store").Returns(_readModels);
+        _scenario.Services.AddSingleton(grainFactory);
     }
 
     async Task Because() => _result = await _scenario.Validate(
         new SaveProjectionWithInferredReadModel("some-event-store", "some-namespace", "some declaration", "Some Read Model"));
 
     [Fact] void should_be_valid() => _result.ShouldBeValid();
+    [Fact] async Task should_check_the_stores_read_model_definitions() => await _readModels.Received(1).GetDefinitions();
 }

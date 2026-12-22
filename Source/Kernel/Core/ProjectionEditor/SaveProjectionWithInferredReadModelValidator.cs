@@ -2,7 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Arc.Commands;
-using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Sequences;
 using FluentValidation;
 
@@ -13,15 +13,15 @@ namespace Cratis.Chronicle.ProjectionEditor;
 /// </summary>
 internal class SaveProjectionWithInferredReadModelValidator : CommandValidator<SaveProjectionWithInferredReadModel>
 {
-    readonly IReadModels _readModels;
+    readonly IGrainFactory _grainFactory;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SaveProjectionWithInferredReadModelValidator"/> class.
     /// </summary>
-    /// <param name="readModels"><see cref="IReadModels"/> for checking existing read model definitions.</param>
-    public SaveProjectionWithInferredReadModelValidator(IReadModels readModels)
+    /// <param name="grainFactory"><see cref="IGrainFactory"/> for checking existing read model definitions.</param>
+    public SaveProjectionWithInferredReadModelValidator(IGrainFactory grainFactory)
     {
-        _readModels = readModels;
+        _grainFactory = grainFactory;
 
         RuleFor(_ => _.EventStore).NotSystemEventStore();
 
@@ -36,8 +36,9 @@ internal class SaveProjectionWithInferredReadModelValidator : CommandValidator<S
 
     async Task<bool> NotHaveExistingReadModel(SaveProjectionWithInferredReadModel command, CancellationToken cancellationToken)
     {
-        var response = await _readModels.GetDefinitions(new GetDefinitionsRequest { EventStore = command.EventStore });
+        // The command is already authorized, so read definitions directly from its store.
+        var definitions = await _grainFactory.GetReadModelsManager(command.EventStore).GetDefinitions();
         var identifier = command.ToIdentifier();
-        return !response.ReadModels.Any(d => d.Type?.Identifier == identifier);
+        return !definitions.Any(definition => definition.Identifier.Value == identifier);
     }
 }

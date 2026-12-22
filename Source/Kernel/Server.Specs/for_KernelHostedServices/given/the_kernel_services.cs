@@ -27,12 +27,22 @@ public class the_kernel_services : Specification
     protected WebApplicationBuilder _builder;
     protected IServiceCollection _services;
 
+    protected virtual bool EnforceStoreEntitlements => false;
+
+    protected virtual ExternalAdministratorClaim? AdministratorClaim => null;
+
     void Establish()
     {
         var options = new ChronicleOptions
         {
             Storage = new Configuration.Storage { Type = StorageType.InMemory },
-            Authentication = new Configuration.Authentication { Enabled = true, Authority = "https://identity.example" }
+            Authentication = new Configuration.Authentication
+            {
+                Enabled = true,
+                Authority = "https://identity.example",
+                EnforceStoreEntitlements = EnforceStoreEntitlements,
+                ExternalAdministratorClaim = AdministratorClaim
+            }
         };
         _builder = WebApplication.CreateBuilder();
         _builder.Services.AddSingleton(Options.Create(options));

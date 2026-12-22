@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Services;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,33 +12,27 @@ namespace Cratis.Chronicle.Server.for_KernelHostedServices;
 /// make the request reachable itself, or administrators are refused the System event store (#7056).
 /// </summary>
 [Collection("InProcessServices")]
-public class when_mapping_the_grpc_services : given.the_kernel_services
+public class when_mapping_the_grpc_services : given.an_unstarted_kernel_application
 {
-    IServiceProvider? _previous;
-    WebApplication _app;
     HttpContext _request;
     HttpContext? _found;
 
-    void Establish()
-    {
-        _previous = SystemStoreGuard.InProcessServices;
-        SystemStoreGuard.InProcessServices = null;
-        _app = _builder.Build();
-        _app.UseRouting();
-        _request = new DefaultHttpContext();
-        _app.Services.GetRequiredService<IHttpContextAccessor>().HttpContext = _request;
-    }
+    void Establish() => _request = new DefaultHttpContext();
 
     void Because()
     {
         _app.MapGrpcServices();
-        _found = SystemStoreGuard.HttpContextFor(default);
-    }
-
-    async Task Destroy()
-    {
-        await _app.DisposeAsync();
-        SystemStoreGuard.InProcessServices = _previous;
+        var accessor = _app.Services.GetRequiredService<IHttpContextAccessor>();
+        var previous = accessor.HttpContext;
+        accessor.HttpContext = _request;
+        try
+        {
+            _found = SystemStoreGuard.HttpContextFor(default);
+        }
+        finally
+        {
+            accessor.HttpContext = previous;
+        }
     }
 
     [Fact] void should_find_the_current_request_for_a_call_made_in_process() => _found.ShouldEqual(_request);

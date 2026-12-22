@@ -4,7 +4,10 @@
 using Cratis.Arc.Commands;
 using Cratis.Arc.Testing.Commands;
 using Cratis.Chronicle.Concepts;
-using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -24,15 +27,22 @@ public class and_a_read_model_with_the_same_name_already_exists : Specification
         storage.HasEventStore(Arg.Any<EventStoreName>()).Returns(true);
         _scenario.Services.AddSingleton(storage);
 
-        var readModels = Substitute.For<IReadModels>();
-        readModels.GetDefinitions(Arg.Any<GetDefinitionsRequest>()).Returns(new GetDefinitionsResponse
-        {
-            ReadModels =
-            [
-                new ReadModelDefinition { Type = new ReadModelType { Identifier = _command.ToIdentifier() } }
-            ]
-        });
-        _scenario.Services.AddSingleton(readModels);
+        var existingDefinition = new ReadModelDefinition(
+            _command.ToIdentifier(),
+            "SomeReadModel",
+            "Some Read Model",
+            ReadModelOwner.Server,
+            ReadModelSource.User,
+            ReadModelObserverType.Projection,
+            "some-projection",
+            SinkDefinition.None,
+            new Dictionary<ReadModelGeneration, JsonSchema>(),
+            []);
+        var readModels = Substitute.For<IReadModelsManager>();
+        readModels.GetDefinitions().Returns(Task.FromResult<IEnumerable<ReadModelDefinition>>([existingDefinition]));
+        var grainFactory = Substitute.For<IGrainFactory>();
+        grainFactory.GetGrain<IReadModelsManager>(_command.EventStore.Value).Returns(readModels);
+        _scenario.Services.AddSingleton(grainFactory);
     }
 
     async Task Because() => _result = await _scenario.Validate(_command);

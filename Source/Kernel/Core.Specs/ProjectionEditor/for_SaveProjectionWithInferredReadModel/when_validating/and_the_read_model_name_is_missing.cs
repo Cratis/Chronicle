@@ -4,7 +4,8 @@
 using Cratis.Arc.Commands;
 using Cratis.Arc.Testing.Commands;
 using Cratis.Chronicle.Concepts;
-using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,9 +22,11 @@ public class and_the_read_model_name_is_missing : Specification
         storage.HasEventStore(Arg.Any<EventStoreName>()).Returns(true);
         _scenario.Services.AddSingleton(storage);
 
-        var readModels = Substitute.For<IReadModels>();
-        readModels.GetDefinitions(Arg.Any<GetDefinitionsRequest>()).Returns(new GetDefinitionsResponse());
-        _scenario.Services.AddSingleton(readModels);
+        var readModels = Substitute.For<IReadModelsManager>();
+        readModels.GetDefinitions().Returns(Array.Empty<ReadModelDefinition>());
+        var grainFactory = Substitute.For<IGrainFactory>();
+        grainFactory.GetGrain<IReadModelsManager>("some-event-store").Returns(readModels);
+        _scenario.Services.AddSingleton(grainFactory);
     }
 
     async Task Because() => _result = await _scenario.Validate(
