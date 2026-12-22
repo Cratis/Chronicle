@@ -6096,13 +6096,13 @@ window.COVERAGE_DATA = {
   "schemaVersion": 2,
   "latestAttempt": {
     "state": "missing",
-    "attemptedAt": 1797929110589,
+    "attemptedAt": 1797961116350,
     "observer": {
       "releaseContext": "unverified",
-      "runId": 51013474748,
+      "runId": 51125257712,
       "runAttempt": 1,
-      "executionSha": "26934c0526e7853097a4a601e691debd7cacae9d",
-      "requestedVersion": "19.267.0"
+      "executionSha": "876858e31031188cd90c86857b2e3c179db85f9c",
+      "requestedVersion": "19.268.1"
     },
     "reason": "no scheduled main coverage producer within 30 runs/30 days"
   },
