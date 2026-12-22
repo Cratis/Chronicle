@@ -172,7 +172,7 @@ public sealed class FederationLinkPump(
             await Resume(binding);
         }
 
-        if (dials && _connection is not null && await ShouldReplaceConnection(retryingDeniedDial))
+        if (dials && _connection is not null && await ShouldReplaceConnection(retryingDeniedDial, cancellationToken))
         {
             // The kernel renewed its certificate: the next connection presents the new one.
             CloseConnection();
@@ -257,7 +257,7 @@ public sealed class FederationLinkPump(
 
     static void ObserveLateFault(Task task) =>
         _ = task.ContinueWith(
-            static faulted => { _ = faulted.Exception; },
+            static faulted => _ = faulted.Exception,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -429,7 +429,7 @@ public sealed class FederationLinkPump(
         }
     }
 
-    async Task<bool> ShouldReplaceConnection(bool retryingDeniedDial)
+    async Task<bool> ShouldReplaceConnection(bool retryingDeniedDial, CancellationToken cancellationToken)
     {
         var probe = _serialLookup;
         if (retryingDeniedDial)
@@ -438,7 +438,27 @@ public sealed class FederationLinkPump(
             return probe is { IsCompletedSuccessfully: true } && await probe != _dialSerial;
         }
 
-        return probe is not { IsCompleted: false } && await dialClients!.GetCurrentSerial() != _dialSerial;
+        if (probe is { IsCompleted: false })
+        {
+            return false;
+        }
+
+        probe = dialClients!.GetCurrentSerial();
+        try
+        {
+            return await probe.WaitAsync(_reissueCheck, _timeProvider, cancellationToken) != _dialSerial;
+        }
+        catch (TimeoutException timeout) when (!ReferenceEquals(timeout, probe.Exception?.InnerException))
+        {
+            ObserveLateFault(probe);
+            cancellationToken.ThrowIfCancellationRequested();
+            return false;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            ObserveLateFault(probe);
+            throw;
+        }
     }
 
     Task<string?> GetSerialForProbe()
