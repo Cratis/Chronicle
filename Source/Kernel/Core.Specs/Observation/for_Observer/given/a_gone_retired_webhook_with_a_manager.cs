@@ -43,6 +43,7 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
     protected readonly IObserver _otherObserver = Substitute.For<IObserver>();
     protected INamespaces _managerNamespaces;
     protected int _deliveredRetries;
+    protected IWebhooks _observedManager;
     readonly TestKitSilo _jobSilo = new();
     readonly TestKitSilo _stepSilo = new();
     protected IReadOnlyCollection<OpenIncident> _openIncidents = [];
@@ -79,10 +80,10 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
         webhookGrain.GetDefinition().Returns(_definition);
 
         // The observer only records what it asks of the manager; each spec decides whether a request arrives.
-        var observedManager = Substitute.For<IWebhooks>();
-        observedManager.When(manager => manager.RetryReactivation(Arg.Any<WebhookId>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<Guid>()))
+        _observedManager = Substitute.For<IWebhooks>();
+        _observedManager.When(manager => manager.RetryReactivation(Arg.Any<WebhookId>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<Guid>()))
             .Do(call => _retries.Add((call.Arg<WebhookId>(), call.Arg<EventStoreNamespaceName>(), call.Arg<Guid>())));
-        _silo.AddProbe(_ => observedManager);
+        _silo.AddProbe(_ => _observedManager);
 
         var proxy = Substitute.For<IObserver>();
         proxy.GetInformation().Returns(_ => _observer.GetInformation());
