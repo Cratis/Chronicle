@@ -99,6 +99,18 @@ public interface IReadModels
     Task<IEnumerable<ReadModelSnapshot<TReadModel>>> GetSnapshotsById<TReadModel>(ReadModelKey readModelKey);
 
     /// <summary>
+    /// Gets snapshots of a read model grouped by correlation id within an optional range and page limit.
+    /// </summary>
+    /// <typeparam name="TReadModel">The read model type.</typeparam>
+    /// <param name="readModelKey">The instance key.</param>
+    /// <param name="range">The range and paging options.</param>
+    /// <returns>The page of snapshots and its continuation token, if any.</returns>
+    /// <exception cref="ReadModelSnapshotsCannotBeBounded">The implementation or connected kernel does not support bounded snapshots.</exception>
+    /// <exception cref="ReadModelSnapshotsRefused">The kernel refused the range or continuation.</exception>
+    Task<ReadModelSnapshotPage<TReadModel>> GetSnapshotsById<TReadModel>(ReadModelKey readModelKey, ReadModelSnapshotRange range)
+        => throw new ReadModelSnapshotsCannotBeBounded(typeof(TReadModel), "this implementation does not support bounded snapshots");
+
+    /// <summary>
     /// Observe changes for a specific read model.
     /// </summary>
     /// <typeparam name="TReadModel">Type of read model to observe changes for.</typeparam>

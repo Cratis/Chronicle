@@ -7,7 +7,7 @@ public class when_this_kernel_is_told_to_dial_without_an_event_store : given.a_f
 {
     Exception _result;
 
-    async Task Because() => _result = await Catch.Exception(() => _registry.ConfigureDial(new() { Enabled = true, EventStore = string.Empty, Namespace = "prod", LogicalSource = "Direct" }));
+    async Task Because() => _result = await Catch.Exception(() => _registry.ConfigureDial(new() { Enabled = true, EventStore = string.Empty, Namespace = "prod", LogicalSource = "Direct" }, false));
 
     [Fact] void should_refuse() => _result.ShouldBeOfExactType<InvalidFederationBinding>();
     [Fact] void should_record_nothing() => _appended.ShouldBeEmpty();

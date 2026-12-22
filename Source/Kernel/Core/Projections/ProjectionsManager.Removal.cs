@@ -47,7 +47,9 @@ public partial class ProjectionsManager
         await eventStoreStorage.Observers.Delete(identifier);
         await (ServiceProvider.GetService<IObserverDefinitionsCacheClient>()?.Invalidate(_eventStoreName, identifier) ?? Task.CompletedTask);
         await Forget(identifier);
-        await eventStoreStorage.Projections.Delete(identifier);
+        await (_claimBasedRetirement
+            ? eventStoreStorage.Projections.DeleteWithRegistrant(identifier)
+            : eventStoreStorage.Projections.Delete(identifier));
         return ObserverRemovalResult.Removed;
     }
 }
