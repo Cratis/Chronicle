@@ -11,7 +11,9 @@ public class and_checking_selected_events_for_effect_receipts : given.a_fenced_s
     async Task Establish()
     {
         // Write through the fenced API, then query outside that transaction as the merger does.
-        var result = await _fenced.AppendManyWithEffectReceipt(_context, [_event with { SequenceNumber = 1 }, _event with { SequenceNumber = 2 }],
+        var result = await _fenced.AppendManyWithEffectReceipt(
+            _context,
+            [_event with { SequenceNumber = 1 }, _event with { SequenceNumber = 2 }],
             Receipt(1) with { LastSequenceNumber = 2 });
         result.ShouldEqual(EffectReceiptWriteResult.Written);
     }
