@@ -40,6 +40,8 @@ A declared `Join` event type is excluded from the separate all-events subscripti
 
 If the join finds no read model instance, those mappings do not fall back to creating an instance under the event source ID. Keep this in mind when using `FromAll` to count events: a join-only event with no matching instance will not contribute a count.
 
+A `Count` applied through a matched join does not add to the value the read model already has ([#7047](https://github.com/Cratis/Chronicle/issues/7047)). Do not rely on `FromAll` counts that include join-only events which match a read model instance.
+
 ### Join-only events that match nothing
 
 By default a root join-only event whose join matches no read model instance is dropped. To apply only the `FromAll` mappings in that case, opt in with `WithUnmatchedJoinFallback()`:
