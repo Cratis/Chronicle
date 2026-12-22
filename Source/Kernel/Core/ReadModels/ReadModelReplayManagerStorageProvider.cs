@@ -44,9 +44,21 @@ public class ReadModelReplayManagerStorageProvider(IStorage storage) : IGrainSto
             // Resolve read model definition and sink only when there is anything to remove.
             var readModelDefinition = await eventStoreStorage.ReadModels.Get(key.ReadModel);
             var sink = await namespaceStorage.Sinks.GetFor(readModelDefinition);
+
+            // A container kept from an earlier replay can since have become the live container of this or another
+            // read model. The names are read now rather than when the replay began, and compared ignoring case
+            // because a sink can treat names that differ only in casing as the same container.
+            var liveContainers = (await eventStoreStorage.ReadModels.GetAll())
+                .Select(definition => definition.ContainerName.Value)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             foreach (var occurrence in actualGrainState.State.RemovedOccurrences)
             {
-                await sink.Remove(occurrence.RevertContainerName);
+                if (!liveContainers.Contains(occurrence.RevertContainerName.Value))
+                {
+                    await sink.Remove(occurrence.RevertContainerName);
+                }
+
                 await namespaceStorage.ReplayedReadModels.Remove(occurrence);
             }
         }
