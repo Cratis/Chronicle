@@ -231,7 +231,7 @@ public sealed class FederationLinkPump(
                 logger.LinkDenied(bindingId);
                 if (Dials)
                 {
-                    status.RecordDialDenied();
+                    status.RecordDialDenied(FederationDialDirection.Pull);
                 }
 
                 SetStatus(FederationBindingStates.Denied, "The producer denied the link");
@@ -317,7 +317,7 @@ public sealed class FederationLinkPump(
         SetStatus(FederationBindingStates.Streaming, null);
         if (Dials)
         {
-            status.RecordDialExchange();
+            status.RecordDialExchange(FederationDialDirection.Pull);
         }
 
         // A non-empty batch means there may be more: go again immediately. An empty batch that still moved the cursor

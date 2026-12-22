@@ -157,6 +157,7 @@ public sealed class FederationServeClient(
                 if (request.Status == FederatedEventBatchStatus.Denied)
                 {
                     IsServing = false;
+                    status?.RecordDialDenied(FederationDialDirection.Serve);
                     logger.ServeRefused();
                     return true;
                 }
@@ -170,7 +171,7 @@ public sealed class FederationServeClient(
                     request.Limit,
                     request.EventTypes,
                     [grant]);
-                status?.RecordDialExchange();
+                status?.RecordDialExchange(FederationDialDirection.Serve);
                 await answers.Writer.WriteAsync(new ServeBatch { RequestId = request.RequestId, Batch = ToResponse(batch) }, cancellationToken);
             }
 

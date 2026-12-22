@@ -10,9 +10,9 @@ public class when_the_authority_denies_the_link : given.an_enrolled_kernel_with_
 
     async Task Because()
     {
-        _dial.RecordDialDenied();
+        _dial.RecordDialDenied(FederationDialDirection.Pull);
         _denied = await Read();
-        _dial.RecordDialExchange();
+        _dial.RecordDialExchange(FederationDialDirection.Pull);
         _recovered = await Read();
     }
 
