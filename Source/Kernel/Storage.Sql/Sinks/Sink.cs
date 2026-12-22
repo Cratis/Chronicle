@@ -583,9 +583,6 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             }
 
             var removesTable = !belongsToAnotherReplay && !backupNameWasReused && !reachesReadModelTable;
-
-            // Probe the catalog rather than trying a missing ledger inside the drop transaction.
-            var hasPositions = removesTable && await HasAppliedPositionsTable(scope.DbContext);
             if (removesTable)
             {
                 await ExecuteDdl(scope, BuildDropSql(scope, physicalName));
@@ -597,7 +594,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // are idempotent if a commit acknowledgment is lost and the strategy repeats this body.
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
 
-            if (hasPositions)
+            // Probe the catalog after the drop, so a first write that committed before it is seen. A statement on a missing ledger would abort.
+            if (removesTable && await HasAppliedPositionsTable(scope.DbContext))
             {
                 await ClearDroppedTablePositions(scope.DbContext, physicalName, revertName, truncatedName);
             }
