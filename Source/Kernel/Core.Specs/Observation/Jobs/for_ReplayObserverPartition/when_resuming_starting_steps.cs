@@ -53,7 +53,12 @@ public class when_resuming_starting_steps : given.a_partition_replay_job
         var result = await _job.Resume();
 
         result.IsSuccess.ShouldEqual(!clearFails);
-        string[] expected = clearFails ? ["clear"] : !cleared && stepStatus == JobStepStatus.Unknown ? ["clear", "dispatch"] : ["dispatch"];
+        string[] expected = (clearFails, cleared, stepStatus) switch
+        {
+            (true, _, _) => ["clear"],
+            (false, false, JobStepStatus.Unknown) => ["clear", "dispatch"],
+            _ => ["dispatch"]
+        };
         actions.SequenceEqual(expected).ShouldBeTrue();
     }
 }
