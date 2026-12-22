@@ -13,7 +13,7 @@ namespace Cratis.Chronicle.Services.ReadModels.for_MaterializedReadModels.when_o
 
 public class and_the_primary_is_being_promoted_while_counting : for_ReadModels.given.all_dependencies
 {
-    readonly Subject<IEnumerable<ExpandoObject>> _source = new();
+    readonly ReplaySubject<IEnumerable<ExpandoObject>> _source = new();
     readonly List<ObserveInstancesResponse> _responses = [];
     readonly TaskCompletionSource _outcome = new();
     Exception? _error;
