@@ -61,6 +61,47 @@ public class after_a_legacy_registration_below_the_release_floor : given.a_manag
         error.ShouldBeOfExactType<TimeoutException>();
     }
 
+    [Fact]
+    async Task should_establish_the_committed_definition_after_the_manager_restarted()
+    {
+        var updated = Definition(EventType, SecondEventType);
+        await CreateManager(async () =>
+        {
+            await SeedPublishedRegistration(Definition());
+            _history.Commit(updated);
+        });
+        foreach (var name in Namespaces)
+        {
+            TrackInstalledEventTypes(name);
+        }
+
+        await _manager.WaitUntilSubscribed(updated.Identifier, TimeSpan.Zero);
+
+        (await _history.Store.Get(updated.Identifier))!.EventTypes.ShouldContainOnly(EventType, SecondEventType);
+    }
+
+    [Fact]
+    async Task should_time_out_for_a_reservation_that_was_never_committed()
+    {
+        await _manager.Reserve(Definition(), Guid.NewGuid());
+
+        var error = await Catch.Exception(() => _manager.WaitUntilSubscribed(SubscriptionName, TimeSpan.Zero));
+
+        error.ShouldBeOfExactType<TimeoutException>();
+        (await _history.Store.Get(SubscriptionName)).ShouldBeNull();
+    }
+
+    [Fact]
+    async Task should_keep_a_published_row_that_is_not_committed_yet()
+    {
+        await _manager.Add(Definition());
+        await _manager.Reserve(Definition(), Guid.NewGuid());
+
+        await _manager.WaitUntilSubscribed(SubscriptionName, TimeSpan.Zero);
+
+        (await _history.Store.Get(SubscriptionName)).ShouldNotBeNull();
+    }
+
     void TrackInstalledEventTypes(string name)
     {
         var observer = _silo.GrainFactory.GetGrain<IObserver>(KeyFor(name));

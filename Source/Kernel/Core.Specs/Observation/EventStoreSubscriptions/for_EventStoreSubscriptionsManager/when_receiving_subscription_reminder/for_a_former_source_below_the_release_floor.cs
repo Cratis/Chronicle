@@ -25,6 +25,7 @@ public class for_a_former_source_below_the_release_floor : given.a_manager_readi
         if (rowNamesSource)
         {
             await _manager.Add(Definition());
+            await Tick();
         }
         else
         {

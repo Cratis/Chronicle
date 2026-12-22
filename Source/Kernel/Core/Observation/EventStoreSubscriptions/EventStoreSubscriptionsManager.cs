@@ -79,7 +79,6 @@ public partial class EventStoreSubscriptionsManager(
     /// <inheritdoc/>
     public async Task Add(EventStoreSubscriptionDefinition definition)
     {
-        _legacyReservations.Remove(definition.Identifier);
         await FollowReleaseFloor();
         if (_historyApplies)
         {
@@ -87,13 +86,12 @@ public partial class EventStoreSubscriptionsManager(
             return;
         }
 
-        await Reconcile(definition.Identifier, delivered: AsPublished(definition));
+        await PublishDelivered(definition);
     }
 
     /// <inheritdoc/>
     public async Task Remove(EventStoreSubscriptionId subscriptionId)
     {
-        _legacyReservations.Remove(subscriptionId);
         await FollowReleaseFloor();
         if (_historyApplies)
         {
@@ -122,7 +120,6 @@ public partial class EventStoreSubscriptionsManager(
                 definition = await TargetStorage.EventStoreSubscriptions.Get(subscriptionId);
                 if (definition is not null && await IsLegacyRegistrationReady(definition, namespaces, verifyHistory))
                 {
-                    _legacyReservations.Remove(subscriptionId);
                     logger.SubscriptionReadyForUse(subscriptionId);
                     return;
                 }
@@ -340,8 +337,17 @@ public partial class EventStoreSubscriptionsManager(
             : eventTypes.Select(eventType => eventType.Id).ToHashSet().SetEquals(definition.EventTypes.Select(eventType => eventType.Id));
     }
 
-    async Task<bool> LegacyWaitNeedsHistory(EventStoreSubscriptionId id) =>
-        !_historyApplies && (_legacyReservations.Contains(id) || await TargetStorage.EventStoreSubscriptions.Get(id) is null);
+    async Task<bool> LegacyWaitNeedsHistory(EventStoreSubscriptionId id)
+    {
+        if (_historyApplies)
+        {
+            return false;
+        }
+
+        // The row can be older than the registration the caller committed. A row without a live registration is kept:
+        // an older silo publishes it before it appends.
+        return await TargetStorage.EventStoreSubscriptions.Get(id) is null || (await History.Read(id)).Definition is not null;
+    }
 
     async Task<bool> IsLegacyRegistrationReady(
         EventStoreSubscriptionDefinition definition,

@@ -86,4 +86,7 @@ internal static partial class EventStoreSubscriptionsManagerLogging
 
     [LoggerMessage(LogLevel.Error, "Error unsubscribing the observer of namespace '{Namespace}' that subscription '{SubscriptionId}' does not observe; it is retried by the next reminder")]
     internal static partial void ErrorRevokingNamespace(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
+
+    [LoggerMessage(LogLevel.Warning, "Removed event store subscription '{SubscriptionId}' because committed history has no live registration for it. Register it again if it is still needed")]
+    internal static partial void RemovedSubscriptionWithoutRegistration(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId);
 }

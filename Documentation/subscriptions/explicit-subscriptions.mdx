@@ -30,7 +30,7 @@ The three arguments are:
 
 Choose a stable subscription ID that is unique within the target event store. The kernel stores the definition under this ID. Repeating an identical registration does not create another subscription; changing the definition under the same ID updates that subscription.
 
-Once every Chronicle kernel silo runs 19.263.0 or later, subscriptions converge on their committed definition without a restart. If discovery fails, convergence can take until the next 15-minute discovery reminder retries it. While any silo is older than 19.263.0, including after a downgrade, silos on this release apply the latest delivered registration and do not advertise subscription withdrawal. A legacy registration wait can apply that subscription's committed definition when the wait itself prevents delivery.
+Once every Chronicle kernel silo runs 19.263.0 or later, subscriptions converge on their committed definition without a restart. If discovery fails, convergence can take until the next 15-minute discovery reminder retries it. While any silo is older than 19.263.0, including after a downgrade, silos on this release apply the latest delivered registration, even one that names no event types, and do not advertise subscription withdrawal. A legacy registration wait can apply that subscription's committed definition when the wait itself prevents delivery.
 
 When rolling forward from 19.262.0 or earlier, upgrade directly to this release. Do not roll through 19.263.0: silos running 19.263.0 do not hold back committed-history reconciliation.
 

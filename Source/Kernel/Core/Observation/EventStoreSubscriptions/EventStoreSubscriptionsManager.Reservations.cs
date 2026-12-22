@@ -6,21 +6,14 @@ using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
 /// <content>
-/// Tracks legacy callers that reserve before appending. Reservations are hints for the readiness wait, not published definitions.
+/// Serves legacy callers that reserve before appending. A reservation publishes nothing and is not remembered; the readiness wait reads committed history instead.
 /// </content>
 public partial class EventStoreSubscriptionsManager
 {
-    readonly HashSet<EventStoreSubscriptionId> _legacyReservations = [];
-
     /// <inheritdoc/>
     public async Task Reserve(EventStoreSubscriptionDefinition definition, Guid reservation)
     {
         await FollowReleaseFloor();
-        if (!_historyApplies)
-        {
-            _legacyReservations.Add(definition.Identifier);
-        }
-
         await TryReconcile(definition.Identifier);
     }
 
@@ -28,11 +21,6 @@ public partial class EventStoreSubscriptionsManager
     public async Task<bool> ReleaseReservation(EventStoreSubscriptionId subscriptionId, Guid reservation)
     {
         await FollowReleaseFloor();
-        if (reservation != Guid.Empty)
-        {
-            _legacyReservations.Remove(subscriptionId);
-        }
-
         await TryReconcile(subscriptionId);
         return false;
     }

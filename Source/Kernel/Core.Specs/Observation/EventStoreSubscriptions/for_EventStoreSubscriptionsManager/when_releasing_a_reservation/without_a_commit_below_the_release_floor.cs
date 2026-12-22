@@ -34,7 +34,6 @@ public class without_a_commit_below_the_release_floor : given.a_manager_reading_
         if (hasOlderRow)
         {
             published!.EventTypes.ShouldContainOnly(EventType);
-            _history.FailRead = true;
             await _manager.WaitUntilSubscribed(updated.Identifier, TimeSpan.Zero);
         }
         else

@@ -15,6 +15,8 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 public partial class EventStoreSubscriptionsManager
 {
     readonly HashSet<EventStoreSubscriptionId> _refreshPending = [];
+    readonly HashSet<EventStoreSubscriptionId> _deliveredRefreshDue = [];
+    readonly HashSet<EventStoreSubscriptionId> _discoveredRows = [];
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreName>> _formerSourcesPending = [];
 
     static EventStoreSubscriptionHistory.Committed AsPublished(EventStoreSubscriptionDefinition? definition)
@@ -58,7 +60,6 @@ public partial class EventStoreSubscriptionsManager
             return;
         }
 
-        _legacyReservations.Clear();
         logger.UsingCommittedSubscriptions(_targetEventStoreName);
         if (!discoveryReminder)
         {
@@ -78,6 +79,7 @@ public partial class EventStoreSubscriptionsManager
         {
             var rows = await TargetStorage.EventStoreSubscriptions.GetAll();
             var ids = rows.Select(definition => definition.Identifier);
+            _discoveredRows.UnionWith(ids);
             if (_historyApplies)
             {
                 ids = ids.Concat(await History.Discover());
@@ -88,6 +90,10 @@ public partial class EventStoreSubscriptionsManager
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.DiscoveryFailed(ex, _targetEventStoreName);
+        }
+        finally
+        {
+            _discoveredRows.Clear();
         }
 
         if (fromReminder)
@@ -138,6 +144,7 @@ public partial class EventStoreSubscriptionsManager
 
     async Task Reconcile(EventStoreSubscriptionId id, bool healthCheck = false, EventStoreSubscriptionHistory.Committed? delivered = null, bool historyForLegacyWait = false)
     {
+        _deliveredRefreshDue.Remove(id);
         try
         {
             healthCheck &= !_refreshPending.Contains(id);
@@ -173,6 +180,26 @@ public partial class EventStoreSubscriptionsManager
         }
     }
 
+    /// <summary>
+    /// Publishes a registration delivered below the release floor and leaves its observers to the subscription reminder.
+    /// </summary>
+    /// <param name="definition">The delivered subscription definition.</param>
+    /// <remarks>
+    /// Silos running 19.262.0 or earlier call <see cref="Add"/> before they append. If a failing or slow observer made
+    /// that call fail, the row would be live without a commit, and reaching the floor would then remove it.
+    /// </remarks>
+    async Task PublishDelivered(EventStoreSubscriptionDefinition definition)
+    {
+        var id = definition.Identifier;
+
+        // Publishing schedules the reminder. The pending refresh makes its next tick reconcile every observer.
+        _refreshPending.Add(id);
+
+        // Registrations arriving faster than its delay must not keep pushing that tick back, so an already due one is kept.
+        await Publish(id, AsPublished(definition), FormerSourcesFor(id), healthCheck: false, scheduleRefresh: !_deliveredRefreshDue.Contains(id));
+        _deliveredRefreshDue.Add(id);
+    }
+
     async Task ReconcileCommitted(EventStoreSubscriptionId id, bool healthCheck)
     {
         var history = History;
@@ -204,7 +231,7 @@ public partial class EventStoreSubscriptionsManager
         return sources;
     }
 
-    async Task<bool> Publish(EventStoreSubscriptionId id, EventStoreSubscriptionHistory.Committed committed, HashSet<EventStoreName> formerSources, bool healthCheck)
+    async Task<bool> Publish(EventStoreSubscriptionId id, EventStoreSubscriptionHistory.Committed committed, HashSet<EventStoreName> formerSources, bool healthCheck, bool scheduleRefresh = true)
     {
         var definitions = TargetStorage.EventStoreSubscriptions;
         var row = await definitions.Get(id);
@@ -216,7 +243,7 @@ public partial class EventStoreSubscriptionsManager
         }
 
         formerSources.UnionWith(committed.Lifecycle.HistoricSources);
-        if (definition is not null || formerSources.Count > 0)
+        if (scheduleRefresh && (definition is not null || formerSources.Count > 0))
         {
             await ScheduleSubscriptionReminder(id, healthCheck ? _subscriptionReminderPeriod : _subscriptionReminderDelay);
         }
@@ -231,6 +258,12 @@ public partial class EventStoreSubscriptionsManager
         if (changed)
         {
             await (definition is null ? definitions.Delete(id) : definitions.Save(definition));
+        }
+
+        // Discovery can find a row whose registration was never committed, because the silo stopped between publishing and appending.
+        if (definition is null && _discoveredRows.Remove(id))
+        {
+            logger.RemovedSubscriptionWithoutRegistration(id);
         }
 
         var others = State.Subscriptions.Where(current => current.Identifier != id);
