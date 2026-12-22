@@ -494,14 +494,19 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task PrepareInitialRun()
     {
-        await using (var scope = await OpenScope(ActiveTableName))
-        {
-            scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-            await scope.DbContext.SaveChangesAsync();
-        }
+        await using var scope = await OpenScope(ActiveTableName);
+        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
+        await scope.DbContext.SaveChangesAsync();
 
         // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
-        await ClearAppliedPositions();
+        try
+        {
+            await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
+        }
+        catch (Exception exception) when (IsMissingTable(exception, WellKnownTableNames.SinkAppliedPositions))
+        {
+            // No exactly-once write was ever made on this database, so there is nothing to forget.
+        }
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
@@ -513,7 +518,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         await using var scope = await OpenScope(_tableName);
         await scope.DbContext.EnsureReplayPromotions();
         var database = scope.DbContext.Database;
-        var physicalName = PrimaryKeyNames.TableIdentifier(database.GetDatabaseType(), containerName.Value);
+        var databaseType = database.GetDatabaseType();
+        var physicalName = PrimaryKeyNames.TableIdentifier(databaseType, containerName.Value);
         var revertName = containerName.Value;
         await database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -535,14 +541,19 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // physical name for a newer replay. Both operations
             // are idempotent if a commit acknowledgment is lost and the strategy repeats this body.
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
+
+            // Only removing the primary forgets its positions. Never try a missing table inside the drop transaction.
+            if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
+            {
+                var positionsTable = scope.DbContext.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!;
+                if (await TableExists(database, databaseType, positionsTable))
+                {
+                    await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
+                }
+            }
+
             await transaction.CommitAsync();
         });
-
-        // Only the removal of the read model's own table forgets its positions: a replay backup removed later belongs to a read model that lives on.
-        if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
-        {
-            await ClearAppliedPositions();
-        }
     }
 
     async Task EnsureReplayEntryIsOwned()
@@ -627,6 +638,29 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         return Option<Key>.None();
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
+    {
+        var segments = joinOnProperty.Segments.ToArray();
+        if (joinValue is null || segments.Length == 0)
+        {
+            return false;
+        }
+
+        await EnsureLayout();
+        var rootColumn = FindColumn(segments[0].Value);
+        if (rootColumn is null)
+        {
+            return false;
+        }
+
+        // The same candidate query and predicate the join write applies, so a scalar column matches here as it does there.
+        await using var scope = await OpenActiveScope();
+        var identityPath = rootColumn.IsJson ? segments.Skip(1).Select(segment => segment.Value).ToArray() : null;
+        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath);
+        return entries.Exists(entry => EntryMatchesJoin(entry, rootColumn, segments, joinValue));
     }
 
     /// <inheritdoc/>

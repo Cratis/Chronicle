@@ -25,6 +25,8 @@ internal static class EventStoreSubscriptionProvenance
     [
         _addedType,
         typeof(EventStoreSubscriptionRemoved).GetEventType(),
+        typeof(EventStoreSubscriptionContributed).GetEventType(),
+        typeof(EventStoreSubscriptionContributionWithdrawn).GetEventType(),
         new(GlobalEventTypes.Redaction, EventTypeGeneration.First)
     ];
 

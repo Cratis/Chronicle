@@ -281,10 +281,23 @@ public partial class ProjectionsManager(
                     return null;
                 }
 
-                return new ProjectionWithDeclaration(
-                    definition.Identifier,
-                    readModel.ContainerName,
-                    languageService.Generate(definition, readModel));
+                try
+                {
+                    return new ProjectionWithDeclaration(
+                        definition.Identifier,
+                        readModel.ContainerName,
+                        languageService.Generate(definition, readModel));
+                }
+                catch (UnexpressibleProjectionDefinition ex)
+                {
+                    // Listed without a declaration rather than left out, so the projection stays visible with the reason.
+                    logger.DeclarationNotExpressible(definition.Identifier, ex);
+                    return new ProjectionWithDeclaration(
+                        definition.Identifier,
+                        readModel.ContainerName,
+                        new ProjectionDeclaration(string.Empty),
+                        ex.Reason);
+                }
             })
             .Where(_ => _ is not null)
             .Select(_ => _!)

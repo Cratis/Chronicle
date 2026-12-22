@@ -52,7 +52,7 @@ public class an_operator_pipeline : Specification, IDisposable
         var services = new ServiceCollection();
         services.AddOptions();
         services.AddLogging();
-        services.Configure<ArcOptions>(_ => { });
+        services.Configure<ArcOptions>(_ => _.Artifacts.Include(typeof(WellKnownServices).Assembly));
         services.AddCratisArcCore();
         services.AddSingleton(Options.Create(new ChronicleOptions { Authentication = new Authentication { EnforceStoreEntitlements = true } }));
         services.AddKernelSideCommandExtensionPointsForKernelCommands();

@@ -26,4 +26,10 @@ public class ProjectionWithDeclaration
     /// </summary>
     [ProtoMember(3)]
     public string Declaration { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets why the projection cannot be shown as a declaration; empty when <see cref="Declaration"/> holds it.
+    /// </summary>
+    [ProtoMember(4)]
+    public string DeclarationUnavailableReason { get; set; } = string.Empty;
 }

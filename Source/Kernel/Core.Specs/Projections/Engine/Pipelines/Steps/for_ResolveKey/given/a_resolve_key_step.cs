@@ -43,7 +43,7 @@ public class a_resolve_key_step : Specification
             ProjectionOperationType.None,
             NeedsInitialState: false);
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("root-projection"));
         _projection.Path.Returns(new ProjectionPath("Root"));
         _projection.TargetReadModelSchema.Returns(JsonSchema.FromJsonAsync(

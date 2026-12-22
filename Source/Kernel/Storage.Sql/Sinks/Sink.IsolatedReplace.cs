@@ -6,6 +6,7 @@ using System.Dynamic;
 using System.Reflection;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
@@ -33,6 +34,20 @@ public partial class Sink
             // error, not evidence that a newer watermark superseded this replacement.
             return await ReplaceIsolatedAttempt(key, state, watermark);
         }
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance)
+    {
+        var segments = joinOnProperty.Segments.ToArray();
+        if (joinValue is null || segments.Length == 0)
+        {
+            return false;
+        }
+
+        await EnsureLayout();
+        return FindColumn(segments[0].Value) is { } rootColumn &&
+            EntryMatchesJoin(ReplacementEntity(key, instance, 0), rootColumn, segments, joinValue);
     }
 
     static async Task<IsolatedReplaceResult> RemoveIsolated(IQueryable<DynamicReadModelEntity> rows, IQueryable<DynamicReadModelEntity> eligible)

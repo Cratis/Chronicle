@@ -27,6 +27,14 @@ internal static class IdempotentAppendSupport
         capabilities.Capabilities.Contains(KernelCapabilities.IdempotentAppends);
 
     /// <summary>
+    /// Gets whether the connection has not established the kernel's capabilities and did not skip the check.
+    /// </summary>
+    /// <param name="connection">The current kernel connection.</param>
+    /// <returns>True when the capability check is enabled and its result is unknown.</returns>
+    internal static bool IsUndetermined(IChronicleConnection connection) =>
+        connection is IKernelCapabilities { CapabilitiesAreKnown: false } and not IKernelCompatibilityCheck { IsSkipped: true };
+
+    /// <summary>
     /// Requires an explicitly advertised idempotent append capability.
     /// </summary>
     /// <param name="connection">The current kernel connection.</param>
