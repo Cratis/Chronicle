@@ -27,7 +27,7 @@ Rolling upgrades are supported from 19.111 onward, except that SQL Server storag
 
 While nodes are being replaced, nodes of the old version and of the new one form one Orleans cluster and call each other's grains. That only works when the new version still serves every grain call the old version makes. When it does not, the first new node stops during startup, and the rollout stalls with the old nodes still running.
 
-Check the release notes for your source and target versions before using this table. Compatibility exceptions require a stop-all upgrade even within one major version. The current compatibility waiver names `v19.123.0`: job and job-step identifiers moved from `Cratis.Orleans` to `Cratis.Choreography`, changing grain wire identities. Let running jobs settle before upgrading from that release, then stop all nodes before starting the new version. The waivers also name `v19.187.0`, `v19.188.0` and `v19.189.0`: kernel grain payloads moved to generated Orleans serializers, client reactors and reducers stopped being grains, and several observer, queue and projection-manager grain methods changed signature. Stop all nodes before upgrading from those releases to the next one.
+Check the release notes for your source and target versions before using this table. Compatibility exceptions require a stop-all upgrade even within one major version. The current compatibility waiver names `v19.123.0`: job and job-step identifiers moved from `Cratis.Orleans` to `Cratis.Choreography`, changing grain wire identities. Let running jobs settle before upgrading from that release, then stop all nodes before starting the new version. The waivers also name `v19.187.0`, `v19.188.0` and `v19.189.0`: kernel grain payloads moved to generated Orleans serializers, client reactors and reducers stopped being grains, and several observer, queue and projection-manager grain methods changed signature. Stop all nodes before upgrading from those releases to the next one. The waiver for `v19.266.0` concerns SQL storage: see [read models written exactly once in SQL](#read-models-written-exactly-once-in-sql).
 
 For releases without a compatibility exception, use this table:
 
@@ -60,6 +60,14 @@ Startup step 'DiscoverAndRegisterKernelProjections' failed because a silo in thi
 ```
 
 The exception beneath it is a `TypeLoadException` such as `Unable to resolve type alias "("inv",[Orleans.Runtime.GrainReference],[Cratis.Chronicle.Projections.IProjectionsManager,Cratis.Chronicle.Core],"F436C56F")"`. Versions before 19.107.0 show only the exception. Either way, roll back the new node, then stop every node and start the new version.
+
+### Read models written exactly once in SQL
+
+When events from several event sources update the same read model, Chronicle records which events it has applied, so that an event delivered again is not applied twice. The release after `v19.266.0` records this for each SQL table instead of for each read model. Stop every node for that upgrade, because an older node promotes a replay without moving the new records.
+
+- **Before the upgrade**, let open replays finish. The upgrade does not make a read model skip an event. An event that was applied before the upgrade and is delivered again afterwards can be applied twice. If a value is too high, replay the projection.
+- **Before a rollback**, let open replays finish. If one is still open, start it again on the older release instead of resuming it.
+- **After a rollback**, let every replay finish before upgrading again. If a replay was resumed or interrupted on the older release, replay that projection after the next upgrade. Otherwise its read model can miss events that are delivered again.
 
 ## Roll out administrator authorization
 
