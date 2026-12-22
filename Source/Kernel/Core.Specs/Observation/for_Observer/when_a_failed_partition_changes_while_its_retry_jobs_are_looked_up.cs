@@ -52,6 +52,24 @@ public class when_a_failed_partition_changes_while_its_retry_jobs_are_looked_up 
         await ShouldHaveStartedRecoveries(0);
     }
 
+    [Fact]
+    public async Task should_not_start_the_recovery_until_a_replay_of_the_partition_is_done()
+    {
+        _duringLookup = () =>
+        {
+            _stateStorage.State.ReplayingPartitions.Add((Key)Partition);
+            return Task.CompletedTask;
+        };
+        await _observer.TryStartRecoverJobForFailedPartition((Key)Partition);
+        await ShouldHaveStartedRecoveries(0);
+
+        _stateStorage.State.ReplayingPartitions.Remove((Key)Partition);
+        _failedPartitionsState.TryGet((Key)Partition, out var failure);
+        await _observer.ReceiveReminder(Observer.PartitionReminderName(failure!.Id), default);
+
+        await ShouldHaveStartedRecoveries(1);
+    }
+
     Task ShouldHaveStartedRecoveries(int count) => _jobsManager.Received(count)
         .Start<IRetryFailedPartition, RetryFailedPartitionRequest>(Arg.Is<RetryFailedPartitionRequest>(_ => _.Key == (Key)Partition));
 }
