@@ -495,18 +495,24 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     public async Task PrepareInitialRun()
     {
         await using var scope = await OpenScope(ActiveTableName);
-        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-        await scope.DbContext.SaveChangesAsync();
+        var context = scope.DbContext;
+        var database = context.Database;
+        var strategy = database.CreateExecutionStrategy();
+        await strategy.ExecuteInTransactionAsync(
+            async () =>
+            {
+                context.ChangeTracker.Clear();
+                context.Entries.RemoveRange(context.Entries);
+                await context.SaveChangesAsync();
 
-        // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
-        try
-        {
-            await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
-        }
-        catch (Exception exception) when (IsMissingTable(exception, WellKnownTableNames.SinkAppliedPositions))
-        {
-            // No exactly-once write was ever made on this database, so there is nothing to forget.
-        }
+                // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
+                var positionsTable = context.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!;
+                if (await TableExists(database, database.GetDatabaseType(), positionsTable))
+                {
+                    await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
+                }
+            },
+            () => Task.FromResult(false));
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)

@@ -51,22 +51,6 @@ public partial class Sink
     static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
         eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined() && !IsMultiWrite(changeset.Changes);
 
-    static bool IsMissingTable(Exception exception, string table)
-    {
-        for (var current = (Exception?)exception; current is not null; current = current.InnerException)
-        {
-            if (current.Message.Contains(table, StringComparison.Ordinal) &&
-                (current.Message.Contains("no such table", StringComparison.OrdinalIgnoreCase) ||
-                 current.Message.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
-                 current.Message.Contains("Invalid object name", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     static Task<int> DeleteAppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel)
     {
         var readModelKey = SinkAppliedPosition.Digest(readModel.Value);
