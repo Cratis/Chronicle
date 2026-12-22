@@ -11,6 +11,7 @@ namespace Cratis.Chronicle.Alerts;
 /// <remarks>
 /// The message is the first message of the latest failure, cut to <see cref="MaxMessageLength"/> characters. The
 /// exception type is not recorded. Use <see cref="Create"/> to get the message cut; the constructor takes it as given.
+/// <see cref="Create"/> also records <see cref="FailureKind.ProtectedContentUnavailable"/> as <see cref="FailureKind.Unknown"/>.
 /// </remarks>
 /// <param name="AttemptCount">How many times the partition has failed.</param>
 /// <param name="FirstFailure">When the partition first failed.</param>
@@ -44,7 +45,12 @@ public record AlertEvidence(
         DateTimeOffset lastFailure,
         FailureKind failureKind,
         string message) =>
-        new(attemptCount, firstFailure, lastFailure, failureKind, Truncate(message));
+        new(attemptCount, firstFailure, lastFailure, Recordable(failureKind), Truncate(message));
+
+    // Evidence is persisted in alert events, and an older kernel throws on a number it does not know. Keep that
+    // newer kind out of them; the message still says the key store could not answer.
+    static FailureKind Recordable(FailureKind failureKind) =>
+        failureKind == FailureKind.ProtectedContentUnavailable ? FailureKind.Unknown : failureKind;
 
     static string Truncate(string message)
     {
