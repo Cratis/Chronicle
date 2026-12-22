@@ -631,6 +631,7 @@ public partial class Observer(
             _observerKey.EventSequenceId,
             observerDefinition,
             _eventSequence,
+            storage,
             loggerFactory.CreateLogger<Observing>())
     }.ToImmutableList();
 

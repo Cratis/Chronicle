@@ -283,24 +283,13 @@ public class Routing(
                 return true;
             }
 
-            var failedPartitions = (await Observer.GetFailedPartitionKeys()).ToHashSet();
-
             // Subscribed, the events delivered are of the subscription's types, so the lookup uses those, as the catch-up does.
             var readerScope = _subscription.IsSubscribed
                 ? ObserverReaderScope.For(state.SubscribesToAllEvents, _subscription.EventTypes)
                 : ObserverReaderScope.For(state.SubscribesToAllEvents, definitionState.State.EventTypes);
-            var index = await storage
-                .GetEventStore(observerKey.EventStore)
-                .GetNamespace(observerKey.Namespace)
-                .ObserverKeyIndexes
-                .GetFor(observerKey, readerScope);
-
-            await foreach (var key in index.GetKeys(state.NextEventSequenceNumber))
+            if (await HealthyPartitions.HaveEventsFrom(state.NextEventSequenceNumber, Observer, storage, observerKey, readerScope))
             {
-                if (!failedPartitions.Contains(key))
-                {
-                    return true;
-                }
+                return true;
             }
 
             logger.OnlyFailedPartitionsBehind();
