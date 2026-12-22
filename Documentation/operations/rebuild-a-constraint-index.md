@@ -28,6 +28,16 @@ On an authenticated .NET connection, call `services.ConstraintIndexes.ReindexCon
 
 Check the command result for authorization, validation, and execution errors before reading `Response` (`response` over HTTP). A successful result returns a job ID, which confirms acceptance, not successful completion. If you don't need to wait, return that ID to the caller immediately.
 
+## Overlapping rebuilds
+
+A constraint has at most one rebuild running in a namespace and event sequence, whether an operator, a changed registration or an upgrade patch asks for it.
+
+- A request for a constraint that is already being rebuilt with the same definition returns the ID of the running job.
+- A constraint whose definition changed during a running rebuild is rebuilt again after that job ends. The request returns the ID of the running job, so its success doesn't cover the follow-up job.
+- Other constraints in the same request start at once, in their own job.
+
+The Kernel holds the deferred work in memory. After a restart it compares running jobs with the registered definitions, on the next rebuild request and when such a job ends. A follow-up can still be lost if the Kernel loses that memory and the running job is removed, or ends without reporting, before another request arrives. Request the rebuild again in that case.
+
 ## Follow the job
 
 Use the returned ID in the Workbench Jobs view or poll `services.Jobs.AllJobs(new AllJobsRequest { EventStore = …, Namespace = … })` on the same authenticated connection. Check the query result and match the row whose `Id` equals the returned GUID. The high-level equivalent is `eventStore.Jobs.GetJob(id)` on the same store and namespace. Don't match by job type or details, or wait for all jobs to disappear: other jobs may be running concurrently.

@@ -58,12 +58,11 @@ public class RecordSubjectsOnUniqueConstraintClaims(IStorage storage, IGrainFact
             foreach (var namespaceName in namespaceNames)
             {
                 var eventSequences = await grainFactory.GetEventSequences(eventStore, namespaceName).GetEventSequences();
-                var jobsManager = grainFactory.GetJobsManager(eventStore, namespaceName);
                 foreach (var eventSequenceId in eventSequences.Append(EventSequenceId.Log).Distinct())
                 {
                     var changes = uniqueConstraintDefinitions
                         .Where(_ => _.AppliesTo(eventSequenceId))
-                        .Select(_ => new ConstraintDefinitionChange(_.Name, true, [ConstraintChangeType.IndexedPropertiesChanged]))
+                        .Select(_ => new ConstraintDefinitionChange(_.Name, true, [ConstraintChangeType.IndexedPropertiesChanged], ConstraintDefinitionComparison.ComputeRevision(_)))
                         .ToArray();
                     if (changes.Length == 0)
                     {
@@ -71,7 +70,7 @@ public class RecordSubjectsOnUniqueConstraintClaims(IStorage storage, IGrainFact
                     }
 
                     logger.RebuildingConstraintIndexes(eventStore, namespaceName, eventSequenceId);
-                    var result = await jobsManager.StartReindexUnlessCovered(new(eventSequenceId, changes));
+                    var result = await grainFactory.StartReindexUnlessCovered(eventStore, namespaceName, new(eventSequenceId, changes));
                     if (result.TryGetError(out var error))
                     {
                         logger.FailedRebuildingConstraintIndexes(eventStore, namespaceName, eventSequenceId, error);

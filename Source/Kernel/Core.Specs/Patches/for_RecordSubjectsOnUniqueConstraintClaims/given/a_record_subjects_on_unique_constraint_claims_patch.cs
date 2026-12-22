@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Events.Constraints;
 using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
@@ -57,6 +58,7 @@ public class a_record_subjects_on_unique_constraint_claims_patch : Specification
         _eventSequences.GetEventSequences().Returns(Task.FromResult<IEnumerable<EventSequenceId>>([EventSequenceId.Log]));
 
         _grainFactory.GetGrain<IJobsManager>(0, new JobsManagerKey(_eventStore, _namespace)).Returns(_jobsManager);
+        _grainFactory.ForwardReindexAdmissionTo(_jobsManager);
 
         _patch = new RecordSubjectsOnUniqueConstraintClaims(_storage, _grainFactory, Substitute.For<ILogger<RecordSubjectsOnUniqueConstraintClaims>>());
     }

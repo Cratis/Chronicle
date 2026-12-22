@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Events.Constraints;
 using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
@@ -46,6 +47,7 @@ public class a_rebuild_constraint_indexes_for_decrypted_values_patch : Specifica
         _namespaces.GetAll().Returns(Task.FromResult<IEnumerable<EventStoreNamespaceName>>([_namespace]));
 
         _grainFactory.GetGrain<IJobsManager>(0, new JobsManagerKey(_eventStore, _namespace)).Returns(_jobsManager);
+        _grainFactory.ForwardReindexAdmissionTo(_jobsManager);
 
         _patch = new RebuildConstraintIndexesForDecryptedValues(_storage, _grainFactory, Substitute.For<ILogger<RebuildConstraintIndexesForDecryptedValues>>());
     }
