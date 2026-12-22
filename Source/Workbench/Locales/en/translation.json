@@ -856,6 +856,13 @@
                     "handledEventCount": "Handled events",
                     "quarantineReason": "Quarantine reason",
                     "cursorAheadOfTail": "The saved observer cursor is ahead of the confirmed end of the event sequence.",
+                    "partitions": {
+                        "title": "Partitions",
+                        "replaying": "Replaying partitions",
+                        "catchingUp": "Catching up partitions",
+                        "none": "None",
+                        "more": "{count} more"
+                    },
                     "sampled": {
                         "title": "Sampled progress",
                         "state": "Sampled state",

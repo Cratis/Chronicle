@@ -1,7 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-import type { HistogramForQueryEditorParameters, QueryEventsParameters } from 'Features/Sequences';
+import type { WindowedSequenceHistogramParameters, QueryEventsParameters } from 'Features/Sequences';
 import { SequenceQueryState } from './SequenceQueryState';
 
 const narrowing = (state: SequenceQueryState) => ({
@@ -45,7 +45,7 @@ export const toHistogramArguments = (
     state: SequenceQueryState,
     eventStore: string,
     resolution: string
-): HistogramForQueryEditorParameters => ({
+): WindowedSequenceHistogramParameters => ({
     eventStore,
     namespace: state.namespace,
     eventSequenceId: state.eventSequenceId,

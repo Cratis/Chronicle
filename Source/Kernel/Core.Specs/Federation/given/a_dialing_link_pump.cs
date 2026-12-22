@@ -18,16 +18,26 @@ public class a_dialing_link_pump : a_link_pump
     protected FederationServeClient _serveClient;
     protected FederationLinkPump _dialPump;
 
+    protected static FederationDialOptions DialSettings(bool serve, params string[] eventTypes) => new()
+    {
+        Enabled = true,
+        EventStore = LocalEventStore,
+        LogicalSource = "logical-source",
+        Serve = serve,
+        ServeEventTypes = eventTypes
+    };
+
+    protected void UseRuntimeDialSettings(FederationDialOptions settings)
+    {
+        _options.Value.Returns(new ChronicleOptions());
+        _registry.GetToldDial().Returns(settings);
+    }
+
     void Establish()
     {
-        _binding = FederationDial.Binding(new FederationDialOptions { Enabled = true, EventStore = LocalEventStore, LogicalSource = "logical-source" })!;
-        _options = Options.Create(new ChronicleOptions
-        {
-            Federation = new Cratis.Chronicle.Configuration.Federation
-            {
-                Dial = new FederationDialOptions { Enabled = true, EventStore = LocalEventStore, LogicalSource = "logical-source", Serve = true }
-            }
-        });
+        _binding = FederationDial.Binding(DialSettings(serve: true))!;
+        _options = Substitute.For<IOptions<ChronicleOptions>>();
+        _options.Value.Returns(new ChronicleOptions { Federation = new() { Dial = DialSettings(serve: true) } });
 
         _serve = new();
         _dialClients = new(_pull, _serve);

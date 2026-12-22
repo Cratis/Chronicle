@@ -22,7 +22,8 @@ public sealed partial class RepeatedFailureLoggerProvider : ILoggerProvider, ISu
 {
     readonly ILoggerProvider _inner;
     readonly RepeatedFailureLog _log;
-    readonly Timer _flush;
+    readonly RepeatedLineLog? _lineLog;
+    readonly ITimer _flush;
     readonly ILogger _summary;
 
     /// <summary>
@@ -31,11 +32,25 @@ public sealed partial class RepeatedFailureLoggerProvider : ILoggerProvider, ISu
     /// <param name="inner">The provider that writes.</param>
     /// <param name="log">The <see cref="RepeatedFailureLog"/> deciding what to write.</param>
     public RepeatedFailureLoggerProvider(ILoggerProvider inner, RepeatedFailureLog log)
+        : this(inner, log, null, TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RepeatedFailureLoggerProvider"/> class with optional line counting.
+    /// </summary>
+    /// <param name="inner">The provider that writes.</param>
+    /// <param name="log">The counter for failures with exceptions.</param>
+    /// <param name="lineLog">The optional counter for lines without exceptions.</param>
+    /// <param name="timerProvider">The time provider that schedules the reports.</param>
+    internal RepeatedFailureLoggerProvider(ILoggerProvider inner, RepeatedFailureLog log, RepeatedLineLog? lineLog, TimeProvider timerProvider)
     {
         _inner = inner;
         _log = log;
+        _lineLog = lineLog is { IsEnabled: true } ? lineLog : null;
         _summary = inner.CreateLogger(typeof(RepeatedFailureLog).FullName!);
-        _flush = new(_ => Flush(), null, log.Window, log.Window);
+        var period = PollInterval(log.Window, _lineLog);
+        _flush = timerProvider.CreateTimer(_ => Flush(), null, period, period);
         AppDomain.CurrentDomain.ProcessExit += FlushAtExit;
     }
 
@@ -44,20 +59,30 @@ public sealed partial class RepeatedFailureLoggerProvider : ILoggerProvider, ISu
     /// </summary>
     /// <param name="services">The <see cref="IServiceCollection"/> holding the providers.</param>
     /// <returns><see cref="IServiceCollection"/> for continuation.</returns>
-    public static IServiceCollection ThrottleRepeatedFailures(IServiceCollection services)
+    public static IServiceCollection ThrottleRepeatedFailures(IServiceCollection services) => ThrottleRepeatedFailures(services, TimeSpan.Zero);
+
+    /// <summary>
+    /// Wraps the logger providers to count repeated failures and identical warnings and errors without exceptions.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> holding the providers.</param>
+    /// <param name="repeatedLineWindow">The window for identical lines without exceptions; zero disables this counting.</param>
+    /// <returns><see cref="IServiceCollection"/> for continuation.</returns>
+    public static IServiceCollection ThrottleRepeatedFailures(IServiceCollection services, TimeSpan repeatedLineWindow)
     {
         foreach (var descriptor in services.Where(_ => _.ServiceType == typeof(ILoggerProvider) && _.ServiceKey is null).ToArray())
         {
             services[services.IndexOf(descriptor)] = ServiceDescriptor.Singleton<ILoggerProvider>(serviceProvider => new RepeatedFailureLoggerProvider(
                 Create(serviceProvider, descriptor),
-                new RepeatedFailureLog(RepeatedFailureLog.DefaultWindow, RepeatedFailureLog.DefaultAllowedPerWindow, TimeProvider.System)));
+                new RepeatedFailureLog(RepeatedFailureLog.DefaultWindow, RepeatedFailureLog.DefaultAllowedPerWindow, TimeProvider.System),
+                repeatedLineWindow > TimeSpan.Zero ? new RepeatedLineLog(repeatedLineWindow, TimeProvider.System) : null,
+                TimeProvider.System));
         }
 
         return services;
     }
 
     /// <inheritdoc/>
-    public ILogger CreateLogger(string categoryName) => new Logger(_inner.CreateLogger(categoryName), categoryName, _log);
+    public ILogger CreateLogger(string categoryName) => new Logger(_inner.CreateLogger(categoryName), categoryName, _log, _lineLog, ReportLine);
 
     /// <inheritdoc/>
     public void SetScopeProvider(IExternalScopeProvider scopeProvider)
@@ -102,24 +127,30 @@ public sealed partial class RepeatedFailureLoggerProvider : ILoggerProvider, ISu
     }
 
     /// <summary>
-    /// Writes the counts of the failures that were not written in windows that have ended.
+    /// Writes the counts of failures and identical lines that were not written in windows that have ended.
     /// </summary>
     /// <param name="includeRunningWindows">Whether to also write the counts of windows that are still running, for when nothing will write them later.</param>
     internal void Flush(bool includeRunningWindows = false)
     {
-        var seconds = (int)_log.Window.TotalSeconds;
-        foreach (var failures in _log.TakeEnded(includeRunningWindows))
+        FlushFailures(includeRunningWindows);
+        if (_lineLog is null)
         {
-            if (failures.IsUntracked)
-            {
-                UntrackedSuppressed(_summary, failures.Level, failures.Suppressed, failures.Exception.Name, seconds);
-            }
-            else
-            {
-                Suppressed(_summary, failures.Level, failures.Suppressed, failures.Exception.Name, failures.Category, failures.Message, seconds);
-            }
+            return;
+        }
+
+        foreach (var line in _lineLog.TakeEnded(includeRunningWindows))
+        {
+            ReportLine(line);
         }
     }
+
+    static TimeSpan PollInterval(TimeSpan failureWindow, RepeatedLineLog? lineLog) => lineLog switch
+    {
+        null => failureWindow,
+        _ when failureWindow <= TimeSpan.Zero => lineLog.Window,
+        _ when lineLog.Window < failureWindow => lineLog.Window,
+        _ => failureWindow
+    };
 
     static ILoggerProvider Create(IServiceProvider serviceProvider, ServiceDescriptor descriptor) =>
         descriptor switch
@@ -136,6 +167,28 @@ public sealed partial class RepeatedFailureLoggerProvider : ILoggerProvider, ISu
     [LoggerMessage("{Suppressed} more {Exception} failures were counted but not written; too many kinds of failures were failing at once to track them separately, so only the first few of them in each {Seconds} second window were written in full")]
     static partial void UntrackedSuppressed(ILogger logger, LogLevel level, int suppressed, string exception, int seconds);
 
+    [LoggerMessage("{Suppressed} more identical lines from {Category} ('{Message}') were counted but not written; the first in each {Seconds} second window is written in full")]
+    static partial void RepeatedLinesSuppressed(ILogger logger, LogLevel level, long suppressed, string category, string message, double seconds);
+
+    void FlushFailures(bool includeRunningWindows)
+    {
+        var seconds = (int)_log.Window.TotalSeconds;
+        foreach (var failures in _log.TakeEnded(includeRunningWindows))
+        {
+            if (failures.IsUntracked)
+            {
+                UntrackedSuppressed(_summary, failures.Level, failures.Suppressed, failures.Exception.Name, seconds);
+            }
+            else
+            {
+                Suppressed(_summary, failures.Level, failures.Suppressed, failures.Exception.Name, failures.Category, failures.Message, seconds);
+            }
+        }
+    }
+
+    void ReportLine(RepeatedLineLog.Summary line) =>
+        RepeatedLinesSuppressed(_summary, line.Level, line.Suppressed, line.Category, line.Message, _lineLog!.Window.TotalSeconds);
+
     void FlushAtExit(object? sender, EventArgs args)
     {
         try
@@ -149,7 +202,7 @@ public sealed partial class RepeatedFailureLoggerProvider : ILoggerProvider, ISu
         }
     }
 
-    sealed class Logger(ILogger inner, string category, RepeatedFailureLog log) : ILogger
+    sealed class Logger(ILogger inner, string category, RepeatedFailureLog log, RepeatedLineLog? lineLog, Action<RepeatedLineLog.Summary> reportLine) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => inner.BeginScope(state);
@@ -158,10 +211,43 @@ public sealed partial class RepeatedFailureLoggerProvider : ILoggerProvider, ISu
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            if (exception is null && TryLogLine(logLevel, eventId, state, formatter))
+            {
+                return;
+            }
+
             if (exception is null || logLevel < LogLevel.Warning || log.ShouldWrite(category, MessageTemplateOf(state, eventId), logLevel, exception))
             {
                 inner.Log(logLevel, eventId, state, exception, formatter);
             }
+        }
+
+        bool TryLogLine<TState>(LogLevel level, EventId eventId, TState state, Func<TState, Exception?, string> formatter)
+        {
+            if (lineLog is null || level is not (LogLevel.Warning or LogLevel.Error))
+            {
+                return false;
+            }
+
+            if (!RepeatedLineKey.TryCreate(new(category, eventId.Id, eventId.Name, level), state, out var key))
+            {
+                return false;
+            }
+
+            var message = formatter(state, null);
+            var (write, ended) = lineLog.ShouldWrite(key, message);
+            if (ended is { } summary)
+            {
+                reportLine(summary);
+            }
+
+            if (write)
+            {
+                // Keep the original state for structured sinks without running the formatter again.
+                inner.Log(level, eventId, state, null, (_, _) => message);
+            }
+
+            return true;
         }
     }
 }

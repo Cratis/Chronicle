@@ -60,6 +60,14 @@ public interface IEventTypes
     [Operation]
     Task<CommandResult> RegisterSingleEventType(RegisterSingleEventTypeRequest request, CallContext callContext = default);
     /// <summary>
+    /// Executes the RerunEventTypeGenerationBackfill command.
+    /// </summary>
+    /// <param name = "request">The RerunEventTypeGenerationBackfill request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult<Guid>> RerunEventTypeGenerationBackfill(RerunEventTypeGenerationBackfillRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the AllEventTypes query.
     /// </summary>
     /// <param name = "request">The query request parameters.</param>
@@ -218,6 +226,31 @@ public class RegisterSingleEventTypeRequest
     /// </summary>
     [ProtoMember(2)]
     public global::Cratis.Chronicle.Contracts.Events.EventTypeRegistration Type { get; set; } = new();
+}
+
+/// <summary>
+/// Represents the RerunEventTypeGenerationBackfillRequest message.
+/// </summary>
+[ProtoContract]
+public class RerunEventTypeGenerationBackfillRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventTypeId.
+    /// </summary>
+    [ProtoMember(3)]
+    public string EventTypeId { get; set; } = string.Empty;
 }
 
 /// <summary>

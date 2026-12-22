@@ -21,7 +21,7 @@ public class and_events_compensate_other_events : given.an_event_sequence_storag
         {
             CompensationFor = EventSequenceNumber.First
         }]);
-        _appended = result.AsT0.ToArray();
+        _appended = result.GetResult().ToArray();
         _ordinary = await _storage.GetEventAt(EventSequenceNumber.First);
         _compensation = await _storage.GetEventAt(new EventSequenceNumber(1));
     }

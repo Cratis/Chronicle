@@ -219,6 +219,11 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     /// <summary>Gets the lifetime of the client that owns this registry.</summary>
     internal CancellationToken ClientLifetime { get; init; }
 
+    /// <summary>
+    /// Gets the reactor delivery shutdown shared by the client's stores, when owned by a client.
+    /// </summary>
+    internal ReactorDeliveryShutdown? DeliveryShutdown { get; init; }
+
     /// <inheritdoc/>
     public Task Discover()
     {
@@ -815,7 +820,8 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     bool IsCurrentHandler(ReactorHandler handler) =>
         _handlers.TryGetValue(handler.Id, out var current) && ReferenceEquals(current.Handler, handler);
 
-    bool IsEnded(CancellationToken handlerToken) => handlerToken.IsCancellationRequested || ClientLifetime.IsCancellationRequested;
+    bool IsEnded(CancellationToken handlerToken) =>
+        handlerToken.IsCancellationRequested || ClientLifetime.IsCancellationRequested || DeliveryShutdown?.Stopping.IsCancellationRequested == true;
 
     bool IsStaleReconnect(ReactorHandler handler, CancellationToken cancellationToken) =>
         IsEnded(cancellationToken) || _released || !IsCurrentHandler(handler);
@@ -1060,6 +1066,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
         // https://github.com/dotnet/reactive/issues/459
         var subscription = eventsToObserve
+            .Where(_ => !IsEnded(cancellationToken))
             .Select(events =>
             {
                 var receivedAt = TimeProvider.System.GetUtcNow();
@@ -1068,12 +1075,14 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 #if CHRONICLE_ROLLING_DIAGNOSTICS
                 var batch = ReactorsDeliveryDiagnosticsLogging.NextBatch(_logger, diagnostic.Stream, ref diagnostic.Batch, events);
 #endif
-                async Task Deliver()
+                Task Deliver() => RunDelivery(Dispatch, cancellationToken);
+
+                async Task Dispatch(CancellationToken deliveryToken)
                 {
 #if CHRONICLE_ROLLING_DIAGNOSTICS
-                    await ObserverMethod(messages, registration, (events, diagnostic.Stream, batch), cancellationToken);
+                    await ObserverMethod(messages, registration, (events, diagnostic.Stream, batch), deliveryToken);
 #else
-                    await ObserverMethod(messages, registration, events, cancellationToken);
+                    await ObserverMethod(messages, registration, events, deliveryToken);
 #endif
                     _logger.EventHandlingCompleted(handler.Id);
                 }
@@ -1085,8 +1094,11 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
                 Task Reject(DeliveryRejection rejection)
                 {
-                    _logger.ReactorDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
-                    _dispatcher.Reject(events, rejection, result => messages.Publish(new(new(result))));
+                    if (!IsEnded(cancellationToken))
+                    {
+                        _logger.ReactorDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
+                        _dispatcher.Reject(events, rejection, result => messages.Publish(new(new(result))));
+                    }
                     return Task.CompletedTask;
                 }
             })
@@ -1158,6 +1170,9 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         start.Opened(subscription);
         _logger.ReactorObservationSubscribed(handler.Id);
     }
+
+    Task RunDelivery(Func<CancellationToken, Task> dispatch, CancellationToken cancellationToken) =>
+        DeliveryShutdown is { } shutdown ? shutdown.Run(dispatch, cancellationToken) : dispatch(cancellationToken);
 
     void LogStreamFailure(ReactorHandler handler, ObservationReconnectBackoff backoff, KernelConnectionErrorKind errorKind, Exception exception)
     {

@@ -36,7 +36,7 @@ public class ConstraintsByBuilderProvider(
                 var activation = artifactActivator.ActivateNonDisposable(constraintType);
                 if (activation.TryGetException(out var failure)) throw failure;
                 var explicitBuilder = new ConstraintBuilder(eventTypes, namingPolicy, constraintType);
-                ExplicitConstraintDefiner.Define(constraintType, activation.AsT0, explicitBuilder);
+                ExplicitConstraintDefiner.Define(constraintType, activation.GetResult(), explicitBuilder);
                 definitions.AddRange(explicitBuilder.Build());
                 continue;
             }
@@ -48,7 +48,7 @@ public class ConstraintsByBuilderProvider(
                 continue;
             }
 
-            var constraint = activatedArtifactResult.AsT0;
+            var constraint = activatedArtifactResult.GetResult();
             var builder = new ConstraintBuilder(eventTypes, namingPolicy, constraintType);
             constraint.Define(builder);
             definitions.AddRange(builder.Build());

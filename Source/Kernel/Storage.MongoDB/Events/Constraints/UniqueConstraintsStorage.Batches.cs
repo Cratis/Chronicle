@@ -131,9 +131,9 @@ public partial class UniqueConstraintsStorage
         return await WriteInOrder(collection, models, (_, _) => Task.FromResult(true), cancellationToken);
 
         static WriteModel<UniqueConstraintIndex> WriteModelFor(UniqueConstraintIndexChange change) => change.Kind == UniqueConstraintIndexChangeKind.Save
-            ? new ReplaceOneModel<UniqueConstraintIndex>(
+            ? new UpdateOneModel<UniqueConstraintIndex>(
                 Builders<UniqueConstraintIndex>.Filter.Eq(_ => _.EventSourceId, change.EventSourceId),
-                new UniqueConstraintIndex(change.EventSourceId, change.Value!, change.SequenceNumber, change.Subject?.Value))
+                UpdateCurrentClaim(new UniqueConstraintIndex(change.EventSourceId, change.Value!, change.SequenceNumber, change.Subject?.Value)))
             { IsUpsert = true }
             : new DeleteOneModel<UniqueConstraintIndex>(Builders<UniqueConstraintIndex>.Filter.Eq(_ => _.EventSourceId, change.EventSourceId));
     }

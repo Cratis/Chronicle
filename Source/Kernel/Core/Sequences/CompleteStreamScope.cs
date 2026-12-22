@@ -47,7 +47,7 @@ public record CompleteStreamScope(
         var scope = ClosedStreamConverters.ToScope(EventSourceId, EventSourceType, EventStreamType, EventStreamId);
         var result = await sequence.CompleteStream(scope, ExpectedTailSequenceNumber is null ? null : new EventSequenceNumber(ExpectedTailSequenceNumber.Value));
 
-        if (!result.TryGetError(out var error)) return new(true, result.AsT0, CompleteStreamError.None);
+        if (!result.TryGetError(out var error)) return new(true, result.GetResult(), CompleteStreamError.None);
         var localError = error switch
         {
             EventSequences.CompleteStreamError.AlreadyCompleted => CompleteStreamError.AlreadyCompleted,

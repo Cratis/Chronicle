@@ -23,16 +23,16 @@ public sealed partial class UniqueConstraintsStorageV2
         failure = await Fence(context, constraint, expected, cancellationToken);
         if (failure is not null) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(failure.Value);
         var next = expected.Revision.Next();
-        if (!next.IsSuccess) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(next.AsT1);
+        if (!next.IsSuccess) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(next.GetError());
         var live = phase.RunId is null;
         var run = phase.RunId?.Value;
         await Matching(context, constraint, expected).ExecuteUpdateAsync(
             setters => setters
                 .SetProperty(row => row.IsLive, live)
                 .SetProperty(row => row.RunId, run)
-                .SetProperty(row => row.Revision, next.AsT0.Value),
+                .SetProperty(row => row.Revision, next.GetResult().Value),
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Success(expected with { Phase = phase, Revision = next.AsT0 });
+        return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Success(expected with { Phase = phase, Revision = next.GetResult() });
     }
 }

@@ -254,6 +254,11 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             return SinkWriteResult.Applied(await ApplyGuardedUpsert(key, changeset, eventSequenceNumber));
         }
 
+        if (mode == SinkWriteMode.ExactlyOnce && IsExactlyOnceWrite(changeset, eventSequenceNumber) && await CanGuaranteeExactlyOnceWrites())
+        {
+            return await ApplyExactlyOnce(key, changeset, eventSequenceNumber);
+        }
+
         var id = GetIdString(key);
         await using var scope = await OpenActiveScope();
 
@@ -489,9 +494,14 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task PrepareInitialRun()
     {
-        await using var scope = await OpenScope(ActiveTableName);
-        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-        await scope.DbContext.SaveChangesAsync();
+        await using (var scope = await OpenScope(ActiveTableName))
+        {
+            scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
+            await scope.DbContext.SaveChangesAsync();
+        }
+
+        // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
+        await ClearAppliedPositions();
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
@@ -527,6 +537,12 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
             await transaction.CommitAsync();
         });
+
+        // Only the removal of the read model's own table forgets its positions: a replay backup removed later belongs to a read model that lives on.
+        if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
+        {
+            await ClearAppliedPositions();
+        }
     }
 
     async Task EnsureReplayEntryIsOwned()

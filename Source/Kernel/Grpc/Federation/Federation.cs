@@ -241,7 +241,8 @@ internal sealed class Federation(
             Expired = source.Expired,
             Connected = source.Connected,
             LastExchange = source.LastExchange is null ? null : (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset?)source.LastExchange,
-            LastError = source.LastError
+            LastError = source.LastError,
+            Denied = source.Denied
         };
 
     static global::Cratis.Chronicle.Contracts.Federation.FederationGrantInformationResponse ToFederationGrantInformationResponse(global::Cratis.Chronicle.Federation.FederationGrantInformation source) =>

@@ -5,15 +5,16 @@ on:
     - cron: '59 4 * * 1'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   update:
     uses: Cratis/Workflows/.github/workflows/update-packages.yml@main
     with:
-      # Updates arrive as a pull request so they pass CI before reaching main.
-      publication-mode: pull-request
-      # Castle.Core stays at 5.1.1: 5.2.1 breaks NSubstitute class proxies (#5414).
-      # MessagePack stays on 3.x: 4.0 is binary-incompatible with StreamJsonRpc under Aspire.Hosting.
-      # Setting this input replaces the default, so StyleCop.Analyzers is listed again.
-      nuget-package-exclusions: StyleCop.Analyzers,Castle.Core,MessagePack
+      # Cratis.Choreography 2.13+ adds job tables, payload contracts and a JobSummary type that need Chronicle changes
+      # (SQL table reservation, grain payload contracts), so it is upgraded deliberately rather than by the scheduled update.
+      # Cratis.Screenplay is pinned to the version the declaration-language specs pin and match against.
+      nuget-package-exclusions: StyleCop.Analyzers,Microsoft.CodeAnalysis.CSharp,Microsoft.CodeAnalysis.CSharp.Workspaces,Microsoft.CodeAnalysis.CSharp.CodeStyle,Cratis.Choreography,Cratis.Screenplay
     secrets:
       PAT_WORKFLOWS: ${{ secrets.PAT_WORKFLOWS }}

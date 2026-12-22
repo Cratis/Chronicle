@@ -17,7 +17,7 @@ public class and_an_event_slot_is_occupied : given.a_fenced_storage
     async Task Because()
     {
         _receipt = await _fenced.AppendManyWithEffectReceipt(_context, [_event], Receipt(0));
-        _duplicate = (await _fenced.Append(_context, _event)).AsT1;
+        _duplicate = (await _fenced.Append(_context, _event)).GetError();
     }
 
     [Fact] void should_report_the_duplicate_for_the_receipt() => _receipt.ShouldEqual(EffectReceiptWriteResult.DuplicateEventSequenceNumber);

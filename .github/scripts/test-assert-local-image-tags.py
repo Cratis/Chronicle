@@ -17,6 +17,10 @@ checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
 ROOT = SCRIPT.parents[2]
 LOCAL = "cratis/chronicle:local-development-slim"
+TEMPLATE = "cratis/chronicle:$(ChronicleLocalImageTag)-development-slim"
+TAG_PROPS = "<Project><PropertyGroup><ChronicleLocalImageTag>local-$(ChronicleCheckoutId)</ChronicleLocalImageTag></PropertyGroup></Project>"
+STAMP = '<Project><ItemGroup><AssemblyMetadata Include="Cratis.Chronicle.LocalImage" Value="{}" /></ItemGroup></Project>'
+READER = 'var key = "Cratis.Chronicle.LocalImage";'
 
 
 def project(reference):
@@ -50,10 +54,11 @@ class LocalImageTags(unittest.TestCase):
     def test_committed_repository_passes(self):
         result, output, errors = self.run_check(ROOT)
         self.assertEqual(0, result, errors)
-        counts = re.search(r"(\d+) docker build producers .*?, (\d+) CRATIS_CHRONICLE_LOCAL_IMAGE defaults", output)
+        counts = re.search(r"(\d+) docker build producers .*?, (\d+) CRATIS_CHRONICLE_LOCAL_IMAGE defaults \(\d+ literal, (\d+) stamped\)", output)
         self.assertIsNotNone(counts, output)
         self.assertGreaterEqual(int(counts[1]), 4)
-        self.assertGreaterEqual(int(counts[2]), 4)
+        self.assertGreaterEqual(int(counts[2]), 2)
+        self.assertGreaterEqual(int(counts[3]), 1)
         self.assertIn("0 claim a published tag.", output)
 
     def test_msbuild_published_defaults_fail(self):
@@ -106,7 +111,70 @@ class LocalImageTags(unittest.TestCase):
     def test_clean_tree_passes(self):
         result, output, errors = self.tree_check({"x.csproj": project(LOCAL), "x.cs": runtime(LOCAL)})
         self.assertEqual(0, result, errors)
-        self.assertIn("1 docker build producers (1 MSBuild, 0 shell), 1 CRATIS_CHRONICLE_LOCAL_IMAGE defaults", output)
+        self.assertIn("1 docker build producers (1 MSBuild, 0 shell), 1 CRATIS_CHRONICLE_LOCAL_IMAGE defaults (1 literal, 0 stamped)", output)
+
+    def test_per_checkout_template_with_stamp_and_reader_passes(self):
+        result, output, errors = self.tree_check({
+            "LocalImage.props": TAG_PROPS + STAMP.format("$(LocalImageName)"),
+            "x.csproj": project(TEMPLATE),
+            "x.cs": READER,
+        })
+        self.assertEqual(0, result, errors)
+        self.assertIn("(0 literal, 1 stamped)", output)
+
+    def test_env_override_line_is_ignored_when_resolving(self):
+        content = (
+            "<Project><PropertyGroup><LocalImageName>$(CRATIS_CHRONICLE_LOCAL_IMAGE)</LocalImageName>"
+            f"<LocalImageName Condition=\"'$(LocalImageName)' == ''\">{TEMPLATE}</LocalImageName></PropertyGroup>"
+            '<Target Name="B"><Exec Command="docker build -t $(LocalImageName) -f X ." /></Target></Project>'
+        )
+        result, _, errors = self.tree_check({
+            "LocalImage.props": TAG_PROPS + STAMP.format("$(LocalImageName)"),
+            "x.csproj": content,
+            "x.cs": READER,
+        })
+        self.assertEqual(0, result, errors)
+
+    def test_unsafe_templates_fail(self):
+        for reference in (
+            "cratis/chronicle:$(Unknown)-development",
+            "cratis/chronicle:latest-$(X)",
+            "cratis/chronicle:local$(X)",
+        ):
+            with self.subTest(reference=reference):
+                result, _, errors = self.tree_check({
+                    "x.csproj": project(reference),
+                    "y.props": STAMP.format("$(LocalImageName)"),
+                    "x.cs": READER,
+                })
+                self.assertEqual(1, result, errors)
+                self.assertIn("unresolvable image property", errors)
+
+    def test_ambiguous_repository_wide_property_with_unsafe_prefix_fails(self):
+        result, _, errors = self.tree_check({
+            "a.props": "<Project><PropertyGroup><Tag>local-a</Tag></PropertyGroup></Project>",
+            "b.props": "<Project><PropertyGroup><Tag>latest</Tag></PropertyGroup></Project>",
+            "x.csproj": project("cratis/chronicle:$(Tag)-development"),
+            "x.cs": runtime(LOCAL),
+        })
+        self.assertEqual(1, result, errors)
+        self.assertIn("unresolvable image property", errors)
+
+    def test_stamp_with_a_literal_value_fails(self):
+        result, _, errors = self.tree_check({
+            "x.csproj": project(LOCAL) + STAMP.format(LOCAL),
+            "x.cs": READER,
+        })
+        self.assertEqual(1, result, errors)
+        self.assertIn("the stamped image must be $(LocalImageName)", errors)
+
+    def test_stamp_without_a_reader_fails(self):
+        result, _, errors = self.tree_check({
+            "x.csproj": project(LOCAL) + STAMP.format("$(LocalImageName)"),
+            "x.cs": "class X { }",
+        })
+        self.assertEqual(1, result, errors)
+        self.assertIn("nothing reads the stamped image", errors)
 
     def test_empty_tree_cannot_vouch(self):
         result, _, errors = self.tree_check({})

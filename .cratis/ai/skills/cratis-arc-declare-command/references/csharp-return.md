@@ -36,7 +36,7 @@ The pipeline classifies the returned value. Values it consumes on the server nev
 | `CommandOperations` | An explicit ordered batch of operations, possibly empty. |
 | An event, a collection of events, `EventForEventSourceId` | Appended by the Chronicle integration (see [Chronicle commands](csharp-chronicle.md)). A wrapper with an `IdempotencyKey` is refused (`IdempotentAppendsNotSupported`); append keyed events through `IOccurrenceCommandExecutor`. |
 | `ScheduledAppend(key, due, event)` (`Cratis.Arc.Chronicle.Commands`) | An event Chronicle appends at `due`, committed in the same transaction as the events returned beside it. A pending schedule with the same key is replaced. Events with personal or protected data cannot be scheduled. |
-| `Result<TSuccess, TError>` (`Cratis.Monads`), a `OneOf` wrapper | The active alternative is processed by these same rules. Nested wrappers work. |
+| `Result<TSuccess, TError>` (`Cratis.Monads`), a `OneOf` wrapper | The active alternative is processed by these same rules. Nested wrappers work, but `EventTags` and `Subject` must be elements of the outer tuple: inside a nested tuple or a tuple a wrapper selects, the command is refused with `ContextUpdateInSelectedTuple` and nothing is appended. |
 | A tuple | Every non-null element is classified on its own; at most one unconsumed element becomes the response. |
 
 ```csharp

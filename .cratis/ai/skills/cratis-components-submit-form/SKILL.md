@@ -17,7 +17,7 @@ compatibility: Requires react, @cratis/components, @cratis/arc.react and @cratis
 - Limits and alternatives
 - Verify
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. These are frontend components, so the TypeScript reference applies whatever language the backend uses. Names are illustrative (`RegisterSensor`, `name`, `zoneId`); use the application's domain language.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. These are frontend components, so the TypeScript reference applies whatever language the backend uses. Names are illustrative (`RegisterSensor`, `name`, `zoneId`); use the application's domain language.
 
 ## What the form surfaces are
 

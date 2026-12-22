@@ -62,7 +62,7 @@ public class ObserverAlertEvaluator(IAlertConditions conditions)
     {
         if (snapshot.Disposition != AlertDisposition.Active)
         {
-            return new([.. openIncidents.Select(incident => Cleared(snapshot, incident, AlertClearedReason.Removed))], null);
+            return EvaluateInactive(snapshot, openIncidents);
         }
 
         var transitions = new List<object>();
@@ -137,6 +137,10 @@ public class ObserverAlertEvaluator(IAlertConditions conditions)
                     yield return Cleared(snapshot, incident, snapshot.Endings.GetValueOrDefault(incident.Id.Value, AlertClearedReason.Cleared));
                 }
             }
+            else if (incident.Condition == AlertConditionKind.WebhookReceiverGone)
+            {
+                yield return Cleared(snapshot, incident, AlertClearedReason.Cleared);
+            }
             else if (IsPartitionCondition(incident.Condition) && !failedPartitionIds.Contains(incident.Id))
             {
                 yield return Cleared(snapshot, incident, snapshot.Endings.GetValueOrDefault(incident.Id.Value, AlertClearedReason.Recovered));
@@ -146,6 +150,32 @@ public class ObserverAlertEvaluator(IAlertConditions conditions)
 
     static bool IsPartitionCondition(AlertConditionKind kind) =>
         kind == AlertConditionKind.PartitionFailing || kind == AlertConditionKind.PartitionRetriesExhausted;
+
+    ObserverAlertEvaluation EvaluateInactive(ObserverAlertSnapshot snapshot, IReadOnlyCollection<OpenIncident> openIncidents)
+    {
+        var retirement = snapshot.Disposition == AlertDisposition.Retired ? snapshot.WebhookRetirement : null;
+        var incidentId = new IncidentId(snapshot.LifecycleId);
+        var transitions = openIncidents
+            .Where(incident => retirement is null || incident.Condition != AlertConditionKind.WebhookReceiverGone || incident.Id != incidentId)
+            .Select(incident => (object)Cleared(snapshot, incident, AlertClearedReason.Removed))
+            .ToList();
+        if (retirement is not null && !IsLeftOut(snapshot.Observer.ObserverId) &&
+            !openIncidents.Any(incident => incident.Condition == AlertConditionKind.WebhookReceiverGone && incident.Id == incidentId))
+        {
+            var condition = conditions.For(AlertConditionKind.WebhookReceiverGone);
+            if (condition.Enabled)
+            {
+                transitions.Add(new AlertRaised(
+                    incidentId,
+                    condition.Kind,
+                    condition.Severity,
+                    AlertTarget.For(snapshot.Observer, AlertPartition.None),
+                    AlertEvidence.Create(1, retirement.Occurred, retirement.Occurred, FailureKind.Handling, $"Webhook receiver '{retirement.Authority}' returned HTTP 410 Gone.")));
+            }
+        }
+
+        return new(transitions, null);
+    }
 
     (object? Transition, DateTimeOffset? RaiseDue) EvaluatePartition(
         ObserverAlertSnapshot snapshot,

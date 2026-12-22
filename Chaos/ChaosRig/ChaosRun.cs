@@ -88,12 +88,14 @@ internal static class ChaosRun
         var executor = new FaultExecutor(environment, producer, consumer);
         await executor.Run(schedule, options.Duration, deadline.Token);
         await executor.Recover(deadline.Token);
-        return await Observe(RunTiming.ForObservation(options, clock.Elapsed), environment, producer, consumer, cancellation);
+        var remaining = RunTiming.ForObservation(options, clock.Elapsed);
+        return await Observe(remaining, environment, (producer, consumer), executor.KernelExits, cancellation);
     }
 
-    static async Task<int> Observe(RunOptions options, DockerEnvironment environment, ChildWorker producer, ChildWorker consumer, CancellationToken cancellation)
+    static async Task<int> Observe(RunOptions options, DockerEnvironment environment, (ChildWorker Producer, ChildWorker Consumer) workers, IReadOnlyList<KernelExit> exits, CancellationToken cancellation)
     {
         var clock = Stopwatch.StartNew();
+        var (producer, consumer) = workers;
 
         // Killing fences even an append whose transport timed out. Its prewritten intention remains unknown/intended.
         await producer.Kill();
@@ -116,7 +118,7 @@ internal static class ChaosRun
 
             // Sample expiry ends the drain, but only caller cancellation may discard a complete snapshot.
             var snapshot = await Settle(reader, budget, options.Output, cancellation);
-            return await Finish(snapshot, options, environment.RunId, cancellation);
+            return await Finish(snapshot with { KernelExits = exits }, options, environment.RunId, cancellation);
         }
         finally
         {
@@ -127,6 +129,7 @@ internal static class ChaosRun
 
     static async Task<VerdictInput> Settle(Reader reader, TimeSpan budget, string output, CancellationToken cancellation)
     {
+        var cutoff = DateTimeOffset.UtcNow + budget;
         var clock = Stopwatch.StartNew();
         VerdictInput? latest = null;
         Exception? lastError = null;
@@ -140,7 +143,9 @@ internal static class ChaosRun
                 latest = await reader.Collect(sample.Token).WaitAsync(sample.Token);
 
                 // Require unchanged durable progress, not unchanged delivery counters.
-                if (stability.Observe(latest)) return latest;
+                var observedAt = DateTimeOffset.UtcNow;
+                if (latest.RecoveryDeadlines.Any(deadline => deadline.EligibleAt > observedAt)) stability.Reset();
+                else if (stability.Observe(latest)) return latest;
             }
             catch (Exception exception) when (!cancellation.IsCancellationRequested)
             {
@@ -154,8 +159,7 @@ internal static class ChaosRun
         cancellation.ThrowIfCancellationRequested();
         if (latest is null) throw new InvalidOperationException("Could not collect a complete snapshot before the settle deadline.", lastError);
 
-        // A finding-free final sample without the stability window is inconclusive, not a defect.
-        return latest with { Settled = false };
+        return latest with { Settled = false, SettleCutoff = cutoff };
     }
 
     static async Task<int> Finish(VerdictInput snapshot, RunOptions options, string runId, CancellationToken cancellation)
@@ -171,6 +175,8 @@ internal static class ChaosRun
         var verdict = Verdict.Compare(snapshot);
         await Save(options.Output, "verdict.json", verdict, cancellation);
         foreach (var violation in verdict.Violations) Console.WriteLine($"VIOLATION: {violation}");
+        foreach (var observation in verdict.UnresolvedLiveness) Console.WriteLine($"UNRESOLVED: {observation}");
+        if (verdict.ExpectedFencingRecoveries != 0) Console.WriteLine($"INFO: Expected single-writer fencing; kernel restored {verdict.ExpectedFencingRecoveries} time(s).");
         Console.WriteLine(VerdictFormatter.Format(verdict, options.Seed, snapshot.Events.Count, snapshot.Observers.Count));
         if (verdict.ExitCode == 2)
         {

@@ -31,6 +31,7 @@ public static class system_store_command_policy
         "Cratis.Chronicle.EventTypes.NormalizeEventTypeSchemas",
         "Cratis.Chronicle.EventTypes.RegisterEventTypes",
         "Cratis.Chronicle.EventTypes.RegisterSingleEventType",
+        "Cratis.Chronicle.EventTypes.RerunEventTypeGenerationBackfill",
         "Cratis.Chronicle.ExternalServices.AddExternalService",
         "Cratis.Chronicle.ExternalServices.AddExternalServices",
         "Cratis.Chronicle.ExternalServices.RemoveExternalService",

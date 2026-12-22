@@ -46,7 +46,7 @@ public class and_values_have_schema_formats : Specification
     void Because()
     {
         _components = new UniqueConstraintComponentsBuilder(new ExpandoObjectConverter(new TypeFormats())).Build(_definition, _content, _schema);
-        _encoded = UniqueConstraintEncoder.Encode(_key, _components).AsT0.Value;
+        _encoded = UniqueConstraintEncoder.Encode(_key, _components).GetValue().Value;
         var guid = new Guid("abcdef01-2345-6789-abcd-ef0123456789");
         _expected = UniqueConstraintEncoder.Encode(_key,
         [
@@ -58,7 +58,7 @@ public class and_values_have_schema_formats : Specification
             new(new DateTime(2025, 2, 3, 4, 5, 6, DateTimeKind.Utc), "date-time"),
             new(new Guid?[] { null, guid }, "guid"), new(new DateOnly?[] { new(2025, 2, 3), null }, "date"),
             new("{ABCDEF01-2345-6789-ABCD-EF0123456789}", IsInSchema: false)
-        ]).AsT0.Value;
+        ]).GetValue().Value;
     }
 
     [Fact] void should_encode_the_same_as_typed_clr_components() => _encoded.ShouldEqual(_expected);

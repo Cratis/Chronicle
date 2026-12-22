@@ -91,6 +91,24 @@ internal static class ReducerReadModelProcessor
             ? await batchInvoker.Invoke(context.ServiceProvider, eventsAndContexts, initialState, PageContextFor(handler, eventStore.Name, eventStore.Namespace, eventsAndContexts))
             : await invoker.Invoke(context.ServiceProvider, eventsAndContexts, initialState);
 
+        return (GetState<TReadModel>(result, readModelType), eventsAndContexts.Select(e => e.Context.EventSourceId).Distinct().ToArray());
+    }
+
+    /// <summary>
+    /// Reduces typed input directly, without round-tripping event content through storage.
+    /// </summary>
+    /// <typeparam name="TReadModel">The reducer state type.</typeparam>
+    /// <param name="invoker">The client dispatch adapter.</param>
+    /// <param name="services">The reducer's activation services.</param>
+    /// <param name="events">The ordered events with their synthetic contexts.</param>
+    /// <param name="initial">The starting state.</param>
+    /// <returns>The final state, or null if deleted.</returns>
+    internal static async Task<TReadModel?> Process<TReadModel>(IReducerInvoker invoker, IServiceProvider services, IEnumerable<EventAndContext> events, TReadModel? initial)
+        where TReadModel : class => GetState<TReadModel>(await invoker.Invoke(services, events, initial), typeof(TReadModel));
+
+    static TReadModel? GetState<TReadModel>(ReduceResult result, Type readModelType)
+        where TReadModel : class
+    {
         // A batch reducer that deferred the event source writes no state; the kernel would deliver the events again later.
         if (result.RetryAfter is { } retryAfter)
         {
@@ -105,7 +123,7 @@ internal static class ReducerReadModelProcessor
             throw new ReducerFailed(readModelType, result.ErrorMessages, result.StackTrace);
         }
 
-        return (result.ReadModelState as TReadModel, eventsAndContexts.Select(e => e.Context.EventSourceId).Distinct().ToArray());
+        return result.ReadModelState as TReadModel;
     }
 
     static BatchContext PageContextFor(IReducerHandler handler, EventStoreName eventStore, EventStoreNamespaceName @namespace, List<EventAndContext> events) => new(

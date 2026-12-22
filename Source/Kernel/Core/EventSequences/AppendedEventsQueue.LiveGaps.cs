@@ -41,7 +41,10 @@ public partial class AppendedEventsQueue
     /// <returns>Awaitable task.</returns>
     async Task DeliverVerifiedLiveEvents(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)
     {
-        if (await VerifyLiveStart(lane, events) is { } subscription) await DeliverToObserver(lane, events, subscription);
+        var undelivered = await VerifyLiveStart(lane, events) is { } subscription
+            ? await DeliverToObserver(lane, events, subscription)
+            : events;
+        lane.ReportDiscarded(undelivered);
     }
 
     async Task<AppendedEventsQueueObserverSubscription?> VerifyLiveStart(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)

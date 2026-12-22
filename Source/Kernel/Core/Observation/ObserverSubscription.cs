@@ -54,6 +54,12 @@ public record ObserverSubscription(
     public EventGenerationDelivery GenerationDelivery { get; init; } = EventGenerationDelivery.Compatibility;
 
     /// <summary>
+    /// Gets the identifier of this installation on the observer.
+    /// </summary>
+    [Id(10)]
+    public SubscriptionInstallationId InstallationId { get; init; } = SubscriptionInstallationId.NotSet;
+
+    /// <summary>
     /// Check whether the subscription is subscribed.
     /// </summary>
     public bool IsSubscribed => !ObserverId.Equals(ObserverId.Unspecified) && !Equals(Unsubscribed);
@@ -83,6 +89,11 @@ public record ObserverSubscription(
     /// Gets a value indicating whether the subscriber receives pages spanning partitions.
     /// </summary>
     public bool DeliversPartitionPages => SubscriberType.IsAssignableTo(typeof(IObserverPartitionPageSubscriber));
+
+    /// <summary>
+    /// Gets a value indicating whether a client reactor or reducer that did not declare page delivery serves this subscription.
+    /// </summary>
+    public bool IsClientWithoutPageDelivery => IsSubscribed && SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient)) && !DeliversPartitionPages;
 
     /// <summary>
     /// Gets a value indicating whether the subscriber is served by a single activation for the whole observer.

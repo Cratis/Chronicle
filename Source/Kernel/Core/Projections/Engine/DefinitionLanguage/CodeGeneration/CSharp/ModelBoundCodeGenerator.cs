@@ -110,6 +110,8 @@ public partial class ModelBoundCodeGenerator
             ProjectionValueKind.Template => CreateTemplateAttribute(mapping.EventType, source.Value, false),
             _ when ProjectionExpressions.OnceTemplate(mapping.Expression) is { } template => CreateTemplateAttribute(mapping.EventType, template, true),
             ProjectionValueKind.EventSourceId => CreateSimpleAttribute("SetFromEventSourceId", mapping.EventType),
+            _ when ProjectionExpressions.IsOnceEventSourceId(mapping.Expression) => CreateSimpleAttribute("SetFromEventSourceId", mapping.EventType).WithArgumentList(AttributeArgumentList(
+                SingletonSeparatedList(AttributeArgument(LiteralExpression(SyntaxKind.TrueLiteralExpression)).WithNameEquals(NameEquals(IdentifierName("SetOnce")))))),
             ProjectionValueKind.EventContextProperty => CreateSimpleAttribute("SetFromContext", mapping.EventType).WithArgumentList(AttributeArgumentList(
                 SingletonSeparatedList(AttributeArgument(LiteralExpression(SyntaxKind.StringLiteralExpression, Literal(CSharpDefinitionSupport.ContextPath(source.Value))))))),
             _ => null

@@ -67,7 +67,8 @@ public sealed partial class FederationEnrolledIdentities(
                 installed.NotBefore,
                 installed.NotAfter,
                 installed.Endpoint,
-                installed.AuthorityFingerprint);
+                installed.AuthorityFingerprint,
+                installed.EnrollmentId);
             return _cached;
         }
         finally
@@ -123,7 +124,7 @@ public sealed partial class FederationEnrolledIdentities(
     public Task ClearPendingKey(string stagingId) => registry.Append(PendingSlot, new FederationPendingKeyCleared(stagingId));
 
     /// <inheritdoc/>
-    public async Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason, string? stagingId = null)
+    public async Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason, string? stagingId = null, string? enrollmentId = null)
     {
         var pkcs8 = key.ExportPkcs8PrivateKey();
         try
@@ -141,7 +142,8 @@ public sealed partial class FederationEnrolledIdentities(
                 Convert.ToBase64String(certificate.RawData),
                 Convert.ToBase64String(wrapped),
                 reason,
-                stagingId));
+                stagingId,
+                enrollmentId));
         }
         finally
         {
