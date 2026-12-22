@@ -205,14 +205,14 @@ public class ObserverService(
     /// Refuses to resume a replay if an applicable handler could not reopen it.
     /// </summary>
     /// <param name="results">The results returned by the replay handlers.</param>
-    /// <exception cref="InvalidOperationException">An applicable replay handler failed to resume.</exception>
+    /// <exception cref="ReplayResumeFailed">An applicable replay handler failed to resume.</exception>
     internal static void EnsureReplayResumed(IEnumerable<Result<ICanHandleReplayForObserver.Error>> results)
     {
         foreach (var result in results)
         {
             if (result.TryGetError(out var error) && error != ICanHandleReplayForObserver.Error.CannotHandle)
             {
-                throw new InvalidOperationException($"Could not resume observer replay: {error}");
+                throw new ReplayResumeFailed(error);
             }
         }
     }

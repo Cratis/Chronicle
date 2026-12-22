@@ -268,7 +268,8 @@ public partial class ReplayObserver(
     /// </para>
     /// </remarks>
     /// <exception cref="ObserverDidNotEnterReplay">The observer did not enter replay with this job.</exception>
-    /// <exception cref="InvalidOperationException">The replay is held or has been failed so it can start again with a new job.</exception>
+    /// <exception cref="ReplayResumeHeld">The replay is held because its context cannot be verified.</exception>
+    /// <exception cref="InterruptedReplayMustStartAgain">The replay was failed so it can start again with a new job.</exception>
     protected override async Task OnBeforeResumingJobSteps()
     {
         await EnsureReplaySupported();
@@ -276,7 +277,7 @@ public partial class ReplayObserver(
         {
             if (!await CheckRecovery())
             {
-                throw new InvalidOperationException(RestartInterruptedReplay);
+                throw new InterruptedReplayMustStartAgain(JobId);
             }
         }
         catch (Exception exception) when (exception is GenerationInitializationReplayNotSupported or ReplayResumeHeld)
@@ -306,6 +307,7 @@ public partial class ReplayObserver(
             throw;
         }
 
+        _lastHeldWarning = null;
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 

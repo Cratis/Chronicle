@@ -14,6 +14,9 @@ public partial class ReplayObserver
 {
     const string RestartInterruptedReplay = "The replay was interrupted before any step started. The observer can start a new replay.";
 
+    static readonly TimeSpan _heldWarningInterval = TimeSpan.FromHours(1);
+    DateTimeOffset? _lastHeldWarning;
+
     async Task<bool> CheckRecovery()
     {
         if (!ObserverService.RebuildsReadModel(State.ObserverDetails))
@@ -137,6 +140,14 @@ public partial class ReplayObserver
 
     void WarnReplayHeld(Exception exception)
     {
+        // The observer retries a held job about once a minute. The first hold is what an operator needs to see.
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastHeldWarning < _heldWarningInterval)
+        {
+            return;
+        }
+
+        _lastHeldWarning = now;
         var key = Request.ObserverKey;
         logger.ReplayResumeHeld(JobId, key.ObserverId, key.EventStore, key.Namespace, exception);
     }

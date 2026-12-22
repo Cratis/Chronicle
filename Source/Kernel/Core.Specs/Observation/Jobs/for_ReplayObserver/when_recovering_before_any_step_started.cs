@@ -19,7 +19,7 @@ public class when_recovering_before_any_step_started : given.a_recovering_replay
         }
         else
         {
-            (await Catch.Exception(_job.ResumeForTesting)).ShouldBeOfExactType<InvalidOperationException>();
+            (await Catch.Exception(_job.ResumeForTesting)).ShouldBeOfExactType<InterruptedReplayMustStartAgain>();
         }
 
         _stateStorage.State.Status.ShouldEqual(JobStatus.Failed);

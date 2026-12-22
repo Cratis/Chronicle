@@ -15,7 +15,7 @@ public class with_handler_results : Specification
         Result.Failed(ICanHandleReplayForObserver.Error.CouldNotGetReplayContext)
     ]));
 
-    [Fact] void should_surface_the_context_failure() => _failure.ShouldBeOfExactType<InvalidOperationException>();
+    [Fact] void should_surface_the_context_failure() => _failure.ShouldBeOfExactType<ReplayResumeFailed>();
 
     [Fact]
     void should_allow_handlers_that_do_not_apply() => Cratis.Specifications.Catch.Exception(() => ObserverService.EnsureReplayResumed(
