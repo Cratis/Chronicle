@@ -49,11 +49,7 @@ Fluent `fromAll(...)` requires Chronicle TypeScript client 6.42.0 or later. `@fr
 
 Set `UnmatchedJoinFallback = true` on a root `[FromAll]` to apply only the all-events mappings to a join-only event that matches no read-model instance. The instance is written under the all-events key (the event source id by default). It applies only at the root, is off by default, and turning it on changes the projection definition, so the projection is replayed.
 
-```csharp
-public record ThingSeen(
-    [Key] Guid Id,
-    [property: FromAll(contextProperty: "Occurred", UnmatchedJoinFallback = true)] DateTimeOffset LastSeen);
-```
+<ChronicleClientTabs snippet="projections/model-bound/from-all/unmatched-join-fallback" />
 
 ## Limitations
 
