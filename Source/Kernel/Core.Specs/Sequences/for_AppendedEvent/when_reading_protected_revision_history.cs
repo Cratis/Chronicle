@@ -152,6 +152,27 @@ public abstract class when_reading_protected_revision_history : Specification
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_deliver_history_to_clients_only_until_erasure(bool erased)
+    {
+        await ReviseTwice();
+        if (erased)
+        {
+            await Erase();
+        }
+
+        using var window = await _sequence.GetWindow(0, 0, 1, descending: false);
+        (await window.MoveNext()).ShouldBeTrue();
+        var delivered = (await _compliance.ReleaseForDelivery(window.Current.ToArray(), new Dictionary<StoredEventType, EventTypeSchema> { [_type] = _schema })).Single();
+
+        delivered.HistoryWithheld.ShouldEqual(erased);
+        delivered.Revisions.Count().ShouldEqual(erased ? 0 : 2);
+        delivered.GenerationalContent.Count.ShouldEqual(erased ? 0 : 1);
+        string.IsNullOrEmpty(delivered.OriginalContent).ShouldEqual(erased);
+    }
+
     protected abstract Task<(IEventSequenceStorage Sequence, IEncryptionKeyStorage Keys)> CreateStorage(IEventTypesStorage eventTypes);
 
     async Task ReviseTwice()
