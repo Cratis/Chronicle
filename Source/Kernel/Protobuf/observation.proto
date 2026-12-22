@@ -109,6 +109,7 @@ enum FailureKind {
    Timeout = 2;
    FAILURE_KIND_Disconnected = 3;
    WaitingForHandler = 4;
+   ProtectedContentUnavailable = 5;
 }
 message FastForward {
    string EventStore = 1;

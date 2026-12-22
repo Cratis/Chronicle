@@ -27,5 +27,11 @@ public enum FailureKind
     /// <summary>
     /// The subscriber was gone by the time the events reached it.
     /// </summary>
-    Disconnected = 3
+    Disconnected = 3,
+
+    /// <summary>
+    /// Protected content could not be released because the encryption key store could not answer. Delivery is held and
+    /// retried until it answers; these attempts never spend the retry budget.
+    /// </summary>
+    ProtectedContentUnavailable = 5
 }
