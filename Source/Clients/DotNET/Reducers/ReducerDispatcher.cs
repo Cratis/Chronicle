@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
+using System.Reflection;
 using System.Text.Json;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
@@ -52,14 +54,14 @@ internal sealed class ReducerDispatcher(
     /// <param name="handler">The <see cref="IReducerHandler"/> to dispatch to.</param>
     /// <param name="operation">The <see cref="ReduceOperationMessage"/> to dispatch.</param>
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the events are delivered for.</param>
-    /// <param name="publish">Callback for publishing the <see cref="ReducerResult"/> of the batch.</param>
+    /// <param name="publish">Callback for publishing the <see cref="ReducerResult"/> of the batch; returns whether the reply was admitted for sending.</param>
     /// <param name="cancellationToken">Cancelled when the delivery should stop, for example because the client is shutting down.</param>
     /// <returns>Awaitable task.</returns>
     public async Task Dispatch(
         IReducerHandler handler,
         ReduceOperationMessage operation,
         EventStoreNamespaceName @namespace,
-        Action<ReducerResult> publish,
+        Func<ReducerResult, bool> publish,
         CancellationToken cancellationToken = default)
     {
         if (operation.ReplayState != ReplayState.None)
@@ -84,6 +86,7 @@ internal sealed class ReducerDispatcher(
         var partitions = operation.PartitionsOf();
         var batchContext = CreateBatchContext();
         var outcomes = new PartitionOutcome[partitions.Count];
+        var notifications = new ConcurrentQueue<Action>();
         await Parallel.ForEachAsync(
             Enumerable.Range(0, partitions.Count),
             new ParallelOptions { MaxDegreeOfParallelism = ObserverBatchSize.For(handler.ReducerType, handler.Invoker is IBatchReducerInvoker { HasBatchMethod: true }).MaxConcurrency },
@@ -93,15 +96,11 @@ internal sealed class ReducerDispatcher(
         {
             // The kernel redelivers the unacknowledged operation, so a result computed during shutdown is not published
             // and nothing the discarded page computed may be remembered.
-            foreach (var discarded in partitions)
-            {
-                _stateCache.Forget(handler.Id, discarded.Partition ?? string.Empty);
-            }
-
+            ForgetPage();
             return;
         }
 
-        publish(operation.Partitions.Count > 0
+        var admitted = publish(operation.Partitions.Count > 0
             ? new ReducerResult
             {
                 DeliveryId = operation.DeliveryId,
@@ -117,6 +116,35 @@ internal sealed class ReducerDispatcher(
                 ExceptionMessages = [.. outcomes[0].ExceptionMessages],
                 ExceptionStackTrace = outcomes[0].ExceptionStackTrace
             });
+
+        if (!admitted)
+        {
+            // Shutdown started while the reply waited to be sent: the kernel redelivers, so nothing may stay remembered or announced.
+            ForgetPage();
+            return;
+        }
+
+        // Observers are told only once the kernel is going to hear about the result.
+        foreach (var notify in notifications)
+        {
+            try
+            {
+                notify();
+            }
+            catch (Exception ex)
+            {
+                // The reply is already sent, so a failing observer must not change the outcome or starve the remaining notifications.
+                logger.ReducerObserverNotificationFailed(handler.Id, ex is TargetInvocationException { InnerException: { } inner } ? inner : ex);
+            }
+        }
+
+        void ForgetPage()
+        {
+            foreach (var discarded in partitions)
+            {
+                _stateCache.Forget(handler.Id, discarded.Partition ?? string.Empty);
+            }
+        }
 
         async Task<PartitionOutcome> Reduce(ReducerPartition partition)
         {
@@ -141,7 +169,7 @@ internal sealed class ReducerDispatcher(
 
                 var initialState = initialStateJson is null ? null : JsonSerializer.Deserialize(initialStateJson, handler.ReadModelType, jsonSerializerOptions);
                 var reduceResult = handler is ReducerHandler reducerHandler
-                    ? await reducerHandler.OnNext(appendedEvents, initialState, serviceProviderScope.ServiceProvider, batchContext)
+                    ? await reducerHandler.OnNext(appendedEvents, initialState, serviceProviderScope.ServiceProvider, batchContext, notifications.Enqueue)
                     : await handler.OnNext(appendedEvents, initialState, serviceProviderScope.ServiceProvider);
 
                 if (reduceResult.RetryAfter is { } retryAfter)

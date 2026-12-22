@@ -35,6 +35,9 @@ internal static partial class ReducersLogMessages
     [LoggerMessage(LogLevel.Error, "Reducer {ReducerId} failed reducing events with sequence number {StartSequenceNumber} to {EndSequenceNumber}: {ErrorMessages}")]
     internal static partial void ReducerFailed(this ILogger<Reducers> logger, ReducerId reducerId, EventSequenceNumber startSequenceNumber, EventSequenceNumber endSequenceNumber, string errorMessages);
 
+    [LoggerMessage(LogLevel.Error, "Notifying observers of the read model changed by Reducer {ReducerId} failed after the reply was sent")]
+    internal static partial void ReducerObserverNotificationFailed(this ILogger<Reducers> logger, ReducerId reducerId, Exception ex);
+
     [LoggerMessage(LogLevel.Trace, "Handling of events received for Reducer {ReducerId} completed")]
     internal static partial void EventHandlingCompleted(this ILogger<Reducers> logger, ReducerId reducerId);
 

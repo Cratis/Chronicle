@@ -42,14 +42,18 @@ internal sealed class SerializedMessages<TMessage>(TMessage initial) : IDisposab
     /// </summary>
     /// <param name="message">The message.</param>
     /// <param name="admit">Evaluated inside the lock, immediately before writing, so nothing can slip in between the decision and the send.</param>
-    public void Publish(TMessage message, Func<bool> admit)
+    /// <returns>True when the message was sent; false when it was refused or the instance is disposed.</returns>
+    public bool Publish(TMessage message, Func<bool> admit)
     {
         lock (_lock)
         {
-            if (!_disposed && admit())
+            if (_disposed || !admit())
             {
-                _subject.OnNext(message);
+                return false;
             }
+
+            _subject.OnNext(message);
+            return true;
         }
     }
 

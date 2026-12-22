@@ -1,9 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Contracts.Observation;
+using Cratis.Chronicle.Contracts.Observation.Reducers;
 using Cratis.Chronicle.Events;
-using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.EventSequences;
 
 namespace Cratis.Chronicle.Reducers.for_ReducerDispatcher.when_dispatching;
 
@@ -44,7 +44,11 @@ public class and_the_reducer_returns_success_after_shutdown_cancelled_the_delive
 
         var unchanged = OperationWith(5);
         unchanged.InitialStateUnchanged = true;
-        await _dispatcher.Dispatch(_reducerHandler, unchanged, "ns", _followUp.Add);
+        await _dispatcher.Dispatch(_reducerHandler, unchanged, "ns", result =>
+        {
+            _followUp.Add(result);
+            return true;
+        });
     }
 
     void Destroy()
@@ -56,7 +60,7 @@ public class and_the_reducer_returns_success_after_shutdown_cancelled_the_delive
     [Fact] void should_not_publish_a_result() => _published.ShouldBeEmpty();
 
     [Fact] void should_not_notify_reducer_observers() =>
-        _observers.DidNotReceiveWithAnyArgs().NotifyChange<State>(default, default, default, default);
+        _observers.DidNotReceiveWithAnyArgs().NotifyChange<State>(default!, default!, default, default);
 
     [Fact] void should_not_remember_the_discarded_state() => _followUp[0].ExceptionMessages.Single().ShouldContain("no cached state");
 }

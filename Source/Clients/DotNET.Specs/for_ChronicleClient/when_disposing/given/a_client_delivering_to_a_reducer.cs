@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Reactive.Subjects;
+using System.Text.Json;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.for_ChronicleClient.when_reading_startup_status.given;
@@ -19,6 +20,7 @@ public class a_client_delivering_to_a_reducer : a_client_with_a_controlled_kerne
     static readonly EventType _eventType = new("drain-reducer-event", 1);
     readonly Guid _gateId = Guid.NewGuid();
     readonly Subject<ReduceOperationMessage> _observed = new();
+    readonly TaskCompletionSource<ReducerResult> _reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
     protected readonly Gate _gate = new();
     protected readonly ConcurrentQueue<ReducerMessage> _sent = [];
     protected IEventStore _eventStore;
@@ -31,7 +33,14 @@ public class a_client_delivering_to_a_reducer : a_client_with_a_controlled_kerne
         _artifacts.EventTypes.Returns([typeof(DrainEvent)]);
         _services.Reducers.Observe(Arg.Any<IObservable<ReducerMessage>>(), Arg.Any<CallContext>()).Returns(call =>
         {
-            call.Arg<IObservable<ReducerMessage>>().Subscribe(_sent.Enqueue);
+            call.Arg<IObservable<ReducerMessage>>().Subscribe(message =>
+            {
+                _sent.Enqueue(message);
+                if (message.Content.Value is ReducerResult result)
+                {
+                    _reply.TrySetResult(result);
+                }
+            });
             return _observed;
         });
         _eventStore = await OpenConnected();
@@ -47,7 +56,12 @@ public class a_client_delivering_to_a_reducer : a_client_with_a_controlled_kerne
     protected async Task StartDelivery()
     {
         Deliver("first", 0);
-        await _gate.Entered.Task.WaitAsync(_deadline, TimeProvider.System);
+        var first = await Task.WhenAny(_gate.Entered.Task, _reply.Task).WaitAsync(_deadline, TimeProvider.System);
+        if (first == _reply.Task)
+        {
+            var reply = await _reply.Task;
+            throw new InvalidOperationException($"The reducer replied before entering the gate: {reply.State}; {string.Join(Environment.NewLine, reply.ExceptionMessages)}");
+        }
     }
 
     protected void Deliver(string partition, EventSequenceNumber sequenceNumber) => _observed.OnNext(new()
@@ -57,7 +71,7 @@ public class a_client_delivering_to_a_reducer : a_client_with_a_controlled_kerne
         Events = [new Contracts.Events.AppendedEvent
         {
             Context = (EventContext.Empty with { EventType = _eventType, SequenceNumber = sequenceNumber }).ToContract(),
-            Content = $"{{\"gate\":\"{_gateId}\"}}",
+            Content = JsonSerializer.Serialize(new DrainEvent(_gateId), _client.Options.JsonSerializerOptions),
             GenerationalContent = new Dictionary<int, string>()
         }]
     });
@@ -86,6 +100,7 @@ public class a_client_delivering_to_a_reducer : a_client_with_a_controlled_kerne
 
     public class DrainingReducer : IReducerFor<DrainModel>
     {
+        [Observes<DrainEvent>]
         public async Task<DrainModel?> Reduce(EventBatch events, DrainModel? current, BatchContext context)
         {
             var gate = _gates[((DrainEvent)events.Single().Event).Gate];
