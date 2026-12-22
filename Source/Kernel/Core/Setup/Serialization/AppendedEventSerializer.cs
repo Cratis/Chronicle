@@ -73,7 +73,8 @@ internal sealed class AppendedEventSerializer(
             Revisions = envelope.Revisions,
             GenerationalContent = envelope.GenerationalContent,
             GenerationalHashes = envelope.GenerationalHashes,
-            RevisedGeneration = envelope.RevisedGeneration
+            RevisedGeneration = envelope.RevisedGeneration,
+            HistoryWithheld = envelope.HistoryWithheld
         };
     }
 
@@ -95,7 +96,8 @@ internal sealed class AppendedEventSerializer(
             [.. appendedEvent.Revisions],
             new Dictionary<int, string>(appendedEvent.GenerationalContent),
             new Dictionary<int, EventHash>(appendedEvent.GenerationalHashes),
-            appendedEvent.RevisedGeneration);
+            appendedEvent.RevisedGeneration,
+            appendedEvent.HistoryWithheld);
         codecProvider.GetCodec<AppendedEventEnvelope>().WriteField(ref writer, fieldIdDelta, typeof(AppendedEventEnvelope), envelope);
     }
 }

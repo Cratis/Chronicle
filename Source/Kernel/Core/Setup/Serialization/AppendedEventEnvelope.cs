@@ -17,6 +17,7 @@ namespace Cratis.Chronicle.Setup.Serialization;
 /// <param name="GenerationalContent">The content of the event per generation.</param>
 /// <param name="GenerationalHashes">The <see cref="EventHash">hash</see> of the event per generation.</param>
 /// <param name="RevisedGeneration">The generation the event was revised to, if any.</param>
+/// <param name="HistoryWithheld">Whether revision history was withheld from the event.</param>
 [GenerateSerializer]
 [Alias("Cratis.Chronicle.Setup.Serialization.AppendedEventEnvelope")]
 internal sealed record AppendedEventEnvelope(
@@ -27,4 +28,5 @@ internal sealed record AppendedEventEnvelope(
     [property: Id(4)] EventRevision[] Revisions,
     [property: Id(5)] Dictionary<int, string> GenerationalContent,
     [property: Id(6)] Dictionary<int, EventHash> GenerationalHashes,
-    [property: Id(7)] EventTypeGeneration? RevisedGeneration);
+    [property: Id(7)] EventTypeGeneration? RevisedGeneration,
+    [property: Id(8)] bool HistoryWithheld = false);
