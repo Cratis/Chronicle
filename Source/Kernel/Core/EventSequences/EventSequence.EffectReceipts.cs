@@ -11,6 +11,7 @@ using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.Occurrences;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.EventSequences.Branches;
 using Cratis.Chronicle.Storage.Occurrences;
 using Cratis.Monads;
 
@@ -22,6 +23,14 @@ namespace Cratis.Chronicle.EventSequences;
 public partial class EventSequence
 {
     IEffectReceiptStorage EffectReceiptStorage => _namespaceAppendStorage is { } bound ? bound : EventSequenceStorage as IEffectReceiptStorage ?? throw new OccurrencesStorageNotSupported();
+
+    /// <summary>
+    /// Gets the forked log for a receipt retry whose destination changed. Receipt identity is namespace-wide.
+    /// </summary>
+    BranchEventSequenceStorage? ForkedLogForOtherDestination => !_eventSequenceId.IsEventLog && _branchScope is not null
+        ? storage.GetEventStore(_eventSequenceKey.EventStore).GetNamespace(_eventSequenceKey.Namespace)
+            .GetEventSequence(Concepts.EventSequences.EventSequenceId.Log) as BranchEventSequenceStorage
+        : null;
 
     /// <inheritdoc/>
     public async Task<AppendManyResult> AppendManyWithEffectReceipt(
@@ -41,7 +50,7 @@ public partial class EventSequence
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var id = ReceiptId(effectReceipt);
-        var existing = await EffectReceiptStorage.GetEffectReceipt(id);
+        var (existing, _) = await FindStoredEffectReceipt(id);
         if (existing is not null) return new(EffectReceiptStatus.AlreadyRecorded, EffectReceiptConverters.ToDetails(existing));
         ValidateEffectReceipt(effectReceipt);
         ValidateReceiptOnlyOutcome(outcome);
@@ -49,7 +58,7 @@ public partial class EventSequence
         var receipt = new StoredEffectReceipt(id, new(new(effectReceipt.OccurrenceId), effectReceipt.Epoch), outcome, null, null, null, reasons, effectReceipt.Response, _timeProvider.GetUtcNow());
         var result = await WriteEffectReceiptForSettlement([], receipt);
         if (result == EffectReceiptWriteResult.Written) return new(EffectReceiptStatus.Recorded, EffectReceiptConverters.ToDetails(receipt));
-        existing = await EffectReceiptStorage.GetEffectReceipt(id);
+        (existing, _) = await FindStoredEffectReceipt(id);
         if (existing is not null) return new(EffectReceiptStatus.AlreadyRecorded, EffectReceiptConverters.ToDetails(existing));
 
         // The command executor carries exceptions as a failed CommandResult on the wire, not a success status.
@@ -64,11 +73,21 @@ public partial class EventSequence
         }
     }
 
+    Task<(StoredEffectReceipt? Receipt, bool Inherited)> FindStoredEffectReceipt(string id) => FindStoredEffectReceipt(id, ForkedLogForOtherDestination);
+
+    async Task<(StoredEffectReceipt? Receipt, bool Inherited)> FindStoredEffectReceipt(string id, BranchEventSequenceStorage? forkedLog) => _namespaceAppendStorage switch
+    {
+        { } bound => await bound.FindEffectReceipt(id, forkedLog),
+        _ when EventSequenceStorage is BranchEventSequenceStorage branch => await branch.FindEffectReceipt(id),
+        _ when forkedLog is not null => await forkedLog.FindEffectReceipt(id, EffectReceiptStorage.GetEffectReceipt),
+        _ => (await EffectReceiptStorage.GetEffectReceipt(id), false)
+    };
+
     async Task<AppendManyResult?> FindEffectReceipt(EffectReceipt effectReceipt, CorrelationId correlationId)
     {
-        var receipt = await EffectReceiptStorage.GetEffectReceipt(ReceiptId(effectReceipt));
+        var (receipt, inherited) = await FindStoredEffectReceipt(ReceiptId(effectReceipt));
         if (receipt is null) return null;
-        await ReconcileEffectReceipt(receipt);
+        if (!inherited) await ReconcileEffectReceipt(receipt);
 
         return AlreadyRecorded(receipt, correlationId);
     }
@@ -142,7 +161,7 @@ public partial class EventSequence
             var result = await WriteEffectReceiptForSettlement(events, PrepareEffectReceipt(effectReceipt, events));
             if (result == EffectReceiptWriteResult.Written)
             {
-                var receipt = await EffectReceiptStorage.GetEffectReceipt(ReceiptId(effectReceipt));
+                var (receipt, inherited) = await FindStoredEffectReceipt(ReceiptId(effectReceipt));
                 if (receipt is null)
                 {
                     return new AppendManyResult { CorrelationId = correlationId, Errors = [AppendError.EffectReceiptUnsettled] };
@@ -150,7 +169,7 @@ public partial class EventSequence
 
                 // Apply the same range guard after Written as after an ambiguous commit: an
                 // acknowledged historical winner must not roll the grain or constraint index back.
-                if (HasAccountedForEffectReceipt(receipt)) return AlreadyRecorded(receipt, correlationId);
+                if (inherited || HasAccountedForEffectReceipt(receipt)) return AlreadyRecorded(receipt, correlationId);
                 break;
             }
             var settled = await FindEffectReceipt(effectReceipt, correlationId);
@@ -183,6 +202,11 @@ public partial class EventSequence
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         try
         {
+            if (ForkedLogForOtherDestination is { } forkedLog && (await FindStoredEffectReceipt(receipt.Id, forkedLog)).Receipt is not null)
+            {
+                return EffectReceiptWriteResult.AlreadyRecorded;
+            }
+
             return await EffectReceiptStorage.AppendManyWithEffectReceipt(events, receipt);
         }
         catch (Exception exception) when (_namespaceAppendStorage is null)
