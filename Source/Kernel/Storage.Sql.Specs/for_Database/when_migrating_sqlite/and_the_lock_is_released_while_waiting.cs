@@ -9,17 +9,16 @@ namespace Cratis.Chronicle.Storage.Sql.for_Database.when_migrating_sqlite;
 
 public class and_the_lock_is_released_while_waiting : a_migration_blocked_by_another_process
 {
-    readonly ILogger<Database> _logger = Substitute.For<ILogger<Database>>();
     bool _releasedByHolder;
     Exception? _failure;
     string[] _pending = [];
     string? _remainingTimestamp;
 
-    protected override ILogger<Database> MigrationLogger => _logger;
+    protected override ILogger<Database> MigrationLogger { get; } = Substitute.For<ILogger<Database>>();
 
     async Task Because()
     {
-        _logger.IsEnabled(LogLevel.Warning).Returns(true);
+        MigrationLogger.IsEnabled(LogLevel.Warning).Returns(true);
         var clock = new a_manual_time_provider();
         BoundedSqliteHistoryRepository.ClockOverride.Value = clock;
         using var cancellation = new CancellationTokenSource(_migrationDeadline);
@@ -43,7 +42,7 @@ public class and_the_lock_is_released_while_waiting : a_migration_blocked_by_ano
     }
 
     [Fact] void should_wait_until_the_holder_releases_the_lock() => _releasedByHolder.ShouldBeTrue();
-    [Fact] void should_log_a_warning_while_waiting() => _logger.ReceivedCalls().Any(call =>
+    [Fact] void should_log_a_warning_while_waiting() => MigrationLogger.ReceivedCalls().Any(call =>
         call.GetArguments() is [LogLevel.Warning, EventId { Name: nameof(DatabaseLogging.WaitingForSqliteMigrationLock) }, ..]).ShouldBeTrue();
     [Fact] void should_continue_startup_with_a_lock_freed_just_before_the_deadline() => _failure.ShouldBeNull();
     [Fact] void should_apply_the_migrations() => _pending.ShouldBeEmpty();
