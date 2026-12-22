@@ -47,6 +47,9 @@ internal sealed class ReducerDispatcher(
     /// <summary>Gets or sets the client span naming convention.</summary>
     internal ClientSpanNames SpanNames { get; set; }
 
+    /// <summary>Gets the cache of reduced states, shared by every reducer of the event store.</summary>
+    internal ReducerStateCache StateCache { get => _stateCache; init => _stateCache = value; }
+
     /// <summary>
     /// Dispatches a batch of events, or a replay notification, to a reducer.
     /// </summary>
@@ -135,6 +138,17 @@ internal sealed class ReducerDispatcher(
             return;
         }
 
+        // Remember exactly what the kernel is told, so an unchanged marker resolves to the state the kernel fingerprinted.
+        // A full cache evicts on every new entry, so a reply that is never sent must not cost another reducer its state.
+        // The next delivery of a partition waits for this one to complete, so it always finds the state.
+        for (var index = 0; index < outcomes.Length; index++)
+        {
+            if (outcomes[index].State == ObservationState.Success)
+            {
+                _stateCache.Set(handler.Id, partitions[index].Partition ?? string.Empty, outcomes[index].ReadModelState);
+            }
+        }
+
         // Observers are told only once the kernel is going to hear about the result, and only about partitions that succeeded.
         for (var index = 0; index < outcomes.Length; index++)
         {
@@ -204,9 +218,6 @@ internal sealed class ReducerDispatcher(
                 if (reduceResult.IsSuccess)
                 {
                     var readModelState = reduceResult.ReadModelState is null ? null : JsonSerializer.Serialize(reduceResult.ReadModelState, jsonSerializerOptions);
-
-                    // Remember exactly what the kernel is told, so an unchanged marker resolves to the state the kernel fingerprinted.
-                    _stateCache.Set(handler.Id, partitionKey, readModelState);
                     return new(partitionKey, ObservationState.Success, reduceResult.LastSuccessfullyObservedEvent, [], string.Empty)
                     {
                         ReadModelState = readModelState
