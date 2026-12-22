@@ -119,7 +119,18 @@ public partial class Sink
         }
     }
 
-    Task<bool> SupportsTransactions() => _supportsTransactions ??= ProbeTransactions();
+    async Task<bool> SupportsTransactions()
+    {
+        try
+        {
+            return await (_supportsTransactions ??= ProbeTransactions());
+        }
+        catch
+        {
+            _supportsTransactions = null;
+            throw;
+        }
+    }
 
     async Task<bool> ProbeTransactions()
     {
