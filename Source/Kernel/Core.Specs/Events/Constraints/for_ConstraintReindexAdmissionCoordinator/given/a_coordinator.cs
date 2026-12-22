@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Events.Constraints.for_ConstraintReindexAdmissionCoor
 public class a_coordinator : Specification
 {
     protected IJobsManager _jobsManager;
-    protected ConstraintReindexAdmissionCoordinator _coordinator;
+    private protected ConstraintReindexAdmissionCoordinator _coordinator;
     protected List<JobState> _jobs;
     protected List<IConstraintDefinition> _definitions;
     protected List<ReindexConstraintsRequest> _started;

@@ -1777,6 +1777,9 @@ concept Cratis.Execution.CorrelationId : System.Guid
 oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobError>
   case0: OneOf.Types.None
   case1: Cratis.Choreography.Jobs.JobError
+oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobId,string>
+  case0: Cratis.Choreography.Jobs.JobId
+  case1: string
 oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobStepError>
   case0: OneOf.Types.None
   case1: Cratis.Choreography.Jobs.JobStepError
