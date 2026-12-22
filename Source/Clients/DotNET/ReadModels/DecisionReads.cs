@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
+using Cratis.Chronicle.Contracts.Clients;
 using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Events;
@@ -185,6 +186,13 @@ public sealed partial class DecisionReads : IDecisionReads
             static (model, state) => state.Self.CreateAgreement(model, state.Definition, state.Types),
             (Self: this, Definition: definition, Types: types));
         await agreement.Value.WaitAsync(cancellationToken);
+        if (HasHierarchy(definition) &&
+            (_eventStore.Connection is not IKernelCapabilities { CapabilitiesAreKnown: true } capabilities ||
+                !capabilities.Capabilities.Contains(KernelCapabilities.HierarchicalDecisionReads)))
+        {
+            throw new DecisionReadRefused(DecisionReadRefusalReason.Hierarchy, type, "The connected kernel does not support decision reads with children or nested objects.");
+        }
+
         var services = await ((IChronicleServicesAccessor)_eventStore.Connection).GetServices(cancellationToken);
         var callContext = new CallContext(new CallOptions(cancellationToken: cancellationToken));
         var source = streamScope?.EventSourceId ?? (EventSourceId)key;
@@ -376,30 +384,38 @@ public sealed partial class DecisionReads : IDecisionReads
         if (matches.Length != 1) return Refuse(DecisionReadRefusalReason.AmbiguousProjection);
         var definition = matches[0];
         if (definition.EventSequenceId != EventSequenceId.Log.Value) return Refuse(DecisionReadRefusalReason.NotEventLog);
-        if (definition.Join.Count != 0 || definition.RemovedWithJoin.Count != 0) return Refuse(DecisionReadRefusalReason.Join);
-        if (definition.Children.Count != 0 || definition.Nested.Count != 0) return Refuse(DecisionReadRefusalReason.Hierarchy);
+        if (definition.Join is { Count: > 0 } || definition.RemovedWithJoin is { Count: > 0 }) return Refuse(DecisionReadRefusalReason.Join);
         if (definition.SubscribesToAllEvents) return Refuse(DecisionReadRefusalReason.OpenEndedEventTypes);
-        if (definition.FromEvery.Count != 0) return Refuse(DecisionReadRefusalReason.Derivatives);
+        if (definition.FromEvery is { Count: > 0 }) return Refuse(DecisionReadRefusalReason.Derivatives);
         if (definition.FromEventProperty is not null) return Refuse(DecisionReadRefusalReason.FromEventProperty);
-        static bool IsSource(string? expression) => string.IsNullOrEmpty(expression) || expression == "$eventSourceId";
-        if (!streamScoped && UsesStreamKey(definition)) return Refuse(DecisionReadRefusalReason.StreamKeyRequiresStreamScope);
-        bool IsKey(string? expression) => IsSource(expression) || (streamScoped && expression == "$eventContext(eventStreamId)");
-        if (definition.From.Values.Any(_ => !IsKey(_.Key) || !IsSource(_.ParentKey)) ||
-            definition.RemovedWith.Values.Any(_ => !IsKey(_.Key) || !IsSource(_.ParentKey)) ||
-            !IsKey(definition.All.Key))
+        Contracts.Events.EventType[] types;
+        if (HasHierarchy(definition))
         {
-            return Refuse(DecisionReadRefusalReason.NotEventSourceKeyed);
+            var hierarchy = AssessHierarchy(definition, streamScoped);
+            if (hierarchy.Reason is { } reason) return Refuse(reason);
+            types = hierarchy.Types;
         }
-        var routedKeys = definition.From.Values.Select(_ => _.Key).Concat(definition.RemovedWith.Values.Select(_ => _.Key));
-        if (definition.All.Properties.Count != 0)
+        else
         {
-            routedKeys = routedKeys.Append(definition.All.Key);
+            if (!streamScoped && UsesStreamKey(definition)) return Refuse(DecisionReadRefusalReason.StreamKeyRequiresStreamScope);
+            bool IsKey(string? expression) => IsSource(expression) || (streamScoped && expression == "$eventContext(eventStreamId)");
+            if (definition.From.Values.Any(_ => !IsKey(_.Key) || !IsSource(_.ParentKey)) ||
+                definition.RemovedWith.Values.Any(_ => !IsKey(_.Key) || !IsSource(_.ParentKey)) ||
+                !IsKey(definition.All.Key))
+            {
+                return Refuse(DecisionReadRefusalReason.NotEventSourceKeyed);
+            }
+            var routedKeys = definition.From.Values.Select(_ => _.Key).Concat(definition.RemovedWith.Values.Select(_ => _.Key));
+            if (definition.All.Properties.Count != 0)
+            {
+                routedKeys = routedKeys.Append(definition.All.Key);
+            }
+            if (UsesStreamKey(definition) && routedKeys.Any(_ => _ != "$eventContext(eventStreamId)"))
+            {
+                return Refuse(DecisionReadRefusalReason.NotEventSourceKeyed);
+            }
+            types = definition.From.Keys.Concat(definition.RemovedWith.Keys).DistinctBy(_ => _.Id).ToArray();
         }
-        if (UsesStreamKey(definition) && routedKeys.Any(_ => _ != "$eventContext(eventStreamId)"))
-        {
-            return Refuse(DecisionReadRefusalReason.NotEventSourceKeyed);
-        }
-        var types = definition.From.Keys.Concat(definition.RemovedWith.Keys).DistinctBy(_ => _.Id).ToArray();
         if (types.Length == 0) return Refuse(DecisionReadRefusalReason.NoEventTypes);
         if (types.Any(_ => _.Id.Contains(','))) return Refuse(DecisionReadRefusalReason.UnsupportedEventTypeId);
         var schema = _schemas.GenerateForReadModel(type);

@@ -23,29 +23,81 @@ public sealed partial class DecisionReads
         if (kernel.EventSequenceId != client.EventSequenceId) yield return nameof(kernel.EventSequenceId);
         if (kernel.GenerationDelivery != client.GenerationDelivery) yield return nameof(kernel.GenerationDelivery);
         if (kernel.SubscribesToAllEvents != client.SubscribesToAllEvents) yield return nameof(kernel.SubscribesToAllEvents);
-        if (kernel.Join.Count != client.Join.Count) yield return nameof(kernel.Join);
-        if (kernel.RemovedWithJoin.Count != client.RemovedWithJoin.Count) yield return nameof(kernel.RemovedWithJoin);
-        if (kernel.Children.Count != client.Children.Count) yield return nameof(kernel.Children);
-        if (kernel.Nested.Count != client.Nested.Count) yield return nameof(kernel.Nested);
-        if (kernel.FromEvery.Count != client.FromEvery.Count) yield return nameof(kernel.FromEvery);
+        if ((kernel.Join?.Count ?? 0) != (client.Join?.Count ?? 0)) yield return nameof(kernel.Join);
+        if ((kernel.RemovedWithJoin?.Count ?? 0) != (client.RemovedWithJoin?.Count ?? 0)) yield return nameof(kernel.RemovedWithJoin);
+        foreach (var difference in CompareHierarchy(kernel.Children, client.Children, nameof(kernel.Children))
+            .Concat(CompareHierarchy(kernel.Nested, client.Nested, nameof(kernel.Nested))))
+        {
+            yield return difference;
+        }
+        if (HasHierarchy(client))
+        {
+            if (kernel.Graph is not null) yield return nameof(kernel.Graph);
+            if ((kernel.All?.Properties?.Count ?? 0) != (client.All?.Properties?.Count ?? 0)) yield return "All.Properties";
+        }
+        if ((kernel.FromEvery?.Count ?? 0) != (client.FromEvery?.Count ?? 0)) yield return nameof(kernel.FromEvery);
         if (kernel.FromEventProperty is not null) yield return nameof(kernel.FromEventProperty);
-        if (!kernel.From.Keys.Concat(kernel.RemovedWith.Keys).Select(_ => _.Id).ToHashSet().SetEquals(types.Select(_ => _.Id.Value)))
+        if (!ContributingTypes(kernel).Select(_ => _.Id).ToHashSet().SetEquals(types.Select(_ => _.Id.Value)))
         {
             yield return "EventTypes";
         }
-        if (NormalizeKey(kernel.All.Key) != NormalizeKey(client.All.Key)) yield return "All.Key";
-        if (kernel.From.Count != client.From.Count || kernel.From.Any(_ =>
-            client.From.FirstOrDefault(pair => pair.Key.Id == _.Key.Id).Value is not { } from ||
-            NormalizeKey(_.Value.Key) != NormalizeKey(from.Key) || NormalizeKey(_.Value.ParentKey) != NormalizeKey(from.ParentKey)))
+        if (NormalizeKey(kernel.All?.Key) != NormalizeKey(client.All?.Key)) yield return "All.Key";
+        if ((kernel.From?.Count ?? 0) != (client.From?.Count ?? 0) || (kernel.From?.Any(_ =>
+            client.From!.FirstOrDefault(pair => pair.Key.Id == _.Key.Id).Value is not { } from ||
+            NormalizeKey(_.Value.Key) != NormalizeKey(from.Key) || NormalizeKey(_.Value.ParentKey) != NormalizeKey(from.ParentKey)) ?? false))
         {
             yield return "From event types or key routing";
         }
-        if (kernel.RemovedWith.Count != client.RemovedWith.Count || kernel.RemovedWith.Any(_ =>
-            client.RemovedWith.FirstOrDefault(pair => pair.Key.Id == _.Key.Id).Value is not { } removed ||
-            NormalizeKey(_.Value.Key) != NormalizeKey(removed.Key) || NormalizeKey(_.Value.ParentKey) != NormalizeKey(removed.ParentKey)))
+        if ((kernel.RemovedWith?.Count ?? 0) != (client.RemovedWith?.Count ?? 0) || (kernel.RemovedWith?.Any(_ =>
+            client.RemovedWith!.FirstOrDefault(pair => pair.Key.Id == _.Key.Id).Value is not { } removed ||
+            NormalizeKey(_.Value.Key) != NormalizeKey(removed.Key) || NormalizeKey(_.Value.ParentKey) != NormalizeKey(removed.ParentKey)) ?? false))
         {
             yield return "RemovedWith event types or key routing";
         }
+    }
+
+    static IEnumerable<string> CompareHierarchy(IDictionary<string, ChildrenDefinition>? kernel, IDictionary<string, ChildrenDefinition>? client, string path)
+    {
+        if ((kernel?.Count ?? 0) != (client?.Count ?? 0) ||
+            (client?.Keys.Any(key => kernel?.ContainsKey(key) != true) ?? false))
+        {
+            yield return path;
+            yield break;
+        }
+        foreach (var (name, expected) in client?.AsEnumerable() ?? [])
+        {
+            var actual = kernel![name];
+            var level = $"{path}[{name}]";
+            if (actual.IdentifiedBy != expected.IdentifiedBy) yield return $"{level}.IdentifiedBy";
+            if (!RoutesAgree(actual.From, expected.From, from => (from.Key, from.ParentKey))) yield return $"{level}.From";
+            if (!RoutesAgree(actual.RemovedWith, expected.RemovedWith, removed => (removed.Key, removed.ParentKey))) yield return $"{level}.RemovedWith";
+            if ((actual.Join?.Count ?? 0) != (expected.Join?.Count ?? 0)) yield return $"{level}.Join";
+            if ((actual.RemovedWithJoin?.Count ?? 0) != (expected.RemovedWithJoin?.Count ?? 0)) yield return $"{level}.RemovedWithJoin";
+            if ((actual.All?.Properties?.Count ?? 0) != (expected.All?.Properties?.Count ?? 0)) yield return $"{level}.All";
+            if ((actual.FromEventProperty is null) != (expected.FromEventProperty is null)) yield return $"{level}.FromEventProperty";
+            foreach (var difference in CompareHierarchy(actual.Children, expected.Children, $"{level}.Children")
+                .Concat(CompareHierarchy(actual.Nested, expected.Nested, $"{level}.Nested")))
+            {
+                yield return difference;
+            }
+        }
+    }
+
+    static bool RoutesAgree<T>(
+        IDictionary<Contracts.Events.EventType, T>? actual,
+        IDictionary<Contracts.Events.EventType, T>? expected,
+        Func<T, (string? Key, string? ParentKey)> keys)
+    {
+        IEnumerable<(string Id, string Key, string ParentKey)> Routes(IDictionary<Contracts.Events.EventType, T>? definitions) =>
+            (definitions?.AsEnumerable() ?? []).Select(pair =>
+            {
+                var (key, parentKey) = keys(pair.Value);
+                return (Id: pair.Key.Id, Key: NormalizeKey(key), ParentKey: NormalizeKey(parentKey));
+            }).OrderBy(route => route.Id, StringComparer.Ordinal)
+                .ThenBy(route => route.Key, StringComparer.Ordinal)
+                .ThenBy(route => route.ParentKey, StringComparer.Ordinal);
+
+        return Routes(actual).SequenceEqual(Routes(expected));
     }
 
     static string NormalizeKey(string? key) => string.IsNullOrEmpty(key) ? "$eventSourceId" : key;
