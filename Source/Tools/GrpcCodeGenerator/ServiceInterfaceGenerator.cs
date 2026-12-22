@@ -839,6 +839,7 @@ public class ServiceInterfaceGenerator(int skipNamespaceSegments, string baseNam
 
         return constructor.GetParameters()
             .Select(p => BuildDtoPropertyDefinition(p, targetNamespace, TransportTypes.OptInReadModelMemberNameFor(readModelType, p.ParameterType)))
+            .Concat(ReadModelMembers.OptedInPropertiesOf(readModelType).Select(p => BuildDtoPropertyDefinition(p, targetNamespace)))
             .ToList();
     }
 

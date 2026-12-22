@@ -57,6 +57,7 @@ public record AppendedEvent(
     /// <summary>
     /// Gets whether revision history was withheld by public release rather than absent.
     /// </summary>
+    [ContractMember]
     public bool HistoryWithheld { get; init; }
 
     /// <summary>
