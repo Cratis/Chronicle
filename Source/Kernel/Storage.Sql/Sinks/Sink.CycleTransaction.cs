@@ -16,8 +16,8 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// The part of <see cref="Sink"/> that runs a multi-write cycle in one database transaction.
 /// </content>
 /// <remarks>
-/// A cycle with a single write keeps its single command and its own implicit transaction. A cycle with two or more
-/// writes (joins, child removals and the direct change) is rerun as a whole when it fails and nothing else is kep
+/// An unledgered cycle with a single write keeps its single command and implicit transaction. A ledgered cycle or a cycle
+/// with two or more writes (joins, child removals and the direct change) is rerun as a whole when it fails and nothing else is kept
 /// across attempts, so every provider behaves the same: no savepoints, and an aborted PostgreSQL transaction is never
 /// reused. Whole-cycle rerun is also how an insert race, a lost guarded compare-and-swap and a missing shadow column
 /// are recovered. <see cref="Sink"/> stamps the composite key outside the transaction. Moving it inside is
@@ -68,12 +68,39 @@ public partial class Sink
     static bool IsVerifyDrift(bool verifying, Exception exception) =>
         verifying && IsMissingReceiptTable(exception);
 
-    async Task<SinkWriteResult> ApplyCycle(CycleWrite write)
+    async Task<SinkWriteResult> ApplyCycle(CycleWrite write, (Key Partition, EventSequenceNumber Position, ProjectionSinkWriter Writer)? claim = null)
     {
         var nonJoinedChanges = write.Changeset.Changes
             .Where(c => c is not Joined and not ChildRemovedFromAll)
             .ToArray();
-        var outcome = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, () => ApplyJoinsThenDirectChanges(write, nonJoinedChanges));
+        var outcome = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, async () =>
+        {
+            if (claim is not { } position)
+            {
+                return await ApplyJoinsThenDirectChanges(write, nonJoinedChanges);
+            }
+
+            var directOutcome = DirectWriteOutcome.NoWrite;
+            var applied = await ExactlyOnceApplication.ApplyOnce(
+                new RootJoinPositions(write.Scope.DbContext, position.Writer),
+                write.Scope.DbContext.TableName,
+                position.Partition,
+                position.Position,
+                async () =>
+                {
+                    if (write.Changeset.HasBeenRemoved())
+                    {
+                        await RemoveEntry(write.Scope, write.Id);
+                    }
+                    else
+                    {
+                        directOutcome = await ApplyJoinsThenDirectChanges(write, nonJoinedChanges);
+                    }
+                },
+                claimBeforeWrite: true);
+            return applied ? directOutcome : DirectWriteOutcome.Superseded;
+        });
+
         if (outcome == DirectWriteOutcome.Written)
         {
             await _compositeKeyShadow.Stamp(write.Scope.DbContext, write.Key, write.Id, _logger);
@@ -251,7 +278,7 @@ public partial class Sink
     }
 
     /// <summary>
-    /// The inputs of a multi-write cycle. It is created only for a multi-write cycle, so a single write allocates nothing for it.
+    /// The inputs of a cycle that needs an explicit transaction.
     /// </summary>
     sealed record CycleWrite
     {

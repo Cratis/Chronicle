@@ -91,7 +91,7 @@ For the other boundaries, see [Costs and limits](./limits.mdx#what-is-outside-th
 
 [Constraints](../constraints/index.md) enforce unique values, one event of a type per event source, and closed streams without an application read. Unlike a decision-read guard, they apply to every writer. [Event source definitions](../event-sources/index.mdx) name the sources, streams and dimensions used in a guard. A stream can also be [closed](../closing-streams/index.mdx) to prevent later appends.
 
-Decision reads check whether a model can be guarded before reading it. Joins and child collections are refused, as are classic reducers with filters or constructor dependencies other than `ILogger<T>`. Self-reducing read models are exempt from the dependency rule. The client checks that the fold reached the expected events and makes up to three attempts. Once a read is enrolled in a unit of work, only its owner can commit or roll it back.
+Decision reads check whether a model can be guarded before reading it. Joins and [unsupported hierarchies](../read-models/decision-reads.mdx#admitted-projections) are refused, as are classic reducers with filters or constructor dependencies other than `ILogger<T>`. Self-reducing read models are exempt from the dependency rule. The client checks that the fold reached the expected events and makes up to three attempts. Once a read is enrolled in a unit of work, only its owner can commit or roll it back.
 
 Check the append result as well as the read. `ConcurrencyCheckPerformed` distinguishes a skipped check from a passing one. `GetDecisionConflicts` maps a conflict back to the read model and key, with the conflicting event when the kernel reports it.
 

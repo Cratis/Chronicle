@@ -71,6 +71,14 @@ public interface IEventCompliance
     Task<AppendedEvent> ReleaseReportingErasure(AppendedEvent @event, JsonSchema schema) => Release(@event, schema);
 
     /// <summary>
+    /// Releases events for public reads, omitting history for redacted and erased events.
+    /// </summary>
+    /// <param name="events">The events to release.</param>
+    /// <param name="eventTypeSchemas">The schemas keyed by event type.</param>
+    /// <returns>The publicly visible events.</returns>
+    Task<AppendedEvent[]> ReleaseForPublicRead(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => Release(events, eventTypeSchemas);
+
+    /// <summary>
     /// Releases current content and reports erased paths, skipping missing schemas and subjects.
     /// </summary>
     /// <param name="events">The events to release.</param>
