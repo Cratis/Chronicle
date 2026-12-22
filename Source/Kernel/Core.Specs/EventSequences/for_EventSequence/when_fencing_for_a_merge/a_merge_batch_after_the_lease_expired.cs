@@ -5,19 +5,13 @@ using Cratis.Chronicle.Concepts.Identities;
 
 namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_fencing_for_a_merge;
 
-public class a_merge_batch_after_the_lease_expired : given.an_idempotent_batch
+public class a_merge_batch_after_the_lease_expired : given.a_sequence_with_a_merge_fence
 {
-    readonly Guid _token = Guid.NewGuid();
-    readonly given.MovableClock _clock = new();
     IdempotentAppendResult _foreignAppend;
-
-    protected override TimeProvider EventTimeProvider => _clock;
-
-    async Task Establish() => await _eventSequence.FenceForMerge(_token, [_eventSourceId]);
 
     async Task Because()
     {
-        _clock.Now += TimeSpan.FromMinutes(5);
+        _clock.Advance(TimeSpan.FromMinutes(5));
         _batchResult = await _eventSequence.AppendMergeBatch(_token, [_request], [_key], CorrelationId.New(), [], Identity.System, _batchScopes);
         _foreignAppend = await AppendKeyed();
     }

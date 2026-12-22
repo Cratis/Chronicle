@@ -13,8 +13,8 @@ public class and_a_batch_outcome_is_unknown : given.a_branch_merger
     void Establish()
     {
         _rehearsalEvents.Add(EventFor("order-1", 0, Watermark(4)));
-        _originSequence.Configure().AppendMergeBatch(default, default!, default!, default!, default!, default!, default!)
-            .ReturnsForAnyArgs(
+        EventBatchOn(_originSequence.Configure())
+            .Returns(
                 new IdempotentAppendManyResult(AppendManyResult.Failed(CorrelationId.New(), [AppendError.AppendOutcomeUnknown])),
                 new IdempotentAppendManyResult(AppendManyResult.Success(CorrelationId.New(), [5UL])));
     }
