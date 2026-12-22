@@ -85,8 +85,8 @@ output path is configured, and repository overrides can run other commands.
   Dry run can print that prerequisite error and still exit 0 without a plan.
 
 The runner covers the current working-tree changes, not the whole CI matrix.
-Fix what it reports; never change code merely to make a gate pass, and never
-suppress warnings.
+Fix what this change caused and report a failure that predates it as unrelated;
+never change code merely to make a gate pass, and never suppress warnings.
 
 ## Default path
 

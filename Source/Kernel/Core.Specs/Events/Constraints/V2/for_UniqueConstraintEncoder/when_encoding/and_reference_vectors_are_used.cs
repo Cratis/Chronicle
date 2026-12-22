@@ -20,7 +20,7 @@ public class and_reference_vectors_are_used : Specification
     void Because()
     {
         _preimages = _inputs.Select(_ => Convert.ToHexString(UniqueConstraintEncoder.GetPreimage(_)).ToLowerInvariant()).ToArray();
-        _values = _inputs.Select(_ => UniqueConstraintEncoder.Encode(_key, _).AsT0.Value).ToArray();
+        _values = _inputs.Select(_ => UniqueConstraintEncoder.Encode(_key, _).GetValue().Value).ToArray();
 
         // Preimages were written independently from the framing grammar; hashes computed with Node crypto.
     }

@@ -47,7 +47,7 @@ public partial class Observer
             return;
         }
 
-        logger.RestoringLiveSubscriptionAfterSiloDeparture(State.NextEventSequenceNumber);
+        logger.RestoringLiveSubscriptionAfterSiloDeparture(State.NextEventSequenceNumber, _observerId, _observerKey.EventStore, _observerKey.Namespace);
         await TransitionTo<Routing>();
     }
 
@@ -73,7 +73,7 @@ public partial class Observer
             return false;
         }
 
-        logger.WatchdogCatchupJobMissing();
+        logger.WatchdogCatchupJobMissing(_observerId, _observerKey.EventStore, _observerKey.Namespace);
         await TransitionTo<Routing>();
         return true;
     }

@@ -45,6 +45,7 @@ public class and_the_client_sent_the_servers_own_descriptor_set : Specification
 
     [Fact] void should_advertise_conjunction_support() => _result.Capabilities.ShouldContain(KernelCapabilities.ConcurrencyScopeConjunctions);
     [Fact] void should_advertise_idempotent_appends() => _result.Capabilities.ShouldContain(KernelCapabilities.IdempotentAppends);
+    [Fact] void should_advertise_keyed_append_guards() => _result.Capabilities.ShouldContain("keyed-append-guards");
     [Fact] void should_advertise_composite_key_lookups() => _result.Capabilities.ShouldContain(KernelCapabilities.CompositeKeyLookups);
     [Fact] void should_advertise_imports() => _result.Capabilities.ShouldContain(KernelCapabilities.Imports);
     [Fact] void should_advertise_branches() => _result.Capabilities.ShouldContain(KernelCapabilities.Branches);

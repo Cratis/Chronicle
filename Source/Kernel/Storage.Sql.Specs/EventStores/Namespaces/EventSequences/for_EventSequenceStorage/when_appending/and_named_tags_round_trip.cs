@@ -30,7 +30,7 @@ public class and_named_tags_round_trip : given.an_event_sequence_storage
             new Dictionary<EventTypeGeneration, EventHash>(),
             null,
             [new NamedTag(new TagName("account"), "one")]);
-        _appended = result.AsT0;
+        _appended = result.GetResult();
         _readBack = await _storage.GetEventAt(EventSequenceNumber.First);
     }
 

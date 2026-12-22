@@ -136,6 +136,12 @@ public partial class UnitOfWork : IUnitOfWork
     public bool IsSuccess => _appendManyResult.IsSuccess;
 
     /// <inheritdoc/>
+    public bool IsRetryable => _appendManyResult.IsRetryable && !_appendManyResult.HasConstraintViolations && !_appendManyResult.HasConcurrencyViolations;
+
+    /// <inheritdoc/>
+    public TimeSpan? RetryAfter => IsRetryable ? _appendManyResult.RetryAfter : null;
+
+    /// <inheritdoc/>
     public EffectReceiptResult? EffectReceipt { get; private set; }
 
     /// <inheritdoc/>
@@ -694,20 +700,11 @@ public partial class UnitOfWork : IUnitOfWork
 
     sealed class LegacyStagedEvents : StagedEvents
     {
-        readonly Dictionary<EventSourceId, List<EventForEventSourceId>> _eventsBySource = [];
+        readonly List<EventForEventSourceId> _events = [];
 
-        public void Add(EventForEventSourceId @event)
-        {
-            if (!_eventsBySource.TryGetValue(@event.EventSourceId, out var events))
-            {
-                events = [];
-                _eventsBySource[@event.EventSourceId] = events;
-            }
+        public void Add(EventForEventSourceId @event) => _events.Add(@event);
 
-            events.Add(@event);
-        }
-
-        public override IEnumerable<EventForEventSourceId> GetEvents() => _eventsBySource.Values.SelectMany(_ => _);
+        public override IEnumerable<EventForEventSourceId> GetEvents() => _events;
     }
 
     sealed class OrderedStagedEvents(IReadOnlyList<EventForEventSourceId> events) : StagedEvents

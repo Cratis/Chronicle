@@ -8,6 +8,7 @@ using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Clients;
 using Cratis.Chronicle.Contracts.Commands;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.EventSources;
 using Cratis.Chronicle.Identities;
 using ProtoBuf.Grpc;
 
@@ -16,6 +17,7 @@ namespace Cratis.Chronicle.EventSequences.for_EventSequence.given;
 public class a_scheduled_append : all_dependencies
 {
     protected EventSequence _eventSequence;
+    protected IEventSources _eventSources;
     protected Contracts.Sequences.ScheduleAppendRequest _request;
     protected Contracts.Sequences.ScheduleAppendResponse _response;
     protected bool _capabilityAdvertised = true;
@@ -29,7 +31,17 @@ public class a_scheduled_append : all_dependencies
         ((IChronicleServicesAccessor)_connection).Services.Returns(services);
         ((IKernelCapabilities)_connection).CapabilitiesAreKnown.Returns(true);
         ((IKernelCapabilities)_connection).Capabilities.Returns(_ => new[] { _capabilityAdvertised ? KernelCapabilities.ScheduledAppends : null, _appendWithSchedulesAdvertised ? KernelCapabilities.AppendWithSchedules : null }.OfType<string>().ToArray());
-        _eventSequence = new("store", "namespace", EventSequenceId.Log, _connection, _eventTypes, _constraints, _eventSerializer, _correlationIdAccessor, _concurrencyScopeStrategies, _causationManager, _unitOfWorkManager, _identityProvider, JsonSerializerOptions.Default);
+        _eventSources = Substitute.For<IEventSources>();
+        _eventSources.GetFor(typeof(EventSources.for_EventSources.ShoppingCartEventSource)).Returns(new EventSourceDefinition(
+            typeof(EventSources.for_EventSources.ShoppingCartEventSource),
+            "ShoppingCart",
+            string.Empty,
+            ConcurrencyDimensions.EventSourceId,
+            [
+                new EventStream("Items", string.Empty, ConcurrencyDimensions.EventSourceId | ConcurrencyDimensions.EventStreamType | ConcurrencyDimensions.EventStreamId),
+                new EventStream("Payment", string.Empty, ConcurrencyDimensions.None)
+            ]));
+        _eventSequence = new("store", "namespace", EventSequenceId.Log, _connection, _eventTypes, _constraints, _eventSerializer, _correlationIdAccessor, _concurrencyScopeStrategies, _causationManager, _unitOfWorkManager, _identityProvider, JsonSerializerOptions.Default, eventSources: _eventSources);
         _eventTypes.HasFor(typeof(string)).Returns(true);
         _eventTypes.GetEventTypeFor(typeof(string)).Returns(new EventType("trial-ended", EventTypeGeneration.First));
         _eventSerializer.Serialize(Arg.Any<string>()).Returns(new JsonObject());

@@ -274,6 +274,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             .Set(_ => _.QuarantineReason, document.QuarantineReason)
             .Set(_ => _.QuarantineReasonEpisodeId, document.QuarantineReasonEpisodeId)
             .Set(_ => _.WebhookProbe, document.WebhookProbe)
+            .Set(_ => _.WebhookRetirement, document.WebhookRetirement)
             .Set(_ => _.LastHandledEventSequenceNumber, document.LastHandledEventSequenceNumber)
             .Set(_ => _.NextEventSequenceNumber, document.NextEventSequenceNumber)
             .Set(_ => _.TailEventSequenceNumber, document.TailEventSequenceNumber)

@@ -27,6 +27,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
@@ -466,7 +467,11 @@ public class a_hosted_federation_link : Specification
     void CreateCustomerKernel(Uri endpoint, string identity, string serial)
     {
         var dial = new FederationDialOptions { Enabled = true, EventStore = CustomerStore, Namespace = "Default", LogicalSource = "platform", Serve = true };
-        var customerOptions = Options.Create(new ChronicleOptions { Federation = new AcceptorFederation { Enabled = false, Dial = dial } });
+        var customerOptions = Options.Create(new ChronicleOptions
+        {
+            Federation = new AcceptorFederation { Enabled = false, Dial = dial, Enrollment = new() { AllowRestrictedAddresses = true } }
+        });
+        var endpointPolicy = new FederationEndpointPolicy(customerOptions, Substitute.For<IHostEnvironment>());
 
         var identities = Substitute.For<IFederationEnrolledIdentities>();
         identities.Get().Returns(_ => Task.FromResult<FederationEnrolledIdentity?>(new(
@@ -538,7 +543,7 @@ public class a_hosted_federation_link : Specification
             customerOptions,
             NullLogger<FederationLinkPump>.Instance,
             Timing,
-            dialClients: new FederationDialClientFactory(identities, TimeProvider.System),
+            dialClients: new FederationDialClientFactory(identities, TimeProvider.System, endpointPolicy),
             serveClient: _serveClient);
     }
 

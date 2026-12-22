@@ -14,5 +14,5 @@ public class and_the_origin_moved_past_the_expectation_before_the_fork : given.a
     async Task Because() => _result = await _validator.Validate(_eventSourceId, ExpectingAt(20UL));
 
     [Fact] void should_report_a_violation() => _result.HasValue.ShouldBeTrue();
-    [Fact] void should_report_the_origin_tail() => _result.AsT0.ActualSequenceNumber.Value.ShouldEqual(30UL);
+    [Fact] void should_report_the_origin_tail() => _result.GetValue().ActualSequenceNumber.Value.ShouldEqual(30UL);
 }

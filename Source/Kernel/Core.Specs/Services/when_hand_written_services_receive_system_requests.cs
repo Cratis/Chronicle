@@ -41,12 +41,14 @@ public class when_hand_written_services_receive_system_requests : for_QueryExecu
 
     [Theory]
     [MemberData(nameof(Refusals))]
+    [MemberData(nameof(Routed), Reserved)]
     public async Task should_refuse_every_caller_including_an_administrator(string key)
     {
+        var expected = Classification[key] == Reserved ? StatusCode.InvalidArgument : StatusCode.PermissionDenied;
         foreach (var name in new[] { a_system_store_caller.Administrator, a_system_store_caller.OrdinaryUser, a_system_store_caller.Anonymous })
         {
             var error = await Invoke(key, CallFor(new Probe(), CallerNamed(name)));
-            Refusal(error).ShouldEqual(StatusCode.PermissionDenied);
+            Refusal(error).ShouldEqual(expected);
         }
     }
 

@@ -21,6 +21,27 @@ public partial class Observer
         error is InconsistentStateException or ObserverStateSaveOutcomeUnknown ||
         error.InnerException is InconsistentStateException or ObserverStateSaveOutcomeUnknown;
 
+    static void ObserveAbandonedWrite(Task write) =>
+        _ = write.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+    async Task WriteSnapshotWithinBound(ObserverStateWriteCause cause)
+    {
+        var bound = ResponseTimeout();
+        var write = base.WriteStateAsync();
+
+        // Compare exceptions because the write may complete after WaitAsync times out but before we resume.
+        try
+        {
+            await write.WaitAsync(bound, _clock);
+        }
+        catch (TimeoutException timeout) when (!ReferenceEquals(timeout, write.Exception?.InnerException))
+        {
+            ObserveAbandonedWrite(write);
+            logger.ObserverStateWriteStalled(cause, bound);
+            throw new ObserverStateSaveOutcomeUnknown(_observerId, timeout);
+        }
+    }
+
     async Task WriteStateAsync(ObserverStateWriteCause cause)
     {
         var checkpoint = _continuationLifetime.Capture();
@@ -76,6 +97,7 @@ public partial class Observer
             AlertDisposition = _alertDisposition,
             QuarantineEpisodeId = _quarantineEpisodeId,
             WebhookProbe = _webhookProbe,
+            WebhookRetirement = _webhookRetirement,
             DeliveryFences = DeliveryFenceSnapshot(),
             HeldBackDeliveries = HeldBackSnapshot(),
             DurableSubscription = DurableSubscriptionToWrite(),
@@ -89,7 +111,7 @@ public partial class Observer
     {
         try
         {
-            await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, base.WriteStateAsync));
+            await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, () => WriteSnapshotWithinBound(cause)));
         }
         catch (ObserverKeyDoesNotMatchDefinition) when (checkpoint.IsCurrent)
         {
@@ -106,7 +128,7 @@ public partial class Observer
     {
         try
         {
-            await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, base.WriteStateAsync));
+            await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, () => WriteSnapshotWithinBound(cause)));
         }
         catch (ObserverKeyDoesNotMatchDefinition) when (checkpoint.IsCurrent)
         {

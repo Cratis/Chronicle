@@ -40,12 +40,12 @@ Use another skill for: query-backed lists and tables (`cratis-components-display
 
 - **Controlled values.** Pass `value` and `onChange` (`checked` for `Checkbox`, `Switch`, `Radio`); a state setter works directly. `Radio` reports only becoming checked, so set the group's value from it. Text, boolean, `NumericInput`, `DatePickerInput` and `Dropdown` callbacks also receive change metadata: `source` (`user`, `programmatic`, `reset`) and the native event when one exists.
 - **Committed, not keystroke, values.** `NumberInput` reports only on commit (Enter, blur, whole-input paste, a step), with the reason in `onCommit`; text that cannot form a number reverts. A commit clamps to `min`/`max`, snaps to `step` and rounds to the fraction policy. A controlled value outside that policy is normalized and reported once; until the owner accepts it, the control shows the original and withholds its named form value. `NumericInput` reports every edit, and an empty value (not `null`) for empty or unparsable text. `DatePickerInput` reports a complete date, and `null` once every segment is cleared; clearing one segment keeps the last date silently.
-- **Keys, not labels.** `ComboBox` emits the option `key`; `Dropdown` emits the option's value field, not the object, and with `multiple` the whole next list. `ComboBox` search text is separate state from the selection. Opening a `ComboBox` explicitly (its button, ArrowDown, or focus with `openOnFocus`) shows every supplied option; typing filters again. Its footer `action` handler is not awaited: show busy state and failures yourself.
+- **Keys, not labels.** `ComboBox` emits the option `key` (`allowFreeText`: text equal to an enabled option's label emits its key, other text itself, clearing `null`; `name` posts the controlled `value`); `Dropdown` emits the option's value field, not the object, and with `multiple` the whole next list. `ComboBox` search text is separate state from the selection. Opening a `ComboBox` explicitly (its button, ArrowDown, or focus with `openOnFocus`) shows every supplied option; typing filters again. Its footer `action` is not awaited: show busy state and failures yourself.
 - **Dates are local.** Conversions use the browser's time zone; date-only mode emits local midnight.
 - **You validate.** `invalid` drives the invalid state. Out-of-range dates are not flagged. `NumberInput` and `ComboBox` render `errorMessage`; `IconPicker` renders `validationMessage`, which implies invalid unless `invalid` is set explicitly; elsewhere render your own message and reference it with `aria-describedby`.
 - **Read-only and disabled.** `readOnly` (text, number and date inputs, `ComboBox`, `Checkbox`, `Switch`, `Radio`, `MarkdownEditor`, `IconPicker`) blocks changes but keeps the value visible, focusable and, for a named field, posted. `disabled` also removes focus and, for native fields and `NumberInput`, the posted value. `Dropdown`, `ToggleGroup`, `Tabs` and `TagGroup` have no `readOnly`: use `disabled` or a `Display` component; `TagGroup` with `editable` off hides only the entry.
 - **Form submission.** Under `name` a surrounding form receives: the text or number of `TextInput`, `TextArea`, `NumericInput`, `NumberInput`; the `value` of a checked `Checkbox`, `Switch` or `Radio`; the `ComboBox` key; an internal option key (not your value) from `Dropdown`. `DatePickerInput`, `ToggleGroup`, `Tabs`, `TagGroup`, `MarkdownEditor` and `IconPicker` post nothing. Build submissions from the semantic values you hold, not from form data.
-- **Locale and labels.** The nearest `CratisComponentsProvider` supplies the locale (`en-US` when its value sets none) and shared labels; per-instance props or `labels` override them. Without a provider, `DatePickerInput` falls back to the browser's locale.
+- **Locale and labels.** The nearest `CratisComponentsProvider` supplies the UI locale (`en-US` by default) and shared labels. Override labels with per-instance props or `labels`. For date and number fields, set `formatLocale` on the provider or the field to change the format without changing the language. Without a locale provider, `DatePickerInput` falls back to the browser locale.
 - **Styling.** Most controls take `pt`, per-part attributes, and expose `data-cratis-part` and state attributes such as `data-disabled`, `data-invalid` and `data-readonly`.
 
 ## Default path
@@ -59,7 +59,7 @@ Use another skill for: query-backed lists and tables (`cratis-components-display
 7. Save by building the command or request from state.
 8. Verify: find the control by its accessible name, change it with the keyboard, and see state hold the semantic value; clearing gives `null` (an empty list for lists, an empty value for `NumericInput`; `NumberInput` after Tab or Enter).
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. Components is React-only: its code lives in the typescript reference.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. Components is React-only: its code lives in the typescript reference.
 
 Neutral guidance:
 
@@ -67,6 +67,7 @@ Neutral guidance:
 - [Breadcrumbs and field names](references/breadcrumbs-and-labels.md).
 - [Menu](references/menu.md): read for row actions, an overflow menu or an anchored form.
 - [From PrimeReact](references/from-primereact.md): read when replacing direct PrimeReact use.
+- [Markdown and icon fields](references/markdown-and-icon-fields.md): read before using `MarkdownEditor` or `IconPicker`.
 
 ## Capability catalog
 
@@ -76,9 +77,9 @@ Neutral guidance:
 
 - **TextInput** — one line of text. `type` (`text`, `email`, `password`, `search`, `tel`, `url`), `invalid`, `onChange` (text, metadata), `pt`, every native input attribute; `value` (controlled) or `defaultValue` (uncontrolled); element ref.
 - **TextArea** — multiline text; same contract as `TextInput` without `type`.
-- **NumberInput** — nullable, locale-formatted number. `value` (number or `null`), `onChange` (committed number or `null`), `onCommit` (value and `NumberInputCommitReason` `Blur`, `Enter`, `Paste` or `Step`); `locale` (one-control override); `useGrouping` (on); `minimumFractionDigits`/`maximumFractionDigits` (equal for fixed precision); `min`, `max`, `step` (1); `showSteppers` (on; arrow keys step either way); `prefix`/`suffix` (outside the value, announced as description); field options.
+- **NumberInput** — nullable, locale-formatted number. `value` (number or `null`), `onChange` (committed number or `null`), `onCommit` (value and `NumberInputCommitReason` `Blur`, `Enter`, `Paste` or `Step`); `formatLocale` (one-control format and parsing); `useGrouping` (on); `minimumFractionDigits`/`maximumFractionDigits` (equal for fixed precision); `min`, `max`, `step` (1); `showSteppers` (on; arrow keys step either way); `prefix`/`suffix` (outside the value, announced as description); field options. Legacy `locale` can also change the field language when no `formatLocale` is set on the field or provider.
 - **NumericInput** — plain native number input for per-keystroke values. `value` (unset = empty), `onChange` on every edit (number, or empty when empty or unparsable; metadata), `invalid`, `pt`, native attributes.
-- **DatePickerInput** — date or date-time via locale-ordered segments and a calendar. `value`, `onChange` (date or `null`, metadata), `onBlur` (also as focus moves inside); `showTime` (hour and minute), `hourFormat` `12`/`24` (locale default), `minDate`/`maxDate` (bound calendar and Today), `showButtonBar` (Today and Clear), `showIcon` (on; Alt+ArrowDown opens anyway), `isNonModal` (first outside click reaches another control), `placeholder` (also fallback name), `openCalendarLabel`, `todayLabel`, `clearLabel`, `id` (the segment group), `invalid`, `disabled`, `readOnly`, `aria-*`, `className`, `style`, `pt`. No `name` or per-instance locale. Ignored: `dateFormat`, `ptOptions`, `unstyled`.
+- **DatePickerInput** — date or date-time via locale-ordered segments and a calendar. `value`, `onChange` (date or `null`, metadata), `onBlur` (also as focus moves inside); `showTime` (hour and minute), `hourFormat` `12`/`24` (locale default), `minDate`/`maxDate` (bound calendar and Today), `showButtonBar` (Today and Clear), `showIcon` (on; Alt+ArrowDown opens anyway), `isNonModal` (first outside click reaches another control), `placeholder` (also fallback name), `openCalendarLabel`, `todayLabel`, `clearLabel`, `id` (the segment group), `invalid`, `disabled`, `readOnly`, `aria-*`, `className`, `style`, `pt`, `formatLocale` (one-field format). No `name`. Ignored: `dateFormat`, `ptOptions`, `unstyled`.
 
 ### Choices and collections (Common, Dropdown)
 
@@ -116,16 +117,11 @@ Neutral guidance:
 
 ### Markdown field (MarkdownEditor)
 
-- **MarkdownEditor** — controlled markdown with a formatting toolbar. `value`, `onChange` (text), `onBlur`, `placeholder`, `height` (320 px when the container leaves height to content), `initialMode` (`MarkdownEditorMode.Write` or `Preview`), `autoFocus`, `disabled`, `readOnly`, `invalid`, `formats` (groups of `MarkdownFormat`, or `false` for no toolbar), `renderPreview` (your markdown renderer; the preview toggle appears only with it), `completions`, `uploadFile` (resolves a file to the markdown to insert), `onUploadFailed` (file and error), `labels` (every rendered or announced text), `id`, `aria-*`, `className`, `pt` (box, toolbar, buttons, writing area, preview, upload status, suggestions).
-- **MarkdownFormat** — eleven formats, `Bold` to `TaskList` (see your language reference); each toggles, except `Link`, which only inserts a link. Control/Command+B, +I and +K apply bold, italic and link.
-- **MarkdownCompletion** — `trigger` (a string after whitespace or at line start, or a pattern ending at the caret whose `query` group, first group or whole match is the query), `allowSpaces`, `minimumQueryLength` (0), `debounce` (150 ms), `suggest` (query and cancellation `signal` → suggestions with `id`, `insertText`, `label`, `detail`, `annotation`, now or later; stale or rejected answers are dropped, empty closes the list), `label`, `renderSuggestion`. Choosing inserts `insertText`.
-- **Helpers** — default formats and labels, applying a format to text: see your language reference.
+- **MarkdownEditor** — controlled markdown with a formatting toolbar, optional preview (your renderer), completions and uploads. Props and behavior: [Markdown and icon fields](references/markdown-and-icon-fields.md).
 
 ### Icon field (IconPicker)
 
-- **IconPicker** — searchable popout over an application-supplied catalog. `value` (`library`, `key`, optional `variant`; `null` when empty), `onChange` (a chosen icon only, never a clear), `catalog`, `allowed` (list of values or a predicate over entries; others stay visible but unselectable), `readOnly`, `disabled`, `invalid`, `validationMessage` (implies invalid unless `invalid` is set), `placement` (`bottom start` default; `bottom`, `top`, `start` and `end` variants), `compactGroupSize` (12 per category before "Show all"), `labels`, `id` (the trigger), `aria-*` (the selected icon's name is appended), `className`, `pt`.
-- **IconPickerCatalog** — `libraries` (`id`, `name`, `version`, `attribution`), `icons` (identity plus `name`, `categories`, `tags`, `aliases`, `deprecated`, `renderPreview`), `status` `ready` (default), `loading` or `error`, `error` message. A new `icons` list rebuilds the search index; a selection absent from a ready catalog shows as missing.
-- **Helpers** — comparing, persisting and formatting values; checking allowed catalog entries: see your language reference.
+- **IconPicker** — searchable popout over an application-supplied catalog; the value is `library`, `key` and optional `variant`, or `null`. Props and behavior: [Markdown and icon fields](references/markdown-and-icon-fields.md).
 
 ## Pitfalls
 

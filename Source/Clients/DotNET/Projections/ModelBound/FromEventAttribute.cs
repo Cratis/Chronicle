@@ -36,6 +36,13 @@ public sealed class FromEventAttribute<TEvent>(string? key = default, string? pa
     public string? Key { get; } = key;
 
     /// <summary>
+    /// Gets the event property paths that together identify the instance to project to.
+    /// When set, at least two distinct paths are required and this replaces <see cref="Key"/>.
+    /// For a child, use the same paths in the same order as in <see cref="ChildrenFromAttribute{TEvent}.CompositeKey"/>.
+    /// </summary>
+    public string[]? CompositeKey { get; init; }
+
+    /// <summary>
     /// Gets the property name on the event that identifies the parent read model instance for child relationships.
     /// </summary>
     public string? ParentKey { get; } = parentKey;

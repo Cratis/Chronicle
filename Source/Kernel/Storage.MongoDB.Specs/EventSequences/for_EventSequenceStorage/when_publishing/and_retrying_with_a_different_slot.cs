@@ -22,6 +22,6 @@ public class and_retrying_with_a_different_slot(ReplicaSetMongoDBFixture fixture
         _count = await _collection.CountDocumentsAsync(FilterDefinition<Event>.Empty);
     }
 
-    [Fact] void should_return_the_original_slot() => _result.AsT0.SequenceNumber.ShouldEqual(EventSequenceNumber.First);
+    [Fact] void should_return_the_original_slot() => _result.GetResult().SequenceNumber.ShouldEqual(EventSequenceNumber.First);
     [Fact] void should_not_append_again() => _count.ShouldEqual(1L);
 }

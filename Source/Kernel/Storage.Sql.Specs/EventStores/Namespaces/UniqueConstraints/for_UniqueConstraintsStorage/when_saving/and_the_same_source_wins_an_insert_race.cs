@@ -1,75 +1,74 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Diagnostics;
-using System.Diagnostics.Metrics;
+using System.Data.Common;
 using Cratis.Chronicle.Concepts.Events;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.UniqueConstraints.for_UniqueConstraintsStorage.when_saving;
 
+[PerFactSpecificationLifecycle]
 public class and_the_same_source_wins_an_insert_race : given.a_unique_constraints_storage
 {
-    readonly MeterListener _listener = new();
-    readonly Activity _activity = new("insert-race");
-    int _collisions;
-    Exception? _error;
-    bool _oldAllowed;
-    bool _newAllowed;
-    EventSequenceNumber _sequenceNumber;
-
-    void Establish()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_claim_the_requested_value_whether_the_winner_stays_or_releases(bool releases)
     {
-        _interceptors.Add(new InsertWinner(() => _storage.Save("owner", _definition, 42UL, "old")));
-        _listener.InstrumentPublished = (instrument, listener) =>
+        var race = new RacingClaim(
+            () => _storage.Save("owner", _definition, 42UL, "old"),
+            releases ? () => _storage.Remove("owner", _definition) : null);
+        _interceptors.Add(race);
+
+        await _storage.Save("owner", _definition, 43UL, "new");
+
+        race.Inserted.ShouldBeTrue();
+        race.Released.ShouldEqual(releases);
+        var old = await _storage.IsAllowed("other", _definition, "old");
+        var current = await _storage.IsAllowed("other", _definition, "new");
+        new[] { old, current }.ShouldEqual((true, EventSequenceNumber.Unavailable), (false, (EventSequenceNumber)43UL));
+    }
+
+    sealed class RacingClaim(Func<Task> insertWinner, Func<Task>? releaseWinner) : DbCommandInterceptor
+    {
+        public bool Inserted { get; private set; }
+
+        public bool Released { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (instrument.Name == "chronicle-sql-upsert-collisions-recovered") listener.EnableMeasurementEvents(instrument);
-        };
-        _listener.SetMeasurementEventCallback<int>((_, value, tags, _) =>
-        {
-            if (ReferenceEquals(Activity.Current, _activity) && tags.ToArray().Any(tag => tag.Key == "operation" && Equals(tag.Value, "unique-constraint-source")))
+            if (!Inserted && eventData.CommandSource == CommandSource.ExecuteSqlRaw)
             {
-                _collisions += value;
-            }
-        });
-        _listener.Start();
-    }
-
-    void Destroy()
-    {
-        _listener.Dispose();
-        _activity.Dispose();
-    }
-
-    async Task Because()
-    {
-        using var activity = _activity.Start();
-        _error = await Catch.Exception(() => _storage.Save("owner", _definition, 43UL, "new"));
-        (_oldAllowed, _) = await _storage.IsAllowed("other", _definition, "old");
-        (_newAllowed, _sequenceNumber) = await _storage.IsAllowed("owner", _definition, "new");
-    }
-
-    [Fact] void should_count_the_recovered_collision_once() => _collisions.ShouldEqual(1);
-
-    [Fact] void should_retry_the_insert_as_an_update() => _error.ShouldBeNull();
-    [Fact] void should_release_the_racing_claim() => _oldAllowed.ShouldBeTrue();
-    [Fact] void should_keep_the_requested_claim() => _newAllowed.ShouldBeTrue();
-    [Fact] void should_save_the_requested_sequence_number() => _sequenceNumber.ShouldEqual((EventSequenceNumber)43UL);
-
-    sealed class InsertWinner(Func<Task> insertWinner) : SaveChangesInterceptor
-    {
-        bool _inserted;
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (!_inserted && eventData.Context!.ChangeTracker.Entries<UniqueConstraintIndexEntry>().Any(entry => entry.State == EntityState.Added))
-            {
-                _inserted = true;
-                await insertWinner();
+                // An atomic save has no gap, so interleave the winner just before the statement.
+                await InsertWinner();
+                await ReleaseWinner();
             }
 
             return result;
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            // In the former two-statement save, the insert ran after the update missed.
+            if (!Inserted && eventData.CommandSource == CommandSource.SaveChanges) await InsertWinner();
+            return result;
+        }
+
+        public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default) =>
+            eventData.CommandSource == CommandSource.SaveChanges ? ReleaseWinner() : Task.CompletedTask;
+
+        async Task InsertWinner()
+        {
+            Inserted = true;
+            await insertWinner();
+        }
+
+        async Task ReleaseWinner()
+        {
+            if (releaseWinner is null) return;
+
+            await releaseWinner();
+            Released = true;
         }
     }
 }

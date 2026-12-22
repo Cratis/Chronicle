@@ -18,11 +18,12 @@ namespace Cratis.Chronicle.Events;
 /// </summary>
 public partial class EventTypes : IEventTypes
 {
-    readonly IEventStore _eventStore;
+    readonly IEventStore? _eventStore;
+    readonly EventStoreName _eventStoreName;
     readonly IJsonSchemaGenerator _jsonSchemaGenerator;
     readonly IClientArtifactsProvider _clientArtifacts;
     readonly IEventTypeMigrators _eventTypeMigrators;
-    readonly IChronicleServicesAccessor _servicesAccessor;
+    readonly IChronicleServicesAccessor _servicesAccessor = null!;
     readonly bool _enableEventTypeGenerationValidation;
     readonly INamingPolicy _namingPolicy;
     readonly AsyncLocal<bool> _discovering = new();
@@ -70,13 +71,32 @@ public partial class EventTypes : IEventTypes
         IEventTypeMigrators eventTypeMigrators,
         bool enableEventTypeGenerationValidation,
         INamingPolicy? namingPolicy)
+        : this(eventStore.Name, jsonSchemaGenerator, clientArtifacts, eventTypeMigrators, namingPolicy)
     {
         _eventStore = eventStore;
         _servicesAccessor = (eventStore.Connection as IChronicleServicesAccessor)!;
+        _enableEventTypeGenerationValidation = enableEventTypeGenerationValidation;
+    }
+
+    /// <summary>
+    /// Initializes a registry for local discovery without a store connection.
+    /// </summary>
+    /// <param name="eventStoreName">The virtual store name used to scope event declarations.</param>
+    /// <param name="jsonSchemaGenerator">The event schema generator.</param>
+    /// <param name="clientArtifacts">The artifacts to discover.</param>
+    /// <param name="eventTypeMigrators">The migration declarations.</param>
+    /// <param name="namingPolicy">The naming policy, or null to preserve declared names.</param>
+    internal EventTypes(
+        EventStoreName eventStoreName,
+        IJsonSchemaGenerator jsonSchemaGenerator,
+        IClientArtifactsProvider clientArtifacts,
+        IEventTypeMigrators eventTypeMigrators,
+        INamingPolicy? namingPolicy)
+    {
+        _eventStoreName = eventStoreName;
         _jsonSchemaGenerator = jsonSchemaGenerator;
         _clientArtifacts = clientArtifacts;
         _eventTypeMigrators = eventTypeMigrators;
-        _enableEventTypeGenerationValidation = enableEventTypeGenerationValidation;
         _namingPolicy = namingPolicy ?? new DefaultNamingPolicy();
     }
 

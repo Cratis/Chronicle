@@ -47,7 +47,7 @@ public class when_comparing_snapshots : given.a_snapshot
     [Fact] void should_not_reject_legitimate_reactor_redelivery() => Verdict.Compare(Input with { SideLedger = ["one", "one"] }).IsClean.ShouldBeTrue();
     [Fact] void should_not_add_a_violation_for_reactor_redelivery() => Verdict.Compare(Input with { SideLedger = ["one", "one"] }).Violations.Count.ShouldEqual(0);
     [Fact] void should_reject_in_flight_partitions() => Verdict.Compare(Input with { InFlightPartitions = 1 }).IsClean.ShouldBeFalse();
-    [Fact] void should_reject_pending_jobs() => Verdict.Compare(Input with { PendingJobs = 1 }).IsClean.ShouldBeFalse();
+    [Fact] void should_reject_pending_jobs() => Verdict.Compare(Input with { Jobs = [RunningJob] }).IsClean.ShouldBeFalse();
     [Fact] void should_reject_an_unstable_drain_without_inventing_job_counts() => Verdict.Compare(Input with { Settled = false }).IsClean.ShouldBeFalse();
     [Fact] void should_reject_missing_kernel_state() => Verdict.Compare(Input with { ExpectedStateDocuments = 0 }).IsClean.ShouldBeFalse();
     [Fact] void should_reject_a_missing_side_effect() => Verdict.Compare(Input with { SideLedger = [] }).IsClean.ShouldBeFalse();

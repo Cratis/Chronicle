@@ -6,6 +6,7 @@ extern alias KernelGrpc;
 
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Testing.EventSequences;
 using Cratis.Traces;
 using Microsoft.Extensions.Options;
 using KernelFailedPartitionsService = KernelGrpc::Cratis.Chronicle.Services.Observation.FailedPartitions;
@@ -91,5 +92,12 @@ internal sealed partial class TestingServices
             NullLogger<KernelWebhooksService>.Instance);
 
     static KernelSubscriptionsService CreateEventStoreSubscriptions(TestingServiceContext context) =>
-        new(context.GrainFactory, context.Storage, Options.Create(new KernelCore::Cratis.Chronicle.Configuration.ChronicleOptions()));
+        new(
+            context.GrainFactory,
+            context.Storage,
+            Options.Create(new KernelCore::Cratis.Chronicle.Configuration.ChronicleOptions()),
+            new KernelCore::Cratis.Chronicle.EventSequences.EventSerializer(
+                new InMemoryKernelEventTypes(),
+                new ExpandoObjectConverter(new TypeFormats()),
+                context.JsonSerializerOptions));
 }

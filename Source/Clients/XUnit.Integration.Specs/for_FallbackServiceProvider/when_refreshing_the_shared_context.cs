@@ -25,7 +25,7 @@ public class when_refreshing_the_shared_context : Specification
         _registry.Update([ServiceDescriptor.Singleton(new reactor(_first))]);
         _provider = new FallbackServiceProviderFactory(typeof(reactor).Assembly).CreateServiceProvider(services);
         _activator = new TestClientArtifactsActivator(_provider, _registry, NullLoggerFactory.Instance);
-        _activator.ActivateNonDisposable<reactor>(typeof(reactor)).AsT0.Deliver();
+        _activator.ActivateNonDisposable<reactor>(typeof(reactor)).GetResult().Deliver();
         _registry.Clear();
         _registry.Update([ServiceDescriptor.Singleton(_second)]);
     }
@@ -36,7 +36,7 @@ public class when_refreshing_the_shared_context : Specification
         result.TryGetException(out _error);
         _explicit = new reactor(_second);
         _registry.Update([ServiceDescriptor.Singleton(_explicit)]);
-        _activator.ActivateNonDisposable<reactor>(typeof(reactor)).AsT0.Deliver();
+        _activator.ActivateNonDisposable<reactor>(typeof(reactor)).GetResult().Deliver();
     }
 
     void Destroy() => (_provider as IDisposable)?.Dispose();

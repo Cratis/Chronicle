@@ -29,7 +29,7 @@ public class and_the_event_has_multiple_generations : given.an_event_sequence_st
             [],
             DateTimeOffset.UtcNow,
             new Dictionary<EventTypeGeneration, ExpandoObject> { [EventTypeGeneration.First] = downcast, [new EventTypeGeneration(2)] = original },
-            new Dictionary<EventTypeGeneration, EventHash> { [EventTypeGeneration.First] = "downcast-hash", [new EventTypeGeneration(2)] = "original-hash" })).AsT0;
+            new Dictionary<EventTypeGeneration, EventHash> { [EventTypeGeneration.First] = "downcast-hash", [new EventTypeGeneration(2)] = "original-hash" })).GetResult();
     }
 
     [Fact] void should_return_the_appended_generations_content() => ((IDictionary<string, object?>)_acknowledged.Content)["legacyValue"].ShouldEqual("original");

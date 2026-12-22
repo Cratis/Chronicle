@@ -57,5 +57,5 @@ Every string is English by default and is localized only through the component's
 
 - Parts through `pt` (`ChatSidebarParts`): `backdrop`, `root`, `header`, `title`, `back`, `close`, `content`; each takes element attributes such as class, style, ARIA and `data-*`. `back` and `close` take button attributes except the click handler and type.
 - The panel exposes `data-position`, `data-open`, `data-selected` (a topic is open), `data-entering` and `data-exiting` for styling states.
-- A rendered mention carries the class `cratis-chat-message__mention` and `data-kind` (`user` or `agent`); agents get a dotted underline by default.
+- A rendered mention carries the class `cratis-chat-message__mention` and `data-kind` (`user` or `agent`). If the supplied mentions include a person and an agent with the same name, ignoring case, `data-kind` is omitted for that name. Mentions marked as `agent` get a dotted underline by default.
 - Colors come from the `--cratis-*` theme tokens (see `cratis-components-theme-application`).

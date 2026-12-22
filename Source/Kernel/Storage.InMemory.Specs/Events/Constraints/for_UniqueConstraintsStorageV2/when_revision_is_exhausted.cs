@@ -16,7 +16,7 @@ public class when_revision_is_exhausted : given.a_v2_store
     }
 
     async Task Because() => _result = await _storage.TryTransition(_definition.Name, _authority, Run(1));
-    [Fact] void should_refuse_without_wraparound() => _result.AsT1.ShouldEqual(UniqueConstraintWriteFailure.RevisionExhausted);
+    [Fact] void should_refuse_without_wraparound() => _result.GetError().ShouldEqual(UniqueConstraintWriteFailure.RevisionExhausted);
     [Fact] async Task should_keep_the_authority() => (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)_authority);
     [Fact] async Task should_keep_the_claim() => (await _storage.GetFor(_source, _definition, _scope)).ShouldEqual([_value]);
 }

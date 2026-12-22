@@ -18,7 +18,7 @@ compatibility: Requires react, @cratis/arc.react and @cratis/components.
 
 A caller asks, awaits an answer and decides; a dialog only reports the user's choice. Arc owns the dialog lifecycle: opening, the pending promise, the result and the slice scope. Components owns the presentation: the dialog frame, the built-in confirmation and busy views, and the toast region.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. Cratis Components and Arc's dialog hooks are React-only, so their imports and examples are in the typescript reference whatever SDK the backend uses; no backend SDK takes part. Names in examples are illustrative.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. Cratis Components and Arc's dialog hooks are React-only, so their imports and examples are in the typescript reference whatever SDK the backend uses; no backend SDK takes part. Names in examples are illustrative.
 
 ## How it works
 

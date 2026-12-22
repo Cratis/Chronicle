@@ -21,6 +21,6 @@ public class and_kernel_reports_tail_mismatch : given.an_event_sequence
 
     async Task Because() => _result = await _eventSequence.CompleteStream(new ClosedStreamScope(EventSourceId: "source"), new EventSequenceNumber(42));
 
-    [Fact] void should_report_tail_mismatch() => _result.AsT1.ShouldEqual(CompleteStreamError.ExpectedTailMismatch);
+    [Fact] void should_report_tail_mismatch() => _result.GetError().ShouldEqual(CompleteStreamError.ExpectedTailMismatch);
     [Fact] async Task should_send_scope_and_expected_tail() => await _sequences.Received(1).CompleteStreamScope(Arg.Is<Contracts.Sequences.CompleteStreamScopeRequest>(request => request.EventSourceId == "source" && request.EventStreamId == null && request.ExpectedTailSequenceNumber == 42), CallContext.Default);
 }

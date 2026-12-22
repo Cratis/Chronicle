@@ -177,7 +177,7 @@ A catalog lists every included operation to whoever may read it; discovery acces
 
 ## Rehearsals
 
-A rehearsal is a stage inside the production deployment that an authorized request selects (`x-cratis-rehearsal`). Declare it with `builder.WithRehearsal("Staging", r => r.AvailableFor<Rehearsers>().Authorize("RehearsalUsers").Grants("Preview"))`; outside Development nobody may select one that declares neither availability nor a policy.
+A rehearsal is a stage inside the production deployment that an authorized request selects (`x-cratis-rehearsal`). Declare it in `AddCratisArc`'s `configureBuilder` callback with `arc.WithRehearsal("Staging", r => r.AvailableFor<Rehearsers>().Authorize("RehearsalUsers").Grants("Preview"))`. Outside Development, direct selection requires `Switching:AllowRehearsalSwitching` set to `true` and a caller who passes the rehearsal's access checks. A rehearsal with neither an availability check nor an authorization policy is not selectable through those checks. With forwarded identity enabled, Arc requires verified rehearsal proof instead of trusting the request header.
 
 Its configuration lives at `rehearsals:<Name>:<key>` and falls back to production key by key. An integration that talks to another system in a rehearsal (a partner's sandbox) must read it per rehearsal, or a rehearsal request reaches production:
 

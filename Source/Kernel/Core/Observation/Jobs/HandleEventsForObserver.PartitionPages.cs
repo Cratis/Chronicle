@@ -6,7 +6,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Monads;
-using OneOf.Types;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -98,7 +97,7 @@ public partial class HandleEventsForObserver
         return (null, lastSuccessfullyHandledEventSequenceNumber);
     }
 
-    async Task<Catch<(ObserverPageResult Result, ObserverPartitionBatch[] Batches), None>> TryHandlePartitionPage(
+    async Task<Catch<(ObserverPageResult Result, ObserverPartitionBatch[] Batches), OneOf.Types.None>> TryHandlePartitionPage(
         List<ObserverPartitionBatch> batches,
         TimeSpan subscriberTimeout,
         Action onDispatch)

@@ -47,4 +47,23 @@ public interface IEventStoreSubscriptions
     /// </remarks>
     [Operation]
     Task<EventStoreSubscriptionsReadiness> WaitUntilReady(WaitForEventStoreSubscriptions request, CallContext context = default);
+
+    /// <summary>
+    /// Adds subscriptions and reports readiness without hiding a committed registration behind a readiness timeout.
+    /// </summary>
+    /// <param name="request">The subscriptions to add to the target event store.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>One result per subscription, with a revision only for a registration appended by this call.</returns>
+    [Operation]
+    Task<AddedEventStoreSubscriptions> AddWithRevisions(AddEventStoreSubscriptions request, CallContext context = default);
+
+    /// <summary>
+    /// Takes back a registration only if its lifecycle and touch revision still match, restoring the preceding live
+    /// definition or removing the subscription if none existed.
+    /// </summary>
+    /// <param name="request">The subscription and registration revision to withdraw.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>The outcome and the latest live revision, when one exists.</returns>
+    [Operation]
+    Task<EventStoreSubscriptionWithdrawal> Withdraw(WithdrawEventStoreSubscription request, CallContext context = default);
 }

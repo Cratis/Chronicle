@@ -53,7 +53,8 @@ public sealed class FederationPeerEnrollment(
         {
             var now = timeProvider.GetUtcNow();
             var current = await identities.Get();
-            if (current is not null && current.AuthorityFingerprint == parsed.AuthorityFingerprint && current.NotAfter > now)
+            var holdsOne = current is not null && current.AuthorityFingerprint == parsed.AuthorityFingerprint && current.NotAfter > now;
+            if (holdsOne && current!.EnrollmentId == parsed.EnrollmentId)
             {
                 return new(current.Identity, current.Serial, current.NotAfter, current.Endpoint, true);
             }
@@ -85,10 +86,17 @@ public sealed class FederationPeerEnrollment(
                 }
 
                 logger.EnrollmentWasRefused(parsed.EnrollmentId);
+                if (holdsOne && current!.EnrollmentId is null)
+                {
+                    // An identity from before the enrollment was recorded cannot tell whether this code is the one it came from, so a code the
+                    // authority no longer accepts, such as the one used for it, keeps it as it was.
+                    return new(current.Identity, current.Serial, current.NotAfter, current.Endpoint, true);
+                }
+
                 throw new InvalidFederationEnrollment("the authority did not accept the enrollment code. It may be unknown, expired or already used");
             }
 
-            var installed = await Install(key, pending.StagingId, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null)
+            var installed = await Install(key, pending.StagingId, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null, parsed.EnrollmentId)
                 ?? throw new InvalidFederationEnrollment("the pending key is no longer current; the certificate was not installed");
             logger.Enrolled(installed.Identity, installed.Serial, installed.NotAfter);
             return new(installed.Identity, installed.Serial, installed.NotAfter, installed.Endpoint, false);
@@ -151,7 +159,7 @@ public sealed class FederationPeerEnrollment(
             var endpoint = Uri.TryCreate(issuance.Endpoint, UriKind.Absolute, out var moved) && moved.Scheme == Uri.UriSchemeHttps
                 ? moved.ToString()
                 : current.Endpoint;
-            var installed = await Install(key, pending.StagingId, issuance, current.AuthorityFingerprint, endpoint, FederationIssuanceReasons.Renewal, now, current.Identity);
+            var installed = await Install(key, pending.StagingId, issuance, current.AuthorityFingerprint, endpoint, FederationIssuanceReasons.Renewal, now, current.Identity, current.EnrollmentId);
             if (installed is null)
             {
                 return false;
@@ -171,7 +179,7 @@ public sealed class FederationPeerEnrollment(
         await identities.GetPendingKey(reason, now - _pendingGrace, identitySerial)
         ?? await identities.StagePendingKey(reason, now, now - _pendingGrace, identitySerial);
 
-    async Task<FederationEnrolledIdentity?> Install(ECDsa key, string stagingId, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity)
+    async Task<FederationEnrolledIdentity?> Install(ECDsa key, string stagingId, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity, string? enrollmentId)
     {
         using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Certificate));
         using var authority = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Authority));
@@ -208,7 +216,7 @@ public sealed class FederationPeerEnrollment(
             throw new InvalidFederationEnrollment("the issued certificate does not match the serial the authority reported");
         }
 
-        await identities.Install(key, certificate, authority, endpoint, reason, stagingId);
+        await identities.Install(key, certificate, authority, endpoint, reason, stagingId, enrollmentId);
         var installed = await identities.Get();
         return installed?.Serial == issuance.Serial ? installed : null;
     }
