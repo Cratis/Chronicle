@@ -42,6 +42,7 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
     readonly TestKitSilo _stepSilo = new();
     protected IReadOnlyCollection<OpenIncident> _openIncidents = [];
     protected WebhookManager _manager;
+    protected WebhookDefinition _definition;
     protected string _reminderName;
     protected bool _validationUnavailable;
     protected bool _validationPermanentlyRejected;
@@ -60,13 +61,13 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
             return new ObserverAlertReceipt(snapshot.LifecycleId, snapshot.Revision, ObserverAlertReconciliation.Applied);
         });
 
-        var definition = new WebhookDefinition(
+        _definition = new WebhookDefinition(
             _observerId.Value,
             WebhookOwner.Client,
             _observerKey.EventSequenceId,
             ["Event1", "Event2"],
             new("https://receiver.example/hook", WebhookAuthorization.None, new Dictionary<string, string>()));
-        _eventStoreStorage.Webhooks.Get(Arg.Any<WebhookId>()).Returns(definition);
+        _eventStoreStorage.Webhooks.Get(Arg.Any<WebhookId>()).Returns(_definition);
         var namespaces = Substitute.For<INamespaces>();
         namespaces.GetAll().Returns([_observerKey.Namespace]);
         var proxy = Substitute.For<IObserver>();
@@ -82,7 +83,7 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
         _managerSilo.AddService(Substitute.For<ILocalSiloDetails>());
         _managerSilo.AddService(NullLogger<WebhookManager>.Instance);
         _managerSilo.AddService(_webhookTargetPolicy);
-        _managerSilo.StorageManager.GetStorage<WebhooksState>(typeof(WebhookManager).FullName).State = new() { Webhooks = [definition] };
+        _managerSilo.StorageManager.GetStorage<WebhooksState>(typeof(WebhookManager).FullName).State = new() { Webhooks = [_definition] };
         _webhookTargetPolicy.EvaluateForDelivery(Arg.Any<string>(), Arg.Any<EventStoreName?>(), Arg.Any<CancellationToken>())
             .Returns(_ => (_validationPermanentlyRejected, _validationUnavailable) switch
             {

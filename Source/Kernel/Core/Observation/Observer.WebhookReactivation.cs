@@ -1,9 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Webhooks;
+using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Observation.Webhooks;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,6 +15,16 @@ public partial class Observer
     static readonly TimeSpan _minimumReactivationDelay = TimeSpan.FromMinutes(1);
     static readonly TimeSpan _maximumReactivationDelay = TimeSpan.FromMinutes(10);
     bool _webhookReactivationArmed;
+
+    static bool SubscribesDifferently(WebhookDefinition from, WebhookDefinition to) =>
+        !from.EventTypes.ToHashSet().SetEquals(to.EventTypes) ||
+        from.IsReplayable != to.IsReplayable ||
+        from.GenerationDelivery != to.GenerationDelivery ||
+        from.Target.Url != to.Target.Url ||
+        TokenAuthorityOf(from) != TokenAuthorityOf(to);
+
+    static Authority? TokenAuthorityOf(WebhookDefinition definition) =>
+        definition.Target.Authorization.IsT2 ? definition.Target.Authorization.AsT2.Authority : null;
 
     static bool TryGetReactivationLifecycle(string reminderName, out Guid lifecycleId)
     {
@@ -55,7 +65,13 @@ public partial class Observer
         var silo = ServiceProvider.GetService<ILocalSiloDetails>()?.SiloAddress ?? SiloAddress.Zero;
 
         _webhookReactivationArmed = false;
-        await SubscribeToEventTypes<IWebhookObserverSubscriber>(
+        await SubscribeToWebhookDefinition(definition, silo, new(definition, delay));
+
+        if (!_webhookReactivationArmed) await UnregisterReminderNamed(reminderName);
+    }
+
+    Task SubscribeToWebhookDefinition(WebhookDefinition definition, SiloAddress silo, WebhookReactivationTick? tick = null) =>
+        SubscribeToEventTypes<IWebhookObserverSubscriber>(
             ObserverType.External,
             definition.EventTypes,
             silo,
@@ -63,15 +79,13 @@ public partial class Observer
             isReplayable: definition.IsReplayable,
             filters: null,
             generationDelivery: definition.GenerationDelivery,
-            reactivationDelay: delay);
+            reactivationTick: tick);
 
-        if (!_webhookReactivationArmed) await UnregisterReminderNamed(reminderName);
-    }
+    async Task<WebhookDefinition?> GetWebhookToReactivate(Guid lifecycleId) =>
+        State.WebhookRetirement is null || State.AlertLifecycleId != lifecycleId ? null : await GetActiveStoredWebhook();
 
-    async Task<WebhookDefinition?> GetWebhookToReactivate(Guid lifecycleId)
+    async Task<WebhookDefinition?> GetActiveStoredWebhook()
     {
-        if (State.WebhookRetirement is null || State.AlertLifecycleId != lifecycleId) return null;
-
         var webhooks = storage.GetEventStore(_observerKey.EventStore).Webhooks;
         var webhookId = (WebhookId)_observerId.Value;
         if (!await webhooks.Has(webhookId)) return null;
@@ -80,5 +94,56 @@ public partial class Observer
         return definition.IsActive && definition.EventSequenceId == _observerKey.EventSequenceId ? definition : null;
     }
 
+    async Task UnsubscribeWhenWebhookIsNoLongerActive()
+    {
+        if (await GetActiveStoredWebhook() is null) await Unsubscribe();
+    }
+
+    /// <summary>
+    /// Checks, before the retirement is cleared, that the webhook the tick read is still the stored one.
+    /// </summary>
+    /// <param name="tick">The reminder tick that is reactivating the webhook.</param>
+    /// <returns>True when the retirement can be cleared.</returns>
+    /// <remarks>
+    /// Validating the target takes a network call, during which the manager can save an update and skip this observer
+    /// because it is still retired. A changed webhook stays retired and is retried; a removed or inactive one stays retired.
+    /// </remarks>
+    async Task<bool> ConfirmWebhookBeforeClearingRetirement(WebhookReactivationTick tick)
+    {
+        var current = await GetActiveStoredWebhook();
+        if (current is not null && !SubscribesDifferently(tick.Definition, current)) return true;
+
+        await Unsubscribe();
+        if (current is not null) await ArmWebhookReactivation(new(State.AlertLifecycleId, _minimumReactivationDelay));
+        return false;
+    }
+
+    /// <summary>
+    /// Checks, after the retirement is cleared and before delivery resumes, for an update saved since the previous check.
+    /// </summary>
+    /// <param name="tick">The reminder tick that is reactivating the webhook.</param>
+    /// <param name="silo">The silo to subscribe on.</param>
+    /// <returns>True when the installed subscription can resume delivery.</returns>
+    /// <remarks>
+    /// The manager saves a definition before it asks whether this observer is retired. An update it skipped was therefore
+    /// saved before the retirement was cleared and is read here, and a later one is subscribed by the manager itself.
+    /// </remarks>
+    async Task<bool> ConfirmWebhookAfterClearingRetirement(WebhookReactivationTick tick, SiloAddress silo)
+    {
+        var current = await GetActiveStoredWebhook();
+        if (current is null)
+        {
+            await Unsubscribe();
+            return false;
+        }
+
+        if (!SubscribesDifferently(tick.Definition, current)) return true;
+
+        await SubscribeToWebhookDefinition(current, silo);
+        return false;
+    }
+
     readonly record struct PendingWebhookReactivation(Guid LifecycleId, TimeSpan Delay);
+
+    sealed record WebhookReactivationTick(WebhookDefinition Definition, TimeSpan Delay);
 }

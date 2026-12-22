@@ -20,6 +20,13 @@ public partial class Observer
             return true;
         }
 
+        // A removal can land while a retired webhook is being reactivated; a removed one is treated like an inactive one.
+        if (reactivation is not null && !await storage.GetEventStore(_observerKey.EventStore).Webhooks.Has((WebhookId)_observerId.Value))
+        {
+            _subscriptionSetupFailed = false;
+            return false;
+        }
+
         var definition = await storage.GetEventStore(_observerKey.EventStore).Webhooks.Get((WebhookId)_observerId.Value);
         if (!definition.IsActive)
         {

@@ -1104,7 +1104,7 @@ public partial class Observer(
         bool reactivateRetired = true,
         bool automatic = false,
         EventGenerationDelivery generationDelivery = EventGenerationDelivery.Compatibility,
-        TimeSpan? reactivationDelay = null)
+        WebhookReactivationTick? reactivationTick = null)
         where TObserverSubscriber : IObserverSubscriber
     {
         await using var admission = await AdmitRehearsalObserverStart();
@@ -1192,12 +1192,18 @@ public partial class Observer(
             {
                 await SetUpSubscription<TObserverSubscriber>(type, eventTypes, siloAddress, subscriberArgs, isReplayable, filters, generationDelivery);
 
-                // Automatic and recovering calls have returned above, so only an explicit registration retries.
+                // Automatic and recovering calls have returned above, so only an explicit registration and its retry get here.
                 PendingWebhookReactivation? reactivation = clearingWebhookRetirement
-                    ? new(State.AlertLifecycleId, reactivationDelay ?? _minimumReactivationDelay)
+                    ? new(State.AlertLifecycleId, reactivationTick?.Delay ?? _minimumReactivationDelay)
                     : null;
-                if (!await ValidateStoredWebhookTarget(reactivation)) return;
+                if (!await ValidateStoredWebhookTarget(reactivation))
+                {
+                    if (reactivationTick is not null) await UnsubscribeWhenWebhookIsNoLongerActive();
+                    return;
+                }
+                if (reactivationTick is not null && !await ConfirmWebhookBeforeClearingRetirement(reactivationTick)) return;
                 if (clearingWebhookRetirement) await BeginAlertLifecycle();
+                if (reactivationTick is not null && !await ConfirmWebhookAfterClearingRetirement(reactivationTick, siloAddress)) return;
             }
 
             if (recovering)
@@ -1619,9 +1625,10 @@ public partial class Observer(
     async Task RemoveReminder(FailedPartition partition)
     {
         await UnregisterReminderNamed(PartitionReminderName(partition.Id));
-        if (partition.Partition.ToString() != AlertReminderName && partition.Partition.ToString() != FailedPartitionWakeupReminderName)
+        var partitionName = partition.Partition.ToString();
+        if (partitionName != AlertReminderName && partitionName != FailedPartitionWakeupReminderName && !TryGetReactivationLifecycle(partitionName, out _))
         {
-            await UnregisterReminderNamed(partition.Partition.ToString());
+            await UnregisterReminderNamed(partitionName);
         }
     }
 
