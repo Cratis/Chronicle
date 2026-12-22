@@ -37,7 +37,7 @@ public class and_the_requested_generation_inherits_pii : given.an_event_sequence
         _erased = await _metadataManager.Release(EventStore, EventStoreNamespace, schema, identifier, _stored);
     }
 
-    [Fact] void should_store_no_personal_plaintext() => _stored.ToJsonString().ShouldNotContain(Marker);
-    [Fact] void should_release_once_with_the_original_subject_or_source_fallback() => _released["name"]!.GetValue<string>().ShouldEqual(Marker);
-    [Fact] void should_not_reveal_the_revision_after_erasure() => _erased["name"]!.GetValue<string>().ShouldEqual(string.Empty);
+    [Fact] public void should_store_no_personal_plaintext() => _stored.ToJsonString().ShouldNotContain(Marker);
+    [Fact] public void should_release_once_with_the_original_subject_or_source_fallback() => _released["name"]!.GetValue<string>().ShouldEqual(Marker);
+    [Fact] public void should_not_reveal_the_revision_after_erasure() => _erased["name"]!.GetValue<string>().ShouldEqual(string.Empty);
 }

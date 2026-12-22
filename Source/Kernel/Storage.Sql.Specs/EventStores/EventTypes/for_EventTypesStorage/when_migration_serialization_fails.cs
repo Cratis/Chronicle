@@ -19,9 +19,9 @@ public class when_migration_serialization_fails : given.a_populated_migration_ch
         _after = await ReadRow();
     }
 
-    [Fact] void should_surface_the_failure() => _exception.ShouldNotBeNull();
-    [Fact] void should_not_erase_current_migrations() => _after.MigrationsJson.ShouldEqual(_before.MigrationsJson);
-    [Fact] void should_not_touch_historical_versions() => _after.MigrationVersionsJson.ShouldEqual(_before.MigrationVersionsJson);
+    [Fact] public void should_surface_the_failure() => _exception.ShouldNotBeNull();
+    [Fact] public void should_not_erase_current_migrations() => _after.MigrationsJson.ShouldEqual(_before.MigrationsJson);
+    [Fact] public void should_not_touch_historical_versions() => _after.MigrationVersionsJson.ShouldEqual(_before.MigrationVersionsJson);
 
     static IEnumerable<EventTypeMigrationOperations> FailingOperations() => Enumerable.Range(0, 1).Select<int, EventTypeMigrationOperations>(_ => throw new InvalidOperationException("Cannot serialize migration operations"));
 }

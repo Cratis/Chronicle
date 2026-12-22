@@ -97,4 +97,10 @@ public static class KernelCapabilities
     /// contributions, the operations are refused as not yet available, so a client falls back to registering the subscription directly.
     /// </summary>
     public const string EventStoreSubscriptionContributions = "event-store-subscription-contributions";
+
+    /// <summary>
+    /// The kernel can fold the supported hierarchical projections for a decision read, including nested clears.
+    /// This describes only the silo that answered. Another silo can perform the fold, so upgrade every silo before relying on it.
+    /// </summary>
+    public const string HierarchicalDecisionReads = "hierarchical-decision-reads";
 }

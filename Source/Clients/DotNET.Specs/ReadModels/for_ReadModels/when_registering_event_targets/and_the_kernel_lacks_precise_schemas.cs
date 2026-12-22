@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Schemas;
 
@@ -12,6 +13,10 @@ public class and_the_kernel_lacks_precise_schemas : given.an_event_target<and_th
 
     void Establish()
     {
+        var connection = Substitute.For<IChronicleConnection, IKernelCapabilities>();
+        ((IKernelCapabilities)connection).Capabilities.Returns([]);
+        ((IKernelCapabilities)connection).CapabilitiesAreKnown.Returns(true);
+        _eventStore.Connection.Returns(connection);
         _schemaGenerator.GenerateLegacyEventType(typeof(AmountRecorded)).Returns(JsonSchema.FromJson(Legacy));
         _schemaGenerator.ClearReceivedCalls();
     }
