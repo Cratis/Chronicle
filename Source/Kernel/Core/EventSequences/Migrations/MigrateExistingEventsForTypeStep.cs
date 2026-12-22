@@ -56,7 +56,11 @@ public class MigrateExistingEventsForTypeStep(
             var jobStepKey = (JobStepKey)key!;
             var eventTypeId = currentState.EventTypeId;
             var backfill = new EventTypeGenerationBackfill(
-                storage, eventTypeMigrations, metadataManager, converter, hashCalculator,
+                storage,
+                eventTypeMigrations,
+                metadataManager,
+                converter,
+                hashCalculator,
                 closed => RecordScanClosed(eventTypeId, closed, cancellationToken));
 
             return await backfill.Perform(jobStepKey.Scope, jobStepKey.Namespace, eventTypeId, logger, cancellationToken);

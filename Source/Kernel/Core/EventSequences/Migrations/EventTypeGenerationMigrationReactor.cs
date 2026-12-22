@@ -45,7 +45,7 @@ public class EventTypeGenerationMigrationReactor(IGrainFactory grainFactory, ISt
                 continue;
             }
 
-            var existing = outstanding.FirstOrDefault();
+            var existing = outstanding.Count > 0 ? outstanding[0] : null;
             if (existing is not null)
             {
                 logger.BackfillAlreadyOutstanding(@event.EventTypeId, @event.Generation, context.EventStore, existing.Id, existing.Status);
