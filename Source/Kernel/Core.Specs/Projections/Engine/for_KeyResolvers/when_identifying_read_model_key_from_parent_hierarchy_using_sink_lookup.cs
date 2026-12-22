@@ -63,7 +63,7 @@ public class when_identifying_read_model_key_from_parent_hierarchy_using_sink_lo
                 name = "Test Child"
             }.AsExpandoObject());
 
-        _parentProjection = Substitute.For<IProjection>();
+        _parentProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _parentProjection.EventTypes.Returns([_parentEventType]);
         _parentProjection.OwnEventTypes.Returns([_parentEventType]);
         _parentProjection.IdentifiedByProperty.Returns((PropertyPath)"id");
@@ -72,7 +72,7 @@ public class when_identifying_read_model_key_from_parent_hierarchy_using_sink_lo
         _parentProjection.HasParent.Returns(false);
         _parentProjection.Parent.Returns((IProjection)null);
 
-        _childProjection = Substitute.For<IProjection>();
+        _childProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _childProjection.HasParent.Returns(true);
         _childProjection.Parent.Returns(_parentProjection);
         _childProjection.ChildrenPropertyPath.Returns((PropertyPath)"hubs");

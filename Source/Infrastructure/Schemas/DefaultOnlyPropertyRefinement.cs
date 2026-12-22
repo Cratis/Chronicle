@@ -70,6 +70,25 @@ internal static class DefaultOnlyPropertyRefinement
     }
 
     /// <summary>
+    /// Enumerates properties, including boolean declarations, keyed by JSON Pointer into the schema.
+    /// </summary>
+    /// <param name="schema">The schema root.</param>
+    /// <returns>The property paths, parents, names and declarations.</returns>
+    internal static IEnumerable<(string Path, JsonObject Parent, string Name, JsonNode? Node)> Properties(JsonObject schema)
+    {
+        foreach (var (parent, _, _, path) in Pairs(schema, schema, path: string.Empty))
+        {
+            if (parent["properties"] is JsonObject properties)
+            {
+                foreach (var (name, node) in properties)
+                {
+                    yield return ($"{path}/properties/{Escape(name)}", parent, name, node);
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Normalizes declarations without interpreting data as schema.
     /// </summary>
     /// <param name="node">The schema root.</param>
@@ -197,7 +216,12 @@ internal static class DefaultOnlyPropertyRefinement
             generated is JsonArray incoming && incoming.Any(next => JsonNode.DeepEquals(item, next)));
     }
 
-    static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+    /// <summary>
+    /// Escapes a single token of a JSON Pointer.
+    /// </summary>
+    /// <param name="value">The unescaped token.</param>
+    /// <returns>The escaped token.</returns>
+    internal static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
 
     static bool IsDefaultOnly(JsonObject node) => node.ContainsKey("default") &&
         node.Where(entry => !JsonSchemaCompatibilityExtensions.IsAnnotationKeyword(entry.Key))

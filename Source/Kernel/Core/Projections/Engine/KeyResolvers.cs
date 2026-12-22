@@ -5,7 +5,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
@@ -553,10 +552,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var projectionResolver = projection.GetKeyResolverFor(projectionEventType);
-        if (projection.GenerationDelivery == EventGenerationDelivery.Pinned)
-        {
-            parentCreationEvent = await projection.ReleaseEvent(projectionEventType, parentCreationEvent);
-        }
+        parentCreationEvent = await projection.ReleaseEvent(projectionEventType, parentCreationEvent);
 
         parentCreationEvent = projection.ForProjection(parentCreationEvent);
 
@@ -617,10 +613,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var resolver = resolverProjection.GetKeyResolverFor(resolverEventType);
-        if (resolverProjection.GenerationDelivery == EventGenerationDelivery.Pinned)
-        {
-            creationEvent = await resolverProjection.ReleaseEvent(resolverEventType, creationEvent);
-        }
+        creationEvent = await resolverProjection.ReleaseEvent(resolverEventType, creationEvent);
 
         creationEvent = resolverProjection.ForProjection(creationEvent);
 
@@ -824,10 +817,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         var parentProjection = RecursiveChildProjections.OwnerOf(projection, parentEvent.Context.EventType.Id);
         var eventType = parentProjection.EventTypes.First(eventType => eventType.Id == parentEvent.Context.EventType.Id);
         var keyResolverForEventType = parentProjection.GetKeyResolverFor(eventType);
-        if (parentProjection.GenerationDelivery == EventGenerationDelivery.Pinned)
-        {
-            parentEvent = await parentProjection.ReleaseEvent(eventType, parentEvent);
-        }
+        parentEvent = await parentProjection.ReleaseEvent(eventType, parentEvent);
 
         parentEvent = parentProjection.ForProjection(parentEvent);
 

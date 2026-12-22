@@ -21,11 +21,11 @@ public class and_the_composite_parent_key_has_materialized_leaves : given.a_reso
 
     void Establish()
     {
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.Parent.Returns(_projection);
         child.ChildrenPropertyPath.Returns(_parentPath);
         child.IdentifiedByProperty.Returns(new PropertyPath("id"));
-        var grandchild = Substitute.For<IProjection>();
+        var grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored();
         grandchild.Parent.Returns(child);
         grandchild.Path.Returns(new ProjectionPath("children.grandchildren"));
         grandchild.ChildrenPropertyPath.Returns(_childPath);

@@ -62,6 +62,7 @@ public static class ChronicleServerSiloBuilderExtensions
     public static ISiloBuilder AddChronicleToSilo(this ISiloBuilder builder, Action<IChronicleBuilder>? configure = default)
     {
         ConfigureKernelInfrastructure(builder);
+        builder.Services.TryAddSingleton<IEventContentDefaults, EventContentDefaults>();
         builder.Services.TryAddSingleton<IEventCompliance, EventCompliance>();
         builder.Services.TryAddSingleton<IReadModelsCompliance, ReadModelsCompliance>();
 #if DEVELOPMENT

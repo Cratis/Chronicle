@@ -21,11 +21,15 @@ namespace Cratis.Chronicle.Events;
 /// <param name="complianceManager">The <see cref="IJsonSchemaMetadataManager"/> to use for releasing compliance.</param>
 /// <param name="expandoObjectConverter">The <see cref="IExpandoObjectConverter"/> for converting event content.</param>
 /// <param name="schemaCache">The effective protection schema cache.</param>
+/// <param name="contentDefaults">The <see cref="IEventContentDefaults"/> that fills absent properties from the defaults their generation records.</param>
 public class EventCompliance(
     IJsonSchemaMetadataManager complianceManager,
     IExpandoObjectConverter expandoObjectConverter,
-    IEventTypeSchemaCache schemaCache) : IEventCompliance
+    IEventTypeSchemaCache schemaCache,
+    IEventContentDefaults? contentDefaults = null) : IEventCompliance
 {
+    readonly IEventContentDefaults _contentDefaults = contentDefaults ?? new EventContentDefaults(new TypeFormats());
+
     enum ReleaseMode
     {
         Lenient = 0,
@@ -38,7 +42,7 @@ public class EventCompliance(
     public Task<AppendedEvent> Release(AppendedEvent @event, JsonSchema schema)
     {
         // Not async: a warm lookup completes synchronously and must not add a task on the delivery path.
-        var lookup = schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, @event.Context.EventType.Id, @event.Context.EventType.Generation, schema);
+        var lookup = GetEffectiveSchema(@event, @event.Context.EventType, schema);
 #pragma warning disable MA0042 // Result is only read after IsCompletedSuccessfully, so it never blocks
         return lookup.IsCompletedSuccessfully
             ? ReleaseWithEffective(@event, lookup.Result)
@@ -49,18 +53,18 @@ public class EventCompliance(
     /// <inheritdoc/>
     public async Task<AppendedEvent> ReleaseStrict(AppendedEvent @event, JsonSchema schema)
     {
-        var effective = await schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, @event.Context.EventType.Id, @event.Context.EventType.Generation, schema);
-        return await ReleaseWithEffective(@event, effective, strict: true);
+        var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema);
+        return await ReleaseWithEffective(@event, effective, ReleaseMode.Strict);
     }
 
     /// <inheritdoc/>
     public Task<AppendedEvent> ReleaseReportingErasure(AppendedEvent @event, JsonSchema schema)
     {
         // Not async: a warm lookup completes synchronously and must not add a task on the delivery path.
-        var lookup = schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, @event.Context.EventType.Id, @event.Context.EventType.Generation, schema);
+        var lookup = GetEffectiveSchema(@event, @event.Context.EventType, schema);
 #pragma warning disable MA0042 // Result is only read after IsCompletedSuccessfully, so it never blocks
         return lookup.IsCompletedSuccessfully
-            ? ReleaseReportingErasureResolved(@event, lookup.Result)
+            ? ReleaseReportingErasureWithEffective(@event, lookup.Result)
             : ReleaseReportingErasureAfterLookup(@event, lookup);
 #pragma warning restore MA0042
     }
@@ -93,6 +97,9 @@ public class EventCompliance(
     public Task<AppendedEvent> ReleaseHistoryStrict(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
         ReleaseHistory(@event, eventTypeSchemas, ReleaseMode.Strict);
 
+    Task<AppendedEvent> IEventCompliance.ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
+        ReleaseJoinHistory(@event, eventTypeSchemas);
+
     /// <summary>
     /// Runs a strict release without exposing sensitive failure details to partition diagnostics.
     /// </summary>
@@ -124,6 +131,10 @@ public class EventCompliance(
             throw new InvalidOperationException($"Protected event release failed: {DescribeCauses(exception)}");
         }
     }
+
+    /// <inheritdoc cref="IEventCompliance.ReleaseJoinHistory"/>
+    protected Task<AppendedEvent> ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
+        ReleaseHistory(@event, eventTypeSchemas, ReleaseMode.Lenient, fillRecordedDefaults: true);
 
     /// <summary>
     /// Describes an exception and its causes by type only, so no message reaches diagnostics.
@@ -170,7 +181,7 @@ public class EventCompliance(
         HistoryWithheld = true
     };
 
-    async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
+    async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode, bool fillRecordedDefaults = false)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var omitErased = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure;
@@ -181,19 +192,31 @@ public class EventCompliance(
             return omitErased ? WithoutHistory(@event) : @event;
         }
 
-        if (@event.Context.Subject is null || (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any()))
+        if (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any())
         {
             return erased ? WithoutHashes(@event) : @event;
         }
 
+        if (@event.Context.Subject is null)
+        {
+            var unprotected = await FillUnprotectedGenerations(@event, eventTypeSchemas);
+            return erased ? WithoutHashes(unprotected) : unprotected;
+        }
+
         var fenceUnavailable = false;
-        async Task<(JsonObject? Content, bool Verified)> ReleaseVersion(EventTypeGeneration generation, string content)
+        var fillSchemas = new Dictionary<EventType, EventTypeSchema>();
+        async Task<(JsonObject? Content, bool Verified)> ReleaseVersion(EventTypeGeneration generation, string content, bool fillDefaults)
         {
             var type = new EventType(@event.Context.EventType.Id, generation);
             try
             {
-                var (released, hasErasedProperties, verified) = await ReleaseHistoryContent(@event, type, content, eventTypeSchemas, mode);
+                var (released, hasErasedProperties, verified, effective) = await ReleaseHistoryContent(@event, type, content, eventTypeSchemas, mode);
                 erased |= hasErasedProperties;
+                if (fillDefaults && effective is not null)
+                {
+                    fillSchemas[type] = effective;
+                }
+
                 return (released, verified);
             }
             catch (EncryptionKeyFenceUnavailable) when (mode == ReleaseMode.PublicRead)
@@ -207,20 +230,20 @@ public class EventCompliance(
         var generations = new Dictionary<int, (JsonObject? Content, bool Verified)>();
         foreach (var (generation, content) in @event.GenerationalContent)
         {
-            generations[generation] = await ReleaseVersion((uint)generation, content);
+            generations[generation] = await ReleaseVersion((uint)generation, content, fillDefaults: true);
         }
 
-        var (original, _) = await ReleaseVersion(EventTypeGeneration.First, @event.OriginalContent);
+        var (original, _) = await ReleaseVersion(EventTypeGeneration.First, @event.OriginalContent, fillRecordedDefaults);
         var revisions = new List<(EventRevision Revision, JsonObject? Content)>();
         foreach (var revision in @event.Revisions)
         {
-            var (content, _) = await ReleaseVersion(revision.EventTypeGeneration, revision.Content);
+            var (content, _) = await ReleaseVersion(revision.EventTypeGeneration, revision.Content, fillRecordedDefaults);
             revisions.Add((revision, content));
         }
 
         // Unrevised generation variants are needed for exact-generation decision reads. Keep them
         // after erasure only if they went through the applicable protection schema.
-        return await ReleaseKeys.Complete(() => fenceUnavailable || (erased && hasRevisionHistory)
+        var result = await ReleaseKeys.Complete(() => fenceUnavailable || (erased && hasRevisionHistory)
             ? WithoutHistory(@event)
             : (erased ? WithoutHashes(@event) : @event) with
             {
@@ -230,6 +253,32 @@ public class EventCompliance(
                 OriginalContent = original?.ToJsonString() ?? @event.OriginalContent,
                 Revisions = revisions.Select(item => item.Revision with { Content = item.Content?.ToJsonString() ?? item.Revision.Content }).ToArray()
             });
+        if (result.HistoryWithheld || fillSchemas.Count == 0)
+        {
+            return result;
+        }
+
+        // Fill only what was released and kept, and revalidate the keys again after filling.
+        var filled = fillRecordedDefaults
+            ? _contentDefaults.FillJoinHistory(result, fillSchemas)
+            : _contentDefaults.FillGenerations(result, fillSchemas);
+        return await ReleaseKeys.Complete(() => filled);
+    }
+
+    async Task<AppendedEvent> FillUnprotectedGenerations(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas)
+    {
+        // Protected content cannot be released without a subject, so its generation is left as stored.
+        var fillSchemas = new Dictionary<EventType, EventTypeSchema>();
+        foreach (var generation in @event.GenerationalContent.Keys)
+        {
+            var type = new EventType(@event.Context.EventType.Id, (uint)generation);
+            if (eventTypeSchemas.TryGetValue(type, out var schema) && await GetEffectiveSchema(@event, type, schema.Schema) is var effective && !effective.HasSchemaMetadata())
+            {
+                fillSchemas[type] = schema with { Schema = effective };
+            }
+        }
+
+        return _contentDefaults.FillGenerations(@event, fillSchemas);
     }
 
     async Task<AppendedEvent[]> ReleaseBatch(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
@@ -239,10 +288,14 @@ public class EventCompliance(
         foreach (var @event in events)
         {
             var released = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure ? @event with { ErasedProperties = [] } : @event;
-            if (eventTypeSchemas.TryGetValue(@event.Context.EventType, out var schema) && @event.Context.Subject is not null)
+            if (eventTypeSchemas.TryGetValue(@event.Context.EventType, out var schema))
             {
-                var effective = await schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, @event.Context.EventType.Id, @event.Context.EventType.Generation, schema.Schema);
-                if (effective.HasSchemaMetadata())
+                var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema.Schema);
+                if (!effective.HasSchemaMetadata())
+                {
+                    released = _contentDefaults.Fill(released, effective);
+                }
+                else if (@event.Context.Subject is not null)
                 {
                     released = await ReleaseCurrentForBatch(@event, effective, mode);
                 }
@@ -272,35 +325,40 @@ public class EventCompliance(
         }
     }
 
-    async Task<(JsonObject? Content, bool IsErased, bool Verified)> ReleaseHistoryContent(AppendedEvent @event, EventType eventType, string content, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
+    async Task<(JsonObject? Content, bool IsErased, bool Verified, EventTypeSchema? EffectiveSchema)> ReleaseHistoryContent(AppendedEvent @event, EventType eventType, string content, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
     {
         if (string.IsNullOrEmpty(content) || !eventTypeSchemas.TryGetValue(eventType, out var schema))
         {
-            return (null, false, false);
+            return (null, false, false, null);
         }
 
-        var effective = await schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, eventType.Id, eventType.Generation, schema.Schema);
+        var effective = await GetEffectiveSchema(@event, eventType, schema.Schema);
         if (!TryReadObject(content, out var json))
         {
-            return (null, false, false);
+            return (null, false, false, null);
         }
 
         if (!effective.HasSchemaMetadata())
         {
-            return (null, false, true);
+            return (null, false, true, schema with { Schema = effective });
         }
 
         if (mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure)
         {
             var released = await ReleaseContentReportingErasure(@event, effective, json!);
-            return (released.Value, released.ErasedPaths.Count != 0, true);
+            return (released.Value, released.ErasedPaths.Count != 0, true, schema with { Schema = effective });
         }
 
-        return (await ReleaseContent(@event, effective, json!, mode == ReleaseMode.Strict), false, true);
+        return (await ReleaseContent(@event, effective, json!, mode == ReleaseMode.Strict), false, true, schema with { Schema = effective });
     }
 
     async Task<AppendedEvent> ReleaseReportingErasureAfterLookup(AppendedEvent @event, ValueTask<JsonSchema> lookup) =>
-        await ReleaseReportingErasureResolved(@event, await lookup);
+        await ReleaseReportingErasureWithEffective(@event, await lookup);
+
+    Task<AppendedEvent> ReleaseReportingErasureWithEffective(AppendedEvent @event, JsonSchema effective) =>
+        @event.Context.Subject is not null
+            ? ReleaseReportingErasureResolved(@event, effective)
+            : Task.FromResult(effective.HasSchemaMetadata() ? @event : _contentDefaults.Fill(@event, effective));
 
     async Task<AppendedEvent> ReleaseReportingErasureResolved(AppendedEvent @event, JsonSchema schema)
     {
@@ -308,20 +366,33 @@ public class EventCompliance(
         var contentAsJson = expandoObjectConverter.ToJsonObject(@event.Content, schema);
         var released = await ReleaseContentReportingErasure(@event, schema, contentAsJson);
 
-        return await ReleaseKeys.Complete(() => @event with
+        var releasedEvent = @event with
         {
             Content = expandoObjectConverter.ToExpandoObject(released.Value, schema),
             ErasedProperties = released.ErasedPaths
-        });
+        };
+        var filled = _contentDefaults.Fill(releasedEvent, schema);
+        return await ReleaseKeys.Complete(() => filled);
     }
 
     async Task<AppendedEvent> ReleaseAfterLookup(AppendedEvent @event, ValueTask<JsonSchema> lookup) =>
         await ReleaseWithEffective(@event, await lookup);
 
-    Task<AppendedEvent> ReleaseWithEffective(AppendedEvent @event, JsonSchema effective, bool strict = false)
+    Task<AppendedEvent> ReleaseWithEffective(AppendedEvent @event, JsonSchema effective, ReleaseMode mode = ReleaseMode.Lenient)
     {
-        // Same rule as the batch overload: content without effective protection is returned untouched.
-        return effective.HasSchemaMetadata() ? ReleaseResolved(@event, effective, strict) : Task.FromResult(@event);
+        if (!effective.HasSchemaMetadata())
+        {
+            return Task.FromResult(_contentDefaults.Fill(@event, effective));
+        }
+
+        if (@event.Context.Subject is null)
+        {
+            return Task.FromResult(@event);
+        }
+
+        return mode == ReleaseMode.ReportErasure
+            ? ReleaseReportingErasureResolved(@event, effective)
+            : ReleaseResolved(@event, effective, mode == ReleaseMode.Strict);
     }
 
     async Task<AppendedEvent> ReleaseResolved(AppendedEvent @event, JsonSchema schema, bool strict)
@@ -331,11 +402,15 @@ public class EventCompliance(
         var released = await ReleaseContent(@event, schema, contentAsJson, strict);
 
         var releasedContent = expandoObjectConverter.ToExpandoObject(released, schema);
-        return await ReleaseKeys.Complete(() => @event with { Content = releasedContent });
+        var filled = _contentDefaults.Fill(@event with { Content = releasedContent }, schema);
+        return await ReleaseKeys.Complete(() => filled);
     }
 
     Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseContentReportingErasure(AppendedEvent @event, JsonSchema schema, JsonObject content) =>
         complianceManager.ReleaseReportingErasedProperties(@event.Context.EventStore, @event.Context.Namespace, schema, @event.Context.Subject.Value, content);
+
+    ValueTask<JsonSchema> GetEffectiveSchema(AppendedEvent @event, EventType eventType, JsonSchema schema) =>
+        schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, eventType.Id, eventType.Generation, schema);
 
     Task<JsonObject> ReleaseContent(AppendedEvent @event, JsonSchema schema, JsonObject content, bool strict) => strict
         ? complianceManager.ReleaseStrict(@event.Context.EventStore, @event.Context.Namespace, schema, @event.Context.Subject.Value, content)

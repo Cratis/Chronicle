@@ -23,7 +23,7 @@ public class a_set_initial_state_step : Specification
     {
         _sink = Substitute.For<ISink>();
         _sink.FindOrDefault(Arg.Any<Key>()).Returns((ExpandoObject?)null);
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.InitialModelState.Returns(new ExpandoObject());
         var schema = new JsonSchema();
         schema.Properties["id"] = new JsonSchemaProperty("id", new JsonObject { ["type"] = "string" }, schema);

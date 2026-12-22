@@ -85,4 +85,13 @@ public interface IEventCompliance
     /// <param name="eventTypeSchemas">The schemas keyed by event type.</param>
     /// <returns>The events with released content and confirmed erased paths.</returns>
     Task<AppendedEvent[]> ReleaseReportingErasure(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => Release(events, eventTypeSchemas);
+
+    /// <summary>
+    /// Releases stored join history and fills its unprotected defaults using each payload's generation schema.
+    /// </summary>
+    /// <param name="event">The event with a subject and already released current content.</param>
+    /// <param name="eventTypeSchemas">The schemas for its stored history generations.</param>
+    /// <returns>The event with released and filled history.</returns>
+    internal Task<AppendedEvent> ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
+        ReleaseHistory(@event, eventTypeSchemas);
 }

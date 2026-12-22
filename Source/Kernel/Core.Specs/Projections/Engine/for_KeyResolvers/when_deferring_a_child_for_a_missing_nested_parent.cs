@@ -76,7 +76,7 @@ public class when_deferring_a_child_for_a_missing_nested_parent : Specification
 
     static IProjection CreateProjection(PropertyPath collection, JsonSchema schema, PropertyPath identifiedBy, IProjection? parent = null)
     {
-        var projection = Substitute.For<IProjection>();
+        var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.Identifier.Returns((ProjectionId)"projection");
         projection.Path.Returns((ProjectionPath)collection.Path);
         projection.Parent.Returns(parent);

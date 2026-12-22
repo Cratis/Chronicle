@@ -25,22 +25,18 @@ public partial class ExpandoObjectConverter
         var expandoObjectAsDictionary = (IDictionary<string, object?>)expandoObject;
         foreach (var property in schemaProperties)
         {
-            read.TryGetValue(property.Name, out var entry);
-            var value = entry.Value ?? property.GetDefaultValue(typeFormats);
-            if (value is not null)
-            {
-                expandoObjectAsDictionary[property.Name] = value;
-            }
+            _ = read.TryGetValue(property.Name, out var entry);
+            SetReadProperty(expandoObjectAsDictionary, property, entry.Presence, entry.Value);
         }
 
         return expandoObject;
     }
 
-    Dictionary<string, (object? Value, bool IsExactMatch)> ReadProperties(ref Utf8JsonReader reader, JsonSchema schema)
+    Dictionary<string, (object? Value, PropertyPresence Presence, bool IsExactMatch)> ReadProperties(ref Utf8JsonReader reader, JsonSchema schema)
     {
         var exact = schema.FlattenedPropertiesByExactName;
         var ignoringCase = schema.FlattenedPropertiesByName;
-        var read = new Dictionary<string, (object? Value, bool IsExactMatch)>(StringComparer.Ordinal);
+        var read = new Dictionary<string, (object? Value, PropertyPresence Presence, bool IsExactMatch)>(StringComparer.Ordinal);
 
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
@@ -54,12 +50,13 @@ public partial class ExpandoObjectConverter
             }
 
             reader.Read();
+            var presence = reader.TokenType == JsonTokenType.Null ? PropertyPresence.Null : PropertyPresence.Value;
             var value = ReadValue(ref reader, property!);
 
             // A document can carry both casings of a name; the exact one wins, as it does when reading a node.
             if (!read.TryGetValue(property!.Name, out var existing) || !existing.IsExactMatch || isExactMatch)
             {
-                read[property.Name] = (value, isExactMatch);
+                read[property.Name] = (value, presence, isExactMatch);
             }
         }
 
