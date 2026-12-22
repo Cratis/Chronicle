@@ -10,6 +10,7 @@ public class and_a_stopped_process_left_the_lock : a_migration_blocked_by_anothe
 
     async Task Because()
     {
+        BoundedSqliteHistoryRepository.WaitLimitOverride.Value = TimeSpan.FromMilliseconds(750);
         using var stopIfStillWaiting = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         var migration = Catch.Exception(async () =>
         {

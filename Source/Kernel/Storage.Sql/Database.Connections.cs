@@ -139,7 +139,15 @@ public partial class Database
             builder.ReplaceService<IMigrator, ReleaseOrderedMigrator>();
         }
 
-        ((IDbContextOptionsBuilderInfrastructure)builder).AddOrUpdateExtension(new SchemaModeOptionsExtension(mode));
+        var migrationLogger = serviceProvider.GetService<ILogger<Database>>() ?? NullLogger<Database>.Instance;
+        var schemaOptions = new SchemaModeOptionsExtension(mode);
+        if (connectionString.GetDatabaseType() == DatabaseType.Sqlite)
+        {
+            builder.ReplaceService<IHistoryRepository, BoundedSqliteHistoryRepository>();
+            schemaOptions = new(mode) { MigrationLogger = migrationLogger };
+        }
+
+        ((IDbContextOptionsBuilderInfrastructure)builder).AddOrUpdateExtension(schemaOptions);
 
         // SQLite serializes writers on a database-wide lock; the kernel writes from many grains at
         // once, so without WAL + a busy timeout concurrent writes fail with SQLITE_BUSY and stall
@@ -149,7 +157,7 @@ public partial class Database
             builder.AddInterceptors(SqlitePragmaConnectionInterceptor.Instance);
         }
 
-        SqlMigrationTelemetry.Configure(builder, connectionString, serviceProvider.GetService<ILogger<Database>>() ?? NullLogger<Database>.Instance);
+        SqlMigrationTelemetry.Configure(builder, connectionString, migrationLogger);
         return builder.Options;
     }
 

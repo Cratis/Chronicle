@@ -10,6 +10,7 @@ public class and_it_is_cancelled_while_waiting : a_migration_blocked_by_another_
 
     async Task Because()
     {
+        BoundedSqliteHistoryRepository.WaitLimitOverride.Value = TimeSpan.FromSeconds(5);
         using var cancellation = new CancellationTokenSource();
         var cancelOnContention = new OnRejectedLockInsert(1, _ => cancellation.CancelAsync());
         _failure = await ObserveMigration(MigrateCluster(_database, cancellation.Token, cancelOnContention), cancellation);

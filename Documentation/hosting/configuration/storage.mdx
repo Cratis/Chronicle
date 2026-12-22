@@ -289,6 +289,8 @@ When a platform decides where each event store and namespace lives, configure [s
 }
 ```
 
+Chronicle waits up to 60 seconds for the SQLite migration lock; if a stopped process left the lock behind, follow the [SQLite migration lock recovery procedure](../../troubleshooting/index.mdx#the-kernel-cant-start-because-a-sqlite-migration-lock-was-left-behind).
+
 ## In-memory
 
 The in-memory backend keeps every event sequence, observer, read-model sink, and system record in process memory. There is no connection string, and `connectionDetails` is ignored.

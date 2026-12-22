@@ -74,6 +74,7 @@ public class ReleaseOrderedMigrator(
         executionStrategy)
 {
     readonly SchemaVerification _verification = new(contextOptions, migrationsAssembly, historyRepository, databaseCreator, connection, currentContext);
+    readonly BoundedSqliteHistoryRepository? _sqliteHistory = historyRepository as BoundedSqliteHistoryRepository;
 
     /// <inheritdoc/>
     public override void Migrate(string? targetMigration)
@@ -96,7 +97,23 @@ public class ReleaseOrderedMigrator(
             return;
         }
 
-        await base.MigrateAsync(targetMigration, cancellationToken);
+        if (_sqliteHistory is null)
+        {
+            await base.MigrateAsync(targetMigration, cancellationToken);
+            return;
+        }
+
+        _sqliteHistory.DeferReleaseUntilMigrationEnds();
+        var migrationFailed = true;
+        try
+        {
+            await base.MigrateAsync(targetMigration, cancellationToken);
+            migrationFailed = false;
+        }
+        finally
+        {
+            await _sqliteHistory.ReleaseAfterMigration(migrationFailed);
+        }
     }
 
     /// <inheritdoc/>

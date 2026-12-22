@@ -10,6 +10,7 @@ To troubleshoot Cratis Chronicle, start with the symptom you can observe: a miss
 - For stopped processing, [inspect a failed partition](#my-reactor-throws-and-the-stream-seems-stuck) or [investigate suspected skipped events](#an-observer-may-have-skipped-events).
 - For rejected or unreadable events, [check the constraint](#a-constraint-is-rejecting-an-append-i-expected-to-succeed) or [check the schema change](#events-look-wrong-after-a-schema-change).
 - For connection failures, [check the kernel and client address](#i-cant-connect-to-the-chronicle-kernel).
+- If SQLite startup times out waiting for `__EFMigrationsLock`, [check for an abandoned lock](#the-kernel-cant-start-because-a-sqlite-migration-lock-was-left-behind).
 - For missing telemetry, [register Chronicle's tracing source](#my-traces-have-no-chronicle-spans).
 
 If a term is unfamiliar, the [Glossary](/chronicle/concepts/glossary/) explains it. Each symptom below links to the guide for the next step.
@@ -173,6 +174,21 @@ When authentication refuses a gRPC call before it reaches the service, the kerne
 ## Kernel nodes can't connect to each other
 
 After an upgrade to 19.172.0 or later, nodes of a MongoDB or SQL cluster that use a TLS certificate file can fail to connect when the certificate lacks the client authentication usage. The logs contain `Invalid client certificate for client authentication`. See [Nodes cannot connect to each other after upgrading](/chronicle/hosting/configuration/tls/#nodes-cannot-connect-to-each-other-after-upgrading).
+
+## The kernel can't start because a SQLite migration lock was left behind
+
+The kernel logs that it is waiting for `__EFMigrationsLock` and reports `DatabaseSchemaLockNotAcquired` if it cannot acquire the lock within 60 seconds. The error names the affected SQLite file. This limit does not stop a migration that already holds the lock.
+
+1. Check whether another kernel or tool is using that file. If a migration is still running, let it finish. A timeout alone does not mean the lock was abandoned.
+2. Before clearing an abandoned lock, stop all kernels and close other tools using the affected file. Open that file with a SQLite client and run:
+
+   ```sql
+   DELETE FROM "__EFMigrationsLock";
+   ```
+
+3. Close the client and start the kernel again. Migrations that did not commit run again.
+
+On graceful shutdown, Chronicle tries to release its own lock once the migration stops using the database. If the migration does not stop within the host's shutdown window, or the process is killed, the row can remain.
 
 ## Events look wrong after a schema change
 

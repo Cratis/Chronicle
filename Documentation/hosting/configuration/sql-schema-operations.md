@@ -65,7 +65,7 @@ Do not set `SchemaAction` on normal replicas: any non-`None` action exits instea
 | --- | --- |
 | `0` | Migration completed, verification is current, or storage has no versioned schema. |
 | `2` | Verification found a missing database, schema, required table or pending migration. |
-| `3` | A database schema lock could not be acquired before its timeout. |
+| `3` | A database schema lock could not be acquired before its timeout, including the SQLite migration lock. |
 | `4` | Configuration is invalid, or migration needs a database that creation policy does not permit Chronicle to create. |
 | `1` | An unexpected error occurred, or the action was stopped before it completed. |
 
