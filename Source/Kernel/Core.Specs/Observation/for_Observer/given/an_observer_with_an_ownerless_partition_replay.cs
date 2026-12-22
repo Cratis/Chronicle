@@ -33,6 +33,12 @@ public class an_observer_with_an_ownerless_partition_replay : an_observer_with_s
 
     protected virtual IEnumerable<JobState> StoredJobs => [];
 
+    protected virtual bool ReducerIsActive => true;
+
+    protected virtual void BeforeActivation()
+    {
+    }
+
     protected override void ConfigureProbes(TestKitSilo silo)
     {
         _recommendationsManager ??= Substitute.For<IRecommendationsManager>();
@@ -57,13 +63,15 @@ public class an_observer_with_an_ownerless_partition_replay : an_observer_with_s
             _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.SettleWrites, 1)], 0, 0));
         }
 
-        var reducer = new ReducerDefinition(_observerId.Value, EventSequenceId.Log, [], _readModel, true, []);
+        var reducer = new ReducerDefinition(_observerId.Value, EventSequenceId.Log, [], _readModel, ReducerIsActive, []);
         _eventStoreStorage.Reducers.Get(Arg.Any<ReducerId>()).Returns(Task.FromResult(reducer));
         _eventStoreStorage.Reducers.GetAll().Returns(Task.FromResult<IEnumerable<ReducerDefinition>>([reducer]));
         _sink = Substitute.For<ISink>();
         _eventStoreNamespaceStorage.Sinks.GetWithoutProvisioning(Arg.Any<ReadModelDefinition>()).Returns(Task.FromResult(_sink));
         _sink.GetLastHandledPosition(Arg.Any<Key>()).Returns(Task.FromResult(LastHandledPosition.At(45UL)));
         _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult(Catch<IImmutableList<JobState>>.Success(StoredJobs.ToImmutableList())));
+
+        BeforeActivation();
 
         // The claims ledger is restored on activation, so the persisted claim has to be in place before it.
         await Crash();
@@ -82,6 +90,30 @@ public class an_observer_with_an_ownerless_partition_replay : an_observer_with_s
             HeldBackFrom = _heldBack,
             OwnershipEpoch = 1UL
         };
+
+    protected void GivenAnEarlierFailureAt(EventSequenceNumber sequenceNumber, ReplayEpoch? replayEpoch = null)
+    {
+        var failures = new FailedPartitions();
+        var failure = failures.RegisterAttempt(_partition, sequenceNumber, ["earlier"], string.Empty);
+        failure.ReplayEpoch = replayEpoch;
+        _failedPartitionsStorage.State = failures;
+    }
+
+    protected JobState DispatchedReplayJob(JobId jobId, bool allEventTypes = true) =>
+        new()
+        {
+            Id = jobId,
+            Status = JobStatus.Failed,
+            Request = ReplayRequest() with { ReplaysAllEventTypes = allEventTypes },
+            StatusChanges = [new() { Status = JobStatus.StartingSteps }]
+        };
+
+    protected void GivenRecordedState(JobId jobId, EventSequenceNumber lastHandled, bool handledAllEvents = false)
+    {
+        _jobStorage.Read<JobStateWithLastHandledEvent>(jobId).Returns(Task.FromResult<Catch<JobStateWithLastHandledEvent, Cratis.Choreography.Storage.Jobs.JobError>>(
+            new JobStateWithLastHandledEvent { Id = jobId, LastHandledEventSequenceNumber = lastHandled, HandledAllEvents = handledAllEvents }));
+        _jobStepStorage.GetForJob(jobId).Returns(Task.FromResult(Catch<IImmutableList<JobStepState>>.Success(ImmutableList<JobStepState>.Empty)));
+    }
 
     protected IEnumerable<FailedPartition> Failed => _failedPartitionsStorage.State.Partitions;
 }

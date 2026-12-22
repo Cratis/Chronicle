@@ -379,9 +379,10 @@ public partial class Observer
         RecordedHandlingState();
         using var start = BeginPartitionJobStart(isReplay: true);
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
+        Result<JobId, StartJobError>? result;
         try
         {
-            var result = await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(new(_observerKey, Definition.Type, partition, EventSequenceNumber.First, sequenceNumber, eventTypesToReplay)
+            result = await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(new(_observerKey, Definition.Type, partition, EventSequenceNumber.First, sequenceNumber, eventTypesToReplay)
             {
                 ReplaysAllEventTypes = !retainOtherCounts,
                 ReaderScope = ReaderScope,
@@ -395,7 +396,6 @@ public partial class Observer
             else
             {
                 _partitionReplayJobs.Remove(partition);
-                await SettleReplayThatDidNotStart(partition, heldBackFrom, epochs[partition], result);
             }
         }
         catch
@@ -405,6 +405,9 @@ public partial class Observer
             await ReleaseRefusedPartitionReplay(partition, heldBackFrom, epochs[partition]);
             throw;
         }
+
+        // Outside the try: nothing thrown while settling may reach the release above and drop a hold that is kept.
+        await SettleReplayThatDidNotStart(partition, heldBackFrom, epochs[partition], result);
     }
 
     void QueuePartitionReplay(Key partition, PendingPartitionReplay request)

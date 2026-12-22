@@ -45,12 +45,12 @@ public partial class Observer
             var claim = State.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionReplay);
             if (claim is not null)
             {
-                await RepairOwnerlessReplay(partition, claim.ResumePosition, claim.Epoch.Value);
+                await RepairOwnerlessReplay(partition, claim.Epoch.Value);
             }
         }
     }
 
-    async Task SettleReplayThatDidNotStart(Key partition, EventSequenceNumber heldBackFrom, ulong epoch, Result<JobId, StartJobError>? result)
+    async Task SettleReplayThatDidNotStart(Key partition, EventSequenceNumber heldBackFrom, ulong? epoch, Result<JobId, StartJobError>? result)
     {
         if (result is null || !result.TryGetError(out var error)) return;
 
@@ -62,10 +62,17 @@ public partial class Observer
             return;
         }
 
-        await RepairOwnerlessReplay(partition, heldBackFrom, epoch);
+        // Without the epoch no stored job can be told apart from another replay's.
+        if (epoch is not { } startedWith)
+        {
+            logger.KeepingOwnerlessReplayHold(partition, "StartedWithoutEpoch");
+            return;
+        }
+
+        await RepairOwnerlessReplay(partition, startedWith);
     }
 
-    async Task RepairOwnerlessReplay(Key partition, EventSequenceNumber heldBackFrom, ulong epoch)
+    async Task RepairOwnerlessReplay(Key partition, ulong epoch)
     {
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
 
@@ -114,6 +121,8 @@ public partial class Observer
         var replayEpoch = new ReplayEpoch(job.Id.Value);
         if (Failures.TryGet(partition, out var failure) && failure.ReplayEpoch == replayEpoch)
         {
+            // The attempt that recorded it may not have stored it; the hold only goes once it is stored.
+            await failures.WriteStateAsync();
             await RemoveOwnerlessReplayHold(partition);
             return;
         }
@@ -127,8 +136,8 @@ public partial class Observer
 
         if (state.HandledAllEvents)
         {
-            var replayedEventTypes = request.ReplaysAllEventTypes ? request.EventTypes.ToArray() : [];
-            await PartitionReplayed(request, partition, state.LastHandledEventSequenceNumber, state.LastScannedEventSequenceNumber, replayedEventTypes, job.Id);
+            var (handled, scanned, replayedEventTypes) = await ReplayObserverPartition.CoverageToReport(this, request, state);
+            await PartitionReplayed(request, partition, handled, scanned, replayedEventTypes, job.Id);
             return;
         }
 
@@ -239,6 +248,15 @@ public partial class Observer
 
     async Task FailThenRemoveOwnerlessReplayHold(Key partition, EventSequenceNumber resumeAt, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
     {
+        // An earlier failure only moves forward when a replay of every event type got past it.
+        if (job?.Request.ReplaysAllEventTypes is not true &&
+            Failures.TryGet(partition, out var earlier) &&
+            earlier.LastAttempt.SequenceNumber.IsActualValue &&
+            earlier.LastAttempt.SequenceNumber < resumeAt)
+        {
+            resumeAt = earlier.LastAttempt.SequenceNumber;
+        }
+
         var upTo = job?.Request.ToSequenceNumber;
         if (resumeAt == EventSequenceNumber.First || upTo == EventSequenceNumber.Max) upTo = null;
         await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, new(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo));

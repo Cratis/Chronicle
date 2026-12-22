@@ -13,6 +13,7 @@ public class when_replaying_everything_while_a_partition_is_held : given.an_obse
     {
         await RouteAndRepair();
         await _observer.Replay();
+        await _observer.Replayed(50UL);
     }
 
     [Fact] void should_no_longer_be_replaying_the_partition() => _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
