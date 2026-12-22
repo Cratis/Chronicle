@@ -43,6 +43,6 @@ public class and_scope_expects_no_matching_event_but_one_arrived_first_with_a_co
     async Task Because() => _result = await _validator.Validate(_eventSourceId, _scope);
 
     [Fact] void should_report_a_violation() => _result.HasValue.ShouldBeTrue();
-    [Fact] void should_report_the_type_of_the_first_matching_event() => _result.AsT0.ConflictingEventTypeId.ShouldEqual(_conflictingEventType.Id);
-    [Fact] void should_report_the_sequence_number_of_the_first_matching_event() => _result.AsT0.ConflictingSequenceNumber.ShouldEqual(new EventSequenceNumber(5UL));
+    [Fact] void should_report_the_type_of_the_first_matching_event() => _result.GetValue().ConflictingEventTypeId.ShouldEqual(_conflictingEventType.Id);
+    [Fact] void should_report_the_sequence_number_of_the_first_matching_event() => _result.GetValue().ConflictingSequenceNumber.ShouldEqual(new EventSequenceNumber(5UL));
 }

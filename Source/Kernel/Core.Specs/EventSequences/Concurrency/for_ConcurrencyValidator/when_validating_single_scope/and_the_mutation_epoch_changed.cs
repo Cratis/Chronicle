@@ -24,6 +24,6 @@ public class and_the_mutation_epoch_changed : given.a_concurrency_validator
     async Task Because() => _result = await _validator.Validate(_eventSourceId, _scope);
 
     [Fact] void should_report_a_violation() => _result.HasValue.ShouldBeTrue();
-    [Fact] void should_report_the_event_source() => _result.AsT0.EventSourceId.ShouldEqual(_eventSourceId);
-    [Fact] void should_not_name_a_conflicting_event() => _result.AsT0.ConflictingEventTypeId.ShouldBeNull();
+    [Fact] void should_report_the_event_source() => _result.GetValue().EventSourceId.ShouldEqual(_eventSourceId);
+    [Fact] void should_not_name_a_conflicting_event() => _result.GetValue().ConflictingEventTypeId.ShouldBeNull();
 }

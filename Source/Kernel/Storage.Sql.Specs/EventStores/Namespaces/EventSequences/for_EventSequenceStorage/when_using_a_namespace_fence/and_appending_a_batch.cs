@@ -14,7 +14,7 @@ public class and_appending_a_batch : given.a_fenced_storage
 
     async Task Because()
     {
-        _appended = (await _fenced.AppendMany(_context, [_event])).AsT0.Single();
+        _appended = (await _fenced.AppendMany(_context, [_event])).GetResult().Single();
         await using var scope = await _database.EventSequenceTable(_eventStore, _namespace, _tableName);
         _stored = await scope.DbContext.Events.SingleAsync();
         _tags = await scope.DbContext.NamedTags.ToArrayAsync();

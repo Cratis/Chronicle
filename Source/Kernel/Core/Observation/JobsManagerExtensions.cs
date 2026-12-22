@@ -335,7 +335,7 @@ public static class JobsManagerExtensions
     {
         // A job type that is not known cannot be narrowed to, so everything is listed, as it always was.
         var jobTypes = JobTypes.Instance;
-        if (jobTypes is null || !jobTypes.GetFor(typeof(TJob)).TryPickT0(out var jobType, out _))
+        if (jobTypes is null || !jobTypes.GetFor(typeof(TJob)).TryGetResult(out var jobType))
         {
             return listAll();
         }

@@ -40,6 +40,13 @@ message CommandResult_RedeemFederationEnrollmentResponse {
    string AuthorizationFailureReason = 6;
    RedeemFederationEnrollmentResponse Response = 7;
 }
+message ConfigureFederationDialRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string LogicalSource = 3;
+   bool Serve = 4;
+   repeated string ServeEventTypes = 5;
+}
 message CreateFederationEnrollmentRequest {
    string Subject = 1;
    string Instance = 2;
@@ -113,6 +120,7 @@ message FederationEnrollmentStatusResponse {
    bool Connected = 9;
    SerializableDateTimeOffset LastExchange = 10;
    string LastError = 11;
+   bool Denied = 12;
 }
 message FederationGrantInformationResponse {
    string Id = 1;
@@ -325,6 +333,7 @@ service Federation {
    rpc AllPolicies (.google.protobuf.Empty) returns (QueryResult_IEnumerable_FederationPolicyResponse);
    rpc AllSubjectLinks (.google.protobuf.Empty) returns (QueryResult_IEnumerable_FederationSubjectLinkResponse);
    rpc BindFederationPeer (BindFederationPeerRequest) returns (CommandResult);
+   rpc ConfigureFederationDial (ConfigureFederationDialRequest) returns (CommandResult);
    rpc CreateFederationEnrollment (CreateFederationEnrollmentRequest) returns (CommandResult_CreateFederationEnrollmentResponse);
    rpc CurrentEnrollmentStatus (.google.protobuf.Empty) returns (QueryResult_FederationEnrollmentStatusResponse);
    rpc RedeemFederationEnrollment (RedeemFederationEnrollmentRequest) returns (CommandResult_RedeemFederationEnrollmentResponse);

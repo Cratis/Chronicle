@@ -21,13 +21,8 @@ public class with_enforcement_and_an_identified_caller : given.a_service_with_an
         _scopes = (ConcurrencyScopes)_eventSequence.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventSequence.AppendMany)).GetArguments()[4]!;
     }
 
-    [Fact] void should_reserve_the_subscription() =>
-        _subscriptionsManager.Received(1).Reserve(
-            Arg.Is<EventStoreSubscriptionDefinition>(definition => definition.Identifier.Value == "subscription" && definition.Reservation == null),
-            Arg.Is<Guid>(token => token != Guid.Empty));
-
-    [Fact] void should_not_release_the_reservation_on_success() =>
-        _subscriptionsManager.DidNotReceive().ReleaseReservation(Arg.Any<EventStoreSubscriptionId>(), Arg.Any<Guid>());
+    [Fact] async Task should_publish_the_proven_owner() =>
+        (await _committed.Store.Get("subscription"))!.Creator.ShouldEqual(new EventStoreSubscriptionCreator(_caller.Issuer, _caller.Subject, _caller.IsClient));
 
     [Fact] void should_record_the_authenticated_caller_as_creator() => _registration.Creator.ShouldEqual(_caller);
 

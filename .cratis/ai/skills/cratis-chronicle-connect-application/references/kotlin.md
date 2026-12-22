@@ -72,6 +72,8 @@ Here `ChronicleConnectionString` is in `io.cratis.chronicle.connection`. Use `ar
 
 The document sink defaults to `CHRONICLE_SINK_TYPE` or MongoDB, the graph sink to Neo4j. Naming policy maps a read-model class to its storage name (default: its read-model identifier), not event JSON field names. Keep names stable and unique. Multiplexing is on when negotiated with the kernel; disable only to use separate reactor/reducer streams.
 
+`withAppendOutcomeObservers(observer)` sees every append result, accepted or rejected, before the append returns. A throwing observer is logged and skipped and does not change the result. In Spring Boot, declare `IAppendOutcomeObserver` beans.
+
 ## Spring Boot
 
 ```properties
@@ -108,6 +110,6 @@ The client emits OpenTelemetry spans under the `io.cratis.chronicle` scope with 
 
 - API-key authentication, borrowed channels, a client dial-timeout option, tunable keepalive interval or outbound message limit — use a client-owned channel with deployment credentials, bound readiness separately and limit outgoing payloads in application code.
 - A latest registration-result accessor, event-types-only/deployment registration modes, configurable registration retries or job/serverless presets — choose automatic registration or explicitly coordinate `registerAll()` and client lifetime. Namespace removal is not a client namespace operation; use authorized administrative tooling.
-- Client-wide drift/generation validation, handler generation delivery selection and observer concurrency settings — test stable identifiers and handler contracts, and size the workload separately.
+- Client-wide drift/generation validation and client-wide observer concurrency — pin generations per observer with `@GenerationDelivery`, bound reducers with `@Reducer(maxConcurrency = …)`, test stable identifiers and handler contracts, and size the workload separately.
 - Client-wide serializer, append concurrency, unit-of-work lifecycle, append enrichment/origin and reactor outcome policies — define event contracts and operation-specific behavior in the workload; use request context or explicit units of work where applicable.
 - Separate build/commit/activation identifiers or client-option session callbacks — attach deployment metadata to application telemetry and monitor readiness explicitly.

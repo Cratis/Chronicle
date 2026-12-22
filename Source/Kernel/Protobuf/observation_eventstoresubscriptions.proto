@@ -6,6 +6,14 @@ message AddEventStoreSubscriptions {
    string TargetEventStore = 1;
    repeated EventStoreSubscriptionDefinition Subscriptions = 2;
 }
+message AddedEventStoreSubscription {
+   string Identifier = 1;
+   EventStoreSubscriptionRevision Revision = 2;
+   bool Ready = 3;
+}
+message AddedEventStoreSubscriptions {
+   repeated AddedEventStoreSubscription Subscriptions = 1;
+}
 enum EventGenerationDelivery {
    Compatibility = 0;
    Pinned = 1;
@@ -17,6 +25,21 @@ message EventStoreSubscriptionDefinition {
    EventGenerationDelivery GenerationDelivery = 4;
    repeated NamedTag NamedTags = 5;
    repeated string SourceNamespaces = 6;
+}
+message EventStoreSubscriptionRevision {
+   uint64 SequenceNumber = 1;
+   uint64 LifetimeStart = 2;
+   string ManagerActivationId = 3;
+   uint64 TouchCounter = 4;
+}
+message EventStoreSubscriptionWithdrawal {
+   EventStoreSubscriptionWithdrawalOutcome Outcome = 1;
+   EventStoreSubscriptionRevision Current = 2;
+}
+enum EventStoreSubscriptionWithdrawalOutcome {
+   Changed = 0;
+   Withdrawn = 1;
+   NotActive = 2;
 }
 message EventStoreSubscriptionsReadiness {
    repeated string NotReady = 1;
@@ -45,9 +68,16 @@ message WaitForEventStoreSubscriptions {
    repeated string SubscriptionIds = 2;
    int32 TimeoutMilliseconds = 3;
 }
+message WithdrawEventStoreSubscription {
+   string TargetEventStore = 1;
+   string Identifier = 2;
+   EventStoreSubscriptionRevision Revision = 3;
+}
 service EventStoreSubscriptions {
    rpc Add (AddEventStoreSubscriptions) returns (.google.protobuf.Empty);
+   rpc AddWithRevisions (AddEventStoreSubscriptions) returns (AddedEventStoreSubscriptions);
    rpc GetSubscriptions (GetEventStoreSubscriptionsRequest) returns (IEnumerable_EventStoreSubscriptionDefinition);
    rpc Remove (RemoveEventStoreSubscriptions) returns (.google.protobuf.Empty);
    rpc WaitUntilReady (WaitForEventStoreSubscriptions) returns (EventStoreSubscriptionsReadiness);
+   rpc Withdraw (WithdrawEventStoreSubscription) returns (EventStoreSubscriptionWithdrawal);
 }

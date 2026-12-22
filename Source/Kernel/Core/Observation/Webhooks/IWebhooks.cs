@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation.Webhooks;
+using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
 namespace Cratis.Chronicle.Observation.Webhooks;
@@ -10,6 +11,7 @@ namespace Cratis.Chronicle.Observation.Webhooks;
 /// <summary>
 /// Defines a system that is responsible for supervises webhooks in the system.
 /// </summary>
+[Version(1)]
 public interface IWebhooks : IGrainWithStringKey
 {
     /// <summary>
@@ -22,6 +24,20 @@ public interface IWebhooks : IGrainWithStringKey
     /// </remarks>
     [AlwaysInterleave]
     Task Ensure();
+
+    /// <summary>
+    /// Checks whether a webhook has any observers with a retained Gone fault.
+    /// </summary>
+    /// <param name="webhookId">The registered webhook.</param>
+    /// <returns>Whether explicit re-registration needs to reactivate a retired observer.</returns>
+    Task<bool> HasGoneRetiredObservers(WebhookId webhookId);
+
+    /// <summary>
+    /// Reactivates Gone-retired observers of an explicitly re-registered webhook.
+    /// </summary>
+    /// <param name="webhookId">The registered webhook.</param>
+    /// <returns>Awaitable task.</returns>
+    Task ReactivateAfterRegistration(WebhookId webhookId);
 
     /// <summary>
     /// Get all the <see cref="WebhookDefinition">webhook definitions</see> available.

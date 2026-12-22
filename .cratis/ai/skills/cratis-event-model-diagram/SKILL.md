@@ -18,7 +18,6 @@ license: MIT
 
 Draw an already-decided event model as a Mermaid `eventmodeling` diagram that lives beside the code and changes in the same change as the behavior it shows. The diagram is a view: it never decides vocabulary, stream boundaries or behavior, and it never changes the model it shows. Example names are illustrative.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
 This diagram task has no SDK-specific mechanics or language references.
 
 ## What the diagram shows

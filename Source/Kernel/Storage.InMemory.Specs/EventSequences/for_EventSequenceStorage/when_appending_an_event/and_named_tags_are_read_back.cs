@@ -29,7 +29,7 @@ public class and_named_tags_are_read_back : given.an_event_sequence_storage
             new Dictionary<EventTypeGeneration, EventHash>(),
             null,
             [new NamedTag(new TagName("account"), "one"), new NamedTag(new TagName("account"), "two")]);
-        _appended = result.AsT0;
+        _appended = result.GetResult();
         _read = await _storage.GetEventAt(EventSequenceNumber.First);
     }
 

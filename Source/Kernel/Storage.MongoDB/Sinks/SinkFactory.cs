@@ -10,6 +10,7 @@ using Cratis.Chronicle.Storage.Diagnostics;
 using Cratis.Chronicle.Storage.MongoDB.Generations.Bindings;
 using Cratis.Chronicle.Storage.MongoDB.Generations.Fencing;
 using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -118,7 +119,10 @@ public class SinkFactory(
             serviceProvider.GetService<IReadModelChangeStreams>() ?? _changeStreams.Value,
             serviceProvider.GetRequiredService<ILogger<Sink>>(),
             writes,
-            serviceProvider.GetRequiredService<IStorageAuthorizationDiagnostics>());
+            serviceProvider.GetRequiredService<IStorageAuthorizationDiagnostics>())
+        {
+            BulkCacheMetrics = BulkStateCacheMetrics.For(serviceProvider.GetKeyedService<IMeter<BulkStateCacheMetrics>>(WellKnown.MeterName)?.ActualMeter)
+        };
     }
 
     ISinkWrites CreateWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)

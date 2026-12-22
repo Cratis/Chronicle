@@ -302,7 +302,7 @@ public class ProjectionReplayHandler(
             }
 
             var getReplayContext = await getContext(projection);
-            if (getReplayContext.TryPickT1(out _, out var replayContext))
+            if (!getReplayContext.TryGetResult(out var replayContext))
             {
                 if (onMissingContext is not null)
                 {

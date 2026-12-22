@@ -16,7 +16,7 @@ import strings from 'Strings';
 import { useParams } from 'react-router-dom';
 import { type EventStoreAndNamespaceParams } from 'Shared';
 import type { Json, JsonSchema } from '@cratis/components/types';
-import { hasEmptyNullableValue, hasMissingRequiredValue, omitEmptyNullableValues, stripNullableFormats } from 'Components/NullableFormat';
+import { hasEmptyNullableValue, hasInvalidProvidedValue, hasMissingRequiredValue, omitEmptyNullableValues, stripNullableFormats } from 'Components/NullableFormat';
 
 export const AppendEventDialog = () => {
     const params = useParams<EventStoreAndNamespaceParams>();
@@ -107,10 +107,10 @@ export const AppendEventDialog = () => {
     };
 
     // The editor requires a value for every property; nullable ones are allowed to be empty, so when one is
-    // empty the editor's verdict can't be trusted and only the required values are checked.
+    // empty the editor's verdict can't be trusted, so the required values and every provided value are checked here.
     const content = eventContent as Record<string, Json>;
     const contentIsValid = hasEmptyNullableValue(content, registeredSchema)
-        ? !hasMissingRequiredValue(content, registeredSchema)
+        ? !hasMissingRequiredValue(content, registeredSchema) && !hasInvalidProvidedValue(content, registeredSchema)
         : !hasValidationErrors;
     const isValid = selectedEventType !== null && eventSourceId.trim() !== '' && contentIsValid;
 

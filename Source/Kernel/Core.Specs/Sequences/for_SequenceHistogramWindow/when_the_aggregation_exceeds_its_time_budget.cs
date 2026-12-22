@@ -33,7 +33,7 @@ public class when_the_aggregation_exceeds_its_time_budget : Specification
     async Task Because()
     {
         var options = Options.Create(new ChronicleOptions { Histograms = new() { TimeoutSeconds = 2 } });
-        var query = SequenceHistogramWindow.HistogramForQueryEditor(_storage, options, _clock, "store", "default", "event-log");
+        var query = SequenceHistogramWindow.WindowedSequenceHistogram(_storage, options, _clock, "store", "default", "event-log");
         _clock.Advance(TimeSpan.FromSeconds(2));
         using var safety = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         safety.CancelAfter(TimeSpan.FromSeconds(5));

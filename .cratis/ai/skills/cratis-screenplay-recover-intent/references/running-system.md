@@ -32,6 +32,9 @@ Walk one state at a time: open, read, decide the next action.
 1. Index the manuals, help pages, screenshots and other supplied material with short source IDs, URL or document name, and the section, page or figure that supports each claim. Quote sparingly and omit private data.
 2. Mark claims about behavior **Stated**, even when phrased as a concrete walkthrough. Carry locators into screen descriptions and storyline notes. A screenshot may show labels and layout, not a transition, permission or storage effect.
 3. Keep assumptions separate: mark proposed mechanisms **Inferred**, and preserve missing or conflicting behavior as **Unresolved** with the alternatives and an owner question. A doc walk can check the candidate against the text; without ground truth, report **plausibility**, not fidelity.
+4. Declare a screen the text describes with its actions in the slice that owns its query, not as a free screen: an action on a free screen does not issue its command, so `PLAY0533` stays even with a form and an adopting slice. Keep free screens for screens whose data source the text leaves open. For a clean `--check all`, give every action that takes input or a selected item a command-bound `form` (`PLAY0532`), and give the shell a `layout` with a navigation outlet and a `contribute to` entry per top-level screen (`PLAY0537`).
+5. Without the MCP notes tools, list each Unresolved question with its anchor element and owner in the plausibility report, and add the notes once the tools are available.
+6. Before a sandbox walk, run `cratis run <root> --verify -o json` (`cratis-stage-run-sandbox`). The Cratis CLI compiles with its own bundled Screenplay, shown by `cratis version`, which can refuse syntax the standalone CLI accepts or emit an ESM version its renderer does not admit (`CLI-RENDER-004`). Report a refusal as **not run** with its code. Do not strip a stated rule to get admitted: a stripped copy proves only the copy.
 
 ## Addressed history
 

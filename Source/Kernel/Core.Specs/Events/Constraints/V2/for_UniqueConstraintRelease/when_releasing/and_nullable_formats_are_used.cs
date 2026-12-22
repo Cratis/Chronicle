@@ -38,9 +38,9 @@ public class and_nullable_formats_are_used : Specification
     {
         _components = new UniqueConstraintComponentsBuilder(new ExpandoObjectConverter(new TypeFormats())).Build(
             new UniqueConstraintEventDefinition("event", ["number", "nil", "missing", "numbers", "nullNumbers", "emptyNumbers"]), _content, _schema);
-        _encoded = UniqueConstraintEncoder.Encode(_key, _components).AsT0.Value;
+        _encoded = UniqueConstraintEncoder.Encode(_key, _components).GetValue().Value;
         _expected = UniqueConstraintEncoder.Encode(_key,
-            [new(7, "int32"), new(null, "int32"), new(null, "int32"), new(new int?[] { 7, null }, "int32"), new(null, "int32"), new(Array.Empty<int>(), "int32")]).AsT0.Value;
+            [new(7, "int32"), new(null, "int32"), new(null, "int32"), new(new int?[] { 7, null }, "int32"), new(null, "int32"), new(Array.Empty<int>(), "int32")]).GetValue().Value;
     }
 
     [Fact] void should_strip_nullable_suffixes_from_scalar_and_item_formats() => _components.All(component => component.Format == "int32").ShouldBeTrue();

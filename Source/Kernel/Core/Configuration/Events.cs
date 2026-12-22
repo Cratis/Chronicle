@@ -24,6 +24,15 @@ public class Events
     public int LargeReadWarningContentCharacters { get; init; } = 16_777_216;
 
     /// <summary>
+    /// Gets the estimated stored-content byte budget for a converted MongoDB event read batch.
+    /// </summary>
+    /// <remarks>
+    /// The budget includes all stored generations and revisions. It does not limit the driver batch or heap usage.
+    /// An event over the budget is delivered alone. Zero or less disables byte splitting. Changes require a restart.
+    /// </remarks>
+    public long MaxBytesPerReadBatch { get; init; }
+
+    /// <summary>
     /// Number of appended event queues to use.
     /// </summary>
     /// <remarks>

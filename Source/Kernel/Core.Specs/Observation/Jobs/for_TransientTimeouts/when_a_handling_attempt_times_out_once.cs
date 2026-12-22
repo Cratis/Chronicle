@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Monads;
-using OneOf.Types;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_TransientTimeouts;
 
@@ -10,13 +9,13 @@ public class when_a_handling_attempt_times_out_once : Specification
 {
     int _attempts;
     int _retries;
-    Catch<int, None> _result;
+    Catch<int, OneOf.Types.None> _result;
 
     async Task Because() => _result = await TransientTimeouts.RetryOnceOnTimeout<int>(
         () =>
         {
             _attempts++;
-            return Task.FromResult(_attempts == 1 ? (Catch<int, None>)new TimeoutException("slow") : 42);
+            return Task.FromResult(_attempts == 1 ? (Catch<int, OneOf.Types.None>)new TimeoutException("slow") : 42);
         },
         TimeSpan.Zero,
         _ => _retries++,

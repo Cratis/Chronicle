@@ -117,6 +117,15 @@ public record ReactorDelivery(
     internal IdempotencyKey ReturnedEffectKey(int index) =>
         DeriveKey("returned", index.ToString(CultureInfo.InvariantCulture));
 
+    /// <summary>
+    /// Derives the key for an event at a position in one of the batches a reactor returned.
+    /// </summary>
+    /// <param name="batchIndex">The zero-based position of the batch, including empty batches.</param>
+    /// <param name="index">The zero-based position of the event in the batch.</param>
+    /// <returns>The derived key.</returns>
+    internal IdempotencyKey ReturnedBatchEffectKey(int batchIndex, int index) =>
+        DeriveKey("returned-batch", string.Create(CultureInfo.InvariantCulture, $"{batchIndex}:{index}"));
+
     static EventSequenceId GetEventSequenceIdFor(Type reactorType, EventStoreName eventStore) =>
         _eventSequenceIdCache.GetOrAdd(
             (reactorType, eventStore.Value),

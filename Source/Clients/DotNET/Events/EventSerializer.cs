@@ -54,9 +54,9 @@ public class EventSerializer : IEventSerializer
         foreach (var providerType in clientArtifacts.AdditionalEventInformationProviders)
         {
             var activated = artifactActivator.ActivateNonDisposable<ICanProvideAdditionalEventInformation>(providerType);
-            if (activated.IsT0 && activated.AsT0 is not null)
+            if (activated.IsSuccess && activated.GetResult() is not null)
             {
-                providers.Add(activated.AsT0);
+                providers.Add(activated.GetResult());
             }
         }
 

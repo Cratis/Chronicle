@@ -24,5 +24,5 @@ public class and_the_read_saw_a_mutation_in_flight : given.a_concurrency_validat
     async Task Because() => _result = await _validator.Validate(_eventSourceId, _scope);
 
     [Fact] void should_report_a_violation() => _result.HasValue.ShouldBeTrue();
-    [Fact] void should_report_the_event_source() => _result.AsT0.EventSourceId.ShouldEqual(_eventSourceId);
+    [Fact] void should_report_the_event_source() => _result.GetValue().EventSourceId.ShouldEqual(_eventSourceId);
 }

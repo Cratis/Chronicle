@@ -56,7 +56,11 @@ Use the namespace list to find a relevant job ID; `{:ok, nil}` from `get` means 
 
 No append result is needed: with the accepted actual position, `EventLog.wait_for_sequence_number(position, seq_opts)` waits in that scope; add `:timeout` in milliseconds to change the budget. With a successful `*_with_result` append, `AppendResult.wait_for_completion(result, opts)` waits on its last position; an unsuccessful one returns `{:error, :append_was_not_successful}`. The append-side helpers are taught in `cratis-chronicle-record-event`. `{:ok, %{success: success, failed_partitions: failures}}` carries no outstanding-observer list; a timeout returns a deadline-exceeded `{:error, %GRPC.RPCError{}}`, which is inconclusive. Both waits are keyed by position alone, so they cover every observer on the sequence: any whose last handled position is below the write keeps the wait outstanding, even if it doesn't consume this event type. Match failed partitions by observer ID and partition as above.
 
+## Recover a partition
+
+After fixing the cause, `Observers.retry_partition(observer, partition, opts)` (an observer ID or a reactor/reducer module; `:event_sequence_id` defaults to the event log) returns `{:ok, outcome}`. `:started` and `:accepted` mean the retry was taken, not that it finished. `:partition_not_found` means nothing failed there. `:observer_quarantined` and `:partition_quarantined` need the quarantine cleared first with `clear_partition_quarantine/3` (`retry_immediately: true` by default) or `clear_observer_quarantine/2`. `:unknown` is inconclusive: re-read the failed partitions for the same partition. Do not use `fast_forward/2`: it skips pending work.
+
 ## Not supported in this SDK
 
 - Single-observer state with live subscription status, transition time or replayability: use the list for registration and progress, then scoped Workbench or operator diagnostics for missing evidence.
-- Failure resolution, partition quarantine flags and classified attempt kind: consult scoped Workbench or operator diagnostics. Do not infer flags from history, or a failure category from message text.
+- Classified attempt kind and quarantine flags in the failed-partition list: consult scoped Workbench or operator diagnostics. Do not infer flags from history, or a failure category from message text.

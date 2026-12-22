@@ -25,7 +25,7 @@ public class and_an_event_has_multiple_generations : given.an_event_sequence_sto
             GenerationalContent = new Dictionary<EventTypeGeneration, ExpandoObject> { [EventTypeGeneration.First] = _original, [new EventTypeGeneration(2)] = upcast },
             ContentHashes = new Dictionary<EventTypeGeneration, EventHash> { [EventTypeGeneration.First] = "original-hash", [new EventTypeGeneration(2)] = "migrated-hash" }
         };
-        _acknowledged = (await _storage.AppendMany([@event])).AsT0.Single();
+        _acknowledged = (await _storage.AppendMany([@event])).GetResult().Single();
         await using var context = CreateContext();
         _stored = context.Events.Single();
     }

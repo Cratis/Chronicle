@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Orleans.TestKit;
@@ -25,6 +27,23 @@ public static class SubscriptionsManagerContext
         silo.AddService(storage);
         return storage;
     }
+
+    internal static CommittedSubscriptionEvents AddCommittedSubscriptions(this TestKitSilo silo, IStorage storage, EventStoreName target)
+    {
+        var history = new CommittedSubscriptionEvents(storage.GetEventStore(target), target);
+        silo.AddService(history.Serializer);
+        return history;
+    }
+
+    internal static ObserverSubscription LiveSubscription(EventStoreName target, EventTypeSet types, EventGenerationDelivery mode = EventGenerationDelivery.Compatibility) =>
+        ObserverSubscription.Unsubscribed with
+        {
+            ObserverId = new ObserverId("subscription"),
+            EventTypes = types,
+            GenerationDelivery = mode,
+            SubscriberType = typeof(IEventStoreSubscriptionObserverSubscriber),
+            Arguments = target.Value
+        };
 
     /// <summary>
     /// Makes the namespaces of an event store answer that every namespace asked for exists, under the name it was asked for.
