@@ -42,6 +42,12 @@ internal static partial class EventStoreSubscriptionsManagerLogging
     [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' could not be refreshed on activation; the subscription reminder retries it")]
     internal static partial void ActivationRefreshFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId);
 
+    [LoggerMessage(LogLevel.Information, "Reconciling subscriptions targeting event store '{TargetEventStore}' from committed history")]
+    internal static partial void UsingCommittedSubscriptions(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreName targetEventStore);
+
+    [LoggerMessage(LogLevel.Information, "Using published definitions for subscriptions targeting event store '{TargetEventStore}' because the release floor is no longer reached")]
+    internal static partial void UsingPublishedSubscriptions(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreName targetEventStore);
+
     [LoggerMessage(LogLevel.Error, "Could not discover subscriptions targeting event store '{TargetEventStore}'; the discovery reminder retries it")]
     internal static partial void DiscoveryFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreName targetEventStore);
 

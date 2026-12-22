@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,12 +46,14 @@ public partial class EventStoreSubscriptionsManager(
 
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreNamespaceName>> _pendingRevocations = [];
     EventStoreName _targetEventStoreName = EventStoreName.NotSet;
+    bool _historyApplies;
 
     /// <summary>
     /// Gets or sets the clock used to time legacy subscription polls.
     /// </summary>
     internal TimeProvider PollingTimeProvider { get; set; } = TimeProvider.System;
 
+    IClusterReleases? Releases => ServiceProvider.GetService<IClusterReleases>();
     IEventStoreStorage TargetStorage => storage.GetEventStore(_targetEventStoreName);
     EventStoreSubscriptionObservers Observers => new(GrainFactory, _targetEventStoreName);
     EventStoreSubscriptionHistory History => new(
@@ -69,31 +72,57 @@ public partial class EventStoreSubscriptionsManager(
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
         _targetEventStoreName = this.GetPrimaryKeyString();
+        _historyApplies = EventStoreSubscriptionsFloor.IsReached(Releases);
         await DiscoverAndReconcile();
     }
 
     /// <inheritdoc/>
-    public Task Add(EventStoreSubscriptionDefinition definition) => TryReconcile(definition.Identifier);
+    public async Task Add(EventStoreSubscriptionDefinition definition)
+    {
+        _legacyReservations.Remove(definition.Identifier);
+        await FollowReleaseFloor();
+        if (_historyApplies)
+        {
+            await TryReconcile(definition.Identifier);
+            return;
+        }
+
+        await Reconcile(definition.Identifier, delivered: AsPublished(definition));
+    }
 
     /// <inheritdoc/>
-    public Task Remove(EventStoreSubscriptionId subscriptionId) => TryReconcile(subscriptionId);
+    public async Task Remove(EventStoreSubscriptionId subscriptionId)
+    {
+        _legacyReservations.Remove(subscriptionId);
+        await FollowReleaseFloor();
+        if (_historyApplies)
+        {
+            await TryReconcile(subscriptionId);
+            return;
+        }
+
+        await Reconcile(subscriptionId, delivered: AsPublished(null));
+    }
 
     /// <inheritdoc/>
     public async Task WaitUntilSubscribed(EventStoreSubscriptionId subscriptionId, TimeSpan timeout)
     {
+        await FollowReleaseFloor();
         var namespaces = (await Observers.TargetNamespaces()).ToArray();
         var polling = new EventStoreSubscriptionPolling(PollingTimeProvider, timeout);
 
-        // Legacy callers hold this turn, so the reactor cannot publish the definition for them.
+        // Legacy callers append before waiting, but hold this turn before the reactor can publish the definition.
         // Check the deadline after each look so the last wait still gets a readiness check.
         EventStoreSubscriptionDefinition? definition = null;
         do
         {
-            if (await TryReconcile(subscriptionId))
+            var (reconciled, verifyHistory) = await TryReconcile(subscriptionId, forLegacyWait: true);
+            if (reconciled)
             {
                 definition = await TargetStorage.EventStoreSubscriptions.Get(subscriptionId);
-                if (definition is not null && await IsLegacyRegistrationReady(definition, namespaces))
+                if (definition is not null && await IsLegacyRegistrationReady(definition, namespaces, verifyHistory))
                 {
+                    _legacyReservations.Remove(subscriptionId);
                     logger.SubscriptionReadyForUse(subscriptionId);
                     return;
                 }
@@ -114,6 +143,7 @@ public partial class EventStoreSubscriptionsManager(
     /// <inheritdoc/>
     public async Task SourceEventStoreAdded(EventStoreName sourceEventStore)
     {
+        await FollowReleaseFloor();
         var pendingDefinitions = State.Subscriptions
             .Where(_ => _.SourceEventStore == sourceEventStore)
             .ToArray();
@@ -145,7 +175,9 @@ public partial class EventStoreSubscriptionsManager(
     /// <inheritdoc/>
     public async Task ReceiveReminder(string reminderName, TickStatus status)
     {
-        if (reminderName == DiscoveryReminder)
+        var discovering = reminderName == DiscoveryReminder;
+        await FollowReleaseFloor(discovering);
+        if (discovering)
         {
             await DiscoverAndReconcile(fromReminder: true);
             return;
@@ -308,13 +340,24 @@ public partial class EventStoreSubscriptionsManager(
             : eventTypes.Select(eventType => eventType.Id).ToHashSet().SetEquals(definition.EventTypes.Select(eventType => eventType.Id));
     }
 
-    async Task<bool> IsLegacyRegistrationReady(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
+    async Task<bool> LegacyWaitNeedsHistory(EventStoreSubscriptionId id) =>
+        !_historyApplies && (_legacyReservations.Contains(id) || await TargetStorage.EventStoreSubscriptions.Get(id) is null);
+
+    async Task<bool> IsLegacyRegistrationReady(
+        EventStoreSubscriptionDefinition definition,
+        IEnumerable<EventStoreNamespaceName> namespaces,
+        bool verifyHistory)
     {
         var canonical = await CanonicalNamespaces(definition, namespaces);
         var results = await Task.WhenAll(canonical.Select(ns => CheckSubscriptionForNamespace(definition, ns)));
         if (!results.All(ready => ready))
         {
             return false;
+        }
+
+        if (!verifyHistory)
+        {
+            return true;
         }
 
         try

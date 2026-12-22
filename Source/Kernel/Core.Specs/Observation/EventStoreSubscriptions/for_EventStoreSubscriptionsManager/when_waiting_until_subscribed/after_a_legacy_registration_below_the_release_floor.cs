@@ -1,0 +1,76 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Releases;
+
+namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionsManager.when_waiting_until_subscribed;
+
+[PerFactSpecificationLifecycle]
+public class after_a_legacy_registration_below_the_release_floor : given.a_manager_reading_durable_records
+{
+    async Task Establish()
+    {
+        _releases = Substitute.For<IClusterReleases>();
+        _releases.Summarize().Returns(MixedReleases);
+        await CreateManager();
+        foreach (var name in Namespaces)
+        {
+            TrackInstalledEventTypes(name);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_establish_the_committed_definition_without_reactor_delivery(bool hasOlderRow)
+    {
+        if (hasOlderRow)
+        {
+            await SeedPublishedRegistration(Definition());
+            await _manager.Add(Definition());
+        }
+
+        var updated = Definition(EventType, SecondEventType);
+        await _manager.Reserve(updated, Guid.NewGuid());
+        _history.Commit(updated);
+        await _manager.SourceEventStoreAdded(updated.SourceEventStore);
+        await _manager.WaitUntilSubscribed(updated.Identifier, TimeSpan.Zero);
+
+        (await _history.Store.Get(updated.Identifier))!.EventTypes.ShouldContainOnly(EventType, SecondEventType);
+        foreach (var name in Namespaces)
+        {
+            (await ObserverOf(name).GetSubscription()).EventTypes.ShouldContainOnly(EventType, SecondEventType);
+        }
+    }
+
+    [Fact]
+    async Task should_not_report_an_old_row_ready_when_history_cannot_be_read()
+    {
+        await SeedPublishedRegistration(Definition());
+        await _manager.Add(Definition());
+        var updated = Definition(EventType, SecondEventType);
+        await _manager.Reserve(updated, Guid.NewGuid());
+        _history.Commit(updated);
+        await _manager.ReleaseReservation(updated.Identifier, Guid.Empty);
+        _history.FailRead = true;
+
+        var error = await Catch.Exception(() => _manager.WaitUntilSubscribed(updated.Identifier, TimeSpan.Zero));
+
+        error.ShouldBeOfExactType<TimeoutException>();
+    }
+
+    void TrackInstalledEventTypes(string name)
+    {
+        var observer = _silo.GrainFactory.GetGrain<IObserver>(KeyFor(name));
+        var installed = ObserverSubscription.Unsubscribed;
+        observer.GetSubscription().Returns(_ => installed);
+        observer.Subscribe<IEventStoreSubscriptionObserverSubscriber>(
+            ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), "Target", automatic: true).Returns(call =>
+        {
+            installed = SubscriptionsManagerContext.LiveSubscription("Target", call.Arg<EventTypeSet>());
+            return Task.CompletedTask;
+        });
+    }
+}

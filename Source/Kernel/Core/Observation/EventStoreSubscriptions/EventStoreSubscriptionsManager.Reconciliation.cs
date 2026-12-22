@@ -2,7 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.Releases;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
@@ -14,6 +16,14 @@ public partial class EventStoreSubscriptionsManager
 {
     readonly HashSet<EventStoreSubscriptionId> _refreshPending = [];
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreName>> _formerSourcesPending = [];
+
+    static EventStoreSubscriptionHistory.Committed AsPublished(EventStoreSubscriptionDefinition? definition)
+    {
+        EventStoreSubscriptionLifecycle lifecycle = definition is null
+            ? new EventStoreSubscriptionLifecycle.NotLive([])
+            : new EventStoreSubscriptionLifecycle.Live(definition, EventSequenceNumber.BeforeFirst, []);
+        return new(EventSequenceNumber.BeforeFirst, lifecycle);
+    }
 
     static string GetCleanupReminderName(EventStoreSubscriptionId id, EventStoreName source) =>
         $"{CleanupReminderPrefix}{KeyHelper.Combine(id, source)}";
@@ -33,8 +43,31 @@ public partial class EventStoreSubscriptionsManager
             : (new EventStoreSubscriptionId(key[..separator].ToString()), new EventStoreName(key[(separator + 1)..].ToString()));
     }
 
+    async Task FollowReleaseFloor(bool discoveryReminder = false)
+    {
+        var reached = EventStoreSubscriptionsFloor.IsReached(Releases);
+        if (reached == _historyApplies)
+        {
+            return;
+        }
+
+        _historyApplies = reached;
+        if (!reached)
+        {
+            logger.UsingPublishedSubscriptions(_targetEventStoreName);
+            return;
+        }
+
+        _legacyReservations.Clear();
+        logger.UsingCommittedSubscriptions(_targetEventStoreName);
+        if (!discoveryReminder)
+        {
+            await DiscoverAndReconcile();
+        }
+    }
+
     /// <summary>
-    /// Reconciles every subscription the target knows of, from its rows and its committed history, and keeps the periodic
+    /// Reconciles every subscription the target knows of, from its rows and, when enabled, committed history. It keeps the periodic
     /// discovery reminder registered whether or not discovery succeeded. The reminder is the safety net that converges a
     /// committed registration nothing triggered, such as one whose source event store appeared later.
     /// </summary>
@@ -44,8 +77,13 @@ public partial class EventStoreSubscriptionsManager
         try
         {
             var rows = await TargetStorage.EventStoreSubscriptions.GetAll();
-            var ids = rows.Select(definition => definition.Identifier).Concat(await History.Discover()).Distinct().ToArray();
-            await NamespaceSubscriptionSetup.Run(ids, ServiceProvider.GetService<ISubscriptionAdmission>(), ReconcileDiscovered);
+            var ids = rows.Select(definition => definition.Identifier);
+            if (_historyApplies)
+            {
+                ids = ids.Concat(await History.Discover());
+            }
+
+            await NamespaceSubscriptionSetup.Run(ids.Distinct().ToArray(), ServiceProvider.GetService<ISubscriptionAdmission>(), ReconcileDiscovered);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -79,26 +117,42 @@ public partial class EventStoreSubscriptionsManager
         }
     }
 
-    async Task<bool> TryReconcile(EventStoreSubscriptionId id)
+    async Task<bool> TryReconcile(EventStoreSubscriptionId id) => (await TryReconcile(id, forLegacyWait: false)).Reconciled;
+
+    async Task<(bool Reconciled, bool VerifyHistory)> TryReconcile(EventStoreSubscriptionId id, bool forLegacyWait)
     {
+        var historyForLegacyWait = false;
         try
         {
-            await Reconcile(id);
-            return true;
+            historyForLegacyWait = forLegacyWait && await LegacyWaitNeedsHistory(id);
+            await Reconcile(id, historyForLegacyWait: historyForLegacyWait);
+            return (true, _historyApplies || historyForLegacyWait);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not EventStoreSubscriptionRetryNotScheduled)
+        catch (Exception ex) when (ex is not OperationCanceledException && (historyForLegacyWait || ex is not EventStoreSubscriptionRetryNotScheduled))
         {
-            // A trigger is only a hint. The reminder retries without failing the caller or reactor partition.
+            // The legacy wait polls even without a reminder. Other triggers need a reminder if they don't retry themselves.
             logger.SubscriptionReconcileFailed(ex, id);
-            return false;
+            return (false, false);
         }
     }
 
-    async Task Reconcile(EventStoreSubscriptionId id, bool healthCheck = false)
+    async Task Reconcile(EventStoreSubscriptionId id, bool healthCheck = false, EventStoreSubscriptionHistory.Committed? delivered = null, bool historyForLegacyWait = false)
     {
         try
         {
-            await ReconcileCommitted(id, healthCheck && !_refreshPending.Contains(id));
+            healthCheck &= !_refreshPending.Contains(id);
+            if (_historyApplies || historyForLegacyWait)
+            {
+                await ReconcileCommitted(id, healthCheck);
+            }
+            else
+            {
+                var desired = delivered ?? AsPublished(await TargetStorage.EventStoreSubscriptions.Get(id));
+                var formerSources = FormerSourcesFor(id);
+                var changed = await Publish(id, desired, formerSources, healthCheck);
+                await ReconcileObservers(id, desired, formerSources, healthCheck && !changed);
+            }
+
             _refreshPending.Remove(id);
             _formerSourcesPending.Remove(id);
         }
@@ -237,18 +291,22 @@ public partial class EventStoreSubscriptionsManager
         try
         {
             var row = await TargetStorage.EventStoreSubscriptions.Get(id);
-            var history = History;
-            var committed = await history.Read(id);
-            if (await history.TailOf(id) != committed.Tail)
+            var liveForSource = row?.SourceEventStore == source;
+            if (_historyApplies)
             {
-                return;
-            }
+                var history = History;
+                var committed = await history.Read(id);
+                if (await history.TailOf(id) != committed.Tail)
+                {
+                    return;
+                }
 
-            var liveForSource = committed.Definition?.SourceEventStore == source;
-            if (!liveForSource && row?.SourceEventStore == source)
-            {
-                // The subscription reminder will retry publication before cleanup.
-                return;
+                liveForSource = committed.Definition?.SourceEventStore == source;
+                if (!liveForSource && row?.SourceEventStore == source)
+                {
+                    // The subscription reminder will retry publication before cleanup.
+                    return;
+                }
             }
 
             if (liveForSource || await CleanupFormerSource(id, source, await Observers.TargetNamespaces()))

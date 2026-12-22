@@ -8,6 +8,7 @@ using Cratis.Chronicle.Compatibility;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Clients;
 using Cratis.Chronicle.Diagnostics.Load;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Services.Host;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
@@ -33,6 +34,7 @@ namespace Cratis.Chronicle.Services.Clients;
 /// <param name="kernelLoad">The <see cref="IKernelLoad"/> telling how busy this silo is, reported on every keep-alive.</param>
 /// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
 /// <param name="refusals">The <see cref="RefusalLogThrottle"/> shared by every call, as the service is activated for each call.</param>
+/// <param name="clusterReleases">The release information used to advertise cluster-wide subscription withdrawal support.</param>
 internal sealed class ConnectionService(
     IGrainFactory grainFactory,
     ILocalSiloDetails localSiloDetails,
@@ -44,7 +46,8 @@ internal sealed class ConnectionService(
     IOptions<ChronicleOptions> options,
     IKernelLoad? kernelLoad = null,
     IConnectionReservationVerifier? reservationVerifier = null,
-    RefusalLogThrottle? refusals = null) : IConnectionService
+    RefusalLogThrottle? refusals = null,
+    IClusterReleases? clusterReleases = null) : IConnectionService
 {
     /// <summary>
     /// How many keep-alive intervals a reservation lease lasts when that is longer than the floor.
@@ -170,7 +173,8 @@ internal sealed class ConnectionService(
     /// <remarks>
     /// Anonymous, because a client that cannot talk to this server should be told so plainly rather than being
     /// turned away as unauthenticated - the whole point is to name the mismatch. The check reads nothing but the
-    /// descriptor set the caller sent and the one this server ships.
+    /// descriptor set the caller sent and the one this server ships to determine wire compatibility. Withdrawal
+    /// advertisement also checks the cluster's release information.
     /// <para>
     /// Ordered by protocol version rather than always treating the caller as the older side - see
     /// <see cref="ConnectCompatibility"/> for why that distinction matters and what happens when it is
@@ -187,6 +191,13 @@ internal sealed class ConnectionService(
             Capabilities = [KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.Imports, KernelCapabilities.Branches, KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules, KernelCapabilities.CompositeKeyLookups, KernelCapabilities.MultiplexedObservation, KernelCapabilities.NamespaceRemovalIncarnations, KernelCapabilities.EventStoreSubscriptionWithdrawal, KernelCapabilities.KeyedAppendGuards, KernelCapabilities.EventStoreSubscriptionContributions]
         };
 
+        if (!EventStoreSubscriptionsFloor.IsReached(clusterReleases))
+        {
+            response.Capabilities.Remove(KernelCapabilities.EventStoreSubscriptionWithdrawal);
+        }
+
+        // The contributions capability describes endpoint support. Those endpoints separately refuse writes
+        // while their own, stricter release floor is not reached.
         try
         {
             var report = ConnectCompatibility.Check(
