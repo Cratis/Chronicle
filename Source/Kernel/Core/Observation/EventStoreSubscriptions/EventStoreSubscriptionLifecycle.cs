@@ -122,7 +122,7 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
         var types = contributed.EventTypes.ToArray();
         if (types.Length == 0)
         {
-            // Only an explicit legacy registration may have a wildcard scope.
+            // An empty contribution is invalid, unlike a legacy registration with no event types.
             return new Blocked([]);
         }
 
@@ -176,7 +176,7 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
         };
 
     static EventType[] Effective(IReadOnlyCollection<EventType>? legacy, IReadOnlyDictionary<EventStoreSubscriptionContributor, IReadOnlyCollection<EventType>> contributions) =>
-        legacy is { Count: 0 } ? [] : [.. (legacy ?? []).Concat(contributions.Values.SelectMany(_ => _)).Reverse().DistinctBy(type => type.Id).Reverse()];
+        [.. (legacy ?? []).Concat(contributions.Values.SelectMany(_ => _)).Reverse().DistinctBy(type => type.Id).Reverse()];
 
     static bool SameShape(EventStoreSubscriptionDefinition left, EventStoreSubscriptionDefinition right) =>
         left.SourceEventStore == right.SourceEventStore && left.GenerationDelivery == right.GenerationDelivery && left.NamedTags.ToHashSet().SetEquals(right.NamedTags);
@@ -236,7 +236,7 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
     {
         /// <summary>
         /// Gets the event types registered by legacy <see cref="EventStoreSubscriptionAdded"/> events.
-        /// Null means no legacy registration; an empty collection means a legacy wildcard.
+        /// Null means no legacy registration; an empty collection means a registration without event types.
         /// </summary>
         internal IReadOnlyCollection<EventType>? LegacyEventTypes { get; init; }
 

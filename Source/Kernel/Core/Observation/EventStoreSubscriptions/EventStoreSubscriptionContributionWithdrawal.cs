@@ -9,13 +9,13 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 internal static class EventStoreSubscriptionContributionWithdrawal
 {
     /// <summary>
-    /// Gets the events to append, in order, so the subscription never stays live with nothing to deliver.
+    /// Gets the events to append, preserving any legacy registration when the last contribution is withdrawn.
     /// </summary>
     /// <param name="lifecycle">The folded lifecycle of the subscription.</param>
     /// <param name="contributor">The contributor that withdraws.</param>
     /// <returns>
-    /// No events when the contributor has no live contribution. The withdrawal when types remain. The withdrawal followed by
-    /// <see cref="EventStoreSubscriptionRemoved"/> when the effective set would be empty, because an empty set reads every event type.
+    /// No events when the contributor has no live contribution. The withdrawal, followed by
+    /// <see cref="EventStoreSubscriptionRemoved"/> if no contributions or legacy registration remain.
     /// </returns>
     internal static IReadOnlyList<object> EventsFor(EventStoreSubscriptionLifecycle lifecycle, EventStoreSubscriptionContributor contributor)
     {

@@ -12,7 +12,7 @@ public class when_choosing_events : Specification
     static readonly EventType _first = new("first", 1);
 
     static EventStoreSubscriptionLifecycle.Live Live(EventType[]? legacy, params string[] owners) =>
-        new(new EventStoreSubscriptionDefinition("subscription", "source", legacy is { Length: 0 } ? [] : [.. legacy ?? [], _first]), 1, [])
+        new(new EventStoreSubscriptionDefinition("subscription", "source", [.. legacy ?? [], _first]), 1, [])
         {
             LegacyEventTypes = legacy,
             Contributions = owners.ToDictionary(owner => new EventStoreSubscriptionContributor(null, owner), _ => (IReadOnlyCollection<EventType>)[_first])
@@ -28,14 +28,14 @@ public class when_choosing_events : Specification
 
     [Theory]
     [InlineData("legacy types")]
-    [InlineData("legacy wildcard")]
+    [InlineData("empty legacy registration")]
     [InlineData("another contribution")]
     public void should_only_withdraw_while_a_registration_remains(string remaining)
     {
         var live = remaining switch
         {
             "legacy types" => Live([_legacy], "one"),
-            "legacy wildcard" => Live([], "one"),
+            "empty legacy registration" => Live([], "one"),
             _ => Live(null, "one", "two")
         };
 

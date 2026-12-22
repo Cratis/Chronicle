@@ -33,20 +33,6 @@ public class with_contributions : given.a_subscription_history
         live.Definition.EventTypes.ShouldContainOnly(_legacy, _second);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void should_preserve_a_legacy_wildcard_when_contributing_or_withdrawing(bool withdrawn)
-    {
-        var events = new List<AppendedEvent> { Added(10, new("source", [])), Contributed(12, "one", _first) };
-        if (withdrawn)
-        {
-            events.Add(Withdrawn(13, "one"));
-        }
-
-        Fold([.. events]).Definition.EventTypes.ShouldBeEmpty();
-    }
-
     [Fact]
     void should_replace_what_the_owner_contributed_before()
     {

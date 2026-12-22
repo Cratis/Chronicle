@@ -49,7 +49,7 @@ internal static class EventStoreSubscriptionContributionCompatibility
         var tags = contribution.NamedTags.ToHashSet();
         if (string.IsNullOrWhiteSpace(contribution.Owner) || contribution.Owner.Length > MaxOwnerLength) return Verdict.Refuse(EventStoreSubscriptionContributionRefusal.InvalidOwner);
 
-        // An empty subscription reads every event type, so it is never accepted.
+        // Unlike a legacy registration, a contribution must request at least one event type.
         if (types.Length == 0) return Verdict.Refuse(EventStoreSubscriptionContributionRefusal.NoEventTypes);
         if (lifecycle is not EventStoreSubscriptionLifecycle.Live live) return Verdict.Append;
 

@@ -89,7 +89,7 @@ internal sealed class EventStoreSubscriptionContributionService(
 
         var effective = (await history.Read(id)).Definition;
         await Reconcile(target, id, manager, effective);
-        var ready = effective is not null && await WaitUntilReady(target, history, position, contribution, effective);
+        var ready = effective is not null && await WaitUntilReady(target, history, id, position, contribution);
         return EventStoreSubscriptionContributionOutcome.Succeeded(ready);
     }
 
@@ -140,25 +140,6 @@ internal sealed class EventStoreSubscriptionContributionService(
         return Identity.System;
     }
 
-    static async Task<bool> ConfirmWildcard(EventStoreSubscriptionHistory history, EventSequenceNumber position, EventStoreSubscriptionDefinition requested, EventStoreSubscriptionDefinition? published)
-    {
-        // The shared readiness check treats an empty policy as having no required types. Verify that
-        // the submitted types stayed covered and that the legacy wildcard itself was published.
-        if (published?.EventTypes.Any() != false) return false;
-
-        var displaced = false;
-        var committed = await history.Read(requested.Identifier, (sequence, lifecycle) =>
-        {
-            if (sequence >= position && !CoversContribution(lifecycle, requested)) displaced = true;
-        });
-        return !displaced && EventStoreSubscriptionCoverage.Matches(committed.Definition, published);
-    }
-
-    static bool CoversContribution(EventStoreSubscriptionLifecycle lifecycle, EventStoreSubscriptionDefinition requested) =>
-        lifecycle is EventStoreSubscriptionLifecycle.Live live && EventStoreSubscriptionCoverage.Covers(
-            live.Definition,
-            live.LegacyEventTypes is { Count: 0 } ? requested with { EventTypes = [] } : requested);
-
     EventStoreSubscriptionHistory HistoryFor(EventStoreName target) =>
         new(storage.GetEventStore(target), serializer, options.Value.Authentication.EnforceStoreEntitlements ? proof : null);
 
@@ -203,20 +184,16 @@ internal sealed class EventStoreSubscriptionContributionService(
         }
     }
 
-    async Task<bool> WaitUntilReady(EventStoreName target, EventStoreSubscriptionHistory history, EventSequenceNumber position, EventStoreSubscriptionContributed contribution, EventStoreSubscriptionDefinition effective)
+    async Task<bool> WaitUntilReady(EventStoreName target, EventStoreSubscriptionHistory history, EventStoreSubscriptionId id, EventSequenceNumber position, EventStoreSubscriptionContributed contribution)
     {
-        var id = effective.Identifier;
         var requested = new EventStoreSubscriptionDefinition(id, contribution.SourceEventStore, contribution.EventTypes)
         {
             GenerationDelivery = contribution.GenerationDelivery,
             NamedTags = contribution.NamedTags.Select(tag => new NamedTag(new TagName(tag.Name), tag.Value)).ToArray()
         };
-        var isWildcard = !effective.EventTypes.Any();
-        var readinessPolicy = isWildcard ? requested with { EventTypes = [] } : requested;
         var store = storage.GetEventStore(target);
         var readiness = new EventStoreSubscriptionReadiness(store, history, new EventStoreSubscriptionObservers(grainFactory, target));
         var timeout = TimeSpan.FromSeconds(options.Value.Observers.SubscriptionReadyTimeout);
-        if (await readiness.Wait(id, timeout, position, readinessPolicy) != EventStoreSubscriptionReadiness.Outcome.Ready) return false;
-        return !isWildcard || await ConfirmWildcard(history, position, requested, await store.EventStoreSubscriptions.Get(id));
+        return await readiness.Wait(id, timeout, position, requested) == EventStoreSubscriptionReadiness.Outcome.Ready;
     }
 }

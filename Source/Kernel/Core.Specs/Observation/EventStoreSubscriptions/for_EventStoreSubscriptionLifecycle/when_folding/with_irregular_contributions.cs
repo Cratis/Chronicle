@@ -27,16 +27,6 @@ public class with_irregular_contributions : given.a_subscription_history
         live.LifetimeStart.ShouldEqual((EventSequenceNumber)13);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void should_not_publish_a_wildcard_from_contribution_history(bool withdrawn)
-    {
-        var events = withdrawn ? new[] { Contributed(12, "one", _first), Withdrawn(13, "one") } : [Contributed(12, "one")];
-
-        (EventStoreSubscriptionLifecycle.Fold(events, _serializer) is EventStoreSubscriptionLifecycle.Live).ShouldBeFalse();
-    }
-
     [Fact]
     void should_ignore_a_contribution_of_another_shape()
     {

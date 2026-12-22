@@ -20,8 +20,8 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// Contributes the event types one owner needs to an event store subscription, without overwriting what other owners contributed.
 /// </summary>
 /// <remarks>
-/// The subscription delivers the union of every live contribution. A contribution that lists no event types is refused: an empty
-/// subscription would read every event type. Recording is refused with <see cref="EventStoreSubscriptionContributionRefusal.NotYetAvailable"/>
+/// The subscription delivers the union of registered event types and every live contribution. A contribution that lists no event
+/// types is refused. Recording is refused with <see cref="EventStoreSubscriptionContributionRefusal.NotYetAvailable"/>
 /// until every silo of the cluster runs a release that folds contributions.
 /// </remarks>
 /// <param name="EventStore">The source event store, whose outbox the subscription reads. The caller needs read access to it.</param>

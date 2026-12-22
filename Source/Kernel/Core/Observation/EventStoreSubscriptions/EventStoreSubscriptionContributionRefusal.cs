@@ -49,7 +49,7 @@ public enum EventStoreSubscriptionContributionRefusal
     Contended = 7,
 
     /// <summary>
-    /// The contribution lists no event types. An empty subscription would read every event type, so it is never accepted.
+    /// The contribution lists no event types. A contribution must request at least one event type.
     /// </summary>
     NoEventTypes = 8
 }

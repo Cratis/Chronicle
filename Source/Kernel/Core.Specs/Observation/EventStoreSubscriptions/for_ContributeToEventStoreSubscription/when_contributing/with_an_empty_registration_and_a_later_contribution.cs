@@ -6,7 +6,7 @@ using Cratis.Chronicle.Observation.EventStoreSubscriptions.for_ContributeToEvent
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_ContributeToEventStoreSubscription.when_contributing;
 
-public class with_a_legacy_wildcard_and_a_later_contribution : an_append_racing_a_policy_change
+public class with_an_empty_registration_and_a_later_contribution : an_append_racing_a_policy_change
 {
     void Establish()
     {
@@ -17,5 +17,5 @@ public class with_a_legacy_wildcard_and_a_later_contribution : an_append_racing_
     async Task Because() => _outcome = await Contribute(Source, Target, EventGenerationDelivery.Compatibility);
 
     [Fact] void should_accept_the_contribution() => _outcome.Accepted.ShouldBeTrue();
-    [Fact] void should_report_ready_under_the_legacy_wildcard() => _outcome.Ready.ShouldBeTrue();
+    [Fact] void should_report_the_contributed_policy_ready() => _outcome.Ready.ShouldBeTrue();
 }
