@@ -275,6 +275,7 @@ internal sealed class ReactorDispatcher(
             }
             else
             {
+                context.EnsureGenerationNotWithheld(targetGeneration, @event.HistoryWithheld);
                 contentJson = @event.Content;
             }
 
@@ -300,7 +301,10 @@ internal sealed class ReactorDispatcher(
                     var delivered = new ReactorEvent(
                         @event.Context.ToClient(),
                         JsonNode.Parse(@event.Content)!.AsObject(),
-                        new Dictionary<int, string>(@event.GenerationalContent));
+                        new Dictionary<int, string>(@event.GenerationalContent))
+                    {
+                        HistoryWithheld = @event.HistoryWithheld
+                    };
                     using (handler.BeginHandlingScope(delivered.Context))
                     {
                         try

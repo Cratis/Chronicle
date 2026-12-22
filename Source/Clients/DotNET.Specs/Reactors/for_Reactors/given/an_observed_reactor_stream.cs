@@ -58,14 +58,15 @@ public class an_observed_reactor_stream : all_dependencies
             });
     }
 
-    protected void Deliver(EventType appendedAs, string content, Dictionary<int, string>? generationalContent = null) => _observed.OnNext(new EventsToObserve
+    protected void Deliver(EventType appendedAs, string content, Dictionary<int, string>? generationalContent = null, bool historyWithheld = false) => _observed.OnNext(new EventsToObserve
     {
         Partition = "order-42",
         Events = [new ContractAppendedEvent
         {
             Context = (EventContext.Empty with { EventType = appendedAs, SequenceNumber = 12 }).ToContract(),
             Content = content,
-            GenerationalContent = generationalContent ?? []
+            GenerationalContent = generationalContent ?? [],
+            HistoryWithheld = historyWithheld
         }]
     });
 

@@ -198,6 +198,7 @@ internal sealed class ReducerDispatcher(
             }
             else
             {
+                context.EnsureGenerationNotWithheld(targetGeneration, @event.HistoryWithheld);
                 contentJson = @event.Content;
             }
 

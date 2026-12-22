@@ -649,6 +649,10 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 content = JsonNode.Parse(generationalContent)!.AsObject();
                 context = context with { EventType = context.EventType with { Generation = generation } };
             }
+            else
+            {
+                context.EnsureGenerationNotWithheld(generation, delivered.HistoryWithheld);
+            }
 
             var eventType = _eventTypes.GetClrTypeFor(context.EventType.Id, context.EventType.Generation);
             var @event = await _eventSerializer.Deserialize(eventType, content);

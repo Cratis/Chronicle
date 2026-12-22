@@ -12,4 +12,10 @@ namespace Cratis.Chronicle.Reactors;
 /// <param name="Context">The context delivered by the kernel, including its event type generation.</param>
 /// <param name="Content">The JSON content delivered by the kernel.</param>
 /// <param name="GenerationalContent">The kernel's generation-number-to-JSON-content map, without selecting or converting a generation.</param>
-public record ReactorEvent(EventContext Context, JsonObject Content, IReadOnlyDictionary<int, string> GenerationalContent);
+public record ReactorEvent(EventContext Context, JsonObject Content, IReadOnlyDictionary<int, string> GenerationalContent)
+{
+    /// <summary>
+    /// Gets a value indicating whether the kernel withheld the history of the event.
+    /// </summary>
+    internal bool HistoryWithheld { get; init; }
+}
