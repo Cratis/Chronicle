@@ -13,167 +13,142 @@ namespace Cratis.Chronicle.Events;
 /// Represents what to fill in an object of one schema: the properties that declare a default and the nested objects and
 /// array items that hold some, computed once per schema instance.
 /// </summary>
-/// <param name="entries">The properties to visit.</param>
-internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entries)
+/// <remarks>
+/// There is one plan per schema declaration, shared by every property that refers to it, so building costs the number of
+/// declarations and not the number of routes through them. Types that refer to each other therefore form a cycle of plans;
+/// <see cref="Pass"/> stops at the first repetition on the way down.
+/// </remarks>
+internal sealed class DefaultFillPlan
 {
     /// <summary>
     /// The plan of a schema with nothing to fill.
     /// </summary>
-    public static readonly DefaultFillPlan None = new([]);
+    public static readonly DefaultFillPlan None = new();
+
+    const int MaxDefaultsInsideDefaults = 10_000;
+    const int MaxDepthInsideDefaults = 64;
+
+    readonly List<Entry> _entries = [];
 
     /// <summary>
     /// Gets whether there is nothing to fill.
     /// </summary>
-    public bool IsEmpty => entries.Count == 0;
+    public bool IsEmpty => _entries.Count == 0;
 
     /// <summary>
     /// Builds the plan for an object schema.
     /// </summary>
     /// <param name="schema">The <see cref="JsonSchema"/> of the object.</param>
     /// <param name="typeFormats">The <see cref="ITypeFormats"/> the content is converted with.</param>
-    /// <returns>The <see cref="DefaultFillPlan"/>.</returns>
-    public static DefaultFillPlan For(JsonSchema schema, ITypeFormats typeFormats) =>
-        ReachesDefault(schema, []) ? Build(schema, typeFormats, []) : None;
+    /// <returns>
+    /// The <see cref="DefaultFillPlan"/>, or <see cref="None"/> when nothing declares a default or when the defaults nest so
+    /// many others that filling one absent value could exhaust the process; such content is left as stored.
+    /// </returns>
+    public static DefaultFillPlan For(JsonSchema schema, ITypeFormats typeFormats)
+    {
+        var plans = BuildPlans(schema, typeFormats, out var root);
+        RemoveWhatLeadsToNoDefault(plans);
+        return root.IsEmpty || !StaysWithinLimits(plans) ? None : root;
+    }
 
     /// <summary>
     /// Fills an object of content.
     /// </summary>
     /// <param name="content">The content to fill.</param>
     /// <returns>A filled copy, or null when nothing was absent.</returns>
-    public ExpandoObject? Fill(ExpandoObject content)
-    {
-        IDictionary<string, object?> source = content;
-        Dictionary<string, object?>? changes = null;
-        foreach (var entry in entries)
-        {
-            if (!TryFind(source, entry.Name, out var key, out var value))
-            {
-                if (entry.HasDefault)
-                {
-                    var defaultValue = entry.CreateValue();
-                    (changes ??= [])[entry.Name] = entry.FillNested(defaultValue) ?? defaultValue;
-                }
-
-                continue;
-            }
-
-            var filled = entry.FillNested(value);
-            if (filled is not null)
-            {
-                (changes ??= [])[key] = filled;
-            }
-        }
-
-        if (changes is null)
-        {
-            return null;
-        }
-
-        var copy = new ExpandoObject();
-        IDictionary<string, object?> target = copy;
-        foreach (var (key, value) in source)
-        {
-            target[key] = value;
-        }
-
-        foreach (var (key, value) in changes)
-        {
-            target[key] = value;
-        }
-
-        return copy;
-    }
+    public ExpandoObject? Fill(ExpandoObject content) => Fill(content, new());
 
     /// <summary>
     /// Fills an object of JSON content in place.
     /// </summary>
     /// <param name="content">The content to fill.</param>
     /// <returns>True if anything was filled.</returns>
-    public bool Fill(JsonObject content)
+    public bool Fill(JsonObject content) => Fill(content, new());
+
+    static IReadOnlyCollection<DefaultFillPlan> BuildPlans(JsonSchema schema, ITypeFormats typeFormats, out DefaultFillPlan root)
     {
-        var changed = false;
-        foreach (var entry in entries)
+        // Resolving a reference gives a new instance every time, so only the declaration identifies a schema seen before.
+        var plans = new Dictionary<(Uri Resource, JsonObject Root, string Origin), DefaultFillPlan>();
+        var pending = new Queue<(JsonSchema Schema, DefaultFillPlan Plan)>();
+        root = PlanFor(schema);
+        while (pending.TryDequeue(out var current))
         {
-            if (!TryFind(content, entry.Name, out var value))
+            foreach (var (name, property) in current.Schema.Properties)
             {
-                if (entry.HasDefault)
+                // A protected value is never filled or looked into: its stored form is not the plaintext the schema describes.
+                if (IsProtected(property))
                 {
-                    var defaultValue = entry.CreateNode();
-                    entry.FillNestedJson(defaultValue);
-                    content[entry.Name] = defaultValue;
-                    changed = true;
+                    continue;
                 }
 
-                continue;
+                var hasDefault = property.TryGetDeclaredDefault(out _) && !property.HasSchemaMetadata();
+                var (nested, items) = NestedSchemas(property);
+                if (hasDefault || nested is not null || items is not null)
+                {
+                    current.Plan._entries.Add(new(name, property, hasDefault, typeFormats, PlanFor(nested), PlanFor(items)));
+                }
             }
-
-            changed |= entry.FillNestedJson(value);
         }
 
-        return changed;
+        return plans.Values;
+
+        DefaultFillPlan PlanFor(JsonSchema? declaration)
+        {
+            if (declaration is null)
+            {
+                return None;
+            }
+
+            var identity = declaration.DeclarationIdentity;
+            if (!plans.TryGetValue(identity, out var plan))
+            {
+                plans[identity] = plan = new();
+                pending.Enqueue((declaration, plan));
+            }
+
+            return plan;
+        }
     }
 
-    static bool ReachesDefault(JsonSchema schema, HashSet<(Uri Resource, JsonObject Root, string Origin)> visited)
+    static void RemoveWhatLeadsToNoDefault(IReadOnlyCollection<DefaultFillPlan> plans)
     {
-        // Looks at each declaration once, so types that refer to each other cost their number and not their combinations.
-        if (!visited.Add(schema.DeclarationIdentity))
+        var parents = plans
+            .SelectMany(plan => plan._entries.SelectMany(entry => new[] { (Child: entry.Nested, Parent: plan), (Child: entry.Items, Parent: plan) }))
+            .ToLookup(_ => _.Child, _ => _.Parent);
+        var leading = plans.Where(plan => plan._entries.Exists(entry => entry.HasDefault)).ToHashSet();
+        var pending = new Queue<DefaultFillPlan>(leading);
+        while (pending.TryDequeue(out var plan))
         {
-            return false;
-        }
-
-        foreach (var property in schema.Properties.Values)
-        {
-            if (IsProtected(property))
+            foreach (var parent in parents[plan].Where(leading.Add))
             {
-                continue;
-            }
-
-            if (property.TryGetDeclaredDefault(out _))
-            {
-                return true;
-            }
-
-            var (nested, items) = NestedSchemas(property);
-            if ((nested ?? items) is { } child && ReachesDefault(child, visited))
-            {
-                return true;
+                pending.Enqueue(parent);
             }
         }
 
-        return false;
+        foreach (var plan in plans)
+        {
+            plan._entries.RemoveAll(entry => !entry.HasDefault && !leading.Contains(entry.Nested) && !leading.Contains(entry.Items));
+        }
     }
 
-    static DefaultFillPlan Build(JsonSchema schema, ITypeFormats typeFormats, HashSet<(Uri Resource, JsonObject Root, string Origin)> visiting)
+    static bool StaysWithinLimits(IReadOnlyCollection<DefaultFillPlan> plans)
     {
-        // A recursive schema is filled down to the first repetition; below that the content is left as stored. Resolving a
-        // reference gives a new instance every time, so only the declaration identifies a schema that reaches itself.
-        var identity = schema.DeclarationIdentity;
-        if (!visiting.Add(identity))
+        // Stored content bounds its own size, but a default that holds objects with defaults of their own can double at every
+        // level. Expanding each once shows what a single absent value can become, before any event is filled.
+        var remaining = MaxDefaultsInsideDefaults;
+        foreach (var entry in plans.SelectMany(plan => plan._entries).Where(entry => entry.HasDefault))
         {
-            return None;
-        }
-
-        var entries = new List<Entry>();
-        foreach (var (name, property) in schema.Properties)
-        {
-            // A protected value is never filled or looked into: its stored form is not the plaintext the schema describes.
-            if (IsProtected(property))
+            var pass = new Pass(remaining, MaxDepthInsideDefaults);
+            entry.FillNestedJson(entry.CreateNode(), pass);
+            if (pass.LimitExceeded)
             {
-                continue;
+                return false;
             }
 
-            var hasDefault = property.TryGetDeclaredDefault(out _) && !property.HasSchemaMetadata();
-            var (nestedSchema, itemSchema) = NestedSchemas(property);
-            var nested = nestedSchema is null ? None : Build(nestedSchema, typeFormats, visiting);
-            var items = itemSchema is null ? None : Build(itemSchema, typeFormats, visiting);
-            if (hasDefault || !nested.IsEmpty || !items.IsEmpty)
-            {
-                entries.Add(new(name, property, hasDefault, typeFormats, nested, items));
-            }
+            remaining -= pass.CreatedDefaults;
         }
 
-        visiting.Remove(identity);
-        return entries.Count == 0 ? None : new(entries);
+        return true;
     }
 
     static bool IsProtected(JsonSchemaProperty property) =>
@@ -235,6 +210,86 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
         return false;
     }
 
+    ExpandoObject? Fill(ExpandoObject content, Pass pass)
+    {
+        if (!pass.TryEnter(this))
+        {
+            return null;
+        }
+
+        IDictionary<string, object?> source = content;
+        Dictionary<string, object?>? changes = null;
+        foreach (var entry in _entries)
+        {
+            if (!TryFind(source, entry.Name, out var key, out var value))
+            {
+                if (entry.HasDefault)
+                {
+                    var defaultValue = entry.CreateValue();
+                    (changes ??= [])[entry.Name] = entry.FillNested(defaultValue, pass) ?? defaultValue;
+                }
+
+                continue;
+            }
+
+            var filled = entry.FillNested(value, pass);
+            if (filled is not null)
+            {
+                (changes ??= [])[key] = filled;
+            }
+        }
+
+        pass.Leave(this);
+        if (changes is null)
+        {
+            return null;
+        }
+
+        var copy = new ExpandoObject();
+        IDictionary<string, object?> target = copy;
+        foreach (var (key, value) in source)
+        {
+            target[key] = value;
+        }
+
+        foreach (var (key, value) in changes)
+        {
+            target[key] = value;
+        }
+
+        return copy;
+    }
+
+    bool Fill(JsonObject content, Pass pass)
+    {
+        if (!pass.TryEnter(this))
+        {
+            return false;
+        }
+
+        var changed = false;
+        foreach (var entry in _entries)
+        {
+            if (!TryFind(content, entry.Name, out var value))
+            {
+                if (entry.HasDefault && pass.TryCreateDefault())
+                {
+                    var defaultValue = entry.CreateNode();
+                    entry.FillNestedJson(defaultValue, pass);
+                    content[entry.Name] = defaultValue;
+                    changed = true;
+                }
+
+                continue;
+            }
+
+            changed |= entry.FillNestedJson(value, pass);
+        }
+
+        pass.Leave(this);
+        return changed;
+    }
+
     /// <summary>
     /// Represents one property of a <see cref="DefaultFillPlan"/>.
     /// </summary>
@@ -266,12 +321,13 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
         /// Fills the object or array items a present value holds.
         /// </summary>
         /// <param name="value">The present value.</param>
+        /// <param name="pass">The <see cref="Pass"/> the value is filled in.</param>
         /// <returns>The filled value, or null when nothing was absent.</returns>
-        public object? FillNested(object? value)
+        public object? FillNested(object? value, Pass pass)
         {
             if (value is ExpandoObject child)
             {
-                return Nested.IsEmpty ? null : Nested.Fill(child);
+                return Nested.IsEmpty ? null : Nested.Fill(child, pass);
             }
 
             if (Items.IsEmpty || value is string || value is not IEnumerable enumerable)
@@ -283,7 +339,7 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
             var changed = false;
             for (var index = 0; index < items.Length; index++)
             {
-                if (items[index] is ExpandoObject item && Items.Fill(item) is { } filled)
+                if (items[index] is ExpandoObject item && Items.Fill(item, pass) is { } filled)
                 {
                     items[index] = filled;
                     changed = true;
@@ -297,12 +353,13 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
         /// Fills, in place, the object or array items a present JSON value holds.
         /// </summary>
         /// <param name="value">The present value.</param>
+        /// <param name="pass">The <see cref="Pass"/> the value is filled in.</param>
         /// <returns>True if anything was filled.</returns>
-        public bool FillNestedJson(JsonNode? value)
+        public bool FillNestedJson(JsonNode? value, Pass pass)
         {
             if (value is JsonObject child)
             {
-                return !Nested.IsEmpty && Nested.Fill(child);
+                return !Nested.IsEmpty && Nested.Fill(child, pass);
             }
 
             if (Items.IsEmpty || value is not JsonArray array)
@@ -313,10 +370,75 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
             var changed = false;
             foreach (var item in array.OfType<JsonObject>())
             {
-                changed |= Items.Fill(item);
+                changed |= Items.Fill(item, pass);
             }
 
             return changed;
+        }
+    }
+
+    /// <summary>
+    /// Represents the filling of one piece of content: which plans are being filled on the way down to the current object.
+    /// </summary>
+    /// <param name="maxDefaults">How many defaults may be created, unlimited unless the plan itself is being checked.</param>
+    /// <param name="maxDepth">How many plans may be filled inside each other.</param>
+    /// <remarks>
+    /// A recursive schema is filled down to the first repetition; below that the content is left as stored. The same content
+    /// filled again stops at the same place, which keeps filling idempotent.
+    /// </remarks>
+    internal sealed class Pass(int maxDefaults = int.MaxValue, int maxDepth = int.MaxValue)
+    {
+        readonly HashSet<DefaultFillPlan> _filling = [];
+
+        /// <summary>
+        /// Gets how many defaults were created in JSON content.
+        /// </summary>
+        public int CreatedDefaults { get; private set; }
+
+        /// <summary>
+        /// Gets whether filling stopped because a limit was reached.
+        /// </summary>
+        public bool LimitExceeded { get; private set; }
+
+        /// <summary>
+        /// Starts filling an object with a plan.
+        /// </summary>
+        /// <param name="plan">The <see cref="DefaultFillPlan"/> of the object.</param>
+        /// <returns>False if the plan is already being filled further up, or a limit was reached.</returns>
+        public bool TryEnter(DefaultFillPlan plan)
+        {
+            if (_filling.Count >= maxDepth)
+            {
+                LimitExceeded = true;
+            }
+
+            return !LimitExceeded && _filling.Add(plan);
+        }
+
+        /// <summary>
+        /// Ends filling an object with a plan.
+        /// </summary>
+        /// <param name="plan">The <see cref="DefaultFillPlan"/> of the object.</param>
+        public void Leave(DefaultFillPlan plan) => _filling.Remove(plan);
+
+        /// <summary>
+        /// Counts a default that is about to be created.
+        /// </summary>
+        /// <returns>False if a limit was reached.</returns>
+        public bool TryCreateDefault()
+        {
+            if (CreatedDefaults >= maxDefaults)
+            {
+                LimitExceeded = true;
+            }
+
+            if (LimitExceeded)
+            {
+                return false;
+            }
+
+            CreatedDefaults++;
+            return true;
         }
     }
 }
