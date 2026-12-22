@@ -71,9 +71,7 @@ An append refused before the atomic write records no receipt. A transport failur
 A [rehearsal or branch](../rehearsals/index.mdx) records and looks up its own receipts, and an application-scoped occurrence lists them beside the receipts of the other namespaces.
 
 - A receipt recorded in the origin is not found in the rehearsal or branch. An effect the origin has already settled can therefore run again there and append its events again.
-- Merging copies events, not receipts, and then deletes what the rehearsal or branch stored. If the same occurrence is delivered in the origin afterwards, its effect finds no receipt and can append the events again.
-
-Do not merge a rehearsal or branch that settled effects of occurrences the origin also handles.
+- Merging copies events, not receipts. If any event being merged is covered by an `Appended` receipt, Chronicle refuses the entire merge with `BranchMergeWouldDropEffectReceipts` and leaves the rehearsal or branch intact. To merge the rest, select only other events from the event log; everything you leave out, including the events of every other event sequence, is deleted when that merge succeeds. Otherwise, discard the branch. `NoEvents` and `Refused` receipts do not block a merge and are not copied.
 
 ## Response and recovery limits
 

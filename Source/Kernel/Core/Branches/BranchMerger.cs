@@ -17,6 +17,7 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences.Branches;
+using Cratis.Chronicle.Storage.Occurrences;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Branches;
@@ -173,6 +174,30 @@ public class BranchMerger(
         }
     }
 
+    static async Task EnsureNoEffectReceiptsWouldBeDropped(BranchScope scope, IEventStoreNamespaceStorage source, IReadOnlyCollection<SequenceMerge> plans)
+    {
+        if (plans.Count == 0 || source.GetEventSequence(EventSequenceId.Log) is not IEffectReceiptStorage receipts)
+        {
+            return;
+        }
+
+        var selected = plans.ToDictionary(plan => plan.EventSequenceId, plan => plan.Events.Select(@event => @event.Context.SequenceNumber.Value).Order().ToArray());
+        bool covered;
+        try
+        {
+            covered = await receipts.HasAppendedEffectReceiptCovering(selected);
+        }
+        catch (OccurrencesStorageNotSupported exception)
+        {
+            throw new BranchMergeWouldDropEffectReceipts(scope, exception);
+        }
+
+        if (covered)
+        {
+            throw new BranchMergeWouldDropEffectReceipts(scope);
+        }
+    }
+
     static async Task<OriginCheck> CheckOrigin(BranchScope scope, BranchDescriptor branch, EventSequenceId sequenceId, IEventSequenceStorage origin, IEnumerable<AppendedEvent> events)
     {
         var conflicts = new List<EventSourceId>();
@@ -295,6 +320,8 @@ public class BranchMerger(
                 plans.Add(new(sequenceId, grainFactory.GetEventSequence(sequenceId, eventStore, scope.OriginNamespace), events));
             }
         }
+
+        await EnsureNoEffectReceiptsWouldBeDropped(scope, source, plans);
 
         var token = branch.Fence.Token;
         var acquired = new List<SequenceMerge>();

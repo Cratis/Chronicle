@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Occurrences;
 using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
@@ -33,6 +34,24 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
         var entries = await scope.DbContext.Set<EffectReceiptEntry>().AsNoTracking().Where(row => ids.Contains(row.OccurrenceId)).ToArrayAsync();
 
         return entries.Select(entry => JsonSerializer.Deserialize<EffectReceipt>(entry.Data)!).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasAppendedEffectReceiptCovering(IReadOnlyDictionary<EventSequenceId, ulong[]> selected)
+    {
+        await using var namespaceScope = await database.Namespace(eventStore, @namespace);
+        await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
+        var receipts = scope.DbContext.Set<EffectReceiptEntry>().AsNoTracking().Select(row => row.Data);
+        await foreach (var data in receipts.AsAsyncEnumerable())
+        {
+            var receipt = JsonSerializer.Deserialize<EffectReceipt>(data) ?? throw new InvalidEffectReceipt("The stored effect receipt is missing.");
+            if (receipt.CoversAny(selected))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <inheritdoc/>
