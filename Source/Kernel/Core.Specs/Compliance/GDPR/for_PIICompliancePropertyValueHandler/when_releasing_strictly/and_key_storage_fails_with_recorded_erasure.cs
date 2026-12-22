@@ -26,6 +26,7 @@ public class and_key_storage_fails_with_recorded_erasure : given.a_property_hand
 
     async Task Because() => _error = await Catch.Exception(() => _handler.ReleaseStrict(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, Identifier, _value));
 
-    [Fact] void should_propagate_the_storage_failure() => _error.ShouldBeOfExactType<CryptographicException>();
+    [Fact] void should_report_an_unavailable_key_store() => _error.ShouldBeOfExactType<EncryptionKeyStorageUnavailable>();
+    [Fact] void should_keep_the_storage_failure() => _error.InnerException.ShouldBeOfExactType<CryptographicException>();
     [Fact] void should_not_attempt_to_decrypt() => _encryption.DidNotReceive().Decrypt(Arg.Any<byte[]>(), _key);
 }

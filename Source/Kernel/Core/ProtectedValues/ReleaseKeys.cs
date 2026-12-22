@@ -162,11 +162,36 @@ public static class ReleaseKeys
         var before = await memo.Read(key, attempt);
         if (IsErased(revision, before.Fence)) return null;
         attempt.Check();
-        var pair = await attempt.Wait(revision is null
-            ? storage.TryGetLatestFor(address.EventStore, address.Namespace, address.Identifier)
-            : storage.TryGetAtRevisionFor(address.EventStore, address.Namespace, address.Identifier, revision));
+        var pair = await ReadPair(storage, address, revision, attempt, cancellationToken);
         return await TrackPair(memo, key, pair, attempt);
     }
+
+    static async Task<EncryptionKeyAtRevision?> ReadPair(
+        IEncryptionKeyStorage storage,
+        (EventStoreName EventStore, EventStoreNamespaceName Namespace, EncryptionKeyIdentifier Identifier) address,
+        EncryptionKeyRevision? revision,
+        ReleaseAttempt attempt,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await attempt.Wait(revision is null
+                ? storage.TryGetLatestFor(address.EventStore, address.Namespace, address.Identifier)
+                : storage.TryGetAtRevisionFor(address.EventStore, address.Namespace, address.Identifier, revision));
+        }
+        catch (Exception error) when (IsStorageFailure(error, cancellationToken))
+        {
+            // Not a fence failure: lenient releases turn that into an empty value, and this one must keep failing.
+            throw new EncryptionKeyStorageUnavailable(address.Identifier, [error]);
+        }
+    }
+
+    static bool IsStorageFailure(Exception error, CancellationToken cancellationToken) => error switch
+    {
+        EncryptionKeyFenceUnavailable or EncryptionKeyStorageUnavailable or EncryptionKeyErased => false,
+        OperationCanceledException => !cancellationToken.IsCancellationRequested,
+        _ => true
+    };
 
     static async Task<EncryptionKeyAtRevision?> TrackPair(Memo memo, FenceKey key, EncryptionKeyAtRevision? pair, ReleaseAttempt attempt)
     {
