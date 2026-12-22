@@ -10,7 +10,7 @@ public class an_inbox_projection_with_rollback_not_yet_available : a_failing_inb
 {
     void Establish() => RespondToWithdrawal(new() { Refusal = EventStoreSubscriptionContributionRefusal.NotYetAvailable });
 
-    async Task Because() => _error = await CaptureRegistrationError();
+    Task Because() => CaptureRegistrationError();
 
     [Fact] Task should_not_retry_the_withdrawal() => VerifyWithdrawalAttempts(1);
     [Fact] void should_surface_only_the_registration_failure() => _error.ShouldEqual(_registrationFailure);

@@ -11,7 +11,7 @@ public class an_inbox_projection_with_rollback_refused_twice : a_failing_inbox_p
 {
     void Establish() => RespondToWithdrawal(new() { Refusal = EventStoreSubscriptionContributionRefusal.Contended });
 
-    async Task Because() => _error = await CaptureRegistrationError();
+    Task Because() => CaptureRegistrationError();
 
     [Fact] Task should_retry_the_withdrawal_once() => VerifyWithdrawalAttempts(2);
     [Fact] void should_surface_the_original_registration_failure() => ((AggregateException)_error).InnerExceptions[0].ShouldEqual(_registrationFailure);

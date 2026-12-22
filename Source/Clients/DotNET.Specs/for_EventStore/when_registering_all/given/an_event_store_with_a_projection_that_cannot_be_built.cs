@@ -82,6 +82,7 @@ public class an_event_store_with_a_projection_that_cannot_be_built : Specificati
         SetAutoProperty(nameof(EventStore.Deliveries), new ObserverDeliveries(options));
         SetField("_eventStoreName", new EventStoreName("Testing"));
         SetField("_clientArtifactsProvider", clientArtifacts);
+        SetField("_contributions", ImplicitSubscriptionContributionsForSpecifications.CreateUnsupported());
         SetField("_servicesAccessor", _servicesAccessor);
         SetField("_logger", Substitute.For<ILogger<EventStore>>());
         SetField("_projections", projections);
