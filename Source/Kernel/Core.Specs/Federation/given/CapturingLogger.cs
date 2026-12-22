@@ -17,6 +17,11 @@ public class CapturingLogger<T> : ILogger<T>
     public List<string> Entries { get; } = [];
 
     /// <summary>
+    /// Gets the number of warnings written.
+    /// </summary>
+    public int Warnings { get; private set; }
+
+    /// <summary>
     /// Check whether anything logged contains a value.
     /// </summary>
     /// <param name="value">The value to look for.</param>
@@ -33,6 +38,11 @@ public class CapturingLogger<T> : ILogger<T>
     /// <inheritdoc/>
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
+        if (logLevel == LogLevel.Warning)
+        {
+            Warnings++;
+        }
+
         var values = state is IEnumerable<KeyValuePair<string, object?>> pairs ? string.Join(' ', pairs.Select(_ => $"{_.Key}={_.Value}")) : string.Empty;
         Entries.Add($"{formatter(state, exception)} {values} {exception}");
     }

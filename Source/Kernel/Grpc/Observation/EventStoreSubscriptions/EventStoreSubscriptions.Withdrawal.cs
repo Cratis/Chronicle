@@ -65,7 +65,7 @@ internal sealed partial class EventStoreSubscriptions
 
     static EventStoreSubscriptionRevision? ToRevision(
         EventSequenceNumber sequence, EventStoreSubscriptionLifecycle lifecycle, (Guid ActivationId, ulong Counter) touch) =>
-        lifecycle is EventStoreSubscriptionLifecycle.Live live
+        lifecycle is EventStoreSubscriptionLifecycle.Live live && live.LastRegistrationPosition == sequence
             ? new()
             {
                 SequenceNumber = sequence.Value,
@@ -120,7 +120,9 @@ internal sealed partial class EventStoreSubscriptions
         {
             var touch = await log.Manager.GetTouch(id);
             var (tail, lifecycle) = await log.History.Read(id);
-            return await MayWithdraw(context, target, lifecycle) ? ToRevision(tail, lifecycle, touch) : null;
+            return lifecycle is EventStoreSubscriptionLifecycle.Live live && live.CanWithdrawRegistrationAt(tail) && await MayWithdraw(context, target, live)
+                ? ToRevision(tail, lifecycle, touch)
+                : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

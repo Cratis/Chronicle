@@ -30,7 +30,7 @@ public class a_pipeline_manager : Specification
     {
         _storage = Substitute.For<IStorage>();
         _sink = Substitute.For<ISink>();
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("projection"));
         _projection.EventSequenceId.Returns(EventSequenceId.Log);
         _projection.DefinitionFingerprint.Returns("first");

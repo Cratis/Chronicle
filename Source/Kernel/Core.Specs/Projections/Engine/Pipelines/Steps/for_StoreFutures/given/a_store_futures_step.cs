@@ -29,7 +29,7 @@ public class a_store_futures_step : Specification
         _logger = Substitute.For<ILogger<StoreFutures>>();
         _step = new StoreFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _logger);
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _event = AppendedEvent.EmptyWithEventType(new EventType("TestEvent", EventTypeGeneration.First));
 
         var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();

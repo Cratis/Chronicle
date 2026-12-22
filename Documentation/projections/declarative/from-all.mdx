@@ -38,7 +38,20 @@ Unrelated event types still contribute. They can create instances without the bu
 
 A declared `Join` event type is excluded from the separate all-events subscription so a matched event is not counted twice. Its all-events mappings run through the join instead.
 
+A mapping that runs through a join does not read the matched instance first. `Count`, `Increment`, and `Decrement` therefore start from zero and replace the stored value: when a join-only event matches, a count of 5 becomes 1. Do not combine these operations in `FromAll` with join-only event types that can match. Mappings that set a value, such as the time of the last event, work as expected.
+
 If the join finds no read model instance, those mappings do not fall back to creating an instance under the event source ID. Keep this in mind when using `FromAll` to count events: a join-only event with no matching instance will not contribute a count.
+
+### Join-only events that match nothing
+
+By default a root join-only event whose join matches no read model instance is dropped. To apply only the `FromAll` mappings in that case, opt in with `WithUnmatchedJoinFallback()`:
+
+<ChronicleClientTabs snippet="projections/declarative/from-all/unmatched-join-fallback" />
+
+- The fallback applies only the `FromAll` mappings, not the join's own mappings, and writes an ordinary keyed instance under the `FromAll` key (the event source id by default).
+- It applies only to the root projection that subscribes to all events, not to children or nested objects.
+- An event type that is also declared in `From` is unaffected, as it already receives the mappings through `From`.
+- It is off by default. Turning it on changes the projection definition, so the projection is replayed.
 
 ## Child events
 

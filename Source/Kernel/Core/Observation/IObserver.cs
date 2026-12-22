@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Observation;
 /// deliberately not part of this grain contract - state transitions are driven from within the observer
 /// implementation, never across a grain reference.
 /// </remarks>
-[Version(18)]
+[Version(19)]
 public interface IObserver : IGrainWithStringKey
 {
     /// <summary>
@@ -507,6 +507,15 @@ public interface IObserver : IGrainWithStringKey
     /// <remarks>Ignored when the replay is now run by another job or when a newer replay holds the observer-wide claim under another epoch. <see cref="JobId.NotSet"/> skips the job check.</remarks>
     /// <returns>Awaitable task.</returns>
     Task ReleaseRefusedReplay(ulong? ownershipEpoch, JobId jobId);
+
+    /// <summary>
+    /// Leaves a replay whose job was removed before it was promoted, keeping the observer at the cursor it had before the replay.
+    /// </summary>
+    /// <param name="ownershipEpoch">The ownership epoch the replay was started under, or null when it carries none.</param>
+    /// <param name="jobId">The replay job reporting the cancellation.</param>
+    /// <remarks>Does nothing when the report is stale, comes from a replaced job, or arrives while no replay is in progress. Progress and failed partitions are left unchanged.</remarks>
+    /// <returns>Awaitable task.</returns>
+    Task ReplayCancelled(ulong? ownershipEpoch, JobId jobId);
 
     /// <summary>
     /// Quarantines a replaying observer whose replay job could not prepare its steps, keeping the replay pending.

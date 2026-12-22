@@ -31,6 +31,9 @@ internal static partial class ProjectionsManagerLogging
     [LoggerMessage(LogLevel.Warning, "Read model definition '{ReadModel}' not found for projection '{Identifier}'")]
     internal static partial void MissingReadModelDefinitionForProjection(this ILogger<ProjectionsManager> logger, ProjectionId identifier, ReadModelIdentifier readModel);
 
+    [LoggerMessage(LogLevel.Warning, "Projection '{Identifier}' has no declaration because it uses a setting the declaration language cannot express")]
+    internal static partial void DeclarationNotExpressible(this ILogger<ProjectionsManager> logger, ProjectionId identifier, Exception exception);
+
     [LoggerMessage(LogLevel.Debug, "All projection definitions in the registration are identical to the registered ones - skipping registration work")]
     internal static partial void AllDefinitionsUnchanged(this ILogger<ProjectionsManager> logger);
 

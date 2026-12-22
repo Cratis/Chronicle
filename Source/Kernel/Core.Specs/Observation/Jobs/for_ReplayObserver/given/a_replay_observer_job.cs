@@ -101,6 +101,10 @@ public class a_replay_observer_job : Specification
         loggerFactory.CreateLogger(Arg.Any<string>()).Returns(NullLogger.Instance);
 
         _observer = Substitute.For<IObserver>();
+        _observer.GetState().Returns(ObserverState.Empty with
+        {
+            ObserverWideClaim = new(ClaimHolderKind.ObserverReplay, _jobId, new(1), EventSequenceNumber.First, [])
+        });
         _observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
         _silo.AddProbe(_ => _observer);
 

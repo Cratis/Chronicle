@@ -54,6 +54,7 @@ public class and_an_audience_is_configured_for_the_store : Specification
         Set("_eventStoreName", new EventStoreName("current"));
         Set("_chronicleOptions", options);
         Set("_clientArtifactsProvider", artifacts);
+        Set("_contributions", ImplicitSubscriptionContributionsForSpecifications.CreateUnsupported());
         Set("<EventTypes>k__BackingField", registry);
         Set("<Reactors>k__BackingField", reactors);
         Set("<Reducers>k__BackingField", Substitute.For<IReducers>());

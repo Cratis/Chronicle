@@ -84,7 +84,8 @@ public interface IBranch
     /// <remarks>
     /// Merging appends the branch's events to its origin with a reference to the event each came from and never changes
     /// what the origin already has. It is rejected as a whole when the origin changed an event source after the branch
-    /// last saw it.
+    /// last saw it, or when an event being merged was appended with an effect receipt, since receipts are not merged.
+    /// Events left out of a selection are deleted when the merge succeeds.
     /// </remarks>
     /// <param name="events">The sequence numbers of the events in the branch's event log to merge; omit to merge every event of every event sequence.</param>
     /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>

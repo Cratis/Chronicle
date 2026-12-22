@@ -24,7 +24,7 @@ public class a_manager_with_shared_definitions : a_projections_manager
         _projectionFactory.Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ReadModelDefinition>())
             .Returns(call =>
             {
-                var projection = Substitute.For<IProjection>();
+                var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
                 projection.DefinitionFingerprint.Returns(ProjectionFactory.DefinitionFingerprintFor(call.Arg<ProjectionDefinition>()));
                 return projection;
             });

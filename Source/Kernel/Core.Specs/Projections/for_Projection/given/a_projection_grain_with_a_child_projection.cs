@@ -54,14 +54,14 @@ public class a_projection_grain_with_a_child_projection : Specification
         _rootKey = new Key("the-root-key", ArrayIndexers.NoIndexers);
         _childKey = new Key("the-child-key", ArrayIndexers.NoIndexers);
 
-        _childProjection = Substitute.For<EngineProjection>();
+        _childProjection = Substitute.For<EngineProjection>().ReleasingEventsAsStored();
         _childProjection.ChildProjections.Returns([]);
         _childProjection.Accepts(Arg.Any<EventType>()).Returns(true);
         _childProjection.GetOperationTypeFor(Arg.Any<EventType>()).Returns(_ => ChildOperationType);
         _childProjection.GetKeyResolverFor(Arg.Any<EventType>())
             .Returns(new KeyResolver((_, _, _) => Task.FromResult<KeyResolverResult>(new ResolvedKey(_childKey))));
 
-        _rootProjection = Substitute.For<EngineProjection>();
+        _rootProjection = Substitute.For<EngineProjection>().ReleasingEventsAsStored();
         _rootProjection.ChildProjections.Returns([_childProjection]);
         _rootProjection.Accepts(Arg.Any<EventType>()).Returns(true);
         _rootProjection.GetOperationTypeFor(Arg.Any<EventType>()).Returns(_ => RootOperationType);
