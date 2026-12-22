@@ -8,17 +8,19 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_ending_a_replay;
 
 public abstract class and_an_earlier_release_left_a_truncated_backup(PostgreSqlFixture fixture) : for_Sink.given.a_postgresql_read_model_with_a_long_container_name(fixture)
 {
-    int? _live;
-    int? _earlierBackup;
-    int? _newBackupAfterRemoval;
-    bool _earlierBackupExistsAfterRemoval;
+    protected int? _live;
+    protected int? _underEarlierName;
+    protected string? _earlierBackupMarkerTable;
+    protected int[] _recoveredCounts;
+    protected bool _earlierNameExistsAfterRemoval;
+    protected int? _newBackupAfterRemoval;
 
     protected override int Length => 55;
 
     protected abstract bool HasCompletionMarker { get; }
 
     // PostgreSQL truncated the logical backup name, so another replay of the same day has the same plain truncation.
-    string EarlierBackupTable => FirstBackup[..63];
+    protected string EarlierBackupTable => FirstBackup[..63];
 
     async Task Establish()
     {
@@ -44,15 +46,27 @@ public abstract class and_an_earlier_release_left_a_truncated_backup(PostgreSqlF
     {
         await Replay(1, SecondBackup);
         _live = await LiveCount();
-        _earlierBackup = await StoredCount(EarlierBackupTable);
+        _underEarlierName = await TableExists(EarlierBackupTable) ? await StoredCount(EarlierBackupTable) : null;
+        _earlierBackupMarkerTable = await BackupTableOf(FirstBackup);
 
         await _sink.Remove(FirstBackup);
-        _earlierBackupExistsAfterRemoval = await TableExists(EarlierBackupTable);
+        _earlierNameExistsAfterRemoval = await TableExists(EarlierBackupTable);
+        _recoveredCounts = await CountsInRecoveryTables();
         _newBackupAfterRemoval = await CountInBackup(SecondBackup);
     }
 
-    [Fact] void should_publish_the_new_replay() => _live.ShouldEqual(1);
-    [Fact] void should_leave_the_earlier_backup_untouched() => _earlierBackup.ShouldEqual(99);
-    [Fact] void should_drop_the_earlier_backup_when_it_is_removed() => _earlierBackupExistsAfterRemoval.ShouldBeFalse();
-    [Fact] void should_keep_the_new_backup() => _newBackupAfterRemoval.ShouldEqual(5);
+    async Task<int[]> CountsInRecoveryTables()
+    {
+        await using var context = OpenInspectionContext();
+        var tables = await context.Database.SqlQuery<string>($"SELECT tablename AS \"Value\" FROM pg_tables WHERE schemaname = current_schema()")
+            .Where(name => name.StartsWith("chronicle_replay_backup_"))
+            .ToArrayAsync();
+        var counts = new List<int>();
+        foreach (var table in tables)
+        {
+            counts.Add((await StoredCount(table))!.Value);
+        }
+
+        return [.. counts];
+    }
 }
