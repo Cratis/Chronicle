@@ -85,6 +85,11 @@ public class ReleaseOrderedMigrator(
             return;
         }
 
+        if (_sqliteHistory is not null)
+        {
+            throw new NotSupportedException("SQLite schema migrations must use MigrateAsync.");
+        }
+
         base.Migrate(targetMigration);
     }
 

@@ -10,14 +10,13 @@ public class and_it_is_cancelled_while_waiting : a_migration_blocked_by_another_
 
     async Task Because()
     {
-        BoundedSqliteHistoryRepository.WaitLimitOverride.Value = TimeSpan.FromSeconds(5);
         using var cancellation = new CancellationTokenSource();
         var cancelOnContention = new OnRejectedLockInsert(1, _ => cancellation.CancelAsync());
-        _failure = await ObserveMigration(MigrateCluster(_database, cancellation.Token, cancelOnContention), cancellation);
-        using var deadline = new CancellationTokenSource(Deadline);
+        _failure = await ObserveMigration(MigrateCluster(_database, cancellation.Token, cancelOnContention), cancellation, _migrationDeadline);
+        using var deadline = new CancellationTokenSource(_migrationDeadline);
         _remainingTimestamp = await ReadLockTimestamp(deadline.Token);
     }
 
     [Fact] void should_propagate_caller_cancellation() => (_failure is OperationCanceledException).ShouldBeTrue();
-    [Fact] void should_leave_the_other_processs_lock_untouched() => _remainingTimestamp.ShouldEqual(_abandonedTimestamp);
+    [Fact] void should_leave_the_other_process_lock_untouched() => _remainingTimestamp.ShouldEqual(_abandonedTimestamp);
 }

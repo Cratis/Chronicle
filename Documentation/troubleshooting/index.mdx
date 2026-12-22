@@ -177,7 +177,9 @@ After an upgrade to 19.172.0 or later, nodes of a MongoDB or SQL cluster that us
 
 ## The kernel can't start because a SQLite migration lock was left behind
 
-The kernel logs that it is waiting for `__EFMigrationsLock` and reports `DatabaseSchemaLockNotAcquired` if it cannot acquire the lock within 60 seconds. The error names the affected SQLite file. This limit does not stop a migration that already holds the lock.
+The kernel logs that it is waiting for `__EFMigrationsLock` and reports `DatabaseSchemaLockNotAcquired` if it cannot acquire the lock within 60 seconds. The error names the affected SQLite file. This limit applies to each acquisition attempt, not to startup retries or to a migration that already holds the lock.
+
+If the error says the file is busy with another writer, wait for the writer to finish. Do not clear the migration lock for that error. If the error instead points to a lock row:
 
 1. Check whether another kernel or tool is using that file. If a migration is still running, let it finish. A timeout alone does not mean the lock was abandoned.
 2. Before clearing an abandoned lock, stop all kernels and close other tools using the affected file. Open that file with a SQLite client and run:
@@ -188,7 +190,9 @@ The kernel logs that it is waiting for `__EFMigrationsLock` and reports `Databas
 
 3. Close the client and start the kernel again. Migrations that did not commit run again.
 
-On graceful shutdown, Chronicle tries to release its own lock once the migration stops using the database. If the migration does not stop within the host's shutdown window, or the process is killed, the row can remain.
+After a migration succeeds, Chronicle retries releasing its own lock for up to 30 seconds. If it still cannot release the lock, it logs the failure and fails that startup attempt; committed migrations remain applied. On the next attempt in the same process, Chronicle can clear the exact row it previously inserted. It does not clear a replacement row.
+
+After a failed or cancelled migration, Chronicle makes a shorter cleanup attempt once the migration stops using the database and preserves the original error. If the migration does not stop within the host's shutdown window, or the process is killed, the row can remain.
 
 ## Events look wrong after a schema change
 

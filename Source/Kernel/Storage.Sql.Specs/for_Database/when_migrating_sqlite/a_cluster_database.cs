@@ -13,14 +13,17 @@ namespace Cratis.Chronicle.Storage.Sql.for_Database.when_migrating_sqlite;
 
 public abstract class a_cluster_database : given.a_sqlite_database
 {
+    protected static readonly TimeSpan _migrationDeadline = TimeSpan.FromSeconds(45);
+
     protected static bool IsLockInsert(DbCommand command) =>
         command.CommandText.StartsWith("INSERT OR IGNORE INTO \"__EFMigrationsLock\"", StringComparison.Ordinal);
 
-    protected static async Task<Exception?> ObserveMigration(Task migration, CancellationTokenSource cancellation)
+    protected static async Task<Exception?> ObserveMigration(Task migration, CancellationTokenSource cancellation, TimeSpan? deadline = null)
     {
+        var bound = deadline ?? Deadline;
         try
         {
-            return await Catch.Exception(() => migration.WaitAsync(Deadline));
+            return await Catch.Exception(() => migration.WaitAsync(bound));
         }
         finally
         {

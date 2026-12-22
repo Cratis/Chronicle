@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Data;
 using System.Globalization;
 using Cratis.Chronicle.Storage.Sql.Schema;
@@ -28,86 +29,57 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
     /// </summary>
     internal static readonly AsyncLocal<TimeSpan?> WaitLimitOverride = new();
 
+    /// <summary>
+    /// Overrides the clock for lock waits and release retries in the current asynchronous flow.
+    /// </summary>
+    internal static readonly AsyncLocal<TimeProvider?> ClockOverride = new();
+
     const int LockCommandTimeoutSeconds = 1;
     static readonly TimeSpan _waitLimit = TimeSpan.FromSeconds(60);
     static readonly TimeSpan _warningDelay = TimeSpan.FromSeconds(5);
-    static readonly TimeSpan _releaseLimit = TimeSpan.FromSeconds(2);
+    static readonly TimeSpan _retryInterval = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan _successfulMigrationReleaseLimit = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan _failedMigrationReleaseLimit = TimeSpan.FromSeconds(2);
+
+    // Only finished migrations whose cleanup failed are eligible for recovery by another context.
+    static readonly ConcurrentDictionary<string, string> _unreleasedLocks = new(StringComparer.Ordinal);
 
     readonly ILogger _logger = options.FindExtension<SchemaModeOptionsExtension>()?.MigrationLogger ?? NullLogger.Instance;
-    string? _ownedTimestamp;
+    OwnedLock? _ownedLock;
     bool _releaseAfterMigration;
 
     SqliteConnection Connection => (SqliteConnection)Dependencies.Connection.DbConnection;
 
     /// <inheritdoc/>
+    public override IMigrationsDatabaseLock AcquireDatabaseLock() =>
+        throw new NotSupportedException("SQLite schema migrations must use MigrateAsync.");
+
+    /// <inheritdoc/>
     public override async Task<IMigrationsDatabaseLock> AcquireDatabaseLockAsync(CancellationToken cancellationToken = default)
     {
         Dependencies.MigrationsLogger.AcquiringMigrationLock();
-        var database = Connection.DataSource;
+        var clock = ClockOverride.Value ?? TimeProvider.System;
         var waitLimit = WaitLimitOverride.Value ?? _waitLimit;
-        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        wait.CancelAfter(waitLimit);
+        var started = clock.GetTimestamp();
         using var warningCancellation = new CancellationTokenSource();
-        var warning = WarnWhileWaiting(database, warningCancellation.Token);
-        DateTimeOffset? observedTimestamp = null;
+        var warning = WarnWhileWaiting(Connection.DataSource, clock, warningCancellation.Token);
 
         try
         {
-            await Dependencies.Connection.OpenAsync(wait.Token);
+            await Dependencies.Connection.OpenAsync(cancellationToken);
             try
             {
-                return await WithShortCommands(TimeLockAcquisition);
+                return await WithShortCommands(() => WaitForLock(clock, started, waitLimit, cancellationToken));
             }
             finally
             {
                 await Dependencies.Connection.CloseAsync();
             }
         }
-        catch (OperationCanceledException) when (wait.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            var observation = observedTimestamp is null ? string.Empty : $" (observed timestamp: {observedTimestamp:O})";
-            var reason = $"waited {waitLimit:c}{observation}. Check that no other kernel or tool is using this SQLite file before clearing the lock. " +
-                $"Only then, if the lock was abandoned, run: DELETE FROM \"{LockTableName}\";";
-            throw new DatabaseSchemaLockNotAcquired(database, LockTableName, reason, DatabaseSchemaLockOutcome.Timeout);
-        }
         finally
         {
             await warningCancellation.CancelAsync();
             await warning;
-        }
-
-        async Task<IMigrationsDatabaseLock> TimeLockAcquisition()
-        {
-            var delay = TimeSpan.FromSeconds(1);
-            var tableReady = false;
-            while (true)
-            {
-                wait.Token.ThrowIfCancellationRequested();
-                try
-                {
-                    if (!tableReady)
-                    {
-                        await EnsureLockTable(wait.Token);
-                        tableReady = true;
-                    }
-
-                    var timestamp = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-                    if (await TryInsertLock(timestamp, wait.Token))
-                    {
-                        _ownedTimestamp = timestamp;
-                        return new OwnedLock(this, timestamp);
-                    }
-
-                    observedTimestamp = await ReadTimestamp(wait.Token) ?? observedTimestamp;
-                }
-                catch (SqliteException exception) when (exception.SqliteErrorCode is 5 or 6)
-                {
-                    // A SQLite writer may also prevent the lock-table commands from running.
-                }
-
-                await Task.Delay(delay, wait.Token);
-                delay *= 2;
-            }
         }
     }
 
@@ -124,10 +96,80 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
     internal async Task ReleaseAfterMigration(bool migrationFailed)
     {
         _releaseAfterMigration = false;
-        if (_ownedTimestamp is { } timestamp)
+        if (_ownedLock is { } ownedLock)
         {
-            await Release(timestamp, migrationFailed);
+            await Release(ownedLock, migrationFailed);
         }
+    }
+
+    static bool IsWriterBusy(SqliteException exception) => exception.SqliteErrorCode is 5 or 6;
+
+    static Task DelayBeforeRetry(TimeProvider clock, long started, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        var remaining = limit - clock.GetElapsedTime(started);
+        return remaining <= TimeSpan.Zero
+            ? Task.CompletedTask
+            : Task.Delay(remaining < _retryInterval ? remaining : _retryInterval, clock, cancellationToken);
+    }
+
+    async Task<IMigrationsDatabaseLock> WaitForLock(TimeProvider clock, long started, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        var databaseFile = Connection.DataSource;
+        DateTimeOffset? observedTimestamp = null;
+        var writerBusy = false;
+        var tableReady = false;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Clip the last delay to the deadline and still try the insert once when it expires.
+            var finalAttempt = clock.GetElapsedTime(started) >= limit;
+            try
+            {
+                if (!tableReady)
+                {
+                    await EnsureLockTable(cancellationToken);
+                    tableReady = true;
+                }
+
+                if (_unreleasedLocks.TryGetValue(databaseFile, out var unreleasedTimestamp))
+                {
+                    await DeleteLock(unreleasedTimestamp, cancellationToken);
+                    _unreleasedLocks.TryRemove(new KeyValuePair<string, string>(databaseFile, unreleasedTimestamp));
+                }
+
+                var timestamp = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+                if (await TryInsertLock(timestamp, cancellationToken))
+                {
+                    _ownedLock = new(this, databaseFile, timestamp);
+                    return _ownedLock;
+                }
+
+                observedTimestamp = await ReadTimestamp(cancellationToken);
+                writerBusy = false;
+            }
+            catch (SqliteException exception) when (IsWriterBusy(exception))
+            {
+                writerBusy = true;
+            }
+
+            if (finalAttempt)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw LockTimeout(databaseFile, limit, writerBusy, observedTimestamp);
+            }
+
+            await DelayBeforeRetry(clock, started, limit, cancellationToken);
+        }
+    }
+
+    DatabaseSchemaLockNotAcquired LockTimeout(string databaseFile, TimeSpan waitLimit, bool writerBusy, DateTimeOffset? observedTimestamp)
+    {
+        var observation = observedTimestamp is null ? string.Empty : $" (observed timestamp: {observedTimestamp:O})";
+        var reason = writerBusy
+            ? $"waited {waitLimit:c}; the SQLite file was busy with another writer"
+            : $"waited {waitLimit:c}{observation}. Check that no other kernel or tool is using this SQLite file before clearing the lock. " +
+                $"Only then, if the lock was abandoned, run: DELETE FROM \"{LockTableName}\";";
+        return new(databaseFile, LockTableName, reason, DatabaseSchemaLockOutcome.Timeout);
     }
 
     async Task EnsureLockTable(CancellationToken cancellationToken)
@@ -147,7 +189,7 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
     {
         var insert = Dependencies.RawSqlCommandBuilder.Build(
             $$"""INSERT OR IGNORE INTO "{{LockTableName}}" ("Id", "Timestamp") VALUES (1, {0}); SELECT changes();""",
-            [new SqliteParameter("$timestamp", timestamp)]);
+            [timestamp]);
         return await insert.RelationalCommand.ExecuteScalarAsync(CommandParameters(insert.ParameterValues), cancellationToken) is 1L;
     }
 
@@ -161,11 +203,11 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
     RelationalCommandParameterObject CommandParameters(IReadOnlyDictionary<string, object?>? parameters = null) =>
         new(Dependencies.Connection, parameters, null, Dependencies.CurrentContext.Context, Dependencies.CommandLogger, CommandSource.Migrations);
 
-    async Task WarnWhileWaiting(string database, CancellationToken cancellationToken)
+    async Task WarnWhileWaiting(string database, TimeProvider clock, CancellationToken cancellationToken)
     {
         try
         {
-            await Task.Delay(_warningDelay, cancellationToken);
+            await Task.Delay(_warningDelay, clock, cancellationToken);
             DatabaseLogging.WaitingForSqliteMigrationLock(_logger, LockTableName, database);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -173,57 +215,90 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
         }
     }
 
-    async Task Release(string timestamp, bool migrationFailed)
+    async Task Release(OwnedLock ownedLock, bool migrationFailed)
     {
-        if (_ownedTimestamp != timestamp)
+        if (_ownedLock != ownedLock)
         {
             return;
         }
 
-        _ownedTimestamp = null;
-        var database = Connection.DataSource;
-        using var deadline = new CancellationTokenSource(_releaseLimit);
+        var limit = migrationFailed ? _failedMigrationReleaseLimit : _successfulMigrationReleaseLimit;
         try
         {
-            if (Dependencies.Connection.CurrentTransaction is not null)
-            {
-                throw new InvalidOperationException("The SQLite migration transaction is still attached to the connection.");
-            }
-
-            // Open directly so the normal connection interceptor's WAL setup and long busy timeout do not run during cleanup.
-            var openedHere = Connection.State == ConnectionState.Closed;
-            if (openedHere)
-            {
-                await Connection.OpenAsync(deadline.Token).ConfigureAwait(false);
-            }
-
-            try
-            {
-                await WithShortCommands(async () =>
-                {
-                    await using var delete = Connection.CreateCommand();
-                    delete.CommandTimeout = LockCommandTimeoutSeconds;
-                    delete.CommandText = """DELETE FROM "__EFMigrationsLock" WHERE "Id" = 1 AND "Timestamp" = $timestamp;""";
-                    delete.Parameters.AddWithValue("$timestamp", timestamp);
-                    return await delete.ExecuteNonQueryAsync(deadline.Token).ConfigureAwait(false);
-                }).ConfigureAwait(false);
-            }
-            finally
-            {
-                if (openedHere)
-                {
-                    await Connection.CloseAsync().ConfigureAwait(false);
-                }
-            }
+            await DeleteAfterUnwind(ownedLock, limit).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            DatabaseLogging.CouldNotReleaseSqliteMigrationLock(_logger, LockTableName, database, exception);
+            if (_ownedLock == ownedLock && !string.IsNullOrEmpty(ownedLock.DatabaseFile))
+            {
+                _unreleasedLocks[ownedLock.DatabaseFile] = ownedLock.Timestamp;
+            }
+
+            DatabaseLogging.CouldNotReleaseSqliteMigrationLock(_logger, LockTableName, ownedLock.DatabaseFile, exception);
             if (!migrationFailed)
             {
                 throw;
             }
         }
+    }
+
+    async Task DeleteAfterUnwind(OwnedLock ownedLock, TimeSpan limit)
+    {
+        if (Dependencies.Connection.CurrentTransaction is not null)
+        {
+            throw new InvalidOperationException("The SQLite migration transaction is still attached to the connection.");
+        }
+
+        // Open directly so the normal connection interceptor's WAL setup and long busy timeout do not run during cleanup.
+        var openedHere = Connection.State == ConnectionState.Closed;
+        if (openedHere)
+        {
+            await Connection.OpenAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await WithShortCommands(() => DeleteWithRetry(ownedLock, limit)).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (openedHere)
+            {
+                await Connection.CloseAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    async Task<int> DeleteWithRetry(OwnedLock ownedLock, TimeSpan limit)
+    {
+        var clock = ClockOverride.Value ?? TimeProvider.System;
+        var started = clock.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                var deleted = await DeleteLock(ownedLock.Timestamp, CancellationToken.None).ConfigureAwait(false);
+                _ownedLock = null; // Zero also means our exact row is no longer present.
+                return deleted;
+            }
+            catch (SqliteException exception) when (IsWriterBusy(exception))
+            {
+                await DelayBeforeRetry(clock, started, limit, CancellationToken.None).ConfigureAwait(false);
+                if (clock.GetElapsedTime(started) >= limit)
+                {
+                    throw;
+                }
+            }
+        }
+    }
+
+    async Task<int> DeleteLock(string timestamp, CancellationToken cancellationToken)
+    {
+        await using var delete = Connection.CreateCommand();
+        delete.CommandTimeout = LockCommandTimeoutSeconds;
+        delete.CommandText = """DELETE FROM "__EFMigrationsLock" WHERE "Id" = 1 AND "Timestamp" = $timestamp;""";
+        delete.Parameters.AddWithValue("$timestamp", timestamp);
+        return await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     async Task<T> WithShortCommands<T>(Func<Task<T>> run)
@@ -253,9 +328,13 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
         }
     }
 
-    sealed class OwnedLock(BoundedSqliteHistoryRepository repository, string timestamp) : IMigrationsDatabaseLock
+    sealed class OwnedLock(BoundedSqliteHistoryRepository repository, string databaseFile, string timestamp) : IMigrationsDatabaseLock
     {
         public IHistoryRepository HistoryRepository => repository;
+
+        public string DatabaseFile => databaseFile;
+
+        public string Timestamp => timestamp;
 
         public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
@@ -264,7 +343,7 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
             // EF can dispose the lock before rolling back its transaction, or skip disposal on early failures.
             if (!repository._releaseAfterMigration)
             {
-                await repository.Release(timestamp, migrationFailed: false).ConfigureAwait(false);
+                await repository.Release(this, migrationFailed: false).ConfigureAwait(false);
             }
         }
     }

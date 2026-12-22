@@ -13,6 +13,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Storage.Sql.for_Database.given;
@@ -27,6 +29,8 @@ public class a_sqlite_database : Specification
     protected string _directory;
     readonly List<Task> _operations = [];
     ServiceProvider _services;
+
+    protected virtual ILogger<Database> MigrationLogger => NullLogger<Database>.Instance;
 
     protected static SemaphoreSlim MigrationSemaphore(string connectionString)
     {
@@ -45,7 +49,7 @@ public class a_sqlite_database : Specification
             await connection.OpenAsync();
         }
 
-        _services = new ServiceCollection().AddSingleton(_readModelMigrator).BuildServiceProvider();
+        _services = new ServiceCollection().AddSingleton(_readModelMigrator).AddSingleton(MigrationLogger).BuildServiceProvider();
         _database = CreateDatabase();
     }
 
