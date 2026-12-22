@@ -14,9 +14,13 @@ public class when_the_serving_settings_check_fails_during_a_denial : given.a_dia
         await _serve.WhenCalls(1);
         _clock.Advance(_timing.DeniedBackoff - TimeSpan.FromSeconds(1));
         _registry.GetBindings().Returns(_ => Task.FromException<IReadOnlyList<FederationBindingState>>(new InvalidOperationException("The binding store is unavailable")));
+        _registry.ClearReceivedCalls();
     }
 
     async Task Because() => _delay = await _dialPump.Step(CancellationToken.None);
+
+    [Fact] void should_attempt_to_read_the_binding() =>
+        _registry.ReceivedCalls().Count(_ => _.GetMethodInfo().Name == nameof(IFederationRegistry.GetBindings)).ShouldEqual(1);
 
     [Fact] void should_keep_serving_on_the_same_connection() =>
         (_serve.CallTokens().Single().IsCancellationRequested, _dialClients.Closed).ShouldEqual((false, 0));
