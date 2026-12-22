@@ -57,8 +57,11 @@ public class ObserverService(
 
     /// <inheritdoc/>
     public Task ResumeReplayFor(ObserverDetails observerDetails) => Run(observerDetails, true, () =>
-        _replays.Open(observerDetails, resume: true, () =>
-            Task.WhenAll(replayHandlers.Select(handler => handler.ResumeReplayFor(observerDetails)))));
+        _replays.Open(
+            observerDetails,
+            resume: true,
+            () => Task.WhenAll(replayHandlers.Select(handler => handler.ResumeReplayFor(observerDetails))),
+            RebuildsReadModel(observerDetails) ? EnsureReplayResumed : null));
 
     /// <inheritdoc/>
     public async Task EndReplayFor(ObserverDetails observerDetails) => _ = await TryFinalizeReplayFor(observerDetails);
@@ -194,6 +197,22 @@ public class ObserverService(
             if (result.TryGetError(out var error) && error != ICanHandleReplayForObserver.Error.CannotHandle)
             {
                 throw new ReplayInitializationFailed(error);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refuses to resume a replay if an applicable handler could not reopen it.
+    /// </summary>
+    /// <param name="results">The results returned by the replay handlers.</param>
+    /// <exception cref="InvalidOperationException">An applicable replay handler failed to resume.</exception>
+    internal static void EnsureReplayResumed(IEnumerable<Result<ICanHandleReplayForObserver.Error>> results)
+    {
+        foreach (var result in results)
+        {
+            if (result.TryGetError(out var error) && error != ICanHandleReplayForObserver.Error.CannotHandle)
+            {
+                throw new InvalidOperationException($"Could not resume observer replay: {error}");
             }
         }
     }

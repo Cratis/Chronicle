@@ -39,6 +39,14 @@ Replay has an additional boundary: only replayable observers can replay, and rea
 
 For a projection, a full replay rebuilds the read model. Projections with `Global` or `Both` scope reject namespace-local replay because their read-model storage is shared across namespaces and needs a coordinated rebuild. For supported replays, follow [Rebuild a read model](/chronicle/scenarios/rebuild-a-read-model/), then check the job result and the resulting data. Request acceptance is not evidence that the rebuild has completed.
 
+### Interrupted full replays
+
+A projection or reducer replay does not start over in the same job. If Chronicle can establish from the complete saved plan that none of the steps started, and a replacement is allowed to start, it marks the interrupted job `Failed`. The observer can then start a fresh job. If a step may have started, the existing job can resume only with its replay context. Missing or unreadable context leaves the job held rather than starting a second rebuild. Starting a replacement can also be blocked while projection-generation initialization is in progress.
+
+Inspect the warning and the recorded job and step states with [`jobs get`](/cli/chronicle/jobs/). A `Stopped` status does not establish that all earlier work has finished. Before removing a held job, stop or restart every silo that ran it. Removing the job alone does not drain its work.
+
+The stored step check is not a dispatch barrier. A start call already in flight can reach a step after the check. Generation initialization can also begin between the replacement check and the new job's admission check. Neither window is bounded by the observer watchdog interval.
+
 ## From application code
 
 A client can also retry a failed reactor partition or clear its quarantine programmatically. See [Retry one reactor partition from a client](/chronicle/troubleshooting/#retry-one-reactor-partition-from-a-client).

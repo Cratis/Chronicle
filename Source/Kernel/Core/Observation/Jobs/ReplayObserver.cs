@@ -225,6 +225,19 @@ public partial class ReplayObserver(
         }
 
         await EnsureReplaySupported();
+        try
+        {
+            if (!await CheckRecovery())
+            {
+                return false;
+            }
+        }
+        catch (Exception exception) when (exception is GenerationInitializationReplayNotSupported or ReplayResumeHeld)
+        {
+            WarnReplayHeld(exception);
+            return false;
+        }
+
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
         if (!await observer.IsSubscribed())
         {
@@ -255,9 +268,23 @@ public partial class ReplayObserver(
     /// </para>
     /// </remarks>
     /// <exception cref="ObserverDidNotEnterReplay">The observer did not enter replay with this job.</exception>
+    /// <exception cref="InvalidOperationException">The replay is held or has been failed so it can start again with a new job.</exception>
     protected override async Task OnBeforeResumingJobSteps()
     {
         await EnsureReplaySupported();
+        try
+        {
+            if (!await CheckRecovery())
+            {
+                throw new InvalidOperationException(RestartInterruptedReplay);
+            }
+        }
+        catch (Exception exception) when (exception is GenerationInitializationReplayNotSupported or ReplayResumeHeld)
+        {
+            WarnReplayHeld(exception);
+            throw;
+        }
+
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
         var observerState = await observer.GetState();
         if (observerState.RunningState != ObserverRunningState.Replaying)
@@ -269,7 +296,16 @@ public partial class ReplayObserver(
             }
         }
 
-        await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
+        try
+        {
+            await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
+        }
+        catch (Exception exception) when (ObserverService.RebuildsReadModel(State.ObserverDetails) && exception is not OperationCanceledException)
+        {
+            WarnReplayHeld(exception);
+            throw;
+        }
+
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
