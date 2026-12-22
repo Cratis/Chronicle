@@ -45,10 +45,22 @@ public partial class Sink
     static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
         eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined() && !IsMultiWrite(changeset.Changes);
 
+    /// <summary>
+    /// Finds the table of applied positions the way the unqualified ledger statements do. The database may resolve that name outside
+    /// the current schema, and missing the table there would leave positions that suppress the events of a rebuild.
+    /// </summary>
+    /// <param name="context">The context whose connection resolves the name.</param>
+    /// <returns>True when the ledger statements would find the table; otherwise false.</returns>
     static Task<bool> HasAppliedPositionsTable(ReadModelDbContext context)
     {
         var table = context.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!;
-        return TableExists(context.Database, context.Database.GetDatabaseType(), table);
+        var databaseType = context.Database.GetDatabaseType();
+        return databaseType switch
+        {
+            DatabaseType.PostgreSql => context.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" WHERE to_regclass(quote_ident({table}::text)) IS NOT NULL").AnyAsync(),
+            DatabaseType.SqlServer => context.Database.SqlQuery<int>($"SELECT 1 AS [Value] WHERE OBJECT_ID(QUOTENAME({table})) IS NOT NULL").AnyAsync(),
+            _ => TableExists(context.Database, databaseType, table)
+        };
     }
 
     static Task<int> DeleteAppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel)
