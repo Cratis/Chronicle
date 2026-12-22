@@ -62,6 +62,16 @@ public class when_selecting_a_write_mode_for_root_joins : given.a_save_changes_s
         await sink.Received(1).ApplyRootJoinChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), writer);
     }
 
+    [Fact]
+    public async Task should_write_to_a_capable_sink_that_keeps_no_positions()
+    {
+        _projection.SupportsExactlyOnceJoinWrites.Returns(true);
+        _projection.EventSequenceId.Returns(EventSequenceId.Log);
+        var step = new SaveChanges(NullSink.Instance, Substitute.For<IChangesetStorage>(), true, _logger);
+
+        (await Catch.Exception(() => step.Perform(_projection, _context))).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(true, true, false, SinkWriteMode.ExactlyOnceRootJoins)]
     [InlineData(true, true, true, SinkWriteMode.ExactlyOnceRootJoins)]

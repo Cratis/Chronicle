@@ -251,8 +251,11 @@ public interface ISink
     /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
     /// <param name="writer">The projection and sequence owning the applied position.</param>
     /// <returns>The write result.</returns>
+    /// <remarks>
+    /// A sink that keeps no root-join positions, because its writes are idempotent or never stored, can use the default implementation.
+    /// </remarks>
     Task<SinkWriteResult> ApplyRootJoinChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, ProjectionSinkWriter writer) =>
-        throw new NotSupportedException();
+        ApplyChangesWithResult(key, changeset, eventSequenceNumber, SinkWriteMode.ExactlyOnceRootJoins);
 
     /// <summary>
     /// Begin bulk operation mode.
