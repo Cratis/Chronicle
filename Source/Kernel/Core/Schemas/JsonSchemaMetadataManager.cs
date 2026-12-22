@@ -125,6 +125,30 @@ public partial class JsonSchemaMetadataManager(
     }
 
     /// <inheritdoc/>
+    public async Task<JsonObject> WithholdErased(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
+    {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
+        if (!schema.HasSchemaMetadata())
+        {
+            return json;
+        }
+
+        var result = (json.DeepClone() as JsonObject)!;
+        try
+        {
+            // Strict, so that a failure never turns into an empty value.
+            await HandleActionFor(schema, identifier, result, SchemaMetadataActionFailed.ReleaseAction, async (handler, subject, value) => await handler.WithholdErased(eventStore, keysNamespace, subject, value), strictRelease: true);
+        }
+        catch (Exception error) when (Events.ProtectedContentUnavailable.IsCausedByKeyStore(error))
+        {
+            // Without the identifier or the store's own failure, so the read error carries no content.
+            throw new EncryptionKeyFenceUnavailable(new InvalidOperationException("The key store could not answer."));
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc/>
     public async Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
         var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);

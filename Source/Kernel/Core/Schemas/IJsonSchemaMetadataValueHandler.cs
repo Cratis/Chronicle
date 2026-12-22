@@ -113,4 +113,14 @@ public interface IJsonSchemaMetadataValueHandler
     /// <returns>The released or confirmed erased value.</returns>
     Task<JsonNode> ReleaseStrict(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
         Release(eventStore, eventStoreNamespace, identifier, value);
+
+    /// <summary>
+    /// Empty an already released value when its owner has been erased. Reads only; never creates a key.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace holding the keys.</param>
+    /// <param name="identifier">The identifier that owns the value.</param>
+    /// <param name="value">The plain value.</param>
+    /// <returns>The value, or an empty string when it must be withheld.</returns>
+    Task<JsonNode> WithholdErased(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) => Task.FromResult(value);
 }

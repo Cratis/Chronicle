@@ -54,6 +54,12 @@ public class PIICompliancePropertyValueHandler(
         (await ApplyReportingKey(eventStore, eventStoreNamespace, identifier, value)).Value;
 
     /// <inheritdoc/>
+    public async Task<JsonNode> WithholdErased(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
+        await ReleaseKeys.GetErasureForRelease(encryptionKeyStore, eventStore, eventStoreNamespace, identifier) is { NewKeyAllowed: false }
+            ? JsonValue.Create(string.Empty)
+            : value;
+
+    /// <inheritdoc/>
     public ProtectionKeyLocation KeyLocationFor(string identifier) => new(ProtectionKind.Pii, identifier);
 
     /// <inheritdoc/>

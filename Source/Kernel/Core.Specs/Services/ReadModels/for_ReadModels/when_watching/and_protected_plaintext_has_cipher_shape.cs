@@ -89,7 +89,9 @@ public class and_protected_plaintext_has_cipher_shape : given.all_dependencies
             _materializedReadModels,
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
-            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>());
+            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
+        _eventCompliance,
+        _eventGenerationRelease);
     }
 
     async Task Because()

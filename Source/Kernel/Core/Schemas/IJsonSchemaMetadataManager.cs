@@ -76,6 +76,17 @@ public interface IJsonSchemaMetadataManager
     Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json);
 
     /// <summary>
+    /// Empty the already released values whose owner has been erased. Reads only; never creates a key.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="schema">The schema describing the content.</param>
+    /// <param name="identifier">The identifier that owns the values.</param>
+    /// <param name="json">The plain content.</param>
+    /// <returns>The content with withheld values emptied.</returns>
+    Task<JsonObject> WithholdErased(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json);
+
+    /// <summary>
     /// Releases display content and reports confirmed erased paths in that content, not an erasure audit.
     /// </summary>
     /// <param name="eventStore">The event store.</param>

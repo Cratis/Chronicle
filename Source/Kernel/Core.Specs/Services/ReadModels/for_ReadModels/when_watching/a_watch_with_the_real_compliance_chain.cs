@@ -89,7 +89,9 @@ public class a_watch_with_the_real_compliance_chain : given.all_dependencies
             _materializedReadModels,
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
-            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>());
+            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
+        _eventCompliance,
+        _eventGenerationRelease);
     }
 
     protected async Task Push(JsonObject document, ReadModelChangeContext change)

@@ -42,6 +42,7 @@ public class all_dependencies : Specification
     protected IReadModelsCompliance _complianceHelper;
     protected IMaterializedReadModelStore _materializedReadModels;
     protected IEventCompliance _eventCompliance;
+    protected IEventGenerationRelease _eventGenerationRelease;
     protected IReducerMediator _reducerMediator;
     protected IProjectionChangesetMediator _changesetMediator;
     protected ILocalSiloDetails _localSiloDetails;
@@ -90,6 +91,9 @@ public class all_dependencies : Specification
         _reducerMediator = Substitute.For<IReducerMediator>();
         _changesetMediator = Substitute.For<IProjectionChangesetMediator>();
         _eventCompliance = Substitute.For<IEventCompliance>();
+        _eventCompliance.ReleaseForDelivery(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, Cratis.Chronicle.Concepts.EventTypes.EventTypeSchema>>())
+            .Returns(callInfo => Task.FromResult(callInfo.Arg<IEnumerable<AppendedEvent>>().ToArray()));
+        _eventGenerationRelease = Substitute.For<IEventGenerationRelease>();
         _complianceHelper = Substitute.For<IReadModelsCompliance>();
 
         // The materialized store is exercised for real over the mocked sink and compliance helper — it is the
@@ -115,6 +119,14 @@ public class all_dependencies : Specification
             Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult(callInfo.ArgAt<ExpandoObject>(3)));
 
+        _complianceHelper.WithholdErased(
+            Arg.Any<EventStoreName>(),
+            Arg.Any<EventStoreNamespaceName>(),
+            Arg.Any<JsonSchema>(),
+            Arg.Any<string>(),
+            Arg.Any<ExpandoObject>())
+            .Returns(callInfo => Task.FromResult(callInfo.ArgAt<ExpandoObject>(4)));
+
         ConfigureJsonCompliance();
 
         _service = CreateService(Substitute.For<IReadModelSinkProvenance>());
@@ -132,7 +144,9 @@ public class all_dependencies : Specification
         _materializedReadModels,
         new JsonSerializerOptions(),
         NamespaceCasingContext.Create(),
-        provenance);
+        provenance,
+        _eventCompliance,
+        _eventGenerationRelease);
 
     void ConfigureJsonCompliance()
     {

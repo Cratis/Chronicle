@@ -91,4 +91,20 @@ public interface IReadModelsCompliance
         EventStoreNamespaceName eventStoreNamespace,
         JsonSchema schema,
         IEnumerable<ExpandoObject> instances);
+
+    /// <summary>
+    /// Empty the values of a plain instance whose owner has been erased. Reads only; never creates a key.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="schema">The read model schema.</param>
+    /// <param name="identifier">The owner when the instance names none.</param>
+    /// <param name="instance">The plain instance.</param>
+    /// <returns>The instance with withheld values emptied.</returns>
+    Task<ExpandoObject> WithholdErased(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        string identifier,
+        ExpandoObject instance);
 }

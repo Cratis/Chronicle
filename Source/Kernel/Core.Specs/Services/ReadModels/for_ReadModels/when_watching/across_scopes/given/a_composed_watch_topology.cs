@@ -69,7 +69,9 @@ public class a_composed_watch_topology : for_ReadModels.given.all_dependencies
             _materializedReadModels,
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
-            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>());
+            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
+        _eventCompliance,
+        _eventGenerationRelease);
         _service = _readModels;
     }
 

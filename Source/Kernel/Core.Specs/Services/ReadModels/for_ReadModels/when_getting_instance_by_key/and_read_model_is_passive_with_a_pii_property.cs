@@ -79,7 +79,9 @@ public class and_read_model_is_passive_with_a_pii_property : given.all_dependenc
             _materializedReadModels,
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
-            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>());
+            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
+        _eventCompliance,
+        _eventGenerationRelease);
     }
 
     async Task Because() => _exception = await Catch.Exception(async () => _result = await _service.GetInstanceByKey(new()

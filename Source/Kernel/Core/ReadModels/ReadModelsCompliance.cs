@@ -72,6 +72,35 @@ public class ReadModelsCompliance(
     }
 
     /// <inheritdoc/>
+    public async Task<ExpandoObject> WithholdErased(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        string identifier,
+        ExpandoObject instance)
+    {
+        if (!schema.HasSchemaMetadata())
+        {
+            return instance;
+        }
+
+        var dict = (IDictionary<string, object?>)instance;
+        var defaultSubject = dict.TryGetValue(WellKnownProperties.Subject, out var storedSubject) && storedSubject?.ToString() is { Length: > 0 } subjectName
+            ? subjectName
+            : identifier;
+        var subjects = dict.TryGetValue(WellKnownProperties.Subjects, out var storedSubjects)
+            ? ReadModelSubjects.From(storedSubjects)
+            : [];
+
+        var withheld = await HandleBySubject(
+            expandoObjectConverter.ToJsonObject(instance, schema),
+            defaultSubject,
+            subjects,
+            (subject, slice) => complianceManager.WithholdErased(eventStore, eventStoreNamespace, schema, subject, slice));
+        return expandoObjectConverter.ToExpandoObject(withheld, schema);
+    }
+
+    /// <inheritdoc/>
     public async Task<JsonObject> ReleaseJson(
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,

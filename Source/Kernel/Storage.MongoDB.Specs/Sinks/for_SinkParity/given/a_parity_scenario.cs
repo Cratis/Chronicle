@@ -241,6 +241,9 @@ public abstract class a_parity_scenario(MongoDBFixture fixture) : Specification
 
     sealed class PassthroughReadModelsCompliance : IReadModelsCompliance
     {
+        public Task<ExpandoObject> WithholdErased(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, ExpandoObject instance) =>
+            Task.FromResult(instance);
+
         public Task<ExpandoObject> Apply(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, ExpandoObject instance) =>
             Task.FromResult(instance);
 

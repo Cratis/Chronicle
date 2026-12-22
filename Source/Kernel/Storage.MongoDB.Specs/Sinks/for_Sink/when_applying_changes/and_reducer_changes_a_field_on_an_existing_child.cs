@@ -173,6 +173,9 @@ public class and_reducer_changes_a_field_on_an_existing_child(context ctx) : ICl
 
         sealed class PassthroughReadModelsCompliance : IReadModelsCompliance
         {
+            public Task<ExpandoObject> WithholdErased(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, ExpandoObject instance) =>
+                Task.FromResult(instance);
+
             public Task<ExpandoObject> Apply(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, ExpandoObject instance) =>
                 Task.FromResult(instance);
 

@@ -9,12 +9,14 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
@@ -48,6 +50,8 @@ namespace Cratis.Chronicle.Services.ReadModels;
 /// <param name="jsonSerializerOptions">The JSON serializer options.</param>
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
 /// <param name="provenance">The database provenance coordinator.</param>
+/// <param name="eventCompliance">The <see cref="IEventCompliance"/> for releasing events handed to a client reducer.</param>
+/// <param name="eventGenerationRelease">The release boundary for reducers with pinned generations.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>
 internal sealed class ReadModels(
     IGrainFactory grainFactory,
@@ -62,6 +66,8 @@ internal sealed class ReadModels(
     JsonSerializerOptions jsonSerializerOptions,
     INamespaceCasing namespaceCasing,
     IReadModelSinkProvenance provenance,
+    IEventCompliance eventCompliance,
+    IEventGenerationRelease eventGenerationRelease,
     IRegistrationTelemetry? telemetry = null) : IReadModels
 {
     /// <summary>
@@ -355,6 +361,7 @@ internal sealed class ReadModels(
             request.EventStore,
             request.Namespace,
             request.EventSequenceId,
+            reducerContext.Subscription,
             eventSourceId: request.ReadModelKey,
             eventTypes: reducerContext.EventTypes);
 
@@ -378,15 +385,16 @@ internal sealed class ReadModels(
         }
 
         var readModelSchema = (await storage.GetEventStore(request.EventStore).ReadModels.Get(definition.Identifier)).GetSchemaForLatestGeneration();
-        var decrypted = await complianceHelper.Release(
+        var withheld = await complianceHelper.WithholdErased(
             request.EventStore,
             request.Namespace,
             readModelSchema,
+            reducerEvents.Count > 0 ? reducerEvents[0].Context.ResolveComplianceIdentifier(request.ReadModelKey) : request.ReadModelKey,
             reduceResult.ReadModelState);
 
         return new GetInstanceByKeyResponse
         {
-            ReadModel = expandoObjectConverter.ToJsonObject(decrypted, readModelSchema).ToJsonString(jsonSerializerOptions),
+            ReadModel = expandoObjectConverter.ToJsonObject(withheld, readModelSchema).ToJsonString(jsonSerializerOptions),
             ProjectedEventsCount = (ulong)reducerEvents.Count,
             LastHandledEventSequenceNumber = reduceResult.ObserverResult.LastSuccessfulObservation
         };
@@ -416,6 +424,7 @@ internal sealed class ReadModels(
                 request.EventStore,
                 request.Namespace,
                 request.EventSequenceId,
+                reducerContext.Subscription,
                 eventTypes: reducerContext.EventTypes,
                 eventCount: request.EventCount);
 
@@ -443,20 +452,21 @@ internal sealed class ReadModels(
                     continue;
                 }
 
+                var identifier = eventsForPartition[0].Context.ResolveComplianceIdentifier(eventSourceId);
                 var dictionary = (IDictionary<string, object?>)reduceResult.ReadModelState;
-                var subject = GetOrInferSubject(dictionary);
-                if (!string.IsNullOrWhiteSpace(subject))
+                if (!dictionary.TryGetValue(WellKnownProperties.Subject, out var storedSubject) || string.IsNullOrWhiteSpace(storedSubject?.ToString()))
                 {
-                    dictionary[WellKnownProperties.Subject] = subject;
+                    dictionary[WellKnownProperties.Subject] = identifier;
                 }
 
-                var decrypted = await complianceHelper.Release(
+                var withheld = await complianceHelper.WithholdErased(
                     request.EventStore,
                     request.Namespace,
                     readModelSchema,
+                    identifier,
                     reduceResult.ReadModelState);
 
-                reducedReadModels.Add(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema).ToJsonString(jsonSerializerOptions));
+                reducedReadModels.Add(expandoObjectConverter.ToJsonObject(withheld, readModelSchema).ToJsonString(jsonSerializerOptions));
             }
 
             return new GetAllInstancesResponse
@@ -786,13 +796,14 @@ internal sealed class ReadModels(
         }
 
         var eventTypes = await observer.GetEventTypes();
-        return new ConnectedReducerContext(reducerId, connectedClient.ConnectionId, eventTypes);
+        return new ConnectedReducerContext(reducerId, connectedClient.ConnectionId, eventTypes, subscription);
     }
 
     async Task<List<AppendedEvent>> GetEventsForReducer(
         string eventStoreName,
         string namespaceName,
         string eventSequenceId,
+        ObserverSubscription subscription,
         EventSourceId? eventSourceId = default,
         IEnumerable<EventType>? eventTypes = default,
         ulong? eventCount = default)
@@ -826,7 +837,22 @@ internal sealed class ReadModels(
             }
         }
 
-        return events;
+        return await ReleaseForReducer(eventStoreName, subscription, events);
+    }
+
+    // The same release as live delivery to a client reducer: values in the clear, erased and redacted history withheld.
+    async Task<List<AppendedEvent>> ReleaseForReducer(string eventStoreName, ObserverSubscription subscription, List<AppendedEvent> events)
+    {
+        var eventTypes = storage.GetEventStore(eventStoreName).EventTypes;
+        if (subscription.GenerationDelivery == EventGenerationDelivery.Pinned)
+        {
+            var pinnedSchemas = (await eventTypes.GetFor(subscription.EventTypes)).ToDictionary(_ => _.Type);
+            return [.. await eventGenerationRelease.ReleaseForDelivery(eventStoreName, subscription.EventTypes, pinnedSchemas, events)];
+        }
+
+        var schemas = new Dictionary<EventType, EventTypeSchema>();
+        await eventTypes.EnsureSchemasFor(schemas, events);
+        return [.. await eventCompliance.ReleaseForDelivery(events, schemas)];
     }
 
     async Task<ReducerSubscriberResult> ReduceWithConnectedClient(
@@ -944,5 +970,5 @@ internal sealed class ReadModels(
         }
     }
 
-    record ConnectedReducerContext(ReducerId ReducerId, ConnectionId ConnectionId, IEnumerable<EventType> EventTypes);
+    record ConnectedReducerContext(ReducerId ReducerId, ConnectionId ConnectionId, IEnumerable<EventType> EventTypes, ObserverSubscription Subscription);
 }
