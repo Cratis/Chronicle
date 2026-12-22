@@ -1,9 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reactive.Concurrency;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using Cratis.Chronicle.Configuration;
+using Cratis.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Servers;
@@ -11,15 +14,43 @@ namespace Cratis.Chronicle.Servers;
 /// <summary>
 /// Represents the cluster-wide view of running server instances and their live resource usage.
 /// </summary>
-/// <param name="grainFactory"><see cref="IGrainFactory"/> to get grains with.</param>
-/// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <remarks>
-/// This is a live snapshot only - no history is persisted. Every call re-asks the cluster and every
-/// silo's process for current numbers, there is nothing to replay or chart over time yet.
+/// This is a live snapshot only - no history is persisted. Nothing is polled while nobody observes; every
+/// observer on this silo shares the same poll, so watching costs the same no matter how many are watching.
 /// </remarks>
-public sealed class ServerInstancesQuery(IGrainFactory grainFactory, IOptions<ChronicleOptions> options)
+[Singleton]
+public sealed class ServerInstancesQuery
 {
-    readonly TimeSpan _observeInterval = TimeSpan.FromSeconds(options.Value.Servers.ObserveIntervalSeconds);
+    readonly IGrainFactory _grainFactory;
+    readonly ILogger<ServerInstancesQuery> _logger;
+    readonly IScheduler _scheduler;
+    readonly IObservable<IEnumerable<ServerInstanceDetails>> _snapshots;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ServerInstancesQuery"/> class.
+    /// </summary>
+    /// <param name="grainFactory"><see cref="IGrainFactory"/> to get grains with.</param>
+    /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
+    /// <param name="logger"><see cref="ILogger{ServerInstancesQuery}"/> for logging.</param>
+    public ServerInstancesQuery(IGrainFactory grainFactory, IOptions<ChronicleOptions> options, ILogger<ServerInstancesQuery> logger)
+        : this(grainFactory, options, logger, TaskPoolScheduler.Default)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ServerInstancesQuery"/> class with a specific scheduler.
+    /// </summary>
+    /// <param name="grainFactory"><see cref="IGrainFactory"/> to get grains with.</param>
+    /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
+    /// <param name="logger"><see cref="ILogger{ServerInstancesQuery}"/> for logging.</param>
+    /// <param name="scheduler">The <see cref="IScheduler"/> that paces the polls and delivers the snapshots.</param>
+    internal ServerInstancesQuery(IGrainFactory grainFactory, IOptions<ChronicleOptions> options, ILogger<ServerInstancesQuery> logger, IScheduler scheduler)
+    {
+        _grainFactory = grainFactory;
+        _logger = logger;
+        _scheduler = scheduler;
+        _snapshots = ShareSnapshots(TimeSpan.FromSeconds(options.Value.Servers.ObserveIntervalSeconds));
+    }
 
     /// <summary>
     /// Gets every running server instance (silo) in the cluster, with a live snapshot of its CPU and memory usage.
@@ -33,7 +64,7 @@ public sealed class ServerInstancesQuery(IGrainFactory grainFactory, IOptions<Ch
     /// </remarks>
     public async Task<IEnumerable<ServerInstanceDetails>> GetAll()
     {
-        var management = grainFactory.GetGrain<IManagementGrain>(0);
+        var management = _grainFactory.GetGrain<IManagementGrain>(0);
         var hosts = await management.GetHosts(onlyActive: true);
         return await Task.WhenAll(hosts.Select(host => GetInstance(host.Key, host.Value)));
     }
@@ -44,32 +75,72 @@ public sealed class ServerInstancesQuery(IGrainFactory grainFactory, IOptions<Ch
     /// </summary>
     /// <param name="cancellationToken"><see cref="CancellationToken"/> for cancelling the observation.</param>
     /// <returns>An observable of collections of <see cref="ServerInstanceDetails"/>.</returns>
-    public IObservable<IEnumerable<ServerInstanceDetails>> ObserveAll(CancellationToken cancellationToken)
+    /// <remarks>
+    /// A silo that does not answer is left out of the snapshot until it answers again. A poll that gets no
+    /// answer at all is skipped, so observers keep the last known snapshot rather than seeing an empty cluster.
+    /// </remarks>
+    public IObservable<IEnumerable<ServerInstanceDetails>> ObserveAll(CancellationToken cancellationToken) =>
+        _snapshots.ObserveOn(_scheduler).TakeUntil(cancellationToken);
+
+    IObservable<IEnumerable<ServerInstanceDetails>> ShareSnapshots(TimeSpan interval)
     {
-        var subject = new Subject<IEnumerable<ServerInstanceDetails>>();
-        var subscription = Observable
-            .Timer(TimeSpan.Zero, _observeInterval)
-            .SelectMany(_ => Observable.FromAsync(GetAll))
+        // Holds the latest snapshot for observers that join between polls. It is cleared when the last observer
+        // leaves, so the next one to arrive waits for a fresh poll instead of getting an outdated snapshot.
+        var latest = new BehaviorSubject<IEnumerable<ServerInstanceDetails>?>(null);
+        var pause = Observable.Timer(interval, _scheduler).Select(_ => (IEnumerable<ServerInstanceDetails>?)null);
+
+        // The pause starts when a poll has settled, which is what keeps polls from overlapping.
+        return Observable
+            .FromAsync(Poll)
+            .Concat(pause)
+            .Repeat()
+            .Where(snapshot => snapshot is not null)
             .DistinctUntilChanged(ServerInstancesComparer.Instance)
-            .Subscribe(subject);
+            .Finally(() => latest.OnNext(null))
+            .Multicast(latest)
+            .RefCount()
+            .Where(snapshot => snapshot is not null)
+            .Select(snapshot => snapshot!);
+    }
 
-        cancellationToken.Register(() =>
+    async Task<IEnumerable<ServerInstanceDetails>?> Poll()
+    {
+        try
         {
-            subscription.Dispose();
-            subject.OnCompleted();
-        });
+            var management = _grainFactory.GetGrain<IManagementGrain>(0);
+            var hosts = await management.GetHosts(onlyActive: true);
+            var answers = await Task.WhenAll(hosts.Select(host => TryGetInstance(host.Key, host.Value)));
+            var instances = answers.OfType<ServerInstanceDetails>().ToArray();
+            return instances.Length > 0 ? instances : null;
+        }
+        catch (Exception exception)
+        {
+            _logger.FailedToPollServerInstances(exception);
+            return null;
+        }
+    }
 
-        return subject;
+    async Task<ServerInstanceDetails?> TryGetInstance(SiloAddress silo, SiloStatus status)
+    {
+        try
+        {
+            return await GetInstance(silo, status);
+        }
+        catch (Exception exception)
+        {
+            _logger.FailedToGetServerInstanceMetrics(silo, exception);
+            return null;
+        }
     }
 
     async Task<ServerInstanceDetails> GetInstance(SiloAddress silo, SiloStatus status)
     {
-        var metrics = await grainFactory.GetServerInstance(silo).GetMetrics();
+        var metrics = await _grainFactory.GetServerInstance(silo).GetMetrics();
         var address = silo.ToParsableString();
         return new(address, address, status.ToString(), metrics.CpuUsagePercentage, metrics.WorkingSetBytes);
     }
 
-    sealed class ServerInstancesComparer : IEqualityComparer<IEnumerable<ServerInstanceDetails>>
+    sealed class ServerInstancesComparer : IEqualityComparer<IEnumerable<ServerInstanceDetails>?>
     {
         public static readonly ServerInstancesComparer Instance = new();
 
@@ -83,7 +154,7 @@ public sealed class ServerInstancesQuery(IGrainFactory grainFactory, IOptions<Ch
             return x.Select(Identity).Order().SequenceEqual(y.Select(Identity).Order());
         }
 
-        public int GetHashCode(IEnumerable<ServerInstanceDetails> obj) => 0;
+        public int GetHashCode(IEnumerable<ServerInstanceDetails>? obj) => 0;
 
         /// <summary>
         /// Gets the identity of a server instance, covering every value observers display - including the
