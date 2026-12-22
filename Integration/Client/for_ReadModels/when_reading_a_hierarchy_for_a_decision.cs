@@ -14,8 +14,10 @@ public class when_reading_a_hierarchy_for_a_decision(context context) : Given<co
     public class context(ChronicleFixture fixture) : Specification(fixture)
     {
         public bool AcceptedUnrelated;
+        public bool AcceptedSameChildOnAnotherSource;
         public bool ConflictingRemoval;
         public Lines BeforeRemoval;
+        public Lines AfterSameChildOnAnotherSource;
         public Pass AfterClear;
 
         public override IEnumerable<Type> EventTypes => [typeof(LineAdded), typeof(LineRemoved), typeof(NoteSet), typeof(NoteCleared), typeof(Unrelated)];
@@ -31,6 +33,9 @@ public class when_reading_a_hierarchy_for_a_decision(context context) : Given<co
 
             (await EventStore.EventLog.Append(source, new Unrelated())).IsSuccess.ShouldBeTrue();
             AcceptedUnrelated = (await EventStore.EventLog.AppendMany([], guardedBy: [read])).IsSuccess;
+            (await EventStore.EventLog.Append(Guid.NewGuid().ToString("D"), new LineAdded("one", "other"))).IsSuccess.ShouldBeTrue();
+            AcceptedSameChildOnAnotherSource = (await EventStore.EventLog.AppendMany([], guardedBy: [read])).IsSuccess;
+            AfterSameChildOnAnotherSource = (await reader.GetDetached<Lines>(source)).Instance!;
             (await EventStore.EventLog.Append(source, new LineRemoved("one"))).IsSuccess.ShouldBeTrue();
             ConflictingRemoval = (await EventStore.EventLog.AppendMany([], guardedBy: [read])).ConcurrencyViolations.Any();
 
@@ -43,6 +48,8 @@ public class when_reading_a_hierarchy_for_a_decision(context context) : Given<co
 
     [Fact] void should_return_the_child_that_was_added() => Context.BeforeRemoval.Items.Single().Name.ShouldEqual("first");
     [Fact] void should_not_conflict_with_an_unrelated_event() => Context.AcceptedUnrelated.ShouldBeTrue();
+    [Fact] void should_not_conflict_with_the_same_child_on_another_source() => Context.AcceptedSameChildOnAnotherSource.ShouldBeTrue();
+    [Fact] void should_not_read_the_same_child_from_another_source() => Context.AfterSameChildOnAnotherSource.Items.Single().Name.ShouldEqual("first");
     [Fact] void should_conflict_after_a_child_is_removed() => Context.ConflictingRemoval.ShouldBeTrue();
     [Fact] void should_return_null_after_a_nested_object_is_cleared() => Context.AfterClear.Note.ShouldBeNull();
 

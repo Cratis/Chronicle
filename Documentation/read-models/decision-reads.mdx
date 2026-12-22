@@ -69,7 +69,9 @@ The middleware will not commit the completed unit again.
 
 For a whole-source projection read, Chronicle admits a single event-log projection keyed directly by event source ID, with a nonempty finite set of contributing event types. The guard includes removal and clear events as well as events that set state. Joins (including variants), derivatives, event-property routing, all-event subscriptions and projections on other sequences are refused. Reducers have [separate admission rules](#reducers); stream-scoped projections are covered [below](#scoped-to-one-event-stream).
 
-Hierarchical decision reads require a kernel of the same version or later:
+Hierarchical decision reads require a kernel of the same version or later. Upgrade every silo (kernel node) before you use them: the client checks only the silo it is connected to, and an older silo can fold a nested object without applying its clear events. The read then returns the old value with a guard that still passes.
+
+These hierarchies are admitted:
 
 - A root can have source-keyed nested objects at any depth. Use an empty routing key or `$eventSourceId` for the root and its nested objects.
 - A root with no event types of its own can have direct child collections, including nested objects within each child. The parent key must be empty or `$eventSourceId`. A child key can also be a plain event property path: it selects the child, not the root. Use a consistent key for each event type, and don't use the same type in multiple child collections.
