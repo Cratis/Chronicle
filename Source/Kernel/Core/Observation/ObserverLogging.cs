@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation;
@@ -224,6 +225,9 @@ internal static partial class ObserverLogMessages
     internal static partial void AdoptingPendingCatchUpJob(this ILogger<Observer> logger, JobId jobId);
     [LoggerMessage(LogLevel.Trace, "Registering partitions that are catching up")]
     internal static partial void RegisteringCatchingUpPartitions(this ILogger<Observer> logger);
+
+    [LoggerMessage(LogLevel.Warning, "Refused the delivery scope of catch-up job {JobId} started under claim epoch {JobEpoch}. The observer-wide claim is held by {Holder} under epoch {ClaimEpoch}, attached to job {AttachedJob}.")]
+    internal static partial void CatchUpRegistrationRefused(this ILogger<Observer> logger, JobId jobId, ulong? jobEpoch, ClaimHolderKind? holder, ulong? claimEpoch, JobId? attachedJob);
 
     [LoggerMessage(LogLevel.Critical, "Observer failed for unknown reasons after handling events")]
     internal static partial void ObserverFailedForUnknownReasonsAfterHandlingEvents(this ILogger<Observer> logger, Exception exception);
