@@ -25,6 +25,6 @@ public class and_the_commit_result_is_unknown_and_a_later_slot_holds_another_key
     {
         events[^1] = events[^1] with { Identity = events[^1].Identity! with { Id = "other" } };
         await _log.AppendManyWithIdentities(events);
-        throw new SimulatedStorageError();
+        throw new given.SimulatedStorageError();
     }
 }
