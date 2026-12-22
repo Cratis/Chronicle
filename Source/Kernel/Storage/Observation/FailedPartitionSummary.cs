@@ -51,6 +51,7 @@ public record FailedPartitionSummary(
             FailureKind.Timeout => "Event handler timed out",
             FailureKind.Disconnected => "Event handler disconnected",
             FailureKind.WaitingForHandler => "Waiting for an event handler",
+            FailureKind.ProtectedContentUnavailable => "Waiting for the encryption key store",
             _ => "Attempt failed"
         };
         return description[..Math.Min(MaximumLength, description.Length)];

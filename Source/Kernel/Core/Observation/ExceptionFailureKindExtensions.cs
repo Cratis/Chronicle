@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Events;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -22,7 +23,13 @@ public static class ExceptionFailureKindExtensions
     /// travels back through another call arrives wrapped.
     /// </remarks>
     public static FailureKind ToFailureKind(this Exception exception) =>
-        HasTimeout(exception) ? FailureKind.Timeout : FailureKind.Handling;
+        exception switch
+        {
+            // Checked before the timeout test: the delivery release has already decided the key store could not answer.
+            ProtectedContentUnavailable => FailureKind.ProtectedContentUnavailable,
+            _ when HasTimeout(exception) => FailureKind.Timeout,
+            _ => FailureKind.Handling
+        };
 
     static bool HasTimeout(Exception? exception) => exception switch
     {

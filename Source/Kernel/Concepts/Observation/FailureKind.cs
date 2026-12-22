@@ -38,5 +38,11 @@ public enum FailureKind
     /// <summary>
     /// The partition is held until a connected target declares the awaited event type.
     /// </summary>
-    WaitingForHandler = 4
+    WaitingForHandler = 4,
+
+    /// <summary>
+    /// Protected content could not be released because the encryption key store could not answer. Delivery is held and
+    /// retried until it answers; these attempts never spend the retry budget.
+    /// </summary>
+    ProtectedContentUnavailable = 5
 }

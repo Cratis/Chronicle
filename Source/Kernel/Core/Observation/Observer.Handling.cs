@@ -179,6 +179,7 @@ public partial class Observer
         FailureKind.Timeout => "timeout",
         FailureKind.Disconnected => "disconnected",
         FailureKind.WaitingForHandler => "waiting_for_handler",
+        FailureKind.ProtectedContentUnavailable => "protected_content_unavailable",
         _ => "unknown"
     };
 

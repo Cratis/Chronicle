@@ -192,9 +192,15 @@ public partial class Observer
         failure.RecoveryCursor = new(sequenceNumber, failure.RecoveryCursor?.Mode ?? FailedPartitionRecoveryMode.Live, failure.RecoveryCursor?.ReplayBoundary);
     }
 
+    // Attempts made while the key store could not answer spend no budget, but the backoff still has to grow with them.
+    static int AttemptsToBackOffFrom(FailedPartition failure) =>
+        failure.AttemptsInCurrentBudget > 0
+            ? failure.AttemptsInCurrentBudget
+            : failure.Attempts.Reverse().TakeWhile(_ => _.Kind == FailureKind.ProtectedContentUnavailable).Count();
+
     static TimeSpan GetNextRetryDelay(FailedPartition failure, Observers config)
     {
-        var seconds = config.BackoffDelay * Math.Pow(config.ExponentialBackoffDelayFactor, failure.AttemptsInCurrentBudget);
+        var seconds = config.BackoffDelay * Math.Pow(config.ExponentialBackoffDelayFactor, AttemptsToBackOffFrom(failure));
         var maxTime = TimeSpan.FromSeconds(config.MaximumBackoffDelay);
 
         // Cap before converting: a large attempt count (for example after the retry policy shrank, or with unlimited
@@ -347,6 +353,10 @@ public partial class Observer
                 logger.PartitionFailed(partition, sequenceNumber, FailureKindCode(kind));
             }
             logger.PartitionFailureDetails(partition, exceptionMessages, exceptionStackTrace);
+            if (kind == FailureKind.ProtectedContentUnavailable)
+            {
+                logger.WaitingForEncryptionKeyStore();
+            }
             await RecordAbandonedDeliveryFence(failure, kind, context.DeliveryFence);
 
             // A failed partition's catch-up has stopped, so its claim is released here rather than held until the failure clears.
@@ -461,6 +471,8 @@ public partial class Observer
     TimeSpan GetRemainingRetryBudget(FailedPartition failure, Observers config) =>
         config.RetryBudget <= TimeSpan.Zero
             ? TimeSpan.MaxValue
+            : failure.AttemptsInCurrentBudget == 0
+            ? config.RetryBudget
             : config.RetryBudget - (DateTimeOffset.UtcNow - failure.Attempts.Skip(failure.AttemptsBeforeBudgetReset).First().Occurred);
 
     async Task<bool> ParkExpiredWebhookRetry(FailedPartition failure, Observers config)
@@ -503,7 +515,7 @@ public partial class Observer
         var now = DateTimeOffset.UtcNow;
         var maximum = TimeSpan.FromSeconds(Math.Max(1, config.MaximumBackoffDelay));
         var schedule = config.BackoffScheduleSeconds.Count > 0 ? config.BackoffScheduleSeconds : Configuration.Webhooks.DefaultBackoffScheduleSeconds;
-        double basis = schedule[Math.Clamp(failure.AttemptsInCurrentBudget - 1, 0, schedule.Count - 1)];
+        double basis = schedule[Math.Clamp(AttemptsToBackOffFrom(failure) - 1, 0, schedule.Count - 1)];
         basis = Math.Min(basis, maximum.TotalSeconds);
         var jitter = 0.8 + (Random.Shared.NextDouble() * 0.4);
         var delay = TimeSpan.FromSeconds(Math.Clamp(basis * jitter, 0.001, maximum.TotalSeconds));
@@ -513,7 +525,7 @@ public partial class Observer
             delay = remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1);
         }
         failure.Deferral = new(Guid.NewGuid(), PartitionDeferralReason.RetryBackoff, now, now + delay, sequenceNumber);
-        logger.WebhookRetryScheduled(failure.Partition, failure.AttemptsInCurrentBudget, failure.Deferral.Until);
+        logger.WebhookRetryScheduled(failure.Partition, AttemptsToBackOffFrom(failure), failure.Deferral.Until);
         return delay;
     }
 
@@ -735,7 +747,7 @@ public partial class Observer
     /// <param name="config">The <see cref="Observers"/> configuration holding the thresholds.</param>
     /// <returns>True when the observer should be quarantined, false if not.</returns>
     /// <remarks>
-    /// For non-webhook observers, a partition whose last attempt timed out does not count toward either threshold. Quarantining stops retries
+    /// For non-webhook observers, a partition whose last attempt timed out, or waited for the key store, does not count toward either threshold. Quarantining stops retries
     /// and needs an operator to undo, which is the right answer for an observer that is wrong and the wrong answer
     /// for one that is only waiting on a congested kernel - the congestion is transient and takes the retries with it
     /// when it clears. Counting timeouts would let a busy period take healthy projections out of service, and the
@@ -744,7 +756,7 @@ public partial class Observer
     bool ShouldQuarantineObserver(Observers config)
     {
         var webhook = typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType);
-        var failedPartitionCount = Failures.Partitions.Count(_ => webhook ? _.IsQuarantined : _.Attempts.Any() && _.LastAttempt.Kind != FailureKind.Timeout);
+        var failedPartitionCount = Failures.Partitions.Count(_ => webhook ? _.IsQuarantined : _.Attempts.Any() && _.LastAttempt.Kind is not (FailureKind.Timeout or FailureKind.ProtectedContentUnavailable));
         if (config.QuarantineOnFailedPartitionCount > 0 && failedPartitionCount >= config.QuarantineOnFailedPartitionCount)
         {
             logger.ObserverFailedPartitionCountThresholdReached(failedPartitionCount, config.QuarantineOnFailedPartitionCount);

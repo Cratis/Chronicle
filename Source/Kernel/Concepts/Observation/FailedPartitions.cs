@@ -129,6 +129,12 @@ public class FailedPartitions
             Kind = kind
         });
 
+        if (kind == FailureKind.ProtectedContentUnavailable)
+        {
+            // Waiting for the key store never spends the retry budget.
+            failure.AttemptsBeforeBudgetReset = failure.Attempts.Count();
+        }
+
         return failure;
     }
 
