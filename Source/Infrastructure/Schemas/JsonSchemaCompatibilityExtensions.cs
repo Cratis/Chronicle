@@ -15,8 +15,12 @@ public static class JsonSchemaCompatibilityExtensions
     const string EnumerationNamesKey = "x-enumNames";
     const string FormatKey = "format";
     const string DetailsKey = "details";
+    const string DialectKey = "$schema";
     static readonly string[] _protectionKeys = ["compliance", "security"];
-    static readonly string[] _annotationKeywords = ["title", "description", "deprecated", "examples", "$comment", "contentEncoding", "$schema"];
+    static readonly string[] _annotationKeywords = ["title", "description", "deprecated", "examples", "$comment", "contentEncoding"];
+
+    // The dialect markers the Cratis clients write. Clients that write none describe the same shape.
+    static readonly string[] _clientDialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 
     /// <summary>
     /// Determines whether a generated schema still describes the stored data.
@@ -25,7 +29,7 @@ public static class JsonSchemaCompatibilityExtensions
     /// <param name="generated">The incoming schema.</param>
     /// <returns>Whether the schemas are compatible.</returns>
     /// <remarks>
-    /// Annotation-only keywords (title, description, deprecated, examples, $comment, contentEncoding, $schema), the free-text details of protection metadata,
+    /// Annotation-only keywords (title, description, deprecated, examples, $comment, contentEncoding), the root $schema marker of a dialect the clients write, the free-text details of protection metadata,
     /// nullable format markers, growing or renamed enumerations and default-only property refinements are tolerated.
     /// Annotations are ignored only at schema declarations, never in payload data or property names.
     /// Protection metadata may be added, but existing metadata may not be removed or changed.
@@ -71,7 +75,7 @@ public static class JsonSchemaCompatibilityExtensions
     /// <param name="stored">The stored schema JSON.</param>
     /// <param name="incoming">The incoming schema JSON.</param>
     /// <returns>Whether the schemas differ only by annotations.</returns>
-    /// <remarks>Ignores title, description, deprecated, examples, $comment, contentEncoding and $schema at schema declarations, never in payload data or property names.</remarks>
+    /// <remarks>Ignores title, description, deprecated, examples, $comment and contentEncoding at schema declarations, and the root $schema marker of a dialect the clients write, never in payload data or property names.</remarks>
     public static bool EqualsIgnoringAnnotations(string stored, string incoming)
     {
         var storedNode = JsonNode.Parse(stored);
@@ -150,8 +154,19 @@ public static class JsonSchemaCompatibilityExtensions
     /// <summary>
     /// Strips annotation-only keywords from schema declarations, without visiting arbitrary default payloads or property maps.
     /// </summary>
-    /// <param name="node">The schema node.</param>
-    internal static void StripAnnotations(JsonNode? node) => JsonSchemaAnnotations.RemoveKeywords(node, _annotationKeywords);
+    /// <param name="node">The schema root.</param>
+    /// <remarks>The dialect marker is stripped only at the root and only for a dialect the clients write; any other dialect is still compared.</remarks>
+    internal static void StripAnnotations(JsonNode? node)
+    {
+        JsonSchemaAnnotations.RemoveKeywords(node, _annotationKeywords);
+        if (node is JsonObject root &&
+            root[DialectKey] is JsonValue marker &&
+            marker.TryGetValue<string>(out var dialect) &&
+            _clientDialects.Contains(dialect))
+        {
+            root.Remove(DialectKey);
+        }
+    }
 
     /// <summary>
     /// Strips the free-text details from compliance and security metadata; the metadata type and scope remain.
