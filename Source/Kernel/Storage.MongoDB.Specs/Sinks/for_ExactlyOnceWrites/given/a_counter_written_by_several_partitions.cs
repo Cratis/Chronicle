@@ -15,6 +15,7 @@ using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_ExactlyOnceWrites.given;
 
@@ -27,20 +28,29 @@ public abstract class a_counter_written_by_several_partitions(ReplicaSetMongoDBF
     protected const string CounterId = "counter";
 
     IMongoClient _client = default!;
+    IMongoClient _otherClient = default!;
     string _databaseName = default!;
+    Func<CommandStartedEvent, bool>? _interruptWhen;
+    Action? _interrupt;
 
     protected Sink _sink = default!;
     protected IMongoDatabase _database = default!;
     protected IMongoCollection<BsonDocument> _collection = default!;
+    protected IMongoDatabase _otherDatabase = default!;
+    protected ReadModelDefinition _readModel = default!;
 
     void Establish()
     {
         _databaseName = MongoDBSpecDatabaseNames.New();
-        _client = new MongoClient(fixture.ConnectionString);
+        var settings = MongoClientSettings.FromConnectionString(fixture.ConnectionString);
+        settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(OnCommandStarted);
+        _client = new MongoClient(settings);
+        _otherClient = new MongoClient(fixture.ConnectionString);
         _database = _client.GetDatabase(_databaseName);
-        var readModel = CreateReadModelDefinition();
-        _sink = CreateSink(readModel, _database);
-        _collection = _database.GetCollection<BsonDocument>(readModel.ContainerName);
+        _otherDatabase = _otherClient.GetDatabase(_databaseName);
+        _readModel = CreateReadModelDefinition();
+        _sink = CreateSink(_readModel, _database);
+        _collection = _database.GetCollection<BsonDocument>(_readModel.ContainerName);
     }
 
     async Task Destroy()
@@ -48,7 +58,31 @@ public abstract class a_counter_written_by_several_partitions(ReplicaSetMongoDBF
         if (_databaseName is not null)
         {
             await _client.DropDatabaseAsync(_databaseName);
+            _client.Dispose();
+            _otherClient.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Runs something once, from another client's point of view, just before the sink sends the first command matching.
+    /// </summary>
+    /// <param name="when">Matches the command to run it before.</param>
+    /// <param name="what">What to run.</param>
+    protected void Interrupt(Func<CommandStartedEvent, bool> when, Action what)
+    {
+        _interrupt = what;
+        _interruptWhen = when;
+    }
+
+    void OnCommandStarted(CommandStartedEvent command)
+    {
+        if (_interruptWhen?.Invoke(command) != true)
+        {
+            return;
+        }
+
+        _interruptWhen = null;
+        _interrupt!();
     }
 
     protected static Key KeyOf(string id) => new(id, ArrayIndexers.NoIndexers);

@@ -43,8 +43,9 @@ public class MongoSinkHarness : ISinkHarness
     /// <inheritdoc/>
     public ISink CreateSink(ReadModelDefinition definition)
     {
-        _databaseName = MongoDBSpecDatabaseNames.New();
-        _client = new MongoClient(ConnectionString ?? Fixture!.ConnectionString);
+        // Every sink of one harness shares a database, so sinks writing to different containers share what a real deployment shares.
+        _databaseName ??= MongoDBSpecDatabaseNames.New();
+        _client ??= new MongoClient(ConnectionString ?? Fixture!.ConnectionString);
         var database = _client.GetDatabase(_databaseName);
         Database = database;
 
