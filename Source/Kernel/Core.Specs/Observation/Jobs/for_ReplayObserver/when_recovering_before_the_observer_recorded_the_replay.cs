@@ -11,6 +11,7 @@ public class when_recovering_before_the_observer_recorded_the_replay : given.a_r
 {
     ObserverState _observerState;
     JobStatus _statusWhenAskedToReplay;
+    bool _observerEntersReplay = true;
 
     void Establish()
     {
@@ -19,6 +20,11 @@ public class when_recovering_before_the_observer_recorded_the_replay : given.a_r
         _observer.Replay().Returns(_ =>
         {
             _statusWhenAskedToReplay = _stateStorage.State.Status;
+            if (!_observerEntersReplay)
+            {
+                return Task.FromResult(JobId.NotSet);
+            }
+
             _observerState = _observerState with { RunningState = ObserverRunningState.Replaying, IsReplaying = true };
             return Task.FromResult(_jobId);
         });
@@ -37,7 +43,7 @@ public class when_recovering_before_the_observer_recorded_the_replay : given.a_r
     [Fact]
     public async Task should_keep_the_job_when_the_observer_does_not_enter_replay()
     {
-        _observer.Replay().Returns(JobId.NotSet);
+        _observerEntersReplay = false;
 
         (await Catch.Exception(_job.ResumeForTesting)).ShouldBeOfExactType<ObserverDidNotEnterReplay>();
 
