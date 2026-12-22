@@ -22,17 +22,33 @@ public abstract class a_counter_written_by_several_partitions<THarness> : an_acc
     /// <param name="partition">The event source id of the event.</param>
     /// <param name="sequenceNumber">The sequence number of the event.</param>
     /// <returns>Awaitable task.</returns>
-    protected async Task Increment(string partition, ulong sequenceNumber)
+    protected Task Increment(string partition, ulong sequenceNumber) => Increment(_sink, partition, sequenceNumber);
+
+    /// <summary>
+    /// Reads the counter through a given sink, adds one to it and writes it back exactly once.
+    /// </summary>
+    /// <param name="sink">The sink to write through.</param>
+    /// <param name="partition">The event source id of the event.</param>
+    /// <param name="sequenceNumber">The sequence number of the event.</param>
+    /// <returns>Awaitable task.</returns>
+    protected async Task Increment(ISink sink, string partition, ulong sequenceNumber)
     {
-        var initial = await _sink.FindOrDefault(_key) ?? new ExpandoObject();
-        await _sink.ApplyChanges(_key, CountOneMore(initial, partition, sequenceNumber), sequenceNumber, SinkWriteMode.ExactlyOnce);
+        var initial = await sink.FindOrDefault(_key) ?? new ExpandoObject();
+        await sink.ApplyChanges(_key, CountOneMore(initial, partition, sequenceNumber), sequenceNumber, SinkWriteMode.ExactlyOnce);
     }
 
     /// <summary>
     /// Reads the counter back, or zero when the read model is not there.
     /// </summary>
     /// <returns>The stored count.</returns>
-    protected async Task<int> StoredCount() => await CurrentCountOrNull() ?? 0;
+    protected Task<int> StoredCount() => StoredCount(_sink);
+
+    /// <summary>
+    /// Reads the counter back through a given sink, or zero when the read model is not there.
+    /// </summary>
+    /// <param name="sink">The sink to read through.</param>
+    /// <returns>The stored count.</returns>
+    protected async Task<int> StoredCount(ISink sink) => await CurrentCountOrNull(sink) ?? 0;
 
     static IChangeset<AppendedEvent, ExpandoObject> CountOneMore(ExpandoObject initial, string partition, ulong sequenceNumber)
     {
