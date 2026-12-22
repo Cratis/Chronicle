@@ -432,6 +432,7 @@ enum Cratis.Chronicle.Concepts.Observation.FailedPartitionRecoveryState : int
 enum Cratis.Chronicle.Concepts.Observation.FailureKind : int
   Disconnected = 3
   Handling = 1
+  ProtectedContentUnavailable = 5
   Timeout = 2
   Unknown = 0
   WaitingForHandler = 4
