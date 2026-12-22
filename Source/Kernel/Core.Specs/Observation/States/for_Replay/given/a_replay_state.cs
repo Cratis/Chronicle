@@ -26,6 +26,7 @@ public class a_replay_state : Specification
     protected ObserverState _resultingStoredState;
     protected IPersistentState<ObserverDefinition> _definitionState;
     protected Replay _state;
+    protected IStorage _storage;
     protected ObserverId _observerId;
 
     void Establish()
@@ -40,11 +41,12 @@ public class a_replay_state : Specification
         _definitionState = Substitute.For<IPersistentState<ObserverDefinition>>();
         _definitionState.State.Returns(c => _observerDefinition);
 
+        _storage = Substitute.For<IStorage>();
         _state = new Replay(
             _observerKey,
             _definitionState,
             _jobsManager,
-            Substitute.For<IStorage>(),
+            _storage,
             Substitute.For<ILogger<Replay>>());
         _state.SetStateMachine(_stateMachine);
 

@@ -54,4 +54,25 @@ public class when_recovering_before_the_observer_recorded_the_replay : given.a_r
         _stateStorage.State.Status.ShouldEqual(JobStatus.Stopped);
         await _observer.Received(1).Replay();
     }
+
+    [Theory]
+    [InlineData(JobStatus.Stopped)]
+    [InlineData(JobStatus.StartingSteps)]
+    public async Task should_keep_the_job_while_the_observer_is_still_entering_replay(JobStatus status)
+    {
+        _observerState = _observerState with { RunningState = ObserverRunningState.Replaying };
+        _stateStorage.State.Status = status;
+
+        if (status == JobStatus.Stopped)
+        {
+            (await _job.CanResumeForTesting()).ShouldBeFalse();
+        }
+        else
+        {
+            (await Catch.Exception(_job.ResumeForTesting)).ShouldBeOfExactType<ObserverDidNotEnterReplay>();
+        }
+
+        _stateStorage.State.Status.ShouldEqual(status);
+        await _observer.DidNotReceive().Replay();
+    }
 }

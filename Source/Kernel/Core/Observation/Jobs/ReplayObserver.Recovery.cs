@@ -59,14 +59,11 @@ public partial class ReplayObserver
 
         if (State.Status == JobStatus.Stopped)
         {
-            // An observer that is entering replay resumes this job from its own turn, and records the replay when the resume is refused.
-            if (observerState.RunningState == ObserverRunningState.Replaying)
-            {
-                return true;
-            }
-
+            // An observer that is entering replay resumes this job from its own turn, and records the replay once the resume is refused.
+            // The job is kept until then, since the entry can still fail. The next resume finds the replay recorded.
             // Not awaited: entering replay resumes this job, so its turn would wait on this one.
-            if (observerState.RunningState is not (ObserverRunningState.Quarantined or ObserverRunningState.Disconnected) && await observer.IsSubscribed())
+            if (observerState.RunningState is not (ObserverRunningState.Replaying or ObserverRunningState.Quarantined or ObserverRunningState.Disconnected) &&
+                await observer.IsSubscribed())
             {
                 CompletionNotification = NotifyObserverWithRetry(() => observer.Replay());
             }
