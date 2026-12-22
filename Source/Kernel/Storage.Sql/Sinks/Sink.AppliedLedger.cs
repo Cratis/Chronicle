@@ -109,6 +109,8 @@ public partial class Sink
     /// <summary>
     /// Root-join ledger for the live or replay table bound to the write context.
     /// </summary>
+    /// <param name="context">The context bound to the live or replay table.</param>
+    /// <param name="writer">The projection and sequence owning the applied positions.</param>
     sealed class RootJoinPositions(ReadModelDbContext context, ProjectionSinkWriter writer) : IAppliedPositions
     {
         public async Task<EventSequenceNumber> Get(Key partition)

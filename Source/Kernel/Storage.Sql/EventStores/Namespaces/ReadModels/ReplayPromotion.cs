@@ -39,6 +39,7 @@ internal record ReplayPromotion(string Id, string ContainerName, string RevertCo
     internal static ReplayPromotion JobCompletionFor(string containerName, Guid jobId)
     {
         var job = jobId.ToString("N");
+
         // The job key encodes three values; the legacy revert key always encodes two.
         return new(HashIdentifier(JobCompletionPrefix, containerName, job), containerName, $"{JobCompletionPrefix}{job}", null);
     }
