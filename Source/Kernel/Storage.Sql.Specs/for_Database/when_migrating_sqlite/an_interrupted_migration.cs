@@ -44,7 +44,7 @@ public abstract class an_interrupted_migration : given.a_sqlite_database
     }
 
     [Fact] public void should_release_its_migration_lock() => _lockRowsAfterInterruption.ShouldEqual(0L);
-    [Fact] public void should_let_the_next_start_migrate_without_waiting_for_its_lock() => _restart.ShouldEqual((false, (Exception?)null));
+    [Fact] public void should_let_the_next_start_migrate_without_waiting_for_its_lock() => _restart.ShouldEqual((false, null));
 
     async Task MigrateCluster(Database database, DbCommandInterceptor interceptor, CancellationToken cancellationToken)
     {
@@ -80,7 +80,7 @@ public abstract class an_interrupted_migration : given.a_sqlite_database
 
         public bool RetriedLock => _rejectedAttempts >= 2;
 
-        public override ValueTask<object?> ScalarExecutedAsync(
+        public override async ValueTask<object?> ScalarExecutedAsync(
             DbCommand command,
             CommandExecutedEventData eventData,
             object? result,
@@ -89,10 +89,10 @@ public abstract class an_interrupted_migration : given.a_sqlite_database
             // The second zero-row insert establishes that EF actually waited and retried.
             if (IsLockInsert(command) && result is 0L && ++_rejectedAttempts == 2)
             {
-                cancellation.Cancel();
+                await cancellation.CancelAsync();
             }
 
-            return new(result);
+            return result;
         }
     }
 }

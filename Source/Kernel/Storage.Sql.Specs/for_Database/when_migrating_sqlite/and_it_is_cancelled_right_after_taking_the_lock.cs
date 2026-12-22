@@ -14,7 +14,7 @@ public class and_it_is_cancelled_right_after_taking_the_lock : an_interrupted_mi
 
     sealed class CancelAfterLockInsert(CancellationTokenSource cancellation) : DbCommandInterceptor
     {
-        public override ValueTask<object?> ScalarExecutedAsync(
+        public override async ValueTask<object?> ScalarExecutedAsync(
             DbCommand command,
             CommandExecutedEventData eventData,
             object? result,
@@ -22,10 +22,10 @@ public class and_it_is_cancelled_right_after_taking_the_lock : an_interrupted_mi
         {
             if (IsLockInsert(command) && result is 1L)
             {
-                cancellation.Cancel();
+                await cancellation.CancelAsync();
             }
 
-            return new(result);
+            return result;
         }
     }
 }
