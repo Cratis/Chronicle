@@ -126,9 +126,11 @@ Sources: [.NET delivery identity](https://github.com/Cratis/Chronicle/blob/main/
 
 A seed callback completing is not the same as successful registration; check the owning client's registration outcome separately.
 
-In .NET, opening a store for a new namespace creates it. The kernel then applies stored global seeds asynchronously,
-usually before the application's first write, but there is no ordering guarantee. Do not rely on that timing;
-put development or sample data in `ForNamespace(...)`. With an upgraded .NET client and kernel, removing a discovered
+In .NET, opening a store for a new namespace does not create the namespace by itself. The namespace is created when the
+store registers a reactor or reducer in it, or when the first event is appended to it. Reading does not create it. The
+kernel then applies stored global seeds asynchronously. When the first append creates the namespace, the seeds arrive
+after that event; otherwise there is no ordering guarantee. Do not rely on that timing; put development or sample data
+in `ForNamespace(...)`. With an upgraded .NET client and kernel, removing a discovered
 global seed replaces the program's stored declaration, so namespaces created afterwards no longer receive it.
 Existing namespaces keep all events already appended. Set distinct, stable `ChronicleOptions.ProgramIdentifier` values
 when several programs share a store. The first authoritative declaration clears legacy unowned entries, but retains
