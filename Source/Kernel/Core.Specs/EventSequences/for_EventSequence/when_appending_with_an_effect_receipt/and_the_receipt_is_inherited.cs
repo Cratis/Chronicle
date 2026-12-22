@@ -27,8 +27,16 @@ public class and_the_receipt_is_inherited : given.an_event_sequence
         var own = Substitute.For<IEventSequenceStorage, IEffectReceiptStorage>();
         _ownReceipts = (IEffectReceiptStorage)own;
         _origin = Substitute.For<IEventSequenceStorage, IEffectReceiptStorage>();
-        var receipt = new StoredEffectReceipt(OccurrenceIdentities.ForEffect(new(_attempt.OccurrenceId), _attempt.EffectKey), new(new(_attempt.OccurrenceId), 1),
-            EffectOutcome.Appended, SequenceId, EventSequenceNumber.First, EventSequenceNumber.First, [], "42", DateTimeOffset.UnixEpoch);
+        var receipt = new StoredEffectReceipt(
+            OccurrenceIdentities.ForEffect(new(_attempt.OccurrenceId), _attempt.EffectKey),
+            new(new(_attempt.OccurrenceId), 1),
+            EffectOutcome.Appended,
+            SequenceId,
+            EventSequenceNumber.First,
+            EventSequenceNumber.First,
+            [],
+            "42",
+            DateTimeOffset.UnixEpoch);
         ((IEffectReceiptStorage)_origin).GetEffectReceipt(receipt.Id).Returns(receipt);
         var branch = new BranchEventSequenceStorage(own, _origin, () => Task.FromResult<EventSequenceNumber?>(EventSequenceNumber.First));
         _namespaceStorage.GetEventSequence(SequenceId).Returns(branch);
@@ -38,6 +46,7 @@ public class and_the_receipt_is_inherited : given.an_event_sequence
     async Task Because()
     {
         _writesBefore = StateWrites;
+
         // The original result must be returned before inspecting even the retry's event list.
         var events = Enumerable.Repeat(0, 1).Select<int, EventToAppend>(_ => throw new given.SimulatedStateWriteError());
         _replay = await _eventSequence.AppendManyWithEffectReceipt(events, CorrelationId.New(), [], Identity.System, new(new Dictionary<EventSourceId, ConcurrencyScope>()), _attempt);

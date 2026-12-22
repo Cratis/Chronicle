@@ -4,8 +4,8 @@
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Auditing;
 using Cratis.Chronicle.Branches;
-using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Kernel.Integration.Branches.for_Branches.when_making_a_round_trip;
 using Cratis.Chronicle.Occurrences;
 using Cratis.Chronicle.Registrations;
@@ -25,8 +25,6 @@ public class when_repeating_an_inherited_effect(context context) : Given<context
         EffectKey _key;
 
         public string LookedUpResponse;
-
-        // Both the client and the kernel declare EffectReceiptStatus in the same namespace, so it cannot be named here.
         public string RepeatedStatus;
         public string RepeatedResponse;
         public int BranchEvents;
@@ -55,6 +53,8 @@ public class when_repeating_an_inherited_effect(context context) : Given<context
             var lookedUp = await simulation.Occurrences.GetEffectReceipt(_key);
             LookedUpResponse = lookedUp?.Response?.ToJsonString() ?? string.Empty;
             var repeated = await AppendEffect(simulation, EventSequenceId.Log, 30);
+
+            // Both the client and the kernel declare EffectReceiptStatus in the same namespace, so it cannot be named here.
             RepeatedStatus = repeated.Status.ToString();
             RepeatedResponse = repeated.Receipt.Response!.ToJsonString();
             BranchEvents = (await simulation.EventLog.GetFromSequenceNumber(EventSequenceNumber.First, _product)).Count;
