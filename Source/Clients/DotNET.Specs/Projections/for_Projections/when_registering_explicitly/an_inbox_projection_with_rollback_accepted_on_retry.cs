@@ -10,7 +10,7 @@ public class an_inbox_projection_with_rollback_accepted_on_retry : a_failing_inb
 {
     void Establish() => RespondToWithdrawal(new() { Refusal = EventStoreSubscriptionContributionRefusal.Contended }, new ContributeToEventStoreSubscriptionResponse { Accepted = true });
 
-    async Task Because() => _error = await CaptureRegistrationError();
+    Task Because() => CaptureRegistrationError();
 
     [Fact] Task should_retry_the_withdrawal_once() => VerifyWithdrawalAttempts(2);
     [Fact] void should_surface_only_the_registration_failure() => _error.ShouldEqual(_registrationFailure);

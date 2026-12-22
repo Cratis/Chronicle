@@ -37,8 +37,8 @@ public abstract class a_failing_inbox_projection_registration : projections_for_
         _contributions.WithdrawEventStoreSubscriptionContribution(Arg.Any<WithdrawEventStoreSubscriptionContributionRequest>())
             .Returns(Success(first), later.Select(Success).ToArray());
 
-    protected Task<Exception> CaptureRegistrationError() =>
-        Catch.Exception(() => _projections.Register<Inventory>(projection => projection.FromEventSequence(_inbox).From<ItemAdded>(), "inbox-inventory"));
+    protected async Task CaptureRegistrationError() =>
+        _error = await Catch.Exception(() => _projections.Register<Inventory>(projection => projection.FromEventSequence(_inbox).From<ItemAdded>(), "inbox-inventory"));
 
     protected Task VerifyWithdrawalAttempts(int attempts) =>
         _contributions.Received(attempts).WithdrawEventStoreSubscriptionContribution(Arg.Is<WithdrawEventStoreSubscriptionContributionRequest>(request => request.EventStore == SourceStore));
