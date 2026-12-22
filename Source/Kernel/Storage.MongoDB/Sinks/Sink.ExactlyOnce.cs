@@ -121,15 +121,11 @@ public partial class Sink
 
     async Task<bool> SupportsTransactions()
     {
-        try
-        {
-            return await (_supportsTransactions ??= ProbeTransactions());
-        }
-        catch
-        {
-            _supportsTransactions = null;
-            throw;
-        }
+        // Remembered only once it has succeeded, so a failed probe is asked again and never displaces an answer another caller got.
+        var probe = _supportsTransactions ?? ProbeTransactions();
+        var supported = await probe;
+        _supportsTransactions = probe;
+        return supported;
     }
 
     async Task<bool> ProbeTransactions()

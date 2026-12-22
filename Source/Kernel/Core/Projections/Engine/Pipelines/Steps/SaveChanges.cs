@@ -325,8 +325,11 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         if (_guardWritesOnWatermark && projection.SupportsExactlyOnceWrites)
         {
             // A sink that cannot do it is reported, loudly and once, instead of silently writing as before.
-            _sinkWritesExactlyOnce ??= _sink.CanGuaranteeExactlyOnceWrites();
-            if (await _sinkWritesExactlyOnce)
+            // Only an answer is remembered. Asking again after a failure is what lets the retried event through.
+            var answer = _sinkWritesExactlyOnce ?? _sink.CanGuaranteeExactlyOnceWrites();
+            var writesExactlyOnce = await answer;
+            _sinkWritesExactlyOnce = answer;
+            if (writesExactlyOnce)
             {
                 return SinkWriteMode.ExactlyOnce;
             }

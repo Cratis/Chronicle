@@ -48,8 +48,14 @@ public class RecordingSink : ISink
     /// </summary>
     public bool GuaranteesExactlyOnce { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets the failure this sink meets when asked whether it writes exactly once.
+    /// </summary>
+    public Exception? GuaranteeFailure { get; set; }
+
     /// <inheritdoc/>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(GuaranteesExactlyOnce);
+    public Task<bool> CanGuaranteeExactlyOnceWrites() =>
+        GuaranteeFailure is null ? Task.FromResult(GuaranteesExactlyOnce) : Task.FromException<bool>(GuaranteeFailure);
 
     /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key) => Task.FromResult(Existing);
