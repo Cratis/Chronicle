@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Net;
-using System.Reactive.Concurrency;
 using Cratis.Chronicle.Concepts.Servers;
 using Cratis.Chronicle.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,7 +17,7 @@ public class a_cluster_with_two_silos : Specification
     protected IServerInstance _firstServerInstance = default!;
     protected IServerInstance _secondServerInstance = default!;
     protected IManagementGrain _management = default!;
-    protected HistoricalScheduler _scheduler = default!;
+    protected SchedulerReportingCancellation _scheduler = default!;
     protected ServerInstancesQuery _query = default!;
 
     void Establish()
@@ -44,7 +43,7 @@ public class a_cluster_with_two_silos : Specification
         grainFactory.GetGrain<IServerInstance>(_firstSilo.ToParsableString(), Arg.Any<string>()).Returns(_firstServerInstance);
         grainFactory.GetGrain<IServerInstance>(_secondSilo.ToParsableString(), Arg.Any<string>()).Returns(_secondServerInstance);
 
-        _scheduler = new HistoricalScheduler();
+        _scheduler = new SchedulerReportingCancellation();
         _query = new ServerInstancesQuery(grainFactory, Options.Create(new ChronicleOptions()), NullLogger<ServerInstancesQuery>.Instance, _scheduler);
     }
 

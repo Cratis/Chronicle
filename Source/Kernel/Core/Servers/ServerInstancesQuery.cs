@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reactive.Concurrency;
+using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using Cratis.Chronicle.Configuration;
@@ -33,7 +34,11 @@ public sealed class ServerInstancesQuery
     /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
     /// <param name="logger"><see cref="ILogger{ServerInstancesQuery}"/> for logging.</param>
     public ServerInstancesQuery(IGrainFactory grainFactory, IOptions<ChronicleOptions> options, ILogger<ServerInstancesQuery> logger)
-        : this(grainFactory, options, logger, TaskPoolScheduler.Default)
+        : this(
+            grainFactory,
+            options,
+            logger,
+            TaskPoolScheduler.Default.DisableOptimizations(typeof(ISchedulerLongRunning))) // Otherwise every observer holds a thread of its own.
     {
     }
 
@@ -84,23 +89,88 @@ public sealed class ServerInstancesQuery
 
     IObservable<IEnumerable<ServerInstanceDetails>> ShareSnapshots(TimeSpan interval)
     {
-        // Holds the latest snapshot for observers that join between polls. It is cleared when the last observer
-        // leaves, so the next one to arrive waits for a fresh poll instead of getting an outdated snapshot.
-        var latest = new BehaviorSubject<IEnumerable<ServerInstanceDetails>?>(null);
         var pause = Observable.Timer(interval, _scheduler).Select(_ => (IEnumerable<ServerInstanceDetails>?)null);
 
         // The pause starts when a poll has settled, which is what keeps polls from overlapping.
-        return Observable
+        var polls = Observable
             .FromAsync(Poll)
             .Concat(pause)
             .Repeat()
             .Where(snapshot => snapshot is not null)
+            .Select(snapshot => snapshot!)
             .DistinctUntilChanged(ServerInstancesComparer.Instance)
-            .Finally(() => latest.OnNext(null))
-            .Multicast(latest)
-            .RefCount()
-            .Where(snapshot => snapshot is not null)
-            .Select(snapshot => snapshot!);
+            .SubscribeOn(_scheduler);
+
+        return ShareWhileObserved(polls);
+    }
+
+    /// <summary>
+    /// Shares one subscription to the source, and its latest value, for as long as anyone observes.
+    /// </summary>
+    /// <param name="source">The observable to share.</param>
+    /// <returns>The shared observable.</returns>
+    /// <remarks>
+    /// The subscription and the latest value are replaced together when the first observer arrives. RefCount over
+    /// a reused subject does not do that: an observer arriving while the last one leaves can join the subscription
+    /// that is being disposed, and then gets an outdated snapshot and no further ones.
+    /// </remarks>
+    static IObservable<IEnumerable<ServerInstanceDetails>> ShareWhileObserved(IObservable<IEnumerable<ServerInstanceDetails>> source)
+    {
+        var gate = new Lock();
+        var observers = 0;
+        var shared = Observable.Empty<IEnumerable<ServerInstanceDetails>>();
+        var connection = Disposable.Empty;
+
+        return Observable.Create<IEnumerable<ServerInstanceDetails>>(observer =>
+        {
+            IObservable<IEnumerable<ServerInstanceDetails>> joined;
+            lock (gate)
+            {
+                if (observers++ == 0)
+                {
+                    var started = source.Replay(1);
+                    connection = ConnectDetached(started);
+                    shared = started;
+                }
+
+                joined = shared;
+            }
+
+            var subscription = joined.Subscribe(observer);
+            return Disposable.Create(() =>
+            {
+                subscription.Dispose();
+                var abandoned = Disposable.Empty;
+                lock (gate)
+                {
+                    if (--observers == 0)
+                    {
+                        abandoned = connection;
+                    }
+                }
+
+                abandoned.Dispose();
+            });
+        });
+    }
+
+    /// <summary>
+    /// Connects without the caller's execution context, so the shared polls do not run with the request context of
+    /// whoever happened to observe first.
+    /// </summary>
+    /// <param name="source">The observable to connect.</param>
+    /// <returns>The connection.</returns>
+    static IDisposable ConnectDetached(IConnectableObservable<IEnumerable<ServerInstanceDetails>> source)
+    {
+        if (ExecutionContext.IsFlowSuppressed())
+        {
+            return source.Connect();
+        }
+
+        using (ExecutionContext.SuppressFlow())
+        {
+            return source.Connect();
+        }
     }
 
     async Task<IEnumerable<ServerInstanceDetails>?> Poll()
