@@ -85,6 +85,11 @@ public partial class Sink
         {
             // No backup is touched on this path, so its ownership cannot block an empty replay.
             await ExecuteDdl(scope, BuildDropSql(scope, replayName));
+            if (await AppliedPositionsExist(scope.DbContext))
+            {
+                await PositionsOf(scope.DbContext, replayName).Clear();
+            }
+
             return false;
         }
 
@@ -115,6 +120,7 @@ public partial class Sink
         await PrimaryKeyConstraints.NameAfterTable(scope, _tableName);
         await ReadModelIndexes.NameAfterTable(scope.DbContext, revertName);
         await ReadModelIndexes.NameAfterTable(scope.DbContext, _tableName);
+        await PromoteAppliedPositions(scope.DbContext, replayName);
         await RecordPromotion(scope.DbContext, marker);
         return preservedLegacyBackup;
     }

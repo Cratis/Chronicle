@@ -67,10 +67,31 @@ public partial class Sink
         return false;
     }
 
-    static Task<int> DeleteAppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel)
+    static Task<bool> AppliedPositionsExist(ReadModelDbContext context) =>
+        TableExists(context.Database, context.Database.GetDatabaseType(), context.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!);
+
+    AppliedPositions PositionsOf(ReadModelDbContext context, string table) => new(
+        context,
+        _readModelIdentifier,
+        SinkAppliedPosition.DestinationPrefix(_eventStoreName.Value, _namespace.Value, PrimaryKeyNames.TableIdentifier(context.Database.GetDatabaseType(), table)));
+
+    /// <summary>
+    /// Moves the positions of the replay table to the primary table, inside the transaction that renames the tables.
+    /// </summary>
+    /// <param name="context">The context whose transaction renames the tables.</param>
+    /// <param name="replayName">The replay table.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task PromoteAppliedPositions(ReadModelDbContext context, string replayName)
     {
-        var readModelKey = SinkAppliedPosition.Digest(readModel.Value);
-        return context.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey).ExecuteDeleteAsync();
+        if (!await AppliedPositionsExist(context))
+        {
+            return;
+        }
+
+        var primary = PositionsOf(context, _tableName);
+        await primary.Clear();
+        await primary.ClearFromEarlierReleases();
+        await PositionsOf(context, replayName).MoveTo(primary);
     }
 
     /// <summary>
@@ -95,9 +116,13 @@ public partial class Sink
 
         var id = GetIdString(key);
         var partition = changeset.Incoming is { } incoming ? (Key)incoming.Context.EventSourceId : key;
-        await using var scope = await OpenActiveScope();
+
+        // One reading of the name decides both the table and the positions, so a replay that ends meanwhile cannot separate them.
+        var table = ActiveTableName;
+        await using var scope = await OpenScope(table);
         var context = scope.DbContext;
         context.Database.AutoSavepointsEnabled = false;
+        var positions = PositionsOf(context, table);
         var strategy = context.Database.CreateExecutionStrategy();
         var applied = false;
         var reruns = 0;
@@ -111,9 +136,19 @@ public partial class Sink
                         // A retry after a lost commit acknowledgment finds the position it recorded and applies nothing again.
                         applied = false;
                         context.ChangeTracker.Clear();
-                        if (await new AppliedPositions(context).TryClaim(_readModelIdentifier, partition, eventSequenceNumber))
+                        var claim = await positions.TryClaim(partition, eventSequenceNumber);
+                        if (claim != Claim.Refused)
                         {
                             var entry = await GetOrAttachEntity(scope, id, key);
+                            if (claim == Claim.First && entry.State != EntityState.Added &&
+                                await positions.WasRecordedByEarlierRelease(partition, eventSequenceNumber) &&
+                                ReadLastHandledSequenceNumber(entry) == SinkCycleReceipt.ToStored(eventSequenceNumber.Value))
+                            {
+                                // The document itself is still at this event, so the earlier release did apply it here.
+                                context.ChangeTracker.Clear();
+                                return;
+                            }
+
                             ApplyChangesToEntity(entry, changes, key.ArrayIndexers);
                             AdvanceLastHandledSequenceNumber(entry, eventSequenceNumber);
                             await context.SaveChangesAsync();
@@ -134,28 +169,74 @@ public partial class Sink
         return applied ? _appliedWrite : SinkWriteResult.Superseded;
     }
 
-    sealed class AppliedPositions(ReadModelDbContext context)
+    enum Claim
     {
-        public async Task<bool> TryClaim(ReadModelIdentifier readModel, Key partition, EventSequenceNumber eventSequenceNumber)
+        Refused = 0,
+        Advanced = 1,
+        First = 2
+    }
+
+    /// <summary>
+    /// The positions of one destination, reached through the transaction of the context.
+    /// </summary>
+    /// <param name="context">The context to read and write through.</param>
+    /// <param name="readModel">The read model the destination holds.</param>
+    /// <param name="destinationPrefix">What the keys of the destination start with.</param>
+    sealed class AppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel, string destinationPrefix)
+    {
+        readonly string _readModelKey = SinkAppliedPosition.Digest(readModel.Value);
+        readonly string _destinationPrefix = destinationPrefix;
+
+        IQueryable<SinkAppliedPosition> OfReadModel => context.SinkAppliedPositions.Where(position => position.ReadModelKey == _readModelKey);
+
+        IQueryable<SinkAppliedPosition> OfDestination => OfReadModel.Where(position => position.PartitionKey.StartsWith(_destinationPrefix));
+
+        public Task<int> Clear() => OfDestination.ExecuteDeleteAsync();
+
+        /// <summary>
+        /// Deletes the positions of earlier releases, which do not tell which destination they belong to.
+        /// </summary>
+        /// <returns>The number of deleted positions.</returns>
+        /// <remarks>
+        /// This release hardly uses them, but an earlier one would after a rollback, and hide events from the replaced documents.
+        /// </remarks>
+        public Task<int> ClearFromEarlierReleases() =>
+            OfReadModel.Where(position => !position.PartitionKey.StartsWith(SinkAppliedPosition.DestinationMarker)).ExecuteDeleteAsync();
+
+        public Task<int> MoveTo(AppliedPositions target)
         {
-            var (readModelKey, partitionKey) = KeysOf(readModel, partition);
+            var prefix = target._destinationPrefix;
+            return OfDestination.ExecuteUpdateAsync(setters =>
+                setters.SetProperty(position => position.PartitionKey, position => prefix + position.PartitionKey.Substring(prefix.Length)));
+        }
+
+        public Task<bool> WasRecordedByEarlierRelease(Key partition, EventSequenceNumber eventSequenceNumber)
+        {
+            var partitionKey = SinkAppliedPosition.Digest($"{partition}");
             var stored = SinkCycleReceipt.ToStored(eventSequenceNumber.Value);
-            var positions = context.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey && position.PartitionKey == partitionKey);
+            return OfReadModel.AnyAsync(position => position.PartitionKey == partitionKey && position.EventSequenceNumber == stored);
+        }
+
+        public async Task<Claim> TryClaim(Key partition, EventSequenceNumber eventSequenceNumber)
+        {
+            var partitionKey = SinkAppliedPosition.PartitionKeyIn(_destinationPrefix, $"{partition}");
+            var stored = SinkCycleReceipt.ToStored(eventSequenceNumber.Value);
+            var positions = OfReadModel.Where(position => position.PartitionKey == partitionKey);
 
             if (await AdvanceEarlierPosition(positions, stored) > 0)
             {
-                return true;
+                return Claim.Advanced;
             }
 
             if (await HasPositionAtOrAbove(positions, stored))
             {
-                return false;
+                return Claim.Refused;
             }
 
             // A lower position can appear after the update missed. Inserting then collides on the key and reruns the claim.
-            context.SinkAppliedPositions.Add(new SinkAppliedPosition(readModelKey, partitionKey, readModel.Value, $"{partition}", stored));
+            context.SinkAppliedPositions.Add(new SinkAppliedPosition(_readModelKey, partitionKey, readModel.Value, $"{partition}", stored));
             await context.SaveChangesAsync();
-            return true;
+            return Claim.First;
         }
 
         /// <summary>
@@ -177,8 +258,5 @@ public partial class Sink
             stored < 0
                 ? positions.AnyAsync(position => position.EventSequenceNumber < 0 && position.EventSequenceNumber >= stored)
                 : positions.AnyAsync(position => position.EventSequenceNumber < 0 || position.EventSequenceNumber >= stored);
-
-        static (string ReadModelKey, string PartitionKey) KeysOf(ReadModelIdentifier readModel, Key partition) =>
-            (SinkAppliedPosition.Digest(readModel.Value), SinkAppliedPosition.Digest($"{partition}"));
     }
 }

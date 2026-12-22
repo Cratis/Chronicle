@@ -494,19 +494,27 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task PrepareInitialRun()
     {
-        await using var scope = await OpenScope(ActiveTableName);
-        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-        await scope.DbContext.SaveChangesAsync();
+        var table = ActiveTableName;
+        await using var scope = await OpenScope(table);
 
-        // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild.
+        // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild. The positions go
+        // first: a crash before the rows are gone then leaves too few positions, which hides nothing.
         try
         {
-            await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
+            var positions = PositionsOf(scope.DbContext, table);
+            await positions.Clear();
+            if (string.Equals(table, _tableName, StringComparison.Ordinal))
+            {
+                await positions.ClearFromEarlierReleases();
+            }
         }
         catch (Exception exception) when (IsMissingTable(exception, WellKnownTableNames.SinkAppliedPositions))
         {
             // No exactly-once write was ever made on this database, so there is nothing to forget.
         }
+
+        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
+        await scope.DbContext.SaveChangesAsync();
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
@@ -542,13 +550,14 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // are idempotent if a commit acknowledgment is lost and the strategy repeats this body.
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
 
-            // Only removing the primary forgets its positions. Never try a missing table inside the drop transaction.
-            if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
+            // Removing a container forgets what was applied to it. Never try a missing table inside the drop transaction.
+            if (!belongsToAnotherReplay && await AppliedPositionsExist(scope.DbContext))
             {
-                var positionsTable = scope.DbContext.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!;
-                if (await TableExists(database, databaseType, positionsTable))
+                var positions = PositionsOf(scope.DbContext, containerName.Value);
+                await positions.Clear();
+                if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal))
                 {
-                    await DeleteAppliedPositions(scope.DbContext, _readModelIdentifier);
+                    await positions.ClearFromEarlierReleases();
                 }
             }
 
