@@ -59,20 +59,6 @@ public class a_webhook_reactivation_whose_retirement_clearing_fails : a_gone_ret
         }
     }
 
-    /// <summary>
-    /// Ticks the manager's subscription reminder, which only happens when the manager has registered it.
-    /// </summary>
-    /// <returns>Awaitable task.</returns>
-    protected async Task TickSubscription()
-    {
-        if (await GetSubscriptionReminder() is not { } reminder) return;
-
-        await _manager.ReceiveReminder(reminder.ReminderName, new TickStatus(DateTime.UtcNow, TimeSpan.FromMinutes(1), DateTime.UtcNow));
-    }
-
-    protected Task<IGrainReminder?> GetSubscriptionReminder() =>
-        _managerSilo.ReminderRegistry.GetReminder(default, $"webhook-subscribe:{_definition.Identifier}");
-
     void UseSnapshottingStateStorage(TestKitSilo silo) =>
         silo.Options.StorageFactory = type => type == typeof(ObserverState) ? _snapshottingStateStorage : null!;
 }

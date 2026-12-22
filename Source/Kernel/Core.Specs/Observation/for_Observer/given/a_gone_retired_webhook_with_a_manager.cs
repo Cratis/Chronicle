@@ -165,10 +165,27 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
     protected void ShouldRemoveReactivationReminder() =>
         _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), It.Is<IGrainReminder>(reminder => reminder.ReminderName == _reminderName)), Times.Once);
 
+    /// <summary>
+    /// Ticks the manager's subscription reminder, which only happens when the manager has registered it.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    protected async Task TickSubscription()
+    {
+        if (await GetSubscriptionReminder() is not { } reminder) return;
+
+        await _manager.ReceiveReminder(reminder.ReminderName, new TickStatus(DateTime.UtcNow, TimeSpan.FromMinutes(1), DateTime.UtcNow));
+    }
+
+    protected Task<IGrainReminder?> GetSubscriptionReminder() =>
+        _managerSilo.ReminderRegistry.GetReminder(default, $"webhook-subscribe:{_definition.Identifier}");
+
     protected async Task DeliverParkedEvents()
     {
         await _silo.TimerRegistry.FireAllAsync();
         await _silo.TimerRegistry.FireAllAsync();
+
+        // An observer that is not subscribed asks for no retry, so there is nothing to deliver.
+        if (_retry is null) return;
 
         var job = await _jobSilo.CreateGrainAsync<TestableRetryFailedPartition>(
             JobId.New(),
