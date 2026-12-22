@@ -1248,6 +1248,7 @@ orleans [Alias("Cratis.Chronicle.Observation.Jobs.RetryFailedPartitionRequest")]
   [Id(1,Level=1,Constructor=true)] ObserverType: Cratis.Chronicle.Concepts.Observation.ObserverType
   [Id(2,Level=1,Constructor=true)] Key: Cratis.Chronicle.Concepts.Keys.Key
 orleans [Alias("Cratis.Chronicle.Observation.ObserverDetails")] Cratis.Chronicle.Observation.ObserverDetails
+  [Id(2)] ReplayJobId: System.Guid?
   [Id(0,Level=0,Constructor=true)] Key: Cratis.Chronicle.Concepts.Observation.ObserverKey
   [Id(1,Level=0,Constructor=true)] Type: Cratis.Chronicle.Concepts.Observation.ObserverType
 orleans [Alias("Cratis.Chronicle.Observation.ObserverInformationSnapshot")] Cratis.Chronicle.Observation.ObserverInformationSnapshot
@@ -1737,6 +1738,7 @@ orleans [Alias("Cratis.Chronicle.Storage.ReadModels.ReadModelOccurrence")] Crati
   [Id(3,Level=0,Constructor=true)] ContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
   [Id(4,Level=0,Constructor=true)] RevertContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
 orleans [Alias("Cratis.Chronicle.Storage.ReadModels.ReplayContext")] Cratis.Chronicle.Storage.ReadModels.ReplayContext
+  [Id(4)] ReplayJobId: System.Guid?
   [Id(0,Level=0,Constructor=true)] Type: Cratis.Chronicle.Concepts.ReadModels.ReadModelType
   [Id(1,Level=0,Constructor=true)] ContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
   [Id(2,Level=0,Constructor=true)] RevertContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
