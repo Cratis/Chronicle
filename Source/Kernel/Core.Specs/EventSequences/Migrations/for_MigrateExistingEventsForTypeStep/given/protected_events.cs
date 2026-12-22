@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Choreography.Jobs;
@@ -129,8 +128,7 @@ public class protected_events : Specification
         _state = new MigrateExistingEventsForTypeStepState { EventTypeId = typeId };
     }
 
-    protected async Task Perform() => _result = await (Task<Catch<JobStepResult>>)typeof(MigrateExistingEventsForTypeStep)
-        .GetMethod("PerformStep", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_step, [_state, CancellationToken.None]);
+    protected async Task Perform() => _result = await _step.BeginTestRun().Perform(_state);
 
     protected JsonObject Target(ulong number) => _converter.ToJsonObject(_stored[number][2], _targetSchema);
 

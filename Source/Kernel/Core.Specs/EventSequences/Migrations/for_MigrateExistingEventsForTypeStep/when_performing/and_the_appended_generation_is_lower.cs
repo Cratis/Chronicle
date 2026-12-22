@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Choreography.Jobs;
@@ -53,8 +52,7 @@ public class and_the_appended_generation_is_lower : given.the_job_step
         });
     }
 
-    async Task Because() => _result = await (Task<Catch<JobStepResult>>)typeof(MigrateExistingEventsForTypeStep)
-        .GetMethod("PerformStep", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_jobStep, [new MigrateExistingEventsForTypeStepState { EventTypeId = _eventTypeId }, CancellationToken.None])!;
+    async Task Because() => _result = await _jobStep.BeginTestRun().Perform(new MigrateExistingEventsForTypeStepState { EventTypeId = _eventTypeId });
 
     [Fact] void should_complete() => _result.TryGetException(out _).ShouldBeFalse();
     [Fact] void should_keep_the_appended_content() => JsonSerializer.Serialize(_stored[1]).ShouldEqual(_original);

@@ -8,7 +8,12 @@ namespace Cratis.Chronicle.EventSequences.Migrations.for_EventTypeGenerationMigr
 
 public class and_a_backfill_for_the_type_is_outstanding : given.a_reactor
 {
-    void Establish() => _outstanding = [new JobState { Status = JobStatus.Running, Request = new BackfillEventTypeGenerationsRequest(_event.EventTypeId) }];
+    void Establish()
+    {
+        var jobId = JobId.New();
+        _outstanding = [new JobState { Id = jobId, Status = JobStatus.Running, Request = new BackfillEventTypeGenerationsRequest(_event.EventTypeId) }];
+        _steps = [new BackfillEventTypeGenerationsStepState { Id = new(jobId, JobStepId.New()), Status = JobStepStatus.Running, ScanClosed = false }];
+    }
 
     async Task Because() => await _reactor.EventTypeGenerationAdded(_event, _context);
 

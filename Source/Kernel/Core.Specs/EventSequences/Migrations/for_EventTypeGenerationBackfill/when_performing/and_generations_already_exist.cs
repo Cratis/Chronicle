@@ -15,4 +15,5 @@ public class and_generations_already_exist : given.a_backfill
     async Task Because() => await Perform();
 
     [Fact] void should_not_write() => _writes.ShouldBeEmpty();
+    [Fact] void should_report_success() => _result.TryGetError(out _).ShouldBeFalse();
 }
