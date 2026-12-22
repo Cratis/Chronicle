@@ -9,14 +9,14 @@ namespace Cratis.Chronicle.Schemas.for_JsonSchemaCompatibilityExtensions;
 /// </summary>
 public class when_comparing_dialect_markers : Specification
 {
-    const string None = """{"type":"object","properties":{"nested":{"type":"object"}}}""";
-    const string Go = """{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"nested":{"type":"object"}}}""";
-    const string TypeScript = """{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"nested":{"type":"object"}}}""";
-    const string Other = """{"$schema":"http://json-schema.org/draft-04/schema#","type":"object","properties":{"nested":{"type":"object"}}}""";
-    const string Nested = """{"type":"object","properties":{"nested":{"$schema":"http://json-schema.org/draft-07/schema#","type":"object"}}}""";
+    const string None = """{"type":"object","properties":{"at":{"type":"string","format":"date-time"},"nested":{"type":"object"}}}""";
+    const string Go = """{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"at":{"type":"string","format":"date-time"},"nested":{"type":"object"}}}""";
+    const string TypeScript = """{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"at":{"type":"string","format":"date-time"},"nested":{"type":"object"}}}""";
+    const string Other = """{"$schema":"http://json-schema.org/draft-04/schema#","type":"object","properties":{"at":{"type":"string","format":"date-time"},"nested":{"type":"object"}}}""";
+    const string Nested = """{"type":"object","properties":{"at":{"type":"string","format":"date-time"},"nested":{"$schema":"http://json-schema.org/draft-07/schema#","type":"object"}}}""";
 
-    static readonly (string Stored, string Incoming)[] _clientPairs = [(None, Go), (Go, None), (None, TypeScript), (TypeScript, None), (Go, TypeScript), (TypeScript, Go)];
-    static readonly (string Stored, string Incoming)[] _otherPairs = [(None, Other), (Other, None), (Go, Other), (Other, Go), (None, Nested), (Nested, None)];
+    static readonly (string Stored, string Incoming)[] _clientPairs = [(None, Go), (Go, None), (None, TypeScript), (TypeScript, None), (Go, Go), (TypeScript, TypeScript)];
+    static readonly (string Stored, string Incoming)[] _otherPairs = [(Go, TypeScript), (TypeScript, Go), (None, Other), (Other, None), (Go, Other), (Other, Go), (None, Nested), (Nested, None)];
 
     bool[] _compatibleClients;
     bool[] _equalClients;
@@ -31,10 +31,10 @@ public class when_comparing_dialect_markers : Specification
         _equalOthers = [.. _otherPairs.Select(IsEqual)];
     }
 
-    [Fact] void should_tolerate_the_markers_clients_write() => _compatibleClients.ShouldEqual([true, true, true, true, true, true]);
-    [Fact] void should_ignore_the_markers_clients_write_for_storage_equality() => _equalClients.ShouldEqual([true, true, true, true, true, true]);
-    [Fact] void should_reject_other_dialects_and_nested_markers() => _compatibleOthers.ShouldEqual(new bool[_otherPairs.Length]);
-    [Fact] void should_not_hide_other_dialects_and_nested_markers_from_storage() => _equalOthers.ShouldEqual(new bool[_otherPairs.Length]);
+    [Fact] void should_tolerate_a_client_marker_the_other_schema_lacks() => _compatibleClients.ShouldEqual([true, true, true, true, true, true]);
+    [Fact] void should_ignore_a_client_marker_the_other_schema_lacks_for_storage_equality() => _equalClients.ShouldEqual([true, true, true, true, true, true]);
+    [Fact] void should_reject_different_or_unknown_dialects_and_nested_markers() => _compatibleOthers.ShouldEqual(new bool[_otherPairs.Length]);
+    [Fact] void should_not_hide_different_or_unknown_dialects_and_nested_markers_from_storage() => _equalOthers.ShouldEqual(new bool[_otherPairs.Length]);
 
     static bool IsCompatible((string Stored, string Incoming) pair) => JsonSchema.FromJson(pair.Stored).IsCompatibleWith(JsonSchema.FromJson(pair.Incoming));
     static bool IsEqual((string Stored, string Incoming) pair) => JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(pair.Stored, pair.Incoming);

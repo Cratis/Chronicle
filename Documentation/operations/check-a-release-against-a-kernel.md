@@ -22,7 +22,7 @@ The command takes an event store name and the same event type registrations a cl
 
 A registration whose schema or migration cannot be read is rejected with the reason, and does not stop the other registrations from being checked.
 
-Schema differences that registration tolerates, such as `title`, `description`, `examples`, `deprecated`, `$comment`, `contentEncoding`, and the root `$schema` marker the clients write, are not reported.
+Schema differences that registration tolerates, such as `title`, `description`, `examples`, `deprecated`, `$comment` and `contentEncoding`, are not reported. A root `$schema` marker for draft-07 or 2020-12 is tolerated when the other schema has no marker. Two different markers, any other dialect, and a marker below the root are reported.
 
 ## Read the result
 

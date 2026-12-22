@@ -20,7 +20,7 @@ public static class JsonSchemaCompatibilityExtensions
     static readonly string[] _annotationKeywords = ["title", "description", "deprecated", "examples", "$comment", "contentEncoding"];
 
     /// <summary>
-    /// The dialect markers the Cratis clients write. Clients that write none describe the same shape.
+    /// The dialect markers the Cratis clients write. A client that writes none describes the same shape as either.
     /// </summary>
     static readonly string[] _clientDialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 
@@ -31,7 +31,7 @@ public static class JsonSchemaCompatibilityExtensions
     /// <param name="generated">The incoming schema.</param>
     /// <returns>Whether the schemas are compatible.</returns>
     /// <remarks>
-    /// Annotation-only keywords (title, description, deprecated, examples, $comment, contentEncoding), the root $schema marker of a dialect the clients write, the free-text details of protection metadata,
+    /// Annotation-only keywords (title, description, deprecated, examples, $comment, contentEncoding), a root $schema marker the clients write when the other schema has none, the free-text details of protection metadata,
     /// nullable format markers, growing or renamed enumerations and default-only property refinements are tolerated.
     /// Annotations are ignored only at schema declarations, never in payload data or property names.
     /// Protection metadata may be added, but existing metadata may not be removed or changed.
@@ -57,6 +57,7 @@ public static class JsonSchemaCompatibilityExtensions
         StripNullableFormatMarkers(generatedNode);
         StripAnnotations(storedNode);
         StripAnnotations(generatedNode);
+        StripUnmatchedClientDialect(storedNode, generatedNode);
         StripProtectionDetails(storedNode);
         StripProtectionDetails(generatedNode);
         var tolerated = DefaultOnlyPropertyRefinement.EraseCompatibleDifferences(storedNode, generatedNode) &&
@@ -77,13 +78,14 @@ public static class JsonSchemaCompatibilityExtensions
     /// <param name="stored">The stored schema JSON.</param>
     /// <param name="incoming">The incoming schema JSON.</param>
     /// <returns>Whether the schemas differ only by annotations.</returns>
-    /// <remarks>Ignores title, description, deprecated, examples, $comment and contentEncoding at schema declarations, and the root $schema marker of a dialect the clients write, never in payload data or property names.</remarks>
+    /// <remarks>Ignores title, description, deprecated, examples, $comment and contentEncoding at schema declarations, and a root $schema marker the clients write when the other schema has none, never in payload data or property names.</remarks>
     public static bool EqualsIgnoringAnnotations(string stored, string incoming)
     {
         var storedNode = JsonNode.Parse(stored);
         var incomingNode = JsonNode.Parse(incoming);
         StripAnnotations(storedNode);
         StripAnnotations(incomingNode);
+        StripUnmatchedClientDialect(storedNode, incomingNode);
         return JsonNode.DeepEquals(storedNode, incomingNode);
     }
 
@@ -156,17 +158,33 @@ public static class JsonSchemaCompatibilityExtensions
     /// <summary>
     /// Strips annotation-only keywords from schema declarations, without visiting arbitrary default payloads or property maps.
     /// </summary>
-    /// <param name="node">The schema root.</param>
-    /// <remarks>The dialect marker is stripped only at the root and only for a dialect the clients write; any other dialect is still compared.</remarks>
-    internal static void StripAnnotations(JsonNode? node)
+    /// <param name="node">The schema node.</param>
+    internal static void StripAnnotations(JsonNode? node) => JsonSchemaAnnotations.RemoveKeywords(node, _annotationKeywords);
+
+    /// <summary>
+    /// Strips the root dialect marker a client wrote when the schema it is compared with has no marker.
+    /// </summary>
+    /// <param name="stored">The root of the stored schema.</param>
+    /// <param name="incoming">The root of the incoming schema.</param>
+    /// <remarks>
+    /// Two different markers are still compared, because dialects can give the same keyword a different meaning.
+    /// So are markers of other dialects and markers below the root.
+    /// </remarks>
+    internal static void StripUnmatchedClientDialect(JsonNode? stored, JsonNode? incoming)
     {
-        JsonSchemaAnnotations.RemoveKeywords(node, _annotationKeywords);
-        if (node is JsonObject root &&
-            root[DialectKey] is JsonValue marker &&
+        if (stored is not JsonObject storedRoot ||
+            incoming is not JsonObject incomingRoot ||
+            storedRoot.ContainsKey(DialectKey) == incomingRoot.ContainsKey(DialectKey))
+        {
+            return;
+        }
+
+        var marked = storedRoot.ContainsKey(DialectKey) ? storedRoot : incomingRoot;
+        if (marked[DialectKey] is JsonValue marker &&
             marker.TryGetValue<string>(out var dialect) &&
             _clientDialects.Contains(dialect))
         {
-            root.Remove(DialectKey);
+            marked.Remove(DialectKey);
         }
     }
 
