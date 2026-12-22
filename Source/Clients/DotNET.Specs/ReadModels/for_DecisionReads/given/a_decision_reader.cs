@@ -7,6 +7,7 @@ using System.Text.Json;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
+using Cratis.Chronicle.Contracts.Clients;
 using Cratis.Chronicle.Contracts.Projections;
 using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Contracts.ReadModels;
@@ -26,6 +27,7 @@ public class a_decision_reader : Specification
     protected IChronicleServicesAccessor _accessor;
     protected IGetServicesAsynchronously _asyncAccessor;
     protected IConnectionLifecycle _lifecycle;
+    protected IKernelCapabilities _capabilities;
     protected IServices _services;
     protected Contracts.ReadModels.IReadModels _readModels;
     protected Contracts.Sequences.IEventSequences _sequences;
@@ -51,8 +53,11 @@ public class a_decision_reader : Specification
         _store.Name.Returns((EventStoreName)"store");
         _store.Namespace.Returns((EventStoreNamespaceName)"namespace");
         var connection = (IChronicleConnection)Substitute.For(
-            [typeof(IChronicleConnection), typeof(IChronicleServicesAccessor), typeof(IGetServicesAsynchronously)],
+            [typeof(IChronicleConnection), typeof(IChronicleServicesAccessor), typeof(IGetServicesAsynchronously), typeof(IKernelCapabilities)],
             []);
+        _capabilities = (IKernelCapabilities)connection;
+        _capabilities.CapabilitiesAreKnown.Returns(true);
+        _capabilities.Capabilities.Returns(new[] { KernelCapabilities.HierarchicalDecisionReads });
         _lifecycle = Substitute.For<IConnectionLifecycle>();
         connection.Lifecycle.Returns(_lifecycle);
         _accessor = (IChronicleServicesAccessor)connection;
