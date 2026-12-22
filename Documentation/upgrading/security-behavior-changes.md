@@ -30,6 +30,17 @@ reserves connections. None of the changes alter a wire contract or a grain inter
 - **Unknown capabilities and failed decisions are refused.** A capability that is not known, or a decision
   that cannot be made, refuses the query.
 
+## Event type registration
+
+- **The .NET client keeps protection metadata when the server's capabilities are unknown.** This happens, for
+  example, when the compatibility check is skipped. Properties marked `[PII]` or `[Encrypted]` that have a default
+  value are then registered with their complete schema.
+- **An older server can refuse that registration.** A server that already stores the shorter schema for the event
+  type can report it as an incompatible change. Upgrade the server, or let the compatibility check run.
+- **A server that is known to lack precise event type schemas still receives the shorter schema.** The client logs a
+  warning that names the event type and the properties registered without protection. Upgrade the server to
+  register them with protection.
+
 ## Caller identity
 
 - **Tokens without a subject are identified by `azp` or `client_id`.** A token that carries neither
