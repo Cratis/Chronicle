@@ -84,4 +84,16 @@ public interface IFromAllBuilder<TReadModel>
     /// <exception cref="ProjectionBuilderOperationNotSupported">Thrown when the builder implementation does not support the operation.</exception>
     IAllSetBuilder<TReadModel, IFromAllBuilder<TReadModel>> SetOnce<TProperty>(Expression<Func<TReadModel, TProperty>> readModelPropertyAccessor) =>
         throw new ProjectionBuilderOperationNotSupported(GetType(), nameof(SetOnce));
+
+    /// <summary>
+    /// Opt in to applying the all-events mappings to a root join-only event that matches no read model.
+    /// </summary>
+    /// <returns>Builder continuation.</returns>
+    /// <remarks>
+    /// By default such an event is dropped. When enabled, it applies only the all-events mappings, keyed by the
+    /// all-events key (the event source id by default). Changing this changes the projection definition, so the projection replays.
+    /// </remarks>
+    /// <exception cref="ProjectionBuilderOperationNotSupported">Thrown when the builder implementation does not support the operation.</exception>
+    IFromAllBuilder<TReadModel> WithUnmatchedJoinFallback() =>
+        throw new ProjectionBuilderOperationNotSupported(GetType(), nameof(WithUnmatchedJoinFallback));
 }
