@@ -42,7 +42,7 @@ public partial class Sink
             await CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins))
         {
             await using var scope = await OpenActiveScope();
-            return await ApplyCycle(new CycleWrite
+            var write = new CycleWrite
             {
                 Scope = scope,
                 Key = key,
@@ -50,23 +50,31 @@ public partial class Sink
                 Changeset = changeset,
                 SequenceNumber = eventSequenceNumber,
                 Mode = SinkWriteMode.Always
-            }, (claim.Partition, claim.Position, writer));
+            };
+            return await ApplyCycle(write, (claim.Partition, claim.Position, writer));
         }
 
         return await ApplyChangesWithResult(key, changeset, eventSequenceNumber, SinkWriteMode.Always);
     }
 
-    static string RootJoinContainerKey(string table) =>
-        // Document keys contain only hex digits. Join keys have a distinct prefix and fit the same indexed column.
-        $"J{SinkAppliedPosition.Digest(table)[..63]}";
-
+    /// <summary>
+    /// Gets the key identifying the position of a partition for one projection and event sequence.
+    /// </summary>
+    /// <param name="partition">The observer partition.</param>
+    /// <param name="writer">The projection and sequence owning the position.</param>
+    /// <returns>The digest used as partition key.</returns>
     internal static string RootJoinPartitionKey(Key partition, ProjectionSinkWriter writer)
     {
         var projection = writer.ProjectionId.Value;
         var sequence = writer.EventSequenceId.Value;
+
         // Length prefixes keep the three values unambiguous even when their text contains separators.
         return SinkAppliedPosition.Digest(string.Create(CultureInfo.InvariantCulture, $"{projection.Length}:{projection}{sequence.Length}:{sequence}{partition}"));
     }
+
+    static string RootJoinContainerKey(string table) =>
+        // Document keys contain only hex digits. Join keys have a distinct prefix and fit the same indexed column.
+        $"J{SinkAppliedPosition.Digest(table)[..63]}";
 
     static IQueryable<SinkAppliedPosition> RootJoinPositionsFor(ReadModelDbContext context, string table)
     {
