@@ -85,6 +85,8 @@ The move copies every collection with its indexes and documents, then drops the 
 
 `readWrite` on both sets covers this; it drops the old databases collection by collection, because `readWrite` has `dropCollection` but not `dropDatabase`. Without either drop action, the content is still moved and the old databases remain as stale copies, with a warning on every start. Remove the grants on the old names once they are gone. See [System event store database name](storage.mdx#system-event-store-database-name) for the move itself and for downgrading.
 
+Every read model database, including those of named sinks, needs `listCollections` for each [exactly-once write](../rolling-deploy.md#read-models-written-exactly-once): Chronicle looks up which collection it is writing to. The built-in `readWrite` role has the action. With a custom role that lacks it, those writes fail.
+
 ## Recommended roles
 
 In order of preference.
