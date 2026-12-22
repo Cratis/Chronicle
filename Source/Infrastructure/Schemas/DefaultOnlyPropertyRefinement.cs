@@ -154,6 +154,34 @@ internal static class DefaultOnlyPropertyRefinement
     }
 
     /// <summary>
+    /// Finds default-only properties whose precise declaration carries protection metadata.
+    /// </summary>
+    /// <param name="precise">The precise schema root.</param>
+    /// <param name="legacy">The schema root with default-only properties.</param>
+    /// <returns>The matching declarations.</returns>
+    internal static IEnumerable<(JsonObject Precise, JsonObject Legacy, string Path)> UnprotectedProperties(JsonNode? precise, JsonNode? legacy) =>
+        Pairs(precise, legacy)
+            .Where(pair => pair.Property && IsDefaultOnly(pair.Generated) && !HasMetadata(pair.Generated) && CarriesProtection(pair.Stored))
+            .Select(pair => (pair.Stored, pair.Generated, pair.Path));
+
+    /// <summary>
+    /// Replaces default-only properties that lost protection metadata with their precise declaration.
+    /// </summary>
+    /// <param name="precise">The precise schema root.</param>
+    /// <param name="legacy">The schema root to restore.</param>
+    internal static void RestoreProtectedProperties(JsonNode? precise, JsonNode? legacy)
+    {
+        foreach (var (source, target, _) in UnprotectedProperties(precise, legacy).ToArray())
+        {
+            target.Clear();
+            foreach (var entry in source)
+            {
+                target[entry.Key] = entry.Value?.DeepClone();
+            }
+        }
+    }
+
+    /// <summary>
     /// Keeps a stored nullable format marker when an older client re-registers the same generation without it.
     /// </summary>
     /// <param name="stored">The stored schema root.</param>
@@ -198,6 +226,11 @@ internal static class DefaultOnlyPropertyRefinement
     }
 
     static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+
+    static bool HasMetadata(JsonObject node) => _metadataKeys.Any(key => node[key] is JsonArray { Count: > 0 });
+
+    // The metadata can sit below the property, on collection items or on the members of an object.
+    static bool CarriesProtection(JsonObject node) => Pairs(node, node).Any(pair => HasMetadata(pair.Stored));
 
     static bool IsDefaultOnly(JsonObject node) => node.ContainsKey("default") &&
         node.Where(entry => !JsonSchemaCompatibilityExtensions.IsAnnotationKeyword(entry.Key))

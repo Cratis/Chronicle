@@ -259,6 +259,7 @@ public partial class EventStore : IEventStore
         var types = TypeUniverse.For(serviceProvider);
         var eventTypes = new EventTypes(this, schemaGenerator, clientArtifactsProvider, eventTypeMigrators, enableEventTypeGenerationValidation, namingPolicy);
         eventTypes.UseMigrationServices(serviceProvider);
+        eventTypes.UseLogger(loggerFactory.CreateLogger<EventTypes>());
         EventTypes = eventTypes;
         EventSources = new EventSources.EventSources(this, clientArtifactsProvider);
         _tagResolver = new EventTagResolver(new DiscoveredInstancesOf<IEventTagEnricher>(types, serviceProvider));

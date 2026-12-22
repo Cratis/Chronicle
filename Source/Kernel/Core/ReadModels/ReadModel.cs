@@ -16,6 +16,7 @@ public class ReadModel : Grain<ReadModelDefinition>, IReadModel
     public async Task SetDefinition(ReadModelDefinition definition)
     {
         definition.Sink.EnsureReadModelSupported();
+        definition = ReadModelDefinitions.RefinedAgainst(State, definition);
         if (ReadModelDefinitions.AreEqual(State, definition))
         {
             return;
