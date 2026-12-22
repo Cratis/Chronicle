@@ -229,7 +229,11 @@ internal static class DefaultOnlyPropertyRefinement
 
     static bool HasMetadata(JsonObject node) => _metadataKeys.Any(key => node[key] is JsonArray { Count: > 0 });
 
-    // The metadata can sit below the property, on collection items or on the members of an object.
+    /// <summary>
+    /// Finds metadata on the declaration or below it, on collection items or on the members of an object.
+    /// </summary>
+    /// <param name="node">The declaration.</param>
+    /// <returns>Whether any part of the declaration carries protection metadata.</returns>
     static bool CarriesProtection(JsonObject node) => Pairs(node, node).Any(pair => HasMetadata(pair.Stored));
 
     static bool IsDefaultOnly(JsonObject node) => node.ContainsKey("default") &&

@@ -19,14 +19,14 @@ public static class protected_event_types
     public record Nickname(string Value) : ConceptAs<string>(Value);
 
     [EventType]
-    public record WithProtectedConcept(Email? Value = null, Nickname? Other = null);
+    public record CustomerRegistered(Email? Value = null, Nickname? Other = null);
 
     [EventType]
-    public record WithProtectedProperty([property: PII] Age? Value = null, Nickname? Other = null);
+    public record PatientAdmitted([property: PII] Age? Value = null, Nickname? Other = null);
 
     [EventType]
-    public record WithProtectedItems(IReadOnlyList<Email>? Value = null, Nickname? Other = null);
+    public record RecipientsInvited(IReadOnlyList<Email>? Value = null, Nickname? Other = null);
 
     [EventType]
-    public record WithEncryptedConcept(ApiKey? Value = null, Nickname? Other = null);
+    public record IntegrationConnected(ApiKey? Value = null, Nickname? Other = null);
 }

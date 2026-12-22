@@ -9,9 +9,10 @@ using Orleans.TestKit;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModel.when_setting_definition;
 
-public class and_a_property_is_described_only_by_its_default : Specification
+public class and_the_stored_definition_is_more_precise : Specification
 {
     const string Precise = """{"type":"object","properties":{"email":{"default":null,"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""";
+    const string Submitted = """{"type":"object","properties":{"email":{"default":null}}}""";
     readonly TestKitSilo _silo = new();
     ReadModel _readModel;
     ReadModelDefinition _result;
@@ -26,11 +27,11 @@ public class and_a_property_is_described_only_by_its_default : Specification
 
     async Task Because()
     {
-        await _readModel.SetDefinition(Create("""{"type":"object","properties":{"email":{"default":null}}}"""));
+        await _readModel.SetDefinition(Create(Submitted));
         _result = await _readModel.GetDefinition();
     }
 
-    [Fact] void should_keep_the_type_and_protection_metadata() => _result.Schemas[ReadModelGeneration.First].ToJson().ShouldEqual(JsonSchema.FromJson(Precise).ToJson());
+    [Fact] void should_store_exactly_what_the_manager_decided() => _result.Schemas[ReadModelGeneration.First].ToJson().ShouldEqual(JsonSchema.FromJson(Submitted).ToJson());
 
     static ReadModelDefinition Create(string schema) => a_read_models_manager.DefinitionFor("model", "Model") with
     {

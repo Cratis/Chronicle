@@ -12,10 +12,10 @@ public class and_protected_properties_have_defaults_with_unknown_capabilities : 
     void Establish() => ((IKernelCapabilities)_eventStore.Connection).CapabilitiesAreKnown.Returns(false);
 
     [Theory]
-    [InlineData(typeof(WithProtectedConcept), "PII")]
-    [InlineData(typeof(WithProtectedProperty), "PII")]
-    [InlineData(typeof(WithProtectedItems), "PII")]
-    [InlineData(typeof(WithEncryptedConcept), "EncryptedSubject")]
+    [InlineData(typeof(CustomerRegistered), "PII")]
+    [InlineData(typeof(PatientAdmitted), "PII")]
+    [InlineData(typeof(RecipientsInvited), "PII")]
+    [InlineData(typeof(IntegrationConnected), "EncryptedSubject")]
     public async Task should_keep_the_protection_where_every_stored_shape_accepts_it(Type type, string metadata)
     {
         await Register(type);
