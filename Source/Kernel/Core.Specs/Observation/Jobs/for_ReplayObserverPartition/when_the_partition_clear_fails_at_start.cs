@@ -6,6 +6,7 @@ namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserverPartition;
 public class when_the_partition_clear_fails_at_start : given.a_partition_replay_job
 {
     readonly InvalidOperationException _failure = new("injected");
+    Exception _error;
 
     void Establish()
     {
@@ -13,11 +14,13 @@ public class when_the_partition_clear_fails_at_start : given.a_partition_replay_
         _replayStateServiceClient.BeginReplayPartitionFor(Arg.Any<ObserverDetails>(), _request.Key).Returns(Task.FromException(_failure));
     }
 
-    [Fact]
-    public async Task should_not_admit_the_prepared_steps()
+    async Task Because()
     {
-        var error = await Catch.Exception(_job.StartPreparedStepsForTesting);
-
-        error.ShouldEqual(_failure);
+        _error = await Catch.Exception(_job.StartPreparedStepsForTesting);
+        await _job.CompletionNotification;
     }
+
+    [Fact] void should_not_admit_the_prepared_steps() => _error.ShouldEqual(_failure);
+    [Fact] async Task should_release_the_partition_without_claiming_progress() => await _observer.Received(1).ReleaseRefusedPartitionReplay(_request.Key, _request.HeldBackFrom);
+    [Fact] void should_only_release_the_partition() => _observer.ReceivedCalls().Select(call => call.GetMethodInfo().Name).ShouldContainOnly(nameof(IObserver.ReleaseRefusedPartitionReplay));
 }
