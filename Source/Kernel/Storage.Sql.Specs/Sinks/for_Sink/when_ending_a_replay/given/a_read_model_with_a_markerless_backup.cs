@@ -34,8 +34,18 @@ public abstract class a_read_model_with_a_markerless_backup<THarness> : for_Sink
 
     protected async Task PromoteNewReplay()
     {
+        await RebuildNewReplay();
+        await EndNewReplay();
+    }
+
+    protected async Task RebuildNewReplay()
+    {
         await _sink.BeginReplay(_newReplay);
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(3), 43UL);
+    }
+
+    protected async Task EndNewReplay()
+    {
         _error = await Catch.Exception(() => _sink.EndReplay(_newReplay));
         _primary = await CurrentCountOrNull();
     }

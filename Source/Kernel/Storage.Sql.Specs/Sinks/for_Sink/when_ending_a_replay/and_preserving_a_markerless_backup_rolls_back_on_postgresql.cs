@@ -22,11 +22,13 @@ public class and_preserving_a_markerless_backup_rolls_back_on_postgresql(Postgre
 
     protected override ReadModelDefinition CreateReadModelDefinition() => base.CreateReadModelDefinition() with { ContainerName = _longName };
 
-    void Establish() => _failCommit = true;
+    Task Establish() => RebuildNewReplay();
 
     async Task Because()
     {
-        await PromoteNewReplay();
+        // Beginning a replay commits as well, so only the promotion may fail.
+        _failCommit = true;
+        await EndNewReplay();
         _legacyCount = await StoredCount(_oldReplay.RevertContainerName.Value);
         _replayCount = await StoredCount($"replay-{_longName}");
         await using var context = OpenInspectionContext();
