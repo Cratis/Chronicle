@@ -223,6 +223,7 @@ public static class ChronicleServerSiloBuilderExtensions
             {
                 Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp),
                 Branches = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Branches.Branches>(sp),
+                Occurrences = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Occurrences.Occurrences>(sp),
                 ConstraintIndexes = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Events.Constraints.Operator.ConstraintIndexes>(sp)
             };
 
