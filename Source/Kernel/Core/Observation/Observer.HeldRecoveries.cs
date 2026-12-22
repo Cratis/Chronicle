@@ -57,9 +57,9 @@ public partial class Observer
 
     void HoldRecoveryUntilCaughtUp(FailedPartition failure) => _recoveriesHeldByCatchUp.TryAdd(failure.Id, false);
 
-    void MarkHeldRecoveryAsRequestedByOperator(Key partition)
+    void MarkHeldRecoveryAsRequestedByOperator(Key partition, FailedPartitionId? failureId)
     {
-        if (Failures.TryGet(partition, out var failure) && _recoveriesHeldByCatchUp.ContainsKey(failure.Id))
+        if (Failures.TryGet(partition, out var failure) && IsExpectedFailure(failure, failureId) && _recoveriesHeldByCatchUp.ContainsKey(failure.Id))
         {
             _recoveriesHeldByCatchUp[failure.Id] = true;
         }
@@ -90,8 +90,8 @@ public partial class Observer
     async Task RecoverReleasedPartitionForOperator(FailedPartition failure)
     {
         var jobStarted = false;
-        await TryRecoverFailedPartitionForOperator(failure.Partition, () => jobStarted = true);
-        if (jobStarted || CannotRecoverFromReminder() || IsObserverReplaying() || _recoveriesHeldByCatchUp.ContainsKey(failure.Id)) return;
+        await TryRecoverFailedPartitionForOperator(failure.Partition, failure.Id, () => jobStarted = true);
+        if (jobStarted || CannotRecoverFromReminder() || IsObserverReplaying() || IsPartitionReplaying(failure.Partition) || _recoveriesHeldByCatchUp.ContainsKey(failure.Id)) return;
         if (Failures.Partitions.Any(_ => _.Id == failure.Id)) _operatorRecoveriesAwaitingReminder.Add(failure.Id);
     }
 

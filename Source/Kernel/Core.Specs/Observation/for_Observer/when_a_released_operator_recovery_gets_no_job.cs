@@ -55,6 +55,15 @@ public class when_a_released_operator_recovery_gets_no_job : given.an_exhausted_
         await ShouldHaveTried(1);
     }
 
+    [Fact]
+    public async Task should_not_try_again_when_a_replay_of_the_partition_started()
+    {
+        _stateStorage.State.ReplayingPartitions.Add((Key)Partition);
+        await ReceiveReminder();
+
+        await ShouldHaveTried(1);
+    }
+
     async Task ReceiveReminder()
     {
         await _observer.ReceiveReminder(_reminder, default);
