@@ -1275,10 +1275,17 @@ public partial class HandleEventsForObserver(
 
     async Task<AppendedEvent[]> DecryptEvents(IEnumerable<AppendedEvent> events)
     {
-        var strict = _subscription.SubscriberType.GetSubscriptionKind() == ObserverSubscriptionKind.EventStoreSubscription;
+        var kind = _subscription.SubscriberType.GetSubscriptionKind();
+        var strict = kind == ObserverSubscriptionKind.EventStoreSubscription;
+        var outsideKernel = ObserverDeliveryAudience.IsOutsideKernel(kind);
         if (_subscription.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
             var release = eventGenerationRelease ?? throw new EventGenerationDeliveryNotSupported();
+            if (outsideKernel)
+            {
+                return await release.ReleaseForDelivery(_generationEventStore, _generationPins, _eventTypeSchemas, events);
+            }
+
             return strict
                 ? await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events))
                 : await release.Release(_generationEventStore, _generationPins, _eventTypeSchemas, events);
@@ -1290,6 +1297,11 @@ public partial class HandleEventsForObserver(
         if (_eventTypes is not null)
         {
             await _eventTypes.EnsureSchemasFor(_eventTypeSchemas, eventsToDecrypt);
+        }
+
+        if (outsideKernel)
+        {
+            return await eventCompliance.ReleaseForDelivery(eventsToDecrypt, _eventTypeSchemas);
         }
 
         return strict

@@ -267,6 +267,14 @@ public class an_observer : Specification
             .Release(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
             .Returns(callInfo => Task.FromResult(callInfo.Arg<IEnumerable<AppendedEvent>>().ToArray()));
 
+        // Delivery outside the kernel releases like any other delivery unless a spec says otherwise.
+        _eventCompliance
+            .ReleaseForDelivery(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
+            .Returns(call => _eventCompliance.Release(call.Arg<IEnumerable<AppendedEvent>>(), call.Arg<IDictionary<EventType, EventTypeSchema>>()));
+        _eventGenerationRelease
+            .ReleaseForDelivery(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>())
+            .Returns(call => _eventGenerationRelease.Release(call.Arg<EventStoreName>(), call.Arg<IEnumerable<EventType>>(), call.Arg<IDictionary<EventType, EventTypeSchema>>(), call.Arg<IEnumerable<AppendedEvent>>()));
+
         _failedPartitionsState = Substitute.For<FailedPartitions>();
 
         _observerServiceClient = Substitute.For<IObserverServiceClient>();

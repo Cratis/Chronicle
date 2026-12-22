@@ -18,7 +18,7 @@ public class with_signing_after_generation_release : given.a_subscriber_with_sig
         _events = [incoming with { Context = incoming.Context with { EventType = new("customer", 2) } }];
         _released = incoming with { Context = incoming.Context with { EventType = new("customer", 1) } };
         _definitions.Get("webhook").Returns(_definition with { GenerationDelivery = EventGenerationDelivery.Pinned, EventTypes = [new("customer", 1)] });
-        _release.Release(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>()).Returns([_released]);
+        _release.ReleaseForDelivery(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>()).Returns([_released]);
     }
 
     Task Because() => _subscriber.OnNext("partition", _events, new(null));

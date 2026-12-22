@@ -44,6 +44,12 @@ public class a_release_boundary : Specification
         _eventTypes.GetDefinition(_pin.Id).Returns(_ => _definition);
         _metadata.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
             .Returns(call => ReleaseContent((JsonObject)call[4]));
+        _metadata.ReleaseReportingErasedPropertiesForDelivery(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
+            .Returns(call =>
+            {
+                IReadOnlyList<string> erased = [];
+                return (ReleaseContent((JsonObject)call[4]), erased);
+            });
         _metadata.ReleaseStrict(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
             .Returns(call => ReleaseContent((JsonObject)call[4]));
         _migrations.MigrateToAllGenerations(Arg.Any<EventTypeDefinition>(), Arg.Any<EventType>(), Arg.Any<JsonObject>(), Arg.Any<ExpandoObject>())

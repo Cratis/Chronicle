@@ -37,7 +37,7 @@ public class with_a_stale_generation : Specification
             GenerationDelivery = EventGenerationDelivery.Pinned
         };
         var generationRelease = Substitute.For<IEventGenerationRelease>();
-        generationRelease.Release(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>())
+        generationRelease.ReleaseForDelivery(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>())
             .Returns(call => [((IEnumerable<AppendedEvent>)call[3]).Single() with { Context = _event.Context with { EventType = new("customer", 1) } }]);
         silo.AddService(generationRelease);
         var definitionStorage = Substitute.For<Cratis.Chronicle.Storage.IStorage>();

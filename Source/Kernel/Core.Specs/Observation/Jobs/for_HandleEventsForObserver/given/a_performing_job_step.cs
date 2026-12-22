@@ -144,6 +144,12 @@ public class a_performing_job_step : Specification
         _silo.AddService(_eventCompliance);
         _eventGenerationRelease = Substitute.For<IEventGenerationRelease>();
         _silo.AddService(_eventGenerationRelease);
+        _eventCompliance
+            .ReleaseForDelivery(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
+            .Returns(call => _eventCompliance.Release(call.Arg<IEnumerable<AppendedEvent>>(), call.Arg<IDictionary<EventType, EventTypeSchema>>()));
+        _eventGenerationRelease
+            .ReleaseForDelivery(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>())
+            .Returns(call => _eventGenerationRelease.Release(call.Arg<EventStoreName>(), call.Arg<IEnumerable<EventType>>(), call.Arg<IDictionary<EventType, EventTypeSchema>>(), call.Arg<IEnumerable<AppendedEvent>>()));
 
         var logger = _silo.AddService(NullLogger<HandleEventsForObserver>.Instance);
         var loggerFactory = Substitute.For<ILoggerFactory>();
