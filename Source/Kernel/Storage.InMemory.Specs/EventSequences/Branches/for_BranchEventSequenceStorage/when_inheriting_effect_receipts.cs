@@ -81,15 +81,17 @@ public class when_inheriting_effect_receipts : given.a_branch_of_an_event_log
         var originReceipt = Receipt(EffectOutcome.Appended, EventSequenceId.Log, ForkPoint, ForkPoint);
         ((IEffectReceiptStorage)_parent).GetEffectReceipt(ReceiptId).Returns(originReceipt);
         var ownReceipt = Receipt(EffectOutcome.NoEvents) with { Response = "43" };
-        var rehearsal = new BranchEventSequenceStorage(_own, new MirroredEventSequenceStorage(_parent), async () =>
-        {
-            // Another writer records locally after the lookup's first own-receipt read, before it sees the fixed fork.
-            (await _own.AppendManyWithEffectReceipt([], ownReceipt)).ShouldEqual(EffectReceiptWriteResult.Written);
-            return ForkPoint;
-        }, rememberForkPoint: false);
+        var rehearsal = new BranchEventSequenceStorage(_own, new MirroredEventSequenceStorage(_parent), RecordOwnThenGetFork, rememberForkPoint: false);
 
         (await rehearsal.GetEffectReceipt(ReceiptId))!.Response.ShouldEqual(ownReceipt.Response);
         (await rehearsal.GetEffectReceiptsForOccurrences([_occurrence])).Single().Response.ShouldEqual(ownReceipt.Response);
+
+        // Another writer records locally after the lookup's first own-receipt read, before it sees the fixed fork.
+        async Task<EventSequenceNumber?> RecordOwnThenGetFork()
+        {
+            (await _own.AppendManyWithEffectReceipt([], ownReceipt)).ShouldEqual(EffectReceiptWriteResult.Written);
+            return ForkPoint;
+        }
     }
 
     [Fact]
@@ -132,6 +134,13 @@ public class when_inheriting_effect_receipts : given.a_branch_of_an_event_log
     }
 
     static EffectReceipt Receipt(EffectOutcome outcome, EventSequenceId? sequence = null, ulong first = 0, ulong last = 0) => new(
-        ReceiptId, new(_occurrence, 1), outcome, outcome == EffectOutcome.Appended ? sequence : null,
-        outcome == EffectOutcome.Appended ? new(first) : null, outcome == EffectOutcome.Appended ? new(last) : null, [], "42", DateTimeOffset.UnixEpoch);
+        ReceiptId,
+        new(_occurrence, 1),
+        outcome,
+        outcome == EffectOutcome.Appended ? sequence : null,
+        outcome == EffectOutcome.Appended ? new(first) : null,
+        outcome == EffectOutcome.Appended ? new(last) : null,
+        [],
+        "42",
+        DateTimeOffset.UnixEpoch);
 }
