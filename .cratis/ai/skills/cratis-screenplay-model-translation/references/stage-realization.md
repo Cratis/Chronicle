@@ -5,7 +5,7 @@ Stage semantic runs, Cratis application rendering and generated handler fixtures
 
 ## Semantic runs
 
-Use the Stage specification runner's semantic engine to test behavior within a specification's own slice. Inspect each outcome, including `Unsupported`; a written report or a zero process exit code is not a pass. The structural engine refuses directed Translate slices; use the semantic engine for them. Stage refuses event-tag expectations in semantic runs and generated fixtures (`STAGE-ESM-016`); use Screenplay's reference evaluator to assert tags.
+Use the Stage specification runner's semantic engine to test behavior within a specification's own slice. Inspect each outcome, including `Unsupported`; a written report or a zero process exit code is not a pass. The structural engine refuses directed Translate slices; use the semantic engine for them. Stage refuses event-tag expectations in semantic runs and generated fixtures (`STAGE-ESM-095`); use Screenplay's reference evaluator to assert tags.
 
 - Inbound: supply foreign history with `given` and deliver with `when append`. The run overlays history per key, suppresses unchanged overlays and settles capture appends. It supports `children` with append rules but not child maps, root `map`, `nested`, or external record capture actions. This is not live inbox transport.
 - Outbound: event-target projections can combine top-level assignments from several private input facts at the same event source, publishing when the result is complete and changed. They can compare against a given public fact. The output is a fact in the run, not an outbox delivery. The admitted fold excludes `every`, joins, child/nested scopes, removals, `clear` and custom keys. Opaque event-target reducer bodies are not executed here.

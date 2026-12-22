@@ -12,6 +12,18 @@ public partial class JsonSchema
     /// </summary>
     internal bool HasContextualReference => Node.ContainsKey("$dynamicRef") || Node.ContainsKey("$recursiveRef");
 
+    /// <summary>
+    /// Gets the original declaration location and effective resource base, stable across reference resolution.
+    /// </summary>
+    internal (Uri Resource, JsonObject Root, string Origin) DeclarationIdentity
+    {
+        get
+        {
+            var scope = ResolutionScope;
+            return (scope.ResourceBase, scope.OriginRoot, scope.Origin);
+        }
+    }
+
     bool HasReferenceKeyword => Node["$ref"] is not null;
 
     string? ReferenceValue => Node["$ref"]?.GetValue<string>();
@@ -19,6 +31,38 @@ public partial class JsonSchema
     ResolutionContext ResolutionScope => _resolutionContext ?? new(ResourceBase, Node.GetPath(), [ResourceBase], Node);
 
     static ResolutionContext? ScopeFromParent(JsonSchema? root, JsonObject node) => root?.ChildResolutionContext(node);
+
+    /// <summary>
+    /// Materializes a JSON tree before sharing it with concurrent readers.
+    /// </summary>
+    /// <param name="node">The root of the tree to materialize.</param>
+    /// <remarks>
+    /// On runtimes that can publish competing child collections on first access, <see cref="JsonNode.GetPath"/>
+    /// fails for a discarded child even though its parent still points at the container. Property resolution,
+    /// reference indexing, metadata walks and direct reads can all trigger first access. Child wrappers reuse
+    /// materialized nodes or deep-clone them, preserving materialized containers.
+    /// </remarks>
+    static void MaterializeNode(JsonNode? node)
+    {
+        if (node is not (JsonObject or JsonArray)) return;
+
+        var pending = new Stack<JsonNode>();
+        pending.Push(node);
+        while (pending.TryPop(out var current))
+        {
+            foreach (var child in ChildrenToMaterialize(current))
+            {
+                if (child is JsonObject or JsonArray) pending.Push(child);
+            }
+        }
+    }
+
+    static IEnumerable<JsonNode?> ChildrenToMaterialize(JsonNode node) => node switch
+    {
+        JsonObject obj => ((IDictionary<string, JsonNode?>)obj).Values,
+        JsonArray array => array,
+        _ => []
+    };
 
     static bool IsChildOf(JsonObject node, JsonObject parent)
     {

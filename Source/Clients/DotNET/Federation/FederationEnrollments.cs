@@ -101,7 +101,8 @@ public class FederationEnrollments(IChronicleConnection connection) : IFederatio
             status.Expired,
             status.Enrolled && status.Connected,
             status.Enrolled ? (DateTimeOffset?)status.LastExchange : null,
-            status.LastError ?? string.Empty);
+            status.LastError ?? string.Empty,
+            status.Enrolled && status.Denied);
     }
 
     static CallContext CallContextFor(CancellationToken cancellationToken) => new(new CallOptions(cancellationToken: cancellationToken));

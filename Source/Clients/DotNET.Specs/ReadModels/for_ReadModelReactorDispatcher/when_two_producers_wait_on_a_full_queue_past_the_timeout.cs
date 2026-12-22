@@ -7,9 +7,12 @@ namespace Cratis.Chronicle.ReadModels.for_ReadModelReactorDispatcher;
 
 public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specification
 {
+    static readonly TimeSpan _pendingWaitTimeout = TimeSpan.FromMinutes(1);
+    static readonly TimeSpan _watchdog = TimeSpan.FromSeconds(10);
+
     readonly TaskCompletionSource _firstStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly FrozenClock _clock = new();
+    readonly QueueWaitClock _clock = new();
     ILogger<ReadModelReactors> _logger;
     ReadModelReactorDispatcher _dispatcher;
     bool _bothWaited;
@@ -20,7 +23,9 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
     {
         _logger = Substitute.For<ILogger<ReadModelReactors>>();
         _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        _dispatcher = new(1, 1, TimeSpan.FromMilliseconds(100), _logger, _clock);
+
+        // Longer than the spec's watchdog: the first producer must wake on the dispatcher's pulse, not a real timeout.
+        _dispatcher = new(1, 1, _pendingWaitTimeout, _logger, _clock);
     }
 
     async Task Because()
@@ -32,23 +37,22 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
                 _firstStarted.SetResult();
                 await _releaseFirst.Task;
             });
-            await _firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+            await _firstStarted.Task.WaitAsync(_watchdog, TimeProvider.System);
             _dispatcher.Enqueue(KeyFor("second"), () => Task.CompletedTask);
 
+            _clock.StartTrackingProducers();
             var producers = new[] { "third", "fourth" }
-                .Select(key => new Thread(() => _dispatcher.Enqueue(KeyFor(key), () => Task.CompletedTask)) { IsBackground = true })
+                .Select(key => Task.Factory.StartNew(
+                    () => _dispatcher.Enqueue(KeyFor(key), () => Task.CompletedTask),
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default))
                 .ToArray();
-            foreach (var producer in producers)
-            {
-                producer.Start();
-            }
 
-            // The clock stands still, so neither producer can time out until both are parked on the full queue.
-            _bothWaited = SpinWait.SpinUntil(
-                () => producers.All(producer => producer.ThreadState.HasFlag(ThreadState.WaitSleepJoin)),
-                TimeSpan.FromSeconds(10));
-            _clock.Advance(TimeSpan.FromSeconds(1));
-            _bothAdmitted = producers.All(producer => producer.Join(TimeSpan.FromSeconds(10)));
+            await _clock.BothStartedWaiting.WaitAsync(_watchdog, TimeProvider.System);
+            _bothWaited = true;
+            await Task.WhenAll(producers).WaitAsync(_watchdog, TimeProvider.System);
+            _bothAdmitted = true;
             _warnings = _logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(ILogger.Log));
         }
         finally
@@ -63,14 +67,30 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
 
     static ReadModelReactorDispatcher.Key KeyFor(string modelKey) => new(typeof(object), typeof(object), new ReadModelKey(modelKey));
 
-    sealed class FrozenClock : TimeProvider
+    sealed class QueueWaitClock : TimeProvider
     {
-        long _ticks;
+        readonly HashSet<int> _producers = [];
+        readonly TaskCompletionSource _bothStartedWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool _trackingProducers;
+
+        public Task BothStartedWaiting => _bothStartedWaiting.Task;
 
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public override long GetTimestamp()
+        {
+            // Ignore the priming enqueues and give both waiting producers the same starting timestamp.
+            if (!_trackingProducers || _producers.Add(Environment.CurrentManagedThreadId) || _producers.Count < 2)
+            {
+                return 0;
+            }
 
-        public void Advance(TimeSpan time) => Interlocked.Add(ref _ticks, time.Ticks);
+            // Clock reads hold the dispatcher lock, so the first producer has released it to wait.
+            // Expire on the second producer's elapsed-time read so it can wake the first without a real timeout.
+            _bothStartedWaiting.TrySetResult();
+            return _pendingWaitTimeout.Ticks + TimeSpan.TicksPerSecond;
+        }
+
+        public void StartTrackingProducers() => _trackingProducers = true;
     }
 }

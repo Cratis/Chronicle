@@ -31,8 +31,8 @@ public class EventsWithDecisionReadsResultHandler : IReactorSideEffectHandler
             return Result.Success<ReactorSideEffectFailure>();
         }
 
-        var events = ReactorEffectKeys.Apply(reactorContext, eventStore, eventsWithDecisionReads.Events.ToList());
-        var result = await eventStore.EventLog.AppendMany(events, eventsWithDecisionReads.GuardedBy);
+        var events = eventsWithDecisionReads.Events;
+        var result = await eventStore.EventLog.AppendMany(events, eventsWithDecisionReads.GuardedBy, reactorContext);
         if (!result.IsSuccess)
         {
             return Result.Failed(ReactorSideEffectFailure.FromAppendResult(

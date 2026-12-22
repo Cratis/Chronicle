@@ -184,7 +184,7 @@ internal sealed class ConnectionService(
         {
             ServerVersion = ServerVersion.Version,
             ServerProtocolVersion = Contracts.ProtocolVersion.Current,
-            Capabilities = [KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.Imports, KernelCapabilities.Branches, KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules, KernelCapabilities.CompositeKeyLookups, KernelCapabilities.MultiplexedObservation, KernelCapabilities.NamespaceRemovalIncarnations, KernelCapabilities.EventStoreSubscriptionWithdrawal, KernelCapabilities.EventStoreSubscriptionContributions]
+            Capabilities = [KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.Imports, KernelCapabilities.Branches, KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules, KernelCapabilities.CompositeKeyLookups, KernelCapabilities.MultiplexedObservation, KernelCapabilities.NamespaceRemovalIncarnations, KernelCapabilities.EventStoreSubscriptionWithdrawal, KernelCapabilities.KeyedAppendGuards, KernelCapabilities.EventStoreSubscriptionContributions]
         };
 
         try

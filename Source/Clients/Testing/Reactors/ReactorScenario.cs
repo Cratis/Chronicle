@@ -319,7 +319,7 @@ public partial class ReactorScenario<TReactor> : IDisposable
             throw new CannotActivateReactorForScenario(typeof(TReactor), exception);
         }
 
-        await using var activatedReactor = activationResult.AsT0;
+        await using var activatedReactor = activationResult.GetResult();
 
         var invoker = new ReactorInvoker(
             _eventTypes,

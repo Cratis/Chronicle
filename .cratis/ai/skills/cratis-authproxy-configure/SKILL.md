@@ -95,6 +95,7 @@ One application, one sign-in provider, one tenant. Run the `cratis/authproxy` im
 | The application decides who may enter | Answer `/.cratis/me`; keep `Required` | [admission.md](references/admission.md) |
 | Roles are assigned outside the identity provider (Cratis Identity access control) | `RoleAuthorities` on the service | [role-authorities.md](references/role-authorities.md) |
 | Several tenants | Choose a resolution strategy | [tenant-resolution.md](references/tenant-resolution.md) |
+| A signed-in person with no organization yet | `Tenantless: true` on a service with its own `Hosts` or `PathPrefix` | [tenant-resolution.md](references/tenant-resolution.md) |
 | A person switches between tenants | `Selection` strategy and `/.cratis/select-tenant` | [tenant-resolution.md](references/tenant-resolution.md) |
 | The application serves the list of a person's tenants | `GET` endpoint, signed in the `Selection` options, `5xx` on failure | [tenant-resolution.md](references/tenant-resolution.md) |
 | Add a sign-out link | Navigate to `/.cratis/logout` | [sessions-and-logout.md](references/sessions-and-logout.md) |

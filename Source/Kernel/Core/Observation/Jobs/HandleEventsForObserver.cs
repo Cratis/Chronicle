@@ -22,7 +22,6 @@ using Cratis.Monads;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using OneOf.Types;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -1190,7 +1189,7 @@ public partial class HandleEventsForObserver(
         }
     }
 
-    Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken) =>
+    Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken) =>
         _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
             ? TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared)
             : TransientTimeouts.RetryOnceOnTimeout(
@@ -1199,7 +1198,7 @@ public partial class HandleEventsForObserver(
                 timeout => logger.RetryingAfterTimeout(partition, TransientTimeouts.ShortMessageFor(timeout)),
                 cancellationToken);
 
-    async Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), None>> TryHandleEvents(
+    async Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> TryHandleEvents(
         Key partition,
         AppendedEvent[] events,
         TimeSpan subscriberTimeout,

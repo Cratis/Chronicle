@@ -772,6 +772,12 @@ public class FederationEnrollmentStatusResponse
     /// </summary>
     [ProtoMember(11)]
     public string LastError { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Denied.
+    /// </summary>
+    [ProtoMember(12)]
+    public bool Denied { get; set; }
 }
 
 /// <summary>

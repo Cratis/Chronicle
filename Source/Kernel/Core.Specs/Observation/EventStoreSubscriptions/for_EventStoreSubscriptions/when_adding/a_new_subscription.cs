@@ -25,7 +25,4 @@ public class a_new_subscription : given.a_service_that_can_add
 
     [Fact] void should_check_that_the_source_observer_is_established() =>
         _observer.Received(1).IsSubscriptionEstablished();
-
-    [Fact] void should_trigger_subscription_reactivation_for_the_source_event_store() =>
-        _subscriptionsManager.Received(1).SourceEventStoreAdded(Arg.Is<Concepts.EventStoreName>(name => name.Value == "source-event-store"));
 }

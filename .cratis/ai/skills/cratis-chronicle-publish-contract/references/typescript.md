@@ -58,14 +58,29 @@ for (;;) {
 
 Verify the reactor effect independently. If no row arrived, inspect the source outbox and matching namespace, then `await feeds.getAll()` on the destination: entries expose `id.value`, `sourceEventStore` and `eventTypes`, not forwarding progress. Inspect the forwarding observer for a stalled partition, a type `tracking` has not registered, or an incompatible schema. To reprocess delivered rows, use `await tracking.reactors.replay(TrackingClearances)`; do not replay forwarding merely to rerun the handler. To retire the route use `await feeds.unsubscribe('clearances')`; existing rows remain.
 
+## Named-tag and audience filters
+
+Pass named tags as the fourth argument of `feeds.subscribe` to receive only matching events; values under the same name are alternatives:
+
+```typescript
+await feeds.subscribe('clearances', 'dispatch', b => b.withEventType(ParcelCleared),
+    [new NamedTag('audience', 'tracking')]);
+```
+
+Alternatively set `audiences` in `ChronicleOptions` (source store name to audience values) so implicit subscriptions use an exact-matching audience filter. A filter is routing, not authorization.
+
 ## Other outward integrations
 
 To have the kernel deliver events to an HTTP receiver (webhook) or to register an external service it may call, read [webhooks and external services](typescript-integrations.md).
 
+## Keyed publication and automatic inbox routing
+
+`appendOnce(eventSourceId, event, idempotencyKey)` and `appendManyOnce` on an event sequence make a retried publication idempotent. An identical retry returns the original sequence number with `wasAlreadyAppended: true` and writes nothing. They throw `IdempotentAppendsNotSupported` without sending when the connected kernel does not advertise `idempotent-appends`; they never fall back to an unkeyed append. Always check `hasIdempotencyConflicts` and `idempotencyConflicts` (`reason`: `content`, `generation` or `unverifiable`); do not rely on `isSuccess` alone. A repeated key for the same event type in another generation is refused without writing, so use a new key for a different operation.
+
+Reactors, reducers and projections that observe events of another store (`@eventStore('<store>')` on the observer or on its event types) are routed to that store's inbox and the client registers the subscription named after the source store when the artifacts register. The automatic subscription only widens: it refuses with `ImplicitSubscriptionCannotBeVerified` when this client may not read the target store's subscriptions, `ImplicitSubscriptionIdentifierInUse` when a subscription with that identifier reads another source store, and `ImplicitSubscriptionIsConstrained` where an existing subscription uses named tags, source namespaces or pinned generation delivery. Keep an explicit `feeds.subscribe` for other filters and for an observer that names its inbox sequence; an explicit sequence cannot be combined with `@eventStore`.
+
 ## Not supported in this SDK
 
 - Public/private visibility or shared contract origin declarations: use a producer that owns and declares eligibility. An unspecified registration is not a substitute.
-- Keyed append-once on the outbox: reconcile uncertain publication before retrying or use a publisher supporting keyed appends; identical payloads are not deduplicated.
 - Event-target projection/reducer publication and its output sequence override: use a publisher supporting event targets for state-change semantics, or explicitly append when each occurrence should publish.
-- Origin-inferred subscriptions, observer source-store override and discoverable subscription definitions: register `feeds.subscribe` explicitly and name the inbox on the observer. Selecting an input sequence alone creates no route.
-- Subscription named-tag/audience filters and pinned generation delivery: provision these routes with a supporting client; do not overwrite them with a Node definition. For ordinary feeds select types explicitly and use compatible schemas. A reactor's generation delivery option is not an inbox delivery pin.
+- Pinned generation delivery: provision this route with a supporting client; do not overwrite it with a Node definition. For ordinary feeds select types explicitly and use compatible schemas. A reactor's generation delivery option is not an inbox delivery pin.

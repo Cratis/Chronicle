@@ -31,7 +31,7 @@ public class and_casing_is_ignored : Specification
         _schemaGuid = Value([new(new Guid("abcdef01-2345-6789-abcd-ef0123456789"), "guid")], false);
     }
 
-    string Value(UniqueConstraintComponent[] components, bool ignoreCasing) => UniqueConstraintEncoder.Encode(_key, components, ignoreCasing).AsT0.Value;
+    string Value(UniqueConstraintComponent[] components, bool ignoreCasing) => UniqueConstraintEncoder.Encode(_key, components, ignoreCasing).GetValue().Value;
 
     [Fact] void should_lowercase_scalar_and_array_string_leaves_invariantly() => _ignored.ShouldEqual(_lowercase);
     [Fact] void should_preserve_case_by_default() => _sensitive.ShouldNotEqual(_lowercase);

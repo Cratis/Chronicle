@@ -55,7 +55,7 @@ static class ProjectionDefinitionCreator<TModel>
                 namingPolicy,
                 eventTypes,
                 jsonSerializerOptions);
-            activateResult.AsT0.Define(builder);
+            activateResult.GetResult().Define(builder);
             var definition = builder.Build();
             if (builder.VariantDeclaration is not null)
             {

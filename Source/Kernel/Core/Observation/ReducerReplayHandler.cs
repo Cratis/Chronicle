@@ -279,7 +279,7 @@ public class ReducerReplayHandler(
 
             var getReplayContext = await getContext(readModel);
             var sink = await SinkFor(observerDetails, readModel);
-            if (getReplayContext.TryPickT1(out _, out var replayContext))
+            if (!getReplayContext.TryGetResult(out var replayContext))
             {
                 if (onMissingContext is not null)
                 {

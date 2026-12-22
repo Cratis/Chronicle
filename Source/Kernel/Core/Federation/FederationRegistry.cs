@@ -4,6 +4,8 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
+using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage;
@@ -34,6 +36,8 @@ public class FederationRegistry(
     IOptions<ChronicleOptions> options,
     ILogger<FederationRegistry> logger) : IFederationRegistry, IDisposable
 {
+    const int AppendAttempts = 3;
+
     static readonly EventType[] _eventTypes =
     [
         typeof(FederationPeerBound).GetEventType(),
@@ -45,7 +49,7 @@ public class FederationRegistry(
 
     readonly SemaphoreSlim _lock = new(1, 1);
     readonly FederationHistory _history = new();
-    EventSequenceNumber _next = EventSequenceNumber.First;
+    EventSequenceNumber _tail = EventSequenceNumber.BeforeFirst;
 
     IEventSequenceStorage Events => storage.GetEventStore(EventStoreName.System)
         .GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.Log);
@@ -141,15 +145,8 @@ public class FederationRegistry(
         await _lock.WaitAsync();
         try
         {
-            await CatchUp();
-
             foreach (var (id, configured) in federation.Bindings)
             {
-                if (_history.HasBindingHistory(id))
-                {
-                    continue;
-                }
-
                 try
                 {
                     await BootstrapBinding(id, configured, federation.Dial);
@@ -162,24 +159,9 @@ public class FederationRegistry(
 
             foreach (var (id, configured) in federation.Grants)
             {
-                if (_history.HasGrantHistory(id))
-                {
-                    continue;
-                }
-
                 try
                 {
-                    var state = new FederationGrantState(
-                        id,
-                        configured.ClientPin,
-                        configured.EventStore,
-                        [.. configured.Namespaces],
-                        configured.AllPublic,
-                        [.. configured.EventTypes],
-                        false,
-                        FederationOrigin.Configuration);
-                    await Append(id, ToGrantEvent(state, FederationOrigin.Configuration));
-                    logger.BootstrappedGrant(id);
+                    await BootstrapGrant(id, configured);
                 }
                 catch (InvalidFederationGrant ex)
                 {
@@ -318,6 +300,38 @@ public class FederationRegistry(
         }
     }
 
+    static FederationGrantSet ConfiguredGrant(string id, FederationGrantConfiguration configured)
+    {
+        var state = new FederationGrantState(
+            id,
+            configured.ClientPin,
+            configured.EventStore,
+            [.. configured.Namespaces],
+            configured.AllPublic,
+            [.. configured.EventTypes],
+            false,
+            FederationOrigin.Configuration);
+        return ToGrantEvent(state, FederationOrigin.Configuration);
+    }
+
+    static Identity ActingIdentity()
+    {
+        // Match the object append overload's audit attribution when using the scoped overload.
+        if (RequestContext.Get(WellKnownKeys.UserIdentity) is not string subject)
+        {
+            return Identity.System;
+        }
+
+        if (string.IsNullOrWhiteSpace(subject))
+        {
+            throw new Sequences.AuthenticatedUserHasNoSubject();
+        }
+
+        var name = RequestContext.Get(WellKnownKeys.UserName) as string;
+        var preferredName = RequestContext.Get(WellKnownKeys.UserPreferredUserName) as string;
+        return new(subject, string.IsNullOrWhiteSpace(name) ? subject : name, string.IsNullOrWhiteSpace(preferredName) ? subject : preferredName);
+    }
+
     async Task<TResult> Read<TResult>(Func<FederationHistory, TResult> select)
     {
         await _lock.WaitAsync();
@@ -340,14 +354,16 @@ public class FederationRegistry(
         await _lock.WaitAsync();
         try
         {
-            await CatchUp();
-            if (alreadyDone(_history))
+            await MutateLocked(id, history =>
             {
-                return;
-            }
+                if (alreadyDone(history))
+                {
+                    return null;
+                }
 
-            validateAgainstState(_history);
-            await Append(id, @event);
+                validateAgainstState(history);
+                return @event;
+            });
         }
         finally
         {
@@ -357,42 +373,94 @@ public class FederationRegistry(
 
     async Task BootstrapBinding(string id, FederationBindingConfiguration configured, FederationDialOptions dial)
     {
-        var state = new FederationBindingState(
-            id,
-            configured.LogicalSource,
-            configured.Endpoint,
-            configured.ServerPin,
-            configured.ClientCertificate,
-            configured.RemoteEventStore,
-            configured.RemoteNamespace,
-            configured.TargetEventStore,
-            configured.TargetNamespace,
-            FederationOrigin.Configuration);
-        var @event = ToBoundEvent(state, FederationOrigin.Configuration);
-        EnsureInboxIsAvailable(state, WithDialBinding(_history.Bindings, FederationDial.Effective(dial, _history.Dial)));
-        await Append(id, @event);
-        logger.BootstrappedBinding(id);
-        await CatchUp();
+        if (await MutateLocked(id, history =>
+        {
+            if (history.HasBindingHistory(id))
+            {
+                return null;
+            }
+
+            var state = new FederationBindingState(
+                id,
+                configured.LogicalSource,
+                configured.Endpoint,
+                configured.ServerPin,
+                configured.ClientCertificate,
+                configured.RemoteEventStore,
+                configured.RemoteNamespace,
+                configured.TargetEventStore,
+                configured.TargetNamespace,
+                FederationOrigin.Configuration);
+            var @event = ToBoundEvent(state, FederationOrigin.Configuration);
+            EnsureInboxIsAvailable(state, WithDialBinding(history.Bindings, FederationDial.Effective(dial, history.Dial)));
+            return @event;
+        }))
+        {
+            logger.BootstrappedBinding(id);
+        }
     }
 
-    async Task Append(string id, object @event)
+    async Task BootstrapGrant(string id, FederationGrantConfiguration configured)
     {
-        var result = await grainFactory.GetEventLog().Append(id, @event);
-        if (!result.IsSuccess)
+        if (await MutateLocked(id, history => history.HasGrantHistory(id) ? null : ConfiguredGrant(id, configured)))
         {
-            throw new FederationEventAppendFailed(id, @event.GetType());
+            logger.BootstrappedGrant(id);
         }
+    }
+
+    async Task<bool> MutateLocked(string id, Func<FederationHistory, object?> decide)
+    {
+        var correlationId = CorrelationId.New();
+        for (var attempt = 1; ; attempt++)
+        {
+            await CatchUp();
+            var @event = decide(_history);
+            if (@event is null)
+            {
+                return false;
+            }
+
+            var result = await Append(id, @event, correlationId);
+            if (result.IsSuccess)
+            {
+                return true;
+            }
+
+            if (!result.HasConcurrencyViolations || attempt == AppendAttempts)
+            {
+                throw new FederationEventAppendFailed(id, @event.GetType());
+            }
+        }
+    }
+
+    Task<AppendResult> Append(string id, object @event, CorrelationId correlationId)
+    {
+        // Inbox ownership can change under another binding id; scope to the registry, not just this id.
+        var scope = new ConcurrencyScope(_tail, false, null, null, null, _eventTypes);
+        return grainFactory.GetEventLog().Append(
+            EventSourceType.Default,
+            id,
+            EventStreamType.All,
+            EventStreamId.Default,
+            @event.GetType().GetEventType(),
+            serializer.Serialize(@event),
+            correlationId,
+            [],
+            ActingIdentity(),
+            [],
+            scope);
     }
 
     async Task CatchUp()
     {
         var tail = await Events.GetTailSequenceNumber(_eventTypes);
-        if (!tail.IsActualValue || tail < _next)
+        if (!tail.IsActualValue || (!_tail.IsBeforeFirst && tail <= _tail))
         {
             return;
         }
 
-        using var cursor = await Events.GetRange(_next, tail, eventTypes: _eventTypes);
+        var from = _tail.IsBeforeFirst ? EventSequenceNumber.First : _tail.Next();
+        using var cursor = await Events.GetRange(from, tail, eventTypes: _eventTypes);
         while (await cursor.MoveNext())
         {
             foreach (var @event in cursor.Current)
@@ -401,6 +469,6 @@ public class FederationRegistry(
             }
         }
 
-        _next = tail.Next();
+        _tail = tail;
     }
 }

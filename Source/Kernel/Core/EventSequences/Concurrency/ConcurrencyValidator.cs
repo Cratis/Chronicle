@@ -87,7 +87,7 @@ public class ConcurrencyValidator(
             return await Validate(eventSourceId, scope);
         });
         var validations = await Task.WhenAll(validationTasks);
-        var violations = validations.Where(validation => validation.IsT0).Select(validation => validation.AsT0);
+        var violations = validations.Where(validation => validation.HasValue).Select(validation => validation.GetValue());
         return violations.ToArray();
     }
 

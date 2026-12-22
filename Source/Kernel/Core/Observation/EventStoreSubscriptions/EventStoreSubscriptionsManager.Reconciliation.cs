@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
@@ -32,29 +33,49 @@ public partial class EventStoreSubscriptionsManager
             : (new EventStoreSubscriptionId(key[..separator].ToString()), new EventStoreName(key[(separator + 1)..].ToString()));
     }
 
-    async Task DiscoverAndReconcile()
+    /// <summary>
+    /// Reconciles every subscription the target knows of, from its rows and its committed history, and keeps the periodic
+    /// discovery reminder registered whether or not discovery succeeded. The reminder is the safety net that converges a
+    /// committed registration nothing triggered, such as one whose source event store appeared later.
+    /// </summary>
+    /// <param name="fromReminder">Whether the discovery reminder itself triggered this pass, so it is already registered.</param>
+    async Task DiscoverAndReconcile(bool fromReminder = false)
     {
         try
         {
             var rows = await TargetStorage.EventStoreSubscriptions.GetAll();
-            foreach (var id in rows.Select(definition => definition.Identifier).Concat(await History.Discover()).Distinct())
-            {
-                try
-                {
-                    await Reconcile(id);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    logger.ActivationRefreshFailed(ex, id);
-                }
-            }
-
-            await RemoveReminder(DiscoveryReminder);
+            var ids = rows.Select(definition => definition.Identifier).Concat(await History.Discover()).Distinct().ToArray();
+            await NamespaceSubscriptionSetup.Run(ids, ServiceProvider.GetService<ISubscriptionAdmission>(), ReconcileDiscovered);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.DiscoveryFailed(ex, _targetEventStoreName);
+        }
+
+        if (fromReminder)
+        {
+            return;
+        }
+
+        try
+        {
             await this.RegisterOrUpdateReminder(DiscoveryReminder, _subscriptionReminderPeriod, _subscriptionReminderPeriod);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.DiscoveryReminderNotRegistered(ex, _targetEventStoreName);
+        }
+    }
+
+    async Task ReconcileDiscovered(EventStoreSubscriptionId id)
+    {
+        try
+        {
+            await Reconcile(id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.ActivationRefreshFailed(ex, id);
         }
     }
 

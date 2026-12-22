@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Cratis.Monads;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -315,6 +316,17 @@ public class ServiceInterfaceGenerator(int skipNamespaceSegments, string baseNam
                 "The command result."));
     }
 
+    static Type UnwrapQueryReturnType(Type returnType)
+    {
+        var type = TypeHelper.GetQueryReturnType(returnType);
+        if (MonadTypes.IsMonad(type))
+        {
+            return type.IsGenericType ? MonadTypes.GetCaseTypes(type)[0] : type;
+        }
+
+        return TypeHelper.IsOneOfType(type) ? TypeHelper.GetOneOfSuccessType(type) : type;
+    }
+
     static MethodDeclarationSyntax BuildQueryMethod(
         QueryMethodDefinition method,
         Type readModelType,
@@ -340,11 +352,7 @@ public class ServiceInterfaceGenerator(int skipNamespaceSegments, string baseNam
         }
         else
         {
-            var queryReturnType = TypeHelper.GetQueryReturnType(returnType);
-            if (TypeHelper.IsOneOfType(queryReturnType))
-            {
-                queryReturnType = TypeHelper.GetOneOfSuccessType(queryReturnType);
-            }
+            var queryReturnType = UnwrapQueryReturnType(returnType);
 
             var mapped = Optional(MapToResponseType(queryReturnType, responseTypeName), method.Method);
             returnTypeStr = TypeHelper.IsVoidTask(returnType) ? "Task" : $"Task<QueryResult<{mapped}>>";
@@ -423,11 +431,7 @@ public class ServiceInterfaceGenerator(int skipNamespaceSegments, string baseNam
         }
         else
         {
-            var queryReturnType = TypeHelper.GetQueryReturnType(returnType);
-            if (TypeHelper.IsOneOfType(queryReturnType))
-            {
-                queryReturnType = TypeHelper.GetOneOfSuccessType(queryReturnType);
-            }
+            var queryReturnType = UnwrapQueryReturnType(returnType);
 
             var mapped = Optional(MapToResponseType(queryReturnType, responseTypeName), method.Method);
             returnTypeStr = TypeHelper.IsVoidTask(returnType) ? "Task" : $"Task<QueryResult<{mapped}>>";

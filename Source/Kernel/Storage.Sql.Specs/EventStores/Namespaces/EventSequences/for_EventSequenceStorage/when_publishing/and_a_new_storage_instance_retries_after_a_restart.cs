@@ -21,6 +21,6 @@ public class and_a_new_storage_instance_retries_after_a_restart : given.a_public
         _count = await restarted.GetCount();
     }
 
-    [Fact] void should_find_the_durable_publication() => _result.AsT0.SequenceNumber.ShouldEqual(EventSequenceNumber.First);
+    [Fact] void should_find_the_durable_publication() => _result.GetResult().SequenceNumber.ShouldEqual(EventSequenceNumber.First);
     [Fact] void should_not_duplicate_it() => _count.Value.ShouldEqual(1UL);
 }

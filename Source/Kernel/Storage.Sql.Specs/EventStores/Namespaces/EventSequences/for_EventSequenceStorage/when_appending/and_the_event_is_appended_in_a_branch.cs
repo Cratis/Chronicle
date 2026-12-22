@@ -35,7 +35,7 @@ public class and_the_event_is_appended_in_a_branch : given.an_event_sequence_sto
                 new ExpandoObject(),
                 EventHash.NotSet)
         ]);
-        _appended = appended.AsT0.Single();
+        _appended = appended.GetResult().Single();
         _readBack = await _storage.GetEventAt(EventSequenceNumber.First);
         using var cursor = await _storage.GetFromSequenceNumber(EventSequenceNumber.First);
         await cursor.MoveNext();

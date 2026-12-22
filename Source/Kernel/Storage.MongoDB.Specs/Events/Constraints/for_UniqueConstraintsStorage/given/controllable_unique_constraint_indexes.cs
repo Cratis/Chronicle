@@ -28,10 +28,10 @@ public abstract class controllable_unique_constraint_indexes : Specification
     protected Task ShouldHaveCreatedIndexes(int count) =>
         _indexes.Received(count).CreateManyAsync(Arg.Any<IEnumerable<CreateIndexModel<UniqueConstraintIndex>>>(), Arg.Any<CancellationToken>());
 
-    protected Task ShouldHaveSaved(int count) => _collection.Received(count).ReplaceOneAsync(
+    protected Task ShouldHaveSaved(int count) => _collection.Received(count).UpdateOneAsync(
         Arg.Any<FilterDefinition<UniqueConstraintIndex>>(),
-        Arg.Any<UniqueConstraintIndex>(),
-        Arg.Any<ReplaceOptions>(),
+        Arg.Any<UpdateDefinition<UniqueConstraintIndex>>(),
+        Arg.Any<UpdateOptions>(),
         Arg.Any<CancellationToken>());
 
     static IAsyncCursor<BsonDocument> ListIndexes()

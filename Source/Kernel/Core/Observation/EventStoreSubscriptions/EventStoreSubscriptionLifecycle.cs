@@ -101,13 +101,18 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
             var legacy = EventStoreSubscriptionDefinitionWidening.Widen(previousLegacy, incoming).EventTypes.ToArray();
             return new Live(incoming with { EventTypes = Effective(legacy, current.Contributions) }, current.LifetimeStart, [])
             {
+                HasRecordedCreator = added.Creator is not null,
                 LegacyEventTypes = legacy,
                 Contributions = current.Contributions
             };
         }
 
         // A different shape replaces the definition, and the contributions that belonged to the old one with it.
-        return new Live(incoming, current?.LifetimeStart ?? context.SequenceNumber, []) { LegacyEventTypes = incoming.EventTypes.ToArray() };
+        return new Live(incoming, current?.LifetimeStart ?? context.SequenceNumber, [])
+        {
+            HasRecordedCreator = added.Creator is not null,
+            LegacyEventTypes = incoming.EventTypes.ToArray()
+        };
     }
 
     static EventStoreSubscriptionLifecycle ApplyContribution(Live? current, EventStoreSubscriptionContributed? contributed, EventContext context, HashSet<EventStoreName> historicSources)
@@ -234,6 +239,11 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
     internal sealed record Live(EventStoreSubscriptionDefinition Definition, EventSequenceNumber LifetimeStart, IReadOnlyCollection<EventStoreName> HistoricSources)
         : EventStoreSubscriptionLifecycle(HistoricSources)
     {
+        /// <summary>
+        /// Gets a value indicating whether the registration recorded a creator, even if it could not be verified.
+        /// </summary>
+        internal bool HasRecordedCreator { get; init; }
+
         /// <summary>
         /// Gets the event types registered by legacy <see cref="EventStoreSubscriptionAdded"/> events.
         /// Null means no legacy registration; an empty collection means a registration without event types.

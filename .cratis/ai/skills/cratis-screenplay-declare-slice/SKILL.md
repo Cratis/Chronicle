@@ -181,7 +181,7 @@ See [events and constraints](references/events-and-constraints.md) for names, ev
 
 ### Read models and projections
 
-Read [projections](references/projections.md) for mappings (`every`/`all`, dictionaries, arithmetic), [read identity](references/read-identity.md) for wrong or ambiguous lookups, or [projection replay](references/projection-replay.md) if replay creates, resurrects or loses rows.
+Read [projections](references/projections.md) for mapping rules (`every`/`all`, templates, dictionaries, arithmetic), [read identity](references/read-identity.md) for wrong lookups, or [projection replay](references/projection-replay.md) for replay errors.
 
 - `readmodel <Name>` with properties; `key` marks identity, several `key`s a composite key.
 - `passive`: replayed for command decisions only; never stored or queried.
@@ -200,7 +200,7 @@ Read [projections](references/projections.md) for mappings (`every`/`all`, dicti
 - `no automap` / `automap`: same-name copying off or back on.
 - `sequence <Name>`: a non-default event sequence.
 - Mappings: `target = <expr>` (or `set target to`), `set once`, `clear`, `increment`, `decrement`, `count`, `add … by`, `subtract … by`. Dictionary entries (dynamic keys, `remove`): see projections.
-- Expressions: event paths, `$eventSourceId` (as a value, not a dictionary key), `$eventContext.<member>`, `$causedBy.subject|name|userName`, literals; backtick templates are authoring-only. Arithmetic: only one `<a> * <b>` after `add`/`subtract … by`.
+- Expressions: event paths, `$eventSourceId` (value, not dictionary key), `$eventContext.<member>`, `$causedBy.subject|name|userName`, literals. Backtick templates: `set` or `set once` scalar text in `from` or `join`. Arithmetic: one `<a> * <b>` after `add`/`subtract … by`.
 
 ### Reducers, graphs and sinks
 
@@ -254,7 +254,7 @@ The rest of the language (reactions, systems, workflows, captures, screens, spec
 - Events are past-tense facts with one purpose each.
 - Mappings copy values; accumulate with `add`/`subtract` in the projection or compute in a `handler`.
 - Rules and policies cannot refer to a `generated` property.
-- Property names start with an ASCII `a`–`z` or `_`, after any `@` escape (`quantity Int`). An uppercase-leading line is not a property and fails to compile (`PLAY0016` outside commands). Read models cannot use `_subject`, `__subject` or `__subjects` (`PLAY1257`).
+- Property names start with ASCII `a`–`z` or `_` after any `@` escape (`quantity Int`). Uppercase-leading lines are not properties (`PLAY0016` outside commands). `_subject`, `__subject` and `__subjects` are reserved only at read-model top level (`PLAY1257`).
 - A key on one `from` does not carry over to another; remove with the same key rule that created the row.
 - One projection or reducer per read model (`PLAY0191`).
 

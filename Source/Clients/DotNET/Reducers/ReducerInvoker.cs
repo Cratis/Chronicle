@@ -77,7 +77,7 @@ public class ReducerInvoker : IReducerInvoker, IBatchReducerInvoker
                 exception.StackTrace ?? string.Empty);
         }
 
-        await using var activatedReducer = activatedReducerResult.AsT0;
+        await using var activatedReducer = activatedReducerResult.GetResult();
         if (_batchMethod is not null)
         {
             return await ReducerBatchMethods.Invoke(_batchMethod, activatedReducer.Instance, serviceProvider, eventsAndContexts, initialReadModelContent, context);
