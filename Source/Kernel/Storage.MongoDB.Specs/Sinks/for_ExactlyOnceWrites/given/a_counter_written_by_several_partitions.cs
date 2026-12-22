@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.MongoDB.EventSequences;
+using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
@@ -99,6 +100,41 @@ public abstract class a_counter_written_by_several_partitions(ReplicaSetMongoDBF
         var initial = await _sink.FindOrDefault(key) ?? new ExpandoObject();
         await _sink.ApplyChanges(key, CountSetTo(initial, partition, sequenceNumber), sequenceNumber, SinkWriteMode.ExactlyOnce);
     }
+
+    /// <summary>
+    /// Writes a document exactly once without reading it first, so that the write is the only thing that looks at the collections.
+    /// </summary>
+    /// <param name="documentId">The id of the document, which is also the partition of the event.</param>
+    /// <param name="sequenceNumber">The sequence number of the event.</param>
+    /// <returns>Awaitable task.</returns>
+    protected Task Apply(string documentId, ulong sequenceNumber) =>
+        _sink.ApplyChanges(KeyOf(documentId), CountSetTo(new ExpandoObject(), documentId, sequenceNumber), sequenceNumber, SinkWriteMode.ExactlyOnce);
+
+    protected string Container => _readModel.ContainerName.Value;
+
+    protected IMongoCollection<BsonDocument> Ledger => _otherDatabase.GetCollection<BsonDocument>(SinkProvenanceNames.AppliedLedger);
+
+    protected async Task<BsonValue?> UuidOf(string name)
+    {
+        var options = new ListCollectionsOptions { Filter = new BsonDocument("name", name) };
+        var listed = await (await _otherDatabase.ListCollectionsAsync(options)).ToListAsync();
+        return listed.Count == 0 ? null : listed[0]["info"]["uuid"];
+    }
+
+    protected async Task<BsonValue> CollectionOfPosition(ulong sequenceNumber) =>
+        (await Ledger.Find(Builders<BsonDocument>.Filter.Eq("s", (long)sequenceNumber)).SingleAsync())["c"];
+
+    protected async Task<int?> CountIn(string collectionName)
+    {
+        var document = await _otherDatabase.GetCollection<BsonDocument>(collectionName).Find(Builders<BsonDocument>.Filter.Eq("_id", CounterId)).FirstOrDefaultAsync();
+        return document?["count"].ToInt32();
+    }
+
+    protected ReplayContext ContextRevertingTo(string revertName) =>
+        new(new ReadModelType(_readModel.Identifier, ReadModelGeneration.First), Container, revertName, DateTimeOffset.UtcNow);
+
+    protected static bool IsCommand(CommandStartedEvent command, string name, string target) =>
+        command.CommandName == name && command.Command[name].AsString == target;
 
     protected async Task<int> StoredCount() =>
         (await _collection.Find(Builders<BsonDocument>.Filter.Eq("_id", CounterId)).SingleAsync())["count"].ToInt32();
