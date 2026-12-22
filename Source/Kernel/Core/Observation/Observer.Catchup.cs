@@ -243,6 +243,8 @@ public partial class Observer
             if (_shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionCatchUp) ReleaseCatchUpHold(partition);
         }
 
+        QueueRecoveriesReleasedByCatchUp();
+
         InvalidateLagGauge();
         if (added.Length > 0 && !IsRetired && !_removed) await WriteStateAsync();
     }
@@ -377,6 +379,7 @@ public partial class Observer
         HandleNewLastHandledEvent(lastHandledEventSequenceNumber);
         State.CatchingUpPartitions.ExceptWith(releasable);
         _partitionHoldsVersion++;
+        QueueRecoveriesReleasedByCatchUp();
         _registeredCatchUpJob = JobId.NotSet;
         _catchUpWalkConcluded = true;
         if (HasScannedUpToNext(lastScannedEventSequenceNumber))

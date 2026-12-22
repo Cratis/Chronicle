@@ -23,6 +23,7 @@ public partial class Observer
         }
         finally
         {
+            if (!jobStarted) MarkHeldRecoveryAsRequestedByOperator(partition);
             if (releasedFailure is not null && !jobStarted)
             {
                 await RestoreExhaustionQuarantine(releasedFailure);

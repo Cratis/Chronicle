@@ -140,15 +140,22 @@ public partial class Observer
         {
             _partitionsAwaitingRecoveryLookup.Remove(failedPartitionId);
 
-            // The partition may have recovered, been cleared or been quarantined since it was queued.
-            var partition = Failures.Partitions.FirstOrDefault(_ => _.Id == failedPartitionId && !_.IsQuarantined);
+            // The partition may have recovered, been cleared or been quarantined since it was queued. An operator may
+            // retry one that ran out of automatic retries.
+            var wasHeldByCatchUp = _releasedRecoveriesAwaiting.Remove(failedPartitionId, out var requestedByOperator);
+            if (wasHeldByCatchUp && IsObserverReplaying())
+            {
+                continue;
+            }
+
+            var partition = Failures.Partitions.FirstOrDefault(_ => _.Id == failedPartitionId && (requestedByOperator || !_.IsQuarantined));
             if (partition is null)
             {
                 continue;
             }
 
             var attemptCount = partition.AttemptsInCurrentBudget;
-            if (config.MaxRetryAttempts > 0 && attemptCount > config.MaxRetryAttempts)
+            if (!requestedByOperator && config.MaxRetryAttempts > 0 && attemptCount > config.MaxRetryAttempts)
             {
                 logger.SkippingRecoveryMaxAttemptsExceeded(partition.Partition, attemptCount, config.MaxRetryAttempts);
                 continue;
@@ -161,7 +168,14 @@ public partial class Observer
 
             try
             {
-                await StartRecoverJobForFailedPartition(partition);
+                if (requestedByOperator)
+                {
+                    await TryRecoverFailedPartitionForOperator(partition.Partition);
+                }
+                else
+                {
+                    await StartRecoverJobForFailedPartition(partition);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !IsRetired)
             {
@@ -169,6 +183,7 @@ public partial class Observer
                 // turn: the partitions still queued would wait for the next subscription, which may never come.
                 logger.CouldNotStartRecoveryOfFailedPartition(ex, partition.Partition);
                 notStarted.Add(failedPartitionId);
+                if (wasHeldByCatchUp) _releasedRecoveriesAwaiting[failedPartitionId] = requestedByOperator;
                 failedToStart = true;
             }
 
@@ -213,5 +228,6 @@ public partial class Observer
         _retryJobSweepRequested = false;
         _partitionsAwaitingRecovery.Clear();
         _partitionsAwaitingRecoveryLookup.Clear();
+        _releasedRecoveriesAwaiting.Clear();
     }
 }

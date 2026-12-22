@@ -673,6 +673,7 @@ public partial class Observer
         if (IsHeldByCatchUp(failedPartition.Partition))
         {
             logger.FailedPartitionRetryDidNotStart(failedPartition.Partition, "CatchUpInFlight");
+            HoldRecoveryUntilCaughtUp(failedPartition);
             return JobId.NotSet;
         }
 
@@ -718,6 +719,7 @@ public partial class Observer
         else
         {
             _retriesWithoutJob.Remove(failedPartition.Id);
+            _recoveriesHeldByCatchUp.Remove(failedPartition.Id);
         }
 
         return jobId;

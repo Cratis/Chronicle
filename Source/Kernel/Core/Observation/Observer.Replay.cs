@@ -423,7 +423,9 @@ public partial class Observer
 
     void ReleaseCatchUpHold(Key partition)
     {
-        if (State.CatchingUpPartitions.Remove(partition)) _partitionHoldsVersion++;
+        if (!State.CatchingUpPartitions.Remove(partition)) return;
+        _partitionHoldsVersion++;
+        QueueRecoveriesReleasedByCatchUp();
     }
 
     async Task DrainCatchUpPartitionReplays()
