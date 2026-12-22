@@ -178,4 +178,9 @@ public static class WellKnownServices
     /// The service for diagnosing what the kernel is busy with.
     /// </summary>
     public const string Diagnostics = "Diagnostics";
+
+    /// <summary>
+    /// The service for recording or withdrawing one owner's contribution to an implicit event store subscription.
+    /// </summary>
+    public const string EventStoreSubscriptionContributions = "EventStoreSubscriptionContributions";
 }

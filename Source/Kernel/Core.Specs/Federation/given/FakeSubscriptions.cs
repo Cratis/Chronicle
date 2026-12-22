@@ -10,6 +10,11 @@ public class FakeSubscriptions : IFederationSubscriptions
 {
     public List<FederationSubscription> Subscriptions { get; } = [];
 
-    public Task<IReadOnlyList<FederationSubscription>> Get(FederationBindingState binding) =>
-        Task.FromResult<IReadOnlyList<FederationSubscription>>([.. Subscriptions]);
+    public int Reads { get; private set; }
+
+    public Task<IReadOnlyList<FederationSubscription>> Get(FederationBindingState binding)
+    {
+        Reads++;
+        return Task.FromResult<IReadOnlyList<FederationSubscription>>([.. Subscriptions]);
+    }
 }

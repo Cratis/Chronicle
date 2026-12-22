@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Arc;
 using Cratis.Chronicle.Diagnostics.Load;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Setup;
@@ -10,10 +11,21 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Cratis.Chronicle.Server;
 
 /// <summary>
-/// Composes listener-first silo startup and the kernel health endpoints.
+/// Composes the standalone kernel's Arc runtime, listener-first silo startup and health endpoints.
 /// </summary>
 internal static class KernelHostComposition
 {
+    /// <summary>
+    /// Enables the kernel's Arc commands and queries in the standalone host.
+    /// </summary>
+    /// <param name="options">The host's Arc options.</param>
+    internal static void ConfigureArc(ArcOptions options)
+    {
+        options.Artifacts.Include(typeof(WellKnownServices).Assembly);
+        options.GeneratedApis.RoutePrefix = "api";
+        options.GeneratedApis.SegmentsToSkipForRoute = 2;
+    }
+
     /// <summary>
     /// Defers the Orleans hosted service until listeners bind and registers kernel readiness.
     /// </summary>

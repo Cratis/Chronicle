@@ -20,6 +20,23 @@ public class a_subscription_history : Specification
         return @event;
     }
 
+    protected AppendedEvent Contributed(EventSequenceNumber sequenceNumber, string owner, params EventType[] types) =>
+        Contributed(sequenceNumber, new EventStoreSubscriptionContributed(owner, null, "source", types));
+
+    protected AppendedEvent Contributed(EventSequenceNumber sequenceNumber, EventStoreSubscriptionContributed contribution)
+    {
+        var @event = EventAt<EventStoreSubscriptionContributed>(sequenceNumber);
+        _serializer.Deserialize(@event).Returns(contribution);
+        return @event;
+    }
+
+    protected AppendedEvent Withdrawn(EventSequenceNumber sequenceNumber, string owner)
+    {
+        var @event = EventAt<EventStoreSubscriptionContributionWithdrawn>(sequenceNumber);
+        _serializer.Deserialize(@event).Returns(new EventStoreSubscriptionContributionWithdrawn(owner, null));
+        return @event;
+    }
+
     protected static AppendedEvent EventAt<T>(EventSequenceNumber sequenceNumber)
     {
         var @event = AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(typeof(T).GetEventType(), sequenceNumber);

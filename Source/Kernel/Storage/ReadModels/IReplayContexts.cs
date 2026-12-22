@@ -28,6 +28,17 @@ public interface IReplayContexts
     Task<ReplayContext> Establish(ReadModelType type, ReadModelContainerName containerName);
 
     /// <summary>
+    /// Establish a replay context owned by a specific replay job.
+    /// </summary>
+    /// <param name="type">The type of the read model being replayed.</param>
+    /// <param name="containerName">The container name the context is for.</param>
+    /// <param name="replayJobId">The replay job that owns the context.</param>
+    /// <returns>The newly established replay context.</returns>
+    /// <exception cref="NotSupportedException">The implementation does not support job-owned replay contexts.</exception>
+    Task<ReplayContext> Establish(ReadModelType type, ReadModelContainerName containerName, Guid replayJobId) =>
+        throw new NotSupportedException();
+
+    /// <summary>
     /// Establish a <see cref="ReplayContext"/> for a given <see cref="ReadModelDefinition"/>.
     /// </summary>
     /// <param name="readModel">The <see cref="ReadModelIdentifier"/> the context is for.</param>
@@ -40,4 +51,13 @@ public interface IReplayContexts
     /// <param name="readModel">The <see cref="ReadModelIdentifier"/> the context is for.</param>
     /// <returns>Awaitable <see cref="Task"/>.</returns>
     Task Evict(ReadModelIdentifier readModel);
+
+    /// <summary>
+    /// Evict the replay context only if it is still owned by the given replay job.
+    /// </summary>
+    /// <param name="readModel">The read model the context is for.</param>
+    /// <param name="replayJobId">The expected replay job, or null for a context without a job identity.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="NotSupportedException">The implementation does not support conditional eviction.</exception>
+    Task Evict(ReadModelIdentifier readModel, Guid? replayJobId) => throw new NotSupportedException();
 }

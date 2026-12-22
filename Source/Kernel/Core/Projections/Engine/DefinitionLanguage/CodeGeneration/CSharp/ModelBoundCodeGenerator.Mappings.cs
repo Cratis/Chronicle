@@ -96,9 +96,16 @@ public partial class ModelBoundCodeGenerator
         var mappings = definition.FromEvery.Properties
             .Select(mapping => new PropertyMapping(mapping.Key, DeclarativeExpressions.Normalize(mapping.Value)))
             .Where(mapping => ModelBoundLimitations.CanMapEvery(definition, mapping.Target.Path, mapping.Expression));
+        var markedUnmatchedJoinFallback = !definition.SubscribesToAllEvents || !definition.FromEvery.UnmatchedJoinFallback || definition.Owner == ProjectionOwner.Parent;
         foreach (var mapping in mappings)
         {
-            AddEveryMapping(GetPropertyInfo(properties, mapping.Target), definition, mapping.Expression);
+            var property = GetPropertyInfo(properties, mapping.Target);
+            AddEveryMapping(property, definition, mapping.Expression);
+            if (!markedUnmatchedJoinFallback && (property.FromAllCount || property.FromAllIncrement || property.FromAllDecrement || property.FromAllContextProperty is not null || property.FromAllProperty is not null))
+            {
+                property.FromAllUnmatchedJoinFallback = true;
+                markedUnmatchedJoinFallback = true;
+            }
         }
     }
 

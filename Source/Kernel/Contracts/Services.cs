@@ -95,6 +95,7 @@ public sealed record Services(
     Branches.IBranches? _branches;
     Observation.Multiplexed.IMultiplexedObservation? _multiplexedObservation;
     global::Cratis.Chronicle.Contracts.Federation.IFederation? _federation;
+    IEventStoreSubscriptionContributions? _eventStoreSubscriptionContributions;
 
     /// <inheritdoc/>
     public Security.IAdministrators Administrators
@@ -129,6 +130,13 @@ public sealed record Services(
     {
         get => _federation ?? throw new NotSupportedException("Federation is not supported by this service container.");
         init => _federation = value;
+    }
+
+    /// <inheritdoc/>
+    public IEventStoreSubscriptionContributions EventStoreSubscriptionContributions
+    {
+        get => _eventStoreSubscriptionContributions ?? throw new NotSupportedException("Event store subscription contributions are not supported by this service container.");
+        init => _eventStoreSubscriptionContributions = value;
     }
 
     /// <summary>

@@ -133,13 +133,20 @@ public partial class UnitOfWork : IUnitOfWork
     public CorrelationId CorrelationId { get; }
 
     /// <inheritdoc/>
-    public bool IsSuccess => _appendManyResult.IsSuccess;
+    public bool IsSuccess => ReadAppendResult().IsSuccess;
 
     /// <inheritdoc/>
-    public bool IsRetryable => _appendManyResult.IsRetryable && !_appendManyResult.HasConstraintViolations && !_appendManyResult.HasConcurrencyViolations;
+    public bool IsRetryable => CanRetry(ReadAppendResult());
 
     /// <inheritdoc/>
-    public TimeSpan? RetryAfter => IsRetryable ? _appendManyResult.RetryAfter : null;
+    public TimeSpan? RetryAfter
+    {
+        get
+        {
+            var result = ReadAppendResult();
+            return CanRetry(result) ? result.RetryAfter : null;
+        }
+    }
 
     /// <inheritdoc/>
     public EffectReceiptResult? EffectReceipt { get; private set; }
@@ -324,7 +331,7 @@ public partial class UnitOfWork : IUnitOfWork
 
     /// <inheritdoc/>
     public IEnumerable<DecisionConflict> GetDecisionConflicts() =>
-        _appendManyResult.ConcurrencyViolations
+        ReadAppendResult().ConcurrencyViolations
             .SelectMany(violation => _decisionConflicts.TryGetValue(violation.EventSourceId, out var conflicts) ? conflicts.Select(_ => _.CausedBy(violation)) : [])
             .Distinct().ToArray();
 
@@ -360,16 +367,16 @@ public partial class UnitOfWork : IUnitOfWork
     }
 
     /// <inheritdoc/>
-    public IEnumerable<ConstraintViolation> GetConstraintViolations() => [.. _appendManyResult.ConstraintViolations];
+    public IEnumerable<ConstraintViolation> GetConstraintViolations() => [.. ReadAppendResult().ConstraintViolations];
 
     /// <inheritdoc/>
-    public IEnumerable<ConcurrencyViolation> GetConcurrencyViolations() => _appendManyResult.ConcurrencyViolations;
+    public IEnumerable<ConcurrencyViolation> GetConcurrencyViolations() => ReadAppendResult().ConcurrencyViolations;
 
     /// <inheritdoc/>
     public IEnumerable<object> GetEvents() => GetEventsToCommit().Select(_ => _.Event).ToArray();
 
     /// <inheritdoc/>
-    public IEnumerable<AppendError> GetAppendErrors() => [.. _appendManyResult.Errors];
+    public IEnumerable<AppendError> GetAppendErrors() => [.. ReadAppendResult().Errors];
 
     /// <inheritdoc/>
     public Task Commit() => CommitCore(false);
@@ -448,6 +455,8 @@ public partial class UnitOfWork : IUnitOfWork
             return _commitFailure;
         }
     }
+
+    static bool CanRetry(AppendManyResult result) => result.IsRetryable && !result.HasConstraintViolations && !result.HasConcurrencyViolations;
 
     static bool ConcurrencyScopesAreSemanticallyEqual(ConcurrencyScope first, ConcurrencyScope second)
     {
@@ -531,7 +540,15 @@ public partial class UnitOfWork : IUnitOfWork
         _effectReceipt = null;
         _requiredEnrollmentScopes.Clear();
         _enrollmentContributors.Clear();
-        _appendManyResult = AppendManyResult.Success(CorrelationId.NotSet, []);
+        PublishAppendResult(AppendManyResult.Success(CorrelationId.NotSet, []));
+    }
+
+    AppendManyResult ReadAppendResult() => Volatile.Read(ref _appendManyResult);
+
+    void PublishAppendResult(AppendManyResult result)
+    {
+        // Callers hold _decisionLock to serialize replacements with enrollment's read/modify/write.
+        Volatile.Write(ref _appendManyResult, result);
     }
 
     void ThrowIfStagingAfterCompletion()

@@ -23,14 +23,18 @@ namespace Cratis.Chronicle.Events;
 /// <param name="metadataManager">The strict compliance release boundary.</param>
 /// <param name="converter">The schema-guided content converter.</param>
 /// <param name="schemaCache">The effective protection schema cache.</param>
+/// <param name="contentDefaults">The <see cref="IEventContentDefaults"/> that fills what a migration into the pinned generation left absent.</param>
 public class EventGenerationRelease(
     IStorage storage,
     IEventCompliance eventCompliance,
     IEventTypeMigrations migrations,
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
-    IEventTypeSchemaCache schemaCache) : IEventGenerationRelease
+    IEventTypeSchemaCache schemaCache,
+    IEventContentDefaults? contentDefaults = null) : IEventGenerationRelease
 {
+    readonly IEventContentDefaults _contentDefaults = contentDefaults ?? new EventContentDefaults(new TypeFormats());
+
     /// <inheritdoc/>
     public Task<AppendedEvent[]> Release(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
         Release(eventStore, new(pins, schemas), events, strict: false);
@@ -132,7 +136,9 @@ public class EventGenerationRelease(
             return await ReleaseContent(selected);
         }
 
-        return await ReleaseMigrated(@event, deliverySource, eventStore, pin, definition, protectedMigrations);
+        // The migration released the content; fill using the target's effective protection from the same definition.
+        var migrated = await ReleaseMigrated(@event, deliverySource, eventStore, pin, definition, protectedMigrations);
+        return _contentDefaults.Fill(migrated, GenerationProtectionSchemas.For(definition, pin.Generation));
 
         Task<AppendedEvent> ReleaseContent(AppendedEvent selected) => strict
             ? eventCompliance.ReleaseStrict(selected, schema)

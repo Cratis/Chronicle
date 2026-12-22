@@ -89,8 +89,9 @@ public static class ProjectionEventContextExtensions
     /// <param name="logger">The logger.</param>
     /// <param name="eventCompliance">Optional handler for releasing a stored join event's compliance and security fields before projecting it.</param>
     /// <param name="joinEventSchema">Optional schema for the stored join event.</param>
-    /// <param name="releasePinnedEvent">Optional pinned-generation release boundary, replacing compatibility release.</param>
+    /// <param name="releasePinnedEvent">Optional release boundary replacing the built-in release, for example to select a pinned generation.</param>
     /// <param name="forProjection">Optional preparation of the released join event for the projection.</param>
+    /// <param name="fillStoredEvent">Optional default fill using the effective schema when neither release path applies.</param>
     /// <returns>A new observable for the ResolveJoin operation.</returns>
     public static IObservable<ProjectionEventContext> ResolveJoin(
         this IObservable<ProjectionEventContext> observable,
@@ -101,7 +102,8 @@ public static class ProjectionEventContextExtensions
         IEventCompliance? eventCompliance = null,
         JsonSchema? joinEventSchema = null,
         Func<AppendedEvent, Task<AppendedEvent>>? releasePinnedEvent = null,
-        Func<AppendedEvent, AppendedEvent>? forProjection = null)
+        Func<AppendedEvent, AppendedEvent>? forProjection = null,
+        Func<AppendedEvent, Task<AppendedEvent>>? fillStoredEvent = null)
     {
         // Note: TryGetLastEventBefore is awaited synchronously here because this runs inside the
         // synchronous Rx Subject pipeline. HandleEvent.Perform commits the changeset immediately
@@ -133,7 +135,7 @@ public static class ProjectionEventContextExtensions
                         maybeLastEvent =>
                         {
                             if (!maybeLastEvent.HasValue) return;
-                            var releasedEvent = ReleaseJoinEvent((AppendedEvent)maybeLastEvent, eventCompliance, joinEventSchema, releasePinnedEvent);
+                            var releasedEvent = ReleaseJoinEvent((AppendedEvent)maybeLastEvent, eventCompliance, joinEventSchema, releasePinnedEvent, fillStoredEvent);
                             var lastEvent = forProjection?.Invoke(releasedEvent) ?? releasedEvent;
 
                             var changeset = context.Changeset.ResolvedJoin(
@@ -292,53 +294,70 @@ public static class ProjectionEventContextExtensions
         PropertyPath nestedProperty) =>
         observable.Do(_ => _.Changeset.ClearNested(nestedProperty, _.Key.ArrayIndexers));
 
-    static AppendedEvent ReleaseJoinEvent(
-        AppendedEvent lastEvent,
-        IEventCompliance? eventCompliance,
-        JsonSchema? joinEventSchema,
-        Func<AppendedEvent, Task<AppendedEvent>>? releasePinnedEvent)
-    {
-        if (releasePinnedEvent is not null)
-        {
-#pragma warning disable CA2007
-            return Task.Run(() => releasePinnedEvent(lastEvent)).GetAwaiter().GetResult();
-#pragma warning restore CA2007
-        }
-
-        if (eventCompliance is null || joinEventSchema is null)
-        {
-            return lastEvent;
-        }
-
-        if (lastEvent.Context.Subject?.IsSet != true)
-        {
-            return lastEvent;
-        }
-
-        // A retained own schema can predate classification. EventCompliance resolves
-        // current effective protection for the stored generation; never gate on this hint.
-#pragma warning disable CA2007
-        return Task.Run(() => ReleaseJoinEventWithHistory(lastEvent, eventCompliance, joinEventSchema)).GetAwaiter().GetResult();
-#pragma warning restore CA2007
-    }
-
-    static async Task<AppendedEvent> ReleaseJoinEventWithHistory(AppendedEvent @event, IEventCompliance eventCompliance, JsonSchema schema)
+    /// <summary>
+    /// Releases a stored join's current content and history using the schemas of the stored generations.
+    /// </summary>
+    /// <param name="event">The stored event with a subject.</param>
+    /// <param name="eventCompliance">The compliance release service.</param>
+    /// <param name="storedSchemas">The schemas of the stored generations.</param>
+    /// <param name="fillRecordedDefaults">Whether to fill defaults in recorded original and revision content as well.</param>
+    /// <returns>The released event.</returns>
+    internal static async Task<AppendedEvent> ReleaseJoinEventWithHistory(
+        AppendedEvent @event,
+        IEventCompliance eventCompliance,
+        IDictionary<EventType, EventTypeSchema> storedSchemas,
+        bool fillRecordedDefaults = true)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
-        var released = await eventCompliance.Release(@event, schema);
+        var released = storedSchemas.TryGetValue(@event.Context.EventType, out var schema)
+            ? await eventCompliance.Release(@event, schema.Schema)
+            : @event;
         if (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any())
         {
             return released;
         }
 
-        // A join without a pinned release callback only knows the stored generation's schema.
-        var schemas = new Dictionary<EventType, EventTypeSchema>
-        {
-            [@event.Context.EventType] = new(@event.Context.EventType, EventTypeOwner.Client, EventTypeSource.Code, schema)
-        };
-        released = await eventCompliance.ReleaseHistory(released, schemas);
+        released = fillRecordedDefaults
+            ? await eventCompliance.ReleaseJoinHistory(released, storedSchemas)
+            : await eventCompliance.ReleaseHistory(released, storedSchemas);
         return await ReleaseKeys.Complete(() => released);
     }
+
+    static AppendedEvent ReleaseJoinEvent(
+        AppendedEvent lastEvent,
+        IEventCompliance? eventCompliance,
+        JsonSchema? joinEventSchema,
+        Func<AppendedEvent, Task<AppendedEvent>>? releasePinnedEvent,
+        Func<AppendedEvent, Task<AppendedEvent>>? fillStoredEvent)
+    {
+#pragma warning disable CA2007
+        if (releasePinnedEvent is not null)
+        {
+            return Task.Run(() => releasePinnedEvent(lastEvent)).GetAwaiter().GetResult();
+        }
+
+        if (eventCompliance is not null && joinEventSchema is not null)
+        {
+            // Compliance resolves current protection for the stored generation and fills defaults after release.
+            if (lastEvent.Context.Subject?.IsSet == true)
+            {
+                return Task.Run(() => ReleaseJoinEventWithHistory(lastEvent, eventCompliance, joinEventSchema)).GetAwaiter().GetResult();
+            }
+        }
+
+        return fillStoredEvent is null ? lastEvent : Task.Run(() => fillStoredEvent(lastEvent)).GetAwaiter().GetResult();
+#pragma warning restore CA2007
+    }
+
+    static Task<AppendedEvent> ReleaseJoinEventWithHistory(AppendedEvent @event, IEventCompliance eventCompliance, JsonSchema schema) =>
+        ReleaseJoinEventWithHistory(
+            @event,
+            eventCompliance,
+            new Dictionary<EventType, EventTypeSchema>
+            {
+                [@event.Context.EventType] = new(@event.Context.EventType, EventTypeOwner.Client, EventTypeSource.Code, schema)
+            },
+            fillRecordedDefaults: false);
 
     static bool HasChild(ICollection<object> items, PropertyPath identifiedByProperty, object identifier) =>
         identifiedByProperty.IsSet && items.Contains(identifiedByProperty, identifier);
