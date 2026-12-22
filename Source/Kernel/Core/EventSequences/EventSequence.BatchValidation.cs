@@ -37,6 +37,18 @@ public partial class EventSequence
         }
     }
 
+    static bool IsCausedByErasedKey(Exception exception)
+    {
+        // The refusal carries the erasure that caused it. When a new key is allowed, or when the erasure could not be
+        // read, a later attempt can succeed, so neither counts.
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is EncryptionKeyErased { Erasure.NewKeyAllowed: false }) return true;
+        }
+
+        return false;
+    }
+
     async Task<AppendManyResult> AppendManyValidated(
         IEnumerable<EventToAppend> events,
         CorrelationId correlationId,
@@ -151,18 +163,6 @@ public partial class EventSequence
                 RefusedByErasedKey = IsCausedByErasedKey(ex)
             };
         }
-    }
-
-    static bool IsCausedByErasedKey(Exception exception)
-    {
-        // The refusal carries the erasure that caused it. When a new key is allowed, or when the erasure could not be
-        // read, a later attempt can succeed, so neither counts.
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is EncryptionKeyErased { Erasure.NewKeyAllowed: false }) return true;
-        }
-
-        return false;
     }
 
     async Task<List<(EventToAppend Event, Result<(ExpandoObject CompliantEvent, JsonObject CompliantContent, ConstraintValidationContext ConstraintValidationContext), AppendResult> Result)>> ValidateBatchEvents(
