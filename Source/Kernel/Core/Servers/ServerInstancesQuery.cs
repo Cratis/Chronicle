@@ -98,10 +98,11 @@ public sealed class ServerInstancesQuery
             .Repeat()
             .Where(snapshot => snapshot is not null)
             .Select(snapshot => snapshot!)
-            .DistinctUntilChanged(ServerInstancesComparer.Instance)
-            .SubscribeOn(_scheduler);
+            .DistinctUntilChanged(ServerInstancesComparer.Instance);
 
-        return ShareWhileObserved(polls);
+        // Starts on the scheduler rather than on the first observer's call. SubscribeOn would do that too, but it also
+        // schedules the disposal, so another poll could start after the last observer has left.
+        return ShareWhileObserved(Observable.Timer(TimeSpan.Zero, _scheduler).SelectMany(_ => polls));
     }
 
     /// <summary>
