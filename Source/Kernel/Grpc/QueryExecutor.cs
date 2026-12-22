@@ -2,9 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reactive.Linq;
+using System.Reflection;
 using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Contracts.Validation;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.ReadModelExplorer;
 using Cratis.Chronicle.Security;
 using ProtoBuf.Grpc;
 
@@ -135,7 +137,12 @@ internal static class QueryExecutor
         var codes = NamespaceExceptionCodes.CodesFor(exception);
         if (codes.Count == 0)
         {
-            return QueryResult<TData>.Error(correlationId, exception);
+            if (SnapshotCodeFor(exception) is not { } snapshotCode)
+            {
+                return QueryResult<TData>.Error(correlationId, exception);
+            }
+
+            codes = [snapshotCode];
         }
 
         return new()
@@ -144,4 +151,12 @@ internal static class QueryExecutor
             ExceptionMessages = [.. codes]
         };
     }
+
+    static string? SnapshotCodeFor(Exception exception) => exception switch
+    {
+        ReadModelSnapshotsRefused refused => refused.Code,
+        AggregateException { InnerExceptions.Count: 1 } aggregate => SnapshotCodeFor(aggregate.InnerExceptions[0]),
+        TargetInvocationException { InnerException: { } inner } => SnapshotCodeFor(inner),
+        _ => null
+    };
 }

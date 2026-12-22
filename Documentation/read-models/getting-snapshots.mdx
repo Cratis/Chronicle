@@ -26,6 +26,22 @@ The read model type must be registered. Pass the read model instance's key, whic
 
 <ChronicleClientTabs snippet="read-models/getting-snapshots/basic" />
 
+## Bounded snapshots
+
+Pass a `ReadModelSnapshotRange` to limit the number of snapshots returned or to select part of the history:
+
+- `From` is inclusive. A snapshot is returned only if its first event is at or after `From`. If `From` falls inside a correlation group, the group still contributes to the state but is not shown.
+- `To` is inclusive. Events after it are not applied, even when they belong to a group that started within the range.
+- `Limit` counts snapshots, not events. The kernel caps it at [`maxSnapshotsPerPage`](../hosting/configuration/read-models.md), which also sets the page size for a bounded request that omits `Limit`.
+
+Use the continuation token returned by the page to request the next page of the same range and instance. You can change the limit between pages. Events appended after the first page's captured upper bound do not appear on later pages.
+
+<ChronicleClientTabs snippet="read-models/getting-snapshots/bounded" />
+
+An inverted range, a non-positive limit, or an invalid or stale token throws `ReadModelSnapshotsRefused`. Check its `Reason` to decide what to do. If the definitions changed or the event sequence no longer reaches the captured upper bound, start again without a token. A kernel that does not advertise bounded snapshot support throws `ReadModelSnapshotsCannotBeBounded`.
+
+Every page re-reads and folds the key's history from the beginning to reconstruct its state. Paging limits the response, not how much history the kernel may need to read. A call without bounds still returns the entire history in one response; its cost grows with the key's history and with the size of each reconstructed state.
+
 ## Analyze the timeline
 
 Inspect the correlation ID, event count, timestamp, and resulting state together to find the group where the value changed:
