@@ -9,7 +9,7 @@ public class and_no_hash_is_available : given.an_event_sequence_storage
 {
     AppendedEvent _result;
 
-    async Task Because() => _result = (await Append(EventSequenceNumber.First, "source")).AsT0;
+    async Task Because() => _result = (await Append(EventSequenceNumber.First, "source")).GetResult();
 
     [Fact] void should_preserve_the_not_set_hash() => _result.Context.Hash.ShouldEqual(EventHash.NotSet);
 }

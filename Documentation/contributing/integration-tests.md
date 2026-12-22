@@ -50,10 +50,22 @@ Building the repository without `-p:DisableDockerBuild=true` also builds the ker
 
 | Image | Built by | Dockerfile | MongoDB |
 | ----- | -------- | ---------- | ------- |
-| `cratis/chronicle:local-development-slim` | `Integration/Client` and `Integration/SqlClustering` | `Docker/LocalSlim` | Not embedded |
-| `cratis/chronicle:local-development` | `Integration/Api` and `Benchmarks` | `Docker/Local` | Embedded |
+| `cratis/chronicle:local-<checkout>-development-slim` | `Integration/Client` and `Integration/SqlClustering` | `Docker/LocalSlim` | Not embedded |
+| `cratis/chronicle:local-<checkout>-development` | `Integration/Api` | `Docker/Local` | Embedded |
+| `cratis/chronicle:local-development` | `Benchmarks` | `Docker/Local` | Embedded |
 
 A local build never produces a published name (`latest*` or `<version>*`), so it cannot replace the registry image other projects on the machine use. CI enforces this. `CRATIS_CHRONICLE_LOCAL_IMAGE` overrides the image name for both the build and the tests. Use `-p:DisableDockerBuild=true` to skip the image build.
+
+`<checkout>` is the first 12 hex characters of the SHA-256 of the lowercased checkout root path, so every checkout or worktree on a machine builds and runs its own kernel image instead of another's. Show the name for your checkout with `dotnet msbuild Integration/Client/Client.csproj -getProperty:LocalImageName`.
+
+The tests read the image name stamped into the test assembly at build time. After moving a checkout, rebuild or set `CRATIS_CHRONICLE_LOCAL_IMAGE`. The fixtures log the id and creation time of the image they start, so you can confirm which build ran.
+
+Each checkout keeps its own images. List them, and remove those of deleted worktrees and the old shared `local-development-slim` image:
+
+```bash
+docker image ls 'cratis/chronicle:local-*'
+docker image rm <image>
+```
 
 Builds made before this change may have left `cratis/chronicle:latest-development` built from a working tree. Remove that stale local image and pull the published image again:
 

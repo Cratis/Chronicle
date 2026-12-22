@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventStoreSubscriptions;
 
 namespace Cratis.Chronicle.Integration.for_EventStoreSubscriptions.given;
@@ -16,7 +17,9 @@ public class subscription_states_after_subscribing(ChronicleFixture chronicleInP
     {
         foreach (var (id, sourceEventStore, configure) in subscriptions)
         {
-            await EventStore.Subscriptions.Subscribe(id, sourceEventStore, configure);
+            // A subscription must name at least one event type; these specifications are about the stored state, not the types.
+            // The client here registers no event types, so name one by its identifier.
+            await EventStore.Subscriptions.Subscribe(id, sourceEventStore, configure ?? (builder => builder.WithEventType(new EventTypeId("subscription-history-published"))));
             _subscribedIds.Add(id.Value);
         }
 

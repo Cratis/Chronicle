@@ -10,6 +10,7 @@
 
     <ItemGroup>
         <ProjectReference Include="../Storage/Storage.csproj" />
+        <ProjectReference Include="../Core/Core.csproj" />
         <ProjectReference Include="../Concepts/Concepts.csproj" />
     </ItemGroup>
     <ItemGroup>

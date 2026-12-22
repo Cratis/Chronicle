@@ -64,6 +64,9 @@ public class SnapshotSink(
     public bool IsInBulkMode => inner.IsInBulkMode;
 
     /// <inheritdoc/>
+    public Task<bool> CanGuaranteeExactlyOnceWrites() => inner.CanGuaranteeExactlyOnceWrites();
+
+    /// <inheritdoc/>
     public Task EnsureProvenance() => inner.EnsureProvenance();
 
     /// <inheritdoc/>

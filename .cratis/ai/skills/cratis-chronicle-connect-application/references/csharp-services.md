@@ -96,12 +96,12 @@ Analyzer CHR0057 warns about the first two at build time; treat it as an error.
 
 ## Federation management
 
-Federation lets two independently operated kernels exchange public events. It is set up by operators, normally in the Workbench or CLI; `cratis-chronicle-deploy-kernel` owns the model and the kernel configuration. The same operations exist on the client for automation:
+Federation lets two independently operated kernels exchange public events. Operators normally set it up in the Workbench. The CLI has no federation commands. `cratis-chronicle-deploy-kernel` owns the model and the kernel configuration. The same operations exist on the client for automation:
 
 | Member on `IChronicleClient` | Operations |
 | --- | --- |
 | `Federation`, connected to the kernel that issues enrollments | `Create(subject, instance)` returns a single-use, expiring `FederationEnrollmentCode` (`Id`, `Code`, `ExpiresAt`); `Revoke(enrollmentId)` also revokes every certificate issued from it; `GetEnrollments()`; `GetIssuedCertificates()` |
-| `Federation`, connected to the kernel being enrolled | `Redeem(code)` gives that kernel its certificate without a restart and returns `Identity`, `Serial`, `NotAfter`, `Endpoint` and `AlreadyEnrolled`; redeeming again with the same issuer changes nothing. `GetStatus()` reports the enrollment |
+| `Federation`, connected to the kernel being enrolled | `Redeem(code)` gives that kernel its certificate without a restart and returns `Identity`, `Serial`, `NotAfter`, `Endpoint` and `AlreadyEnrolled`; redeeming again with the same issuer changes nothing. `GetStatus()` reports the enrollment. `ConfigureDial(eventStore, logicalSource)` after `Redeem` starts the link without `Federation:Dial` configuration or a restart, is remembered across restarts and is idempotent; configuration that enables dialing wins |
 | `FederationPolicies`, connected to the kernel that accepts links | `Set(subject, entry)`, `Suspend(subject)`, `Resume(subject)`, `Revoke(subject)`, `RevokeDirection(subject, direction)`, `GetPolicies()`, `GetLinks()`, `GetLink(subject)` |
 
 A policy entry is `new FederationPolicyEntry(FederationDirection.AcceptorOutbound, "dispatch", "production", AllPublic: false, EventTypes: ["parcel-cleared"])`. `Set` governs one direction (`AcceptorOutbound` or `AcceptorInbound`) and leaves the other as it is. `Suspend` refuses the subject's links at once and can be resumed; `RevokeDirection` refuses one direction until it is set again; `Revoke` is **permanent**: the subject needs a new ID to be admitted again. A failed command throws. The code is a one-time secret shown only in the result of `Create`: hand it over out of band and never log it. Every call acts on the kernel the client is connected to and needs administrator rights there.

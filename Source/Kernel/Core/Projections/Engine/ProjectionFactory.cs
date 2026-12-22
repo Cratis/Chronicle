@@ -133,15 +133,7 @@ public class ProjectionFactory(
 
         // Only a join that releases a stored event needs the schema of the generation it was stored at.
         var eventTypesStorage = eventCompliance is null && definition.GenerationDelivery != EventGenerationDelivery.Pinned ? null : storage.GetEventStore(eventStore).EventTypes;
-        var projection = (Projection)await CreateProjectionFrom(
-            eventStore,
-            new(plan, eventSequenceStorage, eventTypesStorage, plan.Schemas, readModelDefinition),
-            new(definition, readModelDefinition.GetTargetSchema(), PropertyPath.Root, PropertyPath.Root),
-            ProjectionPath.GetRootFor(definition.Identifier),
-            false);
-        WarnUnsupportedRootJoinKey(projection, definition);
-        projection.DefinitionFingerprint = plan.Fingerprint;
-        return projection;
+        return await CreateFromSequence(eventStore, plan, eventSequenceStorage, eventTypesStorage);
     }
 
     /// <inheritdoc/>
@@ -228,6 +220,23 @@ public class ProjectionFactory(
     /// <returns>The effective from property mappings.</returns>
     internal static List<KeyValuePair<PropertyPath, string>> GetMergedFromProperties(FromDefinition fromDefinition, JsonSchema currentReadModelSchema, JsonSchema? eventSchema, AutoMap autoMap, IReadOnlySet<string> noAutoMapProperties)
         => AutoMapMerging.MergeFrom(fromDefinition, currentReadModelSchema, eventSchema, new AutoMapSettings(autoMap, noAutoMapProperties));
+
+    /// <summary>
+    /// Creates an in-memory fold projection using only its event sequence and schemas.
+    /// </summary>
+    /// <param name="eventStore">The logical store name.</param>
+    /// <param name="definition">The projection definition.</param>
+    /// <param name="readModelDefinition">The target read model definition.</param>
+    /// <param name="eventTypes">The fold's registered schemas.</param>
+    /// <param name="sequence">The fold's isolated event sequence.</param>
+    /// <returns>The compiled projection.</returns>
+    internal async Task<IProjection> CreateForFold(EventStoreName eventStore, ProjectionDefinition definition, ReadModelDefinition readModelDefinition, IEventTypesStorage eventTypes, IEventSequenceStorage sequence)
+    {
+        ValidateReadModel(definition, readModelDefinition);
+        var schemas = ParticipatingEventTypes.SchemasFor(definition, AsList(await eventTypes.GetLatestForAllEventTypes()));
+        var plan = CreatePlan(eventStore, definition, readModelDefinition, DefinitionFingerprintFor(definition), schemas);
+        return await CreateFromSequence(eventStore, plan, sequence, definition.GenerationDelivery == EventGenerationDelivery.Pinned ? eventTypes : null);
+    }
 
     /// <summary>
     /// Gets the number of plans held for one projection.
@@ -636,6 +645,21 @@ public class ProjectionFactory(
         return projectionDefinition.FromEventProperty is null
             ? derivatives
             : derivatives.Concat([(EventType: projectionDefinition.FromEventProperty.Event, Op: ProjectionOperationType.From)]);
+    }
+
+    async Task<IProjection> CreateFromSequence(EventStoreName eventStore, ProjectionPlan plan, IEventSequenceStorage eventSequenceStorage, IEventTypesStorage? eventTypesStorage)
+    {
+        var definition = plan.Definition;
+        var readModelDefinition = plan.ReadModel;
+        var projection = (Projection)await CreateProjectionFrom(
+            eventStore,
+            new(plan, eventSequenceStorage, eventTypesStorage, plan.Schemas, readModelDefinition),
+            new(definition, readModelDefinition.GetTargetSchema(), PropertyPath.Root, PropertyPath.Root),
+            ProjectionPath.GetRootFor(definition.Identifier),
+            false);
+        WarnUnsupportedRootJoinKey(projection, definition);
+        projection.DefinitionFingerprint = plan.Fingerprint;
+        return projection;
     }
 
     ProjectionPlan CreatePlan(EventStoreName eventStore, ProjectionDefinition definition, ReadModelDefinition readModelDefinition, string fingerprint, IReadOnlyList<EventTypeSchema> schemas)

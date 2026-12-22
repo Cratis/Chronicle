@@ -29,7 +29,8 @@ Cratis Direct keeps an organization's decision records next to the repositories 
 | --- | --- | --- |
 | Read accepted decisions | `direct_decisions_in_force`, `direct_decisions_index`, `direct_decision_get`, `direct_decision_history` | Session with `direct:mcp:decisions.read` |
 | Export for review | `direct_decisions_export`, `direct_decisions_history_export` | Session with `direct:mcp:decisions.read` |
-| Propose or supersede | `direct_decision_propose` | Session with `direct:mcp:decisions.propose` |
+| Propose or supersede; revise or withdraw your own proposal | `direct_decision_propose`, `direct_decision_revise`, `direct_decision_withdraw` | Session with `direct:mcp:decisions.propose` |
+| Add a dated note to an accepted record | `direct_decision_clarify` | Session with `direct:mcp:decisions.propose`, as the record's proposer or a person who may decide it |
 | Connect a folder, choose one-way or two-way sync, sync now | **Decisions** page, **Repositories** | A maintainer |
 | Accept, return, reject, defer | A record's dialog or the Inbox | The person the organization lets accept |
 | Clarify an accepted record, deprecate it, carry it into a story | The record's dialog | A person |

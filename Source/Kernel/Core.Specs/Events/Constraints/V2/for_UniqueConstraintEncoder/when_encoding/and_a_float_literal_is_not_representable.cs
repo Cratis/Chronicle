@@ -17,7 +17,7 @@ public class and_a_float_literal_is_not_representable : Specification
         _stored = Value(1.0f);
     }
 
-    string Value(float number) => UniqueConstraintEncoder.Encode(_key, [new(number, "float")]).AsT0.Value;
+    string Value(float number) => UniqueConstraintEncoder.Encode(_key, [new(number, "float")]).GetValue().Value;
 
     [Fact] void should_encode_like_the_stored_single() => _literal.ShouldEqual(_stored);
 }

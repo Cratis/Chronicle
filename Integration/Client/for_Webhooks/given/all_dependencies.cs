@@ -49,6 +49,7 @@ public class all_dependencies(ChronicleFixture chronicleInProcessFixture) : Spec
 
     protected override void ConfigureWebHostBuilder(IWebHostBuilder builder)
     {
+        base.ConfigureWebHostBuilder(builder);
         builder.Configure(app => app
             .UseRouting()
             .UseEndpoints(b =>

@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Monads;
+
 namespace Cratis.Chronicle.Tools.GrpcCodeGenerator;
 
 /// <summary>
@@ -23,7 +25,7 @@ public record ImplementationDataMapping(string ContractTypeName, Func<string, st
     /// <exception cref="UnsupportedServiceShape">Thrown when the shape cannot be dispatched to.</exception>
     public static ImplementationDataMapping For(Type type, Type? readModelType, ImplementationContext context, int depth = 0)
     {
-        if (TypeHelper.IsOneOfType(type))
+        if (MonadTypes.IsMonad(type) || TypeHelper.IsOneOfType(type))
         {
             throw new UnsupportedServiceShape(
                 type.FullName ?? type.Name,

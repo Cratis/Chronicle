@@ -13,6 +13,6 @@ public class and_source_type_is_default : given.an_event_sequence_with_closed_st
 
     async Task Because() => _result = await _eventSequence.CompleteStream(new ClosedStreamScope(EventSourceType: EventSourceType.Default, EventStreamType: EventStreamType.All, EventStreamId: EventStreamId.Default));
 
-    [Fact] void should_report_default_stream() => _result.AsT1.ShouldEqual(CompleteStreamError.DefaultStreamCannotBeCompleted);
+    [Fact] void should_report_default_stream() => _result.GetError().ShouldEqual(CompleteStreamError.DefaultStreamCannotBeCompleted);
     [Fact] async Task should_not_close_any_scope() => (await _closures.GetAll()).ShouldBeEmpty();
 }

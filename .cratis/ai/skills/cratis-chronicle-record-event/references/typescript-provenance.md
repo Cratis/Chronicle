@@ -38,4 +38,4 @@ The client always reads the exported singletons; a custom class implementing `II
 await store.identities.rename(subject, 'New display name');
 ```
 
-The subject stays; the name changes everywhere the identity is referenced, because events and read models resolve the name from the identity. Use it when a person changes name, never to reassign events to someone else.
+The subject stays. Events read in this namespace resolve the new display name; stored read model values are not rewritten. An unknown subject is a no-op, and the SDK does not surface a refusal returned in the command result. Use it when a person changes name, never to reassign events to someone else.

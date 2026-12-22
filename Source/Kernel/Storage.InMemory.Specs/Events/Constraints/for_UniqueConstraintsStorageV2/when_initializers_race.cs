@@ -28,6 +28,6 @@ public class when_initializers_race : given.a_v2_store
     }
 
     [Fact] void should_initialize_exactly_once() => _results.Count(_ => _.IsSuccess).ShouldEqual(1);
-    [Fact] void should_refuse_the_loser() => _results.Single(_ => !_.IsSuccess).AsT1.ShouldEqual(UniqueConstraintWriteFailure.AuthorityMismatch);
-    [Fact] async Task should_store_the_winning_proof() => (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)_results.Single(_ => _.IsSuccess).AsT0);
+    [Fact] void should_refuse_the_loser() => _results.Single(_ => !_.IsSuccess).GetError().ShouldEqual(UniqueConstraintWriteFailure.AuthorityMismatch);
+    [Fact] async Task should_store_the_winning_proof() => (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)_results.Single(_ => _.IsSuccess).GetResult());
 }

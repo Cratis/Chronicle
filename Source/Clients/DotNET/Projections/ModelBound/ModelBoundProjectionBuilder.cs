@@ -69,6 +69,7 @@ internal class ModelBoundProjectionBuilder(
             definition.EventSequenceId = InferEventSequenceId(modelType, definition, _currentEventStoreName);
         }
 
+        ModelBoundCompositeKey.ValidateChildren(definition);
         EventStreamReadModel.ValidateProjection(modelType, definition);
         return definition;
     }
@@ -299,12 +300,15 @@ internal class ModelBoundProjectionBuilder(
         // we still have the From definition structure.
         foreach (var attr in classLevelFromEvents)
         {
-            var eventTypeId = GetOrCreateEventType(attr.GetType().GetGenericArguments()[0]);
+            var eventType = attr.GetType().GetGenericArguments()[0];
+            var eventTypeId = GetOrCreateEventType(eventType);
             if (!definition.From.ContainsKey(eventTypeId))
             {
                 definition.From[eventTypeId] = new FromDefinition
                 {
-                    Key = WellKnownExpressions.EventSourceId,
+                    Key = ModelBoundCompositeKey.Read(attr) is { } compositeKey
+                        ? ModelBoundCompositeKey.Build(eventType, compositeKey, _namingPolicy)
+                        : WellKnownExpressions.EventSourceId,
                     UpdateOnly = attr is IFromEventAttribute { UpdateOnly: true },
                     Properties = new Dictionary<string, string>()
                 };

@@ -63,5 +63,9 @@ public class FakeStatus : IFederationStatus
     {
     }
 
+    public int DialDenials { get; private set; }
+
+    public void RecordDialDenied() => DialDenials++;
+
     public FederationDialStatus GetDial() => FederationDialStatus.None;
 }

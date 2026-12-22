@@ -104,6 +104,8 @@ The table applies to a request that needs a tenant. The proxy's sign-in pages, i
 
 An empty `TenantResolutions` is only possible when no service uses `Required` identity verification. `Required` is the default, and the proxy refuses to start with a `Required` service and no tenant resolution. A single-tenant application satisfies this with `Specified`.
 
+To serve a signed-in person who has no organization yet, such as a lobby under `/lobby`, set `Tenantless: true` on a service. That service needs its own `Hosts` or `PathPrefix` and must not be the `Default` service. It resolves no tenant, forwards no `Tenant-ID`, and is never asked `/.cratis/me`.
+
 ## Let a person choose among several tenants
 
 Use `Selection` when one account can belong to several tenants:

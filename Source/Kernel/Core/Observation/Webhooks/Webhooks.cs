@@ -28,6 +28,13 @@ public class Webhooks(
 
     EventStoreName _eventStoreName = EventStoreName.NotSet;
 
+    enum SubscriptionIntent
+    {
+        Update = 0,
+        Automatic = 1,
+        Registration = 2
+    }
+
     /// <inheritdoc/>
     public Task Ensure() => Task.CompletedTask;
 
@@ -36,7 +43,7 @@ public class Webhooks(
     {
         _eventStoreName = this.GetPrimaryKeyString();
         var namespaces = await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll();
-        var tasks = State.Webhooks.Select(definition => SetDefinitionAndSubscribe(namespaces, definition, automatic: true));
+        var tasks = State.Webhooks.Select(definition => SetDefinitionAndSubscribe(namespaces, definition, SubscriptionIntent.Automatic));
         await Task.WhenAll(tasks);
     }
 
@@ -49,7 +56,20 @@ public class Webhooks(
         await WriteStateAsync();
 
         var namespaces = await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll();
-        await SetDefinitionAndSubscribe(namespaces, definition);
+        await SetDefinitionAndSubscribe(namespaces, definition, SubscriptionIntent.Registration);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasGoneRetiredObservers(WebhookId webhookId) => (await GetGoneRetiredNamespaces(webhookId)).Any();
+
+    /// <inheritdoc/>
+    public async Task ReactivateAfterRegistration(WebhookId webhookId)
+    {
+        var definition = State.Webhooks.FirstOrDefault(_ => _.Identifier == webhookId);
+        if (definition?.IsActive is not true) return;
+
+        var namespaces = await GetGoneRetiredNamespaces(webhookId);
+        await Task.WhenAll(namespaces.Select(namespaceName => SubscribeIfNotSubscribed(definition, namespaceName, SubscriptionIntent.Registration)));
     }
 
     /// <inheritdoc/>
@@ -174,7 +194,7 @@ public class Webhooks(
 
         var namespaces = await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll();
         var retryDelay = TimeSpan.FromMinutes(Math.Clamp(status.Period.TotalMinutes * 2, 1, 10));
-        if (await SetDefinitionAndSubscribe(namespaces, definition, automatic: true, retryDelay: retryDelay))
+        if (await SetDefinitionAndSubscribe(namespaces, definition, SubscriptionIntent.Automatic, retryDelay: retryDelay))
         {
             await RemoveReminder(reminderName);
         }
@@ -192,10 +212,13 @@ public class Webhooks(
         static Task OnError(Exception exception) => Task.CompletedTask;
     }
 
+    static async Task<bool> ShouldSkipRetiredObserver(IObserver observer, SubscriptionIntent intent) =>
+        intent != SubscriptionIntent.Registration && (await observer.GetInformation())?.State.WebhookRetirement is not null;
+
     Task OnNamespaceAdded(NamespaceAdded added) =>
         NamespaceSubscriptionSetup.Run(State.Webhooks, ServiceProvider.GetService<ISubscriptionAdmission>(), definition => SubscribeIfNotSubscribed(definition, added.Namespace));
 
-    async Task<bool> SetDefinitionAndSubscribe(IEnumerable<EventStoreNamespaceName> namespaces, WebhookDefinition definition, bool automatic = false, TimeSpan? retryDelay = null)
+    async Task<bool> SetDefinitionAndSubscribe(IEnumerable<EventStoreNamespaceName> namespaces, WebhookDefinition definition, SubscriptionIntent intent = SubscriptionIntent.Update, TimeSpan? retryDelay = null)
     {
         logger.SettingDefinition(definition.Identifier);
         var key = new WebhookKey(definition.Identifier, _eventStoreName);
@@ -208,7 +231,7 @@ public class Webhooks(
             return true;
         }
 
-        var tasks = namespaces.Select(namespaceName => SubscribeIfNotSubscribed(definition, namespaceName, automatic, retryDelay));
+        var tasks = namespaces.Select(namespaceName => SubscribeIfNotSubscribed(definition, namespaceName, intent, retryDelay));
         return (await Task.WhenAll(tasks)).All(established => established);
     }
 
@@ -223,7 +246,18 @@ public class Webhooks(
         await Task.WhenAll(tasks);
     }
 
-    async Task<bool> SubscribeIfNotSubscribed(WebhookDefinition definition, EventStoreNamespaceName namespaceName, bool automatic = false, TimeSpan? retryDelay = null)
+    async Task<IEnumerable<EventStoreNamespaceName>> GetGoneRetiredNamespaces(WebhookId webhookId)
+    {
+        var definition = State.Webhooks.FirstOrDefault(_ => _.Identifier == webhookId);
+        if (definition is null) return [];
+
+        var namespaces = await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll();
+        var observers = await Task.WhenAll(namespaces.Where(namespaceName => !Concepts.Branches.BranchScope.IsScoped(namespaceName))
+            .Select(async namespaceName => (Namespace: namespaceName, Information: await GetObserver(definition, namespaceName).GetInformation())));
+        return observers.Where(observer => observer.Information?.State.WebhookRetirement is not null).Select(observer => observer.Namespace);
+    }
+
+    async Task<bool> SubscribeIfNotSubscribed(WebhookDefinition definition, EventStoreNamespaceName namespaceName, SubscriptionIntent intent = SubscriptionIntent.Update, TimeSpan? retryDelay = null)
     {
         // Webhooks reach systems outside the event store, so they stay on main: rehearsals and branches never call them.
         if (!definition.IsActive || Concepts.Branches.BranchScope.IsScoped(namespaceName))
@@ -232,6 +266,9 @@ public class Webhooks(
         }
 
         var observer = GetObserver(definition, namespaceName);
+
+        if (await ShouldSkipRetiredObserver(observer, intent)) return true;
+        var automatic = intent == SubscriptionIntent.Automatic;
 
         // Always call Subscribe — for [KeepAlive] grains the in-memory
         // subscription state can be stale after databases are dropped.

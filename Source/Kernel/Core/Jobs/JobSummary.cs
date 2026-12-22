@@ -65,7 +65,7 @@ public record JobSummary(
 
         if (catchOrObserve.IsSuccess)
         {
-            return catchOrObserve.AsT0.TransformSubject(JobSummaryConverters.ToJobs);
+            return catchOrObserve.GetResult().TransformSubject(JobSummaryConverters.ToJobs);
         }
 
         catchOrObserve.TryGetException(out var exception);

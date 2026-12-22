@@ -16,8 +16,7 @@ public class after_its_job_was_stopped(context context) : Given<context>(context
     public class context(ChronicleFixture chronicleFixture) : Specification<ChronicleFixture>(chronicleFixture)
     {
         /// <summary>
-        /// Enough chunks to stop the commit part way on every storage, while a store that catches up a partition at a time,
-        /// as SQL Server does, still delivers every event within the wait.
+        /// Enough events to verify that the rest of the import and observer delivery recover after the job resumes.
         /// </summary>
         public const int NumberOfEvents = 6000;
 
@@ -34,20 +33,22 @@ public class after_its_job_was_stopped(context context) : Given<context>(context
             ImportedCustomersReactor.Handled.Clear();
             await EventStore.Reactors.WaitTillActive<ImportedCustomersReactor>();
 
-            // Small chunks make the commit walk hundreds of chunks, so it is still committing when the job is stopped; with
-            // large ones a fast kernel finished committing before the stop could reach it.
             await using var import = await EventStore.EventLog.BeginImport(new ImportOptions { MaxEventsPerChunk = 10, WaitForCommit = false });
             await import.Add(Customers.Stream("restarted", NumberOfEvents));
-            await import.Complete();
-            await import.WaitTill(_ => _ == ImportState.Committing, TimeSpan.FromSeconds(60));
+            JobId jobId;
+            using (ChronicleFixture.HoldImportCommit())
+            {
+                await import.Complete();
+                await import.WaitForCommitCheckpoint(TimeSpan.FromSeconds(60));
 
-            // Stopping the commit job is what a kernel shutdown does to it; resuming it is what the restarted kernel does.
-            var job = (await EventStore.Jobs.GetJobs()).Single(_ => _.Details.Value == $"Import {import.ImportId.Value}");
-            Stopped = (await EventStore.Jobs.Stop(job.Id)).Accepted;
-            await EventStore.Jobs.WaitTillJobMeetsPredicate(job.Id, _ => _.Status == JobStatus.Stopped, TimeSpan.FromSeconds(60));
-            StateWhileStopped = await import.WaitTill(_ => true, TimeSpan.FromSeconds(10));
+                // Stopping the commit job is what a kernel shutdown does to it; resuming it is what the restarted kernel does.
+                jobId = (await EventStore.Jobs.GetJobs()).Single(_ => _.Details.Value == $"Import {import.ImportId.Value}").Id;
+                Stopped = (await EventStore.Jobs.Stop(jobId)).Accepted;
+                await EventStore.Jobs.WaitTillJobMeetsPredicate(jobId, _ => _.Status == JobStatus.Stopped, TimeSpan.FromSeconds(60));
+                StateWhileStopped = await import.WaitTill(_ => true, TimeSpan.FromSeconds(10));
+            }
 
-            await EventStore.Jobs.Resume(job.Id);
+            await EventStore.Jobs.Resume(jobId);
             await import.WaitTill(ImportProgressWaits.IsTerminal, TimeSpan.FromSeconds(180));
             Result = await import.Complete();
             All = await EventStore.EventLog.GetFromSequenceNumber(EventSequenceNumber.First);

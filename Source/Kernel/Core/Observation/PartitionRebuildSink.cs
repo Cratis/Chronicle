@@ -51,6 +51,10 @@ internal sealed class PartitionRebuildSink(Key partition) : ISink
     public EventSequenceNumber Watermark { get; private set; } = EventSequenceNumber.Unavailable;
 
     /// <inheritdoc/>
+    /// <remarks>It folds one partition in memory, once per rebuild.</remarks>
+    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+
+    /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key)
     {
         EnsureOwn(key);

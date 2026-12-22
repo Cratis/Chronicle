@@ -22,7 +22,7 @@ compatibility: Requires react and @cratis/components.
 
 The toolbar owns presentation, keyboard focus and opening or closing panels. The application owns the rest: which tool is selected, what a click does, and what a drop inserts.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. Cratis Components is React-only, so only the TypeScript reference has a binding; in any other stack, build the toolbar in the React frontend instead. Tool, mode and slot names (Select, Draw, Undo, editor-tools) are illustrative.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. Cratis Components is React-only, so only the TypeScript reference has a binding; in any other stack, build the toolbar in the React frontend instead. Tool, mode and slot names (Select, Draw, Undo, editor-tools) are illustrative.
 
 ## When to use it
 

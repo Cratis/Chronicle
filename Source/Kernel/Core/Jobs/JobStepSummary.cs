@@ -49,7 +49,7 @@ public record JobStepSummary(
 
         if (result.IsSuccess)
         {
-            return result.AsT0.Select(JobStepSummaryConverters.ToJobStep);
+            return result.GetResult().Select(JobStepSummaryConverters.ToJobStep);
         }
 
         result.TryGetException(out var exception);

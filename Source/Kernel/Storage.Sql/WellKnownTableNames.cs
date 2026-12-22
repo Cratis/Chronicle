@@ -211,6 +211,11 @@ public static class WellKnownTableNames
     public const string SinkCycleReceipts = "chronicle_sink_cycle_receipts";
 
     /// <summary>
+    /// The read-model database table that records the last event applied to a read model for each partition, so a collapsing projection writes an event exactly once.
+    /// </summary>
+    public const string SinkAppliedPositions = "chronicle_sink_applied_positions";
+
+    /// <summary>
     /// The table that holds read model definitions.
     /// </summary>
     public const string ReadModelDefinitions = "ReadModelDefinitions";

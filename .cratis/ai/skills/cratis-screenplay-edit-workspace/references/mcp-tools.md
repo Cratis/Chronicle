@@ -14,7 +14,7 @@
 
 ## Shared arguments and values
 
-`tools/list` returns 49 tools, or 50 when it also includes `visualize-model`. That tool is listed only when both conditions hold: the server was built with the board, and the client advertises the MCP Apps extension (`io.modelcontextprotocol/ui`) in its `initialize` capabilities, including `text/html;profile=mcp-app` if it supplies `mimeTypes`. Otherwise `tools/list` omits it, and calling it returns JSON-RPC error `-32602` (`Unknown tool 'visualize-model'.`) instead of a tool result. Claude Code does not advertise the extension, and changing its server registration does not add it. Names, kinds and enumeration values are case-sensitive. Only `apply` and `recover-workspace` write; every other tool is read-only or keeps an in-memory proposal.
+`tools/list` returns 50 tools, or 51 with `visualize-model`. `visualize-model` is listed only when both conditions hold: the server was built with the board, and the client advertises the MCP Apps extension (`io.modelcontextprotocol/ui`) in its `initialize` capabilities, including `text/html;profile=mcp-app` if it supplies `mimeTypes`. Otherwise `tools/list` omits it, and calling it returns JSON-RPC error `-32602` (`Unknown tool 'visualize-model'.`) instead of a tool result. Claude Code does not advertise the extension, and changing its server registration does not add it. Names, kinds and enumeration values are case-sensitive. Only `apply` and `recover-workspace` write; every other tool is read-only or keeps an in-memory proposal.
 
 | Argument | Shape and values |
 | --- | --- |
@@ -51,8 +51,9 @@ All proposal tools except `propose`, plus `read-proposal` and `apply`, accept `e
 | `describe-application` | — | `view`, `parent`, `kind`, `scope`, `document`, `descendants`, `offset`, `limit`, `expectedSourceRevision` | `view`: `summary`, `children`, `declarations` |
 | `find-declaration` | `name` | `kind`, `scope`, `document`, `descendants`, `includeContent`, `offset`, `limit`, `expectedSourceRevision` | Exact name, every contributing location |
 | `search-declarations` | — | `name`, `match`, `kind`, `scope`, `document`, `descendants`, `offset`, `limit`, `expectedSourceRevision` | `match`: `exact`, `prefix`, `contains` |
-| `declaration-details` | `address`, `kind` | `view`, `offset`, `limit`, `expectedSourceRevision` | `view`: `summary`, `properties`, `occurrences`, `commands`, `specifications`, `produces`, `response`, `inputs`, `phases`, `values`, `cases`, `streams`, `route`, `dependencies`, `syntax` |
-| `find-references` | `address`, `kind` | `offset`, `limit`, `expectedSourceRevision` | Incoming references with owners and roles |
+| `declaration-details` | `address`, `kind` | `view`, `offset`, `limit`, `expectedSourceRevision` | `view`: `summary`, `properties`, `occurrences`, `commands`, `specifications`, `produces`, `response`, `inputs`, `phases`, `values`, `generatedValues` (kind `Example`: generated specification example values), `caller` (kind `Persona`: caller synthesis), `cases`, `streams`, `route`, `dependencies`, `syntax` |
+| `find-references` | `address`, `kind` | `offset`, `limit`, `expectedSourceRevision` | Semantic incoming references with owners and roles, not a list of rename edits |
+| `read-occurrences` | `expectedRevision` | `target`, or `path`/`documentId` with 1-based `line` and UTF-16 `column`; `offset`, `limit` | Exact identifier spans in saved files, or `rename.reason` with no partial spans. An ambiguous position returns `candidates`. Use `target.handle` and `target.name` as `target` and `expectedName` in `propose-rename`. Discover this tool through `tools/list`, not `repair-capabilities` |
 | `dependencies` | `address`, `kind` | `direction`, `descendants`, `document`, `offset`, `limit`, `expectedSourceRevision` | `direction`: `incoming`, `outgoing` |
 | `dependency-graph` | — | `view`, `from`, `to`, `scope`, `direction`, `kinds`, `includeTestOnly`, `evidenceLimit`, `offset`, `limit`, `expectedSourceRevision` | `view`: `edges`, `cycles`, `order`, `unresolved`, `declarations`. `from`: `slice`, `feature`, `module`; `to` adds `context`. `kinds`: `usesFactsFrom`, `reactsTo`, `decidesFrom`, `asks`, `shows`, `verifiedWith`, `outsideTheModel` |
 | `trace-lineage` | `address` | `direction`, `offset`, `limit`, `expectedSourceRevision` | `direction`: `upstream`, `downstream`, `both`. Address is a property or a screen field |
@@ -68,6 +69,8 @@ All proposal tools except `propose`, plus `read-proposal` and `apply`, accept `e
 | `list-model-notes` | — | `anchor`, `scope`, `kind`, `state`, `ref`, `view`, `offset`, `limit`, `expectedNotesRevision` | See [model notes and storylines](model-notes.md) |
 | `repair-capabilities` | — | — | `actions`: each no-input typed repair with its required formatting and whether it supports pinned evidence. `intentActions`: repairs that need author input (`PLAY0470`, see Establish production destinations). Also reports the structured-failure contract, including `ApplyOutcomeUnknown` |
 | `recommend-layout` | — | — | Advice only |
+
+For `read-occurrences` continuations, pass `page.nextOffset` with the same selection and `expectedRevision`. This read does not check the new name or show incidental edits such as event pins. If the rename requires canonical formatting or edits beyond identifier replacements and event pins, use `propose-rename` for the preview.
 
 ## Propose
 
@@ -99,7 +102,7 @@ Document operations for `propose-ast` and `propose-source`:
 | `rename-document-key` | `documentId`, `stableKey` |
 | `remove-document` | `documentId` |
 
-Formatting behavior: `PreserveTrivia` patches identifiers, literal values, whole property mappings and event pins, keeps comments, line endings and BOM, and refuses anything structural. `PreserveExactSource` writes `propose-source` text verbatim, with its comments, spacing and line endings; for typed edits it refuses anything that needs printing. `CanonicalizeTouchedDocuments` reprints touched documents with the same column alignment as `screenplay format` and reports `droppedCommentCount`.
+Formatting behavior: `PreserveTrivia` patches identifiers, literal values, whole property mappings and event pins, keeps comments, line endings and BOM, and refuses anything structural. An identifier-only rename keeps the author's mapping alignment whitespace. `PreserveExactSource` writes `propose-source` text verbatim, with its comments, spacing and line endings; for typed edits it refuses anything that needs printing. `CanonicalizeTouchedDocuments` reprints touched documents with the same column alignment as `screenplay format` and reports `droppedCommentCount`.
 
 ## Event contract edits
 
@@ -123,7 +126,7 @@ Only missing `for` expressions change. A missing, duplicate, stale or foreign en
 | Tool | Required | Optional | Notes |
 | --- | --- | --- | --- |
 | `read-proposal` | `proposalId` | `view`, `documentId`, `offset`, `limit`, `expectedSourceRevision`, `expectedNotesRevision`, `expectedDescriptorContractRevision`, `expectedRepairEvidenceRevision` | `view`: `changes`, `before` and `after` (need `documentId`), `diagnostics`, `executable-diagnostics`, `implementation-requirements`, `typed-contexts`, `dropped-comments`, `semantic-diff`, `agent-exposure-diff`, `notes`, `release-baseline`, `production-destinations`, `production-destination-identities` |
-| `run-specifications` | — | `proposalId`, `specification`, `scope`, `offset`, `limit`, `expectedSourceRevision` | `specification` is an exact address or semantic ID. Read-only; a proposal run uses the retained candidate |
+| `run-specifications` | — | `proposalId`, `specification`, `scope`, `offset`, `limit`, `expectedSourceRevision`, `verbose` | `specification` is an exact address or semantic ID. Read-only; a proposal run uses the retained candidate |
 | `semantic-diff` | `before` or `beforeWorkspaceJson`; `after` or `afterWorkspaceJson` | `offset`, `limit`, `expectedSourceRevision`, `includeAgentExposure` | Select one form per side: `{workspace: "active"}`, `{path}`, `{workspaceJson}`, or the top-level `*WorkspaceJson` string. Supply a complete canonical export, not a Git ref. Persisted identities must name the same application; only a missing persisted catalog permits address matching. `includeAgentExposure: true` compares agent exposure instead of structure |
 | `visualize-model` | — | `proposalId`, `sketch`, `knownRevision` | No arguments draws the disk model; `sketch` overlays whole `.play` documents and is never validated or written. A full result carries a `revision`; pass it back as `knownRevision` when polling the disk model to get `unchanged: true` without the model while nothing changed |
 | `migrate` | `from` | `to`, `document` | Read-only migration report; with `document`, that document's migrated source |

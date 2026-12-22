@@ -48,8 +48,8 @@ internal static partial class ReducersLogMessages
     [LoggerMessage(LogLevel.Warning, "A reducer registration could not verify connection {ConnectionId} across the cluster")]
     internal static partial void ConnectionOwnershipUnverifiable(this ILogger<Reducers> logger, ConnectionId connectionId);
 
-    [LoggerMessage(LogLevel.Warning, "A reducer registration for connection {ConnectionId} was refused because the connection is not available to the caller")]
-    internal static partial void ConnectionNotAvailableToCaller(this ILogger<Reducers> logger, ConnectionId connectionId);
+    [LoggerMessage(LogLevel.Warning, "A reducer registration for connection {ConnectionId} was refused because the connection is not available to the caller (event store {EventStore}, namespace {Namespace})")]
+    internal static partial void ConnectionNotAvailableToCaller(this ILogger<Reducers> logger, ConnectionId connectionId, Concepts.EventStoreName eventStore, Concepts.EventStoreNamespaceName @namespace);
 
     [LoggerMessage(LogLevel.Warning, "Reducer {ReducerId} sends {Size} characters of state for partition {Partition} with every reduce - a read model this large makes each batch cost memory proportional to its size; consider splitting it into smaller read models")]
     internal static partial void LargeInitialState(this ILogger<Reducers> logger, ObserverId reducerId, string partition, int size);

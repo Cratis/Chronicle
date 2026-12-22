@@ -99,8 +99,10 @@ public interface IUniqueConstraintsStorage
     /// <param name="scopeKey">Optional scope key for scoped constraints.</param>
     /// <param name="cancellationToken">Cancellation of the read.</param>
     /// <returns>
-    /// Tuple containing a boolean saying whether or not its allowed to perform and the <see cref="EventSequenceNumber"/> for the item it violates.
-    /// Returns <see cref="EventSequenceNumber.Unavailable"/> if it doesn't exist.
+    /// Whether the claim is allowed and the <see cref="EventSequenceNumber"/> of the event that established
+    /// the holder's current claim. Re-saving the same value for the same holder preserves this number;
+    /// claiming the value again after a release starts a new claim. An unclaimed value returns
+    /// <see cref="EventSequenceNumber.Unavailable"/>.
     /// </returns>
     Task<(bool IsAllowed, EventSequenceNumber SequenceNumber)> IsAllowed(EventSourceId eventSourceId, UniqueConstraintDefinition definition, UniqueConstraintValue value, string scopeKey = "", CancellationToken cancellationToken = default);
 }

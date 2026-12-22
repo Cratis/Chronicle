@@ -12,7 +12,8 @@ public class and_another_namespace_needs_refresh_while_one_is_quarantined : give
     void Establish()
     {
         _otherObserver = Substitute.For<IObserver>();
-        _otherObserver.IsSubscribed().Returns(false);
+        _otherObserver.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
+        _otherObserver.IsSubscriptionEstablished().Returns(true);
         _observer.IsSubscribed().Returns(true);
         _namespaces.GetAll().Returns([EventStoreNamespaceName.Default, new EventStoreNamespaceName("other-namespace")]);
     }

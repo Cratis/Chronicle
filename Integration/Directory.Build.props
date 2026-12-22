@@ -42,4 +42,5 @@
     <ItemGroup>
         <Compile Include="$(MSBuildThisFileDirectory)/GlobalUsings.cs" />
     </ItemGroup>
+    <Import Project="$(MSBuildThisFileDirectory)LocalImage.props" />
 </Project>

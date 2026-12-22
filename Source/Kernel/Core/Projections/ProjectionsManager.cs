@@ -347,9 +347,9 @@ public partial class ProjectionsManager(
         {
             return await definitions.FindOrDefault(id);
         }
-        catch
+        catch (NotSupportedException)
         {
-            // A provider may not be able to perform its authoritative lookup (for example a linearizable MongoDB read).
+            // A provider that cannot report its stored definition says so; any other failure, cancellation included, is the caller's.
             return await definitions.Has(id) ? await definitions.Get(id) : null;
         }
     }
