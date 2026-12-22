@@ -30,6 +30,8 @@ This procedure is for a namespace-local projection. Projections with `Global` or
 
 A replay runs asynchronously. Plan what readers should see while the view is being rebuilt. The work includes processing history, so a small current read model can still have a large rebuild behind it.
 
+While Chronicle replaces a MongoDB read model with the rebuilt copy, a read can fail with gRPC `Unavailable` and a `retry-after` trailer in whole seconds. If your client does not retry automatically, wait for the interval before retrying the read, and limit both attempts and total wait time. Do not treat the error as an empty result. An open page observation skips the affected update and waits for the next change.
+
 If a reducer builds the view instead of a projection, identify its observer rather than a projection observer before choosing replay. The same distinction between replaying history and retrying a failed event still applies.
 
 ## See also
