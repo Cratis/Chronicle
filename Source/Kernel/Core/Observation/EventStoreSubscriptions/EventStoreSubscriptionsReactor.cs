@@ -112,7 +112,8 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
         var subscriptionId = new EventStoreSubscriptionId(eventContext.EventSourceId.Value);
         var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(eventContext.EventStore.Value);
 
-        // Remove is the manager's id-only trigger. It reconciles the latest committed history, not the delivered revision.
+        // Remove triggers reconciliation by id; it does not unconditionally delete the subscription.
+        // The manager applies the latest committed history, not the revision delivered to the reactor.
         return subscriptionsManager.Remove(subscriptionId);
     }
 

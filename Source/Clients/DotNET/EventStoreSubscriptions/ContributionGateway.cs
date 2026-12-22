@@ -55,6 +55,7 @@ internal class ContributionGateway(IChronicleServicesAccessor servicesAccessor, 
             if (response.Accepted) return;
 
             var refusal = (ContributionRefusal)(int)response.Refusal;
+            if (refusal == ContributionRefusal.NotYetAvailable) return;
             if (refusal != ContributionRefusal.Contended || attempt > 0)
             {
                 throw new ImplicitSubscriptionRefused(sourceEventStore, refusal, [.. response.Constraints.Select(constraint => constraint.ToString())]);
