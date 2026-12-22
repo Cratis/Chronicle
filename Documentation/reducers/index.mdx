@@ -32,6 +32,14 @@ status. These transitions are explicit in your code and can be tested with an ev
 Reducers fold one event source at a time. If your view needs joins across sources or a total shared by
 many sources, consider a projection rather than adding that coordination to a reducer.
 
+## One builder per read model
+
+A read model has one builder: a projection or a reducer. Do not point a reducer at a read model that
+a projection or another reducer already maintains. Chronicle does not reject every such combination
+when you register it, but it does not support it: a full replay of one observer replaces the stored
+read model, including the values the other one wrote. Give each observer its own read model and
+combine the results when you query.
+
 ## Start with transitions on the model
 
 In .NET, put public static `Reduce` methods on the model so Chronicle can discover its fold without
