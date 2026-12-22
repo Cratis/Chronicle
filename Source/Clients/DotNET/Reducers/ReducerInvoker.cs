@@ -77,7 +77,7 @@ public class ReducerInvoker : IReducerInvoker, IBatchReducerInvoker
                 exception.StackTrace ?? string.Empty);
         }
 
-        await using var activatedReducer = activatedReducerResult.AsT0;
+        await using var activatedReducer = activatedReducerResult.GetResult();
         if (_batchMethod is not null)
         {
             return await ReducerBatchMethods.Invoke(_batchMethod, activatedReducer.Instance, serviceProvider, eventsAndContexts, initialReadModelContent, context);
@@ -94,6 +94,7 @@ public class ReducerInvoker : IReducerInvoker, IBatchReducerInvoker
 
             try
             {
+                context.CancellationToken.ThrowIfCancellationRequested();
                 if (_methodsByEventType.TryGetValue(eventType, out var method))
                 {
                     var parameters = method.GetParameters();
@@ -186,7 +187,8 @@ public class ReducerInvoker : IReducerInvoker, IBatchReducerInvoker
     static ReduceResult FailedReduction(object? currentModelState, EventSequenceNumber lastSuccessfulObservation, Exception exception) =>
         new(currentModelState, lastSuccessfulObservation, exception.GetAllMessages(), exception.StackTrace ?? string.Empty)
         {
-            ExceptionType = exception.GetType().FullName
+            ExceptionType = exception.GetType().FullName,
+            Error = exception
         };
 
     static FrozenDictionary<Type, MethodInfo> GetMethodsFor(IEventTypes eventTypes, Type targetType, Type readModelType) =>

@@ -21,7 +21,7 @@ public abstract partial class UniqueConstraintsStorageV2Contract
         var proposed = _authority with { Revision = new(123) };
         var result = await _storage.InitializeAuthority(_definition.Name, proposed);
         result.IsSuccess.ShouldBeTrue();
-        result.AsT0.ShouldEqual(proposed);
+        result.GetResult().ShouldEqual(proposed);
         ShouldRefuse(await _storage.InitializeAuthority(_definition.Name, proposed), UniqueConstraintWriteFailure.AuthorityMismatch);
         ShouldRefuse(await _storage.InitializeAuthority(_definition.Name, _authority), UniqueConstraintWriteFailure.AuthorityMismatch);
         (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)proposed);
@@ -33,7 +33,7 @@ public abstract partial class UniqueConstraintsStorageV2Contract
         await Seed();
         var transitioned = await _storage.TryTransition(_definition.Name, _authority, UniqueConstraintWritePhase.Live);
         transitioned.IsSuccess.ShouldBeTrue();
-        transitioned.AsT0.ShouldEqual(_authority with { Revision = new(1) });
+        transitioned.GetResult().ShouldEqual(_authority with { Revision = new(1) });
         await ShouldRetainClaim();
     }
 
@@ -43,9 +43,9 @@ public abstract partial class UniqueConstraintsStorageV2Contract
         await Initialize();
         var rebuilding = await _storage.TryTransition(_definition.Name, _authority, Run(1));
         rebuilding.IsSuccess.ShouldBeTrue();
-        var live = await _storage.TryTransition(_definition.Name, rebuilding.AsT0, UniqueConstraintWritePhase.Live);
+        var live = await _storage.TryTransition(_definition.Name, rebuilding.GetResult(), UniqueConstraintWritePhase.Live);
         live.IsSuccess.ShouldBeTrue();
-        live.AsT0.ShouldEqual(_authority with { Revision = new(2) });
+        live.GetResult().ShouldEqual(_authority with { Revision = new(2) });
         ShouldRefuse(await _storage.TryTransition(_definition.Name, _authority, Run(2)), UniqueConstraintWriteFailure.AuthorityMismatch);
     }
 
@@ -113,6 +113,6 @@ public abstract partial class UniqueConstraintsStorageV2Contract
         ShouldRefuse(await Mutation(operation, _authority), UniqueConstraintWriteFailure.AuthorityMismatch);
         await ShouldRetainClaim();
         await ShouldRetainClaim(PerValue);
-        (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)current.AsT0);
+        (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)current.GetResult());
     }
 }

@@ -56,10 +56,10 @@ public partial class UniqueConstraintsStorageV2
             var next = expected.Revision.Next();
             if (!next.IsSuccess)
             {
-                return Task.FromResult(Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(next.AsT1));
+                return Task.FromResult(Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(next.GetError()));
             }
 
-            var authority = expected with { Phase = phase, Revision = next.AsT0 };
+            var authority = expected with { Phase = phase, Revision = next.GetResult() };
             _authorities[constraint] = authority;
             return Task.FromResult(Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Success(authority));
         }

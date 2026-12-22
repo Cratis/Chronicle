@@ -13,6 +13,14 @@ namespace Cratis.Chronicle.Reactors;
 /// </summary>
 public static class EventHandlerMethods
 {
+    static readonly Type[] _builtInSideEffectReturnTypes =
+    [
+        typeof(EventForEventSourceId),
+        typeof(EventsWithConcurrencyScopes),
+        typeof(EventsWithDecisionReads),
+        typeof(AppendBatches)
+    ];
+
     /// <summary>
     /// Check if a <see cref="MethodInfo"/> is an event handler method.
     /// </summary>
@@ -89,7 +97,7 @@ public static class EventHandlerMethods
     /// <summary>
     /// Check whether a <see cref="Type"/> is a valid synchronous side-effect return type for a reactor handler method.
     /// Valid types are: a registered event type, <see cref="EventForEventSourceId"/>,
-    /// <see cref="EventsWithConcurrencyScopes"/>, or any sequence of either a registered event type or
+    /// <see cref="EventsWithConcurrencyScopes"/>, <see cref="AppendBatches"/>, or any sequence of either a registered event type or
     /// <see cref="EventForEventSourceId"/>.
     /// </summary>
     /// <param name="returnType">The return <see cref="Type"/> to check.</param>
@@ -110,10 +118,7 @@ public static class EventHandlerMethods
     /// <returns>True if the return type can be processed; otherwise false.</returns>
     public static bool IsValidSyncSideEffectReturnType(Type returnType, IEnumerable<Type> eventTypes, IReactorSideEffectHandlers? sideEffectHandlers)
     {
-        if (returnType == typeof(EventForEventSourceId)) return true;
-        if (returnType == typeof(EventsWithConcurrencyScopes)) return true;
-        if (returnType == typeof(EventsWithDecisionReads)) return true;
-        if (eventTypes.Contains(returnType)) return true;
+        if (_builtInSideEffectReturnTypes.Contains(returnType) || eventTypes.Contains(returnType)) return true;
 
         return GetSequenceElementTypes(returnType).Any(elementType =>
             elementType == typeof(object) ||

@@ -12,13 +12,14 @@ public partial class EventTypes
     /// Builds diagnostic payloads without changing this registry's schemas, migrators or failure state.
     /// </summary>
     /// <returns>An independently built registration payload.</returns>
+    /// <exception cref="InvalidOperationException">The registry does not belong to an event store.</exception>
     internal async Task<RegisterEventTypesRequest> BuildDeploymentPayloadSnapshot()
     {
         await _schemaVerdict;
         _payloadFailure?.Throw();
         var artifacts = CurrentArtifacts;
         var discovery = CaptureDiscovery();
-        var detached = new EventTypes(_eventStore, _jsonSchemaGenerator, artifacts, _eventTypeMigrators, _enableEventTypeGenerationValidation, _namingPolicy)
+        var detached = new EventTypes(_eventStore ?? throw new InvalidOperationException("Event types can only be registered when they belong to an event store."), _jsonSchemaGenerator, artifacts, _eventTypeMigrators, _enableEventTypeGenerationValidation, _namingPolicy)
         {
             _descriptors = discovery.Descriptors,
             _typesByEventType = discovery.TypesByEventType,

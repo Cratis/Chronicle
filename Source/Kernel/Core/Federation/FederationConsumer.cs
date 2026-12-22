@@ -123,7 +123,7 @@ public sealed class FederationConsumer(
                 return;
             }
 
-            _timer?.Change(delay.Value, Timeout.InfiniteTimeSpan);
+            _timer?.Change(delay.Value <= TimeSpan.Zero ? TimeSpan.Zero : delay.Value, Timeout.InfiniteTimeSpan);
         }
         catch (OperationCanceledException)
         {

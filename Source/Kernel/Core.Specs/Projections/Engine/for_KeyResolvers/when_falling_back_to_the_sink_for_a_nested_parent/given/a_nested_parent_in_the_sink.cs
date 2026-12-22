@@ -27,7 +27,7 @@ public class a_nested_parent_in_the_sink : a_three_level_hierarchy
         SliceProjection.ChildrenPropertyPath.Returns(Slices);
 
         var itemAdded = new EventType("item-added", 1);
-        _itemProjection = Substitute.For<IProjection>();
+        _itemProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _itemProjection.Identifier.Returns((ProjectionId)"items");
         _itemProjection.Path.Returns((ProjectionPath)Items.Path);
         _itemProjection.HasParent.Returns(true);

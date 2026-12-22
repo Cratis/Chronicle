@@ -6,6 +6,7 @@ using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Setup.Serialization.for_JsonSerializedTypes;
 
@@ -18,6 +19,7 @@ public class when_checking_types : Specification
     [Fact] void should_include_choreography_types() => JsonSerializedTypes.Includes(typeof(JobState)).ShouldBeTrue();
     [Fact] void should_include_job_step_states() => JsonSerializedTypes.Includes(typeof(HandleEventsForObserverState)).ShouldBeTrue();
     [Fact] void should_include_event_objects() => JsonSerializedTypes.Includes(typeof(EventStoreAdded)).ShouldBeTrue();
+    [Fact] void should_exclude_monads() => JsonSerializedTypes.Includes(typeof(Option<JobState>)).ShouldBeFalse();
     [Fact] void should_include_oneof_marker_types() => JsonSerializedTypes.Includes(typeof(OneOf.Types.None)).ShouldBeTrue();
     [Fact] void should_exclude_unrelated_types() => JsonSerializedTypes.Includes(typeof(Uri)).ShouldBeFalse();
 }

@@ -79,9 +79,11 @@ public interface IFederationStatus
 
     /// <summary>
     /// Record that the dialer session to the authority carried a successful exchange: a pull was answered or an inbound batch was delivered.
-    /// The session is then connected, the last exchange is now and the last error is cleared.
+    /// The session is then connected and the last exchange is now. A denial is cleared only for this direction;
+    /// the last error is cleared only when neither direction is denied.
     /// </summary>
-    void RecordDialExchange();
+    /// <param name="direction">The direction of the successful exchange.</param>
+    void RecordDialExchange(FederationDialDirection direction);
 
     /// <summary>
     /// Record that this kernel renewed its certificate with the authority. Only the time of the last exchange moves; it says nothing about the session.
@@ -89,15 +91,22 @@ public interface IFederationStatus
     void RecordDialRenewed();
 
     /// <summary>
-    /// Record that the dialer session to the authority is no longer open. The last exchange and the last error are kept.
+    /// Record that the dialer session to the authority is no longer open. The last exchange, last error and any denials are kept.
     /// </summary>
     void RecordDialClosed();
 
     /// <summary>
-    /// Record that the dialer session to the authority failed. The session is no longer connected.
+    /// Record that the dialer session to the authority failed. The session is no longer connected, but any denials are kept.
     /// </summary>
     /// <param name="error">The scrubbed error, never containing a secret.</param>
     void RecordDialFailed(string error);
+
+    /// <summary>
+    /// Record that the authority denied this direction of the dialer link. The session is no longer connected if every
+    /// direction that has exchanged or been refused is denied. A later successful exchange in this direction clears its denial.
+    /// </summary>
+    /// <param name="direction">The direction that the authority refused.</param>
+    void RecordDialDenied(FederationDialDirection direction);
 
     /// <summary>
     /// Get the dialer-side state of the session to the authority.

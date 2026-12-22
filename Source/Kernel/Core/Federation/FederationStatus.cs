@@ -13,6 +13,8 @@ namespace Cratis.Chronicle.Federation;
 [Singleton]
 public class FederationStatus(TimeProvider? timeProvider = null) : IFederationStatus
 {
+    const string DialDenialError = "The producer denied the link";
+
     static readonly FederationLinkStatus _emptyLink = new(null, 0, 0, 0);
     static readonly FederationInboundStatus _emptyInbound = new(null, 0, 0);
 
@@ -90,10 +92,20 @@ public class FederationStatus(TimeProvider? timeProvider = null) : IFederationSt
         _bindings.TryGetValue(bindingId, out var status) ? status : FederationBindingStatus.Unknown;
 
     /// <inheritdoc/>
-    public void RecordDialExchange()
+    public void RecordDialExchange(FederationDialDirection direction)
     {
         var now = _timeProvider.GetUtcNow();
-        Update(_ => new(true, now, null));
+        var isPull = direction == FederationDialDirection.Pull;
+        Update(current => current with
+        {
+            Connected = true,
+            LastExchange = now,
+            LastError = (isPull ? current.ServeDenied : current.PullDenied) ? DialDenialError : null,
+            PullSeen = isPull || current.PullSeen,
+            ServeSeen = !isPull || current.ServeSeen,
+            PullDenied = !isPull && current.PullDenied,
+            ServeDenied = isPull && current.ServeDenied
+        });
     }
 
     /// <inheritdoc/>
@@ -108,6 +120,28 @@ public class FederationStatus(TimeProvider? timeProvider = null) : IFederationSt
 
     /// <inheritdoc/>
     public void RecordDialFailed(string error) => Update(current => current with { Connected = false, LastError = error });
+
+    /// <inheritdoc/>
+    public void RecordDialDenied(FederationDialDirection direction)
+    {
+        var isPull = direction == FederationDialDirection.Pull;
+        Update(current =>
+        {
+            var otherDirectionWorks = isPull
+                ? current.ServeSeen && !current.ServeDenied
+                : current.PullSeen && !current.PullDenied;
+
+            return current with
+            {
+                Connected = current.Connected && otherDirectionWorks,
+                LastError = DialDenialError,
+                PullSeen = isPull || current.PullSeen,
+                ServeSeen = !isPull || current.ServeSeen,
+                PullDenied = isPull || current.PullDenied,
+                ServeDenied = !isPull || current.ServeDenied
+            };
+        });
+    }
 
     /// <inheritdoc/>
     public FederationDialStatus GetDial() => Volatile.Read(ref _dial);

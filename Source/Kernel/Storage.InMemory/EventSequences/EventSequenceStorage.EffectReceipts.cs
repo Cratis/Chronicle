@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Occurrences;
@@ -35,6 +36,15 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
                 .Select(receipt => receipt with { Reasons = receipt.Reasons.ToArray() }).ToArray();
 
             return Task.FromResult<IEnumerable<EffectReceipt>>(receipts);
+        }
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> HasAppendedEffectReceiptCovering(IReadOnlyDictionary<EventSequenceId, ulong[]> selected)
+    {
+        lock (_effectReceiptState.Sync)
+        {
+            return Task.FromResult(_effectReceiptState.Receipts.Values.Any(receipt => receipt.CoversAny(selected)));
         }
     }
 

@@ -58,9 +58,11 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
     static readonly TimeSpan _sweepPeriod = TimeSpan.FromMinutes(1);
     static readonly TimeSpan _removalRetryGrace = 5 * _sweepPeriod;
+    static readonly TimeSpan _maxRemovalRetryDelay = TimeSpan.FromHours(1);
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    readonly Dictionary<(BranchName Name, BranchId Id, DateTimeOffset LastChanged), (TimeSpan Delay, DateTimeOffset NextAttemptAt)> _removalRetries = [];
     readonly Dictionary<Guid, string> _rehearsalObserverStarts = [];
-    readonly Dictionary<EventStoreNamespaceName, (Guid Token, DateTimeOffset Deadline)> _mergeFences = [];
+    readonly Dictionary<EventStoreNamespaceName, (Guid Token, long RenewedAt)> _mergeFences = [];
     readonly Dictionary<EventStoreNamespaceName, HashSet<EventSequenceId>> _confirmedSequences = [];
     BranchCatalogKey _key = default!;
     IBranchCatalogStorage? _catalogStorage;
@@ -361,11 +363,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
         }
 
         var pending = (await Catalog.GetStorageRemovalPending()).ToArray();
-        foreach (var branch in pending.Where(branch => now - branch.LastChanged >= _removalRetryGrace))
-        {
-            logger.RetryingStorageRemoval(branch.Name, branch.Id);
-            await GrainFactory.GetGrain<IBranchStorageCleanup>(_key).StartRemoving(BranchScope.For(_key.Namespace, branch));
-        }
+        await RetryStorageRemovals(pending, now);
 
         if (leased == 0 && pending.Length == 0 && await this.GetReminder(SweepReminderName) is { } reminder)
         {
@@ -377,6 +375,30 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     public Task ReceiveReminder(string reminderName, TickStatus status) =>
         reminderName == SweepReminderName ? Sweep() : Task.CompletedTask;
 
+    async Task RetryStorageRemovals(BranchDescriptor[] pending, DateTimeOffset now)
+    {
+        var pendingKeys = pending.Select(branch => (branch.Name, branch.Id, branch.LastChanged)).ToHashSet();
+        foreach (var key in _removalRetries.Keys.Where(key => !pendingKeys.Contains(key)).ToArray())
+        {
+            _removalRetries.Remove(key);
+        }
+
+        foreach (var branch in pending)
+        {
+            var key = (branch.Name, branch.Id, branch.LastChanged);
+            var (delay, nextAttemptAt) = _removalRetries.GetValueOrDefault(key, (_removalRetryGrace, branch.LastChanged + _removalRetryGrace));
+            if (now < nextAttemptAt)
+            {
+                continue;
+            }
+
+            logger.RetryingStorageRemoval(branch.Name, branch.Id);
+            await GrainFactory.GetGrain<IBranchStorageCleanup>(_key).StartRemoving(BranchScope.For(_key.Namespace, branch));
+            var doubledDelay = delay * 2;
+            _removalRetries[key] = (doubledDelay < _maxRemovalRetryDelay ? doubledDelay : _maxRemovalRetryDelay, now + delay);
+        }
+    }
+
     Guid? CurrentMergeFence(EventStoreNamespaceName scopedNamespace)
     {
         if (!_mergeFences.TryGetValue(scopedNamespace, out var current))
@@ -384,7 +406,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             return null;
         }
 
-        if (current.Deadline > _clock.GetUtcNow())
+        if (_clock.GetElapsedTime(current.RenewedAt) < MergeFenceLifetime)
         {
             return current.Token;
         }
@@ -395,21 +417,21 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
     void KeepMergeFence(EventStoreNamespaceName scopedNamespace, Guid token)
     {
-        var now = _clock.GetUtcNow();
-        _mergeFences[scopedNamespace] = (token, now + MergeFenceLifetime);
+        var now = _clock.GetTimestamp();
+        _mergeFences[scopedNamespace] = (token, now);
         DelayDeactivationForMergeFences(now);
     }
 
     void RemoveMergeFence(EventStoreNamespaceName scopedNamespace)
     {
         _mergeFences.Remove(scopedNamespace);
-        DelayDeactivationForMergeFences(_clock.GetUtcNow());
+        DelayDeactivationForMergeFences(_clock.GetTimestamp());
     }
 
-    void DelayDeactivationForMergeFences(DateTimeOffset now)
+    void DelayDeactivationForMergeFences(long now)
     {
-        var deadline = _mergeFences.Count > 0 ? _mergeFences.Values.Max(fence => fence.Deadline) : now;
-        DelayDeactivation(deadline > now ? deadline - now : TimeSpan.Zero);
+        var remaining = _mergeFences.Values.Select(fence => MergeFenceLifetime - _clock.GetElapsedTime(fence.RenewedAt, now)).DefaultIfEmpty().Max();
+        DelayDeactivation(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
     }
 
     async Task<BranchDescriptor> ConfirmWritable(BranchScope scope, EventSequenceId? sequenceId)

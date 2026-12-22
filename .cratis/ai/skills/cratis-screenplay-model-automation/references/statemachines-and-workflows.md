@@ -55,3 +55,9 @@ workflow Collect
 ```
 
 The language binds state transitions, workflow node outlets and subject identity. The reference runner compares transitions, suspensions and command invocations; `outcome` supplies a simulated wait or approval result, not elapsed time or a real response. For the deployed target separately prove its admission, storage, deadlines, approval authorization and command effects. Stage runtime approval support does not imply the Stage-rendered application exposes an approval surface; report an unsupported construct as a gap.
+
+## Workflow compute and binding limits
+
+A `compute <Name>` node declares its `returns` fields and either a single `next` outlet or at least two named outlets. It binds with the `WorkflowCompute` role, context and result versions both at 1, and the `pure` capability. To execute the body in reference specs, supply a body provider and a resolved, content-verified attachment. Without a provider, specs use the stated `outcome <Node> <outlet>` or the single `next` outlet.
+
+`approval ... via <System>.<Ability>` and a `decide` that reads an ability or compute node result are authoring-only: both refuse executable binding (`PLAY0268`).

@@ -19,23 +19,29 @@ public class a_manager_with_pinned_generations : Specification
     protected EventGenerationDelivery _currentMode = EventGenerationDelivery.Pinned;
     protected EventType[] _currentPins = [new("customer", 3)];
     protected EventStoreSubscriptionDefinition _definition;
+    internal CommittedSubscriptionEvents _history;
 
     async Task Establish()
     {
         var silo = new TestKitSilo();
-        _definitions = silo.AddObserverDefinitions();
+        var storage = silo.AddEventStoreStorage();
+        _definitions = silo.AddObserverDefinitions(storage);
+        _history = silo.AddCommittedSubscriptions(storage, "Lobby");
         silo.AddService(Substitute.For<ILocalSiloDetails>());
         var namespaces = Substitute.For<INamespaces>();
         namespaces.HasEveryNamespace().GetAll().Returns([EventStoreNamespaceName.Default]);
         silo.AddProbe(_ => namespaces);
         _observer = Substitute.For<IObserver>();
         _observer.IsSubscribed().Returns(true);
-        _observer.GetEventTypes().Returns(_ => _currentPins);
+        _observer.GetSubscription().Returns(_ => SubscriptionsManagerContext.LiveSubscription("Lobby", _currentPins, _currentMode));
+        _observer.IsSubscriptionEstablished().Returns(true);
         _definitions.Get(Arg.Any<ObserverId>()).Returns(_ => ObserverDefinition.Empty with { GenerationDelivery = _currentMode, EventTypes = _currentPins });
         silo.AddProbe(_ => _observer);
         _manager = await silo.CreateGrainAsync<EventStoreSubscriptionsManager>("Lobby");
         _definition = new("subscription", "Admin", [new EventType("customer", 3)]) { GenerationDelivery = EventGenerationDelivery.Pinned };
+        _history.Commit(_definition);
         await _manager.Add(_definition);
+        _observer.ClearReceivedCalls();
     }
 
     protected void ShouldSubscribePinned() => _observer.Received(1).SubscribeWithGenerationDelivery<IEventStoreSubscriptionObserverSubscriber>(

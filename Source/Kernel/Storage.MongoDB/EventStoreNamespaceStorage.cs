@@ -55,6 +55,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     readonly Json.IExpandoObjectConverter _expandoObjectConverter;
     readonly JsonSerializerOptions _jsonSerializerOptions;
     readonly ILoggerFactory _loggerFactory;
+    readonly long _maxBytesPerReadBatch;
     readonly Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? _eventSequenceFor;
     readonly ConcurrentDictionary<EventSequenceId, IEventSequenceStorage> _eventSequences = new();
     readonly ConcurrentDictionary<EventSequenceId, IUniqueConstraintsStorage> _uniqueConstraints = new();
@@ -93,6 +94,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
         Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? eventSequenceFor = null)
     {
         _eventSequenceFor = eventSequenceFor;
+        _maxBytesPerReadBatch = options.Value.Events.MaxBytesPerReadBatch;
         _occurrences = new(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences).Database);
         _scheduledAppends = new(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.ScheduledAppends).Database);
         _eventStore = eventStore;
@@ -225,7 +227,9 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     /// </remarks>
     public async Task<IEnumerable<EventSequenceId>> GetEventSequences()
     {
-        var collection = _eventStoreNamespaceDatabase.GetCollection<EventSequenceState>(WellKnownCollectionNames.EventSequences);
+        // Merge discovery must see registrations before draining, even if the client prefers secondary reads.
+        var collection = _eventStoreNamespaceDatabase.GetCollection<EventSequenceState>(WellKnownCollectionNames.EventSequences)
+            .WithReadPreference(ReadPreference.Primary);
         var identifiers = await collection.DistinctAsync<string>("_id", FilterDefinition<EventSequenceState>.Empty).ConfigureAwait(false);
 
         return (await identifiers.ToListAsync().ConfigureAwait(false)).Select(_ => new EventSequenceId(_)).ToArray();
@@ -250,7 +254,10 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
             _expandoObjectConverter,
             _jsonSerializerOptions,
             _loggerFactory.CreateLogger<EventSequenceStorage>(),
-            _scheduledAppends);
+            _scheduledAppends)
+        {
+            MaxBytesPerReadBatch = _maxBytesPerReadBatch
+        };
         return _eventSequences[eventSequenceId] = _eventSequenceFor?.Invoke(eventSequenceId, created) ?? created;
     }
 

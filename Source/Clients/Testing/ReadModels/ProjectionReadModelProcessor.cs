@@ -13,7 +13,9 @@ using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
 using Cratis.Json;
 using Microsoft.Extensions.Logging;
@@ -22,6 +24,7 @@ using KernelAppendedEvent = KernelConcepts::Cratis.Chronicle.Concepts.Events.App
 using KernelConceptsNs = KernelConcepts::Cratis.Chronicle.Concepts;
 using KernelKey = KernelConcepts::Cratis.Chronicle.Concepts.Keys.Key;
 using KernelProjectionEngine = KernelCore::Cratis.Chronicle.Projections.Engine;
+using KernelReadModelInitialization = KernelCore::Cratis.Chronicle.ReadModels.ReadModelInitialization;
 using KernelReadModels = KernelConcepts::Cratis.Chronicle.Concepts.ReadModels;
 using KernelSinks = KernelConcepts::Cratis.Chronicle.Concepts.Sinks;
 
@@ -129,7 +132,9 @@ internal static partial class ProjectionReadModelProcessor
         var schema = context.SchemaGenerator.GenerateForReadModel(readModelType);
 
         var kernelReadModelDefinition = BuildKernelReadModelDefinition(readModelType, schema);
-        var kernelProjectionDefinition = ToKernelProjectionDefinition(projectionDefinition, context);
+        var kernelProjectionDefinition = ToKernelProjectionDefinition(
+            projectionDefinition,
+            context.InputSequenceId?.Value ?? (eventContexts is null ? ReadModelEvents.SequenceId.Value : eventStore.EventLog.Id.Value));
 
         var eventsList = events.ToList();
 
@@ -151,40 +156,38 @@ internal static partial class ProjectionReadModelProcessor
             kernelReadModelDefinition,
             eventTypeSchemas);
 
-        // The state every read model instance starts from, produced fresh per instance. The live pipeline
-        // clones the projection's initial model state for each key it has not seen (SetInitialState), so a
-        // second event source starts from an empty model rather than inheriting the first one's values —
-        // which is what a shared, threaded state silently did, carrying one root's children onto the next.
-        ExpandoObject CreateSeedState() => initialState is not null
-            ? CreateSeedStateFromInitialState(initialState, schema)
-            : CreateInitialStateFromSchema(schema, engineProjection);
+        return await Process(appendedEvents, inMemoryEventSequenceStorage, engineProjection, kernelProjectionDefinition, kernelReadModelDefinition, readModelType, schema, initialState, strictEventSubscription, seededInstances);
+    }
 
-        using var inMemorySink = new InMemorySink(kernelReadModelDefinition, _typeFormats);
-        var run = new FoldRun
-        {
-            Projection = engineProjection,
-            ProjectionDefinition = kernelProjectionDefinition,
-            Storage = inMemoryEventSequenceStorage,
-            Sink = inMemorySink,
-            ReadModelType = readModelType,
-            CreateSeedState = CreateSeedState,
-            StrictEventSubscription = strictEventSubscription,
-            ExplicitInitialStateIsPresent = initialState is not null
-        };
+    /// <summary>
+    /// Processes synthetic projection input without a store, keeping only the sequence and sink in memory.
+    /// </summary>
+    /// <typeparam name="TReadModel">The projected model.</typeparam>
+    /// <param name="projectionDefinition">The client projection definition.</param>
+    /// <param name="events">The prepared input events.</param>
+    /// <param name="sequence">The input sequence used for key and join lookups.</param>
+    /// <param name="eventTypes">The event schemas and migrations.</param>
+    /// <param name="schemaGenerator">The read model schema generator.</param>
+    /// <param name="eventStoreName">The logical name used for artifact discovery.</param>
+    /// <returns>The first materialized instance, or null if no instance remains.</returns>
+    internal static async Task<TReadModel?> Process<TReadModel>(
+        Contracts.Projections.ProjectionDefinition projectionDefinition,
+        KernelAppendedEvent[] events,
+        IEventSequenceStorage sequence,
+        IEventTypesStorage eventTypes,
+        IJsonSchemaGenerator schemaGenerator,
+        EventStoreName eventStoreName)
+        where TReadModel : class
+    {
+        var readModelType = typeof(TReadModel);
+        var schema = schemaGenerator.GenerateForReadModel(readModelType);
+        var model = BuildKernelReadModelDefinition(readModelType, schema);
+        var definition = ToKernelProjectionDefinition(projectionDefinition, ReadModelEvents.SequenceId.Value);
 
-        foreach (var (key, instance) in seededInstances ?? [])
-        {
-            run.Seed(key, () => CreateSeedStateFromInitialState(instance, schema));
-        }
-
-        await run.ProcessEvents(appendedEvents);
-        run.ThrowIfEventsAreUnresolved();
-
-        // Read every materialized instance per-key from the sink, which keeps one document per resolved
-        // root key — so a multi-source projection (e.g. a join whose join-source event was seeded first)
-        // can be asserted against the intended instance via InstanceForEventSourceId.
-        var instances = BuildInstancesFromSink<TReadModel>(inMemorySink, readModelType);
-        return (await SelectPrimary(run, instances), instances);
+        // CreateForFold compiles against the supplied sequence and schemas and never resolves store storage.
+        var projection = await CreateProjectionFactory(null!).CreateForFold(new(eventStoreName.Value), definition, model, eventTypes, sequence);
+        var (primary, _) = await Process<TReadModel>(events, sequence, projection, definition, model, readModelType, schema, null, false, null);
+        return primary;
     }
 
     /// <summary>
@@ -220,14 +223,64 @@ internal static partial class ProjectionReadModelProcessor
     internal static JsonSchema GetReadModelSchema(Type readModelType, IJsonSchemaGenerator schemaGenerator) =>
         BuildKernelReadModelDefinition(readModelType, schemaGenerator.GenerateForReadModel(readModelType)).GetSchemaForLatestGeneration();
 
+    static async Task<(TReadModel? Primary, IReadOnlyDictionary<EventSourceId, TReadModel> Instances)> Process<TReadModel>(
+        KernelAppendedEvent[] appendedEvents,
+        IEventSequenceStorage inMemoryEventSequenceStorage,
+        KernelProjectionEngine::IProjection engineProjection,
+        KernelConceptsNs::Projections.Definitions.ProjectionDefinition kernelProjectionDefinition,
+        KernelReadModels::ReadModelDefinition kernelReadModelDefinition,
+        Type readModelType,
+        JsonSchema schema,
+        TReadModel? initialState,
+        bool strictEventSubscription,
+        IEnumerable<(object Key, TReadModel Instance)>? seededInstances)
+        where TReadModel : class
+    {
+        // The state every read model instance starts from, produced fresh per instance. The live pipeline
+        // clones the projection's initial model state for each key it has not seen (SetInitialState), so a
+        // second event source starts from an empty model rather than inheriting the first one's values —
+        // which is what a shared, threaded state silently did, carrying one root's children onto the next.
+        ExpandoObject CreateSeedState() => initialState is not null
+            ? CreateSeedStateFromInitialState(initialState, schema)
+            : CreateInitialStateFromSchema(schema, engineProjection);
+
+        using var inMemorySink = new InMemorySink(kernelReadModelDefinition, _typeFormats);
+        var run = new FoldRun
+        {
+            Projection = engineProjection,
+            ProjectionDefinition = kernelProjectionDefinition,
+            Storage = inMemoryEventSequenceStorage,
+            Sink = inMemorySink,
+            ReadModelType = readModelType,
+            CreateSeedState = CreateSeedState,
+            StrictEventSubscription = strictEventSubscription,
+            ExplicitInitialStateIsPresent = initialState is not null,
+            TrackInitialization = engineProjection.OperationTypes.Values.Any(operation => operation.HasFlag(KernelProjectionEngine::ProjectionOperationType.UpdateOnly))
+        };
+
+        foreach (var (key, instance) in seededInstances ?? [])
+        {
+            run.Seed(key, () => CreateSeedStateFromInitialState(instance, schema));
+        }
+
+        await run.ProcessEvents(appendedEvents);
+        run.ThrowIfEventsAreUnresolved();
+
+        // Read every materialized instance per-key from the sink, which keeps one document per resolved
+        // root key — so a multi-source projection (e.g. a join whose join-source event was seeded first)
+        // can be asserted against the intended instance via InstanceForEventSourceId.
+        var instances = BuildInstancesFromSink<TReadModel>(inMemorySink, readModelType);
+        return (await SelectPrimary(run, instances), instances);
+    }
+
     static KernelConceptsNs::Projections.Definitions.ProjectionDefinition ToKernelProjectionDefinition(
         Contracts.Projections.ProjectionDefinition projectionDefinition,
-        ReadModelFoldContext context) =>
+        string eventSequenceId) =>
         KernelGrpc::Cratis.Chronicle.Services.Projections.Definitions.ProjectionDefinitionConverters.ToChronicle(
             projectionDefinition,
             KernelConceptsNs::Projections.ProjectionOwner.Client) with
         {
-            EventSequenceId = new(context.InputSequenceId?.Value ?? (context.EventContexts is null ? ReadModelEvents.SequenceId.Value : context.EventStore.EventLog.Id.Value))
+            EventSequenceId = new(eventSequenceId)
         };
 
     static async Task<TReadModel?> SelectPrimary<TReadModel>(FoldRun run, Dictionary<EventSourceId, TReadModel> instances)
@@ -356,6 +409,7 @@ internal static partial class ProjectionReadModelProcessor
     /// <param name="statesByKey">The state of each instance materialized so far, keyed as the sink keys its documents.</param>
     /// <param name="createSeedState">Produces the state a not-yet-seen instance starts from.</param>
     /// <param name="deferredChildren">Child branches whose keys must be retried after the seeded events.</param>
+    /// <param name="trackInitialization">Whether the root has update-only handlers and needs to distinguish placeholders from initialized rows.</param>
     /// <param name="joinKey">The join source value, which may differ from the resolved root key.</param>
     /// <returns>True when the event removed the root instance.</returns>
     /// <remarks>
@@ -373,9 +427,11 @@ internal static partial class ProjectionReadModelProcessor
         Dictionary<object, ExpandoObject> statesByKey,
         Func<ExpandoObject> createSeedState,
         List<(KernelProjectionEngine::IProjection Child, KernelAppendedEvent Event)> deferredChildren,
+        bool trackInitialization,
         object? joinKey = null)
     {
         var stateKey = sink.GetKeyValue(key);
+        var wasInitialized = trackInitialization && sink.Collection.TryGetValue(stateKey, out var stored) && IsInitialized(stored);
         var state = GetOrCreateState(projection, key, stateKey, statesByKey, createSeedState);
 
         var changeset = new Changeset<KernelAppendedEvent, ExpandoObject>(_objectComparer, @event, state);
@@ -395,8 +451,8 @@ internal static partial class ProjectionReadModelProcessor
 
         // The live pipeline writes the instance for a root event that creates it even when the event changes nothing
         // (SetInitialState), so an event without properties still brings its read model into existence.
-        var createsInstance = IsRootInstanceCreation(projection, @event, context, changeset) &&
-            await sink.FindOrDefault(key) is null;
+        var initializesInstance = IsRootInstanceCreation(projection, @event, context, changeset);
+        var createsInstance = initializesInstance && await sink.FindOrDefault(key) is null;
 
         // Apply to the sink BEFORE mutating the instance state. The sink clones the changeset's InitialState —
         // which is the SAME object as `state` — so mutating the state first would let the sink re-apply an
@@ -406,11 +462,21 @@ internal static partial class ProjectionReadModelProcessor
             await sink.ApplyChanges(key, changeset, @event.Context.SequenceNumber);
         }
 
+        // Children may leave a stored placeholder without a root creation event. Mark just the stored row,
+        // so bookkeeping alone cannot create a document for an otherwise empty changeset.
+        if (trackInitialization && sink.Collection.TryGetValue(stateKey, out var document))
+        {
+            ((IDictionary<string, object?>)document)[WellKnownProperties.ReadModelInstanceInitialized] = wasInitialized || initializesInstance;
+        }
+
         RemoveChildrenFromAllStates(changeset, statesByKey);
 
         statesByKey[stateKey] = removed ? new ExpandoObject() : ApplyActualChanges(key, changeset.Changes, state);
         return removed;
     }
+
+    static bool IsInitialized(ExpandoObject? document) =>
+        document is not null && !KernelReadModelInitialization.IsUninitialized(document);
 
     static ExpandoObject GetOrCreateState(
         KernelProjectionEngine::IProjection projection,

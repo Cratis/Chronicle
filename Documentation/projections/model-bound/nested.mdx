@@ -66,7 +66,7 @@ A child collection item can hold a nested object with its own lifecycle:
 
 <ChronicleClientTabs snippet="projections/model-bound/nested/nested-in-children" />
 
-Joins inside such a nested object are not supported by the kernel. Keep those join mappings on the collection item itself; see [Joins](./joins.mdx).
+A join inside such a nested object matches the join key against the nested object's `On` property in each item. When the join event arrives, every item holding that key is updated, in every parent document. See [Joins](./joins.mdx).
 
 ## Complete Example
 
@@ -92,7 +92,7 @@ The parent in this example keeps an optional command definition. Setting the com
 | `AddFrom` / `SubtractFrom` | Yes |
 | `SetFromContext` | Yes |
 | `Increment` / `Decrement` / `Count` | Yes |
-| `Join` | Supported on a root-level nested object, not on a nested object inside a child collection. |
+| `Join` | Supported on a root-level nested object and on a nested object inside a child collection. |
 | `Nested` recursively | Yes |
 | `ChildrenFrom` inside nested objects | Not supported by the kernel. |
 | `NoAutoMap` | Yes |

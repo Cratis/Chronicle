@@ -20,7 +20,7 @@ The example stages an order event and an inventory event under different event s
 
 <ChronicleClientTabs snippet="events/transactions/basic" />
 
-After `Commit`, inspect `IsSuccess` before reporting success. A constraint or concurrency rejection completes the unit without appending the batch; it is reported in the result rather than thrown. Roll back if the workflow fails before commit, and dispose the unit when you are finished. Rollback cannot undo events already sent to Chronicle. For a timeout or an uncertain storage outcome, follow [When the outcome is unknown](./appending#when-the-outcome-is-unknown) before retrying.
+After `Commit`, inspect `IsSuccess` before reporting success. A constraint or concurrency rejection completes the unit without appending the batch; it is reported in the result rather than thrown. When Chronicle refused the batch only temporarily, `IsRetryable` is true and `RetryAfter` holds the suggested delay when Chronicle supplies one; start the work again in a new unit of work, after that delay if there is one. A commit with constraint or concurrency violations is never retryable. Roll back if the workflow fails before commit, and dispose the unit when you are finished. Rollback cannot undo events already sent to Chronicle. For a timeout or an uncertain storage outcome, follow [When the outcome is unknown](./appending#when-the-outcome-is-unknown) before retrying.
 
 ## Commit an ordered batch with exact concurrency
 
@@ -40,7 +40,7 @@ Chronicle resolves the configured concurrency strategy for an event target that 
 
 Dispose the unit of work even when enrollment validation fails, and inspect `IsSuccess` after commit. A completed `Commit` can still report a constraint or concurrency rejection rather than a successful append.
 
-Consecutive `AddEvent` calls keep their existing source-grouped order. Each `AddEvents` call creates an exact-order segment between those legacy segments. Commit flattens the segments in enrollment-call order and sends all of them through one atomic append.
+Commit keeps the order in which events were staged, across event sources: each `AddEvent` call keeps its place, and each `AddEvents` call keeps its batch in exact order. All of them go through one atomic append.
 
 Legacy-only `AddEvent` calls retain their historical event-sequence behavior. Once `AddEvents` participates, every event in the unit of work must name the same event sequence; a mismatch is rejected before the ordered batch is staged.
 

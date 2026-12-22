@@ -27,9 +27,9 @@ public class and_tuples_are_compared : Specification
             ["tuple"] = [new("I"), new(1.25d), new("😀")],
             ["reversed"] = [new("😀"), new(1.25d), new("I")]
         };
-        _values = inputs.ToDictionary(_ => _.Key, _ => UniqueConstraintEncoder.Encode(_key, _.Value).AsT0.Value);
-        _repeated = UniqueConstraintEncoder.Encode(_key, inputs["tuple"]).AsT0.Value;
-        _otherKey = UniqueConstraintEncoder.Encode(Encoding.ASCII.GetBytes("a-different-fixture-key"), inputs["tuple"]).AsT0.Value;
+        _values = inputs.ToDictionary(_ => _.Key, _ => UniqueConstraintEncoder.Encode(_key, _.Value).GetValue().Value);
+        _repeated = UniqueConstraintEncoder.Encode(_key, inputs["tuple"]).GetValue().Value;
+        _otherKey = UniqueConstraintEncoder.Encode(Encoding.ASCII.GetBytes("a-different-fixture-key"), inputs["tuple"]).GetValue().Value;
     }
 
     [Fact] void should_not_alias_dashes_inside_values() => _values["left-dash"].ShouldNotEqual(_values["right-dash"]);

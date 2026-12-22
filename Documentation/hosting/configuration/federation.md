@@ -68,7 +68,7 @@ Write it as `sha256:<base64>`. In configuration:
 
 `Grants` is empty by default. Within a grant, `Namespaces` defaults to `["Default"]` and must contain at least one nonempty name; `AllPublic` defaults to `false`, and `EventTypes` to an empty list. Set `ClientPin` and `EventStore`; neither has a usable default. When `AllPublic` is `false`, at least one nonempty `EventTypes` entry is required; an empty selection is rejected.
 
-Grants are changed at runtime through the `SetFederationGrant` and `RevokeFederationLink` commands, the Federation page of the Workbench or the CLI. Revoking a link stops its delivery at once and does not affect other links. Setting the grant again reinstates it. A consumer retries a denied link every 90 seconds, so a reinstated link resumes within that time.
+Grants are changed at runtime through the `SetFederationGrant` and `RevokeFederationLink` commands and the Federation page of the Workbench. Revoking a link stops its delivery at once and does not affect other links. Setting the grant again reinstates it. A consumer retries a denied link every 90 seconds, so a reinstated link resumes within that time.
 
 ## Set up a consumer binding
 
@@ -237,8 +237,8 @@ Redeeming a code makes the kernel connect to the endpoint in the code, so the ke
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `AllowedHosts` | empty | When set, an enrollment code may only name these hosts. |
-| `AllowRestrictedAddresses` | `false` | Allow the endpoint to resolve to the internal-only addresses above. A `Development` environment allows it regardless. |
+| `AllowedHosts` | empty | When set, the kernel only enrolls with and dials these hosts. Listing a host does not lift the address check: outside a `Development` environment, a host that resolves to a private or other internal-only address also needs `AllowRestrictedAddresses`. |
+| `AllowRestrictedAddresses` | `false` | Allow enrollment and dialing to connect to the internal-only addresses above. A `Development` environment allows it regardless. |
 | `FailureDuration` | 10 seconds | How long every failed attempt to reach the authority takes. |
 
 To see where things stand, use `client.Federation.GetEnrollments()` and `GetIssuedCertificates()` on the authority, and `GetStatus()` on an enrolled kernel. To cut a customer off, call `client.Federation.Revoke(enrollmentId)`. It revokes the enrollment and every certificate issued from it, and takes effect at once. Creating, revoking and listing enrollments and certificates needs the `chronicle.federation.manage` capability, which administrators hold and an operator application can be given (see [Let an operator application manage hosted federation](#let-an-operator-application-manage-hosted-federation)).
@@ -247,9 +247,10 @@ To see where things stand, use `client.Federation.GetEnrollments()` and `GetIssu
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `Connected` | `bool` | The session to the authority is open and its last operation succeeded. It becomes true only after a successful exchange, and is false when not enrolled, when the certificate has expired, while no connection has been made, and after the session is lost or fails. |
+| `Connected` | `bool` | Becomes true after a successful exchange. If the authority refuses one direction, it stays true while the other direction still works. It is false when not enrolled, when the certificate has expired, before the first successful exchange, and after the session is lost or fails. |
 | `LastExchange` | `DateTimeOffset?` | When the authority last answered a pull of this kernel, when a batch from this kernel's outbox was last delivered to the authority, or when a certificate renewal last succeeded, whichever is latest. Null when none has happened since the kernel started. It is kept when the connection is lost. |
-| `LastError` | `string` | The last failure of the session, scrubbed so it never holds a secret. It is cleared by the next successful exchange. Empty when there is none. |
+| `LastError` | `string` | The last failure of the session, scrubbed so it never holds a secret. A successful exchange clears it only if neither direction remains denied. Empty when there is none. |
+| `Denied` | `bool` | The authority refused at least one direction (pull or serve) of this kernel's link, and that direction has not had a successful exchange since. |
 
 The state is held in memory on the kernel and starts empty at each start, so a freshly started kernel is not connected until its first exchange succeeds. A kernel that does not dial reports `Connected` as false.
 
@@ -269,7 +270,7 @@ To let a product redeem a code with its own client credential, list its client i
 }
 ```
 
-An application on the list is granted this one capability and nothing else. It can redeem a code and read the enrollment status, but it cannot create or revoke enrollments, list issued certificates, or do anything else an administrator can. The list is the only way to grant it: nothing else can make an application hold the capability, and the default (an empty list) changes nothing. The check reads the validated token and this configuration only, so it is the same over gRPC, HTTP and in-process calls, and a change to the list takes effect when the kernel is restarted. With an external authority, the application's token must also carry the claim configured in `Authentication:ExternalApplicationClaim` (see [Applications with an external authority](authentication.md#applications-with-an-external-authority)); without it the list grants nothing.
+An application on the list is granted this one capability and nothing else. It can redeem a code, read the enrollment status and tell the kernel which event store its dial feeds (only for the event store and namespace the dial is bound to, see [Telling a kernel to dial at runtime](#telling-a-kernel-to-dial-at-runtime)), but it cannot create or revoke enrollments, list issued certificates, or do anything else an administrator can. The list is the only way to grant it: nothing else can make an application hold the capability, and the default (an empty list) changes nothing. The check reads the validated token and this configuration only, so it is the same over gRPC, HTTP and in-process calls, and a change to the list takes effect when the kernel is restarted. With an external authority, the application's token must also carry the claim configured in `Authentication:ExternalApplicationClaim` (see [Applications with an external authority](authentication.md#applications-with-an-external-authority)); without it the list grants nothing.
 
 ### Let an operator application manage hosted federation
 
@@ -395,7 +396,15 @@ Because the authority decides the target from the policy, the dialer names no ev
 
 #### Telling a kernel to dial at runtime
 
-A kernel that was enrolled by redeeming a code needs no `Federation:Dial` configuration. Tell it which event store the link feeds with `IChronicleClient.Federation.ConfigureDial(eventStore, logicalSource)`, or with the `ConfigureFederationDial` command. It takes the same settings as the table above, starts dialing without a restart, remembers them across restarts, and is idempotent. Configuration that enables dialing wins over it. An application that redeems a code for its own kernel, such as the Direct connection page of a product, calls it right after the redemption, so the first exchange happens as soon as the code is accepted.
+A kernel that was enrolled by redeeming a code needs no `Federation:Dial` configuration. Tell it which event store the link feeds with `IChronicleClient.Federation.ConfigureDial(eventStore, logicalSource)`, or with the `ConfigureFederationDial` command. The kernel starts dialing without a restart, remembers the settings across restarts, and ignores repeated requests with the same settings. Configuration that enables dialing wins over the runtime settings. An application that redeems a code for its own kernel, such as the Direct connection page of a product, calls it right after the redemption so the first exchange happens as soon as the code is accepted.
+
+The dial is bound to one event store and namespace. The first runtime request binds them unless configuration enables dialing through `Federation:Dial`. An application listed in `Federation:Enrollment:Applications` can resend the same event store and namespace to adjust the logical source and serving. The event store name is case-sensitive. The namespace is matched without regard to case, and an update keeps the spelling already bound.
+
+Only a caller with administrator privileges can move a runtime binding. Passing the `AdministratorOperations` policy in audit mode does not grant this privilege. An enrollment application cannot tell a kernel to dial before it is enrolled. The System event store is rejected both at runtime and at startup if configured as the target of an enabled dial.
+
+The first request is trusted: an enrollment application can choose the event store and namespace once. To remove that choice, pin them with `Federation:Dial` (`Enabled`, `EventStore`, `Namespace`) before the application calls the kernel. Configuration takes precedence over runtime requests, so the application can only confirm it.
+
+The .NET client defaults `serve` to `true` when you call `ConfigureDial`. To dial without serving the local outbox, pass `serve: false`, or set `Serve` to `false` when sending `ConfigureFederationDial` directly. The kernel uses the command's `Serve` value as sent: an omitted gRPC `Serve` field is `false`. With `Federation:Dial` configuration, serving is also off unless you set `Serve` to `true`.
 
 ### Audit trail
 

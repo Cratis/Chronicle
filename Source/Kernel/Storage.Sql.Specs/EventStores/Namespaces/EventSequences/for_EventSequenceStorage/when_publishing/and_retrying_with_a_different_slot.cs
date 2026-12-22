@@ -20,6 +20,6 @@ public class and_retrying_with_a_different_slot : given.a_publication_storage
         _count = await _storage.GetCount();
     }
 
-    [Fact] void should_return_the_original_slot() => _result.AsT0.SequenceNumber.ShouldEqual(EventSequenceNumber.First);
+    [Fact] void should_return_the_original_slot() => _result.GetResult().SequenceNumber.ShouldEqual(EventSequenceNumber.First);
     [Fact] void should_not_append_again() => _count.Value.ShouldEqual(1UL);
 }

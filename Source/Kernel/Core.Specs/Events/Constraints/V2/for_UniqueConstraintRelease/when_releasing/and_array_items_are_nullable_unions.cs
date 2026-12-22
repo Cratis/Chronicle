@@ -36,12 +36,12 @@ public class and_array_items_are_nullable_unions : Specification
     {
         _components = new UniqueConstraintComponentsBuilder(new ExpandoObjectConverter(new TypeFormats())).Build(
             new UniqueConstraintEventDefinition("event", ["days", "nullableDays"]), _content, _schema);
-        _encoded = UniqueConstraintEncoder.Encode(_key, _components).AsT0.Value;
+        _encoded = UniqueConstraintEncoder.Encode(_key, _components).GetValue().Value;
         _expected = UniqueConstraintEncoder.Encode(_key,
         [
             new(new DateOnly?[] { new(2025, 2, 3), null, new(2026, 10, 25) }, "date"),
             new(new DateOnly?[] { null, new(2025, 2, 3) }, "date")
-        ]).AsT0.Value;
+        ]).GetValue().Value;
     }
 
     [Fact] void should_extract_the_resolved_element_format() => _components[0].Format.ShouldEqual("date");

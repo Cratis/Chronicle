@@ -1,14 +1,62 @@
 syntax = "proto3";
 package Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
 import "google/protobuf/empty.proto";
+import "protobuf-net/bcl.proto"; // schema for protobuf-net's handling of core .NET types
 
 message AddEventStoreSubscriptions {
    string TargetEventStore = 1;
    repeated EventStoreSubscriptionDefinition Subscriptions = 2;
 }
+message AddedEventStoreSubscription {
+   string Identifier = 1;
+   EventStoreSubscriptionRevision Revision = 2;
+   bool Ready = 3;
+}
+message AddedEventStoreSubscriptions {
+   repeated AddedEventStoreSubscription Subscriptions = 1;
+}
+message CommandResult_ContributeToEventStoreSubscriptionResponse {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   string AuthorizationFailureReason = 6;
+   ContributeToEventStoreSubscriptionResponse Response = 7;
+}
+message ContributeToEventStoreSubscriptionRequest {
+   string EventStore = 1;
+   string TargetEventStore = 2;
+   string SubscriptionId = 3;
+   string Owner = 4;
+   repeated EventType EventTypes = 5;
+   EventGenerationDelivery GenerationDelivery = 6;
+   repeated NamedTag NamedTags = 7;
+}
+message ContributeToEventStoreSubscriptionResponse {
+   bool Accepted = 1;
+   EventStoreSubscriptionContributionRefusal Refusal = 2;
+   repeated EventStoreSubscriptionConstraint Constraints = 3 [packed = false];
+   bool Ready = 4;
+}
 enum EventGenerationDelivery {
    Compatibility = 0;
    Pinned = 1;
+}
+enum EventStoreSubscriptionConstraint {
+   NamedTags = 0;
+   GenerationDelivery = 1;
+}
+enum EventStoreSubscriptionContributionRefusal {
+   None = 0;
+   NotYetAvailable = 1;
+   KernelOwnedEventStore = 2;
+   InvalidOwner = 3;
+   IdentifierInUse = 4;
+   Constrained = 5;
+   ConflictingPin = 6;
+   Contended = 7;
+   NoEventTypes = 8;
 }
 message EventStoreSubscriptionDefinition {
    string Identifier = 1;
@@ -17,6 +65,21 @@ message EventStoreSubscriptionDefinition {
    EventGenerationDelivery GenerationDelivery = 4;
    repeated NamedTag NamedTags = 5;
    repeated string SourceNamespaces = 6;
+}
+message EventStoreSubscriptionRevision {
+   uint64 SequenceNumber = 1;
+   uint64 LifetimeStart = 2;
+   string ManagerActivationId = 3;
+   uint64 TouchCounter = 4;
+}
+message EventStoreSubscriptionWithdrawal {
+   EventStoreSubscriptionWithdrawalOutcome Outcome = 1;
+   EventStoreSubscriptionRevision Current = 2;
+}
+enum EventStoreSubscriptionWithdrawalOutcome {
+   Changed = 0;
+   Withdrawn = 1;
+   NotActive = 2;
 }
 message EventStoreSubscriptionsReadiness {
    repeated string NotReady = 1;
@@ -40,14 +103,42 @@ message RemoveEventStoreSubscriptions {
    string TargetEventStore = 1;
    repeated string SubscriptionIds = 2;
 }
+message ValidationResult {
+   ValidationResultSeverity Severity = 1; // default value could not be applied: Error
+   string Message = 2;
+   repeated string Members = 3;
+}
+enum ValidationResultSeverity {
+   Unknown = 0;
+   Information = 1;
+   Warning = 2;
+   Error = 3;
+}
 message WaitForEventStoreSubscriptions {
    string TargetEventStore = 1;
    repeated string SubscriptionIds = 2;
    int32 TimeoutMilliseconds = 3;
 }
+message WithdrawEventStoreSubscription {
+   string TargetEventStore = 1;
+   string Identifier = 2;
+   EventStoreSubscriptionRevision Revision = 3;
+}
+message WithdrawEventStoreSubscriptionContributionRequest {
+   string EventStore = 1;
+   string TargetEventStore = 2;
+   string SubscriptionId = 3;
+   string Owner = 4;
+}
+service EventStoreSubscriptionContributions {
+   rpc ContributeToEventStoreSubscription (ContributeToEventStoreSubscriptionRequest) returns (CommandResult_ContributeToEventStoreSubscriptionResponse);
+   rpc WithdrawEventStoreSubscriptionContribution (WithdrawEventStoreSubscriptionContributionRequest) returns (CommandResult_ContributeToEventStoreSubscriptionResponse);
+}
 service EventStoreSubscriptions {
    rpc Add (AddEventStoreSubscriptions) returns (.google.protobuf.Empty);
+   rpc AddWithRevisions (AddEventStoreSubscriptions) returns (AddedEventStoreSubscriptions);
    rpc GetSubscriptions (GetEventStoreSubscriptionsRequest) returns (IEnumerable_EventStoreSubscriptionDefinition);
    rpc Remove (RemoveEventStoreSubscriptions) returns (.google.protobuf.Empty);
    rpc WaitUntilReady (WaitForEventStoreSubscriptions) returns (EventStoreSubscriptionsReadiness);
+   rpc Withdraw (WithdrawEventStoreSubscription) returns (EventStoreSubscriptionWithdrawal);
 }

@@ -2,7 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.EventSequences;
 using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
@@ -11,7 +14,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <summary>
 /// Defines a system that is responsible for supervising event store subscriptions.
 /// </summary>
-[Version(1)]
+[Version(2)]
 public interface IEventStoreSubscriptionsManager : IGrainWithStringKey
 {
     /// <summary>
@@ -63,21 +66,37 @@ public interface IEventStoreSubscriptionsManager : IGrainWithStringKey
     Task SourceEventStoreAdded(EventStoreName sourceEventStore);
 
     /// <summary>
-    /// Apply a definition provisionally, while its registration is still being committed, so the subscription can start receiving events.
+    /// Reconcile from committed history. Kept for callers that previously reserved before appending.
     /// </summary>
-    /// <param name="definition">The <see cref="EventStoreSubscriptionDefinition"/> to apply. Any creator it carries is ignored.</param>
-    /// <param name="reservation">The token that identifies this reservation.</param>
+    /// <param name="definition">The definition identifying which subscription to reconcile.</param>
+    /// <param name="reservation">The unused legacy reservation token.</param>
     /// <returns>Awaitable task.</returns>
-    /// <remarks>
-    /// The reservation ends when a registration is committed through <see cref="Add"/> or <see cref="Remove"/>, or when it is released.
-    /// </remarks>
     Task Reserve(EventStoreSubscriptionDefinition definition, Guid reservation);
 
     /// <summary>
-    /// Release a reservation, restoring what the subscription was before it. The release only happens when the reservation is still the pending one.
+    /// Reconcile from committed history. Kept for callers releasing a legacy reservation.
     /// </summary>
-    /// <param name="subscriptionId">The <see cref="EventStoreSubscriptionId"/> the reservation belongs to.</param>
-    /// <param name="reservation">The token that identifies the reservation.</param>
-    /// <returns>True if the reservation was pending and has been released; false if it had ended or been replaced.</returns>
+    /// <param name="subscriptionId">The subscription to reconcile.</param>
+    /// <param name="reservation">The unused legacy reservation token.</param>
+    /// <returns>False, because there is no provisional reservation to release.</returns>
     Task<bool> ReleaseReservation(EventStoreSubscriptionId subscriptionId, Guid reservation);
+
+    /// <summary>Reads the activation-local revision component for a subscription.</summary>
+    /// <param name="subscriptionId">The subscription to read.</param>
+    /// <returns>The activation identifier and touch counter.</returns>
+    Task<(Guid ActivationId, ulong Counter)> GetTouch(EventStoreSubscriptionId subscriptionId);
+
+    /// <summary>Records a covered registration if the tail still matches the registration decision.</summary>
+    /// <param name="subscriptionId">The subscription to touch.</param>
+    /// <param name="expectedTail">The committed tail observed by the registering call.</param>
+    /// <returns>Whether the covered registration was recorded.</returns>
+    Task<bool> TryTouch(EventStoreSubscriptionId subscriptionId, EventSequenceNumber expectedTail);
+
+    /// <summary>Appends a withdrawal if both the activation-local revision and the log tail still match.</summary>
+    /// <param name="subscriptionId">The subscription to withdraw.</param>
+    /// <param name="revision">The committed tail, activation identifier and touch counter to compare.</param>
+    /// <param name="events">The removal and optional restoration to append atomically.</param>
+    /// <param name="causedBy">The identity that caused the withdrawal.</param>
+    /// <returns>Whether the withdrawal was committed.</returns>
+    Task<bool> TryAppendWithdrawal(EventStoreSubscriptionId subscriptionId, (EventSequenceNumber Tail, Guid ActivationId, ulong Counter) revision, EventToAppend[] events, Identity causedBy);
 }

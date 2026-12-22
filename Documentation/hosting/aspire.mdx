@@ -151,6 +151,10 @@ Chronicle exposes the following ports:
 
 `AddCratisChronicle()` registers the `grpc` endpoint. There is no separate `management` endpoint: use `chronicle.Resource.GrpcEndpoint` or the resource's connection string for the shared service port. Remove any `management` endpoint reference copied from an older sample.
 
+## Telemetry
+
+`AddCratisChronicle()` does not set any OpenTelemetry environment variables on the Chronicle container. The kernel adds an OTLP exporter only when an endpoint is configured, so with the integration alone it exports no logs, traces or metrics, and the Aspire dashboard shows nothing from the kernel. To send kernel telemetry to the Aspire dashboard, call Aspire's `WithOtlpExporter()` on the resource: `builder.AddCratisChronicle("chronicle").WithOtlpExporter()`. It sets `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_SERVICE_NAME` on the container, and the dashboard then shows the kernel's logs, traces and metrics. To send kernel telemetry to another collector, set `OTEL_EXPORTER_OTLP_ENDPOINT` (and, if your receiver needs them, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_HEADERS`) on the resource, for example with `WithEnvironment`. The endpoint must be reachable from inside the container. [OpenTelemetry](/chronicle/hosting/configuration/open-telemetry/) lists the variables the kernel reads.
+
 ## Complete Example
 
 This AppHost `Program.cs` configures MongoDB and both certificates for the production image's default TLS and internal OAuth setup:

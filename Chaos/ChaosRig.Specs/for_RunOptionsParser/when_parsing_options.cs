@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Configuration;
 using Cratis.Specifications;
 using Xunit;
 
@@ -17,7 +18,7 @@ public class when_parsing_options : Specification
 
     [Fact] void should_expose_a_generated_seed() => Assert.InRange(_options.Seed, 0, int.MaxValue - 1);
     [Fact] void should_default_to_two_minutes() => Assert.Equal(TimeSpan.FromMinutes(2), _options.Duration);
-    [Fact] void should_default_to_sixty_seconds_settle() => Assert.Equal(TimeSpan.FromSeconds(60), _options.Settle);
+    [Fact] void should_leave_time_to_observe_recovery_after_the_default_fence() => Assert.True(_options.Settle > TimeSpan.FromSeconds(ObservationDefaults.AbandonedDeliveryHold));
     [Fact] void should_enable_all_faults() => Assert.Equal(Enum.GetValues<FaultKind>(), _options.Faults);
     [Fact] void should_keep_containers_opt_in() => Assert.False(_options.KeepContainers);
     [Fact] void should_disable_faults_explicitly() => Assert.Empty(RunOptionsParser.Parse(["--faults", "none"]).Faults);

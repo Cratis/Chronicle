@@ -1,8 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Text.Json;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.MongoDB.Generations.Fencing;
 using Cratis.Chronicle.Storage.Occurrences;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -11,6 +14,13 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventSequences;
 
 public partial class EventSequenceStorage : IEffectReceiptStorage
 {
+    /// <summary>
+    /// The number of attempts an effect receipt transaction gets when MongoDB reports a transient transaction error.
+    /// </summary>
+    internal const int EffectReceiptTransactionAttempts = 5;
+
+    static readonly FenceRetryPolicy _receiptTransactionRetries = new(EffectReceiptTransactionAttempts, TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(5));
+
     IMongoCollection<BsonDocument> ReceiptCollection => _collection.Database.GetCollection<BsonDocument>(WellKnownCollectionNames.EffectReceipts);
 
     /// <inheritdoc/>
@@ -36,6 +46,28 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasAppendedEffectReceiptCovering(IReadOnlyDictionary<EventSequenceId, ulong[]> selected)
+    {
+        using var cursor = await ReceiptCollection
+            .WithReadConcern(ReadConcern.Majority)
+            .WithReadPreference(ReadPreference.Primary)
+            .Find(FilterDefinition<BsonDocument>.Empty).ToCursorAsync();
+        while (await cursor.MoveNextAsync())
+        {
+            foreach (var document in cursor.Current)
+            {
+                var receipt = JsonSerializer.Deserialize<EffectReceipt>(document["data"].AsString) ?? throw new InvalidEffectReceipt("The stored effect receipt is missing.");
+                if (receipt.CoversAny(selected))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc/>
     public async Task<EffectReceiptWriteResult> AppendManyWithEffectReceipt(IEnumerable<EventToAppendToStorage> events, EffectReceipt receipt)
     {
         if (await GetEffectReceipt(receipt.Id) is not null)
@@ -51,6 +83,40 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
             documents.Add(await ReceiptEvent(item));
         }
 
+        var started = Stopwatch.GetTimestamp();
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await WriteReceiptTransaction(documents, receipt);
+            }
+            catch (MongoException error) when (IsRetryableTransient(error))
+            {
+                if (attempt >= EffectReceiptTransactionAttempts || Stopwatch.GetElapsedTime(started) >= _receiptTransactionRetries.Deadline)
+                {
+                    logger.EffectReceiptTransactionRetriesExhausted(eventStore, @namespace, eventSequenceId, receipt.Id, attempt, error);
+                    return EffectReceiptWriteResult.TransactionConflicted;
+                }
+
+                logger.RetryingTransientEffectReceiptTransaction(eventStore, @namespace, eventSequenceId, receipt.Id, attempt, EffectReceiptTransactionAttempts, error);
+                await Task.Delay(_receiptTransactionRetries.BackoffFor(attempt));
+            }
+        }
+    }
+
+    static bool IsRetryableTransient(MongoException error) =>
+        error.HasErrorLabel(FenceRetryPolicy.TransientTransactionError) && !error.HasErrorLabel(FenceRetryPolicy.UnknownTransactionCommitResult);
+
+    static async Task AbortReceiptTransaction(IClientSessionHandle session)
+    {
+        if (session.IsInTransaction)
+        {
+            await session.AbortTransactionAsync();
+        }
+    }
+
+    async Task<EffectReceiptWriteResult> WriteReceiptTransaction(List<Event> documents, EffectReceipt receipt)
+    {
         using var admission = database.Client.Admit();
         using var session = await database.Client.StartSessionAsync();
         var insertingEvents = false;
@@ -70,15 +136,15 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
             await session.CommitTransactionAsync();
             return EffectReceiptWriteResult.Written;
         }
-        catch (MongoException error) when (error.HasErrorLabel("UnknownTransactionCommitResult"))
+        catch (MongoException error) when (error.HasErrorLabel(FenceRetryPolicy.UnknownTransactionCommitResult))
         {
             // Never guess whether the commit succeeded; the next receipt lookup settles it.
             throw;
         }
-        catch (MongoException error) when (error.HasErrorLabel("TransientTransactionError"))
+        catch (MongoException error) when (error.HasErrorLabel(FenceRetryPolicy.TransientTransactionError))
         {
             await AbortReceiptTransaction(session);
-            return EffectReceiptWriteResult.TransactionConflicted;
+            throw;
         }
         catch (MongoException error) when (SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
         {
@@ -99,14 +165,6 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
         {
             await AbortReceiptTransaction(session);
             throw;
-        }
-    }
-
-    static async Task AbortReceiptTransaction(IClientSessionHandle session)
-    {
-        if (session.IsInTransaction)
-        {
-            await session.AbortTransactionAsync();
         }
     }
 

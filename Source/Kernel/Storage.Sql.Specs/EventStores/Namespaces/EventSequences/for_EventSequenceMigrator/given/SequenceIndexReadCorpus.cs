@@ -73,7 +73,7 @@ public static class SequenceIndexReadCorpus
         Assert.Equal(before, await Read(host.Open()));
         var duplicate = await host.Open().AppendMany([events[0]]);
         duplicate.IsSuccess.ShouldBeFalse();
-        duplicate.AsT1.NextAvailableSequenceNumber.Value.ShouldEqual(358UL);
+        duplicate.GetError().NextAvailableSequenceNumber.Value.ShouldEqual(358UL);
         (await host.Open().GetCount()).Value.ShouldEqual(120UL);
     }
 

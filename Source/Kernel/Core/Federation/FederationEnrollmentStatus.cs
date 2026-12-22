@@ -19,9 +19,10 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="Endpoint">The public endpoint of the authority. Empty when not enrolled.</param>
 /// <param name="AuthorityFingerprint">The SHA-256 fingerprint of the authority root, as lowercase hex. Empty when not enrolled.</param>
 /// <param name="Expired">Whether the certificate has expired, so the kernel is locked out until it is enrolled again.</param>
-/// <param name="Connected">Whether the dialer session to the authority is open and its last operation succeeded. False when not enrolled or expired.</param>
+/// <param name="Connected">Whether this kernel exchanges with the authority in at least one direction. It becomes true after a successful exchange and stays true when one direction is refused while the other still works. False when not enrolled, when the certificate has expired, before the first successful exchange, and after the session is lost or fails.</param>
 /// <param name="LastExchange">When a pull was last answered, an inbound batch was last delivered or a renewal last succeeded, or null when none has.</param>
-/// <param name="LastError">The last session failure, scrubbed, cleared by the next successful exchange. Empty when there is none.</param>
+/// <param name="LastError">The last session failure, scrubbed. A successful exchange clears it only when neither direction remains denied. Empty when there is none.</param>
+/// <param name="Denied">Whether the authority refused at least one direction (pull or serve) of this kernel's link without a later successful exchange in that direction.</param>
 [ReadModel]
 [BelongsTo(WellKnownServices.Federation)]
 [Authorize(Policy = WellKnownAuthorizationPolicies.FederationEnrollment)]
@@ -36,7 +37,8 @@ public record FederationEnrollmentStatus(
     bool Expired,
     bool Connected,
     DateTimeOffset? LastExchange,
-    string LastError)
+    string LastError,
+    bool Denied = false)
 {
     /// <summary>
     /// Gets the enrollment status of this kernel.
@@ -67,6 +69,7 @@ public record FederationEnrollmentStatus(
             expired,
             dial.Connected && !expired,
             dial.LastExchange,
-            dial.LastError ?? string.Empty);
+            dial.LastError ?? string.Empty,
+            dial.Denied);
     }
 }

@@ -9,12 +9,14 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.EventSequences;
 using AppendedEvent = Cratis.Chronicle.Concepts.Events.AppendedEvent;
 
 namespace Cratis.Chronicle.ReadModelExplorer;
@@ -38,7 +40,10 @@ internal static class ReadModelSnapshotReader
     /// <param name="eventCompliance">The <see cref="IEventCompliance"/> to release PII content with.</param>
     /// <param name="expandoObjectConverter">The <see cref="IExpandoObjectConverter"/> to render the state with.</param>
     /// <param name="jsonSerializerOptions">The <see cref="JsonSerializerOptions"/> content is serialized with.</param>
+    /// <param name="bounds">The optional range and pagination state.</param>
+    /// <param name="maxSnapshotsPerPage">The maximum and default size of a bounded page.</param>
     /// <returns>The snapshots, oldest first.</returns>
+    /// <exception cref="ReadModelSnapshotsRefused">The snapshot bounds or continuation cannot be used.</exception>
     /// <remarks>
     /// Only a projection-backed read model has snapshots the server can produce - a reducer runs in the client
     /// that declared it, so the server has nothing to fold and answers with none.
@@ -58,8 +63,20 @@ internal static class ReadModelSnapshotReader
         IStorage storage,
         IEventCompliance eventCompliance,
         IExpandoObjectConverter expandoObjectConverter,
-        JsonSerializerOptions jsonSerializerOptions)
+        JsonSerializerOptions jsonSerializerOptions,
+        ReadModelSnapshotBounds bounds,
+        int maxSnapshotsPerPage)
     {
+        if (bounds.From > bounds.To)
+        {
+            throw new ReadModelSnapshotsRefused(ReadModelSnapshotRefusalReason.RangeInvalid, "The snapshot range starts after its end.");
+        }
+
+        if (bounds.Limit <= 0)
+        {
+            throw new ReadModelSnapshotsRefused(ReadModelSnapshotRefusalReason.LimitInvalid, "The snapshot limit must be greater than zero.");
+        }
+
         var readModel = grainFactory.GetReadModel(readModelIdentifier, eventStore);
         var definition = await readModel.GetDefinition();
 
@@ -68,6 +85,10 @@ internal static class ReadModelSnapshotReader
             return [];
         }
 
+        var binding = bounds.IsBounded
+            ? ReadModelSnapshotContinuation.BindingFor(eventStore, @namespace, readModelIdentifier, readModelKey, eventSequenceId, grouping, bounds)
+            : null;
+        var pageSize = binding is not null ? Math.Min(bounds.Limit ?? maxSnapshotsPerPage, maxSnapshotsPerPage) : (int?)null;
         var history = await ReadHistory(
             definition.ObserverIdentifier,
             eventStore,
@@ -77,7 +98,13 @@ internal static class ReadModelSnapshotReader
             grainFactory,
             storage,
             eventCompliance,
-            jsonSerializerOptions);
+            jsonSerializerOptions,
+            bounds,
+            binding);
+        if (history is null)
+        {
+            return [];
+        }
 
         IEnumerable<(CorrelationId CorrelationId, List<AppendedEvent> Events)> groups = grouping == ReadModelSnapshotGrouping.Event
             ? history.Events.Select(appendedEvent => (appendedEvent.Context.CorrelationId, new List<AppendedEvent> { appendedEvent }))
@@ -88,7 +115,23 @@ internal static class ReadModelSnapshotReader
 
         foreach (var (correlationId, events) in groups)
         {
+            var first = events[0].Context.SequenceNumber.Value;
+            if (history.Page is { } page && snapshots.Count == pageSize)
+            {
+                var fingerprint = page.VerifiedFingerprint ?? ReadModelSnapshotContinuation.FingerprintFor(history.ProjectionDefinition, history.ReadModelDefinition);
+                snapshots[^1] = snapshots[^1] with
+                {
+                    ContinuationToken = ReadModelSnapshotContinuation.Encode(page.Upper, first, fingerprint, binding!)
+                };
+                break;
+            }
+
             state = await history.Projection.ProcessForSingleReadModel(@namespace, state, events);
+            if (first < history.Page?.From)
+            {
+                continue;
+            }
+
             var displayedEvents = history.UsesPinnedDelivery
                 ? await eventCompliance.Release(events, history.EventTypeSchemas)
                 : events.ToArray();
@@ -117,14 +160,16 @@ internal static class ReadModelSnapshotReader
     /// <param name="storage">The <see cref="IStorage"/> to read events and definitions from.</param>
     /// <param name="eventCompliance">The <see cref="IEventCompliance"/> to release PII content with.</param>
     /// <param name="jsonSerializerOptions">The content serialization options.</param>
-    /// <returns>The events behind the instance, with what is needed to project them.</returns>
+    /// <param name="bounds">The optional range and pagination state.</param>
+    /// <param name="binding">The request binding for a bounded query, otherwise null.</param>
+    /// <returns>The events behind the instance, with what is needed to project them, or null for an empty sequence in a bounded query.</returns>
     /// <remarks>
     /// A read model's key is only the event source id when the projection does not say otherwise. Where it does -
     /// a projection keyed on an event property, say - narrowing the sequence by event source finds nothing, and
     /// the instance looks like it has no history at all. Narrowing stays the fast path for the projections it is
     /// actually right for; the rest read the sequence and let the projection say which events resolved to this key.
     /// </remarks>
-    static async Task<ProjectedReadModelHistory> ReadHistory(
+    static async Task<ProjectedReadModelHistory?> ReadHistory(
         string projectionId,
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
@@ -133,7 +178,9 @@ internal static class ReadModelSnapshotReader
         IGrainFactory grainFactory,
         IStorage storage,
         IEventCompliance eventCompliance,
-        JsonSerializerOptions jsonSerializerOptions)
+        JsonSerializerOptions jsonSerializerOptions,
+        ReadModelSnapshotBounds bounds,
+        string? binding)
     {
         var eventSequenceStorage = storage
             .GetEventStore(eventStore)
@@ -143,6 +190,16 @@ internal static class ReadModelSnapshotReader
         var projection = grainFactory.GetGrain<IProjection>(new ProjectionKey(projectionId, eventStore));
         var definition = await projection.GetDefinition();
         var readModelDefinition = await storage.GetEventStore(eventStore).ReadModels.Get(definition.ReadModel);
+        var continuation = binding is not null && !string.IsNullOrEmpty(bounds.ContinuationToken)
+            ? ReadModelSnapshotContinuation.Decode(bounds.ContinuationToken, binding)
+            : null;
+        var fingerprint = continuation is null ? null : ReadModelSnapshotContinuation.FingerprintFor(definition, readModelDefinition);
+        var page = binding is null ? null : await GetPageWindow(bounds, continuation, fingerprint, eventSequenceStorage);
+        if (binding is not null && page is null)
+        {
+            return null;
+        }
+
         var eventTypes = definition.SubscribesToAllEvents ? [] : await projection.GetEventTypes();
 
         var allEventsKey = definition.FromEvery.Key;
@@ -155,11 +212,20 @@ internal static class ReadModelSnapshotReader
             : await eventSequenceStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: eventTypes);
 
         var allEvents = new List<AppendedEvent>();
-        while (await cursor.MoveNext())
+        using (cursor)
         {
-            allEvents.AddRange(cursor.Current.Select(@event => PublicEventContentRedactor.Redact(@event, jsonSerializerOptions)));
+            while (await cursor.MoveNext())
+            {
+                if (page is null)
+                {
+                    allEvents.AddRange(cursor.Current.Select(@event => PublicEventContentRedactor.Redact(@event, jsonSerializerOptions)));
+                }
+                else if (AppendBoundedBatch(cursor.Current, page.Upper, jsonSerializerOptions, allEvents))
+                {
+                    break;
+                }
+            }
         }
-        cursor.Dispose();
 
         if (!keyIsEventSourceId)
         {
@@ -174,7 +240,47 @@ internal static class ReadModelSnapshotReader
         // decrypting it. Decrypt their stored-history display separately, never feeding it back to the projection.
         var projectionEvents = usesPinnedDelivery ? allEvents.ToArray() : await eventCompliance.Release(allEvents, schemas);
 
-        return new(projection, readModelDefinition, [.. projectionEvents.Select(@event => PublicEventContentRedactor.Redact(@event, jsonSerializerOptions)).OrderBy(_ => _.Context.SequenceNumber)], usesPinnedDelivery, schemas);
+        return new(projection, definition, readModelDefinition, [.. projectionEvents.Select(@event => PublicEventContentRedactor.Redact(@event, jsonSerializerOptions)).OrderBy(_ => _.Context.SequenceNumber)], usesPinnedDelivery, schemas, page);
+    }
+
+    static async Task<PageWindow?> GetPageWindow(
+        ReadModelSnapshotBounds bounds,
+        ReadModelSnapshotContinuation.Token? continuation,
+        string? fingerprint,
+        IEventSequenceStorage eventSequenceStorage)
+    {
+        var tail = await eventSequenceStorage.GetTailSequenceNumber();
+        if (continuation is not null)
+        {
+            if (continuation.Fingerprint != fingerprint || !TailCovers(tail, continuation.Upper))
+            {
+                throw new ReadModelSnapshotsRefused(ReadModelSnapshotRefusalReason.ContinuationStale, "The definitions or event sequence have changed since this snapshot page was issued.");
+            }
+
+            return new(continuation.Upper, continuation.Next, continuation.Fingerprint);
+        }
+
+        return tail.IsActualValue ? new(Math.Min(bounds.To ?? tail.Value, tail.Value), bounds.From ?? EventSequenceNumber.First.Value, null) : null;
+    }
+
+    static bool TailCovers(EventSequenceNumber tail, ulong sequenceNumber) => tail.IsActualValue && tail.Value >= sequenceNumber;
+
+    static bool AppendBoundedBatch(IEnumerable<AppendedEvent> batch, ulong upper, JsonSerializerOptions jsonSerializerOptions, List<AppendedEvent> events)
+    {
+        var passedUpper = false;
+        foreach (var appendedEvent in batch)
+        {
+            if (appendedEvent.Context.SequenceNumber.Value > upper)
+            {
+                passedUpper = true;
+            }
+            else
+            {
+                events.Add(PublicEventContentRedactor.Redact(appendedEvent, jsonSerializerOptions));
+            }
+        }
+
+        return passedUpper;
     }
 
     /// <summary>
@@ -200,14 +306,20 @@ internal static class ReadModelSnapshotReader
     /// The events behind one read model instance, with what is needed to project them.
     /// </summary>
     /// <param name="Projection">The projection that produces the read model.</param>
+    /// <param name="ProjectionDefinition">The projection's definition, for binding the continuation.</param>
     /// <param name="ReadModelDefinition">The read model's definition, for serializing against its schema.</param>
     /// <param name="Events">The events that shaped the instance, oldest first, protected for pinned delivery.</param>
     /// <param name="UsesPinnedDelivery">Whether generation release owns decryption of projection inputs.</param>
     /// <param name="EventTypeSchemas">Schemas for releasing stored events for display.</param>
+    /// <param name="Page">The sequence number window for a bounded request, otherwise null.</param>
     record ProjectedReadModelHistory(
         IProjection Projection,
+        ProjectionDefinition ProjectionDefinition,
         Concepts.ReadModels.ReadModelDefinition ReadModelDefinition,
         IReadOnlyList<AppendedEvent> Events,
         bool UsesPinnedDelivery,
-        IDictionary<Concepts.Events.EventType, EventTypeSchema> EventTypeSchemas);
+        IDictionary<Concepts.Events.EventType, EventTypeSchema> EventTypeSchemas,
+        PageWindow? Page);
+
+    record PageWindow(ulong Upper, ulong From, string? VerifiedFingerprint);
 }

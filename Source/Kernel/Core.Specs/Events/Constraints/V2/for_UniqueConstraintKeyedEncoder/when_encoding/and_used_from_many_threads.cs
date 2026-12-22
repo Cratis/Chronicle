@@ -19,7 +19,7 @@ public class and_used_from_many_threads : Specification
         {
             UniqueConstraintComponent[] components = [new($"value-{index}"), new(index, "int32")];
             var scope = new ResolvedConstraintScope(EventStreamId: $"stream-{index}");
-            var valueMatches = encoder.EncodeValue(components).AsT0.Value == UniqueConstraintEncoder.Encode(_key, components).AsT0.Value;
+            var valueMatches = encoder.EncodeValue(components).GetValue().Value == UniqueConstraintEncoder.Encode(_key, components).GetValue().Value;
             var scopeMatches = encoder.EncodeScope(scope).Value == UniqueConstraintScopeToken.Encode(_key, scope).Value;
             if (!valueMatches || !scopeMatches)
             {

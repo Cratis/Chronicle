@@ -45,6 +45,8 @@ Before changing a Compose file from `latest-development` to `latest`, configure 
 
 Chronicle uses MongoDB transactions to append events and change streams to follow storage changes. A standalone `mongod` cannot provide these operations. Use a replica set, even for a single-node installation; MongoDB sharded clusters also support these operations.
 
+On a sharded cluster, do not shard Chronicle's own collections. Chronicle relies on unique indexes to keep event sequence numbers and unique constraints from being duplicated, and MongoDB [cannot enforce a unique index across shards](https://www.mongodb.com/docs/manual/reference/limits/) unless the index starts with the full shard key. Chronicle never shards collections itself and does not check whether they have been sharded.
+
 Encryption key erasure needs a replica set too: Chronicle confirms an erasure only through linearizable reads and majority writes. On a standalone server Chronicle logs a warning and leaves every erasure pending instead of confirming it. See [Erasure requires a replica set](../compliance/key-store-erasure-guarantees.md#erasure-requires-a-replica-set).
 
 The Compose examples initialize a single-node replica set named `rs0`. Their connection strings include `?directConnection=true` so Chronicle connects to the supplied address instead of following the member's advertised hostname, `localhost:27017`, into its own container. This does not disable transactions. For a production database, plan replication and failover with a multi-member replica set or a managed service rather than relying on this single-node example.
@@ -257,6 +259,8 @@ Start one node after a restore and read `GET /diagnostics/encryption-certificate
 Keep Chronicle and its storage on private networks, allow only the ports each caller needs, and use TLS for production connections. Store sensitive configuration outside the Compose file and keep deployed images updated through tested upgrades.
 
 The .NET client connects over TLS but accepts any server certificate unless the connection string sets `skipTlsValidation=false`. Trust the server's certificate authority on client machines and in application containers, or configure a matching `certificatePath` pin, then enable validation for each production connection. The client warns when validation is skipped for a non-loopback target or DNS SRV lookup; localhost, 127.0.0.0/8, and ::1 are exempt. See [Client TLS](../configuration/tls.mdx) and [Server connection strings](../connection-strings/server.md).
+
+An HTTP request that fails with an unexpected server error is answered with status `500` and a generic Problem Details body (`application/problem+json`) holding `type`, `title`, `status` and a `traceId`. The response never includes the exception's message, type or stack. Search the server logs for the `traceId` to find the logged exception. A request the server rejects as malformed keeps its client error status (for example `413` for an oversized body) with the same generic body. A request the caller cancels is not reported as a `500`, and gRPC calls keep their own status codes. In the Development environment, failures in the application's own request handling show the ASP.NET Core developer exception page instead, so never run a reachable server in Development.
 
 Never publish the dedicated health port while `health.exclusive` is off. That port serves the Workbench, the REST API and the OAuth flows as well as the health endpoint, and often without TLS.
 

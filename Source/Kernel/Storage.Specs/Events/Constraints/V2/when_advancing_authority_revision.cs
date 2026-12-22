@@ -13,12 +13,12 @@ public class when_advancing_authority_revision : Specification
 
     void Because()
     {
-        _first = new UniqueConstraintAuthorityRevision(0).Next().AsT0;
-        _last = new UniqueConstraintAuthorityRevision(long.MaxValue - 1).Next().AsT0;
+        _first = new UniqueConstraintAuthorityRevision(0).Next().GetResult();
+        _last = new UniqueConstraintAuthorityRevision(long.MaxValue - 1).Next().GetResult();
         _exhausted = _last.Next();
     }
 
     [Fact] void should_advance_zero_once() => _first.Value.ShouldEqual(1L);
     [Fact] void should_reach_the_last_revision_without_overflow() => _last.Value.ShouldEqual(long.MaxValue);
-    [Fact] void should_refuse_exhaustion_instead_of_wrapping() => _exhausted.AsT1.ShouldEqual(UniqueConstraintWriteFailure.RevisionExhausted);
+    [Fact] void should_refuse_exhaustion_instead_of_wrapping() => _exhausted.GetError().ShouldEqual(UniqueConstraintWriteFailure.RevisionExhausted);
 }

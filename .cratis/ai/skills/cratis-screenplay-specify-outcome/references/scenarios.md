@@ -74,6 +74,7 @@ specification DenyingAGuest
 - With `command reads protected`, a missing instance is refused with the message `<ReadModel> does not exist.`
 - An empty `given caller` block supplies an unauthenticated caller. Omit the fixture for a gate consisting solely of one `anonymous` policy; other gates require a fixture.
 - `id "<id>"` supplies the caller identifier. `claim "<type>" = "<value>"` lines add claims to an explicit caller.
+- To see which caller `given caller as <Persona>` produces, call `declaration-details` with the persona's `address`, `kind: "Persona"` and `view: "caller"`. Inspect the synthesized caller and policy contributions, or the refusal if synthesis fails.
 - For a policy that `reads` a view, seed the view with `given readmodel <Example>` beside the `given caller`: the scenario proves the authorization decision, not how the view is built. For a command's own `reads`, replay the declared facts as above, or seed the view when no declared fact builds it. Never invent events to build a view. A seeded example must be complete, including its key. A seeded view does not prove the projection, so replay the building facts in the view's own specification.
 
 ### Reads of one stream or a reducer (ESM v75)
@@ -234,6 +235,6 @@ specification HarbourIsFull
 
 ## Reading a failed or unsupported result
 
-- **Failed.** The report lists the expected and actual facts, the state, the response or the rows. It also names where every effective fixture value came from: authored, example or override. Fix whichever side is wrong, the model or the expectation.
+- **Failed.** The report shows expected and actual values for differing properties. `--verbose` (MCP `verbose: true`) adds full snapshots and, when safe, effective fixture provenance for example-based scenarios. `pii` and `secret` values are withheld in both modes. Fix whichever side is wrong, the model or the expectation.
 - **Unsupported.** The report names a capability and a reason, for example `IdentityAllocation` or an opaque body. Pin the missing value, or record the outcome as unverified and prove it at the first executable boundary. Never turn the assertion into a weaker one.
 - **The model did not bind** (exit code `3` with diagnostics such as `PLAY0524`, a missing required property, or `PLAY0389`, a missing caller). Fix the specification, then run it again.

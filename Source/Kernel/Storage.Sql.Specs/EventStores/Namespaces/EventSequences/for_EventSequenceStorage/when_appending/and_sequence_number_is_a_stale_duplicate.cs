@@ -30,6 +30,6 @@ public class and_sequence_number_is_a_stale_duplicate : given.an_event_sequence_
     async Task Because() => _result = await Append(_staleSequenceNumber);
 
     [Fact] void should_fail() => _result.IsSuccess.ShouldBeFalse();
-    [Fact] void should_report_the_next_available_after_the_tail() => _result.AsT1.NextAvailableSequenceNumber.ShouldEqual(_tailSequenceNumber.Next());
-    [Fact] void should_not_report_the_occupied_sequence_number() => _result.AsT1.NextAvailableSequenceNumber.Value.ShouldBeGreaterThan(_staleSequenceNumber.Value);
+    [Fact] void should_report_the_next_available_after_the_tail() => _result.GetError().NextAvailableSequenceNumber.ShouldEqual(_tailSequenceNumber.Next());
+    [Fact] void should_not_report_the_occupied_sequence_number() => _result.GetError().NextAvailableSequenceNumber.Value.ShouldBeGreaterThan(_staleSequenceNumber.Value);
 }

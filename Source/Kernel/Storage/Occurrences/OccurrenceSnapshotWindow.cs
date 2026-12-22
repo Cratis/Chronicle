@@ -25,9 +25,10 @@ public static class OccurrenceSnapshotWindow
     }
 
     /// <summary>
-    /// Reads the window from two separate queries that need not see the same state. The newest terminal rows are read
-    /// first, then the current rows; a row that appears in both (re-armed or completed between the reads) is taken
-    /// from the current rows once, and the terminal read is widened so a shadowed row never costs the window a slot.
+    /// Reads the window from separate queries that need not see the same state. The newest terminal rows are read on
+    /// both sides of the current rows, and each identity is taken from its latest read: a row that finishes before the
+    /// current read is in the second terminal read, and a row re-armed after the first terminal read is in the current
+    /// read. The second terminal read fills every terminal slot, so a re-armed row never costs the window one.
     /// </summary>
     /// <param name="newestTerminal">Reads at most the given number of newest terminal rows.</param>
     /// <param name="current">Reads every non-terminal row and any terminal row that cannot be ranked by the provider.</param>
@@ -40,22 +41,17 @@ public static class OccurrenceSnapshotWindow
         int limit,
         Func<Occurrence, string>? tieBreaker = null)
     {
-        var fetch = limit;
-        var terminal = await newestTerminal(fetch);
+        var before = await newestTerminal(limit);
         var currentRows = await current();
+        var after = await newestTerminal(limit);
+        var afterIds = after.Select(occurrence => occurrence.Id).ToHashSet();
         var currentIds = currentRows.Select(occurrence => occurrence.Id).ToHashSet();
-        while (true)
-        {
-            var shadowed = terminal.Count(occurrence => currentIds.Contains(occurrence.Id));
-            if (shadowed == 0 || terminal.Count < fetch || terminal.Count - shadowed >= limit)
-            {
-                break;
-            }
 
-            fetch = Math.Max(fetch + 1, limit + shadowed);
-            terminal = await newestTerminal(fetch);
-        }
-
-        return Select(currentRows.Concat(terminal).DistinctBy(occurrence => occurrence.Id), limit, tieBreaker);
+        // A row only the first terminal read saw was either ranked out by newer terminal rows, which the bound drops again,
+        // or re-armed after the current read, which keeps it visible until the next read instead of missing it.
+        var latest = after
+            .Concat(currentRows.Where(occurrence => !afterIds.Contains(occurrence.Id)))
+            .Concat(before.Where(occurrence => !afterIds.Contains(occurrence.Id) && !currentIds.Contains(occurrence.Id)));
+        return Select(latest, limit, tieBreaker);
     }
 }

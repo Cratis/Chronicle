@@ -25,6 +25,7 @@ static class JoinDefinitionExtensions
     /// <param name="propertyName">The property name on the projection model.</param>
     /// <param name="childIdentity">The serialized identifying property of the enclosing child collection, if any.</param>
     /// <exception cref="MissingChildIdentityForJoin">The join omits its target and the child has no identifying property.</exception>
+    /// <exception cref="InvalidOperationException">A composite key was declared on a join outside a child collection.</exception>
     internal static void ProcessJoinAttribute(
         this IDictionary<EventType, JoinDefinition> targetJoin,
         Func<Type, EventType> getOrCreateEventType,
@@ -67,8 +68,25 @@ static class JoinDefinitionExtensions
             targetJoin[eventTypeId] = joinDef;
         }
 
+        if (ModelBoundCompositeKey.Read(attr) is { } compositeKey)
+        {
+            ApplyCompositeKey(joinDef, compositeKey, eventType, namingPolicy, memberName, childIdentity);
+        }
+
         var eventPropertyToUse = eventPropertyName ?? memberName;
         PropertyValidator.ValidatePropertyExists(eventType, eventPropertyToUse);
         joinDef.Properties[propertyName] = ProjectionPropertyPaths.Resolve(eventPropertyToUse, namingPolicy, ProjectionPathRole.Source);
+    }
+
+    static void ApplyCompositeKey(JoinDefinition join, string[] paths, Type eventType, INamingPolicy namingPolicy, string memberName, string? childIdentity)
+    {
+        if (childIdentity is null)
+        {
+            throw new InvalidOperationException($"The composite join key from '{eventType.Name}' on '{memberName}' requires a child collection.");
+        }
+
+        var key = ModelBoundCompositeKey.Build(eventType, paths, namingPolicy);
+        ModelBoundCompositeKey.EnsureMatchingParts($"join from '{eventType.Name}' on '{join.On}'", join.Key, key);
+        join.Key = key;
     }
 }

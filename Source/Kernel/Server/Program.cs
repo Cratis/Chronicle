@@ -212,6 +212,12 @@ var isSqlStorage = string.Equals(chronicleOptions.Storage.Type, StorageType.Sqli
 var isInMemoryStorage = string.Equals(chronicleOptions.Storage.Type, StorageType.InMemory, StringComparison.OrdinalIgnoreCase);
 var localhostGuard = LocalhostClusteringGuard.Decide(chronicleOptions);
 builder.Services.AddHttpContextAccessor();
+
+// An exception that escapes every other handler is answered with a generic Problem Details response, without its
+// details. The startup filter goes first so the handler wraps the middleware every other startup filter adds.
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.Insert(0, ServiceDescriptor.Transient<IStartupFilter, ExceptionHandlerStartupFilter>());
 builder.Services.AddSingleton<IFederationCaller, HttpFederationCaller>();
 builder.Services.AddSingleton<FederationListenerCertificate>();
 builder.Services.AddHostedService<FederationEnrollmentWorker>();
@@ -370,11 +376,7 @@ var hostBuilder = builder.Host
     _.ValidateScopes = false;
     _.ValidateOnBuild = false;
 })
-.AddCratisArc(options =>
-{
-    options.GeneratedApis.RoutePrefix = "api";
-    options.GeneratedApis.SegmentsToSkipForRoute = 2;
-})
+.AddCratisArc(KernelHostComposition.ConfigureArc)
 .AddCratisMongoDB(
    configureOptions: mongo =>
    {
@@ -524,8 +526,8 @@ hostBuilder
        services.AddStorageAuthorizationHealthCheck();
    });
 
-// A repeated failure is written a few times and then counted, see RepeatedFailureLog.
-Cratis.Chronicle.Diagnostics.RepeatedFailureLoggerProvider.ThrottleRepeatedFailures(builder.Services);
+// Failures with exceptions and identical lines without exceptions are counted in separate windows.
+RepeatedFailureLoggerProvider.ThrottleRepeatedFailures(builder.Services, TimeSpan.FromSeconds(chronicleOptions.RepeatedLineWindowSeconds));
 var app = builder.Build();
 _ = app.Services.GetRequiredService<IShutdownDrainBudget>();
 

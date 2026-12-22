@@ -40,7 +40,7 @@ public class ProjectionValidator(
             [typeof(FromSyntax)] = new HashSet<ProjectionLevel> { ProjectionLevel.Root, ProjectionLevel.Children, ProjectionLevel.Nested, ProjectionLevel.NestedInChildren },
             [typeof(EverySyntax)] = new HashSet<ProjectionLevel> { ProjectionLevel.Root, ProjectionLevel.Children, ProjectionLevel.Nested, ProjectionLevel.NestedInChildren },
             [typeof(AllSyntax)] = new HashSet<ProjectionLevel> { ProjectionLevel.Root },
-            [typeof(JoinSyntax)] = new HashSet<ProjectionLevel> { ProjectionLevel.Root, ProjectionLevel.Children, ProjectionLevel.Nested },
+            [typeof(JoinSyntax)] = new HashSet<ProjectionLevel> { ProjectionLevel.Root, ProjectionLevel.Children, ProjectionLevel.Nested, ProjectionLevel.NestedInChildren },
             [typeof(ChildrenSyntax)] = new HashSet<ProjectionLevel> { ProjectionLevel.Root, ProjectionLevel.Children },
             [typeof(NestedSyntax)] = new HashSet<ProjectionLevel> { ProjectionLevel.Root, ProjectionLevel.Children, ProjectionLevel.Nested, ProjectionLevel.NestedInChildren },
             [typeof(RemoveWithSyntax)] = new HashSet<ProjectionLevel> { ProjectionLevel.Root, ProjectionLevel.Children, ProjectionLevel.Nested, ProjectionLevel.NestedInChildren },
@@ -157,7 +157,6 @@ public class ProjectionValidator(
                     RemoveViaJoinSyntax when level == ProjectionLevel.Root => "'remove via join' at the root is not supported",
                     RemoveViaJoinSyntax => "'remove via join' inside 'nested' is not supported",
                     ChildrenSyntax => "'children' inside 'nested' is not supported",
-                    JoinSyntax when level == ProjectionLevel.NestedInChildren => "'join' inside 'nested' under 'children' is not supported",
                     _ => $"Projection block of type '{block.GetType().Name}' is not supported"
                 };
                 errors.Add(message, block.Location.Line, block.Location.Column);

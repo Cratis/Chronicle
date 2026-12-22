@@ -31,6 +31,7 @@ public class FakeServe : IFederationServe
     /// </summary>
     public int Calls => _calls;
 
+    readonly List<CancellationToken> _callTokens = [];
     readonly object _gate = new();
     readonly List<(Func<bool> Condition, TaskCompletionSource Source)> _waiters = [];
     int _calls;
@@ -55,12 +56,29 @@ public class FakeServe : IFederationServe
         }
     });
 
+    /// <summary>
+    /// Gets the tokens of the calls opened so far, in order.
+    /// </summary>
+    /// <returns>The cancellation tokens.</returns>
+    public CancellationToken[] CallTokens()
+    {
+        lock (_gate)
+        {
+            return [.. _callTokens];
+        }
+    }
+
     /// <inheritdoc/>
     public async IAsyncEnumerable<ServePullRequest> Serve(IAsyncEnumerable<ServeBatch> batches, CallContext callContext = default)
     {
-        Interlocked.Increment(ref _calls);
-        Notify();
         var cancellationToken = callContext.CancellationToken;
+        lock (_gate)
+        {
+            _callTokens.Add(cancellationToken);
+            Interlocked.Increment(ref _calls);
+        }
+
+        Notify();
         await using var answers = batches.GetAsyncEnumerator(cancellationToken);
         foreach (var request in Script.ToArray())
         {

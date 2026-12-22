@@ -25,7 +25,7 @@ public sealed class KernelCapabilitiesForTesting
     /// </summary>
     public void Current()
     {
-        Advertised = [KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules];
+        Advertised = [KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules, KernelCapabilities.KeyedAppendGuards, KernelCapabilities.BoundedReadModelSnapshots];
         AreKnown = true;
     }
 
@@ -39,7 +39,7 @@ public sealed class KernelCapabilitiesForTesting
     }
 
     /// <summary>
-    /// Models a skipped or failed compatibility check. Capability-gated operations fail closed.
+    /// Models a compatibility check that has not established the kernel's capabilities. Capability-gated operations fail closed.
     /// </summary>
     public void Unknown()
     {

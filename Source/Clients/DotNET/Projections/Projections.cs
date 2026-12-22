@@ -74,7 +74,14 @@ public class Projections(
     /// <summary>
     /// Gets or sets the callback that ensures a subscription to the source event store of a runtime-registered inbox projection.
     /// </summary>
-    internal Func<string, Task>? ExternalEventStoreSubscriptionRequired { get; set; }
+    /// <remarks>The arguments are the source event store and the identifier of the projection that needs it.</remarks>
+    internal Func<string, string, Task>? ExternalEventStoreSubscriptionRequired { get; set; }
+
+    /// <summary>
+    /// Gets or sets the callback that withdraws what <see cref="ExternalEventStoreSubscriptionRequired"/> contributed when the projection could not be registered.
+    /// </summary>
+    /// <remarks>The arguments are the source event store and the identifier of the projection.</remarks>
+    internal Func<string, string, Task>? ExternalEventStoreSubscriptionWithdrawn { get; set; }
 
     /// <summary>
     /// Gets the fallback monitor used by native registries on custom stores.
@@ -410,6 +417,9 @@ public class Projections(
         }
     }
 
+    static string? InboxSourceOf(string sequenceId) =>
+        sequenceId.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal) ? sequenceId[EventSequenceId.InboxPrefix.Length..] : null;
+
     Task DiscoverCore()
     {
         var (modelBoundDefinitions, modelBoundFailures) = ModelBoundSource.Discover(clientArtifacts, namingPolicy, eventTypes, logger, eventStore.Name?.Value);
@@ -637,7 +647,11 @@ public class Projections(
             // Read models are registered before the projections that maintain them, as the full registration pass does.
             await eventStore.ReadModels.Register<TReadModel>();
             var registrant = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? string.Empty;
-            await RegisterAndWaitForApplication(new()
+            var projectionId = registration.Handler.Id.ToString();
+
+            // The subscription is contributed first so a projection that cannot be registered withdraws only its own contribution.
+            await EnsureInboxSubscription(registration.Definition.EventSequenceId, projectionId);
+            var request = new RegisterRequest
             {
                 EventStore = eventStore.Name,
                 Owner = ProjectionOwner.Client,
@@ -646,19 +660,44 @@ public class Projections(
                 Version = SoftwareVersion,
                 ConnectionId = CurrentConnectionId,
                 FullSet = false
-            });
+            };
+            await RegisterWithSubscriptionRollback(request, registration.Definition.EventSequenceId, projectionId);
 
-            await EnsureInboxSubscription(registration.Definition.EventSequenceId);
             Registered?.Invoke();
         }
 
         return registration.Handler;
     }
 
-    Task EnsureInboxSubscription(string sequenceId) =>
-        ExternalEventStoreSubscriptionRequired is { } ensureSubscription &&
-        sequenceId.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal)
-            ? ensureSubscription(sequenceId[EventSequenceId.InboxPrefix.Length..])
+    Task EnsureInboxSubscription(string sequenceId, string projectionId) =>
+        ExternalEventStoreSubscriptionRequired is { } ensureSubscription && InboxSourceOf(sequenceId) is { } source
+            ? ensureSubscription(source, projectionId)
+            : Task.CompletedTask;
+
+    async Task RegisterWithSubscriptionRollback(RegisterRequest request, string sequenceId, string projectionId)
+    {
+        try
+        {
+            await RegisterAndWaitForApplication(request);
+        }
+        catch (Exception registrationFailure)
+        {
+            try
+            {
+                await WithdrawInboxSubscription(sequenceId, projectionId);
+            }
+            catch (Exception withdrawalFailure)
+            {
+                throw new AggregateException("Projection registration failed and its subscription contribution could not be withdrawn.", registrationFailure, withdrawalFailure);
+            }
+
+            throw;
+        }
+    }
+
+    Task WithdrawInboxSubscription(string sequenceId, string projectionId) =>
+        ExternalEventStoreSubscriptionWithdrawn is { } withdraw && InboxSourceOf(sequenceId) is { } source
+            ? withdraw(source, projectionId)
             : Task.CompletedTask;
 
     IEnumerable<(Type Owner, ProjectionId Id, bool IsFluent)> ExplicitOwners(
@@ -856,7 +895,7 @@ public class Projections(
                 failures[projectionType] = exception;
                 continue;
             }
-            result.Add(projectionType, createProjectionDefinitionResult.AsT0);
+            result.Add(projectionType, createProjectionDefinitionResult.GetResult());
         }
 
         VariantReclassifier.CrossWireGroups(result, variantDeclarations);
@@ -917,7 +956,7 @@ public class Projections(
                     CurrentEventStore = context.EventStoreName,
                     GenerationDelivery = context.GenerationDelivery
                 };
-                activateArtifactResult.AsT0.Define(builder);
+                activateArtifactResult.GetResult().Define(builder);
                 var definition = builder.Build();
 
                 if (builder.ContainerNameOverride is { } containerName)

@@ -263,7 +263,7 @@ public class EventSeeding(
                 return false;
             }
 
-            await using var activatedSeeder = activatedSeederResult.AsT0;
+            await using var activatedSeeder = activatedSeederResult.GetResult();
             activatedSeeder.Instance.Seed(this);
             return true;
         }

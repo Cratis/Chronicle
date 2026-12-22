@@ -35,8 +35,8 @@ public class and_properties_are_declared_beside_all_of : Specification
     {
         _components = new UniqueConstraintComponentsBuilder(new ExpandoObjectConverter(new TypeFormats())).Build(
             new UniqueConstraintEventDefinition("event", ["quantity", "count"]), _content, _schema);
-        _encoded = UniqueConstraintEncoder.Encode(_key, _components).AsT0.Value;
-        _expected = UniqueConstraintEncoder.Encode(_key, [new(9223372036854775806L, "int64"), new(7, "int32")]).AsT0.Value;
+        _encoded = UniqueConstraintEncoder.Encode(_key, _components).GetValue().Value;
+        _expected = UniqueConstraintEncoder.Encode(_key, [new(9223372036854775806L, "int64"), new(7, "int32")]).GetValue().Value;
     }
 
     [Fact] void should_recognize_both_direct_and_composed_properties() => _components.All(component => component.IsInSchema).ShouldBeTrue();

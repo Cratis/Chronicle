@@ -70,6 +70,8 @@ Call `.IgnoreCasing()` to make the uniqueness check case-insensitive:
 
 <ChronicleClientTabs snippet="constraints/declarative/unique/ignore-casing" />
 
+Date-time values are compared by instant: the same moment written with different offsets is the same value. On upgrade, Chronicle rebuilds the affected constraint indexes. While an index is rebuilding, appends governed by that constraint are refused with `ConstraintIndexUnavailable`.
+
 ## Violation message
 
 Call `.WithMessage(...)` to provide a custom message when the constraint is violated:

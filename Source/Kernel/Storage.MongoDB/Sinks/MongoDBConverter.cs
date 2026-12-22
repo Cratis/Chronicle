@@ -38,6 +38,7 @@ public class MongoDBConverter(
         var arrayFilters = new ArrayFilters();
         var propertyBuilder = new StringBuilder();
         var currentPropertyPath = new PropertyPath(string.Empty);
+        var collectionIdentifiers = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var segment in propertyPath.Segments)
         {
@@ -58,9 +59,9 @@ public class MongoDBConverter(
 
                 case ArrayProperty:
                     {
-                        var collectionIdentifier = currentPropertyPath.LastSegment.Value.ToCamelCase();
                         if (arrayIndexers.HasFor(currentPropertyPath))
                         {
+                            var collectionIdentifier = ClaimCollectionIdentifier(currentPropertyPath.LastSegment.Value.ToCamelCase(), collectionIdentifiers);
                             var arrayIndexer = arrayIndexers.GetFor(currentPropertyPath);
                             var arrayPropertyName = segment.Value.ToMongoDBPropertyName();
                             propertyBuilder.AppendFormat("{0}.$[{1}]", arrayPropertyName, collectionIdentifier);
@@ -256,6 +257,18 @@ public class MongoDBConverter(
 
         var value = input.ToBsonValueBasedOnSchemaPropertyType(schemaProperty);
         return value == BsonNull.Value ? BsonNull.Value : value;
+    }
+
+    static string ClaimCollectionIdentifier(string name, HashSet<string> claimed)
+    {
+        // Arrays on one path can share a name. Each needs an identifier of its own, or MongoDB positions both with the same filter.
+        var identifier = name;
+        for (var nested = 1; !claimed.Add(identifier); nested++)
+        {
+            identifier = $"{name}Nested{nested}";
+        }
+
+        return identifier;
     }
 
     /// <summary>

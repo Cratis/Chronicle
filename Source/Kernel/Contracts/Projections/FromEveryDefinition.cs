@@ -35,4 +35,10 @@ public class FromEveryDefinition
     /// </remarks>
     [ProtoMember(4)]
     public string Key { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets whether a root join-only event that matches no read model applies only the every-event mappings.
+    /// </summary>
+    [ProtoMember(5)]
+    public bool UnmatchedJoinFallback { get; set; }
 }

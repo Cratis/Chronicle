@@ -206,6 +206,12 @@ internal sealed class SequenceReplies(IEventSequences inner, DropReplyIntercepto
     public Task<QueryResult<IEnumerable<SequenceHistogramBucketResponse>>> SequenceHistogramWithNamedTags(SequenceHistogramWithNamedTagsRequest request, CallContext callContext = default) => inner.SequenceHistogramWithNamedTags(request, callContext);
 
     /// <inheritdoc/>
+    public Task<QueryResult<SequenceHistogramWindowResponse>> WindowedSequenceHistogram(WindowedSequenceHistogramRequest request, CallContext callContext = default) => inner.WindowedSequenceHistogram(request, callContext);
+
+    /// <inheritdoc/>
+    public Task<QueryResult<SequenceHistogramWindowResponse>> WindowedSequenceHistogramWithNamedTags(WindowedSequenceHistogramWithNamedTagsRequest request, CallContext callContext = default) => inner.WindowedSequenceHistogramWithNamedTags(request, callContext);
+
+    /// <inheritdoc/>
     public Task<QueryResult<Contracts.Storage.EventSequences.HistogramResolution>> ParseResolution(ParseResolutionRequest request, CallContext callContext = default) => inner.ParseResolution(request, callContext);
 
     /// <inheritdoc/>

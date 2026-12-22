@@ -359,20 +359,23 @@ class [GrainType("eventstoresubscriptionsmanager")] Cratis.Chronicle.Observation
 
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionObserverSubscriber")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionObserverSubscriber [Version(0)]
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager [Version(1)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager [Version(2)]
   5CCD6F57: Add(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition) -> Task
   38383CEF: Ensure() -> Task
   DFC012F3: GetSubscriptionDefinitions() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>>
+  AAFB4209: GetTouch(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId) -> Task<(System.Guid, ulong)>
   69750054: ReleaseReservation(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, System.Guid) -> Task<bool>
   B096D1E4: Remove(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId) -> Task
   A9D04CE6: Reserve(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition, System.Guid) -> Task
   AC5A4CDC: SourceEventStoreAdded(Cratis.Chronicle.Concepts.EventStoreName) -> Task
+  3CC0F079: TryAppendWithdrawal(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, (Cratis.Chronicle.Concepts.Events.EventSequenceNumber, System.Guid, ulong), Cratis.Chronicle.EventSequences.EventToAppend[], Cratis.Chronicle.Concepts.Identities.Identity) -> Task<bool>
+  31D08272: TryTouch(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task<bool>
   12134551: WaitUntilSubscribed(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, System.TimeSpan) -> Task
 
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.IDrainableObserverSubscriber")] Cratis.Chronicle.Observation.IDrainableObserverSubscriber [Version(0)]
   99F6A550: Drain() -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.Chronicle.Observation.IObserver [Version(17)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.Chronicle.Observation.IObserver [Version(19)]
   FF1D5EC7: CanResumeFailedPartition(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?) -> Task<bool>
   906EECAF: CatchUp() -> Task
   E95279C4: CaughtUp(Cratis.Choreography.Jobs.JobId, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
@@ -434,6 +437,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.
   6F8CEDE3: ReleaseRefusedReplay(ulong?, Cratis.Choreography.Jobs.JobId) -> Task
   BF525C50: Remove() -> Task
   59316F29: Replay() -> Task<Cratis.Choreography.Jobs.JobId>
+  608CF0EF: ReplayCancelled(ulong?, Cratis.Choreography.Jobs.JobId) -> Task
   B1C3B9E8: ReplayForDefinitionChange(Cratis.Chronicle.Observation.DefinitionChangeReplayRequest) -> Task<Cratis.Chronicle.Observation.DefinitionChangeReplay>
   8793636E: ReplayPartition(Cratis.Chronicle.Concepts.Keys.Key) -> Task
   8572EE53: ReplayPartition(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventTypeSet) -> Task
@@ -461,6 +465,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.
   C96DF7CD: TryRecoverAllFailedPartitions() -> Task
   7798939C: TryStartRecoverJobForFailedPartition(Cratis.Chronicle.Concepts.Keys.Key) -> Task<Cratis.Chronicle.Concepts.Observation.PartitionRecoveryOutcome>
   BC98490E: Unsubscribe() -> Task
+  01B020E2: UnsubscribeIfInstallation(Cratis.Chronicle.Concepts.Observation.SubscriptionInstallationId) -> Task<bool>
   9EC111E3: UnsubscribeIfMatchesClient(Cratis.Chronicle.Concepts.Clients.ConnectionId) -> Task
   CE558E3B: VerifyLiveSubscriptionAfterDeparture() -> Task
 
@@ -595,10 +600,12 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.Webhooks.IWebhookObs
   A4C93315: Drain() -> Task
   952CCF25: OnNext(Cratis.Chronicle.Concepts.Keys.Key, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.AppendedEvent>, Cratis.Chronicle.Observation.ObserverSubscriberContext, System.Threading.CancellationToken) -> Task<Cratis.Chronicle.Observation.ObserverSubscriberResult>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.Webhooks.IWebhooks")] Cratis.Chronicle.Observation.Webhooks.IWebhooks [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.Webhooks.IWebhooks")] Cratis.Chronicle.Observation.Webhooks.IWebhooks [Version(1)]
   CB5E05BF: Add(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookDefinition) -> Task
   623D0C9F: Ensure() -> Task
   3176873C: GetWebhookDefinitions() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookDefinition>>
+  0B7BD71D: HasGoneRetiredObservers(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId) -> Task<bool>
+  DCDE6364: ReactivateAfterRegistration(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId) -> Task
   7C747F17: Remove(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId) -> Task
   93F96B71: SetAuthorization(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId, Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookAuthorization) -> Task
   D9DDD9D3: SetEventTypes(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>) -> Task

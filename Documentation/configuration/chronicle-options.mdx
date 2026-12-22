@@ -382,7 +382,8 @@ How the .NET client runs [read model reactors](../read-models/reacting-to-change
 | Nested property | Type | Default | Description |
 |---|---|---|---|
 | `MaxConcurrency` | `int` | processor count | Maximum number of concurrent handler invocations per event store. Invocations for the same model key within a reactor and read model type always run one at a time in arrival order. Must be at least `1` |
-| `MaxPendingInvocations` | `int` | `1000` | Maximum number of queued, not-yet-started handler invocations per event store. When the queue is full the producer blocks until there is room rather than dropping work. Must be at least `1` |
+| `MaxPendingInvocations` | `int` | `1000` | Number of queued, not-yet-started handler invocations per event store at which producers start waiting. When the queue is full the producer blocks until there is room, for at most `PendingInvocationsWaitTimeout`, rather than dropping work. Must be at least `1` |
+| `PendingInvocationsWaitTimeout` | `TimeSpan` | `00:00:30` | How long a producer waits for room in a full queue. After that, changes are admitted above `MaxPendingInvocations` and one warning is logged until the queue drains below the limit. Must be positive and at most `int.MaxValue` milliseconds, or `Timeout.InfiniteTimeSpan` to wait without a limit. A handler must not wait for a later change of a read model that reactors watch: while the queue is full, that change is held back until the wait times out |
 
 ```json
 { "Cratis": { "Chronicle": { "ReadModelReactors": { "MaxConcurrency": 4 } } } }
@@ -542,6 +543,13 @@ old lower bound forward to include only the newest buckets allowed at the reques
 UTC calendar months. The Workbench shows the effective histogram window when it differs from the selected range;
 this does not change the range used to fetch events in the results table.
 
+For gRPC and .NET callers, `WindowedSequenceHistogram` and `WindowedSequenceHistogramWithNamedTags` return the
+buckets together with `EffectiveFrom`, `EffectiveTo`, and `WasClamped`, so callers can see the window that was used.
+`WasClamped` is true whenever the kernel chose part of the window itself: when `OccurredFrom` was omitted or narrowed, and
+when `OccurredTo` was omitted (the window then ends at the current time).
+`SequenceHistogram` returns buckets only. A query that exceeds the time budget fails with a time-budget message in
+`ExceptionMessages`.
+
 ### Authentication
 
 OAuth/OIDC authority configuration for the client-credentials token. The .NET client requests its token from, in order of precedence: `TokenEndpoint`, the token endpoint discovered from `Authority` (`{Authority}/.well-known/openid-configuration`), or the Chronicle server's own `/connect/token`.
@@ -643,6 +651,32 @@ Controls whether Chronicle's unit of work and causation middleware is installed 
 
 Set to `false` when the middleware must run after authentication and authorization. Then place it yourself with `app.UseCratisChronicle()` at that point in the pipeline.
 
+### CausationRequestDetails
+
+Controls which HTTP request details the causation middleware records with the events a request appends.
+
+| | |
+|---|---|
+| Type | `CausationRequestDetails` |
+| Default | `All` |
+
+| Value | Recorded causation properties |
+|---|---|
+| `All` | `route` (the request path), `method`, `host`, `protocol`, `scheme` and `query` (the query string). `routeTemplate` and one `route-value:<name>` per route value when routing has run. `origin` and `referer` only when the request has an `Origin` header; a `Referer` header without `Origin` is not recorded. |
+| `RouteTemplateOnly` | `method` and `routeTemplate`, nothing else. Without a matched route template, such as for a request that matches no endpoint, only `method`; the path is never used instead. |
+
+Use `RouteTemplateOnly` when your URLs can carry personal data, such as an email address in the path or query string:
+
+```json
+{ "Cratis": { "Chronicle": { "CausationRequestDetails": "RouteTemplateOnly", "UseAutomaticMiddleware": false } } }
+```
+
+Use a version of the ASP.NET Core client that has this option. Earlier versions ignore the setting without an error and keep recording every detail.
+
+The route template is only known after routing. Automatic middleware runs before routing, so it records only the `method`. To record the template, set [`UseAutomaticMiddleware`](#useautomaticmiddleware) to `false` and call `app.UseCratisChronicle()` after routing, and after authentication and authorization when you use them. A `WebApplication` runs routing before the middleware you add, unless you call `app.UseRouting()` yourself; then place `app.UseCratisChronicle()` after that call.
+
+The setting applies to events appended from then on; causation already stored with events is not changed. To keep no causation property values at all, set [`events.causationPropertyRetention`](../hosting/configuration/events.md#causation-property-retention) on the Chronicle server.
+
 ### UnitOfWork
 
 Settings for the request unit of work, bound from `Cratis:Chronicle:UnitOfWork`.
@@ -710,7 +744,7 @@ the [quarantine probe policy](#quarantine-probe-policy); operators can also reco
 fall back to the retry budget, without sleeping in the HTTP pipeline. A valid deferral
 and an open-circuit rejection do not consume retry attempts. See
 [webhook delivery policy](../webhooks/index.mdx#receiver-back-pressure-and-permanent-failures)
-for configuration-error pauses, immediate `410` parking, and manual recovery.
+for configuration-error pauses, `410` retirement, and manual recovery.
 
 For example, `Cratis__Chronicle__Webhooks__Validation=Enforce` enables blocking, and
 `Cratis__Chronicle__Webhooks__AllowedHosts__0=hooks.example.com` approves one host. OAuth authorities
@@ -741,8 +775,9 @@ must be at least the initial delay, and the multiplier must be at least one. Inv
 are rejected before probe delivery. Deadlines are persisted, not resampled at startup.
 
 Checks retain observer quarantine until one pending event succeeds. A circuit-open or
-valid `Retry-After` result is not proof of health. `410 Gone`, legacy parked failures with
-no explicit receiver policy, and unrelated watchdog quarantines need an operator.
+valid `Retry-After` result is not proof of health. A webhook retired by `410 Gone` resumes only
+when it is registered again. Legacy parked failures with no explicit receiver policy and
+unrelated watchdog quarantines need an operator.
 Disable checks to keep all automatic delivery paused while investigating a receiver.
 See [automatic recovery](../webhooks/index.mdx#automatic-recovery-from-quarantine)
 for progress, at-least-once semantics, observability, and manual overrides.

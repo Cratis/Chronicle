@@ -21,5 +21,5 @@ public class and_kernel_reports_default_stream : given.an_event_sequence
 
     async Task Because() => _result = await _eventSequence.CompleteStream(ClosedStreamScope.ForStream(EventStreamType.All, EventStreamId.Default));
 
-    [Fact] void should_report_default_stream() => _result.AsT1.ShouldEqual(CompleteStreamError.DefaultStreamCannotBeCompleted);
+    [Fact] void should_report_default_stream() => _result.GetError().ShouldEqual(CompleteStreamError.DefaultStreamCannotBeCompleted);
 }

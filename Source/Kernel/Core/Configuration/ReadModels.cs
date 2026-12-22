@@ -14,6 +14,11 @@ public class ReadModels
     public int MaxBatchSize { get; init; } = 500;
 
     /// <summary>
+    /// Gets the maximum snapshot limit and the page size for a bounded snapshot request without a limit.
+    /// </summary>
+    public int MaxSnapshotsPerPage { get; init; } = 100;
+
+    /// <summary>
     /// Gets the number of replayed read model versions to retain.
     /// Older replayed collections are removed when a new replay starts.
     /// </summary>

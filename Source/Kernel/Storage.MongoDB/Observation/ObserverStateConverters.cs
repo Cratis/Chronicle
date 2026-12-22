@@ -32,6 +32,8 @@ public static class ObserverStateConverters
             QuarantineReason = state.QuarantineReason,
             QuarantineReasonEpisodeId = state.QuarantineReasonEpisodeId,
             WebhookProbe = state.WebhookProbe,
+            WebhookRetirement = state.WebhookRetirement,
+
             DurableSubscription = state.DurableSubscription,
             LastHandledEventSequenceNumber = state.LastHandledEventSequenceNumber,
             NextEventSequenceNumber = state.NextEventSequenceNumber,
@@ -81,6 +83,8 @@ public static class ObserverStateConverters
             QuarantineReason = state.QuarantineReason,
             QuarantineReasonEpisodeId = state.QuarantineReasonEpisodeId,
             WebhookProbe = state.WebhookProbe,
+            WebhookRetirement = state.WebhookRetirement,
+
             DurableSubscription = state.DurableSubscription,
             NextEventSequenceNumber = state.NextEventSequenceNumber,
             TailEventSequenceNumber = state.TailEventSequenceNumber,

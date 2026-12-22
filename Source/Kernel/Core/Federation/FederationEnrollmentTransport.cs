@@ -126,32 +126,7 @@ public class FederationEnrollmentTransport(TimeProvider timeProvider, Federation
             ConnectTimeout = timeout,
             AllowAutoRedirect = false,
             UseProxy = false,
-            ConnectCallback = async (context, cancellationToken) =>
-            {
-                // Connect to the addresses that were checked, not to whatever the name resolves to now.
-                SocketException? failure = null;
-                foreach (var address in addresses)
-                {
-                    var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                    try
-                    {
-                        await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), cancellationToken);
-                        return new NetworkStream(socket, true);
-                    }
-                    catch (SocketException ex)
-                    {
-                        socket.Dispose();
-                        failure = ex;
-                    }
-                    catch
-                    {
-                        socket.Dispose();
-                        throw;
-                    }
-                }
-
-                throw failure ?? new SocketException((int)SocketError.HostNotFound);
-            }
+            ConnectCallback = (context, cancellationToken) => FederationEndpointPolicy.Connect(addresses, context.DnsEndPoint.Port, cancellationToken)
         };
 #pragma warning disable CA5398 // Federation deliberately accepts TLS 1.3 only (decision 0027), never what the OS happens to choose.
         handler.SslOptions.EnabledSslProtocols = SslProtocols.Tls13;
