@@ -16,6 +16,7 @@ public abstract class and_a_promoted_replay_had_not_applied_the_event<THarness> 
     {
         await Increment("issue-1", 10);
         await Increment("issue-2", 11);
+        await Increment("issue-3", 12);
         await _sink.BeginReplay(ReplayContext());
         await Increment("issue-1", 10);
         await _sink.EndReplay(ReplayContext());
@@ -24,7 +25,7 @@ public abstract class and_a_promoted_replay_had_not_applied_the_event<THarness> 
     async Task Because()
     {
         await Increment("issue-2", 11);
-        _count = await StoredCount();
+        _count = await LiveCount();
     }
 
     [Fact] public void should_apply_the_event() => _count.ShouldEqual(2);

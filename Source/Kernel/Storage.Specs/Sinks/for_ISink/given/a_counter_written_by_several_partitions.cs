@@ -50,6 +50,16 @@ public abstract class a_counter_written_by_several_partitions<THarness> : an_acc
     /// <returns>The stored count.</returns>
     protected async Task<int> StoredCount(ISink sink) => await CurrentCountOrNull(sink) ?? 0;
 
+    /// <summary>
+    /// Reads the counter back from the live documents, also when the sink is still replaying, or zero when the read model is not there.
+    /// </summary>
+    /// <returns>The live count.</returns>
+    protected async Task<int> LiveCount()
+    {
+        IDictionary<string, object?>? instance = await _sink.FindInPrimaryOrDefault(_key);
+        return instance is null ? 0 : Convert.ToInt32(instance["count"], CultureInfo.InvariantCulture);
+    }
+
     static IChangeset<AppendedEvent, ExpandoObject> CountOneMore(ExpandoObject initial, string partition, ulong sequenceNumber)
     {
         var values = (IDictionary<string, object?>)initial;

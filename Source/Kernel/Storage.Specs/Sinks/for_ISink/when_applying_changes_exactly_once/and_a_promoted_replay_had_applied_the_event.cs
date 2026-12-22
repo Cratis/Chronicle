@@ -24,7 +24,7 @@ public abstract class and_a_promoted_replay_had_applied_the_event<THarness> : fo
     async Task Because()
     {
         await Increment("issue-1", 10);
-        _count = await StoredCount();
+        _count = await LiveCount();
     }
 
     [Fact] public void should_not_apply_the_event_again() => _count.ShouldEqual(1);

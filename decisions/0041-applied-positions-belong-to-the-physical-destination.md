@@ -48,12 +48,12 @@ container of a branch or a rehearsal. They receive the same events with the same
      landing in another collection than its position. A sink that cannot obtain the UUID fails with a clear error.
 3. **Positions live and die with their destination.** Promoting a replay makes its positions the live ones. Abandoning a replay,
    clearing a destination or removing it affects that destination only.
-4. **Existing positions are migrated to the live destination only.** A branch or a rehearsal starts without positions.
+4. **Existing positions are not migrated.** They are stored under the read model identifier only, so a position that a branch, a
+   rehearsal or an abandoned replay wrote cannot be told apart from one that belongs to the live documents. A provider may still
+   honor an old position when the destination's own documents prove that they hold that exact event. It ignores every other one.
 5. **A missing position is preferred over a wrong one.** A missing position can let a redelivered event be applied twice; a wrong one
    hides an event until the next rebuild. Therefore:
-   - positions stored while a replay is open are discarded instead of migrated, because earlier versions recorded live and replay
-     writes under the same key;
-   - a migrated position never replaces one already recorded for the destination;
+   - when it is not known which destination a position belongs to, it does not count;
    - rebuilding a destination deletes its positions before its documents, or in the same transaction, so that a crash in between
      leaves too few positions and never too many. Rebuilding the live destination also deletes what is left in the old format.
 6. **The previous release can clear the new positions.** It rebuilds a read model by deleting every position stored under the read
@@ -74,11 +74,16 @@ container of a branch or a rehearsal. They receive the same events with the same
   tables when it promotes a replay, but does not move the new positions. A replay that the new version began and the old version
   promoted would leave positions that hide events from the promoted table. MongoDB does not have this problem, because the UUID
   moves with the collection.
-- **Do not upgrade or roll back while a replay is open.** After an upgrade the positions of the replay are discarded, so an event
-  redelivered to it can be applied twice. After a rollback on SQL the replay would be promoted without its positions, as above;
-  start the replay again instead of resuming it.
-- Migrating existing positions does not repair them. If a replay was abandoned on an earlier version, its positions are already
-  mixed with the live ones, and only a rebuild corrects that.
+- **Do not upgrade while a replay is open.** The positions the replay stored in the old format are ignored, so an event redelivered
+  to it can be applied twice.
+- **Before a rollback, finish the open replays.** A replay that is still open must be started again on the previous release, not
+  resumed. If it was resumed and promoted there, rebuild that read model after the next upgrade.
+- **A rebuild that is interrupted on the previous release can hide events later.** That release deletes the documents before the
+  positions. If it stops between the two, positions in the new format remain without their documents. The previous release ignores
+  them, but the next upgrade does not, and then skips redelivered events up to those positions. Complete the rebuild before
+  upgrading again, or rebuild the read model after the upgrade.
+- An upgrade does not repair documents. If an abandoned replay on an earlier version hid an event from the live documents, only a
+  rebuild brings it back.
 - MongoDB makes one extra metadata lookup for each exactly-once write, and needs the `listCollections` privilege.
 - The change is delivered in three steps: the contract with the in-memory sink, then SQL, then MongoDB. Until its step is delivered,
   a provider keeps its positions by read model, as before.
@@ -90,4 +95,6 @@ container of a branch or a rehearsal. They receive the same events with the same
 - **A generation number for each read model, switched when a replay is promoted.** On MongoDB the switch cannot be atomic with the
   rename, so a crash in between leaves the live documents with the wrong positions.
 - **A marker document inside the collection.** It would show up in queries, in counts and in the check for an empty replay.
+- **Copy the existing positions to the live destination.** It would keep more redelivered events from being applied twice after the
+  upgrade, but it can carry over the position of a branch, and that hides an event from the live documents.
 - **A new SQL table or primary key.** It needs a schema change for something the existing columns can hold.
