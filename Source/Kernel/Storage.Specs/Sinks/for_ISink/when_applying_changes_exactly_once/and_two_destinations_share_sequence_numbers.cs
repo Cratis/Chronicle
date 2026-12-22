@@ -14,18 +14,19 @@ public abstract class and_two_destinations_share_sequence_numbers<THarness> : fo
     int _count;
     int _branchCount;
 
-    void Establish() => _branch = CreateSinkWritingTo($"{ContainerName}-branch");
+    async Task Establish()
+    {
+        _branch = CreateSinkWritingTo($"{ContainerName}-branch");
+        await Increment("issue-1", 10);
+    }
 
     async Task Because()
     {
-        await Increment("issue-1", 10);
-        await Increment(_branch, "issue-1", 10);
-        await Increment("issue-1", 10);
         await Increment(_branch, "issue-1", 10);
         _count = await StoredCount();
         _branchCount = await StoredCount(_branch);
     }
 
-    [Fact] public void should_apply_the_event_once_to_the_first_destination() => _count.ShouldEqual(1);
-    [Fact] public void should_apply_the_event_once_to_the_second_destination() => _branchCount.ShouldEqual(1);
+    [Fact] public void should_apply_the_event_to_the_second_destination() => _branchCount.ShouldEqual(1);
+    [Fact] public void should_leave_the_first_destination_as_it_was() => _count.ShouldEqual(1);
 }

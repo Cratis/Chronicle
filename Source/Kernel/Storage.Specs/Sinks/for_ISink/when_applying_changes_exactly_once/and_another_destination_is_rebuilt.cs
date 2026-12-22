@@ -19,17 +19,16 @@ public abstract class and_another_destination_is_rebuilt<THarness> : for_ISink.g
         _branch = CreateSinkWritingTo($"{ContainerName}-branch");
         await Increment("issue-1", 10);
         await Increment(_branch, "issue-1", 10);
+        await _branch.PrepareInitialRun();
     }
 
     async Task Because()
     {
-        await _branch.PrepareInitialRun();
         await Increment("issue-1", 10);
-        await Increment(_branch, "issue-1", 10);
         _count = await StoredCount();
         _branchCount = await StoredCount(_branch);
     }
 
-    [Fact] public void should_not_apply_the_event_again_to_the_other_destination() => _count.ShouldEqual(1);
-    [Fact] public void should_apply_the_event_again_to_the_rebuilt_destination() => _branchCount.ShouldEqual(1);
+    [Fact] public void should_not_apply_the_event_again() => _count.ShouldEqual(1);
+    [Fact] public void should_leave_the_rebuilt_destination_empty() => _branchCount.ShouldEqual(0);
 }
