@@ -28,8 +28,10 @@ internal static class AppendedEventConverters
             publicEvent.Revisions.Select(r => r.ToApi()).ToArray(),
             publicEvent.GenerationalContent.Select(kvp => new KeyValuePair<int, string>(kvp.Key, kvp.Value)).ToArray(),
             (publicEvent.RevisedGeneration ?? publicEvent.Revisions.LastOrDefault()?.EventTypeGeneration)?.Value,
-            publicEvent.ErasedProperties,
-            publicEvent.HistoryWithheld);
+            publicEvent.ErasedProperties)
+        {
+            HistoryWithheld = publicEvent.HistoryWithheld
+        };
     }
 
     /// <summary>

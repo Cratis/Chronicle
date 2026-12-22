@@ -1004,13 +1004,14 @@ public partial class EventSequenceStorage(
 
     static bool ClearLeftoverHistory(EventEntry eventEntry)
     {
-        if (eventEntry.OriginalContent is null && eventEntry.Revisions is null)
+        if (eventEntry.OriginalContent is null && eventEntry.Revisions is null && string.IsNullOrEmpty(eventEntry.ContentHashes))
         {
             return false;
         }
 
         eventEntry.OriginalContent = null;
         eventEntry.Revisions = null;
+        eventEntry.ContentHashes = string.Empty;
         return true;
     }
 
