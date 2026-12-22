@@ -386,9 +386,9 @@ internal sealed class DefaultFillPlan
     /// filled again stops at the same place, which keeps filling idempotent.
     /// </para>
     /// <para>
-    /// Stored content bounds its own size, but a default that holds objects with defaults of their own can double at every
-    /// level. What defaults create inside other defaults is therefore limited for the content as a whole. When a limit is
-    /// reached nothing is filled: a partly filled event would look complete to its reader.
+    /// Stored content bounds how many defaults it lacks, but not how large each one is, and a default that holds objects with
+    /// defaults of their own can double at every level. What defaults hold is therefore limited for the content as a whole.
+    /// When a limit is reached nothing is filled: a partly filled event would look complete to its reader.
     /// </para>
     /// </remarks>
     internal sealed class Pass
@@ -439,12 +439,10 @@ internal sealed class DefaultFillPlan
         /// <returns>False if a limit was reached.</returns>
         public bool TryBeginDefault(int size)
         {
-            if (_openDefaults > 0)
-            {
-                _valuesInsideDefaults += size;
-                LimitExceeded |= _valuesInsideDefaults > MaxValuesInsideDefaults;
-            }
-
+            // The first value of a default that stored content lacks is bounded by that content, so a long list of items that
+            // each lack a scalar is always filled. Everything beyond it is not.
+            _valuesInsideDefaults += _openDefaults > 0 ? size : size - 1;
+            LimitExceeded |= _valuesInsideDefaults > MaxValuesInsideDefaults;
             if (LimitExceeded)
             {
                 return false;
