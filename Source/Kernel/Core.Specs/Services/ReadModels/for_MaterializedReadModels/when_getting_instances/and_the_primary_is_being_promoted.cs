@@ -3,9 +3,9 @@
 
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
 using Grpc.Core;
 using Microsoft.Extensions.Logging.Abstractions;
-using ReadModelPrimaryIsChanging = Cratis.Chronicle.Storage.MongoDB.Sinks.ReadModelPrimaryIsChanging;
 
 namespace Cratis.Chronicle.Services.ReadModels.for_MaterializedReadModels.when_getting_instances;
 

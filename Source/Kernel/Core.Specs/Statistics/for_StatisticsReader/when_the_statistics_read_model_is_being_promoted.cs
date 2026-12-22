@@ -6,9 +6,9 @@ using Cratis.Chronicle.EventStores;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Services.ReadModels.for_ReadModels.given;
 using Cratis.Chronicle.Storage.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
 using Grpc.Core;
 using Microsoft.Extensions.Logging.Abstractions;
-using ReadModelPrimaryIsChanging = Cratis.Chronicle.Storage.MongoDB.Sinks.ReadModelPrimaryIsChanging;
 using StatisticsService = Cratis.Chronicle.Services.Statistics.Statistics;
 
 namespace Cratis.Chronicle.Statistics.for_StatisticsReader;

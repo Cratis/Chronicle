@@ -10,7 +10,6 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Sinks;
 using Grpc.Core;
 using Microsoft.Extensions.Logging.Abstractions;
-using ReadModelPrimaryIsChanging = Cratis.Chronicle.Storage.MongoDB.Sinks.ReadModelPrimaryIsChanging;
 
 namespace Cratis.Chronicle.Services.ReadModelLookups.for_ReadModelLookups.when_finding_by_composite_key;
 
