@@ -24,7 +24,7 @@ internal sealed partial class EventStoreSubscriptions
         await SystemStoreGuard.Ensure(context, new(target), StoreAccess.Append | StoreAccess.Manage, namespaceAddressed: false);
 
         var id = new EventStoreSubscriptionId(request.Identifier);
-        var history = HistoryFor(storage.GetEventStore(target));
+        var history = new EventStoreSubscriptionHistory(storage.GetEventStore(target), serializer, proof);
         var manager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(target);
         var gate = GateFor(target, request.Identifier);
         await gate.WaitAsync();
@@ -32,7 +32,7 @@ internal sealed partial class EventStoreSubscriptions
         Registration? restore;
         try
         {
-            (outcome, restore) = await TryWithdraw(request.Revision, context, id, (history, manager));
+            (outcome, restore) = await TryWithdraw(request.Revision, context, (target, id), (history, manager));
         }
         finally
         {
@@ -49,7 +49,7 @@ internal sealed partial class EventStoreSubscriptions
             logger?.SubscriptionWithdrawalRefused(target, request.Identifier, outcome);
         }
 
-        return new() { Outcome = outcome, Current = await ReadCurrent(target, id, (history, manager)) };
+        return new() { Outcome = outcome, Current = await ReadCurrent(context, target, id, (history, manager)) };
     }
 
     static async Task<EventStoreSubscriptionRevision?> ReadRevisionAt(
@@ -75,17 +75,6 @@ internal sealed partial class EventStoreSubscriptions
             }
             : null;
 
-    static async Task<(WithdrawalDecision.Action Action, Registration? Restore)> ReadWithdrawal(
-        EventStoreSubscriptionHistory history, EventStoreSubscriptionId id, EventStoreSubscriptionRevision revision)
-    {
-        EventStoreSubscriptionLifecycle before = new EventStoreSubscriptionLifecycle.NotLive([]);
-        var committed = await history.Read(id, (position, lifecycle) =>
-        {
-            if (position.Value < revision.SequenceNumber) before = lifecycle;
-        });
-        return WithdrawalDecision.Decide(committed, before, revision.SequenceNumber, revision.LifetimeStart);
-    }
-
     static Task AuthorizeRestoration(CallContext context, Registration? restore)
     {
         if (restore is null) return Task.CompletedTask;
@@ -93,14 +82,45 @@ internal sealed partial class EventStoreSubscriptions
         return SystemStoreGuard.Ensure(context, new(restore.SourceEventStore.Value), StoreAccess.Read, namespaceAddressed: false);
     }
 
+    async Task<bool> MayWithdraw(CallContext context, string target, EventStoreSubscriptionLifecycle lifecycle)
+    {
+        if (lifecycle is not EventStoreSubscriptionLifecycle.Live live) return true;
+        if (live.HasRecordedCreator)
+        {
+            return live.Definition.Creator is { } creator && IdentifiedCaller(context) == new PrincipalKey(creator.Issuer, creator.Subject, creator.IsClient);
+        }
+
+        // For registrations without a creator, require a Manage decision even when other store access is only audited.
+        var request = SystemStoreGuard.HttpContextFor(context);
+        if (request is null) return context.ServerCallContext is null;
+        var (_, _, decision) = await StoreCapabilityDecision.DecideCapability(request.RequestServices, request.User, WellKnownCapabilities.ManageEventStore.Value, target, null);
+        return decision?.IsAllowed is true;
+    }
+
+    async Task<(WithdrawalDecision.Action Action, Registration? Restore)> ReadWithdrawal(
+        EventStoreSubscriptionHistory history,
+        (string Target, EventStoreSubscriptionId Id) subscription,
+        EventStoreSubscriptionRevision revision,
+        CallContext context)
+    {
+        EventStoreSubscriptionLifecycle before = new EventStoreSubscriptionLifecycle.NotLive([]);
+        var committed = await history.Read(subscription.Id, (position, lifecycle) =>
+        {
+            if (position.Value < revision.SequenceNumber) before = lifecycle;
+        });
+        return await MayWithdraw(context, subscription.Target, committed.Lifecycle)
+            ? WithdrawalDecision.Decide(committed, before, revision.SequenceNumber, revision.LifetimeStart)
+            : (WithdrawalDecision.Action.Changed, null);
+    }
+
     async Task<EventStoreSubscriptionRevision?> ReadCurrent(
-        string target, EventStoreSubscriptionId id, (EventStoreSubscriptionHistory History, IEventStoreSubscriptionsManager Manager) log)
+        CallContext context, string target, EventStoreSubscriptionId id, (EventStoreSubscriptionHistory History, IEventStoreSubscriptionsManager Manager) log)
     {
         try
         {
             var touch = await log.Manager.GetTouch(id);
             var (tail, lifecycle) = await log.History.Read(id);
-            return ToRevision(tail, lifecycle, touch);
+            return await MayWithdraw(context, target, lifecycle) ? ToRevision(tail, lifecycle, touch) : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -113,9 +133,10 @@ internal sealed partial class EventStoreSubscriptions
     async Task<(EventStoreSubscriptionWithdrawalOutcome Outcome, Registration? Restore)> TryWithdraw(
         EventStoreSubscriptionRevision? revision,
         CallContext context,
-        EventStoreSubscriptionId id,
+        (string Target, EventStoreSubscriptionId Id) subscription,
         (EventStoreSubscriptionHistory History, IEventStoreSubscriptionsManager Manager) log)
     {
+        var id = subscription.Id;
         if (revision is null || !Guid.TryParse(revision.ManagerActivationId, out var activation))
         {
             return (EventStoreSubscriptionWithdrawalOutcome.Changed, null);
@@ -126,7 +147,7 @@ internal sealed partial class EventStoreSubscriptions
             return (EventStoreSubscriptionWithdrawalOutcome.Changed, null);
         }
 
-        var (action, restore) = await ReadWithdrawal(log.History, id, revision);
+        var (action, restore) = await ReadWithdrawal(log.History, subscription, revision, context);
         if (action == WithdrawalDecision.Action.NotActive) return (EventStoreSubscriptionWithdrawalOutcome.NotActive, null);
         if (action == WithdrawalDecision.Action.Changed) return (EventStoreSubscriptionWithdrawalOutcome.Changed, null);
 

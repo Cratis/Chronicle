@@ -52,6 +52,7 @@ This SDK has no scope subscription step. When the client can see the SDK, it exp
                            .withDefaultGraphSinkTypeId(bean.defaultGraphSinkTypeId)
                            .withMultiplexObservation(bean.multiplexObservation)
                            .withObserverDeliveryScopes(bean.observerDeliveryScopes)
+                           .withAppendOutcomeObservers(bean.appendOutcomeObservers)
                    }
                }
        }

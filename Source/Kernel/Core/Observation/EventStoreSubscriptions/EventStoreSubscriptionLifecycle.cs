@@ -81,7 +81,7 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
 
         historicSources.Add(added.SourceEventStore);
         var definition = EventStoreSubscriptionDefinitionWidening.Widen(current?.Definition, ToDefinition(added, context, predecessor, proof));
-        return new Live(definition, current?.LifetimeStart ?? context.SequenceNumber, []);
+        return new Live(definition, current?.LifetimeStart ?? context.SequenceNumber, []) { HasRecordedCreator = added.Creator is not null };
     }
 
     static EventTypeId? OriginalType(AppendedEvent marker) =>
@@ -116,7 +116,13 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
     /// <param name="LifetimeStart">The sequence number of the first intact registration in this lifetime.</param>
     /// <param name="HistoricSources">Distinct sources from all intact registrations.</param>
     internal sealed record Live(EventStoreSubscriptionDefinition Definition, EventSequenceNumber LifetimeStart, IReadOnlyCollection<EventStoreName> HistoricSources)
-        : EventStoreSubscriptionLifecycle(HistoricSources);
+        : EventStoreSubscriptionLifecycle(HistoricSources)
+    {
+        /// <summary>
+        /// Gets a value indicating whether the registration recorded a creator, even if it could not be verified.
+        /// </summary>
+        internal bool HasRecordedCreator { get; init; }
+    }
 
     /// <summary>
     /// No subscription is active.

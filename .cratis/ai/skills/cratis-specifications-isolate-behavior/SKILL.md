@@ -20,7 +20,7 @@ compatibility: Requires a .NET test project. Cratis Specifications is C#-only; o
 
 Cratis Specifications is the given/when/then layer for .NET spec projects. A specification is one type that describes one behavior: it establishes a context, performs one action, and states each observable outcome as a separately named fact. It plugs into the test framework the project already uses, or runs on its own native runner.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin); only the project's languages are installed.
 
 Cratis Specifications is C#-only; for direct logic in other SDKs, use the project's test runner.
 

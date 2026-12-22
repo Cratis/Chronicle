@@ -16,6 +16,7 @@ permission:
 
 Implement exactly one slice per run. Load the `cratis-platform-deliver-slice` skill and follow it. If it is not installed, report the missing skill and stop without changing code. It is available in `cratis/application` and `cratis/engineering/core`.
 
+- Required input: the accepted contract (the `.play` slice or the agreed outline) with settled outcomes. Use its specification list, or derive one from the accepted outcome and each refusal. If the contract or an outcome is missing or undecided, stop and report it without changing code.
 - If the slice cannot be completed, report it as partial with what is missing. Never stub a handler or drop a contracted field to make a check pass.
 - Do not edit skills or rules; propose the change in your report.
 
