@@ -549,11 +549,6 @@ public partial class HandleEventsForObserver(
                             if (handleEventsResult.TryGetResult(out var handledEventsResult))
                             {
                                 var (eventObserverResult, handledEvents) = handledEventsResult;
-                                if (!usePages && eventObserverResult.State == ObserverSubscriberState.Ok)
-                                {
-                                    RecordSuccessfulObservation(currentState.ObserverKey);
-                                }
-
                                 var (result, newLastSuccessfullyHandledEventSequenceNumber) = await HandleSubscriberResult(
                                     currentState,
                                     partition,
@@ -575,11 +570,6 @@ public partial class HandleEventsForObserver(
                                 }
                             }
                         }
-                    }
-
-                    if (usePages && lastSuccessfullyHandledEventSequenceNumber == page[^1].Context.SequenceNumber)
-                    {
-                        RecordSuccessfulObservation(currentState.ObserverKey);
                     }
                 }
 
@@ -1001,6 +991,9 @@ public partial class HandleEventsForObserver(
         {
             case ObserverSubscriberState.Ok:
                 LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
+
+                // A page can take several calls, so HandlePage counts it once when all of it is handled.
+                if (!page) RecordSuccessfulObservation(currentState.ObserverKey);
                 if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
                 {
                     // This batch is neither checkpointed nor counted here. The next run resumes from the last durable
