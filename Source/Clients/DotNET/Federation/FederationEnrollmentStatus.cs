@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json.Serialization;
+
 namespace Cratis.Chronicle.Federation;
 
 /// <summary>
@@ -18,6 +20,11 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="LastExchange">When the authority last answered a pull of this kernel, when an inbound batch was last delivered to the authority, or when a certificate renewal last succeeded, whichever is latest. Null when none has happened since the kernel started.</param>
 /// <param name="LastError">The last failure of the session, scrubbed of secrets. It is cleared by the next successful exchange. Empty when there is none.</param>
 /// <param name="Denied">Whether the authority refused the link, which is what a link that was revoked or suspended in the authority looks like from this kernel. It is cleared by the next successful exchange.</param>
+/// <remarks>
+/// The full constructor is marked for JSON because the record also keeps the constructors of earlier releases for binary compatibility,
+/// and a serializer offered several public constructors refuses rather than guesses.
+/// </remarks>
+[method: JsonConstructor]
 public record FederationEnrollmentStatus(
     bool Enrolled,
     string Identity,
