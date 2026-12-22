@@ -42,13 +42,11 @@ internal sealed class ReducerDispatcher(
     static readonly TimeSpan _staleRetryAfter = TimeSpan.Zero;
     static readonly TimeSpan _queueFullRetryAfter = TimeSpan.FromSeconds(1);
 
-    readonly ReducerStateCache _stateCache = new();
-
     /// <summary>Gets or sets the client span naming convention.</summary>
     internal ClientSpanNames SpanNames { get; set; }
 
     /// <summary>Gets the cache of reduced states, shared by every reducer of the event store.</summary>
-    internal ReducerStateCache StateCache { get => _stateCache; init => _stateCache = value; }
+    internal ReducerStateCache StateCache { get; init; } = new();
 
     /// <summary>
     /// Dispatches a batch of events, or a replay notification, to a reducer.
@@ -70,11 +68,11 @@ internal sealed class ReducerDispatcher(
         {
             if (string.IsNullOrEmpty(operation.Partition))
             {
-                _stateCache.ForgetAll(handler.Id);
+                StateCache.ForgetAll(handler.Id);
             }
             else
             {
-                _stateCache.Forget(handler.Id, operation.Partition);
+                StateCache.Forget(handler.Id, operation.Partition);
             }
 
             await HandleReplayNotification(handler, @namespace, operation.ReplayState, operation.Partition);
@@ -145,7 +143,7 @@ internal sealed class ReducerDispatcher(
         {
             if (outcomes[index].State == ObservationState.Success)
             {
-                _stateCache.Set(handler.Id, partitions[index].Partition ?? string.Empty, outcomes[index].ReadModelState);
+                StateCache.Set(handler.Id, partitions[index].Partition ?? string.Empty, outcomes[index].ReadModelState);
             }
         }
 
@@ -172,7 +170,7 @@ internal sealed class ReducerDispatcher(
         {
             foreach (var discarded in partitions)
             {
-                _stateCache.Forget(handler.Id, discarded.Partition ?? string.Empty);
+                StateCache.Forget(handler.Id, discarded.Partition ?? string.Empty);
             }
         }
 
@@ -189,11 +187,11 @@ internal sealed class ReducerDispatcher(
                 await using var serviceProviderScope = serviceProvider.CreateAsyncScope();
                 identityProvider.SetCurrentIdentity(Identity.System);
                 var initialStateJson = partition.InitialState;
-                if (partition.InitialStateUnchanged && !_stateCache.TryGet(handler.Id, partitionKey, out initialStateJson))
+                if (partition.InitialStateUnchanged && !StateCache.TryGet(handler.Id, partitionKey, out initialStateJson))
                 {
                     // The kernel believes we hold the state, but we do not (evicted, restarted or never cached). Failing clears
                     // the kernel's record of it, so the redelivery carries the full state.
-                    _stateCache.Forget(handler.Id, partitionKey);
+                    StateCache.Forget(handler.Id, partitionKey);
                     return PartitionOutcome.Failed(partitionKey, new InvalidOperationException($"The kernel sent the state of partition '{partitionKey}' as unchanged, but reducer '{handler.Id}' has no cached state for it. The state is requested in full on redelivery."));
                 }
 
@@ -204,14 +202,14 @@ internal sealed class ReducerDispatcher(
 
                 if (reduceResult.RetryAfter is { } retryAfter)
                 {
-                    _stateCache.Forget(handler.Id, partitionKey);
+                    StateCache.Forget(handler.Id, partitionKey);
                     return new(partitionKey, ObservationState.Deferred, EventSequenceNumber.Unavailable, [], string.Empty) { RetryAfter = retryAfter };
                 }
 
                 if (reduceResult.IsSuccess && cancellationToken.IsCancellationRequested)
                 {
                     // Cancelled while reducing: the reply is dropped, so the state must not be remembered either.
-                    _stateCache.Forget(handler.Id, partitionKey);
+                    StateCache.Forget(handler.Id, partitionKey);
                     return new(partitionKey, ObservationState.Success, reduceResult.LastSuccessfullyObservedEvent, [], string.Empty);
                 }
 
@@ -224,7 +222,7 @@ internal sealed class ReducerDispatcher(
                     };
                 }
 
-                _stateCache.Forget(handler.Id, partitionKey);
+                StateCache.Forget(handler.Id, partitionKey);
 
                 if (reduceResult.Error is { } reduceError && reduceError.IsInterruptedByShutdown(cancellationToken))
                 {
@@ -238,7 +236,7 @@ internal sealed class ReducerDispatcher(
             }
             catch (Exception ex)
             {
-                _stateCache.Forget(handler.Id, partitionKey);
+                StateCache.Forget(handler.Id, partitionKey);
                 if (ex.IsInterruptedByShutdown(cancellationToken))
                 {
                     logger.ReducingInterruptedByShutdown(ex, firstEvent, lastEvent, handler.Id);
@@ -309,7 +307,7 @@ internal sealed class ReducerDispatcher(
         var partitions = operation.PartitionsOf();
         foreach (var partition in partitions)
         {
-            _stateCache.Forget(handler.Id, partition.Partition ?? string.Empty);
+            StateCache.Forget(handler.Id, partition.Partition ?? string.Empty);
         }
 
         publish(operation.Partitions.Count > 0
