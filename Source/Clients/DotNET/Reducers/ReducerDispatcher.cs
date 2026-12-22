@@ -55,6 +55,7 @@ internal sealed class ReducerDispatcher(
     /// <param name="operation">The <see cref="ReduceOperationMessage"/> to dispatch.</param>
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the events are delivered for.</param>
     /// <param name="publish">Callback for publishing the <see cref="ReducerResult"/> of the batch; returns whether the reply was admitted for sending.</param>
+    /// <param name="stream">The number of the stream that delivered the operation. A replacement stream must have a higher number.</param>
     /// <param name="cancellationToken">Cancelled when the delivery should stop, for example because the client is shutting down.</param>
     /// <returns>Awaitable task.</returns>
     public async Task Dispatch(
@@ -62,17 +63,18 @@ internal sealed class ReducerDispatcher(
         ReduceOperationMessage operation,
         EventStoreNamespaceName @namespace,
         Func<ReducerResult, bool> publish,
+        long stream = 0,
         CancellationToken cancellationToken = default)
     {
         if (operation.ReplayState != ReplayState.None)
         {
             if (string.IsNullOrEmpty(operation.Partition))
             {
-                StateCache.ForgetAll(handler.Id);
+                StateCache.ForgetAll(stream, handler.Id);
             }
             else
             {
-                StateCache.Forget(handler.Id, operation.Partition);
+                StateCache.Forget(stream, handler.Id, operation.Partition);
             }
 
             await HandleReplayNotification(handler, @namespace, operation.ReplayState, operation.Partition);
@@ -143,7 +145,7 @@ internal sealed class ReducerDispatcher(
         {
             if (outcomes[index].State == ObservationState.Success)
             {
-                StateCache.Set(handler.Id, partitions[index].Partition ?? string.Empty, outcomes[index].ReadModelState);
+                StateCache.Set(stream, handler.Id, partitions[index].Partition ?? string.Empty, outcomes[index].ReadModelState);
             }
         }
 
@@ -170,7 +172,7 @@ internal sealed class ReducerDispatcher(
         {
             foreach (var discarded in partitions)
             {
-                StateCache.Forget(handler.Id, discarded.Partition ?? string.Empty);
+                StateCache.Forget(stream, handler.Id, discarded.Partition ?? string.Empty);
             }
         }
 
@@ -187,11 +189,11 @@ internal sealed class ReducerDispatcher(
                 await using var serviceProviderScope = serviceProvider.CreateAsyncScope();
                 identityProvider.SetCurrentIdentity(Identity.System);
                 var initialStateJson = partition.InitialState;
-                if (partition.InitialStateUnchanged && !StateCache.TryGet(handler.Id, partitionKey, out initialStateJson))
+                if (partition.InitialStateUnchanged && !StateCache.TryGet(stream, handler.Id, partitionKey, out initialStateJson))
                 {
                     // The kernel believes we hold the state, but we do not (evicted, restarted or never cached). Failing clears
                     // the kernel's record of it, so the redelivery carries the full state.
-                    StateCache.Forget(handler.Id, partitionKey);
+                    StateCache.Forget(stream, handler.Id, partitionKey);
                     return PartitionOutcome.Failed(partitionKey, new InvalidOperationException($"The kernel sent the state of partition '{partitionKey}' as unchanged, but reducer '{handler.Id}' has no cached state for it. The state is requested in full on redelivery."));
                 }
 
@@ -202,14 +204,14 @@ internal sealed class ReducerDispatcher(
 
                 if (reduceResult.RetryAfter is { } retryAfter)
                 {
-                    StateCache.Forget(handler.Id, partitionKey);
+                    StateCache.Forget(stream, handler.Id, partitionKey);
                     return new(partitionKey, ObservationState.Deferred, EventSequenceNumber.Unavailable, [], string.Empty) { RetryAfter = retryAfter };
                 }
 
                 if (reduceResult.IsSuccess && cancellationToken.IsCancellationRequested)
                 {
                     // Cancelled while reducing: the reply is dropped, so the state must not be remembered either.
-                    StateCache.Forget(handler.Id, partitionKey);
+                    StateCache.Forget(stream, handler.Id, partitionKey);
                     return new(partitionKey, ObservationState.Success, reduceResult.LastSuccessfullyObservedEvent, [], string.Empty);
                 }
 
@@ -222,7 +224,7 @@ internal sealed class ReducerDispatcher(
                     };
                 }
 
-                StateCache.Forget(handler.Id, partitionKey);
+                StateCache.Forget(stream, handler.Id, partitionKey);
 
                 if (reduceResult.Error is { } reduceError && reduceError.IsInterruptedByShutdown(cancellationToken))
                 {
@@ -236,7 +238,7 @@ internal sealed class ReducerDispatcher(
             }
             catch (Exception ex)
             {
-                StateCache.Forget(handler.Id, partitionKey);
+                StateCache.Forget(stream, handler.Id, partitionKey);
                 if (ex.IsInterruptedByShutdown(cancellationToken))
                 {
                     logger.ReducingInterruptedByShutdown(ex, firstEvent, lastEvent, handler.Id);
@@ -300,14 +302,15 @@ internal sealed class ReducerDispatcher(
     /// <param name="operation">The rejected delivery.</param>
     /// <param name="rejection">Why the delivery did not start.</param>
     /// <param name="publish">Callback for publishing the result.</param>
-    public void Reject(IReducerHandler handler, ReduceOperationMessage operation, DeliveryRejection rejection, Action<ReducerResult> publish)
+    /// <param name="stream">The number of the stream that delivered the operation.</param>
+    public void Reject(IReducerHandler handler, ReduceOperationMessage operation, DeliveryRejection rejection, Action<ReducerResult> publish, long stream = 0)
     {
         var reason = rejection == DeliveryRejection.Stale ? StaleReason : QueueFullReason;
         var retryAfter = rejection == DeliveryRejection.Stale ? _staleRetryAfter : _queueFullRetryAfter;
         var partitions = operation.PartitionsOf();
         foreach (var partition in partitions)
         {
-            StateCache.Forget(handler.Id, partition.Partition ?? string.Empty);
+            StateCache.Forget(stream, handler.Id, partition.Partition ?? string.Empty);
         }
 
         publish(operation.Partitions.Count > 0

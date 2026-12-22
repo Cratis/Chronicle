@@ -16,7 +16,7 @@ public class and_a_refused_reply_would_not_fit_in_the_state_cache : given.all_de
     void Establish()
     {
         _stateCache = new(1);
-        _stateCache.Set("other-reducer", "partition", OtherState);
+        _stateCache.Set(0, "other-reducer", "partition", OtherState);
         _handler.OnNext(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<object?>(), Arg.Any<IServiceProvider>())
             .Returns(new ReduceResult(new State("reduced"), 1, [], string.Empty));
         _dispatcher = new(
@@ -36,7 +36,7 @@ public class and_a_refused_reply_would_not_fit_in_the_state_cache : given.all_de
     async Task Because()
     {
         await _dispatcher.Dispatch(_handler, OperationWith(1), "ns", _ => false);
-        _stateCache.TryGet("other-reducer", "partition", out _remembered);
+        _stateCache.TryGet(0, "other-reducer", "partition", out _remembered);
     }
 
     [Fact] void should_keep_the_state_of_the_other_reducer() => _remembered.ShouldEqual(OtherState);

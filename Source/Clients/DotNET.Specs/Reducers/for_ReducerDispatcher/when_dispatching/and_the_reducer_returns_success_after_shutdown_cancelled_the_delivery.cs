@@ -36,7 +36,7 @@ public class and_the_reducer_returns_success_after_shutdown_cancelled_the_delive
 
     async Task Because()
     {
-        var delivery = _dispatcher.Dispatch(_reducerHandler, OperationWith(3, 4), "ns", Publish, _shutdown.Token);
+        var delivery = _dispatcher.Dispatch(_reducerHandler, OperationWith(3, 4), "ns", Publish, cancellationToken: _shutdown.Token);
         await _entered.Task.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System);
         await _shutdown.CancelAsync();
         _release.TrySetResult();

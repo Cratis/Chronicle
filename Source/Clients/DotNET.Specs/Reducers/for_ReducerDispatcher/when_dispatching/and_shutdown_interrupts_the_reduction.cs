@@ -21,7 +21,7 @@ public class and_shutdown_interrupts_the_reduction : given.a_reducer_dispatcher
             });
     }
 
-    async Task Because() => await _dispatcher.Dispatch(_handler, OperationWith(3, 4), "ns", Publish, _shutdown.Token);
+    async Task Because() => await _dispatcher.Dispatch(_handler, OperationWith(3, 4), "ns", Publish, cancellationToken: _shutdown.Token);
 
     void Destroy() => _shutdown.Dispose();
 

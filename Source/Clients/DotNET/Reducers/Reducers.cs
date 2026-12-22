@@ -54,6 +54,7 @@ public partial class Reducers : IReducers
     TaskCompletionSource? _registrationPass;
     bool _registered;
     bool _released;
+    long _lastStream;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Reducers"/> class.
@@ -841,6 +842,7 @@ public partial class Reducers : IReducers
 
         var registration = CreateRegistration(handler);
         ConnectionId connectionId = registration.ConnectionId;
+        var stream = Interlocked.Increment(ref _lastStream);
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
         var messages = new SerializedMessages<ReducerMessage>(new(new(registration)));
@@ -868,7 +870,7 @@ public partial class Reducers : IReducers
 
                 async Task Dispatch(CancellationToken deliveryToken)
                 {
-                    await ObserverMethod(messages, handler, events, deliveryToken);
+                    await ObserverMethod(messages, handler, events, stream, deliveryToken);
                     _logger.EventHandlingCompleted(handler.Id);
                 }
 
@@ -885,7 +887,7 @@ public partial class Reducers : IReducers
                     }
 
                     _logger.ReducerDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
-                    _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)));
+                    _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)), stream);
                     return Task.CompletedTask;
                 }
             })
@@ -1131,8 +1133,8 @@ public partial class Reducers : IReducers
         }
     }
 
-    Task ObserverMethod(SerializedMessages<ReducerMessage> messages, IReducerHandler handler, ReduceOperationMessage operation, CancellationToken cancellationToken) =>
-        _dispatcher.Dispatch(handler, operation, _eventStore.Namespace, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)), cancellationToken);
+    Task ObserverMethod(SerializedMessages<ReducerMessage> messages, IReducerHandler handler, ReduceOperationMessage operation, long stream, CancellationToken cancellationToken) =>
+        _dispatcher.Dispatch(handler, operation, _eventStore.Namespace, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)), stream, cancellationToken);
 
     Task RunDelivery(Func<CancellationToken, Task> dispatch, CancellationToken cancellationToken) =>
         DeliveryShutdown is { } shutdown ? shutdown.Run(dispatch, cancellationToken) : dispatch(cancellationToken);

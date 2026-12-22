@@ -40,7 +40,7 @@ public class and_the_reduction_fails_while_the_client_is_running : given.a_reduc
     {
         using var root = new Activity("caller").Start();
         _trace = root.TraceId;
-        await _dispatcher.Dispatch(_handler, OperationWith(3, 4), "ns", Publish, CancellationToken.None);
+        await _dispatcher.Dispatch(_handler, OperationWith(3, 4), "ns", Publish, cancellationToken: CancellationToken.None);
     }
 
     void Destroy() => _listener.Dispose();
