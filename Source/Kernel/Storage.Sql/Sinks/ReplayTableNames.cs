@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Cratis.Arc.EntityFrameworkCore;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 
@@ -40,6 +41,21 @@ internal static class ReplayTableNames
     /// <param name="name">The name to check.</param>
     /// <returns>True if no database shortens the name, false if PostgreSQL would.</returns>
     public static bool FitsEveryDatabase(string name) => Encoding.UTF8.GetByteCount(name) <= PrimaryKeyNames.PostgreSqlMaxIdentifierBytes;
+
+    /// <summary>
+    /// Finds another registered container whose physical live or replay table has this PostgreSQL name.
+    /// </summary>
+    /// <param name="container">The logical container being operated on.</param>
+    /// <param name="table">The physical table whose ownership is in question.</param>
+    /// <param name="registered">The registered read models to check.</param>
+    /// <returns>The first owner, or null if no other container owns the table.</returns>
+    public static ReadModelDefinition? PhysicalOwnerOf(string container, string table, IEnumerable<ReadModelDefinition> registered) =>
+        registered.FirstOrDefault(definition =>
+        {
+            var other = definition.ContainerName.Value;
+            return other != container && (PrimaryKeyNames.TableIdentifier(DatabaseType.PostgreSql, other) == table
+                || For(DatabaseType.PostgreSql, other) == table);
+        });
 
     static string Bounded(DatabaseType databaseType, string name)
     {

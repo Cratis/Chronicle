@@ -3,7 +3,10 @@
 
 using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -19,7 +22,37 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// </content>
 public partial class Sink
 {
-    async Task PerformRenameSwap(ReplayContext context)
+    enum ReplayTableState
+    {
+        Available = 0,
+        Completed = 1,
+        Missing = 2
+    }
+
+    async Task<ReplayTableState> GetReplayTableState(ReplayContext context, string replayTable)
+    {
+        if (replayTable == ReplayContainerNames.ReplayFor(_tableName))
+        {
+            return ReplayTableState.Available;
+        }
+
+        // Check on the primary: opening the replay table could recreate it after the swap committed.
+        await using var scope = await OpenScope(_tableName, ConnectionPurpose.Schema);
+        await scope.DbContext.EnsureReplayPromotions();
+        var tableExists = await TableMigrator<ReadModelDbContext>.TableExists(scope.DbContext, replayTable);
+        var marker = PromotionMarker(context.RevertContainerName.Value);
+        if (await SwapHasCommitted(scope.DbContext, marker))
+        {
+            return ReplayTableState.Completed;
+        }
+
+        return tableExists ? ReplayTableState.Available : ReplayTableState.Missing;
+    }
+
+    ReplayPromotion PromotionMarker(string revertName, string? backupTableName = null) =>
+        new(ReplayPromotion.IdentifierFor(_tableName, revertName), _tableName, revertName, backupTableName);
+
+    async Task PerformRenameSwap(ReplayContext context, ReadModelDefinition[] registered)
     {
         var replayName = await ReplayTableName();
 
@@ -36,8 +69,12 @@ public partial class Sink
 
         // Where an earlier release put a backup of the same logical name. It differs only for a shortened name.
         var truncatedRevert = PrimaryKeyNames.TableIdentifier(databaseType, revertName);
-        var marker = new ReplayPromotion(ReplayPromotion.IdentifierFor(_tableName, revertName), _tableName, revertName, physicalRevert);
-        var promotion = new ReplayTablePromotion(replayName, revertName, physicalRevert, truncatedRevert, databaseType, replayHasRows, marker);
+        var reachesOwnTable = truncatedRevert == PrimaryKeyNames.TableIdentifier(databaseType, _tableName)
+            || truncatedRevert == PrimaryKeyNames.TableIdentifier(databaseType, replayName);
+        var reachesAnotherTable = truncatedRevert != revertName
+            && ReplayTableNames.PhysicalOwnerOf(_tableName, truncatedRevert, registered) is not null;
+        var marker = PromotionMarker(revertName, physicalRevert);
+        var promotion = new ReplayTablePromotion(replayName, revertName, physicalRevert, truncatedRevert, databaseType, replayHasRows, marker, reachesOwnTable || reachesAnotherTable);
         var recoveryName = $"chronicle_replay_backup_{Guid.NewGuid():N}";
         var preservedLegacyBackup = false;
 
@@ -83,7 +120,7 @@ public partial class Sink
     /// <exception cref="UnverifiedReplayBackup">An existing backup cannot be distinguished from a legacy half-swap.</exception>
     async Task<bool> PromoteReplayTable(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion, string recoveryName)
     {
-        var (replayName, _, physicalRevert, truncatedRevert, databaseType, replayHasRows, marker) = promotion;
+        var (replayName, _, physicalRevert, truncatedRevert, databaseType, replayHasRows, marker, _) = promotion;
         if (!replayHasRows)
         {
             // No backup is touched on this path, so its ownership cannot block an empty replay.
@@ -91,6 +128,11 @@ public partial class Sink
             if (await AppliedPositionsExist(scope.DbContext))
             {
                 await PositionsOf(scope.DbContext, replayName).Clear();
+            }
+
+            if (replayName != ReplayContainerNames.ReplayFor(_tableName))
+            {
+                await RecordPromotion(scope.DbContext, marker with { BackupTableName = null });
             }
 
             return false;
@@ -136,11 +178,10 @@ public partial class Sink
     async Task<bool> PreserveLegacyBackup(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion, string recoveryName)
     {
         var database = scope.DbContext.Database;
-        var (replayName, _, physicalRevert, truncatedRevert, databaseType, _, _) = promotion;
+        var (_, _, physicalRevert, truncatedRevert, databaseType, _, _, legacyNameReachesReadModelTable) = promotion;
 
-        // A name can truncate to the live or replay table itself, which is no backup to rescue.
-        if (truncatedRevert == PrimaryKeyNames.TableIdentifier(databaseType, _tableName)
-            || truncatedRevert == PrimaryKeyNames.TableIdentifier(databaseType, replayName))
+        // A name can truncate to a live or replay table, which is no backup to rescue.
+        if (legacyNameReachesReadModelTable)
         {
             return false;
         }
@@ -172,7 +213,7 @@ public partial class Sink
 
     async Task<bool> IsUnverifiableBackup(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion)
     {
-        var (_, revertName, _, truncatedRevert, databaseType, _, _) = promotion;
+        var (_, revertName, _, truncatedRevert, databaseType, _, _, _) = promotion;
         if (truncatedRevert == revertName || !await TableExists(scope.DbContext.Database, databaseType, _tableName))
         {
             return true;
@@ -190,8 +231,12 @@ public partial class Sink
     {
         // Retain older completion rows until their logical backups are pruned, but transfer ownership
         // of a colliding physical table. Pruning the old name must not drop the newly created backup.
-        await context.ReplayPromotions.Where(promotion => promotion.BackupTableName == marker.BackupTableName)
-            .ExecuteUpdateAsync(properties => properties.SetProperty(promotion => promotion.BackupTableName, (string?)null));
+        if (marker.BackupTableName is not null)
+        {
+            await context.ReplayPromotions.Where(promotion => promotion.BackupTableName == marker.BackupTableName)
+                .ExecuteUpdateAsync(properties => properties.SetProperty(promotion => promotion.BackupTableName, (string?)null));
+        }
+
         context.ReplayPromotions.Add(marker);
         try
         {
@@ -262,5 +307,6 @@ public partial class Sink
         string TruncatedRevert,
         DatabaseType DatabaseType,
         bool ReplayHasRows,
-        ReplayPromotion Marker);
+        ReplayPromotion Marker,
+        bool LegacyNameReachesReadModelTable);
 }
