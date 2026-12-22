@@ -7,13 +7,17 @@ namespace Cratis.Chronicle.Reactors.SideEffects;
 /// The exception that is thrown when the kernel's capabilities are not established and the reactor's returned events cannot be keyed by their delivery.
 /// Nothing was sent or appended.
 /// </summary>
+/// <remarks>
+/// Retrying the delivery does not repeat the compatibility check. A retry can succeed only once a connect or reconnect establishes the kernel's capabilities.
+/// The partition can be quarantined if it exhausts its retries first.
+/// </remarks>
 public class ReactorEffectKeysNotEstablished : Exception
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="ReactorEffectKeysNotEstablished"/> class.
     /// </summary>
     public ReactorEffectKeysNotEstablished()
-        : base("The Chronicle kernel's capabilities are not established on the current connection, so the events the reactor returned cannot be keyed by their delivery. Nothing was sent or appended; the delivery fails and is retried.")
+        : base("The Chronicle kernel's capabilities are not established on the current connection, so nothing was sent or appended. A retry can succeed only once a connect or reconnect establishes the kernel's capabilities. The partition can be quarantined if it exhausts its retries first.")
     {
     }
 }

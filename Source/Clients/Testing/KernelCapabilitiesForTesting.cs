@@ -39,7 +39,7 @@ public sealed class KernelCapabilitiesForTesting
     }
 
     /// <summary>
-    /// Models a skipped or failed compatibility check. Capability-gated operations fail closed.
+    /// Models a compatibility check that has not established the kernel's capabilities. Capability-gated operations fail closed.
     /// </summary>
     public void Unknown()
     {
