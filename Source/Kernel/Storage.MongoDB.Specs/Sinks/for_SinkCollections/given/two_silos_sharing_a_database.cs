@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.MongoDB.Generations.Bindings;
 using Cratis.Chronicle.Storage.ReadModels;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -28,6 +29,11 @@ public abstract class two_silos_sharing_a_database(MongoDBFixture fixture) : IAs
     protected SinkCollections FirstSilo { get; private set; } = default!;
     protected SinkCollections SecondSilo { get; private set; } = default!;
 
+    /// <summary>
+    /// Gets the generation claims the first silo looks up before it changes a collection.
+    /// </summary>
+    protected virtual IGenerationContainerClaims? FirstSiloClaims => null;
+
     /// <inheritdoc/>
     public async ValueTask InitializeAsync()
     {
@@ -44,7 +50,7 @@ public abstract class two_silos_sharing_a_database(MongoDBFixture fixture) : IAs
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema>(),
             []);
-        FirstSilo = new SinkCollections(readModel, Database);
+        FirstSilo = new SinkCollections(readModel, Database, logger: null, writes: null, generationClaims: FirstSiloClaims);
         SecondSilo = new SinkCollections(readModel, Database);
 
         await Database.GetCollection<BsonDocument>(ContainerName).InsertOneAsync(new BsonDocument { { "_id", "thing" }, { "version", "before" } });

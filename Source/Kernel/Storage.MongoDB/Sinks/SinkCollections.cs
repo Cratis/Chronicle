@@ -372,14 +372,22 @@ public class SinkCollections(
             return true;
         }
 
-        await ThrowIfPromotingCollectionChanged(claimed);
         try
         {
+            await ThrowIfPromotingCollectionChanged(claimed);
             await Rename(PromotingCollectionName, _names.Primary);
         }
         catch (MongoCommandException exception) when (exception.Code == NamespaceExists)
         {
             return false;
+        }
+        catch (Exception exception) when (exception is SinkCollectionOperationRefused or MongoCommandException { Code: NamespaceNotFound })
+        {
+            // The other silo can also finish between the check above and the rename; the claimed collection is then gone.
+            if (!IsPromoted(await PromotionState(), claimed))
+            {
+                throw;
+            }
         }
 
         return true;
