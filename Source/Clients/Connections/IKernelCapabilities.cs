@@ -17,7 +17,7 @@ public interface IKernelCapabilities
     IReadOnlyCollection<string> Capabilities { get; }
 
     /// <summary>
-    /// Gets whether the kernel's capabilities were received, rather than left unknown by a skipped or failed check.
+    /// Gets whether the kernel's capabilities were received, rather than left unknown by a skipped or not yet answered check.
     /// Existing implementations expose an already known set by default.
     /// </summary>
     bool CapabilitiesAreKnown => true;

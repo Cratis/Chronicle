@@ -195,7 +195,8 @@ internal sealed class Projections(
         {
             Identifier = p.Identifier,
             ContainerName = p.ContainerName.Value,
-            Declaration = p.Declaration
+            Declaration = p.Declaration,
+            DeclarationUnavailableReason = p.DeclarationUnavailableReason ?? string.Empty
         }).ToArray();
     }
 

@@ -62,9 +62,11 @@ Use these references for Chronicle-only specs. `Cratis.Chronicle.Testing` brings
 
 ### Application hosts that reference Testing
 
-If your application host references `Cratis.Chronicle.Testing`, register the Chronicle client as usual. Testing keeps kernel commands and queries out of the application's Arc endpoints without changing application commands, queries, or authorization policies. Registration order between Arc and Chronicle does not matter.
+The Testing packages belong in test projects. Do not reference them from production builds.
 
-A dependency-injection container that also hosts the kernel keeps its kernel commands and queries. The kernel still needs them to dispatch its own work through Arc. This includes the in-process silo used by the xUnit fixtures. Chronicle identifies that host through the kernel's administrator authorization policy, regardless of registration order.
+As a safeguard, a host that does reference `Cratis.Chronicle.Testing` does not expose the kernel's commands or queries through its Arc endpoints, even if it doesn't register the Chronicle client. Only hosts that run the Chronicle kernel opt in to its artifacts. Application commands, queries, and authorization policies are unchanged.
+
+A dependency-injection container that also hosts the kernel keeps its kernel commands and queries. The kernel still needs them to dispatch its own work through Arc. This includes the in-process silo used by the xUnit fixtures. The Chronicle client also uses the kernel's administrator authorization policy to recognize a shared kernel host, regardless of registration order.
 
 For custom Arc providers, register individual `ICommandHandlerProvider` and `IQueryPerformerProvider` implementations. Do not replace the `IInstancesOf<ICommandHandlerProvider>` or `IInstancesOf<IQueryPerformerProvider>` collections. Testing rejects a replacement during client registration if it is already present, or at host startup if added afterward. The error explains how to register individual providers instead.
 

@@ -45,7 +45,7 @@ public class when_measuring_reads_and_retries : given.a_resolve_futures_step
 
     IProjection ChildFor(ProjectionFuture future, string? outcome)
     {
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.Parent.Returns(_projection);
         child.Path.Returns((ProjectionPath)"children");
         child.ChildrenPropertyPath.Returns(future.ChildPath);

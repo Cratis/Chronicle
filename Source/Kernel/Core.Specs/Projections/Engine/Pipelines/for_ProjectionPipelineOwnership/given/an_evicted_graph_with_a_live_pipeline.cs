@@ -36,7 +36,7 @@ public class an_evicted_graph_with_a_live_pipeline : for_ProjectionsManager.give
         _projectionFactory.Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ReadModelDefinition>()).Returns(call =>
         {
             var definition = call.Arg<ProjectionDefinition>();
-            var graph = Substitute.For<IProjection>();
+            var graph = Substitute.For<IProjection>().ReleasingEventsAsStored();
             graph.Identifier.Returns(definition.Identifier);
             graph.EventSequenceId.Returns(definition.EventSequenceId);
             graph.ReadModel.Returns(call.Arg<ReadModelDefinition>());

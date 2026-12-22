@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Text.Json;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.MongoDB.Generations.Fencing;
 using Cratis.Chronicle.Storage.Occurrences;
@@ -42,6 +43,28 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
         var documents = await ReceiptCollection.Find(Builders<BsonDocument>.Filter.In("occurrenceId", ids)).ToListAsync();
 
         return documents.Select(document => JsonSerializer.Deserialize<EffectReceipt>(document["data"].AsString)!).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasAppendedEffectReceiptCovering(IReadOnlyDictionary<EventSequenceId, ulong[]> selected)
+    {
+        using var cursor = await ReceiptCollection
+            .WithReadConcern(ReadConcern.Majority)
+            .WithReadPreference(ReadPreference.Primary)
+            .Find(FilterDefinition<BsonDocument>.Empty).ToCursorAsync();
+        while (await cursor.MoveNextAsync())
+        {
+            foreach (var document in cursor.Current)
+            {
+                var receipt = JsonSerializer.Deserialize<EffectReceipt>(document["data"].AsString) ?? throw new InvalidEffectReceipt("The stored effect receipt is missing.");
+                if (receipt.CoversAny(selected))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <inheritdoc/>

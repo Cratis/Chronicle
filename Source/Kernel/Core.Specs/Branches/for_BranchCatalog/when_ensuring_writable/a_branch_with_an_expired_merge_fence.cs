@@ -15,7 +15,7 @@ public class a_branch_with_an_expired_merge_fence : given.a_branch_catalog
     {
         await StartSimulation();
         await _catalog.BeginMerge(_scope);
-        _clock.Now += BranchCatalog.MergeFenceLifetime;
+        _clock.Advance(BranchCatalog.MergeFenceLifetime);
     }
 
     async Task Because() => _writable = await _catalog.EnsureWritable(_scope, EventSequenceId.Log);

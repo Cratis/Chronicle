@@ -34,7 +34,7 @@ public class a_resolver : Specification
             },
             []);
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns((ProjectionId)Guid.NewGuid().ToString());
         _projection.ReadModel.Returns(_model);
         _eventValueProviderResolvers = Substitute.For<IEventValueProviderExpressionResolvers>();

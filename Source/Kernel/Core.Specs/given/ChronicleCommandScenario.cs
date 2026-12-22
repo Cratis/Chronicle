@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Security.Claims;
+using Cratis.Arc;
 using Cratis.Arc.Authorization;
 using Cratis.Arc.Testing.Commands;
 using Cratis.Arc.Validation;
@@ -46,6 +47,9 @@ public static class ChronicleCommandScenario
     public static CommandScenario<TCommand> For<TCommand>(bool isAdministrator = true)
     {
         var scenario = new CommandScenario<TCommand>();
+
+        // The kernel assembly requires hosts to opt in to its commands. Without this the pipeline finds no handler.
+        scenario.Services.Configure<ArcOptions>(_ => _.Artifacts.Include(typeof(WellKnownServices).Assembly));
         scenario.Services.AddSingleton<IDiscoverableValidators>(
             new DiscoverableValidators(new global::Cratis.Types.Types()));
 

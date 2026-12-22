@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Projections;
+using MongoDB.Bson.Serialization.Attributes;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Projections.Definitions;
 
@@ -30,4 +31,10 @@ public class FromEveryDefinition
     /// Gets or sets whether properties should be auto-mapped from events.
     /// </summary>
     public Concepts.Projections.Definitions.AutoMap AutoMap { get; set; } = Concepts.Projections.Definitions.AutoMap.Inherit;
+
+    /// <summary>
+    /// Gets or sets whether a root join-only event that matches no read model applies only the every-event mappings.
+    /// </summary>
+    [BsonIgnoreIfDefault]
+    public bool UnmatchedJoinFallback { get; set; }
 }
