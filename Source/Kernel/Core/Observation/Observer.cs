@@ -1103,8 +1103,7 @@ public partial class Observer(
         bool recovering = false,
         bool reactivateRetired = true,
         bool automatic = false,
-        EventGenerationDelivery generationDelivery = EventGenerationDelivery.Compatibility,
-        WebhookReactivationTick? reactivationTick = null)
+        EventGenerationDelivery generationDelivery = EventGenerationDelivery.Compatibility)
         where TObserverSubscriber : IObserverSubscriber
     {
         await using var admission = await AdmitRehearsalObserverStart();
@@ -1192,18 +1191,11 @@ public partial class Observer(
             {
                 await SetUpSubscription<TObserverSubscriber>(type, eventTypes, siloAddress, subscriberArgs, isReplayable, filters, generationDelivery);
 
-                // Automatic and recovering calls have returned above, so only an explicit registration and its retry get here.
-                PendingWebhookReactivation? reactivation = clearingWebhookRetirement
-                    ? new(State.AlertLifecycleId, reactivationTick?.Delay ?? _minimumReactivationDelay)
-                    : null;
-                if (!await ValidateStoredWebhookTarget(reactivation))
-                {
-                    if (reactivationTick is not null) await UnsubscribeWhenWebhookIsNoLongerActive();
-                    return;
-                }
-                if (reactivationTick is not null && !await ConfirmWebhookBeforeClearingRetirement(reactivationTick)) return;
+                // Automatic and recovering calls have returned above, so only an explicit registration, or the manager's
+                // retry of one, gets here.
+                Guid? reactivation = clearingWebhookRetirement ? State.AlertLifecycleId : null;
+                if (!await ValidateStoredWebhookTarget(reactivation)) return;
                 if (clearingWebhookRetirement) await BeginAlertLifecycle();
-                if (reactivationTick is not null && !await ConfirmWebhookAfterClearingRetirement(reactivationTick, siloAddress)) return;
             }
 
             if (recovering)

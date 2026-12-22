@@ -37,7 +37,12 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
     protected static readonly ReplayEpoch _replay = new(Guid.NewGuid());
     static readonly WebhookRetirement _fault = new("https://receiver.example", DateTimeOffset.UnixEpoch);
     protected readonly TestKitSilo _managerSilo = new();
+    protected static readonly EventStoreNamespaceName _otherNamespace = "other-namespace";
     protected readonly List<EventSequenceNumber> _delivered = [];
+    protected readonly List<(WebhookId WebhookId, EventStoreNamespaceName Namespace, Guid LifecycleId)> _retries = [];
+    protected readonly IObserver _otherObserver = Substitute.For<IObserver>();
+    protected INamespaces _managerNamespaces;
+    int _deliveredRetries;
     readonly TestKitSilo _jobSilo = new();
     readonly TestKitSilo _stepSilo = new();
     protected IReadOnlyCollection<OpenIncident> _openIncidents = [];
@@ -68,8 +73,17 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
             ["Event1", "Event2"],
             new("https://receiver.example/hook", WebhookAuthorization.None, new Dictionary<string, string>()));
         _eventStoreStorage.Webhooks.Get(Arg.Any<WebhookId>()).Returns(_definition);
-        var namespaces = Substitute.For<INamespaces>();
-        namespaces.GetAll().Returns([_observerKey.Namespace]);
+        _managerNamespaces = Substitute.For<INamespaces>();
+        _managerNamespaces.GetAll().Returns([_observerKey.Namespace]);
+        var webhookGrain = Substitute.For<IWebhook>();
+        webhookGrain.GetDefinition().Returns(_definition);
+
+        // The observer only records what it asks of the manager; each spec decides whether a request arrives.
+        var observedManager = Substitute.For<IWebhooks>();
+        observedManager.When(manager => manager.RetryReactivation(Arg.Any<WebhookId>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<Guid>()))
+            .Do(call => _retries.Add((call.Arg<WebhookId>(), call.Arg<EventStoreNamespaceName>(), call.Arg<Guid>())));
+        _silo.AddProbe(_ => observedManager);
+
         var proxy = Substitute.For<IObserver>();
         proxy.GetInformation().Returns(_ => _observer.GetInformation());
         proxy.GetSubscription().Returns(_ => _observer.GetSubscription());
@@ -77,9 +91,9 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
             .Returns(call => _observer.CanResumeFailedPartition(call.ArgAt<Key>(0), call.ArgAt<FailedPartitionId?>(1), call.ArgAt<Guid?>(2)));
         proxy.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), null, true, null, true, false)
             .Returns(call => _observer.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, call.Arg<EventTypeSet>(), SiloAddress.Zero));
-        _managerSilo.AddProbe(_ => namespaces);
-        _managerSilo.AddProbe(_ => proxy);
-        _managerSilo.AddProbe(_ => Substitute.For<IWebhook>());
+        _managerSilo.AddProbe(_ => _managerNamespaces);
+        _managerSilo.AddProbe(key => key.ToString().Contains(_otherNamespace.Value) ? _otherObserver : proxy);
+        _managerSilo.AddProbe(_ => webhookGrain);
         _managerSilo.AddService(Substitute.For<ILocalSiloDetails>());
         _managerSilo.AddService(NullLogger<WebhookManager>.Instance);
         _managerSilo.AddService(_webhookTargetPolicy);
@@ -109,7 +123,7 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
 
     protected async Task Reregister()
     {
-        _manager ??= await _managerSilo.CreateGrainAsync<WebhookManager>(_observerKey.EventStore.Value);
+        await ActivateManager();
         var factory = Substitute.For<IGrainFactory>();
         factory.GetGrain<IWebhooks>(_observerKey.EventStore.Value).Returns(_manager);
         var reactor = new WebhookReactor(factory, NullLogger<WebhookReactor>.Instance);
@@ -118,6 +132,31 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
 
     protected Task TickReactivation(TimeSpan period) =>
         _observer.ReceiveReminder(_reminderName, new TickStatus(DateTime.UtcNow, period, DateTime.UtcNow));
+
+    protected async Task TickAndDeliverRetry(TimeSpan period)
+    {
+        await TickReactivation(period);
+        await DeliverRetries();
+    }
+
+    protected async Task DeliverRetries()
+    {
+        await ActivateManager();
+        foreach (var (webhookId, namespaceName, lifecycleId) in _retries.Skip(_deliveredRetries).ToArray())
+        {
+            _deliveredRetries++;
+            await _manager.RetryReactivation(webhookId, namespaceName, lifecycleId);
+        }
+    }
+
+    protected async Task ActivateManager() =>
+        _manager ??= await _managerSilo.CreateGrainAsync<WebhookManager>(_observerKey.EventStore.Value);
+
+    protected void ShouldSchedule(TimeSpan delay) =>
+        _silo.ReminderRegistry.Mock.Verify(registry => registry.RegisterOrUpdateReminder(It.IsAny<GrainId>(), _reminderName, delay, delay), Times.Once);
+
+    protected void ShouldKeepReactivationReminder() =>
+        _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), It.Is<IGrainReminder>(reminder => reminder.ReminderName == _reminderName)), Times.Never);
 
     protected void ShouldRemoveReactivationReminder() =>
         _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), It.Is<IGrainReminder>(reminder => reminder.ReminderName == _reminderName)), Times.Once);

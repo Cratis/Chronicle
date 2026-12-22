@@ -31,6 +31,7 @@ public class when_a_reactivation_reminder_from_an_earlier_retirement_arrives : g
 
     [Fact] void should_keep_the_later_retirement() => _stateStorage.State.WebhookRetirement.ShouldEqual(_laterFault);
     [Fact] void should_remove_the_stale_reminder() => ShouldRemoveReactivationReminder();
+    [Fact] void should_not_ask_the_manager() => _retries.ShouldBeEmpty();
     [Fact] void should_not_establish_live_delivery() => _appendedEventsQueues.DidNotReceive().Subscribe(_observerKey, Arg.Any<EventTypeSet>(), Arg.Any<ObserverFilters?>());
     [Fact] void should_not_deliver_anything() => _delivered.ShouldBeEmpty();
 }

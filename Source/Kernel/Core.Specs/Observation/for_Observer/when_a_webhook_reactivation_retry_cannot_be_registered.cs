@@ -7,11 +7,12 @@ namespace Cratis.Chronicle.Observation.for_Observer;
 
 public class when_a_webhook_reactivation_retry_cannot_be_registered : given.a_gone_retired_webhook_with_a_manager
 {
+    readonly InvalidOperationException _failure = new("Reminder storage unavailable");
     Exception _error;
 
     void Establish() => _silo.ReminderRegistry.Mock
         .Setup(registry => registry.RegisterOrUpdateReminder(It.IsAny<GrainId>(), _reminderName, It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()))
-        .ThrowsAsync(new InvalidOperationException("Reminder storage unavailable"));
+        .ThrowsAsync(_failure);
 
     async Task Because()
     {
@@ -19,6 +20,6 @@ public class when_a_webhook_reactivation_retry_cannot_be_registered : given.a_go
         _error = await Catch.Exception(async () => await Reregister());
     }
 
-    [Fact] void should_fail_the_registration() => _error.ShouldBeOfExactType<InvalidOperationException>();
+    [Fact] void should_fail_the_registration() => _error.ShouldBeSame(_failure);
     [Fact] void should_keep_the_retirement() => _stateStorage.State.WebhookRetirement.ShouldNotBeNull();
 }

@@ -73,6 +73,26 @@ public class Webhooks(
     }
 
     /// <inheritdoc/>
+    public async Task RetryReactivation(WebhookId webhookId, EventStoreNamespaceName namespaceName, Guid lifecycleId)
+    {
+        // Nothing receives the outcome of a one-way call, so a failure is only visible here. The observer asks again.
+        try
+        {
+            var definition = State.Webhooks.FirstOrDefault(_ => _.Identifier == webhookId);
+            if (definition?.IsActive is not true || Concepts.Branches.BranchScope.IsScoped(namespaceName)) return;
+
+            var information = await GetObserver(definition, namespaceName).GetInformation();
+            if (information?.State.WebhookRetirement is null || information.State.AlertLifecycleId != lifecycleId) return;
+
+            await SubscribeIfNotSubscribed(definition, namespaceName, SubscriptionIntent.Registration);
+        }
+        catch (Exception exception)
+        {
+            logger.ReactivationRetryFailed(exception, webhookId, namespaceName);
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task Update(WebhookDefinition definition)
     {
         var webhooks = State.Webhooks.ToList();

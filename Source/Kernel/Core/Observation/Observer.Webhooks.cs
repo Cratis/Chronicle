@@ -13,18 +13,11 @@ public partial class Observer
 {
     bool _storedWebhookPolicyWarningLogged;
 
-    async Task<bool> ValidateStoredWebhookTarget(PendingWebhookReactivation? reactivation = null)
+    async Task<bool> ValidateStoredWebhookTarget(Guid? reactivationLifecycleId = null)
     {
         if (!await IsStoredWebhook())
         {
             return true;
-        }
-
-        // A removal can land while a retired webhook is being reactivated; a removed one is treated like an inactive one.
-        if (reactivation is not null && !await storage.GetEventStore(_observerKey.EventStore).Webhooks.Has((WebhookId)_observerId.Value))
-        {
-            _subscriptionSetupFailed = false;
-            return false;
         }
 
         var definition = await storage.GetEventStore(_observerKey.EventStore).Webhooks.Get((WebhookId)_observerId.Value);
@@ -55,10 +48,10 @@ public partial class Observer
             return true;
         }
 
-        return await RejectStoredWebhookTarget(validation, reactivation);
+        return await RejectStoredWebhookTarget(validation, reactivationLifecycleId);
     }
 
-    async Task<bool> RejectStoredWebhookTarget(WebhookTargetValidation validation, PendingWebhookReactivation? reactivation)
+    async Task<bool> RejectStoredWebhookTarget(WebhookTargetValidation validation, Guid? reactivationLifecycleId)
     {
         if (validation.IsIndeterminate)
         {
@@ -68,7 +61,7 @@ public partial class Observer
                 _subscriptionSetupFailed = true;
             }
 
-            if (reactivation is { } pending) await ArmWebhookReactivation(pending);
+            if (reactivationLifecycleId is { } pending) await ArmWebhookReactivation(pending);
             return false;
         }
 
@@ -84,6 +77,9 @@ public partial class Observer
         {
             await TransitionTo<QuarantinedObserver>();
         }
+
+        // A definitive rejection ends the retries of a deferred reactivation.
+        if (reactivationLifecycleId is { } rejected) await UnregisterReminderNamed(ReactivationReminderName(rejected));
 
         return false;
     }

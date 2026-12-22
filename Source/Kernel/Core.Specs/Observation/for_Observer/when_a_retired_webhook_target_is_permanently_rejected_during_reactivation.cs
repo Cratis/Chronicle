@@ -15,7 +15,7 @@ public class when_a_retired_webhook_target_is_permanently_rejected_during_reacti
 
         _appendedEventsQueues.ClearReceivedCalls();
         _validationPermanentlyRejected = true;
-        await TickReactivation(TimeSpan.FromMinutes(1));
+        await TickAndDeliverRetry(TimeSpan.FromMinutes(1));
     }
 
     [Fact] void should_remove_the_reactivation_reminder() => ShouldRemoveReactivationReminder();
