@@ -17,6 +17,6 @@ public abstract class and_no_other_read_model_owns_its_replay_table<THarness> : 
         _primary = await CurrentCount();
     }
 
-    [Fact] void should_promote_the_replay() => _primary.ShouldEqual(5);
-    [Fact] void should_read_the_registered_read_models_once_per_transition() => _registeredReads.ShouldEqual(2);
+    [Fact] public void should_promote_the_replay() => _primary.ShouldEqual(5);
+    [Fact] public void should_read_the_registered_read_models_once_per_transition() => _registeredReads.ShouldEqual(2);
 }

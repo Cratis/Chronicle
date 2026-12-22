@@ -27,7 +27,7 @@ public abstract class two_writers_on_one_partition<THarness> : for_Sink.given.an
     {
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(1), 10UL, SinkWriteMode.ExactlyOnce);
         _otherSink = _sqlHarness.CreateSink(CreateReadModelDefinition());
-        (await _otherSink.CanGuaranteeExactlyOnceWrites()).ShouldBeTrue();
+        (await _otherSink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document)).ShouldBeTrue();
     }
 
     protected async Task<(SinkWriteResult First, SinkWriteResult Second)> Overlap(

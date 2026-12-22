@@ -32,7 +32,8 @@ public class Webhooks(
     {
         Update = 0,
         Automatic = 1,
-        Registration = 2
+        Registration = 2,
+        Reminder = 3
     }
 
     /// <inheritdoc/>
@@ -70,6 +71,26 @@ public class Webhooks(
 
         var namespaces = await GetGoneRetiredNamespaces(webhookId);
         await Task.WhenAll(namespaces.Select(namespaceName => SubscribeIfNotSubscribed(definition, namespaceName, SubscriptionIntent.Registration)));
+    }
+
+    /// <inheritdoc/>
+    public async Task RetryReactivation(WebhookId webhookId, EventStoreNamespaceName namespaceName, Guid lifecycleId)
+    {
+        // Nothing receives the outcome of a one-way call, so a failure is only visible here. The observer asks again.
+        try
+        {
+            var definition = State.Webhooks.FirstOrDefault(_ => _.Identifier == webhookId);
+            if (definition?.IsActive is not true || Concepts.Branches.BranchScope.IsScoped(namespaceName)) return;
+
+            var information = await GetObserver(definition, namespaceName).GetInformation();
+            if (information?.State.WebhookRetirement is null || information.State.AlertLifecycleId != lifecycleId) return;
+
+            await SubscribeIfNotSubscribed(definition, namespaceName, SubscriptionIntent.Registration);
+        }
+        catch (Exception exception)
+        {
+            logger.ReactivationRetryFailed(exception, webhookId, namespaceName);
+        }
     }
 
     /// <inheritdoc/>
@@ -194,7 +215,7 @@ public class Webhooks(
 
         var namespaces = await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll();
         var retryDelay = TimeSpan.FromMinutes(Math.Clamp(status.Period.TotalMinutes * 2, 1, 10));
-        if (await SetDefinitionAndSubscribe(namespaces, definition, SubscriptionIntent.Automatic, retryDelay: retryDelay))
+        if (await SetDefinitionAndSubscribe(namespaces, definition, SubscriptionIntent.Reminder, retryDelay: retryDelay))
         {
             await RemoveReminder(reminderName);
         }
@@ -212,8 +233,8 @@ public class Webhooks(
         static Task OnError(Exception exception) => Task.CompletedTask;
     }
 
-    static async Task<bool> ShouldSkipRetiredObserver(IObserver observer, SubscriptionIntent intent) =>
-        intent != SubscriptionIntent.Registration && (await observer.GetInformation())?.State.WebhookRetirement is not null;
+    static async Task<bool> IsGoneRetired(IObserver observer) =>
+        (await observer.GetInformation())?.State.WebhookRetirement is not null;
 
     Task OnNamespaceAdded(NamespaceAdded added) =>
         NamespaceSubscriptionSetup.Run(State.Webhooks, ServiceProvider.GetService<ISubscriptionAdmission>(), definition => SubscribeIfNotSubscribed(definition, added.Namespace));
@@ -267,8 +288,19 @@ public class Webhooks(
 
         var observer = GetObserver(definition, namespaceName);
 
-        if (await ShouldSkipRetiredObserver(observer, intent)) return true;
-        var automatic = intent == SubscriptionIntent.Automatic;
+        // A reminder tick must not trust this read. It interleaves, so a Subscribe whose caller timed out can still be
+        // about to clear the retirement. Subscribing waits for that turn and leaves a retirement in place.
+        if (intent != SubscriptionIntent.Reminder && await IsGoneRetired(observer))
+        {
+            if (intent != SubscriptionIntent.Registration) return true;
+
+            // Subscribing clears the retirement, and can commit that without returning. Nothing else subscribes an
+            // observer that is no longer retired, so the reminder must exist first. Its next tick ends it.
+            var recovery = retryDelay ?? TimeSpan.FromMinutes(1);
+            await this.RegisterOrUpdateReminder($"{SubscriptionReminderPrefix}{definition.Identifier}", recovery, recovery);
+        }
+
+        var automatic = intent is SubscriptionIntent.Automatic or SubscriptionIntent.Reminder;
 
         // Always call Subscribe — for [KeepAlive] grains the in-memory
         // subscription state can be stale after databases are dropped.

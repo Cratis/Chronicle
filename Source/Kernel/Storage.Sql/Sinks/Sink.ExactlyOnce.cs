@@ -28,7 +28,42 @@ public partial class Sink
     /// True once the table of applied positions exists. In Migrate it is created on first use; in Verify it must have been provisioned
     /// offline, and when it was not the sink says no so that the kernel reports the projection instead of counting twice.
     /// </remarks>
-    public async Task<bool> CanGuaranteeExactlyOnceWrites()
+    public async Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write)
+    {
+        if (write == ExactlyOnceWrite.RootJoins)
+        {
+            await EnsureLayout();
+            if (!HasRootJoinLayout)
+            {
+                return false;
+            }
+        }
+
+        return await EnsureAppliedPositions();
+    }
+
+    static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
+        eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined() && !IsMultiWrite(changeset.Changes);
+
+    /// <summary>
+    /// Finds the table of applied positions the way the unqualified ledger statements do. The database may resolve that name outside
+    /// the current schema, and missing the table there would leave positions that suppress the events of a rebuild.
+    /// </summary>
+    /// <param name="context">The context whose connection resolves the name.</param>
+    /// <returns>True when the ledger statements would find the table; otherwise false.</returns>
+    static Task<bool> HasAppliedPositionsTable(ReadModelDbContext context)
+    {
+        var table = context.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!;
+        var databaseType = context.Database.GetDatabaseType();
+        return databaseType switch
+        {
+            DatabaseType.PostgreSql => context.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" WHERE to_regclass(quote_ident({table}::text)) IS NOT NULL").AnyAsync(),
+            DatabaseType.SqlServer => context.Database.SqlQuery<int>($"SELECT 1 AS [Value] WHERE OBJECT_ID(QUOTENAME({table}), 'U') IS NOT NULL").AnyAsync(),
+            _ => TableExists(context.Database, databaseType, table)
+        };
+    }
+
+    async Task<bool> EnsureAppliedPositions()
     {
         if (Volatile.Read(ref _positionsReady) == 1)
         {
@@ -49,30 +84,6 @@ public partial class Sink
         }
     }
 
-    static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
-        eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined() && !IsMultiWrite(changeset.Changes);
-
-    /// <summary>
-    /// Tells whether the table of positions exists where an unqualified statement finds it, which can be another schema than the
-    /// one new tables are created in.
-    /// </summary>
-    /// <param name="context">The context to look through, using its connection and current transaction.</param>
-    /// <returns>True if it exists, false if not.</returns>
-    static Task<bool> AppliedPositionsExist(ReadModelDbContext context)
-    {
-        const string table = WellKnownTableNames.SinkAppliedPositions;
-        var database = context.Database;
-        var databaseType = database.GetDatabaseType();
-        const string postgreSqlName = $"\"{table}\"";
-        const string sqlServerName = $"[{table}]";
-        return databaseType switch
-        {
-            DatabaseType.PostgreSql => database.SqlQuery<int>($"SELECT 1 AS \"Value\" WHERE to_regclass({postgreSqlName}) IS NOT NULL").AnyAsync(),
-            DatabaseType.SqlServer => database.SqlQuery<int>($"SELECT 1 AS [Value] WHERE OBJECT_ID({sqlServerName}, 'U') IS NOT NULL").AnyAsync(),
-            _ => TableExists(database, databaseType, table)
-        };
-    }
-
     AppliedPositions PositionsOf(ReadModelDbContext context, string table) => new(
         context,
         _readModelIdentifier,
@@ -83,10 +94,11 @@ public partial class Sink
     /// </summary>
     /// <param name="context">The context whose transaction renames the tables.</param>
     /// <param name="replayName">The replay table.</param>
+    /// <param name="backupName">The physical table that now holds the old primary's rows.</param>
     /// <returns>Awaitable task.</returns>
-    async Task PromoteAppliedPositions(ReadModelDbContext context, string replayName)
+    async Task PromoteAppliedPositions(ReadModelDbContext context, string replayName, string backupName)
     {
-        if (!await AppliedPositionsExist(context))
+        if (!await HasAppliedPositionsTable(context))
         {
             return;
         }
@@ -95,6 +107,29 @@ public partial class Sink
         await primary.Clear();
         await primary.ClearFromEarlierReleases();
         await PositionsOf(context, replayName).MoveTo(primary);
+
+        // Join positions move with both tables. Preserve the existing key of the live table
+        // on upgrade, but use the actual shortened names of the replay and backup tables.
+        await RootJoinPositionsFor(context, backupName).ExecuteDeleteAsync();
+        await MoveRootJoinPositions(context, _tableName, backupName);
+        await MoveRootJoinPositions(context, replayName, _tableName);
+    }
+
+    async Task ClearDroppedTablePositions(ReadModelDbContext context, string physicalName, string revertName, string truncatedName)
+    {
+        await RootJoinPositionsFor(context, physicalName).ExecuteDeleteAsync();
+        if (physicalName == truncatedName && physicalName != revertName)
+        {
+            // Older releases keyed the root-join ledger of a truncated table by the requested name.
+            await RootJoinPositionsFor(context, revertName).ExecuteDeleteAsync();
+        }
+
+        var positions = PositionsOf(context, physicalName);
+        await positions.Clear();
+        if (string.Equals(revertName, _tableName, StringComparison.Ordinal))
+        {
+            await positions.ClearFromEarlierReleases();
+        }
     }
 
     /// <summary>
@@ -105,7 +140,7 @@ public partial class Sink
     /// <param name="eventSequenceNumber">The incoming event sequence number.</param>
     /// <returns>The outcome of the write.</returns>
     /// <remarks>
-    /// SQL claims before changing the read model, rather than using <see cref="ExactlyOnceApplication.ApplyOnce"/>:
+    /// SQL claims before changing the read model, rather than using <see cref="ExactlyOnceApplication"/>:
     /// at read committed isolation an unlocked position read cannot prevent an older writer from overwriting a newer one.
     /// The claim and read model write commit together, so a failed write also rolls back its claim.
     /// </remarks>

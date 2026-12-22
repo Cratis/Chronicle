@@ -30,7 +30,7 @@ public abstract class and_the_first_exactly_once_write_commits_while_the_read_mo
         _otherSink = _sqlHarness.CreateSink(CreateReadModelDefinition());
         _capture.AfterCommand(LooksForThePositionsTable, async _ =>
         {
-            await _otherSink.CanGuaranteeExactlyOnceWrites();
+            await _otherSink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document);
             await _otherSink.ApplyChanges(_otherKey, ChangesetSettingCountTo(1), 11UL, SinkWriteMode.ExactlyOnce);
             _wroteDuringTheRebuild = true;
         });
@@ -47,6 +47,6 @@ public abstract class and_the_first_exactly_once_write_commits_while_the_read_mo
     [Fact] public void should_hold_what_the_redelivered_event_wrote() => _instance.ShouldNotBeNull();
 
     static bool LooksForThePositionsTable(string sql) =>
-        sql.Contains("to_regclass(@", StringComparison.Ordinal) ||
-        (sql.Contains("OBJECT_ID(@", StringComparison.Ordinal) && sql.Contains("'U')", StringComparison.Ordinal));
+        sql.Contains("to_regclass(quote_ident(", StringComparison.Ordinal) ||
+        sql.Contains("OBJECT_ID(QUOTENAME(", StringComparison.Ordinal);
 }

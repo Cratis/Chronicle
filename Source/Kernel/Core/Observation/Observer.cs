@@ -727,6 +727,9 @@ public partial class Observer(
     /// <inheritdoc/>
     public async Task ReceiveReminder(string reminderName, TickStatus status)
     {
+        // What storage holds is unknown until the next activation reads it, so no reminder is released or acted on.
+        if (_retirementClearingFailed) return;
+
         if (!KeyOwnsDefinition || !_observerExists)
         {
             await UnregisterReminderNamed(reminderName);
@@ -750,6 +753,12 @@ public partial class Observer(
             _alertReconciliationPending = true;
             await ReconcileAlertsIfNeeded();
             await ReleaseAlertReminderWhenSettled();
+            return;
+        }
+
+        if (TryGetReactivationLifecycle(reminderName, out var retiredLifecycleId))
+        {
+            await ReceiveWebhookReactivationReminder(reminderName, retiredLifecycleId, status);
             return;
         }
 
@@ -1117,6 +1126,7 @@ public partial class Observer(
         // Ordinary Subscribe keeps its explicit-registration semantics, including throwing when sealed.
         if (IsAdditiveSubscriptionBlocked(additive)) return;
         ThrowIfSealed();
+        if (_retirementClearingFailed) throw new ObserverActivationSealed(_observerKey);
         await ThrowIfServedByAnotherTransport(typeof(TObserverSubscriber), subscriberArgs);
         if (recovering && !await NeedsSubscriptionRecovery(EventTypeSet.From(eventTypes))) return;
 
@@ -1184,8 +1194,12 @@ public partial class Observer(
             if (webhookSubscription)
             {
                 await SetUpSubscription<TObserverSubscriber>(type, eventTypes, siloAddress, subscriberArgs, isReplayable, filters, generationDelivery);
-                if (!await ValidateStoredWebhookTarget()) return;
-                if (clearingWebhookRetirement) await BeginAlertLifecycle();
+
+                // Automatic and recovering calls have returned above, so only an explicit registration, or the manager's
+                // retry of one, gets here.
+                Guid? reactivation = clearingWebhookRetirement ? State.AlertLifecycleId : null;
+                if (!await ValidateStoredWebhookTarget(reactivation)) return;
+                if (clearingWebhookRetirement) await ClearWebhookRetirement();
             }
 
             if (recovering)
@@ -1607,9 +1621,10 @@ public partial class Observer(
     async Task RemoveReminder(FailedPartition partition)
     {
         await UnregisterReminderNamed(PartitionReminderName(partition.Id));
-        if (partition.Partition.ToString() != AlertReminderName && partition.Partition.ToString() != FailedPartitionWakeupReminderName)
+        var partitionName = partition.Partition.ToString();
+        if (partitionName != AlertReminderName && partitionName != FailedPartitionWakeupReminderName && !TryGetReactivationLifecycle(partitionName, out _))
         {
-            await UnregisterReminderNamed(partition.Partition.ToString());
+            await UnregisterReminderNamed(partitionName);
         }
     }
 

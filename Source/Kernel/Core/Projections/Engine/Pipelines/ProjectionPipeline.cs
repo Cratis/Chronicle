@@ -82,6 +82,16 @@ public partial class ProjectionPipeline(
     public long GetActivity() => Interlocked.Read(ref _activity);
 
     /// <inheritdoc/>
+    public async Task ClearAppliedPartition(Key partition)
+    {
+        if (await sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins))
+        {
+            await EnsureProvenance();
+            await sink.ClearAppliedPartition(partition, new(projection.Identifier, projection.EventSequenceId));
+        }
+    }
+
+    /// <inheritdoc/>
     public bool IsPinned() => Volatile.Read(ref _isReplaying) || Volatile.Read(ref _bulkOpen);
 
     /// <inheritdoc/>

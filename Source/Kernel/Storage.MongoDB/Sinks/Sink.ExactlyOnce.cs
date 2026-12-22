@@ -26,7 +26,8 @@ public partial class Sink
     AppliedLedger Ledger => new(Collection.Database);
 
     /// <inheritdoc/>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => SupportsTransactions();
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) =>
+        write == ExactlyOnceWrite.Document ? SupportsTransactions() : Task.FromResult(false);
 
     /// <summary>
     /// Writes a changeset exactly once: the document update and the record of the applied event commit in one transaction, and an

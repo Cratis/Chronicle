@@ -33,6 +33,12 @@ public class EventConverter(
     /// <inheritdoc/>
     public async Task<AppendedEvent> ToAppendedEvent(Event @event)
     {
+        // Older markers can still carry revisions or hashes from before redaction.
+        if (@event.Type == GlobalEventTypes.Redaction)
+        {
+            @event = @event with { Revisions = [], ContentHashes = new Dictionary<string, string>() };
+        }
+
         var generationalContent = BuildGenerationalContent(@event);
         var (eventType, generationKey, content) = ExtractContent(@event, generationalContent);
         var hash = ExtractHash(@event, generationKey);

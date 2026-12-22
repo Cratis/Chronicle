@@ -76,7 +76,7 @@ public partial class InMemorySink(
 
     /// <inheritdoc/>
     /// <remarks>Document and position change under one lock, so an exactly-once write is atomic here.</remarks>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(write == ExactlyOnceWrite.Document);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => provenance is null ? Task.CompletedTask : SinkAcquisitionProvenance.Ensure(provenance);

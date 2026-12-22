@@ -32,8 +32,8 @@ public sealed class ImplementationContext(string contractsNamespace)
     /// <param name="readModelType">The read model type.</param>
     /// <returns>The mapping.</returns>
     /// <remarks>
-    /// A read model's message is built from its constructor parameters - the same source the interface generator
-    /// builds the message from, so the two agree on the member set by construction.
+    /// A read model's message is built from its constructor parameters and its opted-in properties - the same source the
+    /// interface generator builds the message from, so the two agree on the member set by construction.
     /// </remarks>
     public ResponseMapping MappingForReadModel(Type readModelType) =>
         MappingFor(
@@ -44,7 +44,11 @@ public sealed class ImplementationContext(string contractsNamespace)
                 var constructor = readModelType.GetConstructors().FirstOrDefault()
                     ?? throw new UnsupportedServiceShape(readModelType.FullName ?? readModelType.Name, "it has no constructor to read its members from.");
 
-                return [.. constructor.GetParameters().Select(p => (ImplementationValues.PropertyName(p.Name ?? "value"), p.ParameterType, MemberNullability.Of(p)))];
+                return
+                [
+                    .. constructor.GetParameters().Select(p => (ImplementationValues.PropertyName(p.Name ?? "value"), p.ParameterType, MemberNullability.Of(p))),
+                    .. ReadModelMembers.OptedInPropertiesOf(readModelType).Select(p => (p.Name, p.PropertyType, MemberNullability.Of(p)))
+                ];
             });
 
     /// <summary>

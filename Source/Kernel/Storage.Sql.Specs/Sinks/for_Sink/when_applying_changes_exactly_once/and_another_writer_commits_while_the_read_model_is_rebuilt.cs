@@ -27,7 +27,7 @@ public abstract class and_another_writer_commits_while_the_read_model_is_rebuilt
     {
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(1), 10UL, SinkWriteMode.ExactlyOnce);
         _otherSink = _sqlHarness.CreateSink(CreateReadModelDefinition());
-        (await _otherSink.CanGuaranteeExactlyOnceWrites()).ShouldBeTrue();
+        (await _otherSink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document)).ShouldBeTrue();
         _capture.AfterCommand(
             sql => sql.Contains("DELETE", StringComparison.OrdinalIgnoreCase),
             _ => _otherSink.ApplyChanges(_otherKey, ChangesetSettingCountTo(1), 11UL, SinkWriteMode.ExactlyOnce));
