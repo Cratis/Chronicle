@@ -86,6 +86,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Partition {Partition} has exceeded maximum retry attempts and is being quarantined. Manual intervention required to resume processing.")]
     internal static partial void QuarantiningFailedPartition(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Information, "Reactivation of the retired webhook deferred; retry in {Delay}")]
+    internal static partial void WebhookReactivationDeferred(this ILogger<Observer> logger, TimeSpan delay);
+
     [LoggerMessage(LogLevel.Warning, "Observer is quarantined. Automatic retries and catch-up are paused until quarantine is cleared.")]
     internal static partial void ObserverQuarantined(this ILogger logger);
 

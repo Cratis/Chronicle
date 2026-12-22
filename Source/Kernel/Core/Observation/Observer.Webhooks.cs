@@ -13,7 +13,7 @@ public partial class Observer
 {
     bool _storedWebhookPolicyWarningLogged;
 
-    async Task<bool> ValidateStoredWebhookTarget()
+    async Task<bool> ValidateStoredWebhookTarget(Guid? reactivationLifecycleId = null)
     {
         if (!await IsStoredWebhook())
         {
@@ -48,16 +48,20 @@ public partial class Observer
             return true;
         }
 
-        return await RejectStoredWebhookTarget(validation);
+        return await RejectStoredWebhookTarget(validation, reactivationLifecycleId);
     }
 
-    async Task<bool> RejectStoredWebhookTarget(WebhookTargetValidation validation)
+    async Task<bool> RejectStoredWebhookTarget(WebhookTargetValidation validation, Guid? reactivationLifecycleId)
     {
         if (validation.IsIndeterminate)
         {
-            if (IsQuarantined) return false;
-            await Unsubscribe();
-            _subscriptionSetupFailed = true;
+            if (!IsQuarantined)
+            {
+                await Unsubscribe();
+                _subscriptionSetupFailed = true;
+            }
+
+            if (reactivationLifecycleId is { } pending) await ArmWebhookReactivation(pending);
             return false;
         }
 
@@ -73,6 +77,9 @@ public partial class Observer
         {
             await TransitionTo<QuarantinedObserver>();
         }
+
+        // A definitive rejection ends the retries of a deferred reactivation.
+        if (reactivationLifecycleId is { } rejected) await UnregisterReminderNamed(ReactivationReminderName(rejected));
 
         return false;
     }

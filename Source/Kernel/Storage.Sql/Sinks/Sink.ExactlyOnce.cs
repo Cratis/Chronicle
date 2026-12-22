@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using Cratis.Arc.Connections;
+using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -27,7 +28,48 @@ public partial class Sink
     /// True once the table of applied positions exists. In Migrate it is created on first use; in Verify it must have been provisioned
     /// offline, and when it was not the sink says no so that the kernel reports the projection instead of counting twice.
     /// </remarks>
-    public async Task<bool> CanGuaranteeExactlyOnceWrites()
+    public async Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write)
+    {
+        if (write == ExactlyOnceWrite.RootJoins)
+        {
+            await EnsureLayout();
+            if (!HasRootJoinLayout)
+            {
+                return false;
+            }
+        }
+
+        return await EnsureAppliedPositions();
+    }
+
+    static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
+        eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined() && !IsMultiWrite(changeset.Changes);
+
+    /// <summary>
+    /// Finds the table of applied positions the way the unqualified ledger statements do. The database may resolve that name outside
+    /// the current schema, and missing the table there would leave positions that suppress the events of a rebuild.
+    /// </summary>
+    /// <param name="context">The context whose connection resolves the name.</param>
+    /// <returns>True when the ledger statements would find the table; otherwise false.</returns>
+    static Task<bool> HasAppliedPositionsTable(ReadModelDbContext context)
+    {
+        var table = context.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!;
+        var databaseType = context.Database.GetDatabaseType();
+        return databaseType switch
+        {
+            DatabaseType.PostgreSql => context.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" WHERE to_regclass(quote_ident({table}::text)) IS NOT NULL").AnyAsync(),
+            DatabaseType.SqlServer => context.Database.SqlQuery<int>($"SELECT 1 AS [Value] WHERE OBJECT_ID(QUOTENAME({table})) IS NOT NULL").AnyAsync(),
+            _ => TableExists(context.Database, databaseType, table)
+        };
+    }
+
+    static Task<int> DeleteAppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel)
+    {
+        var readModelKey = SinkAppliedPosition.Digest(readModel.Value);
+        return context.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey).ExecuteDeleteAsync();
+    }
+
+    async Task<bool> EnsureAppliedPositions()
     {
         if (Volatile.Read(ref _positionsReady) == 1)
         {
@@ -48,31 +90,6 @@ public partial class Sink
         }
     }
 
-    static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
-        eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined() && !IsMultiWrite(changeset.Changes);
-
-    static bool IsMissingTable(Exception exception, string table)
-    {
-        for (var current = (Exception?)exception; current is not null; current = current.InnerException)
-        {
-            if (current.Message.Contains(table, StringComparison.Ordinal) &&
-                (current.Message.Contains("no such table", StringComparison.OrdinalIgnoreCase) ||
-                 current.Message.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
-                 current.Message.Contains("Invalid object name", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    static Task<int> DeleteAppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel)
-    {
-        var readModelKey = SinkAppliedPosition.Digest(readModel.Value);
-        return context.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey).ExecuteDeleteAsync();
-    }
-
     /// <summary>
     /// Applies a change only if it can claim the incoming position for the partition.
     /// </summary>
@@ -81,7 +98,7 @@ public partial class Sink
     /// <param name="eventSequenceNumber">The incoming event sequence number.</param>
     /// <returns>The outcome of the write.</returns>
     /// <remarks>
-    /// SQL claims before changing the read model, rather than using <see cref="ExactlyOnceApplication.ApplyOnce"/>:
+    /// SQL claims before changing the read model, rather than using <see cref="ExactlyOnceApplication"/>:
     /// at read committed isolation an unlocked position read cannot prevent an older writer from overwriting a newer one.
     /// The claim and read model write commit together, so a failed write also rolls back its claim.
     /// </remarks>

@@ -25,15 +25,16 @@ public class when_conditionally_replacing_a_schema : given.a_mocked_event_types_
 
     async Task Because()
     {
-        var expected = await JsonSchema.FromJsonAsync("""{"type":"object"}""");
-        var replacement = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"added":{"type":"string"}}}""");
+        var expected = await JsonSchema.FromJsonAsync("""{"$schema":"http://json-schema.org/draft-07/schema#","type":"object"}""");
+        var replacement = await JsonSchema.FromJsonAsync("""{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"added":{"type":"string"}}}""");
         _won = await _storage.TryReplaceSchema(_eventTypeId, 1, expected, replacement);
         _stale = await _storage.TryReplaceSchema(_eventTypeId, 1, expected, replacement);
     }
 
     [Fact] void should_report_the_winning_write() => _won.ShouldBeTrue();
     [Fact] void should_reject_the_stale_write() => _stale.ShouldBeFalse();
-    [Fact] void should_compare_the_stored_schema_atomically() => _filter["schemas.1"]["type"].AsString.ShouldEqual("object");
+    [Fact] void should_compare_the_stored_schema_as_a_value_and_not_as_operators() => _filter["schemas.1"].AsBsonDocument.Names.ShouldContainOnly("$eq");
+    [Fact] void should_compare_the_stored_schema_atomically() => _filter["schemas.1"]["$eq"]["type"].AsString.ShouldEqual("object");
     [Fact] void should_compare_the_event_type() => _filter["_id"].AsString.ShouldEqual(_eventTypeId.Value);
     [Fact] void should_update_only_the_target_generation() => _update["$set"].AsBsonDocument.ElementCount.ShouldEqual(1);
 }

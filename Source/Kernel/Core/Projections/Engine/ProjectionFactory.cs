@@ -1475,6 +1475,8 @@ public class ProjectionFactory(
             distinctEventTypes,
             distinctOwnEventTypes,
             operationTypes);
+        projection.SupportsExactlyOnceJoinWrites = !hasParent &&
+            ExactlyOnceJoinClassification.IsEligible(projectionDefinition, distinctEventTypes, operationTypes);
     }
 
     void SetAllEventsKeyResolver(Projection projection, ProjectionDefinition projectionDefinition, PropertyPath actualIdentifiedByProperty)

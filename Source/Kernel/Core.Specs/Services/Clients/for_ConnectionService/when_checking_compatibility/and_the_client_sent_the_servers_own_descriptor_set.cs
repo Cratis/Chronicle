@@ -51,6 +51,7 @@ public class and_the_client_sent_the_servers_own_descriptor_set : Specification
     [Fact] void should_advertise_branches() => _result.Capabilities.ShouldContain(KernelCapabilities.Branches);
     [Fact] void should_advertise_namespace_removal_incarnations() => _result.Capabilities.ShouldContain(KernelCapabilities.NamespaceRemovalIncarnations);
     [Fact] void should_advertise_bounded_read_model_snapshots() => _result.Capabilities.ShouldContain(KernelCapabilities.BoundedReadModelSnapshots);
+    [Fact] void should_advertise_hierarchical_decision_reads() => _result.Capabilities.ShouldContain(KernelCapabilities.HierarchicalDecisionReads);
     [Fact] void should_report_compatible() => _result.IsCompatible.ShouldBeTrue();
     [Fact] void should_report_nothing() => _result.Incompatibilities.ShouldBeEmpty();
     [Fact] void should_report_the_running_server_version() => _result.ServerVersion.ShouldEqual(ServerVersion.Version);
