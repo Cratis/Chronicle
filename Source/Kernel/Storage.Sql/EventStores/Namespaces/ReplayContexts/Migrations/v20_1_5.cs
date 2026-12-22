@@ -10,8 +10,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReplayContexts.Mig
 /// Records the replay job that owns each newly established replay context.
 /// </summary>
 [DbContext(typeof(NamespaceDbContext))]
-[Migration($"NS-{WellKnownTableNames.ReplayContexts}-{nameof(v20_1_4)}")]
-public class v20_1_4 : Migration
+[Migration($"NS-{nameof(v20_1_5)}")]
+public class v20_1_5 : Migration
 {
     /// <inheritdoc/>
     protected override void Up(MigrationBuilder migrationBuilder) =>
