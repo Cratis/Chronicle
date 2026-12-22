@@ -12,6 +12,8 @@ public partial class Observer
     static readonly TimeSpan _minimumReactivationDelay = TimeSpan.FromMinutes(1);
     static readonly TimeSpan _maximumReactivationDelay = TimeSpan.FromMinutes(10);
 
+    bool _retirementClearingFailed;
+
     static string ReactivationReminderName(Guid lifecycleId) => $"{WebhookReactivationReminderPrefix}{lifecycleId:N}";
 
     static bool TryGetReactivationLifecycle(string reminderName, out Guid lifecycleId)
@@ -19,6 +21,29 @@ public partial class Observer
         lifecycleId = Guid.Empty;
         return reminderName.StartsWith(WebhookReactivationReminderPrefix, StringComparison.Ordinal) &&
             Guid.TryParseExact(reminderName.AsSpan(WebhookReactivationReminderPrefix.Length), "N", out lifecycleId);
+    }
+
+    /// <summary>
+    /// Clears the webhook retirement, abandoning the activation if that fails.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// A failed write does not tell whether it committed, so the state in memory can neither be trusted nor restored.
+    /// </remarks>
+    async Task ClearWebhookRetirement()
+    {
+        try
+        {
+            await BeginAlertLifecycle();
+        }
+        catch
+        {
+            _retirementClearingFailed = true;
+            _snapshotWriteRejected = true;
+            _subscription = ObserverSubscription.Unsubscribed;
+            DeactivateOnIdle();
+            throw;
+        }
     }
 
     /// <summary>

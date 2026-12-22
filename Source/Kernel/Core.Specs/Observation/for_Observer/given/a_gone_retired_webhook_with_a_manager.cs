@@ -42,7 +42,7 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
     protected readonly List<(WebhookId WebhookId, EventStoreNamespaceName Namespace, Guid LifecycleId)> _retries = [];
     protected readonly IObserver _otherObserver = Substitute.For<IObserver>();
     protected INamespaces _managerNamespaces;
-    int _deliveredRetries;
+    protected int _deliveredRetries;
     readonly TestKitSilo _jobSilo = new();
     readonly TestKitSilo _stepSilo = new();
     protected IReadOnlyCollection<OpenIncident> _openIncidents = [];

@@ -19,6 +19,7 @@ public class when_a_reactivation_request_reaches_the_manager_for_a_removed_webho
         await DeliverRetries();
     }
 
+    [Fact] void should_deliver_one_request_to_the_manager() => _deliveredRetries.ShouldEqual(1);
     [Fact] void should_keep_the_retirement() => _stateStorage.State.WebhookRetirement.ShouldNotBeNull();
     [Fact] void should_not_establish_live_delivery() => _appendedEventsQueues.DidNotReceive().Subscribe(_observerKey, Arg.Any<EventTypeSet>(), Arg.Any<ObserverFilters?>());
 }

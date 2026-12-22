@@ -727,6 +727,9 @@ public partial class Observer(
     /// <inheritdoc/>
     public async Task ReceiveReminder(string reminderName, TickStatus status)
     {
+        // What storage holds is unknown until the next activation reads it, so no reminder is released or acted on.
+        if (_retirementClearingFailed) return;
+
         if (!KeyOwnsDefinition || !_observerExists)
         {
             await UnregisterReminderNamed(reminderName);
@@ -1123,6 +1126,7 @@ public partial class Observer(
         // Ordinary Subscribe keeps its explicit-registration semantics, including throwing when sealed.
         if (IsAdditiveSubscriptionBlocked(additive)) return;
         ThrowIfSealed();
+        if (_retirementClearingFailed) throw new ObserverActivationSealed(_observerKey);
         await ThrowIfServedByAnotherTransport(typeof(TObserverSubscriber), subscriberArgs);
         if (recovering && !await NeedsSubscriptionRecovery(EventTypeSet.From(eventTypes))) return;
 
@@ -1195,7 +1199,7 @@ public partial class Observer(
                 // retry of one, gets here.
                 Guid? reactivation = clearingWebhookRetirement ? State.AlertLifecycleId : null;
                 if (!await ValidateStoredWebhookTarget(reactivation)) return;
-                if (clearingWebhookRetirement) await BeginAlertLifecycle();
+                if (clearingWebhookRetirement) await ClearWebhookRetirement();
             }
 
             if (recovering)
