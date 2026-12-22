@@ -19,7 +19,7 @@ internal static class AppendedEventConverters
     /// <returns>The converted appended event.</returns>
     public static AppendedEvent ToApi(this Concepts.Events.AppendedEvent appendedEvent, JsonSerializerOptions jsonSerializerOptions)
     {
-        var publicEvent = PublicEventContentRedactor.ForSequenceRead(appendedEvent, jsonSerializerOptions);
+        var publicEvent = PublicEventContentRedactor.Redact(appendedEvent, jsonSerializerOptions);
         return new(
             publicEvent.Context.SequenceNumber.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
             publicEvent.Context.ToApi(),

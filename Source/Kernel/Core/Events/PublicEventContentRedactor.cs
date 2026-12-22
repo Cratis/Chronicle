@@ -26,34 +26,6 @@ internal static class PublicEventContentRedactor
     static readonly EventTypeId _eventRevisedType = typeof(EventRevised).GetEventType().Id;
 
     /// <summary>
-    /// Produces the public sequence view. Revision requests expose audit metadata, not the body used by the reactor.
-    /// </summary>
-    /// <param name="appendedEvent">The event to present.</param>
-    /// <param name="options">The content serialization options.</param>
-    /// <returns>The public copy of the event.</returns>
-    public static AppendedEvent ForSequenceRead(AppendedEvent appendedEvent, JsonSerializerOptions options)
-    {
-        if (appendedEvent.Context.EventType.Id != _eventRevisedType)
-        {
-            return Redact(appendedEvent, options);
-        }
-
-        IDictionary<string, object?> metadata = new ExpandoObject();
-        foreach (var property in (IDictionary<string, object?>)appendedEvent.Content)
-        {
-            if (IsRevisionMetadata(property.Key))
-            {
-                metadata.Add(property);
-            }
-        }
-
-        return new AppendedEvent(appendedEvent.Context with { Hash = EventHash.NotSet }, ((ExpandoObject)metadata).Clone())
-        {
-            HistoryWithheld = true
-        };
-    }
-
-    /// <summary>
     /// Creates a detached public copy of a header-bearing event, including its content history.
     /// </summary>
     /// <param name="appendedEvent">The event to present.</param>
@@ -226,11 +198,6 @@ internal static class PublicEventContentRedactor
         eventType.Id == _webhookAddedType || eventType.Id == _targetHeadersSetType || eventType.Id == _eventRevisedType;
 
     static bool IsTargetHeaders(string name) => name.Equals("targetHeaders", StringComparison.OrdinalIgnoreCase);
-
-    static bool IsRevisionMetadata(string name) =>
-        name.Equals("sequence", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("sequenceNumber", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("eventType", StringComparison.OrdinalIgnoreCase);
 
     static bool IsContent(string name) => name.Equals("content", StringComparison.OrdinalIgnoreCase);
 

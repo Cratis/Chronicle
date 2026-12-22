@@ -4,7 +4,6 @@
 using System.Dynamic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Cratis.Arc.Authorization;
 using Cratis.Arc.Queries;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Compliance.GDPR;
@@ -14,8 +13,6 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Events;
-using Cratis.Chronicle.Events.EventSequences;
-using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
@@ -23,7 +20,6 @@ using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using StoredEventType = Cratis.Chronicle.Concepts.Events.EventType;
 
@@ -35,7 +31,6 @@ public abstract class when_reading_protected_revision_history : Specification
     protected static readonly EventStoreNamespaceName _namespace = "history-namespace";
     static readonly StoredEventType _type = new("contact", 1);
     static readonly EventSourceId _source = "contact-source";
-    static readonly JsonSerializerOptions _options = new(JsonSerializerDefaults.Web);
     readonly Subject _subject = new(Guid.NewGuid().ToString("N"));
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
     readonly ExpandoObjectConverter _converter = new(new TypeFormats());
@@ -51,12 +46,9 @@ public abstract class when_reading_protected_revision_history : Specification
     {
         var contentSchema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"name":{"type":"string","compliance":[{"metadataType":"PII","details":""}]},"reference":{"type":"string"}}}""");
         _schema = new EventTypeSchema(_type, EventTypeOwner.Client, EventTypeSource.Code, contentSchema);
-        var auditType = typeof(EventRevised).GetEventType();
-        var auditSchema = new EventTypeSchema(auditType, EventTypeOwner.Server, EventTypeSource.Code, new JsonSchema());
         var eventTypes = Substitute.For<IEventTypesStorage>();
         eventTypes.GetFor(_type.Id, Arg.Any<EventTypeGeneration?>()).Returns(_schema);
-        eventTypes.GetFor(auditType.Id, Arg.Any<EventTypeGeneration?>()).Returns(auditSchema);
-        eventTypes.GetFor(Arg.Any<IEnumerable<StoredEventType>>()).Returns([_schema, auditSchema]);
+        eventTypes.GetFor(Arg.Any<IEnumerable<StoredEventType>>()).Returns([_schema]);
         eventTypes.GetDefinition(_type.Id).Returns(new EventTypeDefinition(_type.Id, EventTypeOwner.Client, false, [new(_type.Generation, contentSchema)], []));
         (_sequence, _keys) = await CreateStorage(eventTypes);
         var encryption = new Encryption();
@@ -69,7 +61,6 @@ public abstract class when_reading_protected_revision_history : Specification
         store.GetNamespace(_namespace).Returns(tenant);
         store.EventTypes.Returns(eventTypes);
         tenant.GetEventSequence(EventSequenceId.Log).Returns(_sequence);
-        tenant.GetEventSequence(EventSequenceId.System).Returns(_sequence);
         _queryContext = Substitute.For<IQueryContextManager>();
         _queryContext.Current.Returns(new QueryContext("history", CorrelationId.New(), Paging.NotPaged, Sorting.None, new QueryArguments()));
 
@@ -136,36 +127,6 @@ public abstract class when_reading_protected_revision_history : Specification
         after.HistoryWithheld.ShouldBeFalse();
         NameIn(after.Content).ShouldEqual(string.Empty);
         await ShouldHaveNoReleasedGenerationHashes();
-    }
-
-    [Fact]
-    public async Task should_only_show_audit_metadata_for_a_revision_requested_through_the_command()
-    {
-        var grainFactory = Substitute.For<IGrainFactory>();
-        var system = Substitute.For<IEventSequence>();
-        grainFactory.GetGrain<IEventSequence>(new EventSequenceKey(EventSequenceId.System, _store, _namespace).ToString(), null).Returns(system);
-        var command = new Revise(_store, _namespace, EventSequenceId.Log, 0, new EventType(_type.Id.Value, 1, false), """{"reference":"body must stay private"}""");
-        var correlation = CorrelationId.New();
-        await command.Handle(grainFactory, new RequestCausation(new HttpContextAccessor()), Substitute.For<ICurrentPrincipalAccessor>(), _storage, _manager, correlation);
-        var request = (EventRevised)system.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventSequence.Append)).GetArguments()[1]!;
-
-        // Persist the command's actual system event through the provider. The grain boundary is substituted.
-        var content = JsonSerializer.SerializeToNode(request, _options)!.AsObject();
-        var body = _converter.ToExpandoObject(content, new JsonSchema());
-        var appended = await _sequence.AppendMany([new(1, EventSourceType.Default, EventSequenceId.Log.Value, EventStreamType.All, EventStreamId.Default, typeof(EventRevised).GetEventType(), correlation, [], [IdentityId.NotSet], [], _now, body, new EventHash("audit-hash"))]);
-        appended.IsSuccess.ShouldBeTrue();
-        await _sequence.Redact(0, "redacted", CorrelationId.NotSet, [], [IdentityId.NotSet], _now);
-
-        var stored = await _sequence.GetEventAt(1);
-        _converter.ToJsonObject(stored.Content, new JsonSchema())["content"]!.GetValue<string>().ShouldEqual(request.Content);
-        var audit = (await AppendedEvent.FromSequenceNumber(_storage, _compliance, _options, Substitute.For<ILargeReadWarnings>(), _store, _namespace, EventSequenceId.System, 1)).Single();
-        var metadata = JsonNode.Parse(audit.Content)!;
-        JsonNode.DeepEquals(metadata["sequence"], content["sequence"]).ShouldBeTrue();
-        JsonNode.DeepEquals(metadata["sequenceNumber"], content["sequenceNumber"]).ShouldBeTrue();
-        JsonNode.DeepEquals(metadata["eventType"], content["eventType"]).ShouldBeTrue();
-        metadata["content"].ShouldBeNull();
-        audit.Context.Hash.ShouldEqual(EventHash.NotSet);
-        ShouldHaveNoHistory(audit);
     }
 
     [Theory]
