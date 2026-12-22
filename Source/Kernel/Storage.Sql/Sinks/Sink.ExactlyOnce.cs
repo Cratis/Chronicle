@@ -98,7 +98,7 @@ public partial class Sink
     /// <param name="eventSequenceNumber">The incoming event sequence number.</param>
     /// <returns>The outcome of the write.</returns>
     /// <remarks>
-    /// SQL claims before changing the read model, rather than using <see cref="ExactlyOnceApplication.ApplyOnce"/>:
+    /// SQL claims before changing the read model, rather than using <see cref="ExactlyOnceApplication"/>:
     /// at read committed isolation an unlocked position read cannot prevent an older writer from overwriting a newer one.
     /// The claim and read model write commit together, so a failed write also rolls back its claim.
     /// </remarks>
