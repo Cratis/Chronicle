@@ -31,7 +31,7 @@ public abstract class two_silos_sharing_a_database(MongoDBFixture fixture) : IAs
     /// <inheritdoc/>
     public async ValueTask InitializeAsync()
     {
-        _client = new MongoClient(fixture.ConnectionString);
+        _client = CreateClient(fixture.ConnectionString);
         Database = _client.GetDatabase(_databaseName);
         var readModel = new ReadModelDefinition(
             "thing",
@@ -63,6 +63,13 @@ public abstract class two_silos_sharing_a_database(MongoDBFixture fixture) : IAs
             _client.Dispose();
         }
     }
+
+    /// <summary>
+    /// Creates the client the silos write through.
+    /// </summary>
+    /// <param name="connectionString">The connection string of the server.</param>
+    /// <returns>The <see cref="IMongoClient"/>.</returns>
+    protected virtual IMongoClient CreateClient(string connectionString) => new MongoClient(connectionString);
 
     /// <summary>
     /// Brings the database to the state the specification starts from.
