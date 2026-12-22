@@ -54,6 +54,7 @@ Set `UnmatchedJoinFallback = true` on a root `[FromAll]` to apply only the all-e
 ## Limitations
 
 - A join-only event type is excluded from the separate all-events subscription to avoid double counting. Its `FromAll` mapping follows the join, so by default an event with no matching read-model instance does not create a fallback instance under its own event source id. To construct an instance for that type, declare it in `From` as well, or opt in as described in [Join-only events that match nothing](#join-only-events-that-match-nothing).
+- When a join-only event does match, count, increment, and decrement mappings start from zero and replace the stored value, so a count of 5 becomes 1. Do not combine them in `[FromAll]` with join-only event types that can match. Mappings that set a value work as expected.
 - The sequence-wide subscription is spelled `FromAll` in .NET, `fromAll(...)` (fluent) and `@fromAllEvents` (model-bound) in TypeScript, and `all` in the declaration language.
 - Use an event-specific mapping when a property should update only for selected event types.
 - Counting or incrementing into a dictionary-typed property with a dynamic, per-event key is available only through the fluent `.FromAll(...)` API today, not through `[FromAll]`. See [Projection With FromAll](../declarative/from-all#counting-into-a-dictionary-with-a-dynamic-key).
