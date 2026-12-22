@@ -85,4 +85,9 @@ public static class KernelCapabilities
     /// The kernel issues registration revisions and supports conditional withdrawal of event store subscriptions.
     /// </summary>
     public const string EventStoreSubscriptionWithdrawal = "event-store-subscription-withdrawal";
+
+    /// <summary>
+    /// The kernel supports bounded and paged read model snapshot queries.
+    /// </summary>
+    public const string BoundedReadModelSnapshots = "bounded-read-model-snapshots";
 }

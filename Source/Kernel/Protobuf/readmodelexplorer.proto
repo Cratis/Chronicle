@@ -9,6 +9,10 @@ message AllSnapshotsForReadModelRequest {
    string ReadModelKey = 4;
    string EventSequenceId = 5;
    string Grouping = 6;
+   uint64 From = 7;
+   uint64 To = 8;
+   int32 Limit = 9;
+   string ContinuationToken = 10;
 }
 message Causation {
    SerializableDateTimeOffset Occurred = 1;
@@ -74,6 +78,7 @@ message ReadModelSnapshotResponse {
    .bcl.Guid CorrelationId = 2; // default value could not be applied: 00000000-0000-0000-0000-000000000000
    string Instance = 3;
    repeated Event Events = 4;
+   string ContinuationToken = 5;
 }
 // Represents a DateTimeOffset value as an ISO 8601 string (e.g., "2024-01-15T12:30:00.0000000+02:00").
 message SerializableDateTimeOffset {

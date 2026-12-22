@@ -74,7 +74,8 @@ public interface IFederationRegistry
     /// Tells the kernel which local event store its dial link feeds. Does nothing when configuration enables dialing or when the kernel was told the same.
     /// </summary>
     /// <param name="dial">The <see cref="FederationDialOptions"/> to dial with.</param>
+    /// <param name="restrictedToBinding">True when the caller may only confirm or adjust the event store and namespace the dial is already bound to (the first told dial, or <c language="text">Federation:Dial</c> when it enables dialing, binds them); false when the caller may move the binding.</param>
     /// <returns>Awaitable task.</returns>
-    /// <exception cref="InvalidFederationBinding">Thrown when the event store, namespace or logical source is empty.</exception>
-    Task ConfigureDial(FederationDialOptions dial);
+    /// <exception cref="InvalidFederationBinding">Thrown when the event store, namespace or logical source is empty, the event store is System, or a restricted caller names another event store or namespace than the bound one.</exception>
+    Task ConfigureDial(FederationDialOptions dial, bool restrictedToBinding);
 }
