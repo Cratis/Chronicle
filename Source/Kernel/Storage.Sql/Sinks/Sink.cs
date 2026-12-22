@@ -519,10 +519,6 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
         var context = scope.DbContext;
         var positions = PositionsOf(context, table);
-
-        // Without the table no exactly-once write was ever made on this database, so there is nothing to forget. A statement on a
-        // missing table would abort the transaction.
-        var forgetsPositions = await AppliedPositionsExist(context);
         await context.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
             async () =>
             {
@@ -531,8 +527,9 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
                 await context.SaveChangesAsync();
 
                 // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild. The
-                // positions go last: a write that commits in between keeps its row and loses its position, which hides nothing.
-                if (forgetsPositions)
+                // positions go last: a write that commits in between keeps its row and loses its position, which hides nothing. The
+                // first such write also creates the table, so look for it only now. A statement on a missing table would abort.
+                if (await AppliedPositionsExist(context))
                 {
                     await positions.Clear();
                     if (string.Equals(table, _tableName, StringComparison.Ordinal))
