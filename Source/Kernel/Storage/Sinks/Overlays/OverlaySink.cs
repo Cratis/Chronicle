@@ -113,7 +113,8 @@ public class OverlaySink(
     public bool IsReplaying => _replay.IsActive;
 
     /// <inheritdoc/>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => own.CanGuaranteeExactlyOnceWrites();
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) =>
+        write == ExactlyOnceWrite.Document ? own.CanGuaranteeExactlyOnceWrites(write) : Task.FromResult(false);
 
     /// <summary>
     /// Check whether an event changes an instance, following the rules of a live rehearsal.

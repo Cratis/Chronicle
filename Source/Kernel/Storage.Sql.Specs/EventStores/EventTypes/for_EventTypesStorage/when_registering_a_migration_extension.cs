@@ -20,8 +20,8 @@ public class when_registering_a_migration_extension : given.a_populated_migratio
         _cold = await ReadCold();
     }
 
-    [Fact] void should_report_a_change() => _changed.ShouldBeTrue();
-    [Fact] void should_keep_all_four_generations() => _cold.Generations.Select(_ => _.Generation.Value).ShouldContainOnly(1u, 2u, 3u, 4u);
-    [Fact] void should_keep_all_three_bridges() => _cold.Migrations.Select(_ => _.FromGeneration.Value).ShouldContainOnly(1u, 2u, 3u);
-    [Fact] void should_store_the_extended_chain() => EventTypeMigrationsVersion.For(_cold.Migrations).ShouldEqual(EventTypeMigrationsVersion.For([.. _chain.Migrations, _extension]));
+    [Fact] public void should_report_a_change() => _changed.ShouldBeTrue();
+    [Fact] public void should_keep_all_four_generations() => _cold.Generations.Select(_ => _.Generation.Value).ShouldContainOnly(1u, 2u, 3u, 4u);
+    [Fact] public void should_keep_all_three_bridges() => _cold.Migrations.Select(_ => _.FromGeneration.Value).ShouldContainOnly(1u, 2u, 3u);
+    [Fact] public void should_store_the_extended_chain() => EventTypeMigrationsVersion.For(_cold.Migrations).ShouldEqual(EventTypeMigrationsVersion.For([.. _chain.Migrations, _extension]));
 }

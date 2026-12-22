@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
@@ -23,7 +24,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     readonly ILogger<SaveChanges> _logger;
     readonly IProjectionFuturesStore? _projectionFutures;
     readonly ReadModelContainerName? _changesetContainer;
-    Task<bool>? _sinkWritesExactlyOnce;
+    readonly ConcurrentDictionary<ExactlyOnceWrite, Lazy<Task<bool>>> _sinkCapabilities = new();
     int _reportedSinkCannotWriteExactlyOnce;
 
     /// <summary>
@@ -231,6 +232,11 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     async Task<SinkWriteResult> ApplyToSink(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
     {
         var mode = await WriteModeFor(projection, context);
+        if (mode == SinkWriteMode.ExactlyOnceRootJoins)
+        {
+            return await _sink.ApplyRootJoinChanges(context.Key, context.Changeset, context.Event.Context.SequenceNumber, new(projection.Identifier, projection.EventSequenceId));
+        }
+
         return foldedFutureSaves.Length > 0
             ? await _sink.ApplyChangesImmediatelyWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
             : await _sink.ApplyChangesWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
@@ -322,25 +328,47 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
 
         // A document several event sources write cannot be guarded by its own watermark: a retried partition arrives below
         // it. Those writes are made exactly once per event, by recording what was applied per partition with the write.
-        if (_guardWritesOnWatermark && projection.SupportsExactlyOnceWrites)
+        if (_guardWritesOnWatermark && (projection.SupportsExactlyOnceWrites || projection.SupportsExactlyOnceJoinWrites))
         {
-            // A sink that cannot do it is reported, loudly and once, instead of silently writing as before.
-            _sinkWritesExactlyOnce ??= _sink.CanGuaranteeExactlyOnceWrites();
-            if (await _sinkWritesExactlyOnce)
+            var rootJoins = projection.SupportsExactlyOnceJoinWrites;
+            if (await SinkCanGuaranteeExactlyOnce(rootJoins ? ExactlyOnceWrite.RootJoins : ExactlyOnceWrite.Document))
             {
-                return SinkWriteMode.ExactlyOnce;
+                return rootJoins ? SinkWriteMode.ExactlyOnceRootJoins : SinkWriteMode.ExactlyOnce;
             }
 
+            // A sink that cannot do it is reported, loudly and once, instead of silently writing as before.
             if (Interlocked.Exchange(ref _reportedSinkCannotWriteExactlyOnce, 1) == 0)
             {
-                _logger.SinkCannotWriteExactlyOnce(projection.Identifier, $"{_sink.TypeId}");
+                _logger.SinkCannotWriteExactlyOnce(
+                    projection.Identifier,
+                    rootJoins ? "writes a root and its joins as one cycle" : "collapses several event sources onto one read model document",
+                    $"{_sink.TypeId}",
+                    rootJoins ? "avoid root joins" : "avoid collapsing event sources");
             }
 
-            return SinkWriteMode.Always;
+            if (!rootJoins || projection.SupportsExactlyOnceWrites)
+            {
+                return SinkWriteMode.Always;
+            }
         }
 
         return _guardWritesOnWatermark && projection.IsEventSourceKeyed && !context.IsNewInstance
             ? SinkWriteMode.OnlyWhenAdvancingWatermark
             : SinkWriteMode.Always;
+    }
+
+    async Task<bool> SinkCanGuaranteeExactlyOnce(ExactlyOnceWrite write)
+    {
+        // Only an answer is remembered. Asking again after a failure is what lets the retried event through.
+        var check = _sinkCapabilities.GetOrAdd(write, static (kind, sink) => new(() => sink.CanGuaranteeExactlyOnceWrites(kind)), _sink);
+        try
+        {
+            return await check.Value;
+        }
+        catch
+        {
+            _sinkCapabilities.TryRemove(new KeyValuePair<ExactlyOnceWrite, Lazy<Task<bool>>>(write, check));
+            throw;
+        }
     }
 }

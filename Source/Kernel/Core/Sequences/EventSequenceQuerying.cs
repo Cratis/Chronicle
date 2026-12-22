@@ -241,7 +241,7 @@ internal static class EventSequenceQuerying
             }
         }
 
-        var released = await ReleaseCompliance(appendedEvents, storage, eventStore, reportErasure ? eventCompliance.ReleaseReportingErasure : eventCompliance.Release);
+        var released = await ReleaseCompliance(appendedEvents, storage, eventStore, reportErasure ? eventCompliance.ReleaseReportingErasure : eventCompliance.ReleaseForPublicRead);
         var reply = released.Select(e => e.ToApi(jsonSerializerOptions)).ToArray();
         largeReadWarnings.Check(
             operation,
@@ -341,7 +341,7 @@ internal static class EventSequenceQuerying
         IEnumerable<Concepts.Events.AppendedEvent> events,
         IStorage storage,
         string eventStore,
-        IEventCompliance eventCompliance) => ReleaseCompliance(events, storage, eventStore, eventCompliance.Release);
+        IEventCompliance eventCompliance) => ReleaseCompliance(events, storage, eventStore, eventCompliance.ReleaseForPublicRead);
 
     static DateTimeOffset EarliestHistogramStart(DateTimeOffset to, HistogramResolution resolution, int maximumBuckets)
     {

@@ -34,7 +34,7 @@ public class and_the_manager_reactivates_after_a_version_only_bump : given.a_pro
         await _grain.Register([_definition], version: "1.1.0");
         _grain.Dispose();
 
-        var provider = new ProjectionsManagerStorageProvider(_rootStorage);
+        var provider = new ProjectionsManagerStorageProvider(_rootStorage, Microsoft.Extensions.Options.Options.Create(new Configuration.ChronicleOptions()));
         var reloaded = new provider_backed_storage<ProjectionsManagerState>(provider, GrainId.Create("projections-manager", EventStore))
         {
             State = new()

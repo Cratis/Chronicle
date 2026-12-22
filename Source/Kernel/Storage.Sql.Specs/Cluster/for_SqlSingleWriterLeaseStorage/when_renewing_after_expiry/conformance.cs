@@ -20,5 +20,5 @@ public abstract class conformance(LeaseHarness harness) : a_lease(harness)
         _renewed = await Storage.Renew(Claim.Owner, Claim.Ttl, CancellationToken.None);
     }
 
-    [Fact] void should_refuse_late_renewal() => _renewed.ShouldBeFalse();
+    [Fact] public void should_refuse_late_renewal() => _renewed.ShouldBeFalse();
 }
