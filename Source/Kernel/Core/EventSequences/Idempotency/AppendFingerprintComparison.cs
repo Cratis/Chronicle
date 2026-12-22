@@ -105,7 +105,13 @@ internal static class AppendFingerprintComparison
         return await ReleaseKeys.Complete(() => Settle(stored, candidates));
     }
 
-    // Installation-wide keys are not stored under the event store and namespace that use them.
+    /// <summary>
+    /// Gets where a key is stored. Installation-wide keys are not stored under the event store and namespace that use them.
+    /// </summary>
+    /// <param name="kind">The kind of protection the key is for.</param>
+    /// <param name="store">The event store the append is for.</param>
+    /// <param name="ns">The event store namespace the append is for.</param>
+    /// <returns>The event store and namespace holding the key.</returns>
     static (EventStoreName Store, EventStoreNamespaceName Namespace) KeyScopeFor(ProtectionKind kind, EventStoreName store, EventStoreNamespaceName ns) =>
         kind == ProtectionKind.EncryptedGlobal
             ? (EncryptedValueKeyIdentifiers.GlobalEventStore, EncryptedValueKeyIdentifiers.GlobalNamespace)
