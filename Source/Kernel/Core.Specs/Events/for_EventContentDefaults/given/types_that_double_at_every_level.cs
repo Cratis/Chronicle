@@ -11,7 +11,7 @@ public class types_that_double_at_every_level : a_generation_with_added_defaults
     protected const int Levels = 40;
 
     /* Every type refers to the next one twice, so there are 40 types but 2^40 routes to the last one. */
-    protected static JsonSchema SchemaWithReference(string attributes)
+    protected static JsonSchema SchemaWithReference(string attributes, string second = "right")
     {
         var definitions = new JsonObject
         {
@@ -22,7 +22,7 @@ public class types_that_double_at_every_level : a_generation_with_added_defaults
             definitions[$"T{level}"] = new JsonObject
             {
                 ["type"] = "object",
-                ["properties"] = new JsonObject { ["left"] = ReferenceTo(level + 1, attributes), ["right"] = ReferenceTo(level + 1, attributes) }
+                ["properties"] = new JsonObject { ["left"] = ReferenceTo(level + 1, attributes), [second] = ReferenceTo(level + 1, attributes) }
             };
         }
 

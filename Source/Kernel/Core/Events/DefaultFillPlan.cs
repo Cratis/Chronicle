@@ -25,9 +25,6 @@ internal sealed class DefaultFillPlan
     /// </summary>
     public static readonly DefaultFillPlan None = new();
 
-    const int MaxDefaultsInsideDefaults = 10_000;
-    const int MaxDepthInsideDefaults = 64;
-
     readonly List<Entry> _entries = [];
 
     /// <summary>
@@ -40,32 +37,41 @@ internal sealed class DefaultFillPlan
     /// </summary>
     /// <param name="schema">The <see cref="JsonSchema"/> of the object.</param>
     /// <param name="typeFormats">The <see cref="ITypeFormats"/> the content is converted with.</param>
-    /// <returns>
-    /// The <see cref="DefaultFillPlan"/>, or <see cref="None"/> when nothing declares a default or when the defaults nest so
-    /// many others that filling one absent value could exhaust the process; such content is left as stored.
-    /// </returns>
+    /// <returns>The <see cref="DefaultFillPlan"/>, or <see cref="None"/> when nothing declares a default.</returns>
     public static DefaultFillPlan For(JsonSchema schema, ITypeFormats typeFormats)
     {
         var plans = BuildPlans(schema, typeFormats, out var root);
         RemoveWhatLeadsToNoDefault(plans);
-        return root.IsEmpty || !StaysWithinLimits(plans) ? None : root;
+        return root.IsEmpty ? None : root;
     }
 
     /// <summary>
     /// Fills an object of content.
     /// </summary>
     /// <param name="content">The content to fill.</param>
-    /// <returns>A filled copy, or null when nothing was absent.</returns>
-    public ExpandoObject? Fill(ExpandoObject content) => Fill(content, new());
+    /// <returns>A filled copy, or null when nothing was absent or a limit of <see cref="Pass"/> was reached.</returns>
+    public ExpandoObject? Fill(ExpandoObject content)
+    {
+        var pass = new Pass();
+        var filled = Fill(content, pass);
+        return pass.LimitExceeded ? null : filled;
+    }
 
     /// <summary>
     /// Fills an object of JSON content in place.
     /// </summary>
     /// <param name="content">The content to fill.</param>
-    /// <returns>True if anything was filled.</returns>
-    public bool Fill(JsonObject content) => Fill(content, new());
+    /// <returns>
+    /// True if the content was filled. False if nothing was absent or a limit of <see cref="Pass"/> was reached; the object
+    /// can then be partly filled and must be discarded in favor of what is stored.
+    /// </returns>
+    public bool Fill(JsonObject content)
+    {
+        var pass = new Pass();
+        return Fill(content, pass) && !pass.LimitExceeded;
+    }
 
-    static IReadOnlyCollection<DefaultFillPlan> BuildPlans(JsonSchema schema, ITypeFormats typeFormats, out DefaultFillPlan root)
+    static List<DefaultFillPlan> BuildPlans(JsonSchema schema, ITypeFormats typeFormats, out DefaultFillPlan root)
     {
         // Resolving a reference gives a new instance every time, so only the declaration identifies a schema seen before.
         var plans = new Dictionary<(Uri Resource, JsonObject Root, string Origin), DefaultFillPlan>();
@@ -90,7 +96,7 @@ internal sealed class DefaultFillPlan
             }
         }
 
-        return plans.Values;
+        return [.. plans.Values];
 
         DefaultFillPlan PlanFor(JsonSchema? declaration)
         {
@@ -110,7 +116,7 @@ internal sealed class DefaultFillPlan
         }
     }
 
-    static void RemoveWhatLeadsToNoDefault(IReadOnlyCollection<DefaultFillPlan> plans)
+    static void RemoveWhatLeadsToNoDefault(List<DefaultFillPlan> plans)
     {
         var parents = plans
             .SelectMany(plan => plan._entries.SelectMany(entry => new[] { (Child: entry.Nested, Parent: plan), (Child: entry.Items, Parent: plan) }))
@@ -129,26 +135,6 @@ internal sealed class DefaultFillPlan
         {
             plan._entries.RemoveAll(entry => !entry.HasDefault && !leading.Contains(entry.Nested) && !leading.Contains(entry.Items));
         }
-    }
-
-    static bool StaysWithinLimits(IReadOnlyCollection<DefaultFillPlan> plans)
-    {
-        // Stored content bounds its own size, but a default that holds objects with defaults of their own can double at every
-        // level. Expanding each once shows what a single absent value can become, before any event is filled.
-        var remaining = MaxDefaultsInsideDefaults;
-        foreach (var entry in plans.SelectMany(plan => plan._entries).Where(entry => entry.HasDefault))
-        {
-            var pass = new Pass(remaining, MaxDepthInsideDefaults);
-            entry.FillNestedJson(entry.CreateNode(), pass);
-            if (pass.LimitExceeded)
-            {
-                return false;
-            }
-
-            remaining -= pass.CreatedDefaults;
-        }
-
-        return true;
     }
 
     static bool IsProtected(JsonSchemaProperty property) =>
@@ -223,10 +209,11 @@ internal sealed class DefaultFillPlan
         {
             if (!TryFind(source, entry.Name, out var key, out var value))
             {
-                if (entry.HasDefault)
+                if (entry.HasDefault && pass.TryBeginDefault(entry.DefaultSize))
                 {
                     var defaultValue = entry.CreateValue();
                     (changes ??= [])[entry.Name] = entry.FillNested(defaultValue, pass) ?? defaultValue;
+                    pass.EndDefault();
                 }
 
                 continue;
@@ -272,11 +259,12 @@ internal sealed class DefaultFillPlan
         {
             if (!TryFind(content, entry.Name, out var value))
             {
-                if (entry.HasDefault && pass.TryCreateDefault())
+                if (entry.HasDefault && pass.TryBeginDefault(entry.DefaultSize))
                 {
                     var defaultValue = entry.CreateNode();
                     entry.FillNestedJson(defaultValue, pass);
                     content[entry.Name] = defaultValue;
+                    pass.EndDefault();
                     changed = true;
                 }
 
@@ -304,6 +292,11 @@ internal sealed class DefaultFillPlan
         /* A scalar default is immutable and shared; a structured one is created per fill so no reader can change another's. */
         readonly bool _isStructured = Property.TryGetDeclaredDefault(out var declared) && declared is JsonObject or JsonArray;
         readonly object? _scalar = HasDefault && !(Property.TryGetDeclaredDefault(out var declared) && declared is JsonObject or JsonArray) ? Property.GetDefaultValue(TypeFormats) : null;
+
+        /// <summary>
+        /// Gets how many values the declared default consists of.
+        /// </summary>
+        public int DefaultSize { get; } = HasDefault && Property.TryGetDeclaredDefault(out var declared) ? SizeOf(declared) : 0;
 
         /// <summary>
         /// Creates the default value as event content holds it.
@@ -375,25 +368,37 @@ internal sealed class DefaultFillPlan
 
             return changed;
         }
+
+        static int SizeOf(JsonNode? value) => value switch
+        {
+            JsonObject child => 1 + child.Sum(property => SizeOf(property.Value)),
+            JsonArray array => 1 + array.Sum(SizeOf),
+            _ => 1
+        };
     }
 
     /// <summary>
     /// Represents the filling of one piece of content: which plans are being filled on the way down to the current object.
     /// </summary>
-    /// <param name="maxDefaults">How many defaults may be created, unlimited unless the plan itself is being checked.</param>
-    /// <param name="maxDepth">How many plans may be filled inside each other.</param>
     /// <remarks>
+    /// <para>
     /// A recursive schema is filled down to the first repetition; below that the content is left as stored. The same content
     /// filled again stops at the same place, which keeps filling idempotent.
+    /// </para>
+    /// <para>
+    /// Stored content bounds its own size, but a default that holds objects with defaults of their own can double at every
+    /// level. What defaults create inside other defaults is therefore limited for the content as a whole. When a limit is
+    /// reached nothing is filled: a partly filled event would look complete to its reader.
+    /// </para>
     /// </remarks>
-    internal sealed class Pass(int maxDefaults = int.MaxValue, int maxDepth = int.MaxValue)
+    internal sealed class Pass
     {
-        readonly HashSet<DefaultFillPlan> _filling = [];
+        const int MaxValuesInsideDefaults = 100_000;
+        const int MaxDepthInsideDefaults = 64;
 
-        /// <summary>
-        /// Gets how many defaults were created in JSON content.
-        /// </summary>
-        public int CreatedDefaults { get; private set; }
+        readonly HashSet<DefaultFillPlan> _filling = [];
+        int _openDefaults;
+        long _valuesInsideDefaults;
 
         /// <summary>
         /// Gets whether filling stopped because a limit was reached.
@@ -407,12 +412,18 @@ internal sealed class DefaultFillPlan
         /// <returns>False if the plan is already being filled further up, or a limit was reached.</returns>
         public bool TryEnter(DefaultFillPlan plan)
         {
-            if (_filling.Count >= maxDepth)
+            if (LimitExceeded || _filling.Contains(plan))
             {
-                LimitExceeded = true;
+                return false;
             }
 
-            return !LimitExceeded && _filling.Add(plan);
+            if (_openDefaults > 0 && _filling.Count >= MaxDepthInsideDefaults)
+            {
+                LimitExceeded = true;
+                return false;
+            }
+
+            return _filling.Add(plan);
         }
 
         /// <summary>
@@ -422,14 +433,16 @@ internal sealed class DefaultFillPlan
         public void Leave(DefaultFillPlan plan) => _filling.Remove(plan);
 
         /// <summary>
-        /// Counts a default that is about to be created.
+        /// Starts creating a default, and filling what it holds.
         /// </summary>
+        /// <param name="size">How many values the default consists of.</param>
         /// <returns>False if a limit was reached.</returns>
-        public bool TryCreateDefault()
+        public bool TryBeginDefault(int size)
         {
-            if (CreatedDefaults >= maxDefaults)
+            if (_openDefaults > 0)
             {
-                LimitExceeded = true;
+                _valuesInsideDefaults += size;
+                LimitExceeded |= _valuesInsideDefaults > MaxValuesInsideDefaults;
             }
 
             if (LimitExceeded)
@@ -437,8 +450,13 @@ internal sealed class DefaultFillPlan
                 return false;
             }
 
-            CreatedDefaults++;
+            _openDefaults++;
             return true;
         }
+
+        /// <summary>
+        /// Ends creating a default.
+        /// </summary>
+        public void EndDefault() => _openDefaults--;
     }
 }
