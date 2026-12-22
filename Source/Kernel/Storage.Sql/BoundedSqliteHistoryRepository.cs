@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Cratis.Chronicle.Storage.Sql.Schema;
 using Microsoft.Data.Sqlite;
@@ -22,6 +23,7 @@ namespace Cratis.Chronicle.Storage.Sql;
 /// </summary>
 /// <param name="dependencies">The EF Core history repository dependencies.</param>
 /// <param name="options">The scoped context options.</param>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "EF Core owns the returned lock and disposes it; the field only tracks the row to release after the migration.")]
 internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependencies dependencies, IDbContextOptions options) : SqliteHistoryRepository(dependencies)
 {
     /// <summary>
@@ -41,7 +43,9 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
     static readonly TimeSpan _successfulMigrationReleaseLimit = TimeSpan.FromSeconds(30);
     static readonly TimeSpan _failedMigrationReleaseLimit = TimeSpan.FromSeconds(2);
 
-    // Only finished migrations whose cleanup failed are eligible for recovery by another context.
+    /// <summary>
+    /// The locks of finished migrations whose cleanup failed; only these are eligible for recovery by another context.
+    /// </summary>
     static readonly ConcurrentDictionary<string, string> _unreleasedLocks = new(StringComparer.Ordinal);
 
     readonly ILogger _logger = options.FindExtension<SchemaModeOptionsExtension>()?.MigrationLogger ?? NullLogger.Instance;
@@ -116,13 +120,14 @@ internal sealed class BoundedSqliteHistoryRepository(HistoryRepositoryDependenci
     {
         var databaseFile = Connection.DataSource;
         DateTimeOffset? observedTimestamp = null;
-        var writerBusy = false;
         var tableReady = false;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
             // Clip the last delay to the deadline and still try the insert once when it expires.
             var finalAttempt = clock.GetElapsedTime(started) >= limit;
+            bool writerBusy;
             try
             {
                 if (!tableReady)
