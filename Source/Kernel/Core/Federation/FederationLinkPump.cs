@@ -52,6 +52,9 @@ public sealed class FederationLinkPump(
     string? _dialSerial;
     string? _deniedSerial;
     DateTimeOffset _deniedUntil;
+    DateTimeOffset _nextDeniedServingCheck;
+    FederationDialOptions? _deniedDial;
+    int _loggedProbeFailure;
     FederationBindingState? _binding;
     IFederationPullConnection? _connection;
     HashSet<string>? _servedEventTypes;
@@ -116,17 +119,16 @@ public sealed class FederationLinkPump(
 
     async Task<TimeSpan?> StepCore(CancellationToken cancellationToken)
     {
-        if (await DenialDelay(cancellationToken) is { } retry)
+        var federation = options.Value.Federation;
+        var link = await ReadLinkForStep(federation, cancellationToken);
+        if (link is not { } settings)
         {
-            return retry;
+            return DenialDelay(_timeProvider.GetUtcNow());
         }
 
-        var federation = options.Value.Federation;
-        var dial = FederationDial.Effective(federation.Dial, federation.Dial.Enabled ? null : await registry.GetToldDial());
-        var binding = federation.Enabled || dial.Enabled
-            ? (await registry.GetBindings()).FirstOrDefault(_ => _.Id == bindingId)
-            : null;
-
+        var retryingDeniedDial = _deniedUntil != default;
+        _deniedUntil = default;
+        var (dial, binding) = settings;
         if (binding is null)
         {
             CloseConnection();
@@ -163,13 +165,12 @@ public sealed class FederationLinkPump(
             return _timing.PollInterval;
         }
 
-        _deniedUntil = default;
         if (!_resumed)
         {
             await Resume(binding);
         }
 
-        if (dials && _connection is not null && await dialClients!.GetCurrentSerial() != _dialSerial)
+        if (dials && _connection is not null && await ShouldReplaceConnection(retryingDeniedDial))
         {
             // The kernel renewed its certificate: the next connection presents the new one.
             CloseConnection();
@@ -233,9 +234,13 @@ public sealed class FederationLinkPump(
                 SetStatus(FederationBindingStates.Denied, "The producer denied the link");
                 if (Dials)
                 {
+                    var now = _timeProvider.GetUtcNow();
                     _deniedSerial = _dialSerial;
-                    _deniedUntil = _timeProvider.GetUtcNow() + _timing.DeniedBackoff;
-                    return _timing.DeniedBackoff < _reissueCheck ? _timing.DeniedBackoff : _reissueCheck;
+                    _deniedUntil = now + _timing.DeniedBackoff;
+                    _nextDeniedServingCheck = now + _timing.DeniedServingCheckInterval;
+                    _deniedDial = dial;
+                    Interlocked.Exchange(ref _loggedProbeFailure, 0);
+                    return DenialDelay(now);
                 }
 
                 return _timing.DeniedBackoff;
@@ -254,38 +259,118 @@ public sealed class FederationLinkPump(
         }
     }
 
-    async Task<TimeSpan?> DenialDelay(CancellationToken cancellationToken)
+    async Task<(FederationDialOptions Dial, FederationBindingState? Binding)> ReadLinkSettings(Configuration.Federation federation)
     {
-        if (_deniedUntil <= _timeProvider.GetUtcNow())
+        var dial = FederationDial.Effective(federation.Dial, federation.Dial.Enabled ? null : await registry.GetToldDial());
+        var binding = federation.Enabled || dial.Enabled
+            ? (await registry.GetBindings()).FirstOrDefault(_ => _.Id == bindingId)
+            : null;
+        return (dial, binding);
+    }
+
+    async Task<(FederationDialOptions Dial, FederationBindingState? Binding)?> ReadLinkForStep(
+        Configuration.Federation federation,
+        CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        if (_deniedUntil <= now)
         {
-            return null;
+            return await ReadLinkSettings(federation);
         }
 
-        // Until the retry is due, check only the certificate identity. A replacement is tried at once.
-        try
+        if (_nextDeniedServingCheck <= now)
         {
-            if (await GetSerialForProbe().WaitAsync(cancellationToken) != _deniedSerial)
+            _nextDeniedServingCheck = now + _timing.DeniedServingCheckInterval;
+            var refreshed = await TryReadDeniedSettings(federation, cancellationToken);
+            _deniedDial = refreshed?.Dial;
+            if (refreshed is { } settings)
             {
-                return null;
+                if (settings.Binding != _binding)
+                {
+                    return settings;
+                }
+
+                RefreshDeniedServing(settings.Dial, settings.Binding);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        // A replacement can use the same serving settings just checked on the slower cadence.
+        return await HasReplacementCertificate(cancellationToken) && _deniedDial is { } dial ? (dial, _binding) : null;
+    }
+
+    async Task<(FederationDialOptions Dial, FederationBindingState? Binding)?> TryReadDeniedSettings(
+        Configuration.Federation federation,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            throw;
+            return await ReadLinkSettings(federation);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LinkFailed(bindingId, "serving settings check", FederationErrorScrubber.Scrub(exception, Secrets()));
+            return null;
+        }
+    }
+
+    void RefreshDeniedServing(FederationDialOptions dial, FederationBindingState? binding)
+    {
+        if (!dial.Serve)
+        {
+            StopServing();
+        }
+        else if (_connection is not null && binding is not null)
+        {
+            UpdateServing(_connection, binding, dial.ServeEventTypes);
+        }
+    }
+
+    TimeSpan UntilDenialCheck(DateTimeOffset now) =>
+        (_nextDeniedServingCheck < _deniedUntil ? _nextDeniedServingCheck : _deniedUntil) - now;
+
+    TimeSpan DenialDelay(DateTimeOffset now) => TimeSpan.FromTicks(Math.Clamp(UntilDenialCheck(now).Ticks, 0, _reissueCheck.Ticks));
+
+    async Task<bool> HasReplacementCertificate(CancellationToken cancellationToken)
+    {
+        var wait = UntilDenialCheck(_timeProvider.GetUtcNow());
+        if (wait <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        Task<string?>? probe = null;
+        try
+        {
+            probe = GetSerialForProbe();
+            return await probe.WaitAsync(wait, _timeProvider, cancellationToken) != _deniedSerial;
+        }
+        catch (TimeoutException) when (probe is { IsFaulted: false })
+        {
+            // The next settings check or pull retry is due, even if the certificate lookup is still pending.
+            return false;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // A local lookup failure says nothing about the connection, which can still serve the other direction.
-            logger.LinkFailed(bindingId, "certificate check", FederationErrorScrubber.Scrub(exception, Secrets()));
-        }
+            if (Interlocked.Exchange(ref _loggedProbeFailure, 1) == 0)
+            {
+                logger.LinkFailed(bindingId, "certificate check", FederationErrorScrubber.Scrub(exception, Secrets()));
+            }
 
-        var remaining = _deniedUntil - _timeProvider.GetUtcNow();
-        if (remaining <= TimeSpan.Zero)
+            return false;
+        }
+    }
+
+    async Task<bool> ShouldReplaceConnection(bool retryingDeniedDial)
+    {
+        var probe = _serialLookup;
+        if (retryingDeniedDial)
         {
-            return TimeSpan.Zero;
+            // Retry over the serving connection even if the bounded probe did not finish.
+            return probe is { IsCompletedSuccessfully: true } && await probe != _dialSerial;
         }
 
-        return remaining < _reissueCheck ? remaining : _reissueCheck;
+        return probe is not { IsCompleted: false } && await dialClients!.GetCurrentSerial() != _dialSerial;
     }
 
     Task<string?> GetSerialForProbe()

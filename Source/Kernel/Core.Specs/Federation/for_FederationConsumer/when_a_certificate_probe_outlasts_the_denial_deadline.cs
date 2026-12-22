@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.TestKit;
 using Orleans.Timers;
 
-namespace Cratis.Chronicle.Federation.for_FederationLinkPump;
+namespace Cratis.Chronicle.Federation.for_FederationConsumer;
 
 public class when_a_certificate_probe_outlasts_the_denial_deadline : given.a_dialing_link_pump
 {
