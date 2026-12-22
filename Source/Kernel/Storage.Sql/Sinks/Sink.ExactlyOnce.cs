@@ -192,8 +192,10 @@ public partial class Sink
         public Task<int> MoveTo(AppliedPositions target)
         {
             var prefix = target._destinationPrefix;
+#pragma warning disable CA1845 // EF translates the expression to SQL, and it cannot translate spans.
             return OfDestination.ExecuteUpdateAsync(setters =>
                 setters.SetProperty(position => position.PartitionKey, position => prefix + position.PartitionKey.Substring(prefix.Length)));
+#pragma warning restore CA1845
         }
 
         public async Task<bool> TryClaim(Key partition, EventSequenceNumber eventSequenceNumber)
