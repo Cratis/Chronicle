@@ -87,24 +87,6 @@ public sealed class ServerInstancesQuery
     public IObservable<IEnumerable<ServerInstanceDetails>> ObserveAll(CancellationToken cancellationToken) =>
         _snapshots.ObserveOn(_scheduler).TakeUntil(cancellationToken);
 
-    IObservable<IEnumerable<ServerInstanceDetails>> ShareSnapshots(TimeSpan interval)
-    {
-        var pause = Observable.Timer(interval, _scheduler).Select(_ => (IEnumerable<ServerInstanceDetails>?)null);
-
-        // The pause starts when a poll has settled, which is what keeps polls from overlapping.
-        var polls = Observable
-            .FromAsync(Poll)
-            .Concat(pause)
-            .Repeat()
-            .Where(snapshot => snapshot is not null)
-            .Select(snapshot => snapshot!)
-            .DistinctUntilChanged(ServerInstancesComparer.Instance);
-
-        // Starts on the scheduler rather than on the first observer's call. SubscribeOn would do that too, but it also
-        // schedules the disposal, so another poll could start after the last observer has left.
-        return ShareWhileObserved(Observable.Timer(TimeSpan.Zero, _scheduler).SelectMany(_ => polls));
-    }
-
     /// <summary>
     /// Shares one subscription to the source, and its latest value, for as long as anyone observes.
     /// </summary>
@@ -172,6 +154,24 @@ public sealed class ServerInstancesQuery
         {
             return source.Connect();
         }
+    }
+
+    IObservable<IEnumerable<ServerInstanceDetails>> ShareSnapshots(TimeSpan interval)
+    {
+        var pause = Observable.Timer(interval, _scheduler).Select(_ => (IEnumerable<ServerInstanceDetails>?)null);
+
+        // The pause starts when a poll has settled, which is what keeps polls from overlapping.
+        var polls = Observable
+            .FromAsync(Poll)
+            .Concat(pause)
+            .Repeat()
+            .Where(snapshot => snapshot is not null)
+            .Select(snapshot => snapshot!)
+            .DistinctUntilChanged(ServerInstancesComparer.Instance);
+
+        // Starts on the scheduler rather than on the first observer's call. SubscribeOn would do that too, but it also
+        // schedules the disposal, so another poll could start after the last observer has left.
+        return ShareWhileObserved(Observable.Timer(TimeSpan.Zero, _scheduler).SelectMany(_ => polls));
     }
 
     async Task<IEnumerable<ServerInstanceDetails>?> Poll()
