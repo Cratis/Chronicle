@@ -45,8 +45,8 @@ public class and_nested_arrays_share_a_name : Specification
 
         update["items.$[items].address.items.$[itemsNested1].name"].AsString.ShouldEqual("Cratis");
         result.ArrayFilters.Select(_ => _.Document.ToJson()).ShouldContainOnly(
-            new BsonDocument("items.id", outer).ToJson(),
-            new BsonDocument("itemsNested1.id", inner).ToJson());
+            new BsonDocument("items._id", outer).ToJson(),
+            new BsonDocument("itemsNested1._id", inner).ToJson());
     }
 
     static PropertyDifference Difference(string outer, string inner) =>
