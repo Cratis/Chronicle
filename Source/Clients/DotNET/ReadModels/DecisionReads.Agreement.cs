@@ -92,7 +92,7 @@ public sealed partial class DecisionReads
             (definitions?.AsEnumerable() ?? []).Select(pair =>
             {
                 var (key, parentKey) = keys(pair.Value);
-                return (Id: pair.Key.Id, Key: NormalizeKey(key), ParentKey: NormalizeKey(parentKey));
+                return (pair.Key.Id, Key: NormalizeKey(key), ParentKey: NormalizeKey(parentKey));
             }).OrderBy(route => route.Id, StringComparer.Ordinal)
                 .ThenBy(route => route.Key, StringComparer.Ordinal)
                 .ThenBy(route => route.ParentKey, StringComparer.Ordinal);

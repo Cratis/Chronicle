@@ -62,8 +62,15 @@ public sealed partial class DecisionReads
     static bool HasUnsupportedHierarchyLevel(ChildrenDefinition level) =>
         level.Children is { Count: > 0 } || level.All?.Properties is { Count: > 0 };
 
-    // With own event types, the kernel can fall back to history or a sink lookup in another root.
-    // With none, the parent resolver returns the parent key directly, regardless of the child key.
+    /// <summary>
+    /// Checks whether the root maps event types or properties of its own.
+    /// </summary>
+    /// <param name="root">The root definition.</param>
+    /// <returns>True when the root has mappings of its own.</returns>
+    /// <remarks>
+    /// With event types of its own, the kernel can fall back to history or a sink lookup in another root.
+    /// With none, the parent resolver returns the parent key directly, regardless of the child key.
+    /// </remarks>
     static bool HasOwnRootMappings(ProjectionDefinition root) =>
         root.From is { Count: > 0 } || root.RemovedWith is { Count: > 0 } || root.Nested is { Count: > 0 } ||
         root.All?.Properties is { Count: > 0 };

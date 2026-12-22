@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Projections.ModelBound;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Testing.Events;
 
 namespace Cratis.Chronicle.Testing.ReadModels.for_DecisionReadsForTesting;
 
