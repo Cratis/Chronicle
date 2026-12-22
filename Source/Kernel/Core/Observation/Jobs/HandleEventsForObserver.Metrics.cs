@@ -16,8 +16,8 @@ public partial class HandleEventsForObserver
     /// </summary>
     /// <param name="observerKey">The <see cref="ObserverKey"/> of the observer the step handles events for.</param>
     /// <remarks>
-    /// Counted once per successful subscriber call and partition, like the live path, which this step never goes
-    /// through, so nothing is counted twice.
+    /// Counted once per successful projection page, even when split across calls. For other deliveries it is counted
+    /// per successful partition result.
     /// </remarks>
     void RecordSuccessfulObservation(ObserverKey observerKey)
     {

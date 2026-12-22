@@ -348,6 +348,10 @@ Every path that hands events to an observer's subscriber — live delivery, catc
 `subscriberTimeout` seconds for an answer. When it elapses, the batch is recorded as a failed partition of kind
 `Timeout` and the partition retries with the usual backoff.
 
+During replay or catch-up, a projection finishes the current event when it reaches about half of
+`subscriberTimeout`, then returns its progress so Chronicle can continue with the rest of the page.
+The timeout must cover the slowest single event plus page completion, including notifications.
+
 Giving up abandons the wait, not the work. For gRPC reactors and reducers, Chronicle holds the subscriber turn
 open after the timeout and fences that partition before recovery can send another batch.
 

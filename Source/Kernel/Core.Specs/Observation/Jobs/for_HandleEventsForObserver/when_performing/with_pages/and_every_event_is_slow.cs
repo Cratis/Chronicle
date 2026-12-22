@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Text.Json;
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Monads;
@@ -31,6 +30,7 @@ public class and_every_event_is_slow : given.a_page_job_step
             {
                 var page = call.Arg<IEnumerable<AppendedEvent>>().ToArray();
                 _pages.Add(page);
+                var budget = call.Arg<ObserverSubscriberContext>().HandlingBudget;
                 var started = _clock.GetUtcNow();
                 var lastHandled = EventSequenceNumber.Unavailable;
                 foreach (var @event in page)
@@ -44,6 +44,10 @@ public class and_every_event_is_slow : given.a_page_job_step
                     // Keep completed work even if the call later times out without acknowledging it.
                     lastHandled = @event.Context.SequenceNumber;
                     _handledEvents.Add(lastHandled.Value);
+                    if (budget is { } duration && _clock.GetUtcNow() - started >= duration)
+                    {
+                        break;
+                    }
                 }
 
                 return Task.FromResult(ObserverSubscriberResult.Ok(lastHandled));
@@ -55,9 +59,5 @@ public class and_every_event_is_slow : given.a_page_job_step
     [Fact] void should_use_multiple_page_calls() => _pages.Count.ShouldBeGreaterThan(1);
     [Fact] void should_handle_every_event_once_in_order() => _handledEvents.ToArray().ShouldEqual(_sequenceNumbers);
     [Fact] void should_checkpoint_the_last_event() => _stateStorage.State.LastSuccessfullyHandledEventSequenceNumber.ShouldEqual((EventSequenceNumber)_sequenceNumbers[^1]);
-    [Fact] void should_not_end_with_a_transient_failure()
-    {
-        _result.TryGetResult(out var stepResult).ShouldBeTrue();
-        TransientTimeouts.TryGetTransientFailure(stepResult, new JsonSerializerOptions(), out _).ShouldBeFalse();
-    }
+    [Fact] void should_complete_the_step() => _result.Match(result => result.TryGetError(out _), _ => true).ShouldBeFalse();
 }

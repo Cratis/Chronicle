@@ -108,6 +108,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
             return _returnedPipeline;
         });
         silo.AddService(_pipelines);
+        silo.AddService(CreateTimeProvider());
 
         var referenceRuntime = Substitute.For<IGrainReferenceRuntime>();
         referenceRuntime.Cast(Arg.Any<IAddressable>(), typeof(INotifyProjectionDefinitionsChanged))
@@ -120,6 +121,8 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         _factory.ClearReceivedCalls();
         _engineProjections.ClearReceivedCalls();
     }
+
+    protected virtual TimeProvider CreateTimeProvider() => TimeProvider.System;
 
     protected virtual ProjectionDefinition DefinitionAtActivation() => _definition;
 

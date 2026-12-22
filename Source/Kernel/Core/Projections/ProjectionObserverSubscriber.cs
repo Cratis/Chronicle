@@ -50,6 +50,7 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="engineProjectionsManager">The silo-local engine <see cref="EngineProjectionsManager"/>, whose projection fingerprint reveals a definition change this subscriber was not notified about.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="watchGates">The optional silo-local fast path for projections known to be watched.</param>
+/// <param name="timeProvider">The optional clock for timing page handling.</param>
 public class ProjectionObserverSubscriber(
     IProjectionFactory projectionFactory,
     IProjectionPipelineManager projectionPipelineManager,
@@ -57,8 +58,11 @@ public class ProjectionObserverSubscriber(
     IStorage storage,
     EngineProjectionsManager engineProjectionsManager,
     ILogger<ProjectionObserverSubscriber> logger,
-    IProjectionWatchGates? watchGates = null) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
+    IProjectionWatchGates? watchGates = null,
+    TimeProvider? timeProvider = null) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
 {
+    readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+
     ObserverSubscriberKey _key = ObserverSubscriberKey.Unspecified;
     ObserverKey _observerKey = ObserverKey.NotSet;
     IProjectionPipeline? _pipeline;
@@ -117,7 +121,7 @@ public class ProjectionObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (result, notification) = await HandleRun(partition, events, context.Origin, BuildNotificationIfWatched);
+        var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context.Origin, null));
         ScheduleAffectedParentNotifications();
         if (result.State != ObserverSubscriberState.Ok)
         {
@@ -144,6 +148,7 @@ public class ProjectionObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNextPage(IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
+        var budgetElapsed = StartBudget(context.HandlingBudget);
         var page = events.ToArray();
         var notifications = new List<ReadModelChangeNotification>();
         var lastSuccessful = EventSequenceNumber.Unavailable;
@@ -159,18 +164,9 @@ public class ProjectionObserverSubscriber(
             // (a bulk sink can mutate that state in place).
             var touched = await StartPageChangeTracking(page.Length);
             Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification = ForPage;
-            var offset = 0;
-            while (offset < page.Length)
+            foreach (var (partition, run) in UntilBudgetElapsed(PartitionRuns(page), budgetElapsed))
             {
-                var start = offset;
-                var partition = page[start].Context.EventSourceId;
-                while (offset < page.Length && page[offset].Context.EventSourceId == partition)
-                {
-                    offset++;
-                }
-
-                var run = page[start..offset];
-                var (result, notification) = await HandleRun(partition, run, context.Origin, buildNotification);
+                var (result, notification) = await HandleRun(partition, run, buildNotification, (context.Origin, budgetElapsed));
                 if (result.State != ObserverSubscriberState.Ok)
                 {
                     var failedEvent = result.HandledAnyEvents
@@ -236,6 +232,43 @@ public class ProjectionObserverSubscriber(
         finally
         {
             preparedPipeline?.ClearPreparedPage();
+        }
+    }
+
+    Func<bool>? StartBudget(TimeSpan? duration)
+    {
+        if (duration is not { } budget) return null;
+        var started = _clock.GetTimestamp();
+        return () => _clock.GetElapsedTime(started) >= budget;
+    }
+
+    static IEnumerable<(Key Partition, AppendedEvent[] Events)> PartitionRuns(AppendedEvent[] page)
+    {
+        var offset = 0;
+        while (offset < page.Length)
+        {
+            var start = offset;
+            var partition = page[start].Context.EventSourceId;
+            do
+            {
+                offset++;
+            }
+            while (offset < page.Length && page[offset].Context.EventSourceId == partition);
+
+            yield return (partition, page[start..offset]);
+        }
+    }
+
+    static IEnumerable<T> UntilBudgetElapsed<T>(IEnumerable<T> items, Func<bool>? budgetElapsed) =>
+        budgetElapsed is null ? items : StopAfterBudget(items, budgetElapsed);
+
+    static IEnumerable<T> StopAfterBudget<T>(IEnumerable<T> items, Func<bool> budgetElapsed)
+    {
+        foreach (var item in items)
+        {
+            // Yield the first item regardless of elapsed time, and let its work finish before checking again.
+            yield return item;
+            if (budgetElapsed()) yield break;
         }
     }
 
@@ -518,8 +551,8 @@ public class ProjectionObserverSubscriber(
     async Task<(ObserverSubscriberResult Result, ReadModelChangeNotification? Notification)> HandleRun(
         Key partition,
         IEnumerable<AppendedEvent> events,
-        ObservationOrigin origin,
-        Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification)
+        Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification,
+        (ObservationOrigin Origin, Func<bool>? BudgetElapsed) delivery)
     {
         // Retry the build on every delivery: a pipeline that failed to build (e.g. from a stale definition)
         // heals as soon as the definition is corrected, without requiring the grain to be reactivated.
@@ -538,7 +571,7 @@ public class ProjectionObserverSubscriber(
             !await Branches.ProductionCatchUp.WaitFor(GrainFactory, storage, _observerKey, partition, watermark, TimeProvider.System))
         {
             logger.WaitingForProduction(_key, watermark);
-            return (Branches.ProductionCatchUp.NotCaughtUp(events, origin, TimeProvider.System), null);
+            return (Branches.ProductionCatchUp.NotCaughtUp(events, delivery.Origin, TimeProvider.System), null);
         }
 
         AppendedEvent? lastSuccessfullyObservedEvent = default;
@@ -553,7 +586,7 @@ public class ProjectionObserverSubscriber(
                 return (staleFailure, null);
             }
 
-            foreach (var @event in events)
+            foreach (var @event in UntilBudgetElapsed(events, delivery.BudgetElapsed))
             {
                 var sequenceNumber = @event.Context.SequenceNumber;
 
