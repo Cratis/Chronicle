@@ -117,6 +117,13 @@ public sealed class FederationLinkPump(
         @event.Content,
         [.. @event.Tags]);
 
+    static void ObserveLateFault(Task task) =>
+        _ = task.ContinueWith(
+            static faulted => _ = faulted.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
     async Task<TimeSpan?> StepCore(CancellationToken cancellationToken)
     {
         var federation = options.Value.Federation;
@@ -254,13 +261,6 @@ public sealed class FederationLinkPump(
                 return Fail("The producer answered with an unknown status", "protocol");
         }
     }
-
-    static void ObserveLateFault(Task task) =>
-        _ = task.ContinueWith(
-            static faulted => _ = faulted.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
 
     TimeSpan StartDenialWindow()
     {
