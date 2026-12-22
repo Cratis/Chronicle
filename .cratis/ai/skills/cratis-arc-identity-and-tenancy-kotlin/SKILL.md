@@ -12,7 +12,7 @@ license: MIT
 
 Authentication establishes who called. Tenant resolution selects a candidate data boundary; it does not prove membership. Authorization decides whether the principal may run an operation. An identity-details response describes the caller to a client; it does not grant access to other endpoints.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`*.kt` → kotlin, `*.java` → java); only the project's languages are installed.
 
 ## Default path for a tenant-scoped service
 

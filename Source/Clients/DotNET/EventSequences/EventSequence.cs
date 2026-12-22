@@ -1079,6 +1079,22 @@ public partial class EventSequence(
     internal bool MatchesTarget(EventStoreName store, EventStoreNamespaceName targetNamespace) =>
         eventStoreName == store && @namespace == targetNamespace && eventSequenceId == EventSequenceId.Log;
 
+    /// <summary>
+    /// Appends guarded reactor results, deriving keys only after the effective guards are known.
+    /// </summary>
+    /// <param name="reactorContext">The context of the delivery.</param>
+    /// <param name="events">The events in their returned order.</param>
+    /// <param name="concurrencyScopes">The concurrency scopes for the append.</param>
+    /// <returns>The append outcome.</returns>
+    internal Task<AppendManyResult> AppendManyReturnedEvents(
+        ReactorContext reactorContext,
+        IEnumerable<EventForEventSourceId> events,
+        IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>> concurrencyScopes)
+    {
+        RequireAppendAllowed(nameof(AppendMany));
+        return AppendManyCore(events, [], concurrencyScopes: concurrencyScopes, returnedBy: reactorContext);
+    }
+
     static void RequireAppendAllowed(string operation)
     {
         ImmediateAppendGuard.Append(operation);
@@ -1525,13 +1541,14 @@ public partial class EventSequence(
         IEnumerable<string>? tags = default,
         IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>>? concurrencyScopes = default,
         ReadProtectionCommit? readProtectionCommit = null,
-        IReadOnlyList<ScheduledEvent>? schedules = null)
+        IReadOnlyList<ScheduledEvent>? schedules = null,
+        ReactorContext? returnedBy = null)
     {
         using var span = _activitySource.AppendMany(new(eventStoreName.Value, @namespace.Value, eventSequenceId.Value), _spanNames);
 
         try
         {
-            var result = await AppendManyForEventSources(events, correlationId, tags, concurrencyScopes, namedTags, readProtectionCommit, schedules: schedules);
+            var result = await AppendManyForEventSources(events, correlationId, tags, concurrencyScopes, namedTags, readProtectionCommit, schedules: schedules, returnedBy: returnedBy);
             span?.Activity?.RecordAppendOutcome(result);
             return result;
         }
@@ -1605,7 +1622,8 @@ public partial class EventSequence(
         IEnumerable<NamedTag> namedTags,
         ReadProtectionCommit? readProtectionCommit = null,
         Contracts.Occurrences.EffectReceipt? effectReceipt = null,
-        IReadOnlyList<ScheduledEvent>? schedules = null)
+        IReadOnlyList<ScheduledEvent>? schedules = null,
+        ReactorContext? returnedBy = null)
     {
         events = events.ToList();
         if (schedules is { Count: > 0 } && (effectReceipt is not null || events.Any(_ => _.IdempotencyKey is not null)))
@@ -1616,7 +1634,7 @@ public partial class EventSequence(
         if (events.Any(_ => _.IdempotencyKey is not null))
         {
             if (effectReceipt is not null) throw new IdempotentAppendsNotSupported("with effect receipts");
-            IdempotentAppendSupport.Require(connection);
+            if (!IdempotentAppendSupport.IsBatchSupported(connection)) throw new IdempotentAppendsNotSupported();
         }
 
         concurrencyScopes = concurrencyScopes?.Select(_ => new KeyValuePair<EventSourceId, ConcurrencyScope>(_.Key, NormalizeConcurrencyScope(_.Value))).ToArray();
@@ -1697,12 +1715,11 @@ public partial class EventSequence(
                 .ToList(),
             Schedules = schedules is { Count: > 0 } ? await ToScheduleContracts(schedules, tags, callNamedTags) : null
         };
-        var keys = eventsList.Select(_ => _.IdempotencyKey).ToArray();
-        var hasKeys = keys.Any(_ => _ is not null);
+        var keys = ResolveBatchKeys(eventsList, request, returnedBy);
 
         Contracts.Sequences.AppendManyResponse? response = null;
         AppendManyResult clientResult;
-        if (hasKeys)
+        if (keys.Any(_ => _ is not null))
         {
             clientResult = await IdempotentAppendSupport.Wrap(() => AppendManyKeyed(request, eventsToAppend, effectiveNamedTags, keys));
         }
@@ -1771,6 +1788,24 @@ public partial class EventSequence(
         }
 
         return result;
+    }
+
+    IdempotencyKey?[] ResolveBatchKeys(
+        IReadOnlyList<EventForEventSourceId> events,
+        Contracts.Sequences.AppendManyForEventSourcesRequest request,
+        ReactorContext? returnedBy)
+    {
+        if (returnedBy is not null)
+        {
+            events = ReactorEffectKeys.Apply(
+                returnedBy, events, IdempotentAppendSupport.IsBatchSupported(connection), IdempotentAppendSupport.RequiresUnkeyedGuards(connection, request));
+        }
+        else if (events.Any(_ => _.IdempotencyKey is not null) && IdempotentAppendSupport.RequiresUnkeyedGuards(connection, request))
+        {
+            throw new KeyedAppendGuardsNotSupported();
+        }
+
+        return events.Select(_ => _.IdempotencyKey).ToArray();
     }
 
     async Task<Contracts.Sequences.AppendManyResponse> AppendManyUnkeyed(

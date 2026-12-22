@@ -4,6 +4,7 @@
 ## Contents
 
 - Which contract wins
+- Re-delivery after a contract change
 - Reconcile in both directions
 - When the evidence conflicts
 - Report
@@ -28,6 +29,15 @@ Within a contract, the parts rank in this order:
    they never license contradicting an executable part, and you never add rules they do not state.
 3. Issue or ticket text.
 4. Existing code. It has no authority.
+
+## Re-delivery after a contract change
+
+When the model or specification list changes after delivery, the work list is the contract delta: every
+specification, field, rule, default, mapping and authorization added, changed or removed since the delivered
+state. A mapping or authorization change counts even when no specification text changed. Change code only for
+that delta, keep untouched specifications and their code as is, and never re-implement the slice from scratch.
+Then run the reconciliation below over the whole slice, run the specifications of the affected behaviour, and
+report which delta items each covered.
 
 ## Reconcile in both directions
 
