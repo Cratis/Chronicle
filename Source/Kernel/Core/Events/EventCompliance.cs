@@ -130,12 +130,19 @@ public class EventCompliance(
         }
     }
 
-    static AppendedEvent WithoutHistory(AppendedEvent @event) => @event with
+    static AppendedEvent WithoutHashes(AppendedEvent @event) => @event with
+    {
+        Context = @event.Context with { Hash = EventHash.NotSet },
+        GenerationalHashes = new Dictionary<int, EventHash>()
+    };
+
+    static AppendedEvent WithoutHistory(AppendedEvent @event) => WithoutHashes(@event) with
     {
         GenerationalContent = new Dictionary<int, string>(),
         OriginalContent = string.Empty,
         Revisions = [],
-        RevisedGeneration = null
+        RevisedGeneration = null,
+        HistoryWithheld = true
     };
 
     async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
@@ -151,7 +158,7 @@ public class EventCompliance(
 
         if (@event.Context.Subject is null || (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any()))
         {
-            return @event;
+            return erased ? WithoutHashes(@event) : @event;
         }
 
         var fenceUnavailable = false;
@@ -190,7 +197,7 @@ public class EventCompliance(
         // after erasure only if they went through the applicable protection schema.
         return await ReleaseKeys.Complete(() => fenceUnavailable || (erased && hasRevisionHistory)
             ? WithoutHistory(@event)
-            : @event with
+            : (erased ? WithoutHashes(@event) : @event) with
             {
                 GenerationalContent = @event.GenerationalContent
                     .Where(item => !erased || generations[item.Key].Verified)

@@ -19,7 +19,7 @@ internal static class AppendedEventConverters
     /// <returns>The converted appended event.</returns>
     public static AppendedEvent ToApi(this Concepts.Events.AppendedEvent appendedEvent, JsonSerializerOptions jsonSerializerOptions)
     {
-        var publicEvent = PublicEventContentRedactor.Redact(appendedEvent, jsonSerializerOptions);
+        var publicEvent = PublicEventContentRedactor.ForSequenceRead(appendedEvent, jsonSerializerOptions);
         return new(
             publicEvent.Context.SequenceNumber.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
             publicEvent.Context.ToApi(),
@@ -28,7 +28,8 @@ internal static class AppendedEventConverters
             publicEvent.Revisions.Select(r => r.ToApi()).ToArray(),
             publicEvent.GenerationalContent.Select(kvp => new KeyValuePair<int, string>(kvp.Key, kvp.Value)).ToArray(),
             (publicEvent.RevisedGeneration ?? publicEvent.Revisions.LastOrDefault()?.EventTypeGeneration)?.Value,
-            publicEvent.ErasedProperties);
+            publicEvent.ErasedProperties,
+            publicEvent.HistoryWithheld);
     }
 
     /// <summary>

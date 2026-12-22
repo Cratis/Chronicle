@@ -2979,6 +2979,12 @@ public class AppendedEventResponse
     /// </summary>
     [ProtoMember(8)]
     public IEnumerable<string> ErasedProperties { get; set; } = new List<string>();
+
+    /// <summary>
+    /// Gets or sets the HistoryWithheld.
+    /// </summary>
+    [ProtoMember(9)]
+    public bool HistoryWithheld { get; set; }
 }
 
 /// <summary>

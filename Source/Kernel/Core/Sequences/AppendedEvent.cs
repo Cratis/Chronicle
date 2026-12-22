@@ -25,6 +25,7 @@ namespace Cratis.Chronicle.Sequences;
 /// <param name="GenerationalContent">Content for each generation stored for this event, keyed by generation number.</param>
 /// <param name="RevisedGeneration">The generation of the most recent revision, also when storage keeps no revision history. Null when unrevised.</param>
 /// <param name="ErasedProperties">Confirmed erased paths in current content only; not an erasure audit.</param>
+/// <param name="HistoryWithheld">Whether revision history was withheld by public release rather than absent.</param>
 [ReadModel]
 [BelongsTo(WellKnownServices.EventSequences)]
 public record AppendedEvent(
@@ -35,7 +36,8 @@ public record AppendedEvent(
     IEnumerable<EventRevision> Revisions,
     IEnumerable<KeyValuePair<int, string>> GenerationalContent,
     uint? RevisedGeneration,
-    [property: JsonIgnore] IEnumerable<string> ErasedProperties)
+    [property: JsonIgnore] IEnumerable<string> ErasedProperties,
+    bool HistoryWithheld = false)
 {
 #pragma warning disable SA1313 // Preserve released constructor parameter names for existing named arguments.
     /// <summary>
