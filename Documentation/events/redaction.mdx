@@ -64,7 +64,11 @@ A reactor or reducer that handles both the original event type and `EventRedacte
 
 When an event is redacted, or a subject's erasure leaves values in it that can no longer be read, client reactors, client reducers and webhooks do not receive its history: no original content, no revisions, no content for other generations, and no content hashes. This applies to live delivery, replay and retry, and to the events a client reducer is given when you read its read model on demand. An erased event still arrives with its current content, with empty values where the erased data was.
 
-A handler written for an earlier generation of the event type therefore cannot be given that generation for such an event. The .NET client falls back to the current content without raising an error, so check that those handlers cope with it.
+A handler written for an earlier generation of the event type therefore cannot be given that generation for such an event. The .NET client raises `EventGenerationWithheld` instead of giving the handler the later content. The error names the event type, the generation and the sequence number.
+
+This is an ordinary handler failure: the partition is recorded as failed, is retried, and waits for you once the retry limit is reached. Retrying cannot bring the history back. Change the handler to handle the current generation of the event type, deploy it, and then [recover the failed partition](/chronicle/operations/recover-a-failed-partition/).
+
+An older .NET client does not get the error: it gives the handler the current content. Upgrade the client to get the error. The delegate registered with `Register(id, configure, handle)` receives the raw content and the generation it was delivered in, so check that generation yourself.
 
 During a rolling upgrade, servers that are not yet upgraded deliver as they did before.
 
