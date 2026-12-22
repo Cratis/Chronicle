@@ -32,7 +32,8 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
     /// <param name="schema">The <see cref="JsonSchema"/> of the object.</param>
     /// <param name="typeFormats">The <see cref="ITypeFormats"/> the content is converted with.</param>
     /// <returns>The <see cref="DefaultFillPlan"/>.</returns>
-    public static DefaultFillPlan For(JsonSchema schema, ITypeFormats typeFormats) => Build(schema, typeFormats, []);
+    public static DefaultFillPlan For(JsonSchema schema, ITypeFormats typeFormats) =>
+        ReachesDefault(schema, []) ? Build(schema, typeFormats, []) : None;
 
     /// <summary>
     /// Fills an object of content.
@@ -112,10 +113,42 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
         return changed;
     }
 
-    static DefaultFillPlan Build(JsonSchema schema, ITypeFormats typeFormats, HashSet<JsonSchema> visiting)
+    static bool ReachesDefault(JsonSchema schema, HashSet<(Uri Resource, JsonObject Root, string Origin)> visited)
     {
-        // A recursive schema is filled down to the first repetition; below that the content is left as stored.
-        if (!visiting.Add(schema))
+        // Looks at each declaration once, so types that refer to each other cost their number and not their combinations.
+        if (!visited.Add(schema.DeclarationIdentity))
+        {
+            return false;
+        }
+
+        foreach (var property in schema.Properties.Values)
+        {
+            if (IsProtected(property))
+            {
+                continue;
+            }
+
+            if (property.TryGetDeclaredDefault(out _))
+            {
+                return true;
+            }
+
+            var (nested, items) = NestedSchemas(property);
+            if ((nested ?? items) is { } child && ReachesDefault(child, visited))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static DefaultFillPlan Build(JsonSchema schema, ITypeFormats typeFormats, HashSet<(Uri Resource, JsonObject Root, string Origin)> visiting)
+    {
+        // A recursive schema is filled down to the first repetition; below that the content is left as stored. Resolving a
+        // reference gives a new instance every time, so only the declaration identifies a schema that reaches itself.
+        var identity = schema.DeclarationIdentity;
+        if (!visiting.Add(identity))
         {
             return None;
         }
@@ -124,24 +157,29 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
         foreach (var (name, property) in schema.Properties)
         {
             // A protected value is never filled or looked into: its stored form is not the plaintext the schema describes.
-            if (property.GetComplianceMetadata().Any() || property.GetSecurityMetadata().Any())
+            if (IsProtected(property))
             {
                 continue;
             }
 
             var hasDefault = property.TryGetDeclaredDefault(out _) && !property.HasSchemaMetadata();
-            var (nested, items) = NestedPlans(property, typeFormats, visiting);
+            var (nestedSchema, itemSchema) = NestedSchemas(property);
+            var nested = nestedSchema is null ? None : Build(nestedSchema, typeFormats, visiting);
+            var items = itemSchema is null ? None : Build(itemSchema, typeFormats, visiting);
             if (hasDefault || !nested.IsEmpty || !items.IsEmpty)
             {
                 entries.Add(new(name, property, hasDefault, typeFormats, nested, items));
             }
         }
 
-        visiting.Remove(schema);
+        visiting.Remove(identity);
         return entries.Count == 0 ? None : new(entries);
     }
 
-    static (DefaultFillPlan Nested, DefaultFillPlan Items) NestedPlans(JsonSchemaProperty property, ITypeFormats typeFormats, HashSet<JsonSchema> visiting)
+    static bool IsProtected(JsonSchemaProperty property) =>
+        property.GetComplianceMetadata().Any() || property.GetSecurityMetadata().Any();
+
+    static (JsonSchema? Nested, JsonSchema? Items) NestedSchemas(JsonSchemaProperty property)
     {
         var value = ConverterSchemas.ResolveNullable(property);
         var type = ConverterSchemas.TypeOf(value);
@@ -149,12 +187,12 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
         {
             var itemValue = ConverterSchemas.ResolveNullable(item);
             var isObject = ConverterSchemas.TypeOf(itemValue).HasFlag(JsonObjectType.Object) && !itemValue.IsDictionary;
-            return (None, isObject ? Build(itemValue.ActualTypeSchema, typeFormats, visiting) : None);
+            return (null, isObject ? itemValue.ActualTypeSchema : null);
         }
 
         return type.HasFlag(JsonObjectType.Object) && !value.IsDictionary
-            ? (Build(value.ActualTypeSchema, typeFormats, visiting), None)
-            : (None, None);
+            ? (value.ActualTypeSchema, null)
+            : (null, null);
     }
 
     static bool TryFind(IDictionary<string, object?> source, string name, out string key, out object? value)
