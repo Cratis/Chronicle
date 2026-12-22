@@ -22,6 +22,9 @@ internal static partial class CompatibilityValidatorLogMessages
     [LoggerMessage(LogLevel.Warning, "Could not ask the server to check compatibility: {Message}")]
     internal static partial void FailedToCheckCompatibility(this ILogger<ChronicleConnection> logger, string message);
 
+    [LoggerMessage(LogLevel.Debug, "Repeated compatibility check is still unanswered: {Message}")]
+    internal static partial void CompatibilityCheckStillUnanswered(this ILogger<ChronicleConnection> logger, string message);
+
     [LoggerMessage(LogLevel.Warning, "Failed to retrieve server descriptor set: {Message}")]
     internal static partial void FailedToRetrieveServerDescriptorSet(this ILogger<ChronicleConnection> logger, string message);
 }

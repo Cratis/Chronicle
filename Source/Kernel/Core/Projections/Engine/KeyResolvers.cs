@@ -5,7 +5,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
@@ -112,7 +111,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
     /// </summary>
     /// <param name="projection"><see cref="IProjection"/> the join is for.</param>
     /// <param name="keyResolver"><see cref="KeyResolver"/> for resolving the key from the event.</param>
-    /// <param name="identifiedByProperty">The <see cref="PropertyPath"/> for the identified by property in the join relationship. Used as the child property path when looking up the root key for root-level joins, and to build the array indexer when the projection is a child.</param>
+    /// <param name="identifiedByProperty">The <see cref="PropertyPath"/> for the identified by property in the join relationship. Used as the child property path when looking up the root key for root-level joins, and to build the array indexer when the projection is a child. For a join in a nested object beneath children, it is the nested on-property relative to the child, which locates the children holding the join key.</param>
     /// <param name="joinOnProperty">The <see cref="PropertyPath"/> of the property on the root read model that serves as the join target. Used when the projection has no parent.</param>
     /// <returns><see cref="KeyResolver"/> that will be used to resolve.</returns>
     public KeyResolver ForJoin(IProjection projection, KeyResolver keyResolver, PropertyPath identifiedByProperty, PropertyPath joinOnProperty) =>
@@ -553,10 +552,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var projectionResolver = projection.GetKeyResolverFor(projectionEventType);
-        if (projection.GenerationDelivery == EventGenerationDelivery.Pinned)
-        {
-            parentCreationEvent = await projection.ReleaseEvent(projectionEventType, parentCreationEvent);
-        }
+        parentCreationEvent = await projection.ReleaseEvent(projectionEventType, parentCreationEvent);
 
         parentCreationEvent = projection.ForProjection(parentCreationEvent);
 
@@ -617,10 +613,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var resolver = resolverProjection.GetKeyResolverFor(resolverEventType);
-        if (resolverProjection.GenerationDelivery == EventGenerationDelivery.Pinned)
-        {
-            creationEvent = await resolverProjection.ReleaseEvent(resolverEventType, creationEvent);
-        }
+        creationEvent = await resolverProjection.ReleaseEvent(resolverEventType, creationEvent);
 
         creationEvent = resolverProjection.ForProjection(creationEvent);
 
@@ -824,10 +817,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         var parentProjection = RecursiveChildProjections.OwnerOf(projection, parentEvent.Context.EventType.Id);
         var eventType = parentProjection.EventTypes.First(eventType => eventType.Id == parentEvent.Context.EventType.Id);
         var keyResolverForEventType = parentProjection.GetKeyResolverFor(eventType);
-        if (parentProjection.GenerationDelivery == EventGenerationDelivery.Pinned)
-        {
-            parentEvent = await parentProjection.ReleaseEvent(eventType, parentEvent);
-        }
+        parentEvent = await parentProjection.ReleaseEvent(eventType, parentEvent);
 
         parentEvent = parentProjection.ForProjection(parentEvent);
 

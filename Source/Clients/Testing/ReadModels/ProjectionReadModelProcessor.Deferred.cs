@@ -31,6 +31,7 @@ internal static partial class ProjectionReadModelProcessor
     /// <param name="createSeedState">Creates the seed state for a new root.</param>
     /// <param name="deferredEvents">The deferred root events.</param>
     /// <param name="deferredChildren">The deferred child events, with their child projections.</param>
+    /// <param name="trackInitialization">Whether the root distinguishes placeholders from initialized rows.</param>
     /// <param name="preserveIdentifiers">Restores seeded identifiers after a release.</param>
     /// <returns>The released root key, if any, and whether the release removed the root.</returns>
     static async Task<(KernelKey? Key, bool Removed)> ReleaseDeferredEvents(
@@ -42,6 +43,7 @@ internal static partial class ProjectionReadModelProcessor
         Func<ExpandoObject> createSeedState,
         Queue<KernelAppendedEvent> deferredEvents,
         List<(KernelProjectionEngine::IProjection Child, KernelAppendedEvent Event)> deferredChildren,
+        bool trackInitialization,
         Action preserveIdentifiers)
     {
         using var scope = KernelProjectionEngine::ParentKeyResolutionScope.ForDeferredRelease(releasingEvent.Context.SequenceNumber);
@@ -68,7 +70,7 @@ internal static partial class ProjectionReadModelProcessor
                 }
 
                 key ??= resolved.Key;
-                removed |= await ApplyResolvedEvent(projection, storage, sink, @event, resolved.Key, statesByKey, createSeedState, deferredChildren);
+                removed |= await ApplyResolvedEvent(projection, storage, sink, @event, resolved.Key, statesByKey, createSeedState, deferredChildren, trackInitialization);
                 preserveIdentifiers();
                 resolvedAny = true;
             }
@@ -87,7 +89,7 @@ internal static partial class ProjectionReadModelProcessor
                     continue;
                 }
 
-                removed |= await ApplyResolvedEvent(child, storage, sink, @event, resolved.Key, statesByKey, createSeedState, deferredChildren);
+                removed |= await ApplyResolvedEvent(child, storage, sink, @event, resolved.Key, statesByKey, createSeedState, deferredChildren, trackInitialization);
                 preserveIdentifiers();
                 resolvedAny = true;
             }

@@ -67,20 +67,24 @@ public partial class Sink
         return false;
     }
 
-    async Task ClearAppliedPositions()
+    static Task<int> DeleteAppliedPositions(ReadModelDbContext context, ReadModelIdentifier readModel)
     {
-        try
-        {
-            await using var scope = await OpenScope(ActiveTableName);
-            var readModelKey = SinkAppliedPosition.Digest(_readModelIdentifier.Value);
-            await scope.DbContext.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey).ExecuteDeleteAsync();
-        }
-        catch (Exception exception) when (IsMissingTable(exception, WellKnownTableNames.SinkAppliedPositions))
-        {
-            // No exactly-once write was ever made on this database, so there is nothing to forget.
-        }
+        var readModelKey = SinkAppliedPosition.Digest(readModel.Value);
+        return context.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey).ExecuteDeleteAsync();
     }
 
+    /// <summary>
+    /// Applies a change only if it can claim the incoming position for the partition.
+    /// </summary>
+    /// <param name="key">The read model key.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The incoming event sequence number.</param>
+    /// <returns>The outcome of the write.</returns>
+    /// <remarks>
+    /// SQL claims before changing the read model, rather than using <see cref="ExactlyOnceApplication.ApplyOnce"/>:
+    /// at read committed isolation an unlocked position read cannot prevent an older writer from overwriting a newer one.
+    /// The claim and read model write commit together, so a failed write also rolls back its claim.
+    /// </remarks>
     async Task<SinkWriteResult> ApplyExactlyOnce(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber)
     {
         var changes = changeset.Changes.Where(change => change is not Joined and not ChildRemovedFromAll).ToArray();
@@ -105,27 +109,24 @@ public partial class Sink
                     async () =>
                     {
                         // A retry after a lost commit acknowledgment finds the position it recorded and applies nothing again.
+                        applied = false;
                         context.ChangeTracker.Clear();
-                        applied = await ExactlyOnceApplication.ApplyOnce(
-                            new AppliedPositions(context),
-                            _readModelIdentifier,
-                            partition,
-                            eventSequenceNumber,
-                            async () =>
-                            {
-                                var entry = await GetOrAttachEntity(scope, id, key);
-                                ApplyChangesToEntity(entry, changes, key.ArrayIndexers);
-                                AdvanceLastHandledSequenceNumber(entry, eventSequenceNumber);
-                                await context.SaveChangesAsync();
-                                await _compositeKeyShadow.Stamp(context, key, id, _logger);
-                            });
+                        if (await new AppliedPositions(context).TryClaim(_readModelIdentifier, partition, eventSequenceNumber))
+                        {
+                            var entry = await GetOrAttachEntity(scope, id, key);
+                            ApplyChangesToEntity(entry, changes, key.ArrayIndexers);
+                            AdvanceLastHandledSequenceNumber(entry, eventSequenceNumber);
+                            await context.SaveChangesAsync();
+                            await _compositeKeyShadow.Stamp(context, key, id, _logger);
+                            applied = true;
+                        }
                     },
                     () => Task.FromResult(false));
                 break;
             }
             catch (DbUpdateException exception) when (IsUniqueViolation(exception) && ++reruns <= MaxInsertRaceReruns)
             {
-                // Another writer inserted the row first; the transaction is rolled back, so rerun and update what is there now.
+                // Another writer inserted the position or read model first; rerun the claim after rollback.
                 _telemetry.RecoveredCollision("read-model");
             }
         }
@@ -133,34 +134,49 @@ public partial class Sink
         return applied ? _appliedWrite : SinkWriteResult.Superseded;
     }
 
-    sealed class AppliedPositions(ReadModelDbContext context) : IAppliedPositions
+    sealed class AppliedPositions(ReadModelDbContext context)
     {
-        public async Task<EventSequenceNumber> Get(ReadModelIdentifier readModel, Key partition)
-        {
-            var (readModelKey, partitionKey) = KeysOf(readModel, partition);
-            var stored = await context.SinkAppliedPositions
-                .AsNoTracking()
-                .Where(position => position.ReadModelKey == readModelKey && position.PartitionKey == partitionKey)
-                .Select(position => (long?)position.EventSequenceNumber)
-                .FirstOrDefaultAsync();
-            return stored is { } value ? SinkCycleReceipt.FromStored(value) : EventSequenceNumber.Unavailable;
-        }
-
-        public async Task Record(ReadModelIdentifier readModel, Key partition, EventSequenceNumber eventSequenceNumber)
+        public async Task<bool> TryClaim(ReadModelIdentifier readModel, Key partition, EventSequenceNumber eventSequenceNumber)
         {
             var (readModelKey, partitionKey) = KeysOf(readModel, partition);
             var stored = SinkCycleReceipt.ToStored(eventSequenceNumber.Value);
-            var updated = await context.SinkAppliedPositions
-                .Where(position => position.ReadModelKey == readModelKey && position.PartitionKey == partitionKey && position.EventSequenceNumber < stored)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(position => position.EventSequenceNumber, stored));
-            if (updated > 0 || await context.SinkAppliedPositions.AnyAsync(position => position.ReadModelKey == readModelKey && position.PartitionKey == partitionKey))
+            var positions = context.SinkAppliedPositions.Where(position => position.ReadModelKey == readModelKey && position.PartitionKey == partitionKey);
+
+            if (await AdvanceEarlierPosition(positions, stored) > 0)
             {
-                return;
+                return true;
             }
 
+            if (await HasPositionAtOrAbove(positions, stored))
+            {
+                return false;
+            }
+
+            // A lower position can appear after the update missed. Inserting then collides on the key and reruns the claim.
             context.SinkAppliedPositions.Add(new SinkAppliedPosition(readModelKey, partitionKey, readModel.Value, $"{partition}", stored));
             await context.SaveChangesAsync();
+            return true;
         }
+
+        /// <summary>
+        /// Advances a position earlier than the incoming position in unsigned order.
+        /// </summary>
+        /// <param name="positions">The positions for the partition.</param>
+        /// <param name="stored">The incoming sequence number reinterpreted as a signed value.</param>
+        /// <returns>The number of updated positions.</returns>
+        /// <remarks>
+        /// The signed column keeps the original unsigned bits, so negative values represent the upper half of the sequence range.
+        /// </remarks>
+        static Task<int> AdvanceEarlierPosition(IQueryable<SinkAppliedPosition> positions, long stored) =>
+            (stored < 0
+                ? positions.Where(position => position.EventSequenceNumber >= 0 || position.EventSequenceNumber < stored)
+                : positions.Where(position => position.EventSequenceNumber >= 0 && position.EventSequenceNumber < stored))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(position => position.EventSequenceNumber, stored));
+
+        static Task<bool> HasPositionAtOrAbove(IQueryable<SinkAppliedPosition> positions, long stored) =>
+            stored < 0
+                ? positions.AnyAsync(position => position.EventSequenceNumber < 0 && position.EventSequenceNumber >= stored)
+                : positions.AnyAsync(position => position.EventSequenceNumber < 0 || position.EventSequenceNumber >= stored);
 
         static (string ReadModelKey, string PartitionKey) KeysOf(ReadModelIdentifier readModel, Key partition) =>
             (SinkAppliedPosition.Digest(readModel.Value), SinkAppliedPosition.Digest($"{partition}"));

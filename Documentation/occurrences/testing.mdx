@@ -11,7 +11,7 @@ Start with a typed trigger and handler from [application triggers](triggers-and-
 
 An `EventStoreForTesting` advertises `Current()` by default, including precise event schemas, occurrences and effect receipts. Its scenarios discover precise schemas rather than the legacy fallback shape. Change the advertised capabilities when you need to check how your code handles an older kernel or an unknown compatibility result.
 
-For example, create `using var store = new EventStoreForTesting();`, then call `store.Capabilities.Old();` before exercising a receipt enrollment. `unit.UseEffectReceipt(key)` throws `EffectReceiptsNotSupported`. `store.Capabilities.Unknown();` models a skipped or failed compatibility check and also fails closed. `store.Capabilities.Current();` restores the current advertisement.
+For example, create `using var store = new EventStoreForTesting();`, then call `store.Capabilities.Old();` before exercising a receipt enrollment. `unit.UseEffectReceipt(key)` throws `EffectReceiptsNotSupported`. `store.Capabilities.Unknown();` models a compatibility check that has not established the kernel's capabilities. Receipt enrollment fails closed in that case too. `store.Capabilities.Current();` restores the current advertisement.
 
 Schema discovery happens during store construction. To choose the advertisement before discovery, create a `KernelCapabilitiesForTesting`, call `Old()` or `Unknown()`, and pass it to `new EventStoreForTesting(null, artifacts, null, new ScenarioTime(), capabilities)`. Changing the switch afterward changes operation admission, not schemas already discovered.
 

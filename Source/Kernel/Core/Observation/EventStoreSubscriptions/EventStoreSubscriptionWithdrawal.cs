@@ -37,10 +37,9 @@ internal static class EventStoreSubscriptionWithdrawal
     {
         if (committed.Tail.IsActualValue && committed.Tail != sequenceNumber) return (Action.Changed, null);
         if (committed.Lifecycle is not EventStoreSubscriptionLifecycle.Live live) return (Action.NotActive, null);
-        if (live.LifetimeStart != lifetimeStart) return (Action.Changed, null);
-        return (Action.Append, before is EventStoreSubscriptionLifecycle.Live previous
-            ? previous.Definition with { Creator = null, Reservation = null }
-            : null);
+        if (live.LifetimeStart != lifetimeStart || !live.CanWithdrawRegistrationAt(committed.Tail)) return (Action.Changed, null);
+        var legacy = (before as EventStoreSubscriptionLifecycle.Live)?.LegacyDefinition;
+        return (Action.Append, legacy is null ? null : legacy with { Creator = null, Reservation = null });
     }
 
     /// <summary>Scopes a compare-and-append to one subscription's lifecycle history.</summary>

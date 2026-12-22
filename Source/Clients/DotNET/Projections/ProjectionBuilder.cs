@@ -130,7 +130,8 @@ public class ProjectionBuilder<TReadModel, TBuilder>(
         _fromEveryDefinition = new FromEveryDefinition
         {
             Properties = new Dictionary<string, string>(_fromEveryDefinition.Properties.Concat(fromEveryDefinition.Properties)),
-            IncludeChildren = fromEveryDefinition.IncludeChildren
+            IncludeChildren = fromEveryDefinition.IncludeChildren,
+            UnmatchedJoinFallback = _fromEveryDefinition.UnmatchedJoinFallback
         };
         return (this as TBuilder)!;
     }
@@ -145,7 +146,8 @@ public class ProjectionBuilder<TReadModel, TBuilder>(
         _fromEveryDefinition = new FromEveryDefinition
         {
             Properties = new Dictionary<string, string>(_fromEveryDefinition.Properties.Concat(fromAllDefinition.Properties)),
-            IncludeChildren = fromAllDefinition.IncludeChildren
+            IncludeChildren = fromAllDefinition.IncludeChildren,
+            UnmatchedJoinFallback = _fromEveryDefinition.UnmatchedJoinFallback || fromAllDefinition.UnmatchedJoinFallback
         };
         return (this as TBuilder)!;
     }

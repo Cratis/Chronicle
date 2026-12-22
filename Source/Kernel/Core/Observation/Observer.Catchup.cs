@@ -67,7 +67,14 @@ public partial class Observer
         if (admission is null) return;
         await SkipProductionHistoryOfRehearsal();
 
-        // Set before anything is awaited, so a catch-up interleaving with this one finds it and adopts its outcome.
+        // Another catch-up may have started acquiring while this one awaited its admission. Starting a second job would take
+        // the observer-wide claim from the first, whose registration of its scope is then refused.
+        while (_pendingCatchUpAcquisition is not null)
+        {
+            if (await AdoptedPendingCatchUpJob() || IsRetired || _removed) return;
+        }
+
+        // Set in the same turn as the check above, so a catch-up interleaving with this one finds it and adopts its outcome.
         var acquisition = new TaskCompletionSource<JobId>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingCatchUpAcquisition = acquisition.Task;
         _catchUpOwnershipEpoch++;

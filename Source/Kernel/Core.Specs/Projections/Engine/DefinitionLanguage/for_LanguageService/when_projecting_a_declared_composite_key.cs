@@ -33,7 +33,7 @@ public class when_projecting_a_declared_composite_key : given.a_language_service
     async Task Because()
     {
         var definition = CompileGenerateAndRecompile(Declaration).Definition;
-        var projection = Substitute.For<IProjection>();
+        var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.Identifier.Returns(definition.Identifier);
         projection.ReadModel.Returns(_readModelDefinition);
         var typeFormats = new TypeFormats();

@@ -14,7 +14,7 @@ public enum SchemaEvolutionKind
     /// <summary>The change is already tolerated by generation validation.</summary>
     Tolerated = 1,
 
-    /// <summary>Only properties that old payloads can omit were added.</summary>
+    /// <summary>Only properties that will be stored as optional were added.</summary>
     Additive = 2,
 
     /// <summary>An older client supplied a compatible subset of the stored schema.</summary>

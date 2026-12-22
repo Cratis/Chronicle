@@ -292,6 +292,8 @@ export const Projections = () => {
         ? draftReadModel
         : null;
 
+    const declarationUnavailableReason = (selectedProjection as ProjectionWithDeclaration | null)?.declarationUnavailableReason;
+
     return (
         <Page title='Projections'>
             <Allotment className="h-full" proportionalLayout={false}>
@@ -502,6 +504,13 @@ export const Projections = () => {
                                 }
                             ]}
                         />
+
+                        {declarationUnavailableReason && (
+                            <div role='status' className='pt-4'>
+                                <strong>{strings.eventStore.general.projections.declarationUnavailable}</strong>
+                                <div>{declarationUnavailableReason}</div>
+                            </div>
+                        )}
 
                         <div className="pt-4" style={{ height: '500px', flexShrink: 0 }}>
                             <ProjectionEditor

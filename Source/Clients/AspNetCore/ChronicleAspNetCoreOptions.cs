@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.ComponentModel.DataAnnotations;
+using Cratis.Chronicle.AspNetCore.Auditing;
 using Cratis.Chronicle.AspNetCore.Namespaces;
 
 namespace Microsoft.AspNetCore.Builder;
@@ -31,6 +32,17 @@ public class ChronicleAspNetCoreOptions : Cratis.Chronicle.ChronicleClientOption
     /// <see cref="ChronicleClientWebApplicationBuilderExtensions.UseCratisChronicle(IApplicationBuilder)"/> after authentication and authorization.
     /// </summary>
     public bool UseAutomaticMiddleware { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets which HTTP request details the causation middleware records.
+    /// Defaults to <see cref="Cratis.Chronicle.AspNetCore.Auditing.CausationRequestDetails.All"/>.
+    /// </summary>
+    /// <remarks>
+    /// Use <see cref="Cratis.Chronicle.AspNetCore.Auditing.CausationRequestDetails.RouteTemplateOnly"/> when URLs can carry personal data. The route template
+    /// is only known when the middleware runs after routing, which requires <see cref="UseAutomaticMiddleware"/> to be
+    /// <see langword="false"/>; with automatic placement only the method is recorded.
+    /// </remarks>
+    public CausationRequestDetails CausationRequestDetails { get; set; } = CausationRequestDetails.All;
 
     /// <summary>
     /// Gets or sets the name of the HTTP header to use for resolving the namespace.
