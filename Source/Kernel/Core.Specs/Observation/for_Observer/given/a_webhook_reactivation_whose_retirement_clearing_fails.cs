@@ -70,7 +70,7 @@ public class a_webhook_reactivation_whose_retirement_clearing_fails : a_gone_ret
         await _manager.ReceiveReminder(reminder.ReminderName, new TickStatus(DateTime.UtcNow, TimeSpan.FromMinutes(1), DateTime.UtcNow));
     }
 
-    protected Task<IGrainReminder> GetSubscriptionReminder() =>
+    protected Task<IGrainReminder?> GetSubscriptionReminder() =>
         _managerSilo.ReminderRegistry.GetReminder(default, $"webhook-subscribe:{_definition.Identifier}");
 
     void UseSnapshottingStateStorage(TestKitSilo silo) =>
