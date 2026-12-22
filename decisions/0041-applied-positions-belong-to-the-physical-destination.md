@@ -41,7 +41,6 @@ container of a branch or a rehearsal. They receive the same events with the same
    - In memory, positions are held beside the documents of each sink, live and replay apart.
    - In SQL, it is the event store, namespace, read model and table. Table renames are transactional, so promotion moves the
      positions in the transaction that renames the tables.
-     An old position counts when the document's own last handled event is that same event.
    - In MongoDB, it is the UUID of the collection. A rename cannot take part in a transaction, but it keeps the UUID, so the
      positions follow the documents without a second step. The UUID is looked up for every write and never kept between writes,
      because another silo can promote a replay in the meantime. The write starts its snapshot transaction with a read before the
@@ -52,6 +51,9 @@ container of a branch or a rehearsal. They receive the same events with the same
 4. **Existing positions are not migrated.** They are stored under the read model identifier only, so a position that a branch, a
    rehearsal or an abandoned replay wrote cannot be told apart from one that belongs to the live documents. A provider may still
    honor an old position when the destination's own documents prove that they hold that exact event. It ignores every other one.
+   The last handled event stored on a document is not such proof in a branch or a rehearsal: a document copied from the live ones
+   is stamped with the event before the one that caused the copy, whether or not it holds it. SQL cannot tell those tables apart
+   and ignores every old position.
 5. **A missing position is preferred over a wrong one.** A missing position can let a redelivered event be applied twice; a wrong one
    hides an event until the next rebuild. Therefore:
    - when it is not known which destination a position belongs to, it does not count;

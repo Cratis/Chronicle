@@ -53,11 +53,11 @@ public abstract class a_counter_written_by_an_earlier_release : Contract.a_count
         }
     }
 
-    protected async Task<long> CountPositions()
+    protected async Task<long> CountPositionsOfTheEarlierRelease()
     {
         await using var connection = await Open();
         await using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT COUNT(*) FROM \"{WellKnownTableNames.SinkAppliedPositions}\"";
+        command.CommandText = $"SELECT COUNT(*) FROM \"{WellKnownTableNames.SinkAppliedPositions}\" WHERE PartitionKey NOT LIKE '{SinkAppliedPosition.DestinationMarker}%'";
         return (long)(await command.ExecuteScalarAsync())!;
     }
 

@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using Cratis.Arc.Connections;
+using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -51,24 +52,26 @@ public partial class Sink
     static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
         eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined() && !IsMultiWrite(changeset.Changes);
 
-    static bool IsMissingTable(Exception exception, string table)
+    /// <summary>
+    /// Tells whether the table of positions exists where an unqualified statement finds it, which can be another schema than the
+    /// one new tables are created in.
+    /// </summary>
+    /// <param name="context">The context to look through, using its connection and current transaction.</param>
+    /// <returns>True if it exists, false if not.</returns>
+    static Task<bool> AppliedPositionsExist(ReadModelDbContext context)
     {
-        for (var current = (Exception?)exception; current is not null; current = current.InnerException)
+        const string table = WellKnownTableNames.SinkAppliedPositions;
+        var database = context.Database;
+        var databaseType = database.GetDatabaseType();
+        const string postgreSqlName = $"\"{table}\"";
+        const string sqlServerName = $"[{table}]";
+        return databaseType switch
         {
-            if (current.Message.Contains(table, StringComparison.Ordinal) &&
-                (current.Message.Contains("no such table", StringComparison.OrdinalIgnoreCase) ||
-                 current.Message.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
-                 current.Message.Contains("Invalid object name", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-        }
-
-        return false;
+            DatabaseType.PostgreSql => database.SqlQuery<int>($"SELECT 1 AS \"Value\" WHERE to_regclass({postgreSqlName}) IS NOT NULL").AnyAsync(),
+            DatabaseType.SqlServer => database.SqlQuery<int>($"SELECT 1 AS [Value] WHERE OBJECT_ID({sqlServerName}, 'U') IS NOT NULL").AnyAsync(),
+            _ => TableExists(database, databaseType, table)
+        };
     }
-
-    static Task<bool> AppliedPositionsExist(ReadModelDbContext context) =>
-        TableExists(context.Database, context.Database.GetDatabaseType(), context.Model.FindEntityType(typeof(SinkAppliedPosition))!.GetTableName()!);
 
     AppliedPositions PositionsOf(ReadModelDbContext context, string table) => new(
         context,
@@ -136,19 +139,9 @@ public partial class Sink
                         // A retry after a lost commit acknowledgment finds the position it recorded and applies nothing again.
                         applied = false;
                         context.ChangeTracker.Clear();
-                        var claim = await positions.TryClaim(partition, eventSequenceNumber);
-                        if (claim != Claim.Refused)
+                        if (await positions.TryClaim(partition, eventSequenceNumber))
                         {
                             var entry = await GetOrAttachEntity(scope, id, key);
-                            if (claim == Claim.First && entry.State != EntityState.Added &&
-                                await positions.WasRecordedByEarlierRelease(partition, eventSequenceNumber) &&
-                                ReadLastHandledSequenceNumber(entry) == SinkCycleReceipt.ToStored(eventSequenceNumber.Value))
-                            {
-                                // The document itself is still at this event, so the earlier release did apply it here.
-                                context.ChangeTracker.Clear();
-                                return;
-                            }
-
                             ApplyChangesToEntity(entry, changes, key.ArrayIndexers);
                             AdvanceLastHandledSequenceNumber(entry, eventSequenceNumber);
                             await context.SaveChangesAsync();
@@ -167,13 +160,6 @@ public partial class Sink
         }
 
         return applied ? _appliedWrite : SinkWriteResult.Superseded;
-    }
-
-    enum Claim
-    {
-        Refused = 0,
-        Advanced = 1,
-        First = 2
     }
 
     /// <summary>
@@ -198,7 +184,7 @@ public partial class Sink
         /// </summary>
         /// <returns>The number of deleted positions.</returns>
         /// <remarks>
-        /// This release hardly uses them, but an earlier one would after a rollback, and hide events from the replaced documents.
+        /// This release ignores them, but an earlier one would use them after a rollback, and hide events from the replaced documents.
         /// </remarks>
         public Task<int> ClearFromEarlierReleases() =>
             OfReadModel.Where(position => !position.PartitionKey.StartsWith(SinkAppliedPosition.DestinationMarker)).ExecuteDeleteAsync();
@@ -210,14 +196,7 @@ public partial class Sink
                 setters.SetProperty(position => position.PartitionKey, position => prefix + position.PartitionKey.Substring(prefix.Length)));
         }
 
-        public Task<bool> WasRecordedByEarlierRelease(Key partition, EventSequenceNumber eventSequenceNumber)
-        {
-            var partitionKey = SinkAppliedPosition.Digest($"{partition}");
-            var stored = SinkCycleReceipt.ToStored(eventSequenceNumber.Value);
-            return OfReadModel.AnyAsync(position => position.PartitionKey == partitionKey && position.EventSequenceNumber == stored);
-        }
-
-        public async Task<Claim> TryClaim(Key partition, EventSequenceNumber eventSequenceNumber)
+        public async Task<bool> TryClaim(Key partition, EventSequenceNumber eventSequenceNumber)
         {
             var partitionKey = SinkAppliedPosition.PartitionKeyIn(_destinationPrefix, $"{partition}");
             var stored = SinkCycleReceipt.ToStored(eventSequenceNumber.Value);
@@ -225,18 +204,18 @@ public partial class Sink
 
             if (await AdvanceEarlierPosition(positions, stored) > 0)
             {
-                return Claim.Advanced;
+                return true;
             }
 
             if (await HasPositionAtOrAbove(positions, stored))
             {
-                return Claim.Refused;
+                return false;
             }
 
             // A lower position can appear after the update missed. Inserting then collides on the key and reruns the claim.
             context.SinkAppliedPositions.Add(new SinkAppliedPosition(_readModelKey, partitionKey, readModel.Value, $"{partition}", stored));
             await context.SaveChangesAsync();
-            return Claim.First;
+            return true;
         }
 
         /// <summary>

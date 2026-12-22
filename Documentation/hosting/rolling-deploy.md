@@ -66,8 +66,8 @@ The exception beneath it is a `TypeLoadException` such as `Unable to resolve typ
 When events from several event sources update the same read model, Chronicle records which events it has applied, so that an event delivered again is not applied twice. The release after `v19.266.0` records this for each SQL table instead of for each read model. Stop every node for that upgrade, because an older node promotes a replay without moving the new records.
 
 - **Before the upgrade**, let open replays finish. The upgrade does not make a read model skip an event. An event that was applied before the upgrade and is delivered again afterwards can be applied twice. If a value is too high, replay the projection.
-- **Before a rollback**, let open replays finish. If one is still open, start it again on the older release instead of resuming it.
-- **After a rollback**, let every replay finish before upgrading again. If a replay was resumed or interrupted on the older release, replay that projection after the next upgrade. Otherwise its read model can miss events that are delivered again.
+- **Before a rollback**, let open replays finish. If one is still open, start it again on the older release instead of resuming it. The older release does not see the new records, so an event delivered again after the rollback can also be applied twice.
+- **After a rollback**, let every replay finish before upgrading again. The older release deletes the read model before its records, so an interrupted replay can leave records behind without the read model. If a replay was resumed or interrupted on the older release, replay that projection after the next upgrade. Otherwise its read model can miss events that are delivered again.
 
 ## Roll out administrator authorization
 

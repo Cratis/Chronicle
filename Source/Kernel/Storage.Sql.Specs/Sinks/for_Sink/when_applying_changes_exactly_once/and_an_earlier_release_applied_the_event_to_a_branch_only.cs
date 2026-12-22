@@ -14,6 +14,7 @@ public class and_an_earlier_release_applied_the_event_to_a_branch_only : given.a
     {
         var branch = CreateSinkWritingTo($"{ContainerName}-branch");
         await Increment("issue-1", 10);
+        await Increment("issue-3", 12);
         await Increment(branch, "issue-2", 11);
         await StorePositionsAsTheEarlierRelease();
     }
@@ -24,5 +25,5 @@ public class and_an_earlier_release_applied_the_event_to_a_branch_only : given.a
         _count = await StoredCount();
     }
 
-    [Fact] void should_apply_the_event() => _count.ShouldEqual(2);
+    [Fact] void should_apply_the_event() => _count.ShouldEqual(3);
 }

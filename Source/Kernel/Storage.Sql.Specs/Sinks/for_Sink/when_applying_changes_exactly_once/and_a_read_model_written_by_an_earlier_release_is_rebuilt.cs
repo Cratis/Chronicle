@@ -19,7 +19,7 @@ public class and_a_read_model_written_by_an_earlier_release_is_rebuilt : given.a
     async Task Because()
     {
         await _sink.PrepareInitialRun();
-        _positions = await CountPositions();
+        _positions = await CountPositionsOfTheEarlierRelease();
     }
 
     [Fact] void should_leave_no_position_of_the_earlier_release() => _positions.ShouldEqual(0L);

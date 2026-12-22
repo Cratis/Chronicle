@@ -497,24 +497,31 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         var table = ActiveTableName;
         await using var scope = await OpenScope(table);
 
-        // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild. The positions go
-        // first: a crash before the rows are gone then leaves too few positions, which hides nothing.
-        try
-        {
-            var positions = PositionsOf(scope.DbContext, table);
-            await positions.Clear();
-            if (string.Equals(table, _tableName, StringComparison.Ordinal))
-            {
-                await positions.ClearFromEarlierReleases();
-            }
-        }
-        catch (Exception exception) when (IsMissingTable(exception, WellKnownTableNames.SinkAppliedPositions))
-        {
-            // No exactly-once write was ever made on this database, so there is nothing to forget.
-        }
+        var context = scope.DbContext;
+        var positions = PositionsOf(context, table);
 
-        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-        await scope.DbContext.SaveChangesAsync();
+        // Without the table no exactly-once write was ever made on this database, so there is nothing to forget. A statement on a
+        // missing table would abort the transaction.
+        var forgetsPositions = await AppliedPositionsExist(context);
+        await context.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
+            async () =>
+            {
+                context.ChangeTracker.Clear();
+                context.Entries.RemoveRange(context.Entries);
+                await context.SaveChangesAsync();
+
+                // What was applied before is not in the rebuilt rows, so none of it may suppress an event of the rebuild. The
+                // positions go last: a write that commits in between keeps its row and loses its position, which hides nothing.
+                if (forgetsPositions)
+                {
+                    await positions.Clear();
+                    if (string.Equals(table, _tableName, StringComparison.Ordinal))
+                    {
+                        await positions.ClearFromEarlierReleases();
+                    }
+                }
+            },
+            () => Task.FromResult(false));
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
