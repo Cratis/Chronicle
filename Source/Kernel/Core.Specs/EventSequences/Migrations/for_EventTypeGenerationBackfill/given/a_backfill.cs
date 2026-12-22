@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using System.Text.Json.Nodes;
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -29,6 +30,9 @@ public class a_backfill : Specification
     protected List<GenerationToAdd> _additions = [];
     protected List<StoredEventGenerations> _writes = [];
     protected Func<StoredEventGenerations, bool> _writeResult = _ => true;
+    protected Func<bool, Task> _recordScanClosed = _ => Task.CompletedTask;
+    protected List<string> _calls = [];
+    protected JobStepResult _result;
     EventTypeGenerationBackfill _backfill;
 
     void Establish()
@@ -47,7 +51,11 @@ public class a_backfill : Specification
         _namespaceStorage.GetEventSequences().Returns(_ => Task.FromResult(_listedSequences));
         _sequence = RegisterSequence(EventSequenceId.Log);
         var converter = new ExpandoObjectConverter(new TypeFormats());
-        _backfill = new(_storage, new EventTypeMigrations(_storage, converter), Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator());
+        _backfill = new(_storage, new EventTypeMigrations(_storage, converter), Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator(), closed =>
+        {
+            _calls.Add($"scan:{closed}");
+            return _recordScanClosed(closed);
+        });
     }
 
     protected IEventSequenceStorage RegisterSequence(EventSequenceId id, IEventStoreNamespaceStorage? namespaceStorage = null)
@@ -66,7 +74,12 @@ public class a_backfill : Specification
         return sequence;
     }
 
-    protected Task Perform() => _backfill.Perform("store", _namespace, TypeId, NullLogger.Instance, CancellationToken.None);
+    protected async Task Perform()
+    {
+        _eventTypes.When(types => types.GetDefinition(TypeId)).Do(_ => _calls.Add("definition"));
+        _result = await _backfill.Perform("store", _namespace, TypeId, NullLogger.Instance, CancellationToken.None);
+    }
+
     protected string AddedValue() => (string)((IDictionary<string, object?>)_additions[0].Content)["renamed"]!;
 
     protected Task VerifyScansFromTheBeginning(int count, IEventSequenceStorage? sequence = null) =>

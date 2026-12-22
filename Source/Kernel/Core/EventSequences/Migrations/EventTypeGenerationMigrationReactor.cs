@@ -37,7 +37,7 @@ public class EventTypeGenerationMigrationReactor(IGrainFactory grainFactory, ISt
         Exception? firstLookupFailure = null;
         foreach (var @namespace in new[] { EventStoreNamespaceName.Default }.Union(namespaces))
         {
-            var lookup = await store.GetNamespace(@namespace).Jobs.GetOutstandingGenerationBackfills(@event.EventTypeId);
+            var lookup = await store.GetNamespace(@namespace).GetOpenGenerationBackfills(@event.EventTypeId);
             if (!lookup.TryGetResult(out var outstanding))
             {
                 lookup.TryGetException(out var exception);
@@ -45,7 +45,7 @@ public class EventTypeGenerationMigrationReactor(IGrainFactory grainFactory, ISt
                 continue;
             }
 
-            var existing = outstanding.FirstOrDefault(job => job.Status is not JobStatus.Removing);
+            var existing = outstanding.FirstOrDefault();
             if (existing is not null)
             {
                 logger.BackfillAlreadyOutstanding(@event.EventTypeId, @event.Generation, context.EventStore, existing.Id, existing.Status);

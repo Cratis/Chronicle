@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
@@ -53,13 +54,42 @@ public class BackfillEventTypeGenerationsStep(
         {
             _ = this.GetPrimaryKey(out var key);
             var jobStepKey = (JobStepKey)key!;
-            var backfill = new EventTypeGenerationBackfill(storage, eventTypeMigrations, metadataManager, converter, hashCalculator);
+            var eventTypeId = currentState.EventTypeId;
+            var backfill = new EventTypeGenerationBackfill(
+                storage, eventTypeMigrations, metadataManager, converter, hashCalculator,
+                closed => RecordScanClosed(eventTypeId, closed, cancellationToken));
 
-            return await backfill.Perform(jobStepKey.Scope, jobStepKey.Namespace, currentState.EventTypeId, logger, cancellationToken);
+            return await backfill.Perform(jobStepKey.Scope, jobStepKey.Namespace, eventTypeId, logger, cancellationToken);
+        }
+        catch (OperationCanceledException exception) when (exception.CancellationToken == cancellationToken && cancellationToken.IsCancellationRequested)
+        {
+            return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
         }
         catch (Exception exception)
         {
             return exception;
+        }
+    }
+
+    async Task RecordScanClosed(EventTypeId eventTypeId, bool closed, CancellationToken cancellationToken)
+    {
+        async Task Record()
+        {
+            if (State.ScanClosed == closed)
+            {
+                return;
+            }
+
+            State.ScanClosed = closed;
+            var written = await WriteStateAsync();
+            if (written.TryGetException(out var error)) throw error;
+        }
+
+        var recorded = await TryInvokeOnActivation(Record, cancellationToken);
+        if (!recorded.IsSuccess)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new GenerationBackfillScanCouldNotBeRecorded(eventTypeId);
         }
     }
 }
