@@ -77,6 +77,9 @@ public class SnapshotSink(
         inner.ReplaceIsolated(key, state, watermark);
 
     /// <inheritdoc/>
+    public Task<LastHandledPosition> GetLastHandledPosition(Key key) => inner.GetLastHandledPosition(key);
+
+    /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key) => inner.FindOrDefault(key);
 
     /// <inheritdoc/>
