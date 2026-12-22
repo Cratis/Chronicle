@@ -67,7 +67,7 @@ public class ProjectionReplayHandler(
         },
         async (pipeline, projection, context) =>
         {
-            if (context.ReplayJobId is Guid replayJobId && replayJobId != observerDetails.ReplayJobId)
+            if (observerDetails.ReplayJobId is Guid callerJobId && context.ReplayJobId is Guid replayJobId && callerJobId != replayJobId)
             {
                 return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
             }
@@ -87,6 +87,11 @@ public class ProjectionReplayHandler(
         },
         async (pipeline, projection, context) =>
         {
+            if (observerDetails.ReplayJobId is Guid callerJobId && context.ReplayJobId is Guid replayJobId && callerJobId != replayJobId)
+            {
+                return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
+            }
+
             var failedPartitions = (await pipeline.EndReplay(context)).ToArray();
             await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
             if (failedPartitions.Length > 0)
@@ -127,19 +132,28 @@ public class ProjectionReplayHandler(
         },
         async (pipeline, projection, context) =>
         {
-            if (mayCloseLocalReplay && (context.ReplayJobId is null || context.ReplayJobId == observerDetails.ReplayJobId))
+            var callerJobId = observerDetails.ReplayJobId;
+            if (callerJobId is null || (mayCloseLocalReplay && (context.ReplayJobId is null || context.ReplayJobId == callerJobId)))
             {
                 await Abandon(pipeline);
             }
 
             var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
-            var expectedReplayJobId = mayCloseLocalReplay && context.ReplayJobId is null ? null : observerDetails.ReplayJobId;
-            await namespaceStorage.ReplayContexts.Evict(projection.ReadModel.Identifier, expectedReplayJobId);
+            if (callerJobId is null)
+            {
+                await namespaceStorage.ReplayContexts.Evict(projection.ReadModel.Identifier);
+            }
+            else
+            {
+                var expectedReplayJobId = mayCloseLocalReplay && context.ReplayJobId is null ? null : callerJobId;
+                await namespaceStorage.ReplayContexts.Evict(projection.ReadModel.Identifier, expectedReplayJobId);
+            }
+
             return Result<ICanHandleReplayForObserver.Error>.Success();
         },
 
         // Another silo has already evicted the context; this silo still has to stop writing to the replay container.
-        mayCloseLocalReplay ? Abandon : null);
+        mayCloseLocalReplay || observerDetails.ReplayJobId is null ? Abandon : null);
 
     /// <inheritdoc/>
     public async Task<Result<ICanHandleReplayForObserver.Error>> FlushReplayFor(ObserverDetails observerDetails)

@@ -21,5 +21,5 @@ public class and_projection_and_context_exists : given.a_projection_replay_handl
     [Fact] void should_leave_replay() => _projectionPipeline.Received(1).LeaveReplay();
     [Fact] void should_not_promote_the_rebuilt_read_model() => _projectionPipeline.DidNotReceiveWithAnyArgs().EndReplay(null!);
     [Fact] void should_not_signal_replayed_to_replay_manager() => _readModelReplayManager.DidNotReceiveWithAnyArgs().Replayed(default!, null!);
-    [Fact] void should_evict_the_replay_context() => _replayContexts.Received(1).Evict(_readModelType.Identifier, null);
+    [Fact] void should_evict_the_replay_context() => _replayContexts.Received(1).Evict(_readModelType.Identifier);
 }

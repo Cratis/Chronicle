@@ -498,20 +498,27 @@ public partial class ReplayObserver(
     {
         for (var attempt = 1; ; attempt++)
         {
-            if (!await MayEndCancelledReplay())
+            if (await ObserverStateForFence() is { } state)
             {
-                return false;
-            }
+                if (!await MayEndCancelledReplay(state))
+                {
+                    return false;
+                }
 
-            try
-            {
-                // Awaited in the job's own turn, so a removal that is reactivated before its state is cleared ends it again.
-                await EndOrAbandon(promote: false);
-                return true;
+                try
+                {
+                    // Awaited in the job's own turn, so a removal that is reactivated before its state is cleared ends it again.
+                    await EndOrAbandon(promote: false);
+                    return true;
+                }
+                catch (Exception exception)
+                {
+                    logger.CancelledReplayTeardownFailed(exception, Request.ObserverKey.ObserverId, attempt);
+                }
             }
-            catch (Exception exception)
+            else
             {
-                logger.CancelledReplayTeardownFailed(exception, Request.ObserverKey.ObserverId, attempt);
+                logger.CancelledReplayOwnershipNotVerified(JobId, Request.ObserverKey.ObserverId);
             }
 
             if (attempt >= MaximumTeardownAttempts)
@@ -527,10 +534,11 @@ public partial class ReplayObserver(
     /// <summary>
     /// Checks, without notifying the observer or failing the job, that this job may still end its replay.
     /// </summary>
+    /// <param name="state">The observer state read for this attempt.</param>
     /// <returns>True if this job still owns the observer and the replay is not refused.</returns>
-    async Task<bool> MayEndCancelledReplay()
+    async Task<bool> MayEndCancelledReplay(ObserverState state)
     {
-        if (!OwnsCancelledReplay(await ObserverStateForFence()))
+        if (!OwnsCancelledReplay(state))
         {
             logger.CancelledReplayOwnershipNotVerified(JobId, Request.ObserverKey.ObserverId);
             return false;
@@ -549,9 +557,9 @@ public partial class ReplayObserver(
         }
     }
 
-    bool OwnsCancelledReplay(ObserverState? state)
+    bool OwnsCancelledReplay(ObserverState state)
     {
-        if (state?.ObserverWideClaim is not { Holder: ClaimHolderKind.ObserverReplay } claim) return false;
+        if (state.ObserverWideClaim is not { Holder: ClaimHolderKind.ObserverReplay } claim) return false;
         if (claim.Job is { } job && job != JobId) return false;
 
         return Request.OwnershipEpoch is ulong epoch ? claim.Epoch.Value == epoch : claim.Job == JobId;

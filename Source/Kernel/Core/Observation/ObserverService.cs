@@ -52,16 +52,13 @@ public class ObserverService(
         {
             var results = await Task.WhenAll(replayHandlers.Select(handler => handler.BeginReplayFor(observerDetails)));
             if (RebuildsReadModel(observerDetails)) EnsureReplayStarted(results);
-            return true;
+            return results;
         }));
 
     /// <inheritdoc/>
     public Task ResumeReplayFor(ObserverDetails observerDetails) => Run(observerDetails, true, () =>
-        _replays.Open(observerDetails, resume: true, async () =>
-        {
-            var results = await Task.WhenAll(replayHandlers.Select(handler => handler.ResumeReplayFor(observerDetails)));
-            return results.Any(result => !result.TryGetError(out _));
-        }));
+        _replays.Open(observerDetails, resume: true, () =>
+            Task.WhenAll(replayHandlers.Select(handler => handler.ResumeReplayFor(observerDetails)))));
 
     /// <inheritdoc/>
     public async Task EndReplayFor(ObserverDetails observerDetails) => _ = await TryFinalizeReplayFor(observerDetails);
@@ -88,7 +85,7 @@ public class ObserverService(
     public Task AbandonReplayFor(ObserverDetails observerDetails) => _drain.Run(
         observerDetails,
         true,
-        () => _replays.Close(observerDetails, async mayClose =>
+        () => _replays.Abandon(observerDetails, async mayClose =>
         {
             var results = await Task.WhenAll(replayHandlers.Select(handler => handler.AbandonReplayFor(observerDetails, mayClose)));
             EnsureReplayAbandoned(results);

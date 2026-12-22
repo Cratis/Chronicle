@@ -24,7 +24,7 @@ public class and_a_replacement_has_opened : given.a_reducer_replay_handler
         (await _contexts.TryGet(_readModelIdentifier)).TryPickT0(out _replacement, out _).ShouldBeTrue();
     }
 
-    Task Because() => _fence.Close(_cancelled, mayClose => _handler.AbandonReplayFor(_cancelled, mayClose));
+    Task Because() => _fence.Abandon(_cancelled, mayClose => _handler.AbandonReplayFor(_cancelled, mayClose));
 
     [Fact] async Task should_leave_the_replacement_window_and_context_intact()
     {
@@ -34,5 +34,5 @@ public class and_a_replacement_has_opened : given.a_reducer_replay_handler
     }
 
     Task Open(ObserverDetails observer) => _fence.Open(observer, resume: false, async () =>
-        !(await _handler.BeginReplayFor(observer)).TryGetError(out _));
+        [await _handler.BeginReplayFor(observer)]);
 }

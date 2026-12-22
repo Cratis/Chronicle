@@ -10,6 +10,7 @@ public class and_the_ownership_read_fails : given.a_replay_observer_job
 {
     async Task Because()
     {
+        _job.NotificationRetryDelay = TimeSpan.Zero;
         _stateStorage.State.Progress.TotalSteps = 1;
         await _job.Start(_request);
         _observer.GetState().Returns(_ => Task.FromException<ObserverState>(new InvalidOperationException()));

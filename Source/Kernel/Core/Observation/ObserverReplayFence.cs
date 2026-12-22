@@ -3,12 +3,17 @@
 
 using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation;
 
 /// <summary>
 /// Serializes silo-local replay window changes so a delayed teardown cannot close a replacement's window.
 /// </summary>
+/// <remarks>
+/// During rolling upgrades, callers without a job ID can resume or close any window as before.
+/// A resume without a job ID leaves any tracked owner in place.
+/// </remarks>
 internal sealed class ObserverReplayFence
 {
     readonly ConcurrentDictionary<ObserverKey, Guid> _jobs = new();
@@ -19,21 +24,26 @@ internal sealed class ObserverReplayFence
     /// </summary>
     /// <param name="observer">The observer and replay job.</param>
     /// <param name="resume">Whether this opens an existing replay.</param>
-    /// <param name="open">The work opening the window, which indicates success.</param>
+    /// <param name="open">The work opening the window and returning the handlers' results.</param>
     /// <returns>Awaitable task.</returns>
-    internal Task Open(ObserverDetails observer, bool resume, Func<Task<bool>> open) => InTurn(observer.Key, async () =>
+    internal Task Open(ObserverDetails observer, bool resume, Func<Task<Result<ICanHandleReplayForObserver.Error>[]>> open) => InTurn(observer.Key, async () =>
     {
-        // A late resume is not allowed to rebind a replacement's open window.
-        if (resume && _jobs.TryGetValue(observer.Key, out var job) && job != observer.ReplayJobId)
+        var hasOwner = _jobs.TryGetValue(observer.Key, out var job);
+        if (resume && hasOwner && observer.ReplayJobId is Guid callerJobId && job != callerJobId)
         {
             return false;
         }
 
-        // Beginning can open a window on some handlers before another fails; it is already the new job's window.
-        if (!resume) RecordOwner(observer);
-        var opened = await open();
-        if (opened && resume) RecordOwner(observer);
-        return opened;
+        // A handler can open the window before it fails. Keep ownership unless all handlers refused to open it.
+        if (!resume || observer.ReplayJobId is not null) RecordOwner(observer);
+        var results = await open();
+        if (resume && !hasOwner && results.All(result => result.TryGetError(out var error) &&
+            error is ICanHandleReplayForObserver.Error.CannotHandle or ICanHandleReplayForObserver.Error.CouldNotGetReplayContext))
+        {
+            _jobs.TryRemove(observer.Key, out _);
+        }
+
+        return true;
     });
 
     /// <summary>
@@ -46,13 +56,25 @@ internal sealed class ObserverReplayFence
     /// <returns>The teardown result.</returns>
     internal Task<T> Close<T>(ObserverDetails observer, Func<bool, Task<T>> close, bool allowUntracked = false) => InTurn(observer.Key, async () =>
     {
-        var mayClose = _jobs.TryGetValue(observer.Key, out var job)
-            ? job == observer.ReplayJobId
-            : observer.ReplayJobId is null || allowUntracked;
+        var mayClose = observer.ReplayJobId is null ||
+            (_jobs.TryGetValue(observer.Key, out var job) ? job == observer.ReplayJobId : allowUntracked);
         var result = await close(mayClose);
         if (mayClose) _jobs.TryRemove(observer.Key, out _);
         return result;
     });
+
+    /// <summary>
+    /// Runs abandonment, which may also close a window without a tracked owner.
+    /// </summary>
+    /// <remarks>
+    /// A window opened by a caller without a job ID has no tracked owner, yet a job with an ID can finish its removal.
+    /// Refusing it would leave this silo writing live events to the abandoned container.
+    /// </remarks>
+    /// <typeparam name="T">The type returned by abandonment.</typeparam>
+    /// <param name="observer">The observer and replay job.</param>
+    /// <param name="abandon">The work abandoning the window, told whether it may touch local replay state.</param>
+    /// <returns>The abandonment result.</returns>
+    internal Task<T> Abandon<T>(ObserverDetails observer, Func<bool, Task<T>> abandon) => Close(observer, abandon, allowUntracked: true);
 
     void RecordOwner(ObserverDetails observer)
     {
