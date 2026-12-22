@@ -49,11 +49,9 @@ container of a branch or a rehearsal. They receive the same events with the same
 3. **Positions live and die with their destination.** Promoting a replay makes its positions the live ones. Abandoning a replay,
    clearing a destination or removing it affects that destination only.
 4. **Existing positions are not migrated.** They are stored under the read model identifier only, so a position that a branch, a
-   rehearsal or an abandoned replay wrote cannot be told apart from one that belongs to the live documents. A provider may still
-   honor an old position when the destination's own documents prove that they hold that exact event. It ignores every other one.
-   The last handled event stored on a document is not such proof in a branch or a rehearsal: a document copied from the live ones
-   is stamped with the event before the one that caused the copy, whether or not it holds it. SQL cannot tell those tables apart
-   and ignores every old position.
+   rehearsal or an abandoned replay wrote cannot be told apart from one that belongs to the live documents.
+   Every provider ignores them. The last handled event stored on a document does not prove an old position either: a document
+   copied to a branch or a rehearsal is stamped with the event before the one that caused the copy, whether or not it holds it.
 5. **A missing position is preferred over a wrong one.** A missing position can let a redelivered event be applied twice; a wrong one
    hides an event until the next rebuild. Therefore:
    - when it is not known which destination a position belongs to, it does not count;
