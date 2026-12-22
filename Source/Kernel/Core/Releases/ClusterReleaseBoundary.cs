@@ -64,11 +64,10 @@ public static class ClusterReleaseBoundary
     /// </summary>
     /// <remarks>
     /// An earlier silo neither reads nor folds the contribution events and computes proof predecessors without them, so a contribution
-    /// is accepted only while every silo runs one release at or after this one. Placeholder: it is deliberately out of reach of every
-    /// published release, so the contribution commands refuse with NotYetAvailable until the real release is set.
+    /// is accepted only while every silo runs one release at or after this one. The lowest prerelease of 19.268.0 is used, so that the
+    /// prerelease images continuous integration builds before the release also reach it.
     /// </remarks>
-    // TODO(R-CHR): set at fold/cut
-    public static readonly SemanticVersion SubscriptionContributions = new(999, 999, 999);
+    public static readonly SemanticVersion SubscriptionContributions = new(19, 268, 0, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.

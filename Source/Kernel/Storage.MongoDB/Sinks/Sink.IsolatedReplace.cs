@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Sinks;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -43,8 +44,7 @@ public partial class Sink
                     return IsolatedReplaceResult.Superseded;
                 }
 
-                var replacement = expandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
-                replacement["_id"] = converter.ToBsonValue(key);
+                var replacement = ToReplacement(key, state);
                 replacement[WellKnownProperties.LastHandledEventSequenceNumber] = converter.ToBsonValue(watermark);
                 replacement[WellKnownProperties.ReadModelInstanceInitialized] = true;
                 var operation = new ReplaceOneModel<BsonDocument>(filter, replacement) { IsUpsert = true };
@@ -63,9 +63,23 @@ public partial class Sink
         }
     }
 
+    /// <inheritdoc/>
+    public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance)
+    {
+        var target = JoinFilterTarget.ForRoot(converter, joinOnProperty, joinValue, () => { });
+        return Task.FromResult(!target.HasNoValue && target.Matches(ToReplacement(key, instance)));
+    }
+
     static bool IsDuplicateId(MongoWriteException exception) =>
         exception.WriteError.Category == ServerErrorCategory.DuplicateKey &&
         exception.WriteError.Message.Contains("index: _id_", StringComparison.Ordinal);
+
+    BsonDocument ToReplacement(Key key, ExpandoObject state)
+    {
+        var replacement = expandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
+        replacement["_id"] = converter.ToBsonValue(key);
+        return replacement;
+    }
 
     async Task SettleGuardedBulkReads()
     {

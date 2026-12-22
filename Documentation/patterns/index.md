@@ -124,7 +124,7 @@ To distinguish commands in patterns, record their names in the causation chain: 
 
 The miner uses the last named causation link for `CommandType` and the preceding named link for `CausedByCommand`. When no link names itself, `CommandType` falls back to the event type. Without command metadata, do not interpret that fallback as the name of a command that ran.
 
-For an ASP.NET Core request, mining uses the matched route **template** (for example, `/customers/{email}`), not the request path (such as `/customers/jane@example.com`). The causation middleware still records the actual path for other consumers, but the miner ignores it. When no route template is available, the request is named by its causation type instead. Place the middleware after endpoint routing if request templates should be available to it.
+For an ASP.NET Core request, mining uses the matched route **template** (for example, `/customers/{email}`), not the request path (such as `/customers/jane@example.com`). By default, the causation middleware also records the actual path for other consumers, but the miner ignores it. Set [`CausationRequestDetails`](../configuration/chronicle-options.mdx#causationrequestdetails) to `RouteTemplateOnly` to leave the path out. When no route template is available, the request is named by its causation type instead. Place the middleware after endpoint routing if request templates should be available to it.
 
 Older persisted patterns may contain actual request paths. Upgrading does not remove those historical values; review stored patterns for cleanup where needed.
 

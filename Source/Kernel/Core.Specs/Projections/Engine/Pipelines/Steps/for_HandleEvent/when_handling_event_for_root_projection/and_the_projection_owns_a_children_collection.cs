@@ -31,7 +31,7 @@ public class and_the_projection_owns_a_children_collection : given.a_handle_even
         initialState.Tags = new List<ExpandoObject>();
         initialState.GroupName = "Operations";
 
-        var childProjection = Substitute.For<IProjection>();
+        var childProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         childProjection.Path.Returns(new ProjectionPath("TestProjection.Members"));
         childProjection.ChildrenPropertyPath.Returns(new PropertyPath("Members"));
         childProjection.ChildProjections.Returns([]);

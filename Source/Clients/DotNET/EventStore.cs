@@ -370,6 +370,7 @@ public partial class EventStore : IEventStore
             Deliveries = Deliveries,
             StartPacer = startPacer,
             ClientLifetime = clientLifetime,
+            DeliveryShutdown = reactorDeliveryShutdown,
             MaxConcurrentPartitions = options.Value.Reducers.MaxConcurrentPartitions
         };
 

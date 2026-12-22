@@ -342,6 +342,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Replay could not prepare its job steps; quarantining the observer with the replay pending until the quarantine is cleared")]
     internal static partial void ReplayStepsCouldNotBePrepared(this ILogger<Observer> logger);
 
+    [LoggerMessage(LogLevel.Information, "Replay was cancelled before it was promoted; the observer keeps the position it had before the replay")]
+    internal static partial void ReplayWasCancelled(this ILogger<Observer> logger);
+
     [LoggerMessage(LogLevel.Information, "Catch-up concluded without moving the observer while events of its types exist from {Next}. Retry {Attempt} in {Delay}")]
     internal static partial void RetryingStaleCatchUp(this ILogger<Observer> logger, EventSequenceNumber next, int attempt, TimeSpan delay);
 

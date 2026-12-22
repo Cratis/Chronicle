@@ -27,7 +27,7 @@ public class a_pipeline_whose_write_conflicts : Specification
 
     void Establish()
     {
-        var projection = Substitute.For<IProjection>();
+        var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.SupportsFencedGlobalWrites.Returns(SupportsFencedGlobalWrites);
         projection.IsEventSourceKeyed.Returns(true);
         projection.ReadModel.Returns(new ReadModelDefinition(

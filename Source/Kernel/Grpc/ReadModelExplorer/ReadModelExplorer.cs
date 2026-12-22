@@ -18,6 +18,7 @@ internal sealed class ReadModelExplorer(
     global::Cratis.Chronicle.Events.IEventCompliance eventCompliance,
     global::Cratis.Chronicle.Json.IExpandoObjectConverter expandoObjectConverter,
     global::System.Text.Json.JsonSerializerOptions jsonSerializerOptions,
+    global::Microsoft.Extensions.Options.IOptions<global::Cratis.Chronicle.Configuration.ChronicleOptions> optionsOfChronicleOptions,
     global::Cratis.Chronicle.Namespaces.INamespaceCasing namespaceCasing,
     global::Microsoft.Extensions.Logging.ILogger<global::Cratis.Chronicle.Services.ReadModelExplorer.ReadModelExplorer> logger) : global::Cratis.Chronicle.Contracts.ReadModelExplorer.IReadModelExplorer
 {
@@ -32,7 +33,7 @@ internal sealed class ReadModelExplorer(
                 {
                     request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
                 }
-                var result = await global::Cratis.Chronicle.ReadModelExplorer.ReadModelSnapshot.AllSnapshotsForReadModel(grainFactory, storage, eventCompliance, expandoObjectConverter, jsonSerializerOptions, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, request.ReadModel, request.ReadModelKey, request.EventSequenceId, request.Grouping);
+                var result = await global::Cratis.Chronicle.ReadModelExplorer.ReadModelSnapshot.AllSnapshotsForReadModel(grainFactory, storage, eventCompliance, expandoObjectConverter, jsonSerializerOptions, optionsOfChronicleOptions, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, request.ReadModel, request.ReadModelKey, request.EventSequenceId, request.Grouping, request.From, request.To, request.Limit, request.ContinuationToken);
                 return result.Select(ToReadModelSnapshotResponse).ToList();
             },
             exception => logger.QueryFailed(exception, "ReadModelExplorer", "AllSnapshotsForReadModel"));
@@ -43,6 +44,7 @@ internal sealed class ReadModelExplorer(
             Occurred = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.Occurred,
             CorrelationId = source.CorrelationId,
             Instance = source.Instance,
-            Events = source.Events.Select(element0 => element0.ToContract()).ToList()
+            Events = source.Events.Select(element0 => element0.ToContract()).ToList(),
+            ContinuationToken = source.ContinuationToken
         };
 }

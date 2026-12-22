@@ -62,6 +62,7 @@ public static class ChronicleServerSiloBuilderExtensions
     public static ISiloBuilder AddChronicleToSilo(this ISiloBuilder builder, Action<IChronicleBuilder>? configure = default)
     {
         ConfigureKernelInfrastructure(builder);
+        builder.Services.TryAddSingleton<IEventContentDefaults, EventContentDefaults>();
         builder.Services.TryAddSingleton<IEventCompliance, EventCompliance>();
         builder.Services.TryAddSingleton<IReadModelsCompliance, ReadModelsCompliance>();
 #if DEVELOPMENT
@@ -153,6 +154,8 @@ public static class ChronicleServerSiloBuilderExtensions
             builder.Services.AddCratisArcCore();
         }
 
+        // Opt in on the silo's provider, including when it reuses a fully configured Arc host.
+        builder.Services.Configure<ArcOptions>(_ => _.Artifacts.Include(typeof(WellKnownServices).Assembly));
         builder.Services.TryAddSingleton<IConnectionReservationVerifier, ConnectionReservationVerifier>();
         builder.Services.TryAddSingleton(new InProcessKernelHost());
         builder.Services.TryAddSingleton<Cratis.Chronicle.Services.InProcessServicesLease>();
@@ -221,6 +224,7 @@ public static class ChronicleServerSiloBuilderExtensions
             {
                 Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp),
                 Branches = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Branches.Branches>(sp),
+                Occurrences = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Occurrences.Occurrences>(sp),
                 ConstraintIndexes = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Events.Constraints.Operator.ConstraintIndexes>(sp)
             };
 

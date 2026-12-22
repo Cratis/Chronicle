@@ -92,7 +92,8 @@ public interface IBranches
     /// <remarks>
     /// Merging appends the rehearsal's events to production with a reference to the event each came from and never changes
     /// what production already has. It is rejected as a whole when production changed an event source after the rehearsal
-    /// last saw it.
+    /// last saw it, or when an event being merged was appended with an effect receipt, since receipts are not merged.
+    /// Events left out of a selection are deleted when the merge succeeds.
     /// </remarks>
     /// <param name="rehearsal">The <see cref="RehearsalName"/>.</param>
     /// <param name="events">The sequence numbers of the events in the rehearsal's event log to merge; omit to merge every event of every event sequence.</param>

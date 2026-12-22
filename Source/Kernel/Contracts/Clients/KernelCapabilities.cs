@@ -87,6 +87,11 @@ public static class KernelCapabilities
     public const string EventStoreSubscriptionWithdrawal = "event-store-subscription-withdrawal";
 
     /// <summary>
+    /// The kernel supports bounded and paged read model snapshot queries.
+    /// </summary>
+    public const string BoundedReadModelSnapshots = "bounded-read-model-snapshots";
+
+    /// <summary>
     /// The kernel serves the event store subscription contribution operations, which let each owner contribute and withdraw the event types it needs
     /// without overwriting another owner's. A kernel without it answers them as unimplemented. While a cluster still runs silos that do not fold
     /// contributions, the operations are refused as not yet available, so a client falls back to registering the subscription directly.

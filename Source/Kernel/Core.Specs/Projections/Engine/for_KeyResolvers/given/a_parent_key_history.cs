@@ -39,14 +39,14 @@ public class a_parent_key_history : Specification
         _sink = Substitute.For<ISink>();
         _sink.FindOrDefault(Arg.Any<Key>()).Returns(Task.FromResult<ExpandoObject?>(null));
         _resolvers = new KeyResolvers(NullLogger<KeyResolvers>.Instance);
-        _parent = Substitute.For<IProjection>();
+        _parent = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _parent.Path.Returns(new ProjectionPath("Root"));
         _parent.EventTypes.Returns([_parentEventType]);
         _parent.OwnEventTypes.Returns([_parentEventType]);
         _parent.ChildrenPropertyPath.Returns(PropertyPath.NotSet);
         _parent.IdentifiedByProperty.Returns(PropertyPath.NotSet);
         _parent.GetKeyResolverFor(_parentEventType).Returns(_resolvers.FromEventValueProvider(EventValueProviders.EventContent("rootId")));
-        _child = Substitute.For<IProjection>();
+        _child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _child.Path.Returns(new ProjectionPath("Root.Children"));
         _child.HasParent.Returns(true);
         _child.Parent.Returns(_parent);

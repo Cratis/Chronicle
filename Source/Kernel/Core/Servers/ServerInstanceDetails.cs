@@ -1,9 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reactive;
 using System.Reactive.Subjects;
 using Cratis.Arc.Queries.ModelBound;
-using Cratis.Reactive;
 
 namespace Cratis.Chronicle.Servers;
 
@@ -36,6 +36,7 @@ public record ServerInstanceDetails(
     /// </summary>
     /// <param name="servers">The <see cref="ServerInstancesQuery"/> holding the cluster view.</param>
     /// <returns>An observable subject emitting collections of <see cref="ServerInstanceDetails"/>.</returns>
+    /// <remarks>Polls only while the returned subject is subscribed to, so it stops when the client disconnects.</remarks>
     public static ISubject<IEnumerable<ServerInstanceDetails>> AllServerInstances(ServerInstancesQuery servers) =>
-        servers.InvokeAndWrapWithSubject(servers.ObserveAll);
+        Subject.Create<IEnumerable<ServerInstanceDetails>>(Observer.Create<IEnumerable<ServerInstanceDetails>>(_ => { }), servers.ObserveAll(CancellationToken.None));
 }

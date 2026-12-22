@@ -50,7 +50,7 @@ public class a_flat_child_projection_with_keyed_events : Specification
         ChildAddedEvent = CreateEvent(5, ChildAddedEventType, BoardKey, new { childId = ChildKey }.AsExpandoObject());
         ChildMovedEvent = CreateEvent(7, ChildMovedEventType, BoardKey, new { childId = ChildKey }.AsExpandoObject());
 
-        RootProjection = Substitute.For<IProjection>();
+        RootProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         RootProjection.HasParent.Returns(false);
         RootProjection.Parent.Returns((IProjection)null);
         RootProjection.ChildrenPropertyPath.Returns(PropertyPath.NotSet);
@@ -61,7 +61,7 @@ public class a_flat_child_projection_with_keyed_events : Specification
         RootProjection.GetKeyResolverFor(RootCreatedEventType).Returns((_, _, _) =>
             Task.FromResult(KeyResolverResult.Resolved(new Key(BoardKey, ArrayIndexers.NoIndexers))));
 
-        ChildProjection = Substitute.For<IProjection>();
+        ChildProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         ChildProjection.HasParent.Returns(true);
         ChildProjection.Parent.Returns(RootProjection);
         ChildProjection.ChildrenPropertyPath.Returns((PropertyPath)"children");

@@ -19,6 +19,7 @@ public class when_the_acceptor_refuses_the_direction : given.a_serve_client
 
     [Fact] void should_try_again_on_the_same_connection() => _serve.Calls.ShouldBeGreaterThanOrEqual(2);
     [Fact] void should_count_the_refusals() => _client.Refusals.ShouldBeGreaterThanOrEqual(1);
+    [Fact] void should_record_a_serve_denial() => _dialStatus.GetDial().ServeDenied.ShouldBeTrue();
     [Fact] void should_not_be_serving() => _client.IsServing.ShouldBeFalse();
     [Fact] void should_read_nothing() => _reads.ShouldBeEmpty();
     [Fact] void should_leave_the_connection_open() => _connections.Closed.ShouldEqual(0);
