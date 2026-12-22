@@ -18,6 +18,8 @@
          Stay on 3.x: 4.0 removes APIs that StreamJsonRpc (used by Aspire.Hosting) is compiled against, so
          .github/workflows/update-packages.yml excludes it from automated updates. -->
     <PackageVersion Include="MessagePack" Version="3.1.12" />
+    <!-- Pin YamlDotNet, pulled in transitively by Aspire.Hosting, to a patched build (GHSA-r5w3-c3gf-w53h affects < 18.1.2). -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.Yarp" Version="17.0.0" />
