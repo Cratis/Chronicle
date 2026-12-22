@@ -27,10 +27,10 @@ public abstract class and_two_replays_of_a_long_container_name_follow_each_other
         _secondBackupTable = await BackupTableOf(SecondBackup);
     }
 
-    [Fact] void should_hold_what_the_second_replay_produced() => _live.ShouldEqual(2);
-    [Fact] void should_keep_the_state_from_before_the_first_replay() => _firstBackup.ShouldEqual(5);
-    [Fact] void should_keep_the_state_from_before_the_second_replay() => _secondBackup.ShouldEqual(1);
-    [Fact] void should_keep_the_backups_in_different_tables() => _firstBackupTable.ShouldNotEqual(_secondBackupTable);
-    [Fact] void should_name_the_first_backup_table_within_the_identifier_limit() => (Encoding.UTF8.GetByteCount(_firstBackupTable!) <= 63).ShouldBeTrue();
-    [Fact] void should_name_the_second_backup_table_within_the_identifier_limit() => (Encoding.UTF8.GetByteCount(_secondBackupTable!) <= 63).ShouldBeTrue();
+    [Fact] public void should_hold_what_the_second_replay_produced() => _live.ShouldEqual(2);
+    [Fact] public void should_keep_the_state_from_before_the_first_replay() => _firstBackup.ShouldEqual(5);
+    [Fact] public void should_keep_the_state_from_before_the_second_replay() => _secondBackup.ShouldEqual(1);
+    [Fact] public void should_keep_the_backups_in_different_tables() => _firstBackupTable.ShouldNotEqual(_secondBackupTable);
+    [Fact] public void should_name_the_first_backup_table_within_the_identifier_limit() => (Encoding.UTF8.GetByteCount(_firstBackupTable!) <= 63).ShouldBeTrue();
+    [Fact] public void should_name_the_second_backup_table_within_the_identifier_limit() => (Encoding.UTF8.GetByteCount(_secondBackupTable!) <= 63).ShouldBeTrue();
 }
