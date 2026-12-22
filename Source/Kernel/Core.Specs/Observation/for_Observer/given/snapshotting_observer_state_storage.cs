@@ -18,6 +18,8 @@ public class snapshotting_observer_state_storage : IStorage<ObserverState>, ISto
     Exception? _writeFailure;
     Exception? _clearingFailure;
     bool _commitClearingBeforeFailing;
+    bool _loseWritesAfterClearing;
+    bool _losesWrites;
 
     public ObserverState State { get; set; } = new();
     public ObserverState PersistedState { get; set; } = new();
@@ -38,6 +40,13 @@ public class snapshotting_observer_state_storage : IStorage<ObserverState>, ISto
         _commitClearingBeforeFailing = afterCommit;
     }
 
+    /// <summary>
+    /// Loses every write after the one that clears the webhook retirement, as when the silo dies right after it.
+    /// </summary>
+    public void LoseWritesAfterClearingOfWebhookRetirement() => _loseWritesAfterClearing = true;
+
+    public void AcceptWrites() => _loseWritesAfterClearing = _losesWrites = false;
+
     public Task ReadStateAsync()
     {
         Stats.Reads++;
@@ -47,6 +56,9 @@ public class snapshotting_observer_state_storage : IStorage<ObserverState>, ISto
 
     public Task WriteStateAsync()
     {
+        if (_losesWrites) return Task.CompletedTask;
+        _losesWrites = _loseWritesAfterClearing && PersistedState.WebhookRetirement is not null && State.WebhookRetirement is null;
+
         if (_failNextWriteOf is { } runningState && State.RunningState == runningState)
         {
             _failNextWriteOf = null;

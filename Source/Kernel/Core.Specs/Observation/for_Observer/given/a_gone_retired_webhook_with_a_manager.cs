@@ -92,6 +92,9 @@ public class a_gone_retired_webhook_with_a_manager : a_webhook_observer
             .Returns(call => _observer.CanResumeFailedPartition(call.ArgAt<Key>(0), call.ArgAt<FailedPartitionId?>(1), call.ArgAt<Guid?>(2)));
         proxy.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), null, true, null, true, false)
             .Returns(call => _observer.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, call.Arg<EventTypeSet>(), SiloAddress.Zero));
+        proxy.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), null, true, null, false, true)
+            .Returns(call => _observer.Subscribe<IWebhookObserverSubscriber>(ObserverType.External, call.Arg<EventTypeSet>(), SiloAddress.Zero, reactivateRetired: false, automatic: true));
+        proxy.NeedsSubscriptionRecovery(Arg.Any<EventTypeSet>()).Returns(call => _observer.NeedsSubscriptionRecovery(call.Arg<EventTypeSet>()));
         _managerSilo.AddProbe(_ => _managerNamespaces);
         _managerSilo.AddProbe(key => key.ToString().Contains(_otherNamespace.Value) ? _otherObserver : proxy);
         _managerSilo.AddProbe(_ => webhookGrain);

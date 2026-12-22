@@ -232,8 +232,8 @@ public class Webhooks(
         static Task OnError(Exception exception) => Task.CompletedTask;
     }
 
-    static async Task<bool> ShouldSkipRetiredObserver(IObserver observer, SubscriptionIntent intent) =>
-        intent != SubscriptionIntent.Registration && (await observer.GetInformation())?.State.WebhookRetirement is not null;
+    static async Task<bool> IsGoneRetired(IObserver observer) =>
+        (await observer.GetInformation())?.State.WebhookRetirement is not null;
 
     Task OnNamespaceAdded(NamespaceAdded added) =>
         NamespaceSubscriptionSetup.Run(State.Webhooks, ServiceProvider.GetService<ISubscriptionAdmission>(), definition => SubscribeIfNotSubscribed(definition, added.Namespace));
@@ -287,7 +287,16 @@ public class Webhooks(
 
         var observer = GetObserver(definition, namespaceName);
 
-        if (await ShouldSkipRetiredObserver(observer, intent)) return true;
+        if (await IsGoneRetired(observer))
+        {
+            if (intent != SubscriptionIntent.Registration) return true;
+
+            // Subscribing clears the retirement, and can commit that without returning. Nothing else subscribes an
+            // observer that is no longer retired, so the reminder must exist first. Its next tick ends it.
+            var recovery = retryDelay ?? TimeSpan.FromMinutes(1);
+            await this.RegisterOrUpdateReminder($"{SubscriptionReminderPrefix}{definition.Identifier}", recovery, recovery);
+        }
+
         var automatic = intent == SubscriptionIntent.Automatic;
 
         // Always call Subscribe — for [KeepAlive] grains the in-memory
