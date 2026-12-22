@@ -22,13 +22,17 @@ namespace Cratis.Chronicle.EventSequences.Migrations;
 /// <param name="metadataManager">Generation-specific release and protection.</param>
 /// <param name="converter">The schema-guided content converter.</param>
 /// <param name="hashCalculator">The content hash calculator.</param>
+/// <param name="recordScanClosed">Persists whether the scan is closed.</param>
 internal class EventTypeGenerationBackfill(
     IStorage storage,
     IEventTypeMigrations migrations,
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
-    IEventHashCalculator hashCalculator)
+    IEventHashCalculator hashCalculator,
+    Func<bool, Task> recordScanClosed)
 {
+    const int MaximumConflictSamples = 20;
+
     /// <summary>
     /// Backfills every event sequence of the namespace, scanning again when a pass finds a new generation.
     /// </summary>
@@ -40,12 +44,14 @@ internal class EventTypeGenerationBackfill(
     /// <returns>The job step result.</returns>
     internal async Task<JobStepResult> Perform(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventTypeId eventTypeId, ILogger logger, CancellationToken cancellationToken)
     {
+        await recordScanClosed(false);
         var store = storage.GetEventStore(eventStore);
         var definition = await store.EventTypes.GetDefinition(eventTypeId);
         var namespaceStorage = store.GetNamespace(@namespace);
         var protectedMigrations = new ProtectedEventTypeMigrations(store.EventTypes, migrations, metadataManager, converter);
         var covered = new HashSet<EventTypeGeneration>();
-        var skipped = 0;
+        var conflicted = new HashSet<(EventSequenceId Sequence, EventSequenceNumber Number)>();
+        var closed = false;
         var completed = false;
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -55,18 +61,18 @@ internal class EventTypeGenerationBackfill(
                 .Distinct()
                 .OrderBy(id => id.Value, StringComparer.Ordinal)
                 .Prepend(EventSequenceId.Log)
-                .Select(namespaceStorage.GetEventSequence)
+                .Select(id => (Id: id, Storage: namespaceStorage.GetEventSequence(id)))
                 .ToArray();
             var version = EventTypeMigrationsVersion.For(definition.Migrations);
             await store.EventTypes.RecordMigrationsVersion(eventTypeId, version, definition.Migrations);
-            foreach (var sequence in sequences)
+            foreach (var (id, sequence) in sequences)
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
                     break;
                 }
 
-                skipped += await ScanPass(sequence, protectedMigrations, definition, version, eventStore, @namespace, logger, cancellationToken);
+                await ScanPass(id, sequence, protectedMigrations, definition, version, eventStore, @namespace, logger, conflicted, cancellationToken);
             }
 
             if (cancellationToken.IsCancellationRequested)
@@ -76,11 +82,25 @@ internal class EventTypeGenerationBackfill(
 
             covered.UnionWith(definition.Generations.Select(generation => generation.Generation));
             definition = await store.EventTypes.GetDefinition(eventTypeId);
-            if (definition.Generations.All(generation => covered.Contains(generation.Generation)))
+            if (definition.Generations.Any(generation => !covered.Contains(generation.Generation)))
             {
-                completed = true;
-                break;
+                continue;
             }
+
+            if (!closed && !cancellationToken.IsCancellationRequested)
+            {
+                // Once closed, registrations can start a new job. This read covers those that still deferred to us.
+                await recordScanClosed(true);
+                closed = true;
+                definition = await store.EventTypes.GetDefinition(eventTypeId);
+                if (definition.Generations.Any(generation => !covered.Contains(generation.Generation)))
+                {
+                    continue;
+                }
+            }
+
+            completed = !cancellationToken.IsCancellationRequested;
+            break;
         }
 
         if (!completed)
@@ -88,12 +108,24 @@ internal class EventTypeGenerationBackfill(
             return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
         }
 
-        if (skipped > 0)
+        if (conflicted.Count > 0)
         {
-            logger.BackfillSkippedEvents(eventTypeId, @namespace, skipped);
+            logger.BackfillSkippedEvents(eventTypeId, @namespace, conflicted.Count);
+            return JobStepResult.Failed(DescribeConflicts(eventTypeId, @namespace, conflicted));
         }
 
         return JobStepResult.Succeeded(null);
+    }
+
+    static string DescribeConflicts(EventTypeId eventTypeId, EventStoreNamespaceName @namespace, HashSet<(EventSequenceId Sequence, EventSequenceNumber Number)> conflicted)
+    {
+        var sample = string.Join(", ", conflicted
+            .OrderBy(entry => entry.Sequence.Value, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Number.Value)
+            .Take(MaximumConflictSamples)
+            .Select(entry => $"{entry.Sequence}#{entry.Number}"));
+        var remainder = conflicted.Count > MaximumConflictSamples ? $" and {conflicted.Count - MaximumConflictSamples} more" : string.Empty;
+        return $"Could not add generations to {conflicted.Count} events of type {eventTypeId} in namespace {@namespace} after repeated concurrent write conflicts: {sample}{remainder}; run RerunEventTypeGenerationBackfill for this event type and namespace";
     }
 
     static EventTypeGeneration SourceGeneration(StoredEventGenerations observed, bool isRevised, bool sourceIsAppended)
@@ -106,7 +138,8 @@ internal class EventTypeGenerationBackfill(
         return sourceIsAppended ? observed.AppendedGeneration! : observed.Content.Keys.MaxBy(_ => _.Value)!;
     }
 
-    async Task<int> ScanPass(
+    async Task ScanPass(
+        EventSequenceId id,
         IEventSequenceStorage sequence,
         ProtectedEventTypeMigrations protectedMigrations,
         EventTypeDefinition definition,
@@ -114,9 +147,9 @@ internal class EventTypeGenerationBackfill(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
         ILogger logger,
+        HashSet<(EventSequenceId Sequence, EventSequenceNumber Number)> conflicted,
         CancellationToken cancellationToken)
     {
-        var skipped = 0;
         using var cursor = await sequence.GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: [new(definition.Id, EventTypeGeneration.First)], cancellationToken: cancellationToken);
         while (!cancellationToken.IsCancellationRequested && await cursor.MoveNext())
         {
@@ -124,17 +157,20 @@ internal class EventTypeGenerationBackfill(
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    return skipped;
+                    return;
                 }
 
-                if (await BackfillEvent(sequence, protectedMigrations, definition, version, eventStore, @namespace, @event.Context.SequenceNumber, logger))
+                var number = @event.Context.SequenceNumber;
+                if (await BackfillEvent(sequence, protectedMigrations, definition, version, eventStore, @namespace, number, logger))
                 {
-                    skipped++;
+                    conflicted.Add((id, number));
+                }
+                else
+                {
+                    conflicted.Remove((id, number));
                 }
             }
         }
-
-        return skipped;
     }
 
     async Task<bool> BackfillEvent(

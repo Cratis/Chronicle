@@ -15,7 +15,7 @@ public class when_resolving_an_ancestor_as_of_the_original_child : given.a_paren
 
     void Establish()
     {
-        var ancestor = Substitute.For<IProjection>();
+        var ancestor = Substitute.For<IProjection>().ReleasingEventsAsStored();
         ancestor.Path.Returns(new ProjectionPath("Ancestor"));
         ancestor.EventTypes.Returns([_ancestorType]);
         ancestor.OwnEventTypes.Returns([_ancestorType]);

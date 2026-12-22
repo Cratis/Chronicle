@@ -264,9 +264,9 @@ internal sealed partial class EventStoreSubscriptions(
         for (var attempt = 0; attempt < 8; attempt++)
         {
             var (tail, lifecycle) = await target.History.Read(definition.Identifier);
-            var committed = (lifecycle as EventStoreSubscriptionLifecycle.Live)?.Definition;
-            var covered = EventStoreSubscriptionCoverage.Covers(committed, definition) &&
-                (creator is null || committed?.Creator == definition.Creator);
+            var legacy = (lifecycle as EventStoreSubscriptionLifecycle.Live)?.LegacyDefinition;
+            var covered = EventStoreSubscriptionCoverage.Covers(legacy, definition) &&
+                (creator is null || legacy?.Creator == definition.Creator);
             if (!covered) return await CommitRegistration(target, definition, creator, withRevisions);
             if (await target.Manager.TryTouch(definition.Identifier, tail)) return (tail, null);
         }

@@ -14,6 +14,9 @@ namespace Cratis.Chronicle.Reducers;
 /// what a reducer later does with the object it was given can never change what the kernel has fingerprinted.
 /// The cache is bounded and larger than the kernel's record of what it believes is cached. When full an arbitrary entry
 /// is evicted; a later "unchanged" for it is answered with a failure, which makes the kernel redeliver the full state.
+/// The kernel only says "unchanged" about a state returned on the same stream. A delivery of a replaced stream can still finish
+/// after its replacement has returned newer state, so every entry belongs to the stream that wrote it: only that stream can read
+/// it, and an older stream can neither overwrite nor forget it.
 /// </remarks>
 /// <param name="maxEntries">The most partitions to hold state for.</param>
 internal sealed class ReducerStateCache(int maxEntries)
@@ -23,7 +26,7 @@ internal sealed class ReducerStateCache(int maxEntries)
     /// </summary>
     internal const int DefaultMaxEntries = 100_000;
 
-    readonly ConcurrentDictionary<(ReducerId Reducer, string Partition), string> _states = new();
+    readonly ConcurrentDictionary<(ReducerId Reducer, string Partition), Entry> _states = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ReducerStateCache"/> class with the default bound.
@@ -41,14 +44,15 @@ internal sealed class ReducerStateCache(int maxEntries)
     /// <summary>
     /// Remember the state returned for a partition. A null state forgets the partition.
     /// </summary>
+    /// <param name="stream">The number of the stream the delivery came from. A replacement stream has a higher number.</param>
     /// <param name="reducer">The <see cref="ReducerId"/>.</param>
     /// <param name="partition">The partition.</param>
     /// <param name="state">The JSON of the returned state, or null if the reducer returned no state.</param>
-    internal void Set(ReducerId reducer, string partition, string? state)
+    internal void Set(long stream, ReducerId reducer, string partition, string? state)
     {
         if (state is null)
         {
-            Forget(reducer, partition);
+            Forget(stream, reducer, partition);
             return;
         }
 
@@ -62,39 +66,64 @@ internal sealed class ReducerStateCache(int maxEntries)
             }
         }
 
-        _states[key] = state;
+        _states.AddOrUpdate(
+            key,
+            (_, written) => written,
+            (_, existing, written) => existing.Stream > written.Stream ? existing : written,
+            new Entry(stream, state));
     }
 
     /// <summary>
     /// Try to get the state returned for a partition on its previous reduce.
     /// </summary>
+    /// <param name="stream">The number of the stream the delivery came from. A replacement stream has a higher number.</param>
     /// <param name="reducer">The <see cref="ReducerId"/>.</param>
     /// <param name="partition">The partition.</param>
     /// <param name="state">The JSON of the state, when there is one.</param>
     /// <returns>True if there is a cached state.</returns>
-    internal bool TryGet(ReducerId reducer, string partition, out string? state)
+    internal bool TryGet(long stream, ReducerId reducer, string partition, out string? state)
     {
-        var found = _states.TryGetValue((reducer, partition), out var value);
-        state = value;
-        return found;
+        if (_states.TryGetValue((reducer, partition), out var entry) && entry.Stream == stream)
+        {
+            state = entry.State;
+            return true;
+        }
+
+        state = null;
+        return false;
     }
 
     /// <summary>
     /// Forget the state of a partition.
     /// </summary>
+    /// <param name="stream">The number of the stream the delivery came from. A replacement stream has a higher number.</param>
     /// <param name="reducer">The <see cref="ReducerId"/>.</param>
     /// <param name="partition">The partition.</param>
-    internal void Forget(ReducerId reducer, string partition) => _states.TryRemove((reducer, partition), out _);
+    internal void Forget(long stream, ReducerId reducer, string partition)
+    {
+        var key = (reducer, partition);
+        while (_states.TryGetValue(key, out var entry) && entry.Stream <= stream)
+        {
+            // Removes only the entry just inspected, so one written meanwhile by a newer stream survives.
+            if (_states.TryRemove(new(key, entry)))
+            {
+                return;
+            }
+        }
+    }
 
     /// <summary>
     /// Forget the state of every partition of a reducer.
     /// </summary>
+    /// <param name="stream">The number of the stream the delivery came from. A replacement stream has a higher number.</param>
     /// <param name="reducer">The <see cref="ReducerId"/>.</param>
-    internal void ForgetAll(ReducerId reducer)
+    internal void ForgetAll(long stream, ReducerId reducer)
     {
         foreach (var key in _states.Keys.Where(_ => _.Reducer == reducer))
         {
-            _states.TryRemove(key, out _);
+            Forget(stream, key.Reducer, key.Partition);
         }
     }
+
+    readonly record struct Entry(long Stream, string State);
 }

@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
+using Cratis.Json;
 using Cratis.Types;
 
 namespace Cratis.Chronicle.Json;
@@ -67,6 +68,26 @@ static class SchemaScalarConverter
             // with custom converters). Fall back to extracting the raw CLR value from the node.
             _ => UnknownValueConverter.ToClrType(jsonNode)
         };
+    }
+
+    /// <summary>
+    /// Converts a JSON scalar using the CLR type for its declared format.
+    /// </summary>
+    /// <param name="value">The JSON scalar to convert.</param>
+    /// <param name="targetType">The CLR type for the format.</param>
+    /// <returns>The corresponding formatted value.</returns>
+    public static object? FromFormattedJsonValue(JsonValue value, Type targetType)
+    {
+        if ((Nullable.GetUnderlyingType(targetType) ?? targetType) == typeof(decimal) &&
+            DecimalValues.TryFromLiteral(value, out var decimalValue))
+        {
+            return decimalValue;
+        }
+
+        var converted = value.ToTargetTypeValue(targetType);
+        return converted is DateTime dateTime && value.TryGetValue<string>(out var text)
+            ? DateTimeValues.FromText(dateTime, text)
+            : converted;
     }
 
     static JsonValue? IntegerToJsonNode(object value, JsonSchema schema)

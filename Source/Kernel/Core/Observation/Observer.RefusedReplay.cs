@@ -26,24 +26,19 @@ public partial class Observer
         if (await IsFromAReplacedReplayJob(jobId, ReplayRefusalReport)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
 
-        Skips.Reset();
-        _pendingPartitionReplays.Clear();
-        State = State with
-        {
-            IsReplaying = false,
-            ReplayingPartitions = new HashSet<Key>(),
+        await ReleaseReplayAtRetainedCursor();
+    }
 
-            // Full replay supersedes partition catch-ups. Routing clears these markers too and re-evaluates
-            // outstanding work from the retained cursor; refusal must not fabricate any completed coverage.
-            CatchingUpPartitions = new HashSet<Key>()
-        };
-        SeedSuspectedSkipOwnership();
-        RecordedHandlingState();
-        await WriteStateAsync();
-        if (!IsQuarantined)
-        {
-            await TransitionTo<Routing>();
-        }
+    /// <inheritdoc/>
+    public async Task ReplayCancelled(ulong? ownershipEpoch, JobId jobId)
+    {
+        if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
+        if (await IsFromAReplacedReplayJob(jobId, ReplayCancellationReport)) return;
+        if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
+
+        using var scope = logger.BeginObserverScope(_observerId, _observerKey);
+        logger.ReplayWasCancelled();
+        await ReleaseReplayAtRetainedCursor();
     }
 
     /// <inheritdoc/>
@@ -114,6 +109,28 @@ public partial class Observer
         }
 
         EvaluateSuspectedSkips();
+    }
+
+    async Task ReleaseReplayAtRetainedCursor()
+    {
+        Skips.Reset();
+        _pendingPartitionReplays.Clear();
+        State = State with
+        {
+            IsReplaying = false,
+            ReplayingPartitions = new HashSet<Key>(),
+
+            // Full replay supersedes partition catch-ups. Routing clears these markers too and re-evaluates
+            // outstanding work from the retained cursor; refusal must not fabricate any completed coverage.
+            CatchingUpPartitions = new HashSet<Key>()
+        };
+        SeedSuspectedSkipOwnership();
+        RecordedHandlingState();
+        await WriteStateAsync();
+        if (!IsQuarantined)
+        {
+            await TransitionTo<Routing>();
+        }
     }
 
     async Task SettleRefusedReplayStart(GenerationInitializationReplayNotSupported refusal)

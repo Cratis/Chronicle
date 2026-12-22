@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reflection;
+using Cratis.Arc;
 using Cratis.Arc.Commands;
 using Cratis.Arc.Queries;
 using Microsoft.AspNetCore.Builder;
@@ -45,6 +46,8 @@ public class an_application_host : Specification, IDisposable
             builder.Services.AddAuthorizationBuilder().AddPolicy("Application.Required", policy => policy.RequireAuthenticatedUser());
         }
 
+        // Deliberately allow discovery here so these specs exercise the separate Chronicle client safeguard.
+        builder.Services.Configure<ArcOptions>(_ => _.Artifacts.Include(_kernelCoreAssembly));
         builder.Services.AddSingleton<IServer>(new NoListenerServer());
         configureServices?.Invoke(builder.Services);
         _application = builder.Build();
