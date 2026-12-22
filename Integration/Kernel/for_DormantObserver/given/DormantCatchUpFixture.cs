@@ -13,4 +13,9 @@ public class DormantCatchUpFixture : DormantObserverFixture
     /// Gets the durations of the calls that resumed a job.
     /// </summary>
     public JobResumeTimer Resumes { get; } = new();
+
+    /// <summary>
+    /// Gets the calls to observers and jobs that failed.
+    /// </summary>
+    public FailedGrainCalls Failures { get; } = new();
 }

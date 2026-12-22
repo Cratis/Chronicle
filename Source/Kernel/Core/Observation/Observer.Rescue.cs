@@ -108,6 +108,7 @@ public partial class Observer
     async Task<bool> CheckStrandedCatchupPreparation()
     {
         if (IsQuarantined ||
+            OwesRouting ||
             !_isPreparingCatchup ||
             await HasRunningCatchupJob() ||
             IsQuarantined)

@@ -18,6 +18,10 @@ namespace Cratis.Chronicle.Kernel.Integration.for_DormantObserver.when_waking_to
 /// stopped job asks the observer whether it is subscribed before it resumes. The observer must be able to answer, so it can not
 /// be waiting for the job while it is still activating: that is only broken by the response timeout of the call.
 /// </summary>
+/// <remarks>
+/// The stopped job is seeded in storage; it was not started and stopped by a kernel. The safety net is set far beyond what the
+/// specification can take and nothing is appended after the gap, so neither can be what delivers the events.
+/// </remarks>
 /// <param name="context">The specification context.</param>
 [Collection(given.DormantCatchUpCollection.Name)]
 public class and_the_gap_is_too_large_to_resume_from_the_cursor(context context) : Given<context>(context)
@@ -29,12 +33,21 @@ public class and_the_gap_is_too_large_to_resume_from_the_cursor(context context)
         public IReadOnlyList<TimeSpan> Resumes;
         public EventSequenceNumber[] Appended;
         public EventSequenceNumber[] HandledAfterTheWake;
+        public IReadOnlyList<string> FailedCalls;
 
         JobId _stoppedJob;
 
-        protected override void ConfigureObserverSettings(Dictionary<string, string?> settings) => settings["Observers:DormantResumeMaxEvents"] = "1";
+        protected override void ConfigureObserverSettings(Dictionary<string, string?> settings)
+        {
+            settings["Observers:DormantResumeMaxEvents"] = "1";
+            settings["Observers:DormantSafetyNet"] = "7200";
+        }
 
-        protected override void ConfigureSiloServices(IServiceCollection services) => services.AddSingleton<IIncomingGrainCallFilter>(ChronicleFixture.Resumes);
+        protected override void ConfigureSiloServices(IServiceCollection services)
+        {
+            services.AddSingleton<IIncomingGrainCallFilter>(ChronicleFixture.Resumes);
+            services.AddSingleton<IOutgoingGrainCallFilter>(ChronicleFixture.Failures);
+        }
 
         async Task Establish()
         {
@@ -48,6 +61,7 @@ public class and_the_gap_is_too_large_to_resume_from_the_cursor(context context)
         async Task Because()
         {
             Reactor.Reset();
+            ChronicleFixture.Failures.Reset();
             var result = await _store.EventLog.AppendMany(
                 "source",
                 [.. Enumerable.Range(0, 5).Select(number => new given.DormantObserverEvent($"gap {number}"))]);
@@ -67,6 +81,7 @@ public class and_the_gap_is_too_large_to_resume_from_the_cursor(context context)
             // Task.Delay: time-behavior; observe a quiet window to detect duplicate deliveries after waking.
             await Task.Delay(TimeSpan.FromSeconds(2));
             HandledAfterTheWake = [.. Reactor.Handled];
+            FailedCalls = ChronicleFixture.Failures.All;
         }
 
         async Task<JobId> LeaveStoppedCatchUp()
@@ -98,5 +113,6 @@ public class and_the_gap_is_too_large_to_resume_from_the_cursor(context context)
     }
 
     [Fact] void should_answer_the_resume_without_waiting_for_the_activation() => Context.Resumes[0].ShouldBeLessThan(context.LongestAcceptableResume);
+    [Fact] void should_not_fail_any_call_to_the_observer_or_the_job() => Context.FailedCalls.ShouldBeEmpty();
     [Fact] void should_handle_every_event_once_and_in_order() => Context.HandledAfterTheWake.ShouldEqual(Context.Appended);
 }
