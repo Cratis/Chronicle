@@ -25,7 +25,7 @@ public sealed class KernelCapabilitiesForTesting
     /// </summary>
     public void Current()
     {
-        Advertised = [KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules, KernelCapabilities.KeyedAppendGuards, KernelCapabilities.BoundedReadModelSnapshots];
+        Advertised = [KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules, KernelCapabilities.KeyedAppendGuards, KernelCapabilities.BoundedReadModelSnapshots, KernelCapabilities.HierarchicalDecisionReads];
         AreKnown = true;
     }
 

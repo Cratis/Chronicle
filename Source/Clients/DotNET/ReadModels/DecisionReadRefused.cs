@@ -37,7 +37,7 @@ public class DecisionReadRefused(DecisionReadRefusalReason reason, Type readMode
         DecisionReadRefusalReason.Join =>
             "The projection joins state from other event sources, which a decision read cannot guard. Read a read model without joins instead.",
         DecisionReadRefusalReason.Hierarchy =>
-            "The projection has children or nested objects, and a decision read only folds flat projections. Read a read model whose projection has no children or nested objects instead.",
+            "This projection hierarchy is not supported for this decision read. Decision reads support source-keyed nested objects on the root and direct children of a root with no event types of its own. A root with its own events cannot also have children.",
         DecisionReadRefusalReason.OpenEndedEventTypes =>
             "The projection subscribes to all events, so there is no closed set of event types to guard.",
         DecisionReadRefusalReason.Derivatives =>

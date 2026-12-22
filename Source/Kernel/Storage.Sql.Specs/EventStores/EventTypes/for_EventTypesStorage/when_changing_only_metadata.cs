@@ -31,13 +31,13 @@ public abstract class when_changing_only_metadata : given.a_populated_migration_
         _cold = await ReadCold();
     }
 
-    [Fact] async Task should_keep_the_latest_schema_available() => (await _storage.GetFor(_chain.Id, 3)).Schema.ToJson().ShouldEqual(_chain.Generations.Last().Schema.ToJson());
-    [Fact] async Task should_keep_the_latest_generation() => (await _storage.GetLatestForAllEventTypes()).Single(_ => _.Type.Id == _chain.Id).Type.Generation.Value.ShouldEqual(3u);
-    [Fact] void should_report_a_metadata_change() => _changed.ShouldBeTrue();
-    [Fact] void should_not_report_it_twice() => _changedAgain.ShouldBeFalse();
-    [Fact] void should_keep_all_schemas() => ShouldRetainSchemas(_cold);
-    [Fact] void should_keep_all_bridges() => ShouldRetainBridges(_cold);
-    [Fact] void should_not_rewrite_migration_json() => _after.MigrationsJson.ShouldEqual(_before.MigrationsJson);
-    [Fact] void should_preserve_historical_versions() => _after.MigrationVersionsJson.ShouldEqual(_before.MigrationVersionsJson);
-    [Fact] async Task should_evict_the_warmed_definition() => (await _storage.GetDefinition(_chain.Id)).ShouldNotBeSame(_warm);
+    [Fact] public async Task should_keep_the_latest_schema_available() => (await _storage.GetFor(_chain.Id, 3)).Schema.ToJson().ShouldEqual(_chain.Generations.Last().Schema.ToJson());
+    [Fact] public async Task should_keep_the_latest_generation() => (await _storage.GetLatestForAllEventTypes()).Single(_ => _.Type.Id == _chain.Id).Type.Generation.Value.ShouldEqual(3u);
+    [Fact] public void should_report_a_metadata_change() => _changed.ShouldBeTrue();
+    [Fact] public void should_not_report_it_twice() => _changedAgain.ShouldBeFalse();
+    [Fact] public void should_keep_all_schemas() => ShouldRetainSchemas(_cold);
+    [Fact] public void should_keep_all_bridges() => ShouldRetainBridges(_cold);
+    [Fact] public void should_not_rewrite_migration_json() => _after.MigrationsJson.ShouldEqual(_before.MigrationsJson);
+    [Fact] public void should_preserve_historical_versions() => _after.MigrationVersionsJson.ShouldEqual(_before.MigrationVersionsJson);
+    [Fact] public async Task should_evict_the_warmed_definition() => (await _storage.GetDefinition(_chain.Id)).ShouldNotBeSame(_warm);
 }

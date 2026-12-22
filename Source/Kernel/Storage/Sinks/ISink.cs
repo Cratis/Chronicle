@@ -39,9 +39,10 @@ public interface ISink
     bool IsInBulkMode => false;
 
     /// <summary>
-    /// Tells whether this sink writes a <see cref="SinkWriteMode.ExactlyOnce"/> change exactly once: the document write and the
-    /// record of the applied event commit together, so a redelivered event is not applied twice and a retried partition is not lost.
+    /// Tells whether this sink can commit the requested write and its applied position together, so a redelivered event
+    /// is not applied twice and a retried partition is not lost.
     /// </summary>
+    /// <param name="write">The kind of write for which the guarantee is requested.</param>
     /// <returns><see langword="true"/> when the sink guarantees it; <see langword="false"/> when it cannot.</returns>
     /// <remarks>
     /// <para>
@@ -54,7 +55,15 @@ public interface ISink
     /// is written once per run.
     /// </para>
     /// </remarks>
-    Task<bool> CanGuaranteeExactlyOnceWrites();
+    Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write);
+
+    /// <summary>
+    /// Clears the position recorded by the sink for a root-join partition before starting its replay.
+    /// </summary>
+    /// <param name="partition">The observer partition to replay.</param>
+    /// <param name="writer">The projection and sequence whose position to clear.</param>
+    /// <returns>The clear operation, or a completed task when the sink keeps no root-join positions.</returns>
+    Task ClearAppliedPartition(Key partition, ProjectionSinkWriter writer) => Task.CompletedTask;
 
     /// <summary>
     /// Revalidates database provenance before a retained pipeline starts another operation.
@@ -233,6 +242,20 @@ public interface ISink
     /// <returns>The requested write's outcome and failures from it and drained buffered writes.</returns>
     async Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
         SinkWriteResult.Applied(await ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode));
+
+    /// <summary>
+    /// Apply a root-join cycle and record its event position atomically.
+    /// </summary>
+    /// <param name="key">Key of the read model to upsert.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
+    /// <param name="writer">The projection and sequence owning the applied position.</param>
+    /// <returns>The write result.</returns>
+    /// <remarks>
+    /// A sink that keeps no root-join positions, because its writes are idempotent or never stored, can use the default implementation.
+    /// </remarks>
+    Task<SinkWriteResult> ApplyRootJoinChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, ProjectionSinkWriter writer) =>
+        ApplyChangesWithResult(key, changeset, eventSequenceNumber, SinkWriteMode.ExactlyOnceRootJoins);
 
     /// <summary>
     /// Begin bulk operation mode.

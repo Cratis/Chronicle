@@ -19,5 +19,5 @@ public class when_reading_redacted_content_with_a_schema : given.a_schema_aware_
     [Fact] void should_return_a_redaction_event() => result.Context.EventType.Id.ShouldEqual(GlobalEventTypes.Redaction);
     [Fact] void should_return_the_redaction_reason() => ((IDictionary<string, object?>)result.Content)["reason"].ShouldEqual("removed");
     [Fact] void should_keep_the_original_generation_content() => result.GenerationalContent[2].ShouldEqual("""{"reason":"removed"}""");
-    [Fact] void should_keep_the_original_generation_hashes() => result.GenerationalHashes[2].ShouldEqual(new EventHash("second-hash"));
+    [Fact] void should_withhold_the_hashes_of_the_removed_content() => result.GenerationalHashes.ShouldBeEmpty();
 }

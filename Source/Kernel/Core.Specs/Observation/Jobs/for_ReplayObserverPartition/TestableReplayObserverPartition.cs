@@ -30,6 +30,11 @@ public class TestableReplayObserverPartition(
     /// </summary>
     public bool PrepareSynchronouslyForTesting { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether every write of the job state fails.
+    /// </summary>
+    public bool FailWritesForTesting { get; set; }
+
     /// <inheritdoc/>
     protected override bool StartStepsInBackground => !PrepareSynchronouslyForTesting && base.StartStepsInBackground;
 
@@ -77,4 +82,8 @@ public class TestableReplayObserverPartition(
     /// </summary>
     /// <returns>Awaitable task.</returns>
     public Task FailPreparationForTesting() => OnFailedToPrepare();
+
+    /// <inheritdoc/>
+    protected override Task WriteStateAsync() =>
+        FailWritesForTesting ? Task.FromException(new InvalidOperationException("injected write failure")) : base.WriteStateAsync();
 }

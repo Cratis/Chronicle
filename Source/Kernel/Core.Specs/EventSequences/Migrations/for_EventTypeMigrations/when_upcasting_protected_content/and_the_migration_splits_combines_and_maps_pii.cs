@@ -126,11 +126,11 @@ public class and_the_migration_splits_combines_and_maps_pii : Cratis.Chronicle.E
         _erased = await _manager.Release(EventStore, EventStoreNamespace, _targetSchema, "author-subject", _protectedTarget);
     }
 
-    [Fact] void should_split_the_first_name_from_plaintext() => _released["splitFirst"]!.GetValue<string>().ShouldEqual("Jane");
-    [Fact] void should_split_the_last_name_from_plaintext() => _released["splitLast"]!.GetValue<string>().ShouldEqual("Austen");
-    [Fact] void should_combine_the_plaintext_names() => _released["combined"]!.GetValue<string>().ShouldEqual("Jane Austen");
-    [Fact] void should_map_the_plaintext_value() => _released["mapped"]!.GetValue<string>().ShouldEqual("new");
-    [Fact] void should_protect_default_values_in_the_target_generation() => _protectedTarget["defaulted"]!.GetValue<string>().ShouldNotEqual("personal default");
-    [Fact] void should_release_the_default_value() => _released["defaulted"]!.GetValue<string>().ShouldEqual("personal default");
-    [Fact] void should_erase_every_migrated_property() => _erased.All(property => property.Value!.GetValue<string>().Length == 0).ShouldBeTrue();
+    [Fact] public void should_split_the_first_name_from_plaintext() => _released["splitFirst"]!.GetValue<string>().ShouldEqual("Jane");
+    [Fact] public void should_split_the_last_name_from_plaintext() => _released["splitLast"]!.GetValue<string>().ShouldEqual("Austen");
+    [Fact] public void should_combine_the_plaintext_names() => _released["combined"]!.GetValue<string>().ShouldEqual("Jane Austen");
+    [Fact] public void should_map_the_plaintext_value() => _released["mapped"]!.GetValue<string>().ShouldEqual("new");
+    [Fact] public void should_protect_default_values_in_the_target_generation() => _protectedTarget["defaulted"]!.GetValue<string>().ShouldNotEqual("personal default");
+    [Fact] public void should_release_the_default_value() => _released["defaulted"]!.GetValue<string>().ShouldEqual("personal default");
+    [Fact] public void should_erase_every_migrated_property() => _erased.All(property => property.Value!.GetValue<string>().Length == 0).ShouldBeTrue();
 }

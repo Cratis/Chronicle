@@ -28,8 +28,7 @@ public class and_a_revised_event_has_been_redacted : given.an_event_converter
         {
             Type = GlobalEventTypes.Redaction,
             Content = new Dictionary<string, BsonDocument> { ["1"] = BsonDocument.Parse("{\"reason\":\"redacted\"}") },
-            ContentHashes = new Dictionary<string, string>(),
-            Revisions = []
+            ContentHashes = new Dictionary<string, string> { ["1"] = "original-content-hash" }
         };
         _converted = await _converter.ToAppendedEvent(redacted);
     }
@@ -37,4 +36,5 @@ public class and_a_revised_event_has_been_redacted : given.an_event_converter
     [Fact] void should_read_the_redaction_payload() => ((IDictionary<string, object?>)_converted.Content)["reason"].ShouldEqual("redacted");
     [Fact] void should_not_expose_revisions() => _converted.Revisions.ShouldBeEmpty();
     [Fact] void should_return_no_content_hash() => _converted.Context.Hash.ShouldEqual(EventHash.NotSet);
+    [Fact] void should_return_no_generation_hashes() => _converted.GenerationalHashes.ShouldBeEmpty();
 }
