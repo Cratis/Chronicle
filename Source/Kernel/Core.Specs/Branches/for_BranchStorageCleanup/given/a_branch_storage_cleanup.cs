@@ -30,4 +30,8 @@ public class a_branch_storage_cleanup : Specification
         _silo.AddService(_storageRemover);
         _cleanup = await _silo.CreateGrainAsync<BranchStorageCleanup>(new BranchCatalogKey("shop", "tenant-a").ToString());
     }
+
+    protected Task MarkBranchPendingRemoval() => _catalog.Save(BranchDescriptor.ForBranch(
+        "Simulation", "run-1", BranchOrigin.Main, 0UL, [], new(TimeSpan.FromHours(1), TimeSpan.FromHours(1)), DateTimeOffset.UnixEpoch)
+        with { Status = BranchStatus.Discarded, StorageRemovalPending = true });
 }

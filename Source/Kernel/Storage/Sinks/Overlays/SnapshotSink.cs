@@ -64,6 +64,12 @@ public class SnapshotSink(
     public bool IsInBulkMode => inner.IsInBulkMode;
 
     /// <inheritdoc/>
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => inner.CanGuaranteeExactlyOnceWrites(write);
+
+    /// <inheritdoc/>
+    public Task ClearAppliedPartition(Key partition) => inner.ClearAppliedPartition(partition);
+
+    /// <inheritdoc/>
     public Task EnsureProvenance() => inner.EnsureProvenance();
 
     /// <inheritdoc/>
@@ -106,6 +112,31 @@ public class SnapshotSink(
     {
         await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
         return await inner.ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode);
+    }
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
+    {
+        if (mode != SinkWriteMode.ExactlyOnceRootJoins)
+        {
+            return SinkWriteResult.Applied(await ApplyChanges(key, changeset, eventSequenceNumber, mode));
+        }
+
+        // Preserving fork-point copies does not split the write to the origin: forward the entire cycle and its outcome.
+        await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
+        return await inner.ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
+    }
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
+    {
+        if (mode != SinkWriteMode.ExactlyOnceRootJoins)
+        {
+            return SinkWriteResult.Applied(await ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode));
+        }
+
+        await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
+        return await inner.ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode);
     }
 
     /// <inheritdoc/>

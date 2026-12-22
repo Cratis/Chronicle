@@ -107,7 +107,7 @@ public partial class Database
     }
 
     /// <summary>
-    /// Prepares or verifies the read-model database and its sink bookkeeping tables without creating dynamic tables.
+    /// Prepares or verifies the read-model database and its sink cycle receipts without creating dynamic tables.
     /// </summary>
     /// <param name="identity">The namespace identity.</param>
     /// <param name="verify">Whether only read-only checks are permitted.</param>
@@ -120,7 +120,7 @@ public partial class Database
         {
             await VerifyDatabase(context, target);
             await SinkCycleReceiptSchema.Validate(context);
-            await SinkAppliedLedgerSchema.Validate(context);
+            await SinkAppliedPositionSchema.Validate(context);
         }
         else
         {
@@ -134,7 +134,7 @@ public partial class Database
             }
 
             await SinkCycleReceiptSchema.Provision(context, serviceProvider);
-            await SinkAppliedLedgerSchema.Provision(context);
+            await SinkAppliedPositionSchema.Provision(context, serviceProvider);
         }
 
         return context.Database.GetDbConnection().Database;
@@ -186,7 +186,7 @@ public partial class Database
 
         try
         {
-            await EnsureSchema(context, target, target.ConnectionString.GetDatabaseType(), true, cancellationToken);
+            await EnsureSchema(context, target, target.ConnectionString.GetDatabaseType(), true, cancellationToken: cancellationToken);
         }
         catch (SchemaDoesNotExist)
         {

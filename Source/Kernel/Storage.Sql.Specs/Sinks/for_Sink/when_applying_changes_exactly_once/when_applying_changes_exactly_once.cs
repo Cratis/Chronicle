@@ -9,9 +9,13 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Cratis.Chronicle.Storage.Sql.Schema;
 using Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_applying_changes_in_one_transaction.given;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_applying_changes_exactly_once;
 
@@ -27,6 +31,7 @@ public abstract class when_applying_changes_exactly_once<THarness> : a_cycle_wit
     [InlineData("R", 15, false, 15)]
     public async Task should_distinguish_a_redelivery_from_a_late_first_delivery(string partition, int sequence, bool superseded, int expected)
     {
+        (await _sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins)).ShouldBeTrue();
         await Deliver(_sink, "R", "R", 10, Set(("joinId", "J"), ("x", 10)));
         await Deliver(_sink, "J", "J", 10, Join("joinId", "J", ("x", 10)));
         await Deliver(_sink, "J", "J", 20, Join("joinId", "J", ("x", 20)));
@@ -53,10 +58,10 @@ public abstract class when_applying_changes_exactly_once<THarness> : a_cycle_wit
     [Fact]
     public async Task should_not_apply_a_collapsing_event_twice_but_apply_a_late_partition()
     {
-        await Deliver(_sink, "A", "counter", 20, Set(("x", 1)));
-        await Deliver(_sink, "B", "counter", 10, Set(("x", await Value("counter") + 1)));
+        await Write(_sink, "A", "counter", 20, SinkWriteMode.ExactlyOnce, Set(("x", 1)));
+        await Write(_sink, "B", "counter", 10, SinkWriteMode.ExactlyOnce, Set(("x", await Value("counter") + 1)));
 
-        (await Deliver(_sink, "A", "counter", 20, Set(("x", await Value("counter") + 1)))).IsSuperseded.ShouldBeTrue();
+        (await Write(_sink, "A", "counter", 20, SinkWriteMode.ExactlyOnce, Set(("x", await Value("counter") + 1)))).IsSuperseded.ShouldBeTrue();
         (await Value("counter")).ShouldEqual(2);
     }
 
@@ -82,14 +87,15 @@ public abstract class when_applying_changes_exactly_once<THarness> : a_cycle_wit
     public async Task should_recheck_the_ledger_after_a_competing_insert(int competingSequence)
     {
         await Deliver(_sink, "seed", "seed", 1, Set(("x", 1)));
-        _capture.BeforeCommand(command => SqlCommandCapture.CountStatements(command, "INSERT INTO", WellKnownTableNames.SinkAppliedLedger) > 0, async command =>
+        _capture.BeforeCommand(command => SqlCommandCapture.CountStatements(command, "INSERT INTO", WellKnownTableNames.SinkAppliedPositions) > 0, async command =>
         {
             if (IsSqlite)
             {
                 // A second SQLite connection cannot write through this transaction's lock. Inject the unique-key
                 // conflict on its own connection and let rollback remove the injected competing row.
-                var hash = SinkAppliedPartition.Hash("incoming");
-                await ExecuteOn(command, $"INSERT INTO {WellKnownTableNames.SinkAppliedLedger} VALUES ('{TableName}', '{hash}', 'incoming', {SinkAppliedPartition.OrderedPosition((ulong)competingSequence)})");
+                var hash = SinkAppliedPosition.Digest("incoming");
+                var stored = unchecked((long)((ulong)competingSequence ^ (1UL << 63)));
+                await ExecuteOn(command, $"INSERT INTO {WellKnownTableNames.SinkAppliedPositions} (ReadModelKey, PartitionKey, ReadModel, Partition, EventSequenceNumber) SELECT ReadModelKey, '{hash}', ReadModel, 'incoming', {stored} FROM {WellKnownTableNames.SinkAppliedPositions} WHERE Partition = 'seed'");
             }
             else
             {
@@ -164,17 +170,20 @@ public abstract class when_applying_changes_exactly_once<THarness> : a_cycle_wit
         // Create the backing database through the harness, but do not use a ledger write yet.
         await Apply("seed", 1, Set(("x", 1)));
         await using var context = OpenInspectionContext();
-        await Execute($"DROP TABLE IF EXISTS {WellKnownTableNames.SinkAppliedLedger}");
+        await Execute($"DROP TABLE IF EXISTS {WellKnownTableNames.SinkAppliedPositions}");
 
-        (await Catch.Exception(() => SinkAppliedLedgerSchema.Validate(context))).ShouldBeOfExactType<SchemaNotCurrent>();
-        (await Catch.Exception(() => SinkAppliedLedgerSchema.Validate(context))).ShouldBeOfExactType<SchemaNotCurrent>();
-        await SinkAppliedLedgerSchema.Provision(context);
-        await SinkAppliedLedgerSchema.Provision(context);
-        await SinkAppliedLedgerSchema.Validate(context);
+        (await Catch.Exception(() => SinkAppliedPositionSchema.Validate(context))).ShouldBeOfExactType<SchemaNotCurrent>();
+        (await Catch.Exception(() => SinkAppliedPositionSchema.Validate(context))).ShouldBeOfExactType<SchemaNotCurrent>();
+        await using var services = new ServiceCollection()
+            .AddSingleton<ITableMigrator<DbContext>>(new TableMigrator<DbContext>(NullLogger<TableMigrator<DbContext>>.Instance))
+            .BuildServiceProvider();
+        await SinkAppliedPositionSchema.Provision(context, services);
+        await SinkAppliedPositionSchema.Provision(context, services);
+        await SinkAppliedPositionSchema.Validate(context);
     }
 
     protected static Task<SinkWriteResult> Deliver(ISink sink, string partition, string key, ulong sequence, params Change[] changes) =>
-        Write(sink, partition, key, sequence, SinkWriteMode.ExactlyOnce, changes);
+        Write(sink, partition, key, sequence, SinkWriteMode.ExactlyOnceRootJoins, changes);
 
     protected async Task<int> Value(string key) => Convert.ToInt32((await Row(key))!["x"]);
 

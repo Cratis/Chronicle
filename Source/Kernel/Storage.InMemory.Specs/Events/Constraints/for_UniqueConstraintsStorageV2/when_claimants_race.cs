@@ -34,6 +34,6 @@ public class when_claimants_race : given.a_v2_store
     }
 
     [Fact] void should_accept_exactly_one_claim() => _results.Count(_ => _.IsSuccess).ShouldEqual(1);
-    [Fact] void should_refuse_the_conflict() => _results.Single(_ => !_.IsSuccess).AsT1.ShouldEqual(UniqueConstraintWriteFailure.ConflictingClaim);
+    [Fact] void should_refuse_the_conflict() => _results.Single(_ => !_.IsSuccess).GetError().ShouldEqual(UniqueConstraintWriteFailure.ConflictingClaim);
     [Fact] void should_store_only_the_winner() => (_claimCount == 1 && _winnerOwns).ShouldBeTrue();
 }

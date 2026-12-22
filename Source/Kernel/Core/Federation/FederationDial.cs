@@ -46,4 +46,13 @@ public static class FederationDial
         dial.Enabled && !string.IsNullOrWhiteSpace(dial.EventStore)
             ? new(BindingId, dial.LogicalSource, string.Empty, string.Empty, EnrolledCertificate, string.Empty, string.Empty, dial.EventStore, dial.Namespace, Origin)
             : null;
+
+    /// <summary>
+    /// Gets the dial settings in effect: configuration when it enables dialing, otherwise what the kernel was told at runtime, otherwise configuration.
+    /// </summary>
+    /// <param name="configured">The <see cref="FederationDialOptions"/> from configuration.</param>
+    /// <param name="told">The <see cref="FederationDialOptions"/> the kernel was told at runtime, or null when it was told nothing.</param>
+    /// <returns>The effective <see cref="FederationDialOptions"/>.</returns>
+    public static FederationDialOptions Effective(FederationDialOptions configured, FederationDialOptions? told) =>
+        configured.Enabled || told is null ? configured : told;
 }

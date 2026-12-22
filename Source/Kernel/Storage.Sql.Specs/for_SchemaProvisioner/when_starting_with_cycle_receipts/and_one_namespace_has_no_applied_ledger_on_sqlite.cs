@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Storage.Sql.for_SchemaProvisioner.when_starting_with_
 
 public class and_one_namespace_has_no_applied_ledger_on_sqlite : given.provisioned_namespaces
 {
-    void Establish() => Execute(_receiptDatabase, $"DROP TABLE {WellKnownTableNames.SinkAppliedLedger}");
+    void Establish() => Execute(_receiptDatabase, $"DROP TABLE {WellKnownTableNames.SinkAppliedPositions}");
 
     [Fact]
     public async Task should_refuse_to_start_without_creating_the_ledger()
@@ -15,6 +15,6 @@ public class and_one_namespace_has_no_applied_ledger_on_sqlite : given.provision
         var failure = await Catch.Exception(() => Start());
 
         failure.ShouldBeOfExactType<SchemaNotCurrent>();
-        Scalar(_receiptDatabase, $"SELECT COUNT(*) FROM sqlite_master WHERE name = '{WellKnownTableNames.SinkAppliedLedger}'").ShouldEqual(0);
+        Scalar(_receiptDatabase, $"SELECT COUNT(*) FROM sqlite_master WHERE name = '{WellKnownTableNames.SinkAppliedPositions}'").ShouldEqual(0);
     }
 }

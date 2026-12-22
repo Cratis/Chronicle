@@ -43,6 +43,14 @@ public class RecordingSink : ISink
     /// <inheritdoc/>
     public SinkTypeId TypeId => WellKnownSinkTypes.InMemory;
 
+    /// <summary>
+    /// Gets or sets whether this sink answers that it writes exactly once.
+    /// </summary>
+    public bool GuaranteesExactlyOnce { get; set; } = true;
+
+    /// <inheritdoc/>
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(write == ExactlyOnceWrite.Document && GuaranteesExactlyOnce);
+
     /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key) => Task.FromResult(Existing);
 

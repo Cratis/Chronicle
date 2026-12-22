@@ -56,12 +56,8 @@ internal sealed class UniqueConstraintBatchModel(UniqueConstraintMode mode, IEnu
             return false;
         }
 
-        decimal sequence = change.SequenceNumber.Value;
-        if (mode == UniqueConstraintMode.PerValue)
-        {
-            sequence = existing?.SequenceNumber ?? sequence;
-        }
-        else
+        var sequence = existing?.SequenceNumber ?? change.SequenceNumber.Value;
+        if (mode != UniqueConstraintMode.PerValue)
         {
             RemoveSource(source);
         }

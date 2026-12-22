@@ -15,6 +15,6 @@ public class and_expected_tail_does_not_match : given.an_event_sequence_with_clo
 
     async Task Because() => _result = await _eventSequence.CompleteStream(new ClosedStreamScope(EventSourceId: "source"), EventSequenceNumber.First);
 
-    [Fact] void should_report_tail_mismatch() => _result.AsT1.ShouldEqual(CompleteStreamError.ExpectedTailMismatch);
+    [Fact] void should_report_tail_mismatch() => _result.GetError().ShouldEqual(CompleteStreamError.ExpectedTailMismatch);
     [Fact] async Task should_not_close_the_scope() => (await _closures.GetAll()).ShouldBeEmpty();
 }

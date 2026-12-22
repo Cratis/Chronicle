@@ -29,11 +29,6 @@ public interface ISink
     bool SupportsIsolatedReplace => false;
 
     /// <summary>
-    /// Gets whether <see cref="SinkWriteMode.ExactlyOnce"/> applies to a cycle containing root joins.
-    /// </summary>
-    bool SupportsExactlyOnceJoinWrites => false;
-
-    /// <summary>
     /// Gets a value indicating whether a bulk window is open on the sink, so writes are buffered in it.
     /// </summary>
     /// <remarks>
@@ -44,10 +39,29 @@ public interface ISink
     bool IsInBulkMode => false;
 
     /// <summary>
-    /// Clears the position recorded by the sink for a partition before starting its replay.
+    /// Tells whether this sink can commit the requested write and its applied position together, so a redelivered event
+    /// is not applied twice and a retried partition is not lost.
+    /// </summary>
+    /// <param name="write">The kind of write for which the guarantee is requested.</param>
+    /// <returns><see langword="true"/> when the sink guarantees it; <see langword="false"/> when it cannot.</returns>
+    /// <remarks>
+    /// <para>
+    /// There is deliberately no default. Projection integrity is not an optional feature of a storage engine, so every sink states
+    /// where it stands. Implement it with <see cref="ExactlyOnceApplication"/> over an <see cref="IAppliedPositions"/> that commits
+    /// with the document. A sink that answers <see langword="false"/> is reported by the kernel for every projection that needs the guarantee.
+    /// </para>
+    /// <para>
+    /// A sink that holds nothing durable, such as a preview or a rebuild of one partition, returns <see langword="true"/> because it
+    /// is written once per run.
+    /// </para>
+    /// </remarks>
+    Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write);
+
+    /// <summary>
+    /// Clears the position recorded by the sink for a root-join partition before starting its replay.
     /// </summary>
     /// <param name="partition">The observer partition to replay.</param>
-    /// <returns>The clear operation, or a completed task if the sink does not implement partition clears.</returns>
+    /// <returns>The clear operation, or a completed task when the sink keeps no root-join positions.</returns>
     Task ClearAppliedPartition(Key partition) => Task.CompletedTask;
 
     /// <summary>

@@ -239,7 +239,7 @@ public class ProjectionReplayHandler(
             throw new GlobalProjectionReplayNotSupported();
         }
 
-        if (partition is not null && (projection.SupportsExactlyOnceWrites || projection.SupportsExactlyOnceJoinWrites))
+        if (partition is not null && projection.SupportsExactlyOnceJoinWrites)
         {
             // Replay start awaits this hook. The observer service discards handler results, so propagate a clear
             // failure as an exception: starting the steps with a stale ledger would silently skip events.
@@ -251,7 +251,7 @@ public class ProjectionReplayHandler(
             {
                 var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
                 var sink = await namespaceStorage.Sinks.GetWithoutProvisioning(projection.ReadModel);
-                if (sink.SupportsExactlyOnceJoinWrites)
+                if (await sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins))
                 {
                     await sink.ClearAppliedPartition(partition);
                 }
@@ -289,7 +289,7 @@ public class ProjectionReplayHandler(
             }
 
             var getReplayContext = await getContext(projection);
-            if (getReplayContext.TryPickT1(out _, out var replayContext))
+            if (!getReplayContext.TryGetResult(out var replayContext))
             {
                 if (onMissingContext is not null)
                 {

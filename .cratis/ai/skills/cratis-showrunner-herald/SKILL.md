@@ -23,7 +23,7 @@ license: MIT
 
 Herald sends the email an application needs from template and image files, and records every email as facts in the application's own Chronicle event store. It is a library that runs inside the application's process, with no service, queue or database of its own. Herald is C#-only; other hosts should call the service that owns the email decision rather than porting Herald’s API.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the project's languages are installed.
 
 Names such as the `invitation` kind, `inviter.name` and `Ledger` are illustrative; use the application's own domain language.
 

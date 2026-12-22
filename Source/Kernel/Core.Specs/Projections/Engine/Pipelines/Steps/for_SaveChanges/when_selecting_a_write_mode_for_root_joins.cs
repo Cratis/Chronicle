@@ -11,11 +11,40 @@ using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_SaveChanges;
 
+[PerFactSpecificationLifecycle]
 public class when_selecting_a_write_mode_for_root_joins : given.a_save_changes_step
 {
+    [Fact]
+    public async Task should_report_missing_join_support_once_without_disabling_document_writes()
+    {
+        _projection.IsEventSourceKeyed.Returns(true);
+        _projection.SupportsExactlyOnceJoinWrites.Returns(true);
+        var sink = Substitute.For<ISink>();
+        sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document).Returns(true);
+        sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins).Returns(false);
+        sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
+            .Returns(SinkWriteResult.Applied([]));
+        _logger.IsEnabled(LogLevel.Error).Returns(true);
+        var step = new SaveChanges(sink, Substitute.For<IChangesetStorage>(), true, _logger);
+
+        await step.Perform(_projection, _context with { IsNewInstance = false });
+        await step.Perform(_projection, _context with { IsNewInstance = false });
+        await sink.Received(2).ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), SinkWriteMode.OnlyWhenAdvancingWatermark);
+
+        _projection.SupportsExactlyOnceJoinWrites.Returns(false);
+        _projection.SupportsExactlyOnceWrites.Returns(true);
+        await step.Perform(_projection, _context);
+
+        await sink.Received(1).ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), SinkWriteMode.ExactlyOnce);
+        await sink.Received(1).CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins);
+        await sink.Received(1).CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.Document);
+        _logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == "Log" &&
+            ((EventId)call.GetArguments()[1]!).Name == "SinkCannotWriteExactlyOnce").ShouldEqual(1);
+    }
+
     [Theory]
-    [InlineData(true, true, false, SinkWriteMode.ExactlyOnce)]
-    [InlineData(true, true, true, SinkWriteMode.ExactlyOnce)]
+    [InlineData(true, true, false, SinkWriteMode.ExactlyOnceRootJoins)]
+    [InlineData(true, true, true, SinkWriteMode.ExactlyOnceRootJoins)]
     [InlineData(false, true, false, SinkWriteMode.Always)]
     [InlineData(true, false, false, SinkWriteMode.Always)]
     public async Task should_only_request_exactly_once_for_a_capable_sink_when_enabled(bool capable, bool enabled, bool createsInstance, SinkWriteMode expected)
@@ -23,7 +52,7 @@ public class when_selecting_a_write_mode_for_root_joins : given.a_save_changes_s
         _projection.IsEventSourceKeyed.Returns(false);
         _projection.SupportsExactlyOnceJoinWrites.Returns(true);
         var sink = Substitute.For<ISink>();
-        sink.SupportsExactlyOnceJoinWrites.Returns(capable);
+        sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins).Returns(capable);
         var mode = SinkWriteMode.FencedGlobal;
         sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Do<SinkWriteMode>(value => mode = value))
             .Returns(SinkWriteResult.Applied([]));

@@ -156,6 +156,12 @@ public record ObserverState(
     public WebhookProbeState? WebhookProbe { get; init; }
 
     /// <summary>
+    /// Gets the retained HTTP 410 fault, or null for other observers and legacy state.
+    /// </summary>
+    [Id(30)]
+    public WebhookRetirement? WebhookRetirement { get; init; }
+
+    /// <summary>
     /// Gets the durable subscription (decision 0034), or null when the observer is not subscribed or has not recorded one.
     /// </summary>
     /// <remarks>

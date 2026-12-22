@@ -12,6 +12,7 @@ import strings from 'Strings';
 import { getObserverRunningStateAsText } from './getObserverRunningStateAsText';
 import { getObserverTypeAsText } from './getObserverTypeAsText';
 import { getObserverOwnerAsText } from './getObserverOwnerAsText';
+import { describePartitions } from './describePartitions';
 import { ObserverEventTypes } from './ObserverEventTypes';
 import { type ObserverLagDisplay, formatAge, formatPosition } from './observerLagPresentation';
 import { describeObserverLagState } from './describeObserverLag';
@@ -60,6 +61,7 @@ export const ObserverDetails = ({ observer, eventStore, namespace, lag, isLagLoa
     const clientStrings = detailStrings.connectedClients;
     const sampledStrings = detailStrings.sampled;
     const lagStrings = strings.eventStore.namespaces.observers.lag;
+    const partitionStrings = detailStrings.partitions;
 
     const properties = [
         { label: detailStrings.sequence, value: observer.eventSequenceId },
@@ -83,6 +85,11 @@ export const ObserverDetails = ({ observer, eventStore, namespace, lag, isLagLoa
         { label: sampledStrings.relevantPending, value: lag?.relevantPending ?? lagStrings.notShown }
     ];
 
+    const partitionProperties = [
+        { label: partitionStrings.replaying, value: describePartitions(observer.replayingPartitions, observer.replayingPartitionCount) },
+        { label: partitionStrings.catchingUp, value: describePartitions(observer.catchingUpPartitions, observer.catchingUpPartitionCount) }
+    ];
+
     const lastSeenColumn = (client: ConnectedClientDetails) => <>{new Date(client.lastSeen).toLocaleString()}</>;
 
     return (
@@ -102,6 +109,16 @@ export const ObserverDetails = ({ observer, eventStore, namespace, lag, isLagLoa
                     <h3 className={css.connectedClientsTitle}>{sampledStrings.title}</h3>
                     <dl className={css.properties}>
                         {sampledProperties.map(property => (
+                            <div key={property.label} className={css.property}>
+                                <dt className={css.propertyLabel}>{property.label}</dt>
+                                <dd className={css.propertyValue}>{property.value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+
+                    <h3 className={css.connectedClientsTitle}>{partitionStrings.title}</h3>
+                    <dl className={css.properties}>
+                        {partitionProperties.map(property => (
                             <div key={property.label} className={css.property}>
                                 <dt className={css.propertyLabel}>{property.label}</dt>
                                 <dd className={css.propertyValue}>{property.value}</dd>

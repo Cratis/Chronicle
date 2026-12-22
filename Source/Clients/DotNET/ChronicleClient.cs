@@ -17,6 +17,7 @@ using Cratis.Chronicle.Events.Migrations;
 using Cratis.Chronicle.EventSequences.Concurrency;
 using Cratis.Chronicle.Identities;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Reactors;
 using Cratis.Chronicle.Reactors.SideEffects;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
@@ -64,6 +65,7 @@ public class ChronicleClient : IChronicleClient, IDisposable
 #pragma warning disable CA2213 // Never disposed: the stores, registries, connection and channel keep observing its token after Dispose; cancelling it is the release.
     readonly CancellationTokenSource _lifetime = new();
 #pragma warning restore CA2213
+    readonly ReactorDeliveryShutdown _reactorDeliveryShutdown = new();
     readonly GlobalSeedRegistration _globalSeedRegistration = new();
 
     /// <summary>
@@ -197,7 +199,8 @@ public class ChronicleClient : IChronicleClient, IDisposable
             maximumRefusalGap: 2 * ObservationReconnectBackoff.DefaultMaxDelay)
         {
             MultiplexObservation = options.MultiplexObservation,
-            DefaultCallDeadline = options.DefaultCallDeadline
+            DefaultCallDeadline = options.DefaultCallDeadline,
+            ClientStopping = _reactorDeliveryShutdown.Stopping
         };
         _servicesAccessor = (_connection as IChronicleServicesAccessor)!;
         _connection.Lifecycle.OnDisconnected += _globalSeedRegistration.Reset;
@@ -307,19 +310,26 @@ public class ChronicleClient : IChronicleClient, IDisposable
             return;
         }
 
-        _lifetime.Cancel();
-        CancelDeploymentFingerprintChecks();
-        foreach (var eventStore in CreatedEventStores())
+        try
         {
-            // Disposing the connection raises no disconnect, so the background registration retry must be stopped here.
-            (eventStore as EventStore)?.StopBackgroundRegistrationRetry();
-            (eventStore as EventStore)?.DetachManualStartupNotifications();
-            eventStore.ReadModelReactors.Dispose();
-            if (eventStore.Occurrences is IDisposable occurrences) occurrences.Dispose();
+            _reactorDeliveryShutdown.Dispose();
         }
+        finally
+        {
+            _lifetime.Cancel();
+            CancelDeploymentFingerprintChecks();
+            foreach (var eventStore in CreatedEventStores())
+            {
+                // Disposing the connection raises no disconnect, so the background registration retry must be stopped here.
+                (eventStore as EventStore)?.StopBackgroundRegistrationRetry();
+                (eventStore as EventStore)?.DetachManualStartupNotifications();
+                eventStore.ReadModelReactors.Dispose();
+                if (eventStore.Occurrences is IDisposable occurrences) occurrences.Dispose();
+            }
 
-        _connection.Lifecycle.OnDisconnected -= _globalSeedRegistration.Reset;
-        _connection.Dispose();
+            _connection.Lifecycle.OnDisconnected -= _globalSeedRegistration.Reset;
+            _connection.Dispose();
+        }
     }
 
     /// <inheritdoc/>
@@ -586,6 +596,7 @@ public class ChronicleClient : IChronicleClient, IDisposable
             _loggerFactory,
             key.RegistrationMode,
             tracker,
+            reactorDeliveryShutdown: _reactorDeliveryShutdown,
             clientLifetime: _lifetime.Token);
         eventStore.UseGlobalSeedRegistration(_globalSeedRegistration);
         eventStore.ScopeOpener = (scopedNamespace, branch) => OpenScope(key, scopedNamespace, branch);

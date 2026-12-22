@@ -39,6 +39,13 @@ public interface IReadModelMigrator
     Task EnsureSinkCycleReceipts(ReadModelDbContext context);
 
     /// <summary>
+    /// Creates the shared table of applied positions when it is missing, or in Verify only checks that it exists.
+    /// </summary>
+    /// <param name="context">The context to create it through.</param>
+    /// <returns>Awaitable task.</returns>
+    Task EnsureSinkAppliedPositions(ReadModelDbContext context);
+
+    /// <summary>
     /// Clears cached migration state for all tables whose connection string starts with the given prefix.
     /// </summary>
     /// <param name="connectionStringPrefix">

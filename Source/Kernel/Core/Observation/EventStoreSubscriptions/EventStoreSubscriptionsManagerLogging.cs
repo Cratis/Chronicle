@@ -24,6 +24,9 @@ internal static partial class EventStoreSubscriptionsManagerLogging
     [LoggerMessage(LogLevel.Information, "Unsubscribing event store subscription '{SubscriptionId}' in namespace '{Namespace}'")]
     internal static partial void Unsubscribing(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
 
+    [LoggerMessage(LogLevel.Debug, "Skipped unsubscribing event store subscription '{SubscriptionId}' in namespace '{Namespace}' because the observer installation changed")]
+    internal static partial void UnsubscribeSkippedBecauseInstallationChanged(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
+
     [LoggerMessage(LogLevel.Debug, "Event store subscription '{SubscriptionId}' in namespace '{Namespace}' was already unsubscribed")]
     internal static partial void AlreadyUnsubscribed(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
 
@@ -33,8 +36,17 @@ internal static partial class EventStoreSubscriptionsManagerLogging
     [LoggerMessage(LogLevel.Information, "Event store subscription '{SubscriptionId}' in namespace '{Namespace}' is active but its event types have changed - re-subscribing")]
     internal static partial void SubscriptionEventTypesChanged(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
 
+    [LoggerMessage(LogLevel.Warning, "Could not reconcile event store subscription '{SubscriptionId}'")]
+    internal static partial void SubscriptionReconcileFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId);
+
     [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' could not be refreshed on activation; the subscription reminder retries it")]
     internal static partial void ActivationRefreshFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId);
+
+    [LoggerMessage(LogLevel.Error, "Could not discover subscriptions targeting event store '{TargetEventStore}'; the discovery reminder retries it")]
+    internal static partial void DiscoveryFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreName targetEventStore);
+
+    [LoggerMessage(LogLevel.Error, "Could not register the discovery reminder for event store '{TargetEventStore}'; the next activation registers it")]
+    internal static partial void DiscoveryReminderNotRegistered(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreName targetEventStore);
 
     [LoggerMessage(LogLevel.Error, "Error refreshing event store subscription '{SubscriptionId}' in namespace '{Namespace}'")]
     internal static partial void ErrorRefreshingSubscription(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);

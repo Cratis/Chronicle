@@ -4,17 +4,17 @@
 namespace Cratis.Chronicle.Observation;
 
 /// <summary>
-/// Limits subscription setup for one namespace-added notification without skipping definitions after a failure.
+/// Limits subscription work on the caller's grain scheduler without skipping items after a failure.
 /// </summary>
 internal static class NamespaceSubscriptionSetup
 {
     /// <summary>
-    /// Attempts all definitions on the caller's grain scheduler, reporting any failure after they have settled.
+    /// Attempts all items on the caller's grain scheduler, reporting any failure after they have settled.
     /// </summary>
-    /// <typeparam name="T">The definition type.</typeparam>
-    /// <param name="definitions">The definitions at the time of the notification.</param>
+    /// <typeparam name="T">The item type.</typeparam>
+    /// <param name="definitions">The items to process.</param>
     /// <param name="admission">The subscription admission whose configured limit to reuse, without taking its silo slots.</param>
-    /// <param name="subscribe">Sets up one definition in the added namespace.</param>
+    /// <param name="subscribe">Processes one item.</param>
     /// <returns>A task that completes when all attempts have settled.</returns>
     internal static async Task Run<T>(IEnumerable<T> definitions, ISubscriptionAdmission? admission, Func<T, Task> subscribe)
     {

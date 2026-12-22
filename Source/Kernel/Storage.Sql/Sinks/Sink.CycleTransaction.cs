@@ -68,33 +68,38 @@ public partial class Sink
     static bool IsVerifyDrift(bool verifying, Exception exception) =>
         verifying && IsMissingReceiptTable(exception);
 
-    async Task<SinkWriteResult> ApplyCycle(CycleWrite write, SinkAppliedPartition? claim = null)
+    async Task<SinkWriteResult> ApplyCycle(CycleWrite write, (Key Partition, EventSequenceNumber Position)? claim = null)
     {
         var nonJoinedChanges = write.Changeset.Changes
             .Where(c => c is not Joined and not ChildRemovedFromAll)
             .ToArray();
-        DirectWriteOutcome outcome;
-        try
+        var outcome = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, async () =>
         {
-            outcome = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, async () =>
+            if (claim is not { } position)
             {
-                if (claim is not null)
+                return await ApplyJoinsThenDirectChanges(write, nonJoinedChanges);
+            }
+
+            var directOutcome = DirectWriteOutcome.NoWrite;
+            var applied = await ExactlyOnceApplication.ApplyOnce(
+                new RootJoinPositions(write.Scope.DbContext),
+                write.Scope.DbContext.TableName,
+                position.Partition,
+                position.Position,
+                async () =>
                 {
-                    await ClaimAppliedPartition(write.Scope.DbContext, claim);
                     if (write.Changeset.HasBeenRemoved())
                     {
                         await RemoveEntry(write.Scope, write.Id);
-                        return DirectWriteOutcome.NoWrite;
                     }
-                }
-
-                return await ApplyJoinsThenDirectChanges(write, nonJoinedChanges);
-            });
-        }
-        catch (AppliedPartitionSuperseded)
-        {
-            return SinkWriteResult.Superseded;
-        }
+                    else
+                    {
+                        directOutcome = await ApplyJoinsThenDirectChanges(write, nonJoinedChanges);
+                    }
+                },
+                claimBeforeWrite: true);
+            return applied ? directOutcome : DirectWriteOutcome.Superseded;
+        });
 
         if (outcome == DirectWriteOutcome.Written)
         {

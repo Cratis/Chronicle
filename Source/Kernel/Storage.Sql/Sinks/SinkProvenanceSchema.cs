@@ -61,7 +61,7 @@ internal static class SinkProvenanceSchema
     internal static void EnsureNotReserved(string destination)
     {
         SinkProvenanceNames.EnsureNotReserved(destination);
-        if (string.Equals(destination, WellKnownTableNames.SinkAppliedLedger, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(destination, WellKnownTableNames.SinkAppliedPositions, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Read-model storage is not available.");
         }
@@ -133,7 +133,7 @@ internal static class SinkProvenanceSchema
             Add(command, "@schema", Schema(DatabaseType.SqlServer, context.ProvenanceSchema));
             Add(command, "@marker", SinkProvenanceNames.Metadata);
             Add(command, "@inventory", SinkProvenanceNames.Inventory);
-            Add(command, "@ledger", WellKnownTableNames.SinkAppliedLedger);
+            Add(command, "@ledger", WellKnownTableNames.SinkAppliedPositions);
             Add(command, "@destination", containerName.Value);
             if (Convert.ToInt32(await command.ExecuteScalarAsync()) != 0) throw new InvalidOperationException("Read-model storage is not available.");
         }

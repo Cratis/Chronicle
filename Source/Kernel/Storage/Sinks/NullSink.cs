@@ -28,6 +28,10 @@ public class NullSink : ISink
     public SinkTypeId TypeId => SinkTypeId.None;
 
     /// <inheritdoc/>
+    /// <remarks>It stores nothing, so there is nothing to apply twice.</remarks>
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(true);
+
+    /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> ApplyChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
         Task.FromResult<IEnumerable<FailedPartition>>([]);
 

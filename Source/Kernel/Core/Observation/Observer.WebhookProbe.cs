@@ -374,6 +374,23 @@ public partial class Observer
     {
         if (result.FailurePolicy == WebhookDeliveryFailurePolicy.ParkPartition)
         {
+            if (result.WebhookGone is { } gone)
+            {
+                await _alertMutationLock.WaitAsync();
+                try
+                {
+                    if (!CurrentWebhookProbe(control, failure) || gone.LifecycleId != _alertLifecycleId) return;
+                    ResetWebhookProbeBudget(failure, control.Id);
+                    await SaveFailedPartition(failure.Partition);
+                    await CommitWebhookRetirement(gone.Retirement);
+                    return;
+                }
+                finally
+                {
+                    _alertMutationLock.Release();
+                }
+            }
+
             await ParkWebhookProbeFailure(control, failure);
         }
         await RescheduleWebhookProbe(control, result.Deferral?.Until, WebhookProbeOutcome.FailureReason(result));

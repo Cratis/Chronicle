@@ -12,7 +12,7 @@ public class when_resolving_with_a_matching_event_source_type : given_registered
     async Task Because()
     {
         var resolved = await EventSourceResolution.Resolve(_eventSources, new EventSourceName("ShoppingCart"), "ShoppingCart", EventStreamType.All, CorrelationId.New());
-        _result = resolved.AsT0;
+        _result = resolved.GetResult();
     }
 
     [Fact] void should_accept_it() => _result.Value.ShouldEqual("ShoppingCart");

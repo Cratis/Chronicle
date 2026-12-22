@@ -42,6 +42,8 @@ public partial class InMemorySink(
     readonly Dictionary<object, ExpandoObject> _rewindCollection = [];
     readonly Dictionary<object, ulong> _lastHandledEventSequenceNumbers = [];
     readonly Dictionary<object, ulong> _rewindLastHandledEventSequenceNumbers = [];
+    readonly Dictionary<string, ulong> _appliedPositions = [];
+    readonly Dictionary<string, ulong> _rewindAppliedPositions = [];
     readonly Subject<object> _changeSubject = new();
     readonly Lock _collectionLock = new();
     readonly Type? _keyTargetType = readModel.GetSchemaForLatestGeneration().GetTargetTypeForPropertyPath("id", typeFormats);
@@ -65,6 +67,16 @@ public partial class InMemorySink(
     /// </remarks>
     Dictionary<object, ulong> LastHandledEventSequenceNumbers =>
         _isReplaying ? _rewindLastHandledEventSequenceNumbers : _lastHandledEventSequenceNumbers;
+
+    /// <summary>
+    /// Gets the last event sequence number applied per partition by an exactly-once write, for the active collection.
+    /// </summary>
+    /// <remarks>Held beside the documents so it is replaced, promoted and cleared exactly as they are.</remarks>
+    Dictionary<string, ulong> AppliedPositions => _isReplaying ? _rewindAppliedPositions : _appliedPositions;
+
+    /// <inheritdoc/>
+    /// <remarks>Document and position change under one lock, so an exactly-once write is atomic here.</remarks>
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(write == ExactlyOnceWrite.Document);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => provenance is null ? Task.CompletedTask : SinkAcquisitionProvenance.Ensure(provenance);
@@ -184,6 +196,7 @@ public partial class InMemorySink(
             // would let a second replay finish holding documents the first one produced.
             _rewindCollection.Clear();
             _rewindLastHandledEventSequenceNumbers.Clear();
+            _rewindAppliedPositions.Clear();
             _isReplaying = true;
         }
 
@@ -221,6 +234,12 @@ public partial class InMemorySink(
             {
                 _collection.Clear();
                 _lastHandledEventSequenceNumbers.Clear();
+                _appliedPositions.Clear();
+
+                foreach (var (key, value) in _rewindAppliedPositions)
+                {
+                    _appliedPositions[key] = value;
+                }
 
                 foreach (var (key, value) in _rewindCollection)
                 {
@@ -235,6 +254,7 @@ public partial class InMemorySink(
 
             _rewindCollection.Clear();
             _rewindLastHandledEventSequenceNumbers.Clear();
+            _rewindAppliedPositions.Clear();
             _isReplaying = false;
         }
 
@@ -255,6 +275,7 @@ public partial class InMemorySink(
         {
             _rewindCollection.Clear();
             _rewindLastHandledEventSequenceNumbers.Clear();
+            _rewindAppliedPositions.Clear();
             _isReplaying = false;
         }
 
@@ -275,11 +296,13 @@ public partial class InMemorySink(
             {
                 _collection.Clear();
                 _lastHandledEventSequenceNumbers.Clear();
+                _appliedPositions.Clear();
             }
             else
             {
                 _rewindCollection.Clear();
                 _rewindLastHandledEventSequenceNumbers.Clear();
+                _rewindAppliedPositions.Clear();
             }
         }
 
@@ -302,6 +325,7 @@ public partial class InMemorySink(
             clearedPrimary = !_isReplaying;
             Collection.Clear();
             LastHandledEventSequenceNumbers.Clear();
+            AppliedPositions.Clear();
         }
 
         // Observers read the primary collection, which has only now been emptied.
@@ -389,6 +413,24 @@ public partial class InMemorySink(
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// Without a sequence number there is nothing to record, and a removal or a join is not a single document write.
+    /// </summary>
+    /// <param name="changeset">The changeset to write.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event.</param>
+    /// <returns>True when the write can be made exactly once.</returns>
+    static bool IsExactlyOnceWrite(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
+        eventSequenceNumber.IsActualValue && !changeset.HasBeenRemoved() && !changeset.HasJoined();
+
+    /// <summary>
+    /// Gets the partition an event belongs to: its event source, or the key when there is no event.
+    /// </summary>
+    /// <param name="key">The key of the document.</param>
+    /// <param name="changeset">The changeset to write.</param>
+    /// <returns>The partition.</returns>
+    static Key PartitionOf(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset) =>
+        changeset.Incoming is { } incoming ? (Key)incoming.Context.EventSourceId : key;
+
     SinkWriteResult ApplyStagedChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
     {
         // Every row the update touches is evaluated as a private candidate first, so an evaluation failure leaves the
@@ -398,12 +440,41 @@ public partial class InMemorySink(
         bool wrotePrimary;
         lock (_collectionLock)
         {
-            staged = Stage(key, changeset, eventSequenceNumber, mode);
+            if (mode == SinkWriteMode.ExactlyOnce && IsExactlyOnceWrite(changeset, eventSequenceNumber))
+            {
+                // The positions and the documents change under this one lock, so the write and its record are atomic. Every
+                // step completes synchronously, which is what makes waiting for the shared rule here safe.
+                StagedWrite? write = null;
+                var wrote = false;
+                var applied = ExactlyOnceApplication.ApplyOnce(
+                    new LockedPositions(AppliedPositions),
+                    readModel.Identifier,
+                    PartitionOf(key, changeset),
+                    eventSequenceNumber,
+                    () =>
+                    {
+                        write = Stage(key, changeset, eventSequenceNumber, mode);
+                        wrote = !_isReplaying;
+                        Publish(write, eventSequenceNumber);
+                        return Task.CompletedTask;
+                    }).GetAwaiter().GetResult();
+                if (!applied)
+                {
+                    return SinkWriteResult.Superseded;
+                }
 
-            // Decided together with the write: reading the flag after the lock is released could see a replay
-            // that began in between and drop the announcement of a write that did reach the primary collection.
-            wrotePrimary = !_isReplaying;
-            Publish(staged, eventSequenceNumber);
+                staged = write!;
+                wrotePrimary = wrote;
+            }
+            else
+            {
+                staged = Stage(key, changeset, eventSequenceNumber, mode);
+
+                // Decided together with the write: reading the flag after the lock is released could see a replay
+                // that began in between and drop the announcement of a write that did reach the primary collection.
+                wrotePrimary = !_isReplaying;
+                Publish(staged, eventSequenceNumber);
+            }
         }
 
         foreach (var changedKey in staged.ChangedKeys)

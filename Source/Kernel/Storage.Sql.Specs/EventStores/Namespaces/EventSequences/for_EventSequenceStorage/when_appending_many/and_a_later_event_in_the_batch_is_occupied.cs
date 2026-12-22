@@ -23,7 +23,7 @@ public class and_a_later_event_in_the_batch_is_occupied : given.an_event_sequenc
     }
 
     [Fact] void should_fail() => _result.IsSuccess.ShouldBeFalse();
-    [Fact] void should_report_the_next_available_sequence_number() => _result.AsT1.NextAvailableSequenceNumber.ShouldEqual(new EventSequenceNumber(3));
+    [Fact] void should_report_the_next_available_sequence_number() => _result.GetError().NextAvailableSequenceNumber.ShouldEqual(new EventSequenceNumber(3));
     [Fact] void should_not_persist_any_of_the_batch() => _storedCount.ShouldEqual(1);
     [Fact] void should_check_occupancy_once() => _commands.Commands.Count(command => command.Contains("EXISTS", StringComparison.OrdinalIgnoreCase)).ShouldEqual(1);
 }

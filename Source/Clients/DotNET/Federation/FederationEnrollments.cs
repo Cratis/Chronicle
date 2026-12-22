@@ -48,6 +48,28 @@ public class FederationEnrollments(IChronicleConnection connection) : IFederatio
     }
 
     /// <inheritdoc/>
+    public async Task ConfigureDial(
+        string eventStore,
+        string logicalSource,
+        string @namespace = "Default",
+        bool serve = true,
+        IEnumerable<string>? serveEventTypes = default,
+        CancellationToken cancellationToken = default)
+    {
+        var service = await GetService(cancellationToken);
+        await service.ConfigureFederationDial(
+            new()
+            {
+                EventStore = eventStore,
+                Namespace = @namespace,
+                LogicalSource = logicalSource,
+                Serve = serve,
+                ServeEventTypes = [.. serveEventTypes ?? []]
+            },
+            CallContextFor(cancellationToken)).EnsureSuccess();
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<FederationEnrollmentInformation>> GetEnrollments(CancellationToken cancellationToken = default)
     {
         var service = await GetService(cancellationToken);
@@ -79,7 +101,8 @@ public class FederationEnrollments(IChronicleConnection connection) : IFederatio
             status.Expired,
             status.Enrolled && status.Connected,
             status.Enrolled ? (DateTimeOffset?)status.LastExchange : null,
-            status.LastError ?? string.Empty);
+            status.LastError ?? string.Empty,
+            status.Enrolled && status.Denied);
     }
 
     static CallContext CallContextFor(CancellationToken cancellationToken) => new(new CallOptions(cancellationToken: cancellationToken));

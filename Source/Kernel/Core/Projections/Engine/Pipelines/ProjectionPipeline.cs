@@ -84,7 +84,7 @@ public partial class ProjectionPipeline(
     /// <inheritdoc/>
     public async Task ClearAppliedPartition(Key partition)
     {
-        if (sink.SupportsExactlyOnceJoinWrites)
+        if (await sink.CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite.RootJoins))
         {
             await EnsureProvenance();
             await sink.ClearAppliedPartition(partition);

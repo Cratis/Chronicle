@@ -27,7 +27,7 @@ public class when_applying_the_bucket_budget
         sequence.GetHistogram(Arg.Any<HistogramResolution>(), Arg.Any<EventSequenceQueryCriteria>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>()).Returns([]);
         var options = Options.Create(new ChronicleOptions { Histograms = new() { MaximumBuckets = 2 } });
 
-        var result = await SequenceHistogramWindow.HistogramForQueryEditor(
+        var result = await SequenceHistogramWindow.WindowedSequenceHistogram(
             storage,
             options,
             clock,

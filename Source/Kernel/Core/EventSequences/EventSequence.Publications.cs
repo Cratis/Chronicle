@@ -52,6 +52,6 @@ public partial class EventSequence
 
         // The receipt may refer to a slot allocated by an earlier activation or a competing silo.
         // Never substitute the proposed slot for the event that is actually durable.
-        return await EventSequenceStorage.GetEventAt(result.AsT0.SequenceNumber);
+        return await EventSequenceStorage.GetEventAt(result.GetResult().SequenceNumber);
     }
 }

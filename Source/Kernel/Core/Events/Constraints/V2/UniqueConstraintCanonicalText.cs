@@ -25,8 +25,8 @@ internal static class UniqueConstraintCanonicalText
         ["float"] = value => UniqueConstraintCanonicalNumber.Single((float)value),
         ["double"] = value => UniqueConstraintCanonicalNumber.Double((double)value),
         ["decimal"] = value => UniqueConstraintCanonicalNumber.Decimal((decimal)value),
-        ["date-time"] = value => (value is DateTimeOffset dateTimeOffset ? dateTimeOffset.UtcDateTime : AsUtc((DateTime)value)).ToString(UtcInstant, CultureInfo.InvariantCulture),
-        ["date-time-offset"] = value => ((DateTimeOffset)value).UtcDateTime.ToString(UtcInstant, CultureInfo.InvariantCulture),
+        ["date-time"] = value => (value is DateTimeOffset dateTimeOffset ? UniqueConstraintInstant.ToUtc(dateTimeOffset) : UniqueConstraintInstant.ToUtc((DateTime)value)).ToString(UtcInstant, CultureInfo.InvariantCulture),
+        ["date-time-offset"] = value => UniqueConstraintInstant.ToUtc((DateTimeOffset)value).ToString(UtcInstant, CultureInfo.InvariantCulture),
         ["date"] = value => ((DateOnly)value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         ["time"] = value => ((TimeOnly)value).ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
         ["duration"] = value => ((TimeSpan)value).ToString("c", CultureInfo.InvariantCulture)
@@ -83,10 +83,6 @@ internal static class UniqueConstraintCanonicalText
         }
         return ignoreCasing ? text.ToLowerInvariant() : text;
     }
-
-    static DateTime AsUtc(DateTime value) => value.Kind == DateTimeKind.Unspecified
-        ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        : value.ToUniversalTime();
 
     /// <summary>
     /// Applies provider precision, which is UNVERIFIED. This is the single future truncation point;

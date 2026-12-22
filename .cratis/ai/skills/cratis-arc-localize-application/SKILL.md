@@ -13,7 +13,7 @@ One shared policy, English beside each slice, one locale root. Three facts decid
 - **The nearest Arc locale decides the language.** Read it from the `<Arc locale>` root (or the request on the server). Never pick it from the browser or a message's wording.
 - **Language and regional format are independent.** The UI language never selects date, number, currency or time zone format; set the format locale separately.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir). The React frontend is always in `typescript.md`, plus `typescript-switcher.md` and `typescript-tooling.md`. Kotlin, Java and Elixir backends have no released localization: do the frontend steps and expect English server text. Arc for Python has no localization: do the frontend steps and expect English server text.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `go.mod` → go). The React frontend is always in `typescript.md`, plus `typescript-switcher.md` and `typescript-tooling.md`. Kotlin, Java and Elixir backends have no released localization: do the frontend steps and expect English server text. Arc for Python has no localization: do the frontend steps and expect English server text.
 
 ## Default path
 

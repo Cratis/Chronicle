@@ -102,9 +102,9 @@ public class ReadModelDbContext(
     internal DbSet<SinkCycleReceipt> SinkCycleReceipts => Set<SinkCycleReceipt>();
 
     /// <summary>
-    /// Gets the applied positions that share the write transaction with read-model changes.
+    /// Gets the last applied event of each read model partition.
     /// </summary>
-    internal DbSet<SinkAppliedPartition> SinkAppliedPartitions => Set<SinkAppliedPartition>();
+    internal DbSet<SinkAppliedPosition> SinkAppliedPositions => Set<SinkAppliedPosition>();
 
     /// <inheritdoc/>
     public async Task EnsureTableExists()
@@ -138,6 +138,12 @@ public class ReadModelDbContext(
     /// </summary>
     /// <returns>Awaitable task.</returns>
     internal Task EnsureSinkCycleReceipts() => migrator.EnsureSinkCycleReceipts(this);
+
+    /// <summary>
+    /// Creates the shared table of applied positions, the first time an exactly-once write needs it.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    internal Task EnsureSinkAppliedPositions() => migrator.EnsureSinkAppliedPositions(this);
 
     /// <summary>
     /// Clears stale migration state for this table and restores shadows after an old-kernel promotion.
@@ -186,14 +192,12 @@ public class ReadModelDbContext(
             entity.Property(receipt => receipt.CreatedAt).HasDefaultValueSql(SinkCycleReceipt.NowSql(databaseType)).ValueGeneratedOnAdd();
             entity.HasIndex(receipt => receipt.CreatedAt);
         })
-        .Entity<SinkAppliedPartition>(entity =>
+        .Entity<SinkAppliedPosition>(entity =>
         {
-            entity.ToTable(WellKnownTableNames.SinkAppliedLedger);
-            entity.HasKey(entry => new { entry.ReadModel, entry.PartitionHash }).HasName($"PK_{WellKnownTableNames.SinkAppliedLedger}");
-            entity.Property(entry => entry.ReadModel).HasColumnName("read_model").HasMaxLength(256);
-            entity.Property(entry => entry.PartitionHash).HasColumnName("partition_hash").HasMaxLength(64);
-            entity.Property(entry => entry.Partition).HasColumnName("partition_key");
-            entity.Property(entry => entry.SequenceNumber).HasColumnName("sequence_number");
+            entity.ToTable(WellKnownTableNames.SinkAppliedPositions);
+            entity.HasKey(position => new { position.ReadModelKey, position.PartitionKey }).HasName($"PK_{WellKnownTableNames.SinkAppliedPositions}");
+            entity.Property(position => position.ReadModelKey).HasMaxLength(64);
+            entity.Property(position => position.PartitionKey).HasMaxLength(64);
         })
         .SharedTypeEntity<DynamicReadModelEntity>(tableName, entity =>
         {

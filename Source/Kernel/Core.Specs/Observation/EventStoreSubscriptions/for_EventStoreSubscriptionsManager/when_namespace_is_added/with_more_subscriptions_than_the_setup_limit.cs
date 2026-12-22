@@ -20,9 +20,11 @@ public class with_more_subscriptions_than_the_setup_limit : given.a_manager_over
         _sourceHas.Add("Tenant9");
         foreach (var subscription in _subscriptions)
         {
-            await _manager.Add(DefinitionFor() with { Identifier = subscription });
+            var definition = DefinitionFor() with { Identifier = subscription };
+            _history.Commit(definition);
+            await _manager.Add(definition);
             var observer = _silo.GrainFactory.GetGrain<IObserver>(KeyFor("Tenant9", subscription));
-            observer.Subscribe<IEventStoreSubscriptionObserverSubscriber>(ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), "Target", automatic: true)
+            observer.Subscribe<IEventStoreSubscriptionObserverSubscriber>(ObserverType.External, Arg.Any<EventTypeSet>(), Arg.Any<SiloAddress>(), "Target", Arg.Any<bool>(), Arg.Any<ObserverFilters?>(), true, automatic: true)
                 .Returns(async _ =>
                 {
                     Interlocked.Increment(ref _started);
