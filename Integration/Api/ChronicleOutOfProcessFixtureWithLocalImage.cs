@@ -220,10 +220,10 @@ public class ChronicleOutOfProcessFixtureWithLocalImage : ChronicleOutOfProcessF
             .WithBindMount(Path.Combine(Directory.GetCurrentDirectory(), "backups"), "/backups")
             .WithNetwork(network)
             .WithWaitStrategy(waitStrategy)
-            .WithStartupCallback((container, ct) =>
+            .WithStartupCallback(async (container, ct) =>
             {
                 Console.WriteLine($"Chronicle container {container.Id} started successfully");
-                return Task.CompletedTask;
+                Console.WriteLine(await LocalKernelImage.Describe(LocalKernelImage.Name, ct));
             });
 
         return WithReservedKernelPorts(builder).Build();
@@ -232,7 +232,7 @@ public class ChronicleOutOfProcessFixtureWithLocalImage : ChronicleOutOfProcessF
     /// <inheritdoc/>
     protected override ContainerBuilder ConfigureImage(ContainerBuilder builder) =>
         builder
-            .WithImage(Environment.GetEnvironmentVariable("CRATIS_CHRONICLE_LOCAL_IMAGE") ?? "cratis/chronicle:local-development")
+            .WithImage(LocalKernelImage.Name)
             .WithBindMount(CertificatePath, "/app/certs/chronicle.pfx")
             .WithEnvironment("Cratis__Chronicle__Tls__CertificatePath", "/app/certs/chronicle.pfx")
             .WithEnvironment("Cratis__Chronicle__Tls__CertificatePassword", CertificatePassword)

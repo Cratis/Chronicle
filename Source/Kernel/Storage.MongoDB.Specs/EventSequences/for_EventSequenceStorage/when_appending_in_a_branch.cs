@@ -24,7 +24,7 @@ public class when_appending_in_a_branch(ReplicaSetMongoDBFixture fixture) : give
                 Causation = [BranchProvenance.ForWatermark(41UL, DateTimeOffset.UnixEpoch), BranchProvenance.ForAppend(_branch, DateTimeOffset.UnixEpoch)]
             }
         ]);
-        _appended = appended.AsT0.Single();
+        _appended = appended.GetResult().Single();
         _readBack = await _storage.GetEventAt(EventSequenceNumber.First);
         using var cursor = await _storage.GetFromSequenceNumber(EventSequenceNumber.First);
         await cursor.MoveNext();

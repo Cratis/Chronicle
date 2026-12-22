@@ -113,7 +113,11 @@ public sealed class WebhookRegistrar(
                 await AppendDefinitionChanges(eventSequence, encryptedWebhook, compareResult.ChangedProperties);
             }
 
-            // If compareResult is Same, no event is appended
+            if (existingWebhook is not null && encryptedWebhook.IsActive &&
+                await webhooksManager.HasGoneRetiredObservers(encryptedWebhook.Identifier))
+            {
+                await Append(eventSequence, webhook.Identifier, new WebhookReregistered());
+            }
         }
     }
 

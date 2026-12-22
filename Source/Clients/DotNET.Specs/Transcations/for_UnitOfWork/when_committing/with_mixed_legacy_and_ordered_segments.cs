@@ -26,7 +26,7 @@ public class with_mixed_legacy_and_ordered_segments : given.a_unit_of_work
         var sixth = new SixthEvent();
         var seventh = new SeventhEvent();
         var eighth = new EighthEvent();
-        _expectedEvents = [first, third, second, fourth, fifth, sixth, eighth, seventh];
+        _expectedEvents = [first, second, third, fourth, fifth, sixth, seventh, eighth];
 
         _unitOfWork.AddEvent(EventSequenceId.Log, firstSource, first, _causation);
         _unitOfWork.AddEvent(EventSequenceId.Log, secondSource, second, _causation);
@@ -43,7 +43,7 @@ public class with_mixed_legacy_and_ordered_segments : given.a_unit_of_work
         _committedEvents = _eventsAppended.Select(_ => _.Event).ToArray();
     }
 
-    [Fact] void should_keep_each_ordered_batch_between_legacy_source_grouped_segments() => _committedEvents.SequenceEqual(_expectedEvents).ShouldBeTrue();
+    [Fact] void should_commit_every_event_in_the_order_it_was_added() => _committedEvents.SequenceEqual(_expectedEvents).ShouldBeTrue();
     [Fact] void should_append_every_segment_once() => _eventSequence.Received(1).AppendMany(Arg.Any<IEnumerable<EventForEventSourceId>>(), Arg.Any<CorrelationId?>(), Arg.Any<IEnumerable<string>>(), Arg.Any<IDictionary<EventSourceId, EventSequences.Concurrency.ConcurrencyScope>>());
 
     record FirstEvent;

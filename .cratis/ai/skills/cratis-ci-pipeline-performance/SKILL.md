@@ -39,8 +39,6 @@ Prefer thin callers of shared actions and workflows. Private repositories use sh
 Follow the `github-actions` rule for timeouts, concurrency,
 runner routing, pinning and publish gating; this skill explains the levers behind it.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
-
 The CI mechanisms here are not application SDK APIs. Examples use illustrative names.
 
 ## How a run spends time

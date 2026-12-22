@@ -26,7 +26,7 @@ public abstract partial class UniqueConstraintsStorageV2Contract
         var next = await _storage.TryTransition(_definition.Name, _authority, Run(1));
         next.IsSuccess.ShouldBeTrue();
         _storage = await ReopenStorage();
-        (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)next.AsT0);
+        (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)next.GetResult());
         for (var operation = 0; operation < 6; operation++)
         {
             ShouldRefuse(await Mutation(operation, _authority), UniqueConstraintWriteFailure.AuthorityMismatch);

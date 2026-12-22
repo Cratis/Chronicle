@@ -238,7 +238,7 @@ public partial class EventSequence
         }
 
         State.SequenceNumber = events[^1].SequenceNumber.Next();
-        await CompleteConfirmedAppend(result.AsT0.ToList(), []);
+        await CompleteConfirmedAppend(result.GetResult().ToList(), []);
     }
 
     /// <summary>

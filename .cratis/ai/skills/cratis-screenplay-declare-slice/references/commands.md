@@ -53,6 +53,8 @@ command IssuePermit
 - Modifier order is `Type optional generated identifier`; a generated or identifier property cannot be optional.
 - Use concepts and `type` shapes rather than bare primitives.
 
+In a command body, `approve by <word>` with `optional`, `identifier`, `generated`, `subject` or `key` as the word parses as a property only if the model declares a concept or type named `by`. Otherwise it is an approval clause. Use `@approve` to force property parsing; normal property checks still apply (`subject` and `key` are not valid command modifiers). An approval clause is syntax only: executable binding refuses it (`PLAY1256`).
+
 ## Reading state before deciding
 
 `reads` draws the read-model-to-command arrow: the view the command consults.

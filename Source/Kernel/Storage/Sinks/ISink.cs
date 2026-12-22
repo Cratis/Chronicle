@@ -39,6 +39,24 @@ public interface ISink
     bool IsInBulkMode => false;
 
     /// <summary>
+    /// Tells whether this sink writes a <see cref="SinkWriteMode.ExactlyOnce"/> change exactly once: the document write and the
+    /// record of the applied event commit together, so a redelivered event is not applied twice and a retried partition is not lost.
+    /// </summary>
+    /// <returns><see langword="true"/> when the sink guarantees it; <see langword="false"/> when it cannot.</returns>
+    /// <remarks>
+    /// <para>
+    /// There is deliberately no default. Projection integrity is not an optional feature of a storage engine, so every sink states
+    /// where it stands. Implement it with <see cref="ExactlyOnceApplication"/> over an <see cref="IAppliedPositions"/> that commits
+    /// with the document. A sink that answers <see langword="false"/> is reported by the kernel for every projection that needs the guarantee.
+    /// </para>
+    /// <para>
+    /// A sink that holds nothing durable, such as a preview or a rebuild of one partition, returns <see langword="true"/> because it
+    /// is written once per run.
+    /// </para>
+    /// </remarks>
+    Task<bool> CanGuaranteeExactlyOnceWrites();
+
+    /// <summary>
     /// Revalidates database provenance before a retained pipeline starts another operation.
     /// </summary>
     /// <returns>The admission task.</returns>

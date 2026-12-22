@@ -125,7 +125,8 @@ public sealed class ShapeContracts
     {
         ImmutableArray<ShapeWave> waves =
         [
-            new(ShapeWaveKind.Store, [EnsureEventStore, new EnsureNamespaceRequest { EventStore = EventStore, Namespace = @namespace }]),
+            new(ShapeWaveKind.Store, [EnsureEventStore]),
+            new(ShapeWaveKind.Namespace, [new EnsureNamespaceRequest { EventStore = EventStore, Namespace = @namespace }]),
             new(ShapeWaveKind.Types, [EventTypes, EventSources]),
             new(ShapeWaveKind.ReadModels, [ReadModels]),
             new(ShapeWaveKind.Observers, ObserverRequests(@namespace, connectionId, registrant))

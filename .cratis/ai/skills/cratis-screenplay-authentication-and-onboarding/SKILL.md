@@ -209,6 +209,8 @@ nothing, lists the missing key names without values, and exits `5`.
   callback, for example `http://localhost:8080/signin-github`.
 - With `onboarding`, it also starts the application's own Ante and its MongoDB. The lobby is reached
   through AuthProxy at `http://localhost:<--lobby-port>` (default `8081`).
+  AuthProxy forwards the verified email (`onboarding.emailClaim`) and Ante requires it, so the
+  invitee's identity provider must supply a verified email.
 - The sandbox runs the semantic engine. It provisions no tenant, records no member and sends no
   onboarding email, so the mail folder the run reports (`.cratis/local/mail`) stays empty. Without
   `onboarding.email.server.host` the run requires no mail key, though `cratis config --requires`

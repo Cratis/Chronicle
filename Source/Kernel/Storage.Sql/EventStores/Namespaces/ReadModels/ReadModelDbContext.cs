@@ -101,6 +101,11 @@ public class ReadModelDbContext(
     /// </summary>
     internal DbSet<SinkCycleReceipt> SinkCycleReceipts => Set<SinkCycleReceipt>();
 
+    /// <summary>
+    /// Gets the last applied event of each read model partition.
+    /// </summary>
+    internal DbSet<SinkAppliedPosition> SinkAppliedPositions => Set<SinkAppliedPosition>();
+
     /// <inheritdoc/>
     public async Task EnsureTableExists()
     {
@@ -133,6 +138,12 @@ public class ReadModelDbContext(
     /// </summary>
     /// <returns>Awaitable task.</returns>
     internal Task EnsureSinkCycleReceipts() => migrator.EnsureSinkCycleReceipts(this);
+
+    /// <summary>
+    /// Creates the shared table of applied positions, the first time an exactly-once write needs it.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    internal Task EnsureSinkAppliedPositions() => migrator.EnsureSinkAppliedPositions(this);
 
     /// <summary>
     /// Clears stale migration state for this table and restores shadows after an old-kernel promotion.
@@ -180,6 +191,13 @@ public class ReadModelDbContext(
             entity.HasKey(receipt => receipt.Id).HasName($"PK_{WellKnownTableNames.SinkCycleReceipts}");
             entity.Property(receipt => receipt.CreatedAt).HasDefaultValueSql(SinkCycleReceipt.NowSql(databaseType)).ValueGeneratedOnAdd();
             entity.HasIndex(receipt => receipt.CreatedAt);
+        })
+        .Entity<SinkAppliedPosition>(entity =>
+        {
+            entity.ToTable(WellKnownTableNames.SinkAppliedPositions);
+            entity.HasKey(position => new { position.ReadModelKey, position.PartitionKey }).HasName($"PK_{WellKnownTableNames.SinkAppliedPositions}");
+            entity.Property(position => position.ReadModelKey).HasMaxLength(64);
+            entity.Property(position => position.PartitionKey).HasMaxLength(64);
         })
         .SharedTypeEntity<DynamicReadModelEntity>(tableName, entity =>
         {

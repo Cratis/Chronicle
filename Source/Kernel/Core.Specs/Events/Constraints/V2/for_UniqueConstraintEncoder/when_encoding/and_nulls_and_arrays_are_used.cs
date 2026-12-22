@@ -45,7 +45,7 @@ public class and_nulls_and_arrays_are_used : Specification
         _results = inputs.ToDictionary(_ => _.Key, _ => UniqueConstraintEncoder.Encode(_key, _.Value));
     }
 
-    string Value(string name) => _results[name].AsT0.Value;
+    string Value(string name) => _results[name].GetValue().Value;
 
     [Fact] void should_not_claim_an_empty_tuple() => _results["empty-tuple"].HasValue.ShouldBeFalse();
     [Fact] void should_not_claim_a_null_component() => _results["null"].HasValue.ShouldBeFalse();

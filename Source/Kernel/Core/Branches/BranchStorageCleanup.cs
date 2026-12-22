@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Branches;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Branches;
@@ -22,6 +23,8 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover, IStorage
 {
     readonly HashSet<EventStoreNamespaceName> _removed = [];
     BranchCatalogKey _key = default!;
+
+    IBranchCatalogStorage Catalog => storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Branches;
 
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)
@@ -55,6 +58,12 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover, IStorage
     {
         try
         {
+            if (scope.Namespace != _key.Namespace || !(await Catalog.GetStorageRemovalPending()).Any(scope.Describes))
+            {
+                logger.SkippingStorageRemoval(scope.ScopedNamespace.Value);
+                return;
+            }
+
             await Remove(scope);
         }
         catch (BranchStorageRemovalFailed exception)
@@ -94,7 +103,6 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover, IStorage
             return false;
         }
 
-        var catalog = storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Branches;
-        return (await catalog.GetStorageRemovalPending()).Any(entry => entry.IsRehearsal && entry.Status == BranchStatus.Merged && scope.Describes(entry));
+        return (await Catalog.GetStorageRemovalPending()).Any(entry => entry.IsRehearsal && entry.Status == BranchStatus.Merged && scope.Describes(entry));
     }
 }

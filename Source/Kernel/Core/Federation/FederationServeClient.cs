@@ -8,7 +8,6 @@ using Cratis.Chronicle.Contracts.Federation;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
 
 namespace Cratis.Chronicle.Federation;
@@ -23,14 +22,12 @@ namespace Cratis.Chronicle.Federation;
 /// replaced, the loop is stopped and started again on the new one; the acceptor holds the cursor, so nothing is lost or repeated.
 /// </remarks>
 /// <param name="pullService">The <see cref="IFederationPullService"/> that reads the permitted public events of the outbox.</param>
-/// <param name="options">The <see cref="IOptions{TOptions}"/> of <see cref="ChronicleOptions"/>.</param>
 /// <param name="logger">The <see cref="ILogger{TCategoryName}"/>.</param>
 /// <param name="timing">The optional <see cref="FederationConsumerTiming"/>.</param>
 /// <param name="timeProvider">The optional <see cref="TimeProvider"/>.</param>
 /// <param name="status">The optional <see cref="IFederationStatus"/> the exchanges and failures of the session are recorded in.</param>
 public sealed class FederationServeClient(
     IFederationPullService pullService,
-    IOptions<ChronicleOptions> options,
     ILogger<FederationServeClient> logger,
     FederationConsumerTiming? timing = null,
     TimeProvider? timeProvider = null,
@@ -62,10 +59,10 @@ public sealed class FederationServeClient(
     /// Start serving over a connection, replacing any earlier loop.
     /// </summary>
     /// <param name="connection">The connection the pull is made over, and now the serve call too.</param>
-    public void Start(IFederationPullConnection connection)
+    /// <param name="dial">The <see cref="FederationDialOptions"/> in effect, whether from configuration or told to the kernel at runtime.</param>
+    public void Start(IFederationPullConnection connection, FederationDialOptions dial)
     {
         Stop();
-        var dial = options.Value.Federation.Dial;
         if (!dial.Serve)
         {
             return;

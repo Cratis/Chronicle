@@ -50,7 +50,7 @@ public class and_guid_values_are_parsed_from_json : Specification
     [Fact] void should_not_modify_the_persisted_content() => _content.ToJsonString().ShouldEqual(_originalContent);
     [Fact] void should_not_modify_the_schema() => _schema.ToJson().ShouldEqual(_originalSchema);
     [Fact] void should_encode_the_same_as_typed_guid_components() =>
-        UniqueConstraintEncoder.Encode(_key, _components).AsT0.Value.ShouldEqual(
+        UniqueConstraintEncoder.Encode(_key, _components).GetValue().Value.ShouldEqual(
             UniqueConstraintEncoder.Encode(_key,
-                [new(_guid, "guid"), new(_guid, "uuid"), new(_guid, "guid"), new(new Guid?[] { null, _guid }, "uuid")]).AsT0.Value);
+                [new(_guid, "guid"), new(_guid, "uuid"), new(_guid, "guid"), new(new Guid?[] { null, _guid }, "uuid")]).GetValue().Value);
 }

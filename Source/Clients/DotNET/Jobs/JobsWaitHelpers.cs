@@ -120,12 +120,15 @@ public static class JobsWaitHelpers
     /// <summary>
     /// Waits for all jobs to drain, failing immediately if any observed job has failed.
     /// </summary>
+    /// <remarks>
+    /// A job kept after completing successfully, such as a constraint reindex, counts as drained.
+    /// </remarks>
     /// <param name="jobs">The jobs system.</param>
     /// <param name="timeout">Optional timeout. Defaults to 5 seconds.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="JobFailedWhileWaiting">A poll observed a terminal job failure.</exception>
     public static Task WaitForJobsToDrainSuccessfully(this IJobs jobs, TimeSpan? timeout = default) =>
-        WaitForDrain(jobs, timeout, [], failOnTerminalFailure: true);
+        WaitForDrain(jobs, timeout, [JobStatus.CompletedSuccessfully], failOnTerminalFailure: true);
 
     /// <summary>
     /// Waits for a job to be completed.

@@ -90,6 +90,10 @@ public class EventSequenceSink(
     public SinkTypeId TypeId => WellKnownSinkTypes.EventSequence;
 
     /// <inheritdoc/>
+    /// <remarks>The append is idempotent on a deterministic publication identity, so a redelivered step returns the committed event.</remarks>
+    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+
+    /// <inheritdoc/>
     public async Task<ExpandoObject?> FindOrDefault(Key key)
     {
         var last = await FindLast(key);

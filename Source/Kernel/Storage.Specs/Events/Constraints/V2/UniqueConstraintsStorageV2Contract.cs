@@ -93,7 +93,7 @@ public abstract partial class UniqueConstraintsStorageV2Contract : Specification
     protected static void ShouldRefuse<T>(Result<T, UniqueConstraintWriteFailure> result, UniqueConstraintWriteFailure failure)
     {
         result.IsSuccess.ShouldBeFalse();
-        result.AsT1.ShouldEqual(failure);
+        result.GetError().ShouldEqual(failure);
     }
 
     protected async Task ShouldRetainClaim(UniqueConstraintDefinition? definition = null)

@@ -27,6 +27,12 @@ internal sealed class Federation(
             new global::Cratis.Chronicle.Federation.BindFederationPeer(request.Id, request.LogicalSource, request.Endpoint, request.ServerPin, request.ClientCertificate, request.RemoteEventStore, request.RemoteNamespace, request.TargetEventStore, request.TargetNamespace));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> ConfigureFederationDial(global::Cratis.Chronicle.Contracts.Federation.ConfigureFederationDialRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        CommandExecutor.Execute(
+            commandPipeline,
+            new global::Cratis.Chronicle.Federation.ConfigureFederationDial(request.EventStore, request.Namespace, request.LogicalSource, request.Serve, request.ServeEventTypes));
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::Cratis.Chronicle.Contracts.Federation.CreateFederationEnrollmentResponse>> CreateFederationEnrollment(global::Cratis.Chronicle.Contracts.Federation.CreateFederationEnrollmentRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute<global::Cratis.Chronicle.Federation.FederationEnrollmentCreatedResult, global::Cratis.Chronicle.Contracts.Federation.CreateFederationEnrollmentResponse>(
             commandPipeline,
@@ -235,7 +241,8 @@ internal sealed class Federation(
             Expired = source.Expired,
             Connected = source.Connected,
             LastExchange = source.LastExchange is null ? null : (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset?)source.LastExchange,
-            LastError = source.LastError
+            LastError = source.LastError,
+            Denied = source.Denied
         };
 
     static global::Cratis.Chronicle.Contracts.Federation.FederationGrantInformationResponse ToFederationGrantInformationResponse(global::Cratis.Chronicle.Federation.FederationGrantInformation source) =>

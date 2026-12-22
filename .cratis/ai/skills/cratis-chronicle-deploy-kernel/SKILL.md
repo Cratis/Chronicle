@@ -21,7 +21,7 @@ compatibility: Docker and access to the Chronicle container image; curl on the o
 
 The kernel is the Chronicle server: it stores events, runs observers (reactors, reducers, projections, webhooks) and serves the Workbench. Applications in every language connect to it over one TLS port. It ships as a container image. Container and network names below are illustrative.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. Aspire resource hosting is C#-only.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only csharp exists, for Aspire AppHost hosting. The kernel is otherwise SDK-neutral.
 
 ## Default: one development container
 

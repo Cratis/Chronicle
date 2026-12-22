@@ -80,6 +80,7 @@ await app.run();
 | `argument(name, Array, { elementType: Type })` | A repeated GET key or JSON array, each element decoded to `Type` |
 | `service(Token)` | A service from the request's (or subscription's) scope |
 | `queryOptions()` | The request's paging and sorting as `QueryOptions` |
+| `callerIdentity(name, 'id' \| 'userName')` | The caller's `sub` claim, or `preferred_username` falling back to the principal name. It is not a wire argument: a request value under that name is dropped, and an unidentified caller gets 403 before parsing |
 
 Default: install generated artifact metadata (see `cratis-arc-generate-proxies` where installed). Bare `@query()` is then enough: a primitive, concept or array of them becomes an argument, and a concrete class becomes a service. Without generated metadata, list one descriptor per parameter in signature order:
 

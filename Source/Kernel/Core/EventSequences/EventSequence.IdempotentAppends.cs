@@ -89,7 +89,7 @@ public partial class EventSequence
 
             var uses = absent.Select(request => request.Key is null ? null : new List<ProtectedValueUse>()).ToArray();
             var candidates = await ValidateBatchEvents(absent.Select(request => request.Event), correlationId, new ConstraintBatchClaims(), uses);
-            var failures = candidates.Where(candidate => !candidate.Result.IsSuccess).Select(candidate => candidate.Result.AsT1).ToArray();
+            var failures = candidates.Where(candidate => !candidate.Result.IsSuccess).Select(candidate => candidate.Result.GetError()).ToArray();
             if (failures.Length > 0)
             {
                 await SettleFailedKeys(requests, correlationId, new AppendResult
@@ -113,9 +113,9 @@ public partial class EventSequence
                         await SettleFailedKeys(requests, correlationId, AppendResult.Failed(correlationId, [error]));
                         return;
                     }
-                    request.Fingerprint = fingerprint.AsT0;
+                    request.Fingerprint = fingerprint.GetResult();
                 }
-                var (value, content, context) = candidates[index].Result.AsT0;
+                var (value, content, context) = candidates[index].Result.GetResult();
                 validated.Add((candidates[index].Event, value, content, context));
             }
 
@@ -156,7 +156,7 @@ public partial class EventSequence
             if (receipt is not null)
             {
                 var parsed = StoredAppendFingerprint.Parse(receipt.Fingerprint);
-                if (parsed.IsSuccess) stored = parsed.AsT0;
+                if (parsed.IsSuccess) stored = parsed.GetResult();
                 await AccountForDurableKey(receipt, stored);
                 if (stored is null)
                 {
@@ -177,13 +177,13 @@ public partial class EventSequence
                     request.Result = new(AppendResult.Failed(correlationId, [IdempotencyRefusals.Unsupported(key)]));
                     continue;
                 }
-                request.Input = new(@event.EventType, @event.Content, @event.EventSourceId, @event.EventSourceType, @event.eventStreamType, @event.eventStreamId, @event.EventSource, subject, key.Identity, locations.AsT0);
+                request.Input = new(@event.EventType, @event.Content, @event.EventSourceId, @event.EventSourceType, @event.eventStreamType, @event.eventStreamId, @event.EventSource, subject, key.Identity, locations.GetResult());
             }
             if (receipt is null) continue;
             var keys = encryptionKeyStorage ?? ServiceProvider.GetRequiredService<IEncryptionKeyStorage>();
             var comparison = await AppendFingerprintComparison.Compare(stored!, request.Input, keys, keys as IEvictEncryptionKeyCache ?? new NoKeyCache(), _eventSequenceKey.EventStore, Concepts.Branches.BranchScope.KeysNamespaceOf(_eventSequenceKey.Namespace));
             request.Result = comparison.IsSuccess
-                ? ComparedKey(request, receipt.SequenceNumber, comparison.AsT0, correlationId)
+                ? ComparedKey(request, receipt.SequenceNumber, comparison.GetResult(), correlationId)
                 : new(AppendResult.Failed(correlationId, [IdempotencyRefusals.Unsupported(key)]));
             if (request.Result.IsSuccess) logger.KeyedAppendSettled(key, receipt.SequenceNumber);
             else logger.KeyedAppendRefused(key, receipt.SequenceNumber);

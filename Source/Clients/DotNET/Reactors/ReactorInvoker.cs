@@ -126,6 +126,7 @@ public class ReactorInvoker(
 
                 var arguments = await ResolveArguments(method, content, eventContext, reactorId);
 
+                StoppingToken.ThrowIfCancellationRequested();
                 var returnValue = method.Invoke(activatedReactor.Instance, arguments);
 
                 var returnValueFailure = await HandleReturnValue(method, returnValue, eventContext, reactorId);
