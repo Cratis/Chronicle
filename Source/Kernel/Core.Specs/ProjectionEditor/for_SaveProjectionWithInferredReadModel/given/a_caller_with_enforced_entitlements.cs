@@ -6,10 +6,12 @@ using Cratis.Arc.Commands;
 using Cratis.Arc.Commands.Filters;
 using Cratis.Arc.Testing.Commands;
 using Cratis.Arc.Validation;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Security;
+using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -37,6 +39,10 @@ public abstract class a_caller_with_enforced_entitlements : Specification
                 ? AuthorizationDecision.Allow(AuthorizationReason.Granted, capability, addressedScope)
                 : AuthorizationDecision.Deny(AuthorizationReason.NotGranted, capability, addressedScope);
         });
+
+        var storage = Substitute.For<IStorage>();
+        storage.HasEventStore(Arg.Any<EventStoreName>()).Returns(true);
+        _scenario.Services.AddSingleton(storage);
 
         _readModels = Substitute.For<IReadModelsManager>();
         _readModels.GetDefinitions().Returns(Array.Empty<ReadModelDefinition>());
