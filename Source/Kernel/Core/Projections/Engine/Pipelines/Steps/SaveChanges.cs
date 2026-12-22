@@ -359,6 +359,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
 
     async Task<bool> SinkCanGuaranteeExactlyOnce(ExactlyOnceWrite write)
     {
+        // Only an answer is remembered. Asking again after a failure is what lets the retried event through.
         var check = _sinkCapabilities.GetOrAdd(write, static (kind, sink) => new(() => sink.CanGuaranteeExactlyOnceWrites(kind)), _sink);
         try
         {

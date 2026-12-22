@@ -674,6 +674,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Projections.for_InMemoryChanges.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Projections.for_InMemoryProjectionEvents.",
             "weight": 0.0005174992447227868
         },

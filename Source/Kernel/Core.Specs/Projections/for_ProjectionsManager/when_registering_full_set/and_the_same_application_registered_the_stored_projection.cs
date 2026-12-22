@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering_f
 /// A full set from an application still retires the projections that same application registered earlier and
 /// no longer includes.
 /// </summary>
-public class and_the_same_application_registered_the_stored_projection : given.a_projections_manager_grain
+public class and_the_same_application_registered_the_stored_projection : given.a_projections_manager_with_claim_based_retirement
 {
     ProjectionDefinition _remaining;
     ProjectionDefinition _orphan;

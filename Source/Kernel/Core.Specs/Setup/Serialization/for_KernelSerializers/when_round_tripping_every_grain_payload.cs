@@ -8,9 +8,10 @@ namespace Cratis.Chronicle.Setup.Serialization.for_KernelSerializers;
 public class when_round_tripping_every_grain_payload : given.the_kernel_serializers
 {
     /// <summary>
-    /// AppendedEvent.ErasedProperties is derived data that has never been part of what travels between grains.
+    /// AppendedEvent.ErasedProperties and AppendedEvent.HistoryWithheld are derived when an event is released to a caller,
+    /// after it has left the grains, so neither is part of what travels between them.
     /// </summary>
-    static readonly string[] _membersThatDoNotTravel = ["ErasedProperties"];
+    static readonly string[] _membersThatDoNotTravel = ["ErasedProperties", "HistoryWithheld"];
     given.PayloadComparer _comparer;
     IReadOnlyList<Type> _payloads;
     IReadOnlyList<string> _unresolved;
