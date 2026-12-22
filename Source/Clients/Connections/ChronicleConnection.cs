@@ -1318,11 +1318,15 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         // Checked where the answer is recorded, so nothing is published once the call is abandoned or the repeat
         // cancelled - not even by the older-server fallback, which records an answer after a call that failed.
         var cancelled = abandoned.Token;
-        var call = AskForCompatibility(
-            connectionServiceFor(cancelled),
-            () => !cancelled.IsCancellationRequested && isCurrent(),
-            error => _logger.CompatibilityCheckStillUnanswered(error.GetType().Name),
-            abandoned.Token);
+
+        // Started on another thread, as during connect: a token provider can block before it returns a task.
+        var call = Task.Run(
+            () => AskForCompatibility(
+                connectionServiceFor(cancelled),
+                () => !cancelled.IsCancellationRequested && isCurrent(),
+                error => _logger.CompatibilityCheckStillUnanswered(error.GetType().Name),
+                cancelled),
+            cancelled);
 
         // An abandoned call can still fail later; observe that so it does not surface as an unobserved exception.
         _ = call.ContinueWith(
