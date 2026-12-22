@@ -69,6 +69,18 @@ public class a_branch_catalog : Specification
     {
         public DateTimeOffset Now { get; set; } = now;
 
+        public long MonotonicTicks { get; set; }
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => MonotonicTicks;
+
         public override DateTimeOffset GetUtcNow() => Now;
+
+        public void Advance(TimeSpan elapsed)
+        {
+            Now += elapsed;
+            MonotonicTicks += elapsed.Ticks;
+        }
     }
 }
