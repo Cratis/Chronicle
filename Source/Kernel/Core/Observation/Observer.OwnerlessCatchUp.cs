@@ -1,0 +1,204 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Storage.Observation;
+
+namespace Cratis.Chronicle.Observation;
+
+/// <content>
+/// Settles a partition that is held for a catch-up no job owns any more.
+/// </content>
+/// <remarks>
+/// The shared cursor can be past the events the partition still waits for, so dropping the hold would skip them. A claim
+/// does not say whether it was granted for a catch-up or filled in from the shared cursor, so its position is never used:
+/// only the request of a stored job under the claim's epoch says where the partition has to continue (DR0018, #7054).
+/// </remarks>
+public partial class Observer
+{
+    const string LostCatchUpReason = "The catch-up of this partition stopped and there is no reliable record of where it has to continue, so events may be missing. Replay the partition to handle all its events. Clearing the partition quarantine does not bring the missing events back.";
+
+    /// <summary>
+    /// The partitions whose hold must outlive a concluding observer-wide catch-up, because it started past what they miss.
+    /// </summary>
+    readonly HashSet<Key> _ownerlessCatchUps = [];
+
+    IGrainTimer? _ownerlessCatchUpTimer;
+
+    /// <summary>
+    /// Takes over the ownerless catch-up holds that can not be dropped without risking skipped events.
+    /// </summary>
+    /// <param name="state">The <see cref="ObserverState"/> routing works on.</param>
+    /// <param name="ownerless">The partitions held for a catch-up that no outstanding job owns.</param>
+    /// <returns>The partitions that keep their hold until the observer has settled them, outside the routing turn.</returns>
+    internal Key[] TakeOverOwnerlessCatchUps(ObserverState state, Key[] ownerless)
+    {
+        // Recovery owns a failed partition and a replay reads the whole partition. A partition registered by the
+        // observer-wide catch-up has no claim of its own; that catch-up starts again from the shared cursor.
+        var registeredByObserverCatchUp = state.ObserverWideClaim is { Holder: ClaimHolderKind.ObserverCatchUp };
+        var taken = ownerless.Where(partition =>
+            !Failures.IsFailed(partition) &&
+            !state.ReplayingPartitions.Contains(partition) &&
+            (!registeredByObserverCatchUp || PartitionCatchUpClaim(state, partition) is not null)).ToArray();
+        if (registeredByObserverCatchUp)
+        {
+            foreach (var partition in ownerless.Where(_ => !Failures.IsFailed(_) && !state.ReplayingPartitions.Contains(_)).Except(taken))
+            {
+                logger.ReleasingHoldRegisteredByObserverCatchUp(_observerId, partition);
+            }
+        }
+
+        // Routing sees every hold, so what it did not take over is owned, failed or released.
+        _ownerlessCatchUps.Clear();
+        if (taken.Length == 0) return taken;
+
+        _ownerlessCatchUps.UnionWith(taken);
+        _ownerlessCatchUpTimer?.Dispose();
+        _ownerlessCatchUpTimer = this.RegisterGrainTimer(
+            SettleOwnerlessCatchUps,
+            new GrainTimerCreationOptions { DueTime = TimeSpan.Zero, Period = Timeout.InfiniteTimeSpan });
+        return taken;
+    }
+
+    static PartitionClaim? PartitionCatchUpClaim(ObserverState state, Key partition) =>
+        state.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionCatchUp);
+
+    async Task SettleOwnerlessCatchUps(CancellationToken cancellationToken)
+    {
+        // Whatever can not be settled now keeps its hold, and the next routing hands it over again.
+        var claims = _ownerlessCatchUps.ToDictionary(_ => _, _ => PartitionCatchUpClaim(State, _));
+        try
+        {
+            var stored = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetJobs(new JobQuery { Take = 0 });
+            if (!stored.TryGetResult(out var jobs))
+            {
+                logger.KeepingOwnerlessCatchUpHolds(claims.Count);
+                return;
+            }
+
+            foreach (var (partition, claim) in claims)
+            {
+                await SettleOwnerlessCatchUp(partition, claim, jobs);
+            }
+        }
+#pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            logger.SettlingOwnerlessCatchUpsFailed(exception);
+        }
+    }
+
+    async Task SettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs)
+    {
+        if (!CanSettleOwnerlessCatchUp(partition)) return;
+        if (Failures.IsFailed(partition))
+        {
+            await ReleaseOwnerlessCatchUpHold(partition);
+            return;
+        }
+
+        // A claim that changed since the jobs were read belongs to a catch-up that is not among them. A claim that was
+        // missing is filled in by any state write, so its appearance says nothing.
+        if (claim is not null && PartitionCatchUpClaim(State, partition)?.Epoch != claim.Epoch) return;
+        if (jobs.PartitionsHeldBy<CatchUpObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition)) return;
+
+        var request = jobs.Select(_ => _.Request).OfType<CatchUpObserverPartitionRequest>().FirstOrDefault(_ =>
+            claim is not null && _.ObserverKey == _observerKey && _.Key == partition && _.OwnershipEpoch == claim.Epoch.Value && _.FromSequenceNumber.IsActualValue);
+        if (request is null)
+        {
+            // The failure is stored before the hold goes, so a crash in between can not let later events through.
+            logger.OwnerlessCatchUpHasNoReliablePosition(partition, claim?.ResumePosition ?? EventSequenceNumber.Unavailable);
+            await QuarantinePartitionWithoutPosition(partition, LostCatchUpReason);
+            await ReleaseOwnerlessCatchUpHold(partition);
+            return;
+        }
+
+        await RestartOwnerlessCatchUp(partition, request.FromSequenceNumber);
+    }
+
+    async Task RestartOwnerlessCatchUp(Key partition, EventSequenceNumber fromSequenceNumber)
+    {
+        var needed = await NeedsCatchup(partition, fromSequenceNumber);
+        if (!CanSettleOwnerlessCatchUp(partition)) return;
+        if (needed.TryGetError(out var error) && error != GetSequenceNumberError.NotFound)
+        {
+            logger.KeepingOwnerlessCatchUpHolds(1);
+            return;
+        }
+
+        if (needed.TryGetResult(out var hasEvents) && hasEvents)
+        {
+            var before = PartitionCatchUpClaim(State, partition)?.Epoch;
+            await StartCatchupJob(partition, fromSequenceNumber);
+
+            // Without a client nothing starts, and the partition stays unsettled until the observer routes again.
+            if (PartitionCatchUpClaim(State, partition)?.Epoch != before) _ownerlessCatchUps.Remove(partition);
+            return;
+        }
+
+        await ReleaseOwnerlessCatchUpHold(partition);
+    }
+
+    /// <summary>
+    /// Checks whether the hold of a partition may be settled now.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <returns>True when the observer may settle it.</returns>
+    /// <remarks>
+    /// Without a subscription there are no event types to look for, which would read as nothing left to catch up.
+    /// </remarks>
+    bool CanSettleOwnerlessCatchUp(Key partition) =>
+        !IsRetired && !_removed && KeyOwnsDefinition && !IsQuarantined && !IsObserverReplaying() &&
+        _subscription.IsSubscribed && State.CatchingUpPartitions.Contains(partition);
+
+    async Task ReleaseOwnerlessCatchUpHold(Key partition)
+    {
+        _ownerlessCatchUps.Remove(partition);
+        if (!State.CatchingUpPartitions.Remove(partition)) return;
+        _partitionHoldsVersion++;
+        QueueRecoveriesReleasedByCatchUp();
+        InvalidateLagGauge();
+        await WriteStateAsync();
+    }
+
+    /// <summary>
+    /// Checks whether a completed partition replay handled every event a failure without a position can stand for.
+    /// </summary>
+    /// <param name="partition">The partition that was replayed.</param>
+    /// <param name="jobId">The job that ran the replay, when it is known.</param>
+    /// <returns>True when the replay read the whole partition and the failure is older than the replay.</returns>
+    /// <remarks>
+    /// Nothing says which events such a partition missed, and the completion does not say what the replay was asked to
+    /// read: a replay up to a given position reports the same event types. Only the stored job tells them apart.
+    /// </remarks>
+    async Task<bool> ReplayedEverythingSinceFailureWithoutPosition(Key partition, JobId? jobId)
+    {
+        if (jobId is null || jobId == JobId.NotSet) return false;
+        try
+        {
+            var stored = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetJob(jobId);
+            return stored.TryGetResult(out var job) &&
+                job.Request is ReplayObserverPartitionRequest { ReplaysAllEventTypes: true } request &&
+                request.ObserverKey == _observerKey &&
+                request.Key == partition &&
+                request.FromSequenceNumber == EventSequenceNumber.First &&
+                request.ToSequenceNumber == EventSequenceNumber.Max &&
+                Failures.TryGet(partition, out var failure) &&
+                failure.LastAttempt.SequenceNumber.IsUnavailable &&
+                failure.LastAttempt.Occurred <= job.Created;
+        }
+#pragma warning disable CA1031 // Without the job there is no proof, and the failure stays for the operator.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            logger.FailedReadingReplayJobForFailureWithoutPosition(exception, partition, jobId);
+            return false;
+        }
+    }
+}

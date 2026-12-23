@@ -6,8 +6,9 @@ using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using JobError = Cratis.Choreography.Storage.Jobs.JobError;
@@ -16,7 +17,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.given;
 
 public class an_observer_with_a_stored_catch_up_hold : an_observer_with_subscription_for_specific_event_type
 {
-    protected const ulong _claimEpoch = 7;
+    protected const ulong HeldEpoch = 7;
     protected static readonly Key _partition = "held-partition";
     protected static readonly EventSequenceNumber _jobPosition = 20UL;
     protected static readonly EventSequenceNumber _grantPosition = 30UL;
@@ -32,8 +33,8 @@ public class an_observer_with_a_stored_catch_up_hold : an_observer_with_subscrip
             CatchingUpPartitions = new HashSet<Key> { _partition },
             PartitionClaims = claimPosition is null
                 ? null
-                : [new(_partition, ClaimHolderKind.PartitionCatchUp, null, new(_claimEpoch), claimPosition, [])],
-            OwnershipRevision = claimPosition is null ? null : new(_claimEpoch)
+                : [new(_partition, ClaimHolderKind.PartitionCatchUp, null, new(HeldEpoch), claimPosition, [])],
+            OwnershipRevision = claimPosition is null ? null : new(HeldEpoch)
         };
 
         _jobStorage.GetJob(Arg.Any<JobId>()).Returns(Catch<JobState, JobError>.FromError(JobError.NotFound));
@@ -46,7 +47,7 @@ public class an_observer_with_a_stored_catch_up_hold : an_observer_with_subscrip
                 Status = JobStatus.Failed,
                 Request = new CatchUpObserverPartitionRequest(_observerKey, _definitionStorage.State.Type, storedJobPartition, _jobPosition, [event_type])
                 {
-                    OwnershipEpoch = _claimEpoch
+                    OwnershipEpoch = HeldEpoch
                 }
             };
             _jobStorage.GetJob(job.Id).Returns(Catch<JobState, JobError>.Success(job));
@@ -73,5 +74,11 @@ public class an_observer_with_a_stored_catch_up_hold : an_observer_with_subscrip
             .Returns(EventSequenceNumber.Unavailable);
         await Crash();
         _observer.SetSubscription(subscription);
+    }
+
+    protected async Task RouteAndSettle()
+    {
+        await _observer.TransitionTo<Routing>();
+        await _silo.TimerRegistry.FireAllAsync();
     }
 }

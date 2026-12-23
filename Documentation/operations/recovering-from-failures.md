@@ -23,6 +23,7 @@ Resolve the cause before restarting processing. A transient dependency failure m
 | One partition's state needs rebuilding | [Replay partition](/cli/chronicle/observers/#replay-partition) | Processes that partition's history from its first event. Other partitions are not rebuilt. |
 | A logic change requires rebuilding all partitions | [Full observer replay](/cli/chronicle/observers/#replay) | Processes history across the observer. The wider scope can repeat work that was already correct. |
 | A partition has exhausted its retry budget | [Clear partition quarantine](/cli/chronicle/observers/#clear-partition-quarantine) | Resets its retry budget, keeps attempt history and, by default, starts a retry. It does not repair state. |
+| A partition failed because its catch-up stopped and Chronicle has no reliable position to continue from | [Replay partition](/cli/chronicle/observers/#replay-partition) | Processes the whole partition, including the events that were missed, and clears the failure. Clearing its quarantine instead does not deliver the missed events. |
 | The observer itself is quarantined | [Clear observer quarantine](/cli/chronicle/observers/#clear-quarantine) | Lets the observer resume, but leaves individually quarantined partitions quarantined. |
 
 For several failed partitions with the same resolved cause, [`retry-failed-partitions`](/cli/chronicle/observers/#retry-failed-partitions) requests recovery together. It requires Chronicle 19.80.0 or later and returns before recovery finishes. Inspect the remaining failures rather than treating the command result as completion.
@@ -30,6 +31,15 @@ For several failed partitions with the same resolved cause, [`retry-failed-parti
 Every operator command that changes an observer - replay, retry-failed-partitions, retry or replay of one partition, fast forward, and clearing the quarantine of an observer or a partition - is accepted as a job: the command returns at once, even while the observer is busy serving its client, and the job gives the request to the observer when it can. The replay command returns the id of that job; follow it with [`jobs get`](/cli/chronicle/jobs/). The commands that report an outcome (fast forward, retry of a partition, clearing the quarantine of a partition) report `Accepted`; what became of the request, such as an observer that is quarantined or replaying, or a partition that is not failed, is the result of the job and shows there as its failure reason. Repeating a command while its job is unfinished joins the job instead of creating another, also when two identical commands arrive together.
 
 Clearing partition quarantine requires Chronicle 19.29.0 or later. Use `--no-retry` if you want to clear it without requesting an immediate retry. Clearing either level of quarantine does not fix the cause. If both levels are quarantined, release the observer first, then address its partitions.
+
+### Partitions reported as failed after an upgrade
+
+After upgrading directly from an older version, a partition can be listed as failed because its catch-up stopped and Chronicle has no reliable position to continue from. This concerns only state that was saved while a catch-up was unfinished:
+
+- Before 19.115.0: any partition that an observer catch-up was holding when Chronicle stopped.
+- Before 19.124.0: a partition whose own catch-up had failed, was lost or had not started its work yet. One that was stopped while running continues after the upgrade.
+
+To avoid this, let running catch-ups finish before you stop the old version. Otherwise, [replay each listed partition](/cli/chronicle/observers/#replay-partition). The replay handles all events of that partition again, so a reactor can repeat its side effects. Clearing the partition's quarantine does not deliver the missed events.
 
 ### Replay and side effects
 

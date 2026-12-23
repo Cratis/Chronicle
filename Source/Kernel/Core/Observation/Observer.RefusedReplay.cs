@@ -115,6 +115,7 @@ public partial class Observer
     {
         Skips.Reset();
         _pendingPartitionReplays.Clear();
+        _ownerlessCatchUps.Clear();
         State = State with
         {
             IsReplaying = false,
@@ -139,9 +140,11 @@ public partial class Observer
         logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
     }
 
-    async Task QuarantineRefusedPartitionWithoutPosition(Key partition)
+    Task QuarantineRefusedPartitionWithoutPosition(Key partition) =>
+        QuarantinePartitionWithoutPosition(partition, "Refused legacy partition replay has no persisted held-back position. The unchanged sink cannot be caught up safely; reconcile the sink and select a recovery position before clearing partition quarantine.");
+
+    async Task QuarantinePartitionWithoutPosition(Key partition, string reason)
     {
-        const string reason = "Refused legacy partition replay has no persisted held-back position. The unchanged sink cannot be caught up safely; reconcile the sink and select a recovery position before clearing partition quarantine.";
         await _alertMutationLock.WaitAsync();
         try
         {

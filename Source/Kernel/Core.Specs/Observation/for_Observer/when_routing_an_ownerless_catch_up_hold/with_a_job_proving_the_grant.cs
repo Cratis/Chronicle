@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Observation.Jobs;
-using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_routing_an_ownerless_catch_up_hold;
 
@@ -10,7 +9,7 @@ public class with_a_job_proving_the_grant : given.an_observer_with_a_stored_catc
 {
     Task Establish() => RestoreStoredHold(_grantPosition, _partition);
 
-    Task Because() => _observer.TransitionTo<Routing>();
+    Task Because() => RouteAndSettle();
 
     [Fact] void should_start_catch_up_from_the_position_in_the_job_request() =>
         _jobsManager.Received(1).Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(

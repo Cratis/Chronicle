@@ -290,20 +290,35 @@ public partial class Observer
             try
             {
                 var result = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetOutstandingJobs();
-                if (!result.TryGetResult(out var jobs)) return new HashSet<Key>();
+                if (!result.TryGetResult(out var jobs)) return HoldsRegisteredByObserverCatchUp();
                 if (version != CurrentPartitionHoldsVersion()) continue;
 
                 var owned = jobs.PartitionsHeldBy<CatchUpObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State);
-                return partitions.Where(partition => !owned.Contains(partition)).ToHashSet();
+                return partitions.Where(partition => !owned.Contains(partition) && !_ownerlessCatchUps.Contains(partition)).ToHashSet();
             }
             catch (Exception)
             {
-                return new HashSet<Key>();
+                return HoldsRegisteredByObserverCatchUp();
             }
         }
 
-        return new HashSet<Key>();
+        return HoldsRegisteredByObserverCatchUp();
     }
+
+    /// <summary>
+    /// Finds the partitions held for the observer-wide catch-up from the claims alone, for when its jobs can not be looked up.
+    /// </summary>
+    /// <returns>The held partitions without a partition catch-up of their own; empty when the claims can not tell.</returns>
+    /// <remarks>
+    /// Keeping these holds after the catch-up has handed over would make them look like lost partition catch-ups, and every
+    /// one of them would be recorded as failed although nothing is missing (#7054).
+    /// </remarks>
+    HashSet<Key> HoldsRegisteredByObserverCatchUp() =>
+        _claimsTrusted && _shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverCatchUp }
+            ? State.CatchingUpPartitions
+                .Where(partition => _shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionCatchUp && !_ownerlessCatchUps.Contains(partition))
+                .ToHashSet()
+            : [];
 
     async Task HandOverCaughtUpJob(JobId jobId, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber)
     {

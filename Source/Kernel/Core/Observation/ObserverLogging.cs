@@ -196,6 +196,21 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is catching up events and cannot accept new events to handle")]
     internal static partial void PartitionCatchingUpCannotHandleNewEvents(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Error, "The catch-up of partition {Partition} has no outstanding job and no reliable position to continue from (its claim names {ClaimPosition}, which can be too late). The partition is recorded as failed; replay it to handle all its events")]
+    internal static partial void OwnerlessCatchUpHasNoReliablePosition(this ILogger<Observer> logger, Key partition, EventSequenceNumber claimPosition);
+
+    [LoggerMessage(LogLevel.Warning, "Keeping {Held} partitions held for a catch-up without an outstanding job, because what they have to continue from could not be read. The next routing tries again")]
+    internal static partial void KeepingOwnerlessCatchUpHolds(this ILogger<Observer> logger, int held);
+
+    [LoggerMessage(LogLevel.Warning, "Settling partitions held for a catch-up without an outstanding job failed. They stay held and the next routing tries again")]
+    internal static partial void SettlingOwnerlessCatchUpsFailed(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} releases partition {Partition}, which its observer-wide catch-up had registered, because that catch-up has no outstanding job. Catch-up starts again from the shared cursor; events of the partition before that cursor that were not handled are not delivered")]
+    internal static partial void ReleasingHoldRegisteredByObserverCatchUp(this ILogger<Observer> logger, ObserverId observerId, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read job {JobId} that replayed partition {Partition}, so the partition stays failed. Replay it again")]
+    internal static partial void FailedReadingReplayJobForFailureWithoutPosition(this ILogger<Observer> logger, Exception exception, Key partition, JobId jobId);
+
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is not starting catch up job because it is a failing partition")]
     internal static partial void PartitionToCatchUpIsFailing(this ILogger<Observer> logger, Key partition);
 

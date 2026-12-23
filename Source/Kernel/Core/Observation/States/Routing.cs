@@ -95,7 +95,7 @@ public class Routing(
         logger.TailEventSequenceNumbers(_tailEventSequenceNumber, _nextUnhandledEventSequenceNumber);
 
         // A partition's own outstanding job keeps its hold, including while draining (#5379).
-        // Ownerless holds are released; re-issuing them needs a claim resume position (DR0018 increment 4).
+        // The observer settles ownerless catch-up holds outside this turn (#7054); other ownerless holds are released.
         state = await KeepOwnedPartitionHolds(state);
 
         return await EvaluateState(state);
@@ -163,7 +163,8 @@ public class Routing(
         var ownedReplay = jobs.PartitionsHeldBy<ReplayObserverPartitionRequest>(observerKey, now, state);
         var ownerlessCatchUp = catchingUp.Where(partition => !ownedCatchUp.Contains(partition)).ToArray();
         var ownerlessReplay = replaying.Where(partition => !ownedReplay.Contains(partition)).ToArray();
-        var releasedCatchUp = ownerlessCatchUp.Count(state.CatchingUpPartitions.Remove);
+        var takenOver = (StateMachine as Observer)?.TakeOverOwnerlessCatchUps(state, ownerlessCatchUp) ?? [];
+        var releasedCatchUp = ownerlessCatchUp.Except(takenOver).Count(state.CatchingUpPartitions.Remove);
         var released = releasedCatchUp + ownerlessReplay.Count(state.ReplayingPartitions.Remove);
         if (releasedCatchUp > 0) (StateMachine as Observer)?.QueueRecoveriesReleasedByCatchUp();
 
