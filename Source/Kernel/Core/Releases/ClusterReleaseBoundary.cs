@@ -74,10 +74,10 @@ public static class ClusterReleaseBoundary
     /// </summary>
     /// <remarks>
     /// An earlier silo reads a reference as an event without content, so references are stored only while every silo runs a
-    /// release at or after this one; the releases can differ. The lowest prerelease of 19.273.0 is used, so that the prerelease images
+    /// release at or after this one; the releases can differ. The lowest prerelease of 19.274.0 is used, so that the prerelease images
     /// continuous integration builds before the release also reach it.
     /// </remarks>
-    public static readonly SemanticVersion ProjectionFutureReferences = new(19, 273, 0, "0");
+    public static readonly SemanticVersion ProjectionFutureReferences = new(19, 274, 0, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
