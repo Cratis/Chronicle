@@ -16,6 +16,7 @@ public static class JsonSchemaCompatibilityExtensions
     const string FormatKey = "format";
     const string DetailsKey = "details";
     const string DialectKey = "$schema";
+    const string RequiredKey = "required";
     static readonly string[] _protectionKeys = ["compliance", "security"];
     static readonly string[] _annotationKeywords = ["title", "description", "deprecated", "examples", "$comment", "contentEncoding", JsonSchemaAnnotations.AddedInPlace];
 
@@ -32,7 +33,7 @@ public static class JsonSchemaCompatibilityExtensions
     /// <returns>Whether the schemas are compatible.</returns>
     /// <remarks>
     /// Annotation-only keywords (title, description, deprecated, examples, $comment, contentEncoding), a root $schema marker the clients write when the other schema has none, the free-text details of protection metadata,
-    /// nullable format markers, growing or renamed enumerations and default-only property refinements are tolerated.
+    /// nullable format markers, the order of required members, growing or renamed enumerations and default-only property refinements are tolerated.
     /// Annotations are ignored only at schema declarations, never in payload data or property names.
     /// Protection metadata may be added, but existing metadata may not be removed or changed.
     /// Other changes require a new generation. Default-only refinements work in both directions for rolling upgrades.
@@ -60,6 +61,8 @@ public static class JsonSchemaCompatibilityExtensions
         StripUnmatchedClientDialect(storedNode, generatedNode);
         StripProtectionDetails(storedNode);
         StripProtectionDetails(generatedNode);
+        SortRequiredMembers(storedNode);
+        SortRequiredMembers(generatedNode);
         var tolerated = DefaultOnlyPropertyRefinement.EraseCompatibleDifferences(storedNode, generatedNode) &&
             TryEraseCompatibleEnumerations(storedNode, generatedNode);
         if (tolerated && JsonNode.DeepEquals(storedNode, generatedNode))
@@ -78,7 +81,7 @@ public static class JsonSchemaCompatibilityExtensions
     /// <param name="stored">The stored schema JSON.</param>
     /// <param name="incoming">The incoming schema JSON.</param>
     /// <returns>Whether the schemas differ only by annotations.</returns>
-    /// <remarks>Ignores title, description, deprecated, examples, $comment and contentEncoding at schema declarations, and a root $schema marker the clients write when the other schema has none, never in payload data or property names.</remarks>
+    /// <remarks>Ignores title, description, deprecated, examples, $comment and contentEncoding at schema declarations, and a root $schema marker the clients write when the other schema has none, never in payload data or property names. The order of required members is ignored as well.</remarks>
     public static bool EqualsIgnoringAnnotations(string stored, string incoming)
     {
         var storedNode = JsonNode.Parse(stored);
@@ -86,6 +89,8 @@ public static class JsonSchemaCompatibilityExtensions
         StripAnnotations(storedNode);
         StripAnnotations(incomingNode);
         StripUnmatchedClientDialect(storedNode, incomingNode);
+        SortRequiredMembers(storedNode);
+        SortRequiredMembers(incomingNode);
         return JsonNode.DeepEquals(storedNode, incomingNode);
     }
 
@@ -280,6 +285,17 @@ public static class JsonSchemaCompatibilityExtensions
             ? Locate(previousChild, incomingChild, $"{path}/{key.Replace("~", "~0").Replace("/", "~1")}")
             : new(path, key);
     }
+
+    // The order of the required members has no meaning, so both sides are compared in the same order.
+    static void SortRequiredMembers(JsonNode? node) => DefaultOnlyPropertyRefinement.Normalize(node, schema =>
+    {
+        if (schema[RequiredKey] is JsonArray { Count: > 1 } members)
+        {
+            schema[RequiredKey] = new JsonArray([.. members
+                .OrderBy(JsonValues.Canonical, StringComparer.Ordinal)
+                .Select(member => member?.DeepClone())]);
+        }
+    });
 
     static bool TryEraseCompatibleEnumerations(JsonNode? stored, JsonNode? generated)
     {
