@@ -14,6 +14,7 @@ public class when_the_release_floor_exposes_references : Specification
     ProjectionFutures _grain;
     ProjectionFuturesSnapshot _below;
     ProjectionFuturesSnapshot _mixed;
+    bool[] _deliveredForms;
     ProjectionFuturesSnapshot _after;
 
     async Task Establish()
@@ -30,6 +31,7 @@ public class when_the_release_floor_exposes_references : Specification
         _below = await _grain.GetFuturesIfChanged(null);
         ReachFloor();
         _mixed = await _grain.GetFuturesIfChanged(_below.Stamp);
+        _deliveredForms = [.. _mixed.Futures!.Select(future => future.IsReference)];
         await _grain.ResolveFuture(_mixed.Futures!.Single(future => !future.IsReference).Id);
         _after = await _grain.GetFuturesIfChanged(_mixed.Stamp);
     }
@@ -37,7 +39,7 @@ public class when_the_release_floor_exposes_references : Specification
     void Destroy() => _telemetry.Dispose();
 
     [Fact] void should_still_read_the_old_form_below_the_floor() => _below.Futures!.Single().ParentKey.Value.ShouldEqual("parent");
-    [Fact] void should_deliver_both_forms_at_the_floor() => _mixed.Futures!.Select(future => future.IsReference).ShouldEqual([false, true]);
+    [Fact] void should_deliver_both_forms_at_the_floor() => _deliveredForms.ShouldEqual([false, true]);
     [Fact] void should_remove_only_the_resolved_old_form() => _after.Futures!.Single().IsReference.ShouldBeTrue();
 
     void ReachFloor() => _releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ProjectionFutureReferences, 1)], 0, 0));

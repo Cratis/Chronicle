@@ -24,6 +24,7 @@ public class when_reading_the_routing_inputs_of_a_stored_reference : Specificati
         var child = Substitute.For<IProjection>();
         child.HasParent.Returns(true);
         child.Parent.Returns(parent);
+        child.Path.Returns(new ProjectionPath("children"));
         child.ChildProjections.Returns([]);
         child.ChildrenPropertyPath.Returns(new PropertyPath("children"));
         child.EventTypes.Returns([_childEventType]);

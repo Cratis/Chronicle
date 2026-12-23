@@ -47,6 +47,7 @@ public class when_a_released_future_has_erased_values : given.a_resolve_futures_
         var releases = Substitute.For<IClusterReleases>();
         releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ProjectionFutureReferences, 1)], 0, 0));
         var removed = false;
+        _projectionFutures = Substitute.For<IProjectionFutures>();
         _projectionFutures.GetFuturesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(_ => new ProjectionFuturesSnapshot(
             new ProjectionFuturesStamp(Guid.Empty, removed ? 2 : 1), removed ? [] : [reference], removed ? 0 : 1));
         _projectionFutures.ResolveFuture(reference.Id).Returns(_ =>
