@@ -104,7 +104,7 @@ public class ReactorObserverSubscriber(
         var tcs = new TaskCompletionSource<ObserverSubscriberResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            reactorMediator.OnNext(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, partition, events, tcs, context.RemainingDeliveryTime(_clock), context.Origin);
+            reactorMediator.OnNext(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, partition, events, tcs, context.RemainingDeliveryTime(_clock), context.Origin, context.TraceParent);
             var result = await deliveryWait.For(tcs.Task, result => result, context);
             return result.ResumingDeferralWithin(events);
         }
@@ -150,7 +150,7 @@ public class ReactorObserverSubscriber(
         var completions = batches.ToDictionary(_ => _.Partition, _ => new TaskCompletionSource<ObserverSubscriberResult>(TaskCreationOptions.RunContinuationsAsynchronously));
         try
         {
-            reactorMediator.OnNextPage(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, batches, completions, context.RemainingDeliveryTime(_clock), context.Origin);
+            reactorMediator.OnNextPage(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, batches, completions, context.RemainingDeliveryTime(_clock), context.Origin, context.TraceParent);
             var results = await deliveryWait.For(Task.WhenAll(completions.Select(async _ => (_.Key, Result: await _.Value.Task))), answers => answers.Length > 0 ? answers[0].Result : ObserverSubscriberResult.Ok(EventSequenceNumber.Unavailable), context);
             return new(batches.ToDictionary(_ => _.Partition, _ => results.First(r => r.Key.Equals(_.Partition)).Result.ResumingDeferralWithin(_.Events)));
         }

@@ -12,6 +12,8 @@ public sealed class RecordingLogger : ILogger<EventStoreSubscriptionsManager>
 
     public IReadOnlyList<(LogLevel Level, string Message, Exception? Exception)> Failures => [.. _entries.Where(_ => _.Exception is not null)];
 
+    public IReadOnlyList<string> Warnings => [.. _entries.Where(_ => _.Level == LogLevel.Warning).Select(_ => _.Message)];
+
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
 

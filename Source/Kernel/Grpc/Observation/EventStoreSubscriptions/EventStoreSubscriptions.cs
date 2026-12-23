@@ -13,6 +13,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Grpc.Core;
@@ -37,6 +38,7 @@ namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
 /// <param name="httpContextAccessor">The current request accessor.</param>
 /// <param name="proof">The kernel proof service that binds a subscription's creator to its registration.</param>
 /// <param name="logger">The logger for reporting subscriptions that were not ready in time.</param>
+/// <param name="clusterReleases">The releases of the silos serving subscriptions.</param>
 internal sealed partial class EventStoreSubscriptions(
     IGrainFactory grainFactory,
     IStorage storage,
@@ -44,7 +46,8 @@ internal sealed partial class EventStoreSubscriptions(
     IEventSerializer serializer,
     IHttpContextAccessor? httpContextAccessor = null,
     IKernelEventProof? proof = null,
-    ILogger<EventStoreSubscriptions>? logger = null) : ContractIEventStoreSubscriptions
+    ILogger<EventStoreSubscriptions>? logger = null,
+    IClusterReleases? clusterReleases = null) : ContractIEventStoreSubscriptions
 {
     static readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
 
@@ -342,7 +345,7 @@ internal sealed partial class EventStoreSubscriptions(
         new(target, serializer, options.Value.Authentication.EnforceStoreEntitlements ? proof : null);
 
     EventStoreSubscriptionReadiness ReadinessFor(EventStoreName targetName, IEventStoreStorage target, EventStoreSubscriptionHistory history) =>
-        new(target, history, new EventStoreSubscriptionObservers(grainFactory, targetName));
+        new(target, history, new EventStoreSubscriptionObservers(grainFactory, targetName), EventStoreSubscriptionsFloor.IsReached(clusterReleases));
 
     async Task<EventSequenceNumber> AppendRegistration(
         string targetEventStore,

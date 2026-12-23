@@ -31,7 +31,11 @@ internal sealed class CommittedSubscriptionEvents
         Serializer.Deserialize(Arg.Any<AppendedEvent>()).Returns(call => _content[call.Arg<AppendedEvent>().Context.SequenceNumber]);
         Store = store.EventStoreSubscriptions;
         Store.GetAll().Returns(_ => _definitions.Values.ToArray());
-        Store.Get(Arg.Any<EventStoreSubscriptionId>()).Returns(call => _definitions.GetValueOrDefault(call.Arg<EventStoreSubscriptionId>()));
+        Store.Get(Arg.Any<EventStoreSubscriptionId>()).Returns(call =>
+        {
+            OnGet?.Invoke();
+            return _definitions.GetValueOrDefault(call.Arg<EventStoreSubscriptionId>());
+        });
         Store.Save(Arg.Any<EventStoreSubscriptionDefinition>()).Returns(call =>
         {
             var definition = call.Arg<EventStoreSubscriptionDefinition>();
@@ -51,6 +55,7 @@ internal sealed class CommittedSubscriptionEvents
     internal IEventStoreSubscriptionDefinitionsStorage Store { get; }
     internal EventStoreName Name { get; }
     internal Action<EventStoreSubscriptionDefinition>? OnSave { get; set; }
+    internal Action? OnGet { get; set; }
     internal bool FailRead { get; set; }
 
     internal int SystemSequenceReads => _sequence.ReceivedCalls().Count();

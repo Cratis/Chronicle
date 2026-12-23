@@ -15,8 +15,8 @@ internal sealed class MongoReplicaSetWait(TimeProvider? timeProvider = null) : I
     /// <summary>
     /// Starts MongoDB and records replica-set initialization, accepting AlreadyInitialized (code 23).
     /// </summary>
-    internal const string StartupCommand = "mongod --replSet rs0 --bind_ip_all > /proc/1/fd/1 2>/proc/1/fd/2 & " +
-        "until mongosh --quiet --eval 'db.adminCommand(\"ping\")' >/dev/null 2>&1; do sleep 0.1; done; " +
+    internal const string StartupCommand = "mongod --replSet rs0 --bind_ip_all & mongod_pid=$!; " +
+        "until mongosh --quiet --eval 'db.adminCommand(\"ping\")' >/dev/null 2>&1; do kill -0 \"$mongod_pid\" 2>/dev/null || { echo 'mongod exited before it was ready.' >&2; exit 1; }; sleep 0.1; done; " +
         "mongosh --quiet --eval 'try { " +
         "const result = rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"localhost:27017\"}]}); printjson(result); " +
         "if (result.ok !== 1 && result.code !== 23) quit(1); " +
