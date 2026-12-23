@@ -32,16 +32,17 @@ public static class ProjectionFuturesConverters
             EventTypeId = future.Event.Context.EventType.Id.Value,
             EventTypeGeneration = future.Event.Context.EventType.Generation.Value,
             EventSourceId = future.Event.Context.EventSourceId.Value,
-            EventContentJson = JsonSerializer.Serialize(future.Event.Content, jsonSerializerOptions),
-            EventContextJson = JsonSerializer.Serialize(future.Event.Context, jsonSerializerOptions),
+            EventContentJson = future.IsReference ? "{}" : JsonSerializer.Serialize(future.Event.Content, jsonSerializerOptions),
+            EventContextJson = future.IsReference ? null : JsonSerializer.Serialize(future.Event.Context, jsonSerializerOptions),
             ParentPath = future.ParentPath.Path,
             ChildPath = future.ChildPath.Path,
             IdentifiedByProperty = future.IdentifiedByProperty.Path,
             ParentIdentifiedByProperty = future.ParentIdentifiedByProperty.Path,
-            ParentKeyJson = JsonSerializer.Serialize(future.ParentKey.Value, jsonSerializerOptions),
-            CanonicalParentKey = future.CanonicalParentKey,
-            ParentKeyHash = ProjectionFutureParentKeyHash.Compute(future.ParentPath.Path, future.CanonicalParentKey),
-            Created = future.Created
+            ParentKeyJson = future.IsReference ? "null" : JsonSerializer.Serialize(future.ParentKey.Value, jsonSerializerOptions),
+            CanonicalParentKey = future.IsReference ? null : future.CanonicalParentKey,
+            ParentKeyHash = future.IsReference ? null : ProjectionFutureParentKeyHash.Compute(future.ParentPath.Path, future.CanonicalParentKey),
+            Created = future.Created,
+            State = future.IsReference ? ProjectionFutureEntity.PendingReferenceState : null
         };
 
     /// <summary>
@@ -76,7 +77,8 @@ public static class ProjectionFuturesConverters
             new Key(parentKeyValue, ArrayIndexers.NoIndexers),
             entity.Created)
         {
-            CanonicalParentKey = entity.CanonicalParentKey
+            CanonicalParentKey = entity.CanonicalParentKey,
+            IsReference = ProjectionFutureEntity.IsReference(entity.State)
         };
     }
 }

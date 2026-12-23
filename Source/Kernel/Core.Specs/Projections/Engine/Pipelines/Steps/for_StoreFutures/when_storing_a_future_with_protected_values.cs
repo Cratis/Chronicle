@@ -1,10 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Releases;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_StoreFutures;
 
@@ -17,6 +19,9 @@ public class when_storing_a_future_with_protected_values : given.a_store_futures
 
     void Establish()
     {
+        var releases = Substitute.For<IClusterReleases>();
+        releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ProjectionFutureReferences, 1)], 0, 0));
+        _step = new StoreFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _logger) { ClusterReleases = releases };
         var future = CreateFuture();
         _context.AddDeferredFuture(future with
         {
@@ -34,7 +39,7 @@ public class when_storing_a_future_with_protected_values : given.a_store_futures
     async Task Because() => await _step.Perform(_projection, _context);
 
     [Fact] void should_not_store_the_released_event_content() => ((IDictionary<string, object?>)_stored.Event.Content).ShouldBeEmpty();
-    [Fact] void should_not_store_the_subject() => _stored.Event.Context.Subject.Value.ShouldNotEqual(Subject);
+    [Fact] void should_not_store_the_subject() => _stored.Event.Context.Subject.ShouldEqual(EventContext.Empty.Subject);
     [Fact] void should_not_store_the_protected_parent_key() => _stored.ParentKey.Value.ShouldBeNull();
     [Fact] void should_not_store_the_canonical_protected_parent_key() => _stored.CanonicalParentKey.ShouldBeNull();
 }

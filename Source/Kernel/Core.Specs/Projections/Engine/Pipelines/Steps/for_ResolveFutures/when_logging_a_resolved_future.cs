@@ -28,6 +28,6 @@ public class when_logging_a_resolved_future : given.a_resolve_futures_step_over_
     {
         var entries = _logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).ToArray();
         entries.ShouldNotBeEmpty();
-        entries.ShouldAllBe(call => !call.GetArguments()[2]!.ToString()!.Contains(Parent, StringComparison.Ordinal));
+        entries.Any(call => call.GetArguments()[2]!.ToString()!.Contains(Parent, StringComparison.Ordinal)).ShouldBeFalse();
     }
 }

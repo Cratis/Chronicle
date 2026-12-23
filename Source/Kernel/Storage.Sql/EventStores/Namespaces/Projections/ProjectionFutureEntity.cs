@@ -15,6 +15,11 @@ public class ProjectionFutureEntity
     /// </summary>
     public const int ParkedState = 1;
 
+    internal const int PendingReferenceState = 2;
+    internal const int ParkedReferenceState = 3;
+
+    internal static bool IsReference(int? state) => state is PendingReferenceState or ParkedReferenceState;
+
     /// <summary>
     /// Gets or sets the unique identifier for the future.
     /// </summary>

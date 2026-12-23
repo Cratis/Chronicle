@@ -36,6 +36,7 @@ public class a_projection_with_generations : Specification
     protected IEventSequenceStorage _sequence;
     protected EventTypeSchema[] _schemas;
     protected IEventGenerationRelease _release;
+    protected IEventCompliance _eventCompliance;
     protected IProjection _projection;
     protected ExpandoObject _state;
 
@@ -45,6 +46,11 @@ public class a_projection_with_generations : Specification
         _sequence = Substitute.For<IEventSequenceStorage>();
         storage.GetEventStore("store").GetNamespace("namespace").GetEventSequence(EventSequenceId.Log).Returns(_sequence);
         _release = Substitute.For<IEventGenerationRelease>();
+        _eventCompliance = Substitute.For<IEventCompliance>();
+        _eventCompliance.Release(Arg.Any<AppendedEvent>(), Arg.Any<JsonSchema>()).Returns(call => call.Arg<AppendedEvent>());
+        _eventCompliance.ReleaseReportingErasure(Arg.Any<AppendedEvent>(), Arg.Any<JsonSchema>()).Returns(call => call.Arg<AppendedEvent>());
+        _eventCompliance.ReleaseJoinHistory(Arg.Any<AppendedEvent>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
+            .Returns(call => call.Arg<AppendedEvent>());
         var formats = new TypeFormats();
         var keys = new KeyResolvers(NullLogger<KeyResolvers>.Instance);
         var values = new EventValueProviderExpressionResolvers(formats, NullLogger<EventValueProviderExpressionResolvers>.Instance);
@@ -56,7 +62,8 @@ public class a_projection_with_generations : Specification
             keys,
             storage,
             NullLogger<ProjectionFactory>.Instance,
-            eventGenerationRelease: _release);
+            eventGenerationRelease: _release,
+            eventCompliance: _eventCompliance);
         var schema = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{"id":{"type":"string"},"oldName":{"type":"string"},"newName":{"type":"string"},"joinId":{"type":"string"},"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"oldName":{"type":"string"},"newName":{"type":"string"}}}}}}
             """);
@@ -65,6 +72,10 @@ public class a_projection_with_generations : Specification
             {"type":"object","properties":{"name":{"type":"string"},"key":{"type":"string"},"parent":{"type":"string"}}}
             """);
         _schemas = [new(_first, EventTypeOwner.Client, EventTypeSource.Code, eventSchema), new(_second, EventTypeOwner.Client, EventTypeSource.Code, eventSchema)];
+        var eventTypes = storage.GetEventStore("store").EventTypes;
+        eventTypes.GetDefinition(_second.Id).Returns(new EventTypeDefinition(_second.Id, EventTypeOwner.Client, false,
+            [new EventTypeGenerationDefinition(_second.Generation, eventSchema)], []));
+        eventTypes.GetFor(Arg.Any<IEnumerable<EventType>>()).Returns(call => _schemas.Where(schema => call.Arg<IEnumerable<EventType>>().Contains(schema.Type)).ToArray());
         _definition = new(
             ProjectionOwner.Client,
             EventSequenceId.Log,

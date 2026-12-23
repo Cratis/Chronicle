@@ -43,9 +43,14 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
 
     static FilterDefinition<ProjectionFutureMongo> Pending { get; } = Builders<ProjectionFutureMongo>.Filter.Or(
         Builders<ProjectionFutureMongo>.Filter.Eq(f => f.State, null),
-        Builders<ProjectionFutureMongo>.Filter.Eq(f => f.State, 0));
+        Builders<ProjectionFutureMongo>.Filter.Eq(f => f.State, 0),
+        Builders<ProjectionFutureMongo>.Filter.Eq(f => f.State, ProjectionFutureMongo.PendingReferenceState));
 
-    static FilterDefinition<ProjectionFutureMongo> Parked { get; } = Builders<ProjectionFutureMongo>.Filter.Eq(f => f.State, ProjectionFutureMongo.ParkedState);
+    static FilterDefinition<ProjectionFutureMongo> Parked { get; } = Builders<ProjectionFutureMongo>.Filter.In(f => f.State,
+        [ProjectionFutureMongo.ParkedState, ProjectionFutureMongo.ParkedReferenceState]);
+
+    static FilterDefinition<ProjectionFutureMongo> References { get; } = Builders<ProjectionFutureMongo>.Filter.In(f => f.State,
+        [ProjectionFutureMongo.PendingReferenceState, ProjectionFutureMongo.ParkedReferenceState]);
 
     /// <inheritdoc/>
     public async Task Save(ProjectionId projectionId, Concepts.Projections.ProjectionFuture future)
@@ -85,11 +90,15 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
 
         // Update only: never an upsert, so parking a future that was resolved elsewhere does not bring it back.
         var update = Builders<ProjectionFutureMongo>.Update
-            .Set(f => f.State, ProjectionFutureMongo.ParkedState)
             .Set(f => f.ParkedAt, at)
             .Set(f => f.ParkReason, reason.Value);
-
-        await _collection.UpdateOneAsync(filter, update, new UpdateOptions { IsUpsert = false });
+        var options = new UpdateOptions { IsUpsert = false };
+        var filters = Builders<ProjectionFutureMongo>.Filter;
+        var result = await _collection.UpdateOneAsync(filter & References, update.Set(f => f.State, ProjectionFutureMongo.ParkedReferenceState), options);
+        if (result.MatchedCount == 0)
+        {
+            await _collection.UpdateOneAsync(filter & filters.Not(References), update.Set(f => f.State, ProjectionFutureMongo.ParkedState), options);
+        }
     }
 
     /// <inheritdoc/>
@@ -104,16 +113,17 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
         await EnsureIndexes();
         var filter = Builders<ProjectionFutureMongo>.Filter.And(
             Builders<ProjectionFutureMongo>.Filter.Eq(f => f.ProjectionId, projectionId),
-            Builders<ProjectionFutureMongo>.Filter.In(f => f.Id, ids),
-            Parked);
+            Builders<ProjectionFutureMongo>.Filter.In(f => f.Id, ids));
 
         var update = Builders<ProjectionFutureMongo>.Update
-            .Unset(f => f.State)
             .Unset(f => f.ParkedAt)
             .Unset(f => f.ParkReason)
             .Set(f => f.Created, at);
 
-        await _collection.UpdateManyAsync(filter, update);
+        var filters = Builders<ProjectionFutureMongo>.Filter;
+        await _collection.UpdateManyAsync(filter & filters.Eq(f => f.State, ProjectionFutureMongo.ParkedReferenceState),
+            update.Set(f => f.State, ProjectionFutureMongo.PendingReferenceState));
+        await _collection.UpdateManyAsync(filter & filters.Eq(f => f.State, ProjectionFutureMongo.ParkedState), update.Unset(f => f.State));
     }
 
     /// <inheritdoc/>

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Releases;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
@@ -39,6 +40,9 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
         _logger = logger;
     }
 
+    /// <summary>Gets the release observations used to gate references.</summary>
+    internal IClusterReleases? ClusterReleases { get; init; }
+
     /// <inheritdoc/>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
     {
@@ -50,8 +54,10 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
         using var logScope = _logger.BeginFuturesScope(context.Event.Context, projection.Identifier);
 
         // Store any deferred futures that were created during processing
-        foreach (var future in context.DeferredFutures)
+        var useReferences = ProjectionFutureReferenceFloor.IsReached(ClusterReleases);
+        foreach (var deferred in context.DeferredFutures)
         {
+            var future = useReferences ? ProjectionFutureReference.From(deferred) : deferred;
             var pending = projection.GenerationDelivery == EventGenerationDelivery.Pinned
                 ? await _projectionFutures.AddPinnedFuture(future)
                 : await _projectionFutures.AddFuture(future);

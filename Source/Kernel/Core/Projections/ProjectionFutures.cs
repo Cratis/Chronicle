@@ -8,6 +8,7 @@ using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Orleans.Providers;
@@ -29,12 +30,13 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
     IList<ProjectionFuture>? _indexed;
     int _indexedCount;
     long _version;
+    bool _referencesVisible;
 
     ProjectionFuturesKey MetricsKey => _metricsKey ??= ProjectionFuturesKey.Parse(this.GetPrimaryKeyString());
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetFutures() =>
-        Task.FromResult<IEnumerable<ProjectionFuture>>(State.Futures);
+        Task.FromResult(VisibleFutures());
 
     /// <inheritdoc/>
     public async Task<IEnumerable<ProjectionFuture>> GetFuturesAwaiting(PropertyPath parentPath, Key parentKey, string? canonicalParentKey)
@@ -62,18 +64,18 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
             _version++;
         }
 
-        return State.Futures
+        return VisibleFutures()
             .Where(future => future.ParentPath.Path == parentPath.Path &&
-                KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value))
+                (future.IsReference || KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value)))
             .ToArray();
     }
 
     /// <inheritdoc/>
     public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known)
     {
+        var visible = VisibleFutures();
         var stamp = new ProjectionFuturesStamp(_activation, _version);
-        var futures = stamp == known ? null : (IEnumerable<ProjectionFuture>)State.Futures;
-        return Task.FromResult(new ProjectionFuturesSnapshot(stamp, futures, State.Futures.Count));
+        return Task.FromResult(new ProjectionFuturesSnapshot(stamp, stamp == known ? null : visible, visible.Count()));
     }
 
     /// <inheritdoc/>
@@ -150,6 +152,12 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
 
     async Task<int> AddFuture(ProjectionFuture future, bool pinned)
     {
+        if (future.IsReference && !RefreshReferenceVisibility())
+        {
+            // A membership change between the writer and this grain must not persist a reference below the floor.
+            throw new InvalidOperationException("The cluster cannot store projection future references yet.");
+        }
+
         EnsureIndexes();
         var sequenceNumber = future.Event.Context.SequenceNumber;
         var isDuplicate = pinned
@@ -182,6 +190,22 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         Record(static (recorder, key, futures) => recorder.Stored(key, futures));
         return State.Futures.Count;
     }
+
+    bool RefreshReferenceVisibility()
+    {
+        var visible = ProjectionFutureReferenceFloor.IsReached(ServiceProvider.GetService<IClusterReleases>());
+        if (_referencesVisible != visible)
+        {
+            _referencesVisible = visible;
+            _version++;
+        }
+
+        return visible;
+    }
+
+    IEnumerable<ProjectionFuture> VisibleFutures() => RefreshReferenceVisibility()
+        ? State.Futures
+        : State.Futures.Where(future => !future.IsReference).ToArray();
 
     void EnsureIndexes()
     {

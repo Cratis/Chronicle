@@ -37,4 +37,8 @@ public record ProjectionFuture(
     /// </summary>
     [Id(9)]
     public string? CanonicalParentKey { get; init; }
+
+    /// <summary>Gets whether the event must be read again from its sequence before resolving the future.</summary>
+    [Id(10)]
+    public bool IsReference { get; init; }
 }

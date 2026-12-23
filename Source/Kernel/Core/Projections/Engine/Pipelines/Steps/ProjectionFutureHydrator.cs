@@ -1,0 +1,84 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Storage.EventSequences;
+
+namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
+
+/// <summary>Releases referenced events, reading each sequence number at most once in a resolution pass.</summary>
+/// <param name="eventSequence">The storage for the projection event sequence.</param>
+/// <param name="cancellationToken">The cancellation token for the read.</param>
+internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequence, CancellationToken cancellationToken = default)
+{
+    readonly Dictionary<EventSequenceNumber, Task<AppendedEvent?>> _reads = [];
+    readonly Dictionary<(EventSequenceNumber, EventType), Task<AppendedEvent?>> _deliveries = [];
+
+    /// <summary>Reads and releases the referenced event, or returns null after a confirmed removal.</summary>
+    /// <param name="projection">The projection defining how to release the event.</param>
+    /// <param name="future">The reference to hydrate.</param>
+    /// <returns>The released event, if present.</returns>
+    internal Task<AppendedEvent?> Read(IProjection projection, ProjectionFuture future)
+    {
+        var reference = future.Event.Context;
+        var delivery = (reference.SequenceNumber, reference.EventType);
+        if (!_deliveries.TryGetValue(delivery, out var released))
+        {
+            released = Release(projection, reference);
+            _deliveries.Add(delivery, released);
+        }
+
+        return released;
+    }
+
+    async Task<AppendedEvent?> Release(IProjection projection, EventContext reference)
+    {
+        if (!_reads.TryGetValue(reference.SequenceNumber, out var read))
+        {
+            read = ReadStoredEvent(reference.SequenceNumber);
+            _reads.Add(reference.SequenceNumber, read);
+        }
+
+        var stored = await read;
+        if (stored is null || stored.Context.EventType.Id == GlobalEventTypes.Redaction)
+        {
+            return null;
+        }
+
+        if (stored.Context.EventType.Id != reference.EventType.Id || stored.Context.EventSourceId != reference.EventSourceId)
+        {
+            throw new InvalidOperationException("The stored event does not match the projection future reference.");
+        }
+
+        using var scope = new StoredFutureReleaseScope();
+        if (projection.GenerationDelivery == EventGenerationDelivery.Pinned)
+        {
+            return await projection.ReleaseEvent(reference.EventType, stored);
+        }
+
+        return projection is Projection { ReleaseCompatibilityFutureEvent: { } release }
+            ? await release(stored)
+            : throw new InvalidOperationException("No compatibility release is available for the projection future.");
+    }
+
+    async Task<AppendedEvent?> ReadStoredEvent(EventSequenceNumber sequenceNumber)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var cursor = await eventSequence.GetRange(sequenceNumber, sequenceNumber, cancellationToken: cancellationToken);
+        while (await cursor.MoveNext())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (cursor.Current.FirstOrDefault() is { } @event)
+            {
+                return @event;
+            }
+        }
+
+        // Some providers stop enumeration rather than throwing on cancellation.
+        cancellationToken.ThrowIfCancellationRequested();
+        return null;
+    }
+}

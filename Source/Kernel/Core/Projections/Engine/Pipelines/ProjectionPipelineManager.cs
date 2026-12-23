@@ -13,6 +13,7 @@ using Cratis.Chronicle.Projections.Engine.Graphs;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Projections.Generations;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Changes;
@@ -41,6 +42,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <param name="timeProvider">The <see cref="TimeProvider"/> used to schedule sweeps and judge idleness.</param>
 /// <param name="watchGates">The <see cref="IProjectionWatchGates"/> telling whether a projection is watched; without it no projection is considered watched.</param>
 /// <param name="futuresMetrics">The futures metrics recorder.</param>
+/// <param name="clusterReleases">The releases of the silos in the cluster.</param>
 [Singleton]
 public partial class ProjectionPipelineManager(
     IStorage storage,
@@ -54,7 +56,8 @@ public partial class ProjectionPipelineManager(
     [FromKeyedServices(WellKnown.MeterName)] IMeter<ProjectionPipelineManager>? meter = null,
     TimeProvider? timeProvider = null,
     IProjectionWatchGates? watchGates = null,
-    ProjectionFuturesMetrics? futuresMetrics = null) : IProjectionPipelineManager, ILifecycleParticipant<ISiloLifecycle>
+    ProjectionFuturesMetrics? futuresMetrics = null,
+    IClusterReleases? clusterReleases = null) : IProjectionPipelineManager, ILifecycleParticipant<ISiloLifecycle>
 {
     /// <summary>How often, at most, idle pipelines are looked for.</summary>
     internal static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(5);
@@ -408,7 +411,10 @@ public partial class ProjectionPipelineManager(
         var futuresKey = projectionFutures is ProjectionFuturesStore
             ? new ProjectionFuturesKey(generation?.ObserverId.Value ?? projection.Identifier.Value, eventStore, @namespace)
             : null;
-        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink, futuresMetrics, futuresKey);
+        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink, futuresMetrics, futuresKey)
+        {
+            ClusterReleases = futuresKey is null ? null : clusterReleases
+        };
 
         IEnumerable<ICanPerformProjectionPipelineStep> steps =
         [
@@ -418,7 +424,10 @@ public partial class ProjectionPipelineManager(
             new HandleEvent(replayScopedStorage, sink, loggerFactory.CreateLogger<HandleEvent>()),
             new VerifyFlatCompositeKey(),
             encryptChangeset,
-            new StoreFutures(futuresTracker, projectionFutures, loggerFactory.CreateLogger<StoreFutures>()),
+            new StoreFutures(futuresTracker, projectionFutures, loggerFactory.CreateLogger<StoreFutures>())
+            {
+                ClusterReleases = futuresKey is null ? null : clusterReleases
+            },
             resolveFuturesStep,
             new SaveChanges(projectionFutures, sink, changesetStorage, options.Value.ReadModels.GuardSinkWritesOnWatermark, loggerFactory.CreateLogger<SaveChanges>(), generation?.Destination)
             {

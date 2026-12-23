@@ -57,7 +57,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         {
             var key = eventValueProvider(@event);
             var willUseFallback = key is null;
-            logger.FromEventValueProviderWithFallback(key, willUseFallback);
+            logger.FromEventValueProviderWithFallback(willUseFallback);
 
             // If the value provider returns null (property not found in event), fall back to EventSourceId
             // This supports scenarios where an event is appended to the parent's EventSourceId
@@ -160,7 +160,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         PageKeyResolver.Parent(
             CreateKeyResolver(nameof(FromParentHierarchy), WithParentHistoryBound(async (eventSequenceStorage, sink, @event) =>
     {
-        logger.FromParentHierarchyEntry(@event.Context.EventType.Id.ToString(), @event.Context.EventSourceId.ToString(), @event.Context.SequenceNumber.Value);
+        logger.FromParentHierarchyEntry(@event.Context.EventType.Id.ToString(), @event.Context.SequenceNumber.Value);
 
         var parentKeyResult = await ResolveParentKey(parentKeyResolver, eventSequenceStorage, sink, @event);
         if (parentKeyResult is DeferredKey deferredParent)
@@ -169,7 +169,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var parentKey = (parentKeyResult as ResolvedKey)!.Key;
-        logger.FromParentHierarchyStart(projection.Path, projection.HasParent, parentKey.Value);
+        logger.FromParentHierarchyStart(projection.Path, projection.HasParent);
 
         if (!projection.HasParent)
         {
@@ -183,6 +183,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var key = (childKeyResult as ResolvedKey)!.Key;
+        StoredFutureKeyScope.Capture(@event, parentKey, key);
 
         // If the node identified by the child key was already created (by a different event known to this
         // projection, including its descendant collections' creators), resolve to that node's actual location
@@ -235,7 +236,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             if (existingChildRoot.TryGetValue(out var existingChildRootKey) &&
                 Equals(existingChildRootKey.Value?.ToString(), parentKey.Value!.ToString()))
             {
-                logger.FromParentHierarchyResolvedExistingChildBySink(childKeyValue, childLocationPath.Path, parentKey.Value);
+                logger.FromParentHierarchyResolvedExistingChildBySink(childLocationPath.Path);
                 return KeyResolverResult.Resolved(parentKey with { ArrayIndexers = new ArrayIndexers([new ArrayIndexer(projection.ChildrenPropertyPath, identifiedByProperty, childKeyValue)]) });
             }
         }
@@ -281,7 +282,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         var childrenPath = ResolvedCollectionPath.ForParent(projection, resolvedParentKey);
         var arrayIndexers = BuildArrayIndexers(resolvedParentKey, childrenPath, identifiedByProperty, key.Value);
 
-        logger.FromParentHierarchyResult(parentKey.Value, arrayIndexers.Count);
+        logger.FromParentHierarchyResult(arrayIndexers.Count);
 
         return KeyResolverResult.Resolved(parentKey with { ArrayIndexers = new ArrayIndexers(arrayIndexers) });
     })),
@@ -398,8 +399,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
 
         if (keyResult is not DeferredKey)
         {
-            var key = (keyResult as ResolvedKey)!.Key;
-            logger.FromParentHierarchyChildKey(key.Value, childrenPropertyPath, identifiedByProperty);
+            logger.FromParentHierarchyChildKey(childrenPropertyPath, identifiedByProperty);
         }
 
         return keyResult;
@@ -416,7 +416,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         PropertyPath identifiedByProperty,
         Key childKey)
     {
-        logger.FromParentHierarchyFindParentEventStart(@event.Context.EventType.Id.ToString(), @event.Context.EventSourceId.ToString(), parentKey.Value?.ToString() ?? "null");
+        logger.FromParentHierarchyFindParentEventStart(@event.Context.EventType.Id.ToString());
 
         var eventTypeMatchesParent = parentEventTypeIds.Any(id => id == @event.Context.EventType.Id);
         if (eventTypeMatchesParent)
@@ -450,7 +450,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             return viaChildCreation ?? new ParentEventResult(@event, null);
         }
 
-        logger.FromParentHierarchyLookupParentEvent(parentKey.Value?.ToString() ?? "null");
+        logger.FromParentHierarchyLookupParentEvent();
 
         // Try to find parent events and attempt to resolve each one
         // Continue trying if we encounter deferred resolutions
@@ -465,7 +465,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             return new ParentEventResult(parentEvent, null);
         }
 
-        logger.FromParentHierarchyNoParentEventFound(parentKey.Value?.ToString() ?? "null");
+        logger.FromParentHierarchyNoParentEventFound();
 
         // When the parent event cannot be found by the parent key (e.g., for nested events within
         // grandchild projections), resolve via the current projection's own creation event.
@@ -488,7 +488,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             return childCreationResult;
         }
 
-        logger.FromParentHierarchyChildCreationKeyNotResolved(projection.Path, childKey.Value, @event.Context.EventType.Id.ToString(), @event.Context.SequenceNumber.Value);
+        logger.FromParentHierarchyChildCreationKeyNotResolved(projection.Path, @event.Context.EventType.Id.ToString(), @event.Context.SequenceNumber.Value);
         logger.FromParentHierarchyFallingBackToSink();
 
         return await TryFindParentByFallback(parentProjection, sink, projection, identifiedByProperty, parentKey, @event, childKey);
@@ -623,9 +623,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             return null;
         }
 
-        logger.FromParentHierarchyResolvedViaChildCreationEvent(
-            creationEvent.Context.EventType.Id.ToString(),
-            resolvedKey.Key.Value?.ToString() ?? "null");
+        logger.FromParentHierarchyResolvedViaChildCreationEvent(creationEvent.Context.EventType.Id.ToString());
 
         return new ParentEventResult(null, KeyResolverResult.Resolved(resolvedKey.Key));
     }
@@ -652,7 +650,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             return null;
         }
 
-        logger.FromParentHierarchyAttemptingViaChildCreationEvent(eventSourceId);
+        logger.FromParentHierarchyAttemptingViaChildCreationEvent();
 
         var headSequenceNumber = await eventSequenceStorage.GetHeadSequenceNumber(creationEventTypes, eventSourceId);
         if (headSequenceNumber == EventSequenceNumber.Unavailable)
@@ -713,7 +711,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         AppendedEvent @event,
         Key childKey)
     {
-        logger.FromParentHierarchyTryFindByFallbackStart(parentProjection.Path, parentKey.Value?.ToString() ?? "null");
+        logger.FromParentHierarchyTryFindByFallbackStart(parentProjection.Path);
 
         // Prefer the root key. A hub ID from a separate child stream falls through to the child lookup on a miss.
         if (!parentProjection.HasParent && !parentProjection.ChildrenPropertyPath.IsSet && await sink.FindOrDefault(parentKey) is not null)
@@ -740,16 +738,16 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
                 ? projection.ChildrenPropertyPath + parentIdentifiedByProperty
                 : parentIdentifiedByProperty;
         }
-        logger.FromParentHierarchyLookupBySink(childPropertyPath.Path, parentKey.Value?.ToString() ?? "null");
+        logger.FromParentHierarchyLookupBySink(childPropertyPath.Path);
 
-        logger.FromParentHierarchySinkQuery(childPropertyPath.Path, parentKey.Value?.ToString() ?? "null");
-        var optionalRootKey = await FindParentRootInSink(sink, childPropertyPath, parentKey.Value!, @event);
+        logger.FromParentHierarchySinkQuery(childPropertyPath.Path);
+        var optionalRootKey = await FindParentRootInSink(sink, childPropertyPath, parentKey.Value, @event);
         if (optionalRootKey.TryGetValue(out var rootKey))
         {
-            logger.FromParentHierarchyFoundRootKeyBySink(rootKey.Value?.ToString() ?? "null");
+            logger.FromParentHierarchyFoundRootKeyBySink();
 
             var leaf = new ArrayIndexer(projection.ChildrenPropertyPath, identifiedByProperty, childKey.Value);
-            var hierarchyResult = await ResolveParentHierarchyFromSink(parentProjection, rootKey, sink, parentKey.Value!, leaf);
+            var hierarchyResult = await ResolveParentHierarchyFromSink(parentProjection, rootKey, sink, parentKey.Value, leaf);
             if (hierarchyResult is not null)
             {
                 return new ParentEventResult(null, KeyResolverResult.Resolved(hierarchyResult));
@@ -757,7 +755,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
         else
         {
-            logger.FromParentHierarchySinkDidNotFindRoot(childPropertyPath.Path, parentKey.Value?.ToString() ?? "null");
+            logger.FromParentHierarchySinkDidNotFindRoot(childPropertyPath.Path);
         }
 
         // No strategy located a writable path to the parent. Defer until the parent can be resolved.
@@ -792,7 +790,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         PropertyPath parentIdentifiedByProperty,
         Key parentKey)
     {
-        logger.FromParentHierarchyCreatingFuture(projection.Path, parentKey.Value?.ToString() ?? "null");
+        logger.FromParentHierarchyCreatingFuture(projection.Path);
 
         var futureId = ProjectionFutureId.New();
 
@@ -831,7 +829,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         object parentKeyValue,
         ArrayIndexer leaf)
     {
-        logger.ResolveParentHierarchyFromSinkStart(rootKey.Value, parentKeyValue, leaf.ArrayProperty.Path, leaf.IdentifierProperty.Path, leaf.Identifier);
+        logger.ResolveParentHierarchyFromSinkStart(leaf.ArrayProperty.Path, leaf.IdentifierProperty.Path);
 
         // A root or direct parent needs no ancestor identifiers. For deeper paths, the matched root holds those identifiers.
         var parents = parent.Parent?.HasParent == true || leaf.ArrayProperty.Segments.OfType<ArrayProperty>().Skip(2).Any()
@@ -843,7 +841,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var arrayIndexers = new ArrayIndexers(parents.Append(leaf));
-        logger.ResolveParentHierarchyFromSinkResult(arrayIndexers.Count, rootKey.Value);
+        logger.ResolveParentHierarchyFromSinkResult(arrayIndexers.Count);
         return rootKey with { ArrayIndexers = arrayIndexers };
     }
 
@@ -854,9 +852,9 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             logger.ResolvingKey(keyResolverName);
             return await keyResolver(eventSequenceStorage, sink, @event);
         }
-        catch (Exception ex)
+        catch
         {
-            logger.ErrorResolving(ex, keyResolverName);
+            logger.ErrorResolving(keyResolverName);
             throw;
         }
     };
