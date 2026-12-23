@@ -94,13 +94,6 @@ BODY_SNIPPETS = {
         IEventStore eventStore = default!;
         var threshold = 1_000m;
     """,
-    "sinks/index/register-sql-storage": """
-        ISiloBuilder siloBuilder = default!;
-        KernelStorageSql::Cratis.Chronicle.Configuration.ChronicleOptions options = new();
-    """,
-    "hosting/configuration/storage/in-memory": """
-        ISiloBuilder siloBuilder = default!;
-    """,
     # OrderSummary is declared globally by concepts/designing-read-models/constructor-may-not-run.
     "testing/read-models/scenario/strict-event-subscription": "",
     "testing/read-models/scenario/substitutions": "",

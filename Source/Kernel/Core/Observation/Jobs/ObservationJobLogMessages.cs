@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
@@ -23,6 +24,9 @@ internal static partial class ObservationJobLogMessages
 
     [LoggerMessage(LogLevel.Information, "Replay progress: {CompletedSteps}/{TotalSteps} partitions completed ({PercentComplete:F1}%). Last handled sequence number: {LastSequenceNumber}")]
     internal static partial void ReplayProgress(this ILogger<ReplayObserver> logger, int completedSteps, int totalSteps, double percentComplete, EventSequenceNumber lastSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "Replay job {JobId} for observer {ObserverId} in event store {EventStore}, namespace {Namespace} is held because earlier replay work may still be running. Before removing the job, stop or restart every silo that ran it")]
+    internal static partial void ReplayResumeHeld(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 
     [LoggerMessage(LogLevel.Information, "Replay job {JobId} for observer {ObserverId} was replaced by a newer replay; it does not run")]
     internal static partial void ReplacedReplaySkipsStart(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId);

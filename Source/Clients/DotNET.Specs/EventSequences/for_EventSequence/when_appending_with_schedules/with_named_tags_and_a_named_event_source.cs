@@ -8,6 +8,7 @@ namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_appending_with_
 public class with_named_tags_and_a_named_event_source : given.a_scheduled_append
 {
     static readonly DateTimeOffset _due = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
+    int _callTagEnumerations;
 
     Task Because()
     {
@@ -21,7 +22,8 @@ public class with_named_tags_and_a_named_event_source : given.a_scheduled_append
 
         return _eventSequence.AppendManyWithSchedules(
             [new EventForEventSourceId("vessel-1", "granted")],
-            [new ScheduledEvent("trial:vessel-1", _due, expired)]);
+            [new ScheduledEvent("trial:vessel-1", _due, expired)],
+            tags: CallTags());
     }
 
     [Fact]
@@ -34,5 +36,10 @@ public class with_named_tags_and_a_named_event_source : given.a_scheduled_append
     [Fact] void should_send_the_named_event_source() => _appendRequest.Schedules.Single().Event.EventSource.ShouldEqual("ShoppingCart");
     [Fact] void should_route_to_the_event_source_type_of_the_definition() => _appendRequest.Schedules.Single().Event.EventSourceType.ShouldEqual("ShoppingCart");
     [Fact] void should_route_to_the_named_stream() => _appendRequest.Schedules.Single().Event.EventStreamType.ShouldEqual("Items");
-    [Fact] void should_send_the_tags_of_the_scheduled_event() => _appendRequest.Schedules.Single().Event.Tags.ShouldContain("urgent");
+    [Fact] void should_send_the_scheduled_events_own_tags_followed_by_the_same_call_tags() => _appendRequest.Schedules.Single().Event.Tags.ToArray().ShouldEqual(["urgent", "call"]);
+
+    IEnumerable<string> CallTags()
+    {
+        yield return ++_callTagEnumerations == 1 ? "call" : "different";
+    }
 }
