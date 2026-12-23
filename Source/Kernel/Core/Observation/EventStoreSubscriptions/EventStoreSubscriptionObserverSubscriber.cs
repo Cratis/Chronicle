@@ -45,8 +45,10 @@ public class EventStoreSubscriptionObserverSubscriber(
     const string ForwardKeyPrefix = "event-store-subscription:";
 
     /// <summary>
-    /// The tail through which the history of a subscription without a published definition was not live. It can only become
-    /// live through a new lifecycle event, which moves the tail, so an unchanged tail makes reading the history again unnecessary.
+    /// The tail through which the history of a subscription without a published definition was not live. Only a new lifecycle
+    /// event makes it live, and that moves the tail, so an unchanged tail makes reading the history again unnecessary.
+    /// Changing an earlier event in place does not: a redaction never makes a registration live, and
+    /// <see cref="Sequences.SystemSequenceAppendRules"/> refuses revisions of these events.
     /// </summary>
     readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), EventSequenceNumber> _notLiveThrough = [];
 
