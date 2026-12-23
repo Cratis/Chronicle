@@ -23,6 +23,7 @@ public class and_the_job_cannot_be_started : given.a_coordinator
     }
 
     [Fact] void should_report_that_it_failed() => _result.IsSuccess.ShouldBeFalse();
+    [Fact] void should_say_that_it_is_tried_again() => _result.AsT1.ShouldContain("tried again");
     [Fact] void should_try_again() => StartedNames.ShouldContainOnly("A", "A");
     [Fact] void should_have_nothing_left_to_start() => _coordinator.HasPending.ShouldBeFalse();
 }

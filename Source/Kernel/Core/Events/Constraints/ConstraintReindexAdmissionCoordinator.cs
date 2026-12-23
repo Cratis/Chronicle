@@ -161,6 +161,7 @@ internal class ConstraintReindexAdmissionCoordinator(
 
         if (changes.Count == 0)
         {
+            _reportedRefusal = null;
             return;
         }
 
@@ -203,7 +204,8 @@ internal class ConstraintReindexAdmissionCoordinator(
             var started = await jobsManager.Start<IReindexConstraints, ReindexConstraintsRequest>(request with { Changes = outcome.ToStart });
             if (!started.TryGetResult(out var jobId))
             {
-                return Result<JobId, string>.Failed(started.Match(_ => string.Empty, error => error.ToString()));
+                var reason = started.Match(_ => string.Empty, error => $"{error}.");
+                return Result<JobId, string>.Failed(outcome.ToStart.Count > 0 ? $"{reason} The reindex is tried again." : reason);
             }
 
             startedJob = jobId;

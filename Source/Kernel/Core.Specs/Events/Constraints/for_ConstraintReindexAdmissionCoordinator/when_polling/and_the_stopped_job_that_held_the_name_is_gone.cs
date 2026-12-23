@@ -11,9 +11,9 @@ public class and_the_stopped_job_that_held_the_name_is_gone : given.a_coordinato
 
     async Task Establish()
     {
-        _definitions = [Definition("A", "changed")];
+        _definitions = [Definition("A")];
         Job(JobStatus.Stopped, RequestFor(Definition("A")));
-        await _coordinator.Request(RequestFor(Definition("A", "changed")));
+        await _coordinator.Request(RequestFor(Definition("A")));
         await _coordinator.Poll();
         _startedWhileHeld = _started.Count;
         _jobs.Clear();

@@ -12,7 +12,8 @@ using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
-using Cratis.Chronicle.Storage.EventSequences;
+using static KernelCore::Cratis.Chronicle.Jobs.JobsManagerExtensions;
+using static KernelCore::Cratis.Chronicle.Observation.JobsManagerExtensions;
 using ConstraintName = Cratis.Chronicle.Concepts.Events.Constraints.ConstraintName;
 using ConstraintsGrain = KernelCore::Cratis.Chronicle.Events.Constraints.IConstraints;
 using context = Cratis.Chronicle.Kernel.Integration.Events.Constraints.when_a_constraint_definition_changes_during_a_running_reindex.context;
@@ -113,8 +114,8 @@ public class when_a_constraint_definition_changes_during_a_running_reindex(conte
                     Definition(_c, _claimedByC, "email")
                 ]);
 
-                var jobs = KernelCore::Cratis.Chronicle.Jobs.JobsManagerExtensions.GetJobsManager(GrainFactory, eventStore, Concepts.EventStoreNamespaceName.Default);
-                var outstanding = await KernelCore::Cratis.Chronicle.Observation.JobsManagerExtensions.GetOutstandingJobsOf<KernelCore::Cratis.Chronicle.Events.Constraints.IReindexConstraints>(jobs);
+                var jobs = GrainFactory.GetJobsManager(eventStore, Concepts.EventStoreNamespaceName.Default);
+                var outstanding = await jobs.GetOutstandingJobsOf<KernelCore::Cratis.Chronicle.Events.Constraints.IReindexConstraints>();
                 ActiveJobsHoldingTheConstraint = outstanding.Count(job =>
                     job.Request is KernelCore::Cratis.Chronicle.Events.Constraints.ReindexConstraintsRequest request &&
                     request.EventSequenceId == _sequenceId &&
