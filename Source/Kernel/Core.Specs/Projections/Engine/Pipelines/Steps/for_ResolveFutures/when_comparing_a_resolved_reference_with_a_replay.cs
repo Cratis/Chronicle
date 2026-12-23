@@ -49,13 +49,13 @@ public class when_comparing_a_resolved_reference_with_a_replay : given.deferred_
         var run = await CreateRun(ChildrenPath, new ProjectionFuturesStore(grain), _releases, _release);
         await Append(run, ReleasedChild());
         await run.Process(ReleasedChild());
-        (await grain.GetFutures()).Single().IsReference.ShouldBeTrue();
+        (await grain.GetFuturesWithReferences()).Single().IsReference.ShouldBeTrue();
 
         beforeRoot();
         await Append(run, _root);
         var context = await run.Process(_root);
 
-        (await grain.GetFutures()).ShouldBeEmpty();
+        (await grain.GetFuturesWithReferences()).ShouldBeEmpty();
         return string.Join(',', (await run.StoredChildren(context.Key)).Select(child => $"{child["id"]}={child["name"]}"));
     }
 

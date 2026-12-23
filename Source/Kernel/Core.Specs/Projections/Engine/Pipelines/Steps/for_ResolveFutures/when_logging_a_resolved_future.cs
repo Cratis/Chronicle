@@ -22,7 +22,7 @@ public class when_logging_a_resolved_future : given.a_resolve_futures_step_over_
 
     async Task Because() => await _step.Perform(_projection, _context);
 
-    [Fact] async Task should_have_resolved_the_future() => (await _grain.GetFutures()).ShouldBeEmpty();
+    [Fact] async Task should_have_resolved_the_future() => (await _grain.GetFuturesWithReferences()).ShouldBeEmpty();
 
     [Fact] void should_not_log_the_parent_key()
     {

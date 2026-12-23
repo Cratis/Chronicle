@@ -35,7 +35,7 @@ public class when_storing_a_future_with_protected_values : given.a_store_futures
             ParentKey = new Key(Parent, ArrayIndexers.NoIndexers),
             CanonicalParentKey = Parent
         });
-        _projectionFutures.AddFuture(Arg.Do<ProjectionFuture>(stored => _stored = stored)).Returns(1);
+        _projectionFutures.AddFutureReference(Arg.Do<ProjectionFuture>(stored => _stored = stored), false).Returns(1);
     }
 
     async Task Because() => await _step.Perform(_projection, _context);

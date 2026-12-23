@@ -3,7 +3,6 @@
 
 using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines;
@@ -20,24 +19,41 @@ public sealed record ProjectionFuturesView(
     ConcurrentDictionary<ProjectionFutureId, AppendedEvent> Converted)
 {
     /// <summary>
-    /// The held parent keys, by sequence number first, so that everything read from one event can be dropped together.
-    /// A parent key can hold a released personal value: it stays in memory and is never stored, logged or sent.
+    /// The held attempts, by sequence number first, so that everything read from one event can be dropped together.
     /// </summary>
-    readonly ConcurrentDictionary<EventSequenceNumber, ConcurrentDictionary<ProjectionFutureId, Key>> _parentKeys = new();
+    readonly ConcurrentDictionary<EventSequenceNumber, ConcurrentDictionary<ProjectionFutureId, HeldFutureAttempt>> _attempts = new();
 
-    /// <summary>Gets the parent key held for a future that waits as a reference.</summary>
+    /// <summary>Gets the attempt held for a future that waits as a reference.</summary>
     /// <param name="future">The waiting future.</param>
-    /// <returns>The held parent key, or null when the event must be read.</returns>
-    internal Key? ParentKeyFor(ProjectionFuture future) =>
-        _parentKeys.TryGetValue(future.Event.Context.SequenceNumber, out var keys) && keys.TryGetValue(future.Id, out var key) ? key : null;
+    /// <returns>The held attempt, or null when the event must be read.</returns>
+    internal HeldFutureAttempt? AttemptFor(ProjectionFuture future) =>
+        _attempts.TryGetValue(future.Event.Context.SequenceNumber, out var attempts) && attempts.TryGetValue(future.Id, out var attempt) ? attempt : null;
 
-    /// <summary>Holds the parent key of a future whose parent does not exist yet.</summary>
+    /// <summary>Holds an attempt that left a future waiting.</summary>
     /// <param name="future">The waiting future.</param>
-    /// <param name="parentKey">The parent key read from its event.</param>
-    internal void HoldParentKey(ProjectionFuture future, Key parentKey) =>
-        _parentKeys.GetOrAdd(future.Event.Context.SequenceNumber, _ => new())[future.Id] = parentKey;
+    /// <param name="attempt">The attempt to hold.</param>
+    internal void Hold(ProjectionFuture future, HeldFutureAttempt attempt) =>
+        _attempts.GetOrAdd(future.Event.Context.SequenceNumber, _ => new())[future.Id] = attempt;
 
-    /// <summary>Drops the parent keys read from an event, so that the event is read again.</summary>
+    /// <summary>Drops the attempts made with an event, so that the event is read again.</summary>
     /// <param name="sequenceNumber">The sequence number of the event.</param>
-    internal void DropParentKeys(EventSequenceNumber sequenceNumber) => _parentKeys.TryRemove(sequenceNumber, out _);
+    internal void DropAttempts(EventSequenceNumber sequenceNumber) => _attempts.TryRemove(sequenceNumber, out _);
+
+    /// <summary>Drops the attempts that have been held for their whole <see cref="HeldFutureAttempt.Lifetime"/>.</summary>
+    /// <param name="now">The current time.</param>
+    internal void DropExpiredAttempts(DateTimeOffset now)
+    {
+        foreach (var (sequenceNumber, attempts) in _attempts)
+        {
+            foreach (var attempt in attempts.Where(attempt => now - attempt.Value.ReadAt >= HeldFutureAttempt.Lifetime))
+            {
+                attempts.TryRemove(attempt);
+            }
+
+            if (attempts.IsEmpty)
+            {
+                _attempts.TryRemove(sequenceNumber, out _);
+            }
+        }
+    }
 }

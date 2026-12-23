@@ -19,10 +19,10 @@ public class when_adding_a_reference_below_the_release_floor : Specification
         (_grain, _) = await given.a_persisted_futures_store.CreateStore(_telemetry, FuturesTelemetry.Key, releases: releases);
     }
 
-    async Task Because() => _exception = await Catch.Exception(() => _grain.AddFuture(given.a_persisted_futures_store.Future(1, 0) with { IsReference = true }));
+    async Task Because() => _exception = await Catch.Exception(() => _grain.AddFutureReference(given.a_persisted_futures_store.Future(1, 0) with { IsReference = true }, pinned: false));
 
     void Destroy() => _telemetry.Dispose();
 
     [Fact] void should_refuse_it() => _exception.ShouldBeOfExactType<ProjectionFutureReferencesNotSupportedByCluster>();
-    [Fact] async Task should_not_store_it() => (await _grain.GetFutures()).ShouldBeEmpty();
+    [Fact] async Task should_not_store_it() => (await _grain.GetFuturesWithReferences()).ShouldBeEmpty();
 }

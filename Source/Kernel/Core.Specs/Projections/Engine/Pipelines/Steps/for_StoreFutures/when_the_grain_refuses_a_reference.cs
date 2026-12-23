@@ -24,14 +24,9 @@ public class when_the_grain_refuses_a_reference : given.a_store_futures_step
         _second = FutureAt(2);
         _context.AddDeferredFuture(_first);
         _context.AddDeferredFuture(_second);
-        _projectionFutures.AddFuture(Arg.Any<ProjectionFuture>()).Returns(call =>
-        {
-            var future = call.Arg<ProjectionFuture>();
-            _offered.Add(future);
-            return future.IsReference
-                ? Task.FromException<int>(new ProjectionFutureReferencesNotSupportedByCluster())
-                : Task.FromResult(1);
-        });
+        _projectionFutures.AddFutureReference(Arg.Do<ProjectionFuture>(_offered.Add), false)
+            .Returns(Task.FromException<int>(new ProjectionFutureReferencesNotSupportedByCluster()));
+        _projectionFutures.AddFuture(Arg.Do<ProjectionFuture>(_offered.Add)).Returns(1);
     }
 
     async Task Because() => await _step.Perform(_projection, _context);

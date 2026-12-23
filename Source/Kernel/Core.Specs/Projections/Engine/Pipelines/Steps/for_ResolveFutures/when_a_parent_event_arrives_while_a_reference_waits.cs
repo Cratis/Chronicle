@@ -17,5 +17,5 @@ public class when_a_parent_event_arrives_while_a_reference_waits : given.a_refer
     [Fact] void should_have_read_the_event_once() => _readsBeforeTheParentEvent.ShouldEqual(1);
     [Fact] void should_read_the_event_again() => _eventReads.ShouldEqual(2);
     [Fact] void should_not_apply_the_future_to_another_document() => _applied.ShouldEqual(0);
-    [Fact] async Task should_keep_the_future() => (await _grain.GetFutures()).Count().ShouldEqual(1);
+    [Fact] async Task should_keep_the_future() => (await _grain.GetFuturesWithReferences()).Count().ShouldEqual(1);
 }

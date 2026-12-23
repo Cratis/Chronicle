@@ -6,7 +6,6 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Properties;
-using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -44,21 +43,16 @@ public class when_a_released_future_has_erased_values : given.a_resolve_futures_
         var other = new { id = erasedValue, note = "somebody-else" }.AsExpandoObject();
         ((IDictionary<string, object?>)_context.Changeset.CurrentState)["children"] = new List<object> { other };
 
-        var releases = Substitute.For<IClusterReleases>();
-        releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ProjectionFutureReferences, 1)], 0, 0));
         var removed = false;
         _projectionFutures = Substitute.For<IProjectionFutures>();
-        _projectionFutures.GetFuturesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(_ => new ProjectionFuturesSnapshot(
+        _projectionFutures.GetFuturesWithReferencesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(_ => new ProjectionFuturesSnapshot(
             new ProjectionFuturesStamp(Guid.Empty, removed ? 2 : 1), removed ? [] : [reference], removed ? 0 : 1));
         _projectionFutures.ResolveFuture(reference.Id).Returns(_ =>
         {
             removed = true;
             return Task.CompletedTask;
         });
-        _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink)
-        {
-            ClusterReleases = releases
-        };
+        _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink);
         _projection.GenerationDelivery.Returns(EventGenerationDelivery.Pinned);
         _projection.ReleaseEvent(reference.Event.Context.EventType, original.Event).Returns(released);
         _child.HasParent.Returns(true);

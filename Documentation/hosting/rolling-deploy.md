@@ -105,13 +105,13 @@ reservation covers every connection. No action is needed beyond completing the r
 
 ## Projection futures
 
-During a mixed-version upgrade, deferred projection events still use the old format, which can retain released `[PII]` and `[Encrypted]` values. New projection futures start using event references only after every active silo reports the same release, at or above the projection-future compatibility floor. The release does not rewrite existing futures.
+During a mixed-version upgrade, deferred projection events still use the old format, which can retain released `[PII]` and `[Encrypted]` values. New projection futures start using event references only after every active silo reports a release at or above the projection-future compatibility floor. The silos can run different releases, so later rolling upgrades keep using references. The release does not rewrite existing futures, and you can upgrade one node at a time.
 
 Once the cluster stores a reference, do not downgrade below the floor while references are pending or parked. An older release cannot resolve them. If a downgrade leaves references unresolved, upgrade the full cluster again or replay the affected projection on the older release to rebuild its state from the event sequence.
 
-Do not start a node with an older release after the whole cluster has been upgraded, because that is a downgrade too. While the older node is active, the other nodes store new projection futures in the old format and leave the references waiting until every node runs the same release again. The same happens during later rolling upgrades, while two releases share the cluster.
+Do not start a node with an older release after the whole cluster has been upgraded, because that is a downgrade too. While the older node is active, the other nodes store new projection futures in the old format again. They still resolve the references that are already stored, but the older node does not see them. If the older node handles the parent event, the waiting child is added at the next event for that read model on an upgraded node, or when the projection is replayed.
 
-Chronicle reads the referenced event again when it resolves a reference. If the event cannot be found, or the projection has moved to another event sequence since the reference was stored, the reference stays pending and Chronicle logs a warning with the future, its sequence number and the projection. A reference to a redacted event is removed.
+Chronicle reads the referenced event again when it resolves a reference. If the event cannot be found, or the projection has moved to another event sequence since the reference was stored, the reference stays pending and Chronicle logs a warning with the future, its sequence number and the projection. After a failed read, Chronicle tries again when an event that can create the parent arrives, or when an event arrives 30 minutes or more after the failed read. A reference to a redacted event is removed.
 
 ## Know what a starting node does
 

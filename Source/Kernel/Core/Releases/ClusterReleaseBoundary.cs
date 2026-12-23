@@ -68,9 +68,9 @@ public static class ClusterReleaseBoundary
     /// Gets the first release that can resolve projection futures stored as event references (#7068).
     /// </summary>
     /// <remarks>
-    /// An earlier silo reads a reference as an event without content, so references are stored only while every silo runs one release
-    /// at or after this one. The lowest prerelease of 19.271.0 is used, so that the prerelease images continuous integration builds
-    /// before the release also reach it.
+    /// An earlier silo reads a reference as an event without content, so references are stored only while every silo runs a
+    /// release at or after this one; the releases can differ. The lowest prerelease of 19.271.0 is used, so that the prerelease images
+    /// continuous integration builds before the release also reach it.
     /// </remarks>
     public static readonly SemanticVersion ProjectionFutureReferences = new(19, 271, 0, "0");
 

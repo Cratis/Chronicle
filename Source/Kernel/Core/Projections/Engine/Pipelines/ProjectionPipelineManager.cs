@@ -403,7 +403,7 @@ public partial class ProjectionPipelineManager(
         MaterializationGenerationIdentity? generation)
     {
         var replayScopedStorage = new ReplayScopedEventSequenceStorage(namespaceStorage.GetEventSequence(projection.EventSequenceId));
-        var futuresTracker = new ProjectionFuturesTracker();
+        var futuresTracker = new ProjectionFuturesTracker(_time);
         var encryptChangeset = new EncryptChangeset(readModelsCompliance, objectComparer, eventStore, @namespace);
         var decryptInitialState = new DecryptInitialState(readModelsCompliance, eventStore, @namespace);
 
@@ -411,10 +411,7 @@ public partial class ProjectionPipelineManager(
         var futuresKey = projectionFutures is ProjectionFuturesStore
             ? new ProjectionFuturesKey(generation?.ObserverId.Value ?? projection.Identifier.Value, eventStore, @namespace)
             : null;
-        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink, futuresMetrics, futuresKey)
-        {
-            ClusterReleases = futuresKey is null ? null : clusterReleases
-        };
+        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink, futuresMetrics, futuresKey);
 
         IEnumerable<ICanPerformProjectionPipelineStep> steps =
         [

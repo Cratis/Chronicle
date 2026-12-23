@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
-using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.Extensions.Logging;
 
@@ -18,19 +17,14 @@ public class when_a_referenced_event_is_missing : given.a_resolve_futures_step_o
         var original = FutureAt(8);
         _reference = ProjectionFutureReference.From(original, Concepts.EventSequences.EventSequenceId.Log);
         _projectionFutures = Substitute.For<IProjectionFutures>();
-        _projectionFutures.GetFuturesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(new ProjectionFuturesSnapshot(new ProjectionFuturesStamp(Guid.Empty, 1), [_reference], 1));
+        _projectionFutures.GetFuturesWithReferencesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(new ProjectionFuturesSnapshot(new ProjectionFuturesStamp(Guid.Empty, 1), [_reference], 1));
         _projection.GenerationDelivery.Returns(EventGenerationDelivery.Pinned);
         var cursor = Substitute.For<IEventCursor>();
         cursor.MoveNext().Returns(false);
         _eventSequenceStorage.GetRange(8, 8).Returns(cursor);
         _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
-        var releases = Substitute.For<IClusterReleases>();
-        releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ProjectionFutureReferences, 1)], 0, 0));
-        _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink)
-        {
-            ClusterReleases = releases
-        };
+        _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink);
     }
 
     async Task Because() => await _step.Perform(_projection, _context);

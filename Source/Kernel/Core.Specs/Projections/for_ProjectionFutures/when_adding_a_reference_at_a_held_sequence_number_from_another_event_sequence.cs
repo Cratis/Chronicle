@@ -33,12 +33,12 @@ public class when_adding_a_reference_at_a_held_sequence_number_from_another_even
         await Add(current, pinned);
         await Add(Reference("the-current-sequence"), pinned);
 
-        (await _grain.GetFutures()).Select(future => future.Id).ShouldContainOnly(previous.Id, current.Id);
+        (await _grain.GetFuturesWithReferences()).Select(future => future.Id).ShouldContainOnly(previous.Id, current.Id);
     }
 
     static Concepts.Projections.ProjectionFuture Reference(string eventSequenceId) =>
         a_persisted_futures_store.Future(1, 0) with { IsReference = true, EventSequenceId = new EventSequenceId(eventSequenceId) };
 
     Task<int> Add(Concepts.Projections.ProjectionFuture future, bool pinned) =>
-        pinned ? _grain.AddPinnedFuture(future) : _grain.AddFuture(future);
+        _grain.AddFutureReference(future, pinned);
 }

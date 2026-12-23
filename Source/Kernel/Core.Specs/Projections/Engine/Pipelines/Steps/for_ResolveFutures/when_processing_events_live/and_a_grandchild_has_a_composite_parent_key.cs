@@ -51,7 +51,7 @@ public class and_a_grandchild_has_a_composite_parent_key : given.a_resolve_futur
             new PropertyPath("id"),
             new Key(parentKey, ArrayIndexers.NoIndexers),
             DateTimeOffset.UtcNow);
-        _projectionFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
+        _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         _tracker.HasPending = true;
         _storedKey = new { number = 42, tenant = "a" }.AsExpandoObject();
         _state = new ExpandoObject();

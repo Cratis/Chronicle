@@ -9,7 +9,6 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
-using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Sinks;
@@ -33,7 +32,6 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     readonly ISink _sink;
     readonly ProjectionFuturesMetrics? _metrics;
     readonly ProjectionFuturesKey? _metricsKey;
-    bool _referenceFloorReached;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ResolveFutures"/> class.
@@ -96,9 +94,6 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         _metricsKey = metricsKey;
     }
 
-    /// <summary>Gets the release observations used to gate references.</summary>
-    internal IClusterReleases? ClusterReleases { get; init; }
-
     /// <inheritdoc/>
     /// <remarks>
     /// Deferred children use the key and state materialized by the releasing parent event, including that event.
@@ -107,6 +102,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     /// </remarks>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
     {
+        _futuresTracker.View.DropExpiredAttempts(_futuresTracker.Now);
+
         // If this event was deferred or key is permanently unresolvable, don't try to resolve futures.
         // Nothing having been stored since resolution last drained the futures store also skips the grain call.
         if (context.IsDeferred || context.IsUnresolvable)
@@ -114,13 +111,6 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
             return context;
         }
 
-        var referenceFloorReached = ProjectionFutureReferenceFloor.IsReached(ClusterReleases);
-        if (referenceFloorReached && !_referenceFloorReached)
-        {
-            _futuresTracker.HasPending = true;
-        }
-
-        _referenceFloorReached = referenceFloorReached;
         if (!_futuresTracker.HasPending)
         {
             return context;
@@ -427,6 +417,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
             future = future with { Event = converted };
         }
 
+        DateTimeOffset? readAt = null;
         try
         {
             var childProjection = FindChildProjectionByPath(projection, future.ChildPath);
@@ -441,12 +432,6 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
                 return await TryApplyFuture(context, new FutureTarget(projection, childProjection, future), queuedFutures);
             }
 
-            // A retained view can predate a membership change. Never hydrate while the floor is down.
-            if (!_referenceFloorReached)
-            {
-                return null;
-            }
-
             // The same sequence number is another event in another sequence. A missing sequence is never guessed.
             if (future.EventSequenceId is null || future.EventSequenceId != projection.EventSequenceId)
             {
@@ -459,6 +444,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
                 return null;
             }
 
+            readAt = _futuresTracker.Now;
             var released = await hydrator.Read(projection, future);
             if (released is null)
             {
@@ -467,10 +453,15 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
             }
 
             var hydrated = future with { Event = projection.ForProjection(released) };
-            return await TryApplyReference(view, context, new FutureTarget(projection, childProjection, hydrated), queuedFutures);
+            return await TryApplyReference(view, context, new FutureTarget(projection, childProjection, hydrated), queuedFutures, readAt.Value);
         }
         catch (Exception ex) when (!future.IsReference || ex is not OperationCanceledException)
         {
+            if (readAt is { } failedReadAt)
+            {
+                view.Hold(future, new(null, failedReadAt));
+            }
+
             LogFailure(ex, future);
             return null;
         }
@@ -479,26 +470,37 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     /// <summary>
     /// Checks whether an attempt to resolve a reference could only leave it waiting, without reading its event.
     /// </summary>
-    /// <param name="view">The view holding the parent keys read earlier.</param>
+    /// <param name="view">The view holding the earlier attempts.</param>
     /// <param name="context">The <see cref="ProjectionEventContext"/> of the event being processed.</param>
     /// <param name="target">The reference to check.</param>
-    /// <returns>True when the parent is absent and the event cannot create it; otherwise false.</returns>
+    /// <returns>True when the event cannot create the parent, and the parent is absent or the last attempt failed; otherwise false.</returns>
     /// <remarks>
-    /// The held key only decides that nothing can happen. Anything that is applied or removed is decided by reading the event again.
+    /// A failed attempt is made again when an event can create the parent, or when the held attempt expires.
+    /// The held attempt only decides that nothing can happen. Anything that is applied or removed is decided by reading the event again.
     /// </remarks>
     bool IsKnownToWait(ProjectionFuturesView view, ProjectionEventContext context, FutureTarget target)
     {
         var (projection, childProjection, future) = target;
-        if (IsParentEvent(childProjection, context.EventType.Id) || view.ParentKeyFor(future) is not { } held)
+        if (IsParentEvent(childProjection, context.EventType.Id) || view.AttemptFor(future) is not { } held)
         {
             return false;
         }
 
-        var parentKey = ConvertParentKey(projection, future with { ParentKey = held });
+        if (held.ParentKey is null)
+        {
+            return true;
+        }
+
+        var parentKey = ConvertParentKey(projection, future with { ParentKey = held.ParentKey });
         return !FutureParentSearch.TryFindParentWithIndexers(ParentSearch.For(childProjection, context, future, parentKey), out _);
     }
 
-    async Task<AppendedEvent?> TryApplyReference(ProjectionFuturesView view, ProjectionEventContext context, FutureTarget target, HashSet<ProjectionFutureId> queuedFutures)
+    async Task<AppendedEvent?> TryApplyReference(
+        ProjectionFuturesView view,
+        ProjectionEventContext context,
+        FutureTarget target,
+        HashSet<ProjectionFutureId> queuedFutures,
+        DateTimeOffset readAt)
     {
         var (projection, childProjection, future) = target;
         var @event = WithClonedContent(future).Event;
@@ -533,11 +535,11 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         var applied = await TryApplyFuture(context, target with { Future = future }, queuedFutures, routing.Child);
         if (applied is null)
         {
-            view.HoldParentKey(future, routing.Parent);
+            view.Hold(future, new(routing.Parent, readAt));
         }
         else
         {
-            view.DropParentKeys(future.Event.Context.SequenceNumber);
+            view.DropAttempts(future.Event.Context.SequenceNumber);
         }
 
         return applied;
@@ -545,7 +547,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
     async Task RemoveGoneFuture(ProjectionFuturesView view, ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
     {
-        view.DropParentKeys(future.Event.Context.SequenceNumber);
+        view.DropAttempts(future.Event.Context.SequenceNumber);
         await _projectionFutures.ResolveFuture(future.Id);
         queuedFutures.Add(future.Id);
         _failedFutures.Remove(future.Id);

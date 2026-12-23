@@ -18,5 +18,5 @@ public class when_the_parent_of_a_waiting_reference_appears_on_an_unrelated_even
     [Fact] void should_read_the_event_once_while_waiting() => _readsBeforeTheParent.ShouldEqual(1);
     [Fact] void should_read_the_event_again_before_applying_it() => _eventReads.ShouldEqual(2);
     [Fact] void should_apply_the_future() => _applied.ShouldEqual(1);
-    [Fact] async Task should_remove_the_future() => (await _grain.GetFutures()).ShouldBeEmpty();
+    [Fact] async Task should_remove_the_future() => (await _grain.GetFuturesWithReferences()).ShouldBeEmpty();
 }

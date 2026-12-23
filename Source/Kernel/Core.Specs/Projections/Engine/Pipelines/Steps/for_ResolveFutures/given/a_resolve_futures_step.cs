@@ -33,7 +33,7 @@ public class a_resolve_futures_step : Specification
     void Establish()
     {
         _projectionFutures = Substitute.For<IProjectionFutures>();
-        _projectionFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
+        _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
         _projectionFutures.ServeFuturesFromTheFullList();
         _tracker = new ProjectionFuturesTracker();
         _typeFormats = Substitute.For<ITypeFormats>();

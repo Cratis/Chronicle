@@ -41,7 +41,7 @@ public class when_a_future_fails_repeatedly : given.a_resolve_futures_step
             new PropertyPath("id"),
             new Key("parent-key", ArrayIndexers.NoIndexers),
             DateTimeOffset.UtcNow);
-        _projectionFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
+        _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         _tracker.HasPending = true;
         var state = new ExpandoObject();
         ((IDictionary<string, object?>)state)[WellKnownProperties.ReadModelInstanceInitialized] = true;

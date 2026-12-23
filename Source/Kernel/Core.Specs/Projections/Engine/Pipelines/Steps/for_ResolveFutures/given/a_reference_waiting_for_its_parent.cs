@@ -25,6 +25,8 @@ public class a_reference_waiting_for_its_parent : a_resolve_futures_step_over_a_
     protected ProjectionFuture _original;
     protected string _storedParentId = "parent-key";
     protected string[] _erasedProperties = [];
+    protected for_ProjectionPipelineManager.given.ManualTimeProvider _time;
+    protected bool _readFails;
     protected int _eventReads;
     protected int _applied;
 
@@ -34,7 +36,7 @@ public class a_reference_waiting_for_its_parent : a_resolve_futures_step_over_a_
         _releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ProjectionFutureReferences, 1)], 0, 0));
         (_grain, _) = await a_persisted_futures_store.CreateStore(_telemetry, FuturesTelemetry.Key, releases: _releases);
         _original = FutureAt(8);
-        await _grain.AddPinnedFuture(ProjectionFutureReference.From(_original, EventSequenceId.Log));
+        await _grain.AddFutureReference(ProjectionFutureReference.From(_original, EventSequenceId.Log), pinned: true);
 
         _projection.GenerationDelivery.Returns(EventGenerationDelivery.Pinned);
         _projection.OwnEventTypes.Returns([_parentEventType]);
@@ -52,15 +54,15 @@ public class a_reference_waiting_for_its_parent : a_resolve_futures_step_over_a_
         _eventSequenceStorage.GetRange(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>()).Returns(_ =>
         {
             _eventReads++;
+            if (_readFails) throw new InvalidOperationException("The event cannot be read.");
             var cursor = Substitute.For<IEventCursor>();
             cursor.Current.Returns([StoredEvent()]);
             cursor.MoveNext().Returns(true, false);
             return cursor;
         });
-        _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink, _telemetry.Metrics, FuturesTelemetry.Key)
-        {
-            ClusterReleases = _releases
-        };
+        _time = new();
+        _tracker = new ProjectionFuturesTracker(_time);
+        _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink, _telemetry.Metrics, FuturesTelemetry.Key);
     }
 
     protected async Task HandleEventFor(string documentKey, EventType? eventType = null) =>

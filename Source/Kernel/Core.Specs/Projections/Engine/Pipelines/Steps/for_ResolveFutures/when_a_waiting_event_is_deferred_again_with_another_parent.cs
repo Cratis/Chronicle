@@ -30,5 +30,5 @@ public class when_a_waiting_event_is_deferred_again_with_another_parent : given.
 
     [Fact] void should_read_the_event_again() => _eventReads.ShouldEqual(2);
     [Fact] void should_apply_the_future_to_the_new_parent() => _applied.ShouldEqual(1);
-    [Fact] async Task should_remove_the_future() => (await _grain.GetFutures()).ShouldBeEmpty();
+    [Fact] async Task should_remove_the_future() => (await _grain.GetFuturesWithReferences()).ShouldBeEmpty();
 }

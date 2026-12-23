@@ -29,13 +29,16 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
     IList<ProjectionFuture>? _indexed;
     int _indexedCount;
     long _version;
-    bool _referencesVisible;
 
     ProjectionFuturesKey MetricsKey => _metricsKey ??= ProjectionFuturesKey.Parse(this.GetPrimaryKeyString());
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetFutures() =>
-        Task.FromResult(VisibleFutures());
+        Task.FromResult(FuturesWithoutReferences());
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<ProjectionFuture>> GetFuturesWithReferences() =>
+        Task.FromResult<IEnumerable<ProjectionFuture>>(State.Futures);
 
     /// <inheritdoc/>
     public async Task<IEnumerable<ProjectionFuture>> GetFuturesAwaiting(PropertyPath parentPath, Key parentKey, string? canonicalParentKey)
@@ -63,25 +66,36 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
             _version++;
         }
 
-        return VisibleFutures()
-            .Where(future => future.ParentPath.Path == parentPath.Path &&
-                (future.IsReference || KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value)))
+        return FuturesWithoutReferences()
+            .Where(future => future.ParentPath.Path == parentPath.Path && KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value))
             .ToArray();
     }
 
     /// <inheritdoc/>
-    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known)
+    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known) =>
+        Task.FromResult(SnapshotIfChanged(known, FuturesWithoutReferences()));
+
+    /// <inheritdoc/>
+    public Task<ProjectionFuturesSnapshot> GetFuturesWithReferencesIfChanged(ProjectionFuturesStamp? known) =>
+        Task.FromResult(SnapshotIfChanged(known, State.Futures));
+
+    /// <inheritdoc/>
+    public Task<int> AddFuture(ProjectionFuture future) => AddFutureWithEvent(future, pinned: false);
+
+    /// <inheritdoc/>
+    public Task<int> AddPinnedFuture(ProjectionFuture future) => AddFutureWithEvent(future, pinned: true);
+
+    /// <inheritdoc/>
+    public async Task<int> AddFutureReference(ProjectionFuture future, bool pinned)
     {
-        var visible = VisibleFutures();
-        var stamp = new ProjectionFuturesStamp(_activation, _version);
-        return Task.FromResult(new ProjectionFuturesSnapshot(stamp, stamp == known ? null : visible, visible.Count()));
+        if (!ProjectionFutureReferenceFloor.IsReached(ServiceProvider.GetService<IClusterReleases>()))
+        {
+            // A membership change between the writer and this grain must not persist a reference below the floor.
+            throw new ProjectionFutureReferencesNotSupportedByCluster();
+        }
+
+        return await Add(future, pinned);
     }
-
-    /// <inheritdoc/>
-    public Task<int> AddFuture(ProjectionFuture future) => AddFuture(future, pinned: false);
-
-    /// <inheritdoc/>
-    public Task<int> AddPinnedFuture(ProjectionFuture future) => AddFuture(future, pinned: true);
 
     /// <inheritdoc/>
     public async Task ResolveFuture(ProjectionFutureId futureId)
@@ -144,14 +158,19 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         (right.EventSequenceId is null && !right.IsReference) ||
         left.EventSequenceId == right.EventSequenceId;
 
-    async Task<int> AddFuture(ProjectionFuture future, bool pinned)
+    async Task<int> AddFutureWithEvent(ProjectionFuture future, bool pinned)
     {
-        if (future.IsReference && !RefreshReferenceVisibility())
+        if (future.IsReference)
         {
-            // A membership change between the writer and this grain must not persist a reference below the floor.
+            // A caller of these methods can be a silo that would not get the reference back.
             throw new ProjectionFutureReferencesNotSupportedByCluster();
         }
 
+        return await Add(future, pinned);
+    }
+
+    async Task<int> Add(ProjectionFuture future, bool pinned)
+    {
         EnsureIndexes();
         if (IsDuplicate(future, pinned))
         {
@@ -186,21 +205,13 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         existing.Exists(other =>
             (!pinned || other.Event.Context.EventType == future.Event.Context.EventType) && CanBeFromSameSequence(other, future));
 
-    bool RefreshReferenceVisibility()
+    IEnumerable<ProjectionFuture> FuturesWithoutReferences() => State.Futures.Where(future => !future.IsReference).ToArray();
+
+    ProjectionFuturesSnapshot SnapshotIfChanged(ProjectionFuturesStamp? known, IEnumerable<ProjectionFuture> futures)
     {
-        var visible = ProjectionFutureReferenceFloor.IsReached(ServiceProvider.GetService<IClusterReleases>());
-        if (_referencesVisible != visible)
-        {
-            _referencesVisible = visible;
-            _version++;
-        }
-
-        return visible;
+        var stamp = new ProjectionFuturesStamp(_activation, _version);
+        return new(stamp, stamp == known ? null : futures, futures.Count());
     }
-
-    IEnumerable<ProjectionFuture> VisibleFutures() => RefreshReferenceVisibility()
-        ? State.Futures
-        : State.Futures.Where(future => !future.IsReference).ToArray();
 
     void EnsureIndexes()
     {

@@ -24,7 +24,7 @@ public class when_unrelated_events_arrive_while_references_wait : given.a_resolv
         (_grain, _) = await a_persisted_futures_store.CreateStore(_telemetry, FuturesTelemetry.Key, releases: releases);
         for (ulong sequence = 1; sequence <= Waiting; sequence++)
         {
-            await _grain.AddPinnedFuture(ProjectionFutureReference.From(FutureAt(sequence), Concepts.EventSequences.EventSequenceId.Log));
+            await _grain.AddFutureReference(ProjectionFutureReference.From(FutureAt(sequence), Concepts.EventSequences.EventSequenceId.Log), pinned: true);
         }
 
         _projection.GenerationDelivery.Returns(EventGenerationDelivery.Pinned);
@@ -48,10 +48,7 @@ public class when_unrelated_events_arrive_while_references_wait : given.a_resolv
             cursor.MoveNext().Returns(true, false);
             return cursor;
         });
-        _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink, _telemetry.Metrics, FuturesTelemetry.Key)
-        {
-            ClusterReleases = releases
-        };
+        _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink, _telemetry.Metrics, FuturesTelemetry.Key);
     }
 
     async Task Because()

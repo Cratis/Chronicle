@@ -136,10 +136,7 @@ public class deferred_child_events : Specification
             Substitute.For<ICanProtectFutureChangesets>(),
             NullLogger<ResolveFutures>.Instance,
             sequence,
-            sink)
-        {
-            ClusterReleases = releases
-        };
+            sink);
         var save = new SaveChanges(futures, sink, Substitute.For<IChangesetStorage>(), false, NullLogger<SaveChanges>.Instance);
         ICanPerformProjectionPipelineStep[] beforeResolve =
         [

@@ -59,7 +59,7 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
         foreach (var deferred in context.DeferredFutures)
         {
             // A replay after a revision defers the same event again under the future already stored for it.
-            _futuresTracker.View.DropParentKeys(deferred.Event.Context.SequenceNumber);
+            _futuresTracker.View.DropAttempts(deferred.Event.Context.SequenceNumber);
             var payload = deferred with { EventSequenceId = projection.EventSequenceId };
             var future = useReferences ? ProjectionFutureReference.From(deferred, projection.EventSequenceId) : payload;
             int pending;
