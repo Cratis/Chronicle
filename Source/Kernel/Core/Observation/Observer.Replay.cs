@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Storage.Observation;
+using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 namespace Cratis.Chronicle.Observation;
 

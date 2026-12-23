@@ -2,20 +2,23 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Immutable;
+using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
+using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.Concepts.Recommendations;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Recommendations;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.Observation;
-using Cratis.Chronicle.Storage.Observation.Reducers;
 using Cratis.Chronicle.Storage.Sinks;
-using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage.Jobs;
 using Cratis.Monads;
+using Orleans.TestKit;
+using FailedPartition = Cratis.Chronicle.Concepts.Observation.FailedPartition;
 
 namespace Cratis.Chronicle.Observation.for_Observer.given;
 

@@ -1,20 +1,20 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Branches;
-using Cratis.Chronicle.Concepts.Jobs;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.Concepts.Recommendations;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Recommendations;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.Sinks;
-using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage.Jobs;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -69,10 +69,21 @@ public partial class Observer
             return;
         }
 
-        await RepairOwnerlessReplay(partition, startedWith);
+        // Some steps may have started; only then can a missing job have done part of the replay.
+        await RepairOwnerlessReplay(partition, startedWith, error == StartJobError.FailedStartingSomeJobSteps ? null : heldBackFrom);
     }
 
-    async Task RepairOwnerlessReplay(Key partition, ulong epoch)
+    /// <summary>
+    /// Settles the hold of a partition whose replay job is not outstanding.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="epoch">The epoch the replay was granted under.</param>
+    /// <param name="heldBackFromFailedStart">Where delivery was held back from, when the replay just failed to start; otherwise null.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Without a stored job a hold found later may stand for a replay that ran partway. One whose start just failed did not run.
+    /// </remarks>
+    async Task RepairOwnerlessReplay(Key partition, ulong epoch, EventSequenceNumber? heldBackFromFailedStart = null)
     {
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
 
@@ -90,6 +101,13 @@ public partial class Observer
 
             var job = all.FirstOrDefault(_ => _.Request is ReplayObserverPartitionRequest request &&
                 request.ObserverKey == _observerKey && request.Key == partition && request.OwnershipEpoch == epoch);
+            if (job is null && heldBackFromFailedStart is not null)
+            {
+                logger.OwnerlessReplayDidNotRun(partition);
+                await ReleaseRefusedPartitionReplay(partition, heldBackFromFailedStart, epoch);
+                return;
+            }
+
             if (job is null)
             {
                 await RepairUnfinishedReplay(partition, null, EventSequenceNumber.First);
@@ -136,8 +154,14 @@ public partial class Observer
 
         if (state.HandledAllEvents)
         {
+            // The job tells the clients that the replay ended before it reports, and it never got to its report.
+            if (observerServiceClient is not null)
+            {
+                await observerServiceClient.EndReplayPartitionFor(new(_observerKey, Definition.Type), partition).WaitAsync(_ownerlessReplayTimeout, _clock);
+            }
+
             var (handled, scanned, replayedEventTypes) = await ReplayObserverPartition.CoverageToReport(this, request, state);
-            await PartitionReplayed(request, partition, handled, scanned, replayedEventTypes, job.Id);
+            await this.PartitionReplayed(request, partition, handled, scanned, replayedEventTypes, job.Id);
             return;
         }
 
@@ -207,10 +231,10 @@ public partial class Observer
             return;
         }
 
-        await observerServiceClient.SettleWritesFor(new(_observerKey, Definition.Type), partition).WaitAsync(_ownerlessReplayTimeout);
+        await observerServiceClient.SettleWritesFor(new(_observerKey, Definition.Type), partition).WaitAsync(_ownerlessReplayTimeout, _clock);
         var readModel = await eventStore.ReadModels.Get(reducer.ReadModel);
         var sink = await eventStore.GetNamespace(_observerKey.Namespace).Sinks.GetWithoutProvisioning(readModel);
-        var position = await sink.GetLastHandledPosition(partition).WaitAsync(_ownerlessReplayTimeout);
+        var position = await sink.GetLastHandledPosition(partition).WaitAsync(_ownerlessReplayTimeout, _clock);
         if (position.Outcome == LastHandledPositionOutcome.Unknown)
         {
             logger.KeepingReplayHoldWithoutReadablePosition(partition);
@@ -259,7 +283,7 @@ public partial class Observer
 
         var upTo = job?.Request.ToSequenceNumber;
         if (resumeAt == EventSequenceNumber.First || upTo == EventSequenceNumber.Max) upTo = null;
-        await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, new(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo));
+        await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, new PartitionFailureContext(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo));
 
         // The hold only goes once the failure that takes over from it is recorded.
         if (!Failures.TryGet(partition, out var failure) || (job is not null && failure.ReplayEpoch != job.Value.Epoch))

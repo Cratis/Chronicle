@@ -26,7 +26,7 @@ public class when_replaying_partition_and_start_throws_after_its_job_was_stored 
             });
     }
 
-    async Task Because() => _exception = await Catch.Exception(() => _observer.ReplayPartition(_partition));
+    async Task Because() => _exception = await Cratis.Specifications.Catch.Exception(() => _observer.ReplayPartition(_partition));
 
     [Fact] void should_still_throw() => _exception.ShouldBeOfExactType<TimeoutException>();
     [Fact] void should_keep_the_partition_replaying() => _stateStorage.State.ReplayingPartitions.ShouldContain(_partition);

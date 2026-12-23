@@ -57,6 +57,29 @@ public class ReplayObserverPartition(
         return await base.Resume();
     }
 
+    /// <summary>
+    /// Gets what a replay of a partition reports to its observer.
+    /// </summary>
+    /// <param name="observer">The observer reported to.</param>
+    /// <param name="request">The request of the replay.</param>
+    /// <param name="state">The recorded state of the replay.</param>
+    /// <returns>The handled and scanned positions and the event types the replay proved to have handled.</returns>
+    internal static async Task<(EventSequenceNumber Handled, EventSequenceNumber Scanned, EventType[] ReplayedEventTypes)> CoverageToReport(
+        IObserver observer,
+        ReplayObserverPartitionRequest request,
+        JobStateWithLastHandledEvent state)
+    {
+        // How far it read is only trusted from a replay that completed, so a stopped replay never skips events.
+        var lastScanned = state.HandledAllEvents ? state.LastScannedEventSequenceNumber : EventSequenceNumber.Unavailable;
+
+        // A selected-type replay cannot prove that it handled the event which failed for this partition.
+        var replayedEventTypes = state.HandledAllEvents && request.ReplaysAllEventTypes ? request.EventTypes.ToArray() : [];
+        lastScanned = ScannedBelowHeldBackDeliveryWhenNothingWasRead(request, state.LastHandledEventSequenceNumber, lastScanned, replayedEventTypes);
+
+        var (handled, scanned) = await CoverageHeldBelowLiveDelivery(observer, request, state.LastHandledEventSequenceNumber, lastScanned);
+        return (handled, scanned, replayedEventTypes);
+    }
+
     /// <inheritdoc/>
     protected override async Task OnBeforeStartingJobSteps()
     {
@@ -185,29 +208,6 @@ public class ReplayObserverPartition(
         }.ToImmutableList();
     }
 
-    /// <summary>
-    /// Gets what a replay of a partition reports to its observer.
-    /// </summary>
-    /// <param name="observer">The observer reported to.</param>
-    /// <param name="request">The request of the replay.</param>
-    /// <param name="state">The recorded state of the replay.</param>
-    /// <returns>The handled and scanned positions and the event types the replay proved to have handled.</returns>
-    internal static async Task<(EventSequenceNumber Handled, EventSequenceNumber Scanned, EventType[] ReplayedEventTypes)> CoverageToReport(
-        IObserver observer,
-        ReplayObserverPartitionRequest request,
-        JobStateWithLastHandledEvent state)
-    {
-        // How far it read is only trusted from a replay that completed, so a stopped replay never skips events.
-        var lastScanned = state.HandledAllEvents ? state.LastScannedEventSequenceNumber : EventSequenceNumber.Unavailable;
-
-        // A selected-type replay cannot prove that it handled the event which failed for this partition.
-        var replayedEventTypes = state.HandledAllEvents && request.ReplaysAllEventTypes ? request.EventTypes.ToArray() : [];
-        lastScanned = ScannedBelowHeldBackDeliveryWhenNothingWasRead(request, state.LastHandledEventSequenceNumber, lastScanned, replayedEventTypes);
-
-        var (handled, scanned) = await CoverageHeldBelowLiveDelivery(observer, request, state.LastHandledEventSequenceNumber, lastScanned);
-        return (handled, scanned, replayedEventTypes);
-    }
-
     static EventSequenceNumber FurthestOf(EventSequenceNumber lastHandled, EventSequenceNumber lastScanned)
     {
         if (!lastScanned.IsActualValue)
@@ -222,6 +222,8 @@ public class ReplayObserverPartition(
     /// An empty replay that did not prove every event type replayed must catch up from where live delivery was held
     /// back, not from First or from nowhere, so the events held back while it ran are still delivered.
     /// </summary>
+    /// <param name="request">The request of the replay.</param>
+    /// <param name="lastHandled">The last handled position of the replay.</param>
     /// <param name="lastScanned">The last scanned position the replay can vouch for.</param>
     /// <param name="replayedEventTypes">The event types the replay proved it replayed.</param>
     /// <returns>The scanned position to report.</returns>

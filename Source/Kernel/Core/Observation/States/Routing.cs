@@ -23,6 +23,7 @@ namespace Cratis.Chronicle.Observation.States;
 /// <param name="storage"><see cref="IStorage"/> used to find out whether catching up would have any work to do.</param>
 /// <param name="holdsVersion">Provides the observer's partition holds version, which changes whenever a catch-up or replay hold is gained or lost.</param>
 /// <param name="logger">Logger for logging.</param>
+/// <param name="handOverOwnerlessReplays">Takes over the claimed replay holds no job owns; without it they are released.</param>
 public class Routing(
     ObserverKey observerKey,
     IPersistentState<ObserverDefinition> definitionState,
@@ -167,7 +168,8 @@ public class Routing(
 
         // A replay whose claim says from where it holds the partition is not released blindly: it keeps its marker
         // and the observer settles it outside this turn.
-        var claimed = handOverOwnerlessReplays is null ? [] : ownerlessReplay.Where(partition =>
+        var claimed = ownerlessReplay.Where(partition =>
+            handOverOwnerlessReplays is not null &&
             (state.PartitionClaims ?? []).Any(claim => claim.Partition == partition && claim.Holder == ClaimHolderKind.PartitionReplay)).ToArray();
         var released = ownerlessCatchUp.Count(state.CatchingUpPartitions.Remove) +
             ownerlessReplay.Except(claimed).Count(state.ReplayingPartitions.Remove);

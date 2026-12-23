@@ -69,13 +69,8 @@ public class ObserverServiceClient(IGrainFactory grainFactory, IServiceProvider 
     /// <inheritdoc/>
     public async Task SettleWritesFor(ObserverDetails observerDetails, Key key)
     {
-        var hosts = await _managementGrain.GetHosts(true);
-        if (hosts.Count == 0)
-        {
-            throw new ObserverFlushFailed();
-        }
-
-        await Task.WhenAll(hosts.Keys.Select(host => GetGrainService(host).SettleWritesFor(observerDetails, key)));
+        var hosts = await _managementGrain.GetHosts(false);
+        await SettleSilosFor(hosts, GetGrainService, observerDetails, key);
     }
 
     /// <inheritdoc/>
@@ -87,6 +82,30 @@ public class ObserverServiceClient(IGrainFactory grainFactory, IServiceProvider 
     {
         var hosts = await _managementGrain.GetHosts(true);
         return await FlushSilosFor(hosts.Keys.ToDictionary(host => host, GetGrainService), observerDetails, replay);
+    }
+
+    /// <summary>
+    /// Settle the writes held back for a partition on every silo that can hold any.
+    /// </summary>
+    /// <param name="hosts">Every silo membership knows, with its status.</param>
+    /// <param name="getSilo">Gets the <see cref="IObserverService"/> of a silo.</param>
+    /// <param name="observerDetails">The <see cref="ObserverDetails"/> for the observer.</param>
+    /// <param name="key">The partition to settle.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// A silo that is leaving can still hold back a write and may not answer, so it can not be skipped. The caller keeps
+    /// the partition held until the silo is gone. A silo that joins later has no write held back for the partition.
+    /// </remarks>
+    /// <exception cref="ObserverFlushFailed">A silo is leaving, or no silo is active.</exception>
+    internal static async Task SettleSilosFor(IReadOnlyDictionary<SiloAddress, SiloStatus> hosts, Func<SiloAddress, IObserverService> getSilo, ObserverDetails observerDetails, Key key)
+    {
+        var active = hosts.Where(host => host.Value == SiloStatus.Active).Select(host => host.Key).ToArray();
+        if (active.Length == 0 || hosts.Values.Any(status => status is SiloStatus.ShuttingDown or SiloStatus.Stopping))
+        {
+            throw new ObserverFlushFailed();
+        }
+
+        await Task.WhenAll(active.Select(host => getSilo(host).SettleWritesFor(observerDetails, key)));
     }
 
     /// <summary>

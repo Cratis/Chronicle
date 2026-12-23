@@ -56,6 +56,7 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="clusterReleases">The <see cref="IClusterReleases"/> that tells whether every silo of the cluster supports dormant observers.</param>
 /// <param name="supervisor">The <see cref="ISiloSupervisor"/> running the watchdog and the checks after a silo departure for the observers resident on the silo.</param>
 /// <param name="catchUpAdmission">The <see cref="ICatchUpAdmission"/> limiting how many catch-up jobs run at once; without one they are not limited.</param>
+/// <param name="observerServiceClient">The <see cref="IObserverServiceClient"/> reaching every silo when an ownerless replay is settled; without one such a replay keeps its hold.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ObserverState)]
 [ObserverPlacement]
 public partial class Observer(

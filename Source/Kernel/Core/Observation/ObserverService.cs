@@ -25,6 +25,7 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
 /// <param name="stopBudget">The shared stop deadline.</param>
 /// <param name="grainFactory">The grain factory for recording failed partitions.</param>
+/// <param name="storage">The <see cref="IStorage"/> for finding the sink whose held back writes are settled.</param>
 [Reentrant]
 public class ObserverService(
     GrainId grainId,
