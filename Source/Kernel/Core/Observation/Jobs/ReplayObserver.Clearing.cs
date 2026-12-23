@@ -15,7 +15,8 @@ public partial class ReplayObserver
 
     async Task<bool> ClearIsOwed()
     {
-        if (State.ReplayTargetCleared || State.Status is JobStatus.Running || State.Progress.TotalSteps <= 0)
+        // The status proves nothing: resuming a stopped job records Running before this is asked.
+        if (State.ReplayTargetCleared || State.Progress.TotalSteps <= 0)
         {
             return false;
         }
