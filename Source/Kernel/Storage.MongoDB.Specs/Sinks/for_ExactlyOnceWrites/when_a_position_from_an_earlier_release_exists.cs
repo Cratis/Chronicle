@@ -16,7 +16,7 @@ public class when_a_position_from_an_earlier_release_exists(ReplicaSetMongoDBFix
     {
         await Increment("issue-1", 10);
         await Ledger.DeleteManyAsync(FilterDefinition<BsonDocument>.Empty);
-        await new given.the_previous_release(_otherDatabase, _readModel).Record(KeyOf(CounterId), 10);
+        await new given.the_previous_release(_otherDatabase, _readModel).Record(KeyOf("issue-1"), 10);
 
         await Increment("issue-1", 10);
         _count = await StoredCount();

@@ -18,7 +18,7 @@ public class when_this_release_promotes_a_replay_the_previous_one_began(ReplicaS
         var previous = new given.the_previous_release(_otherDatabase, _readModel);
         await Increment("issue-1", 5);
         await previous.BeginReplay();
-        await previous.WriteDuringReplay(KeyOf(CounterId), CounterId, 1, 10);
+        await previous.WriteDuringReplay(KeyOf("issue-1"), CounterId, 1, 10);
         await _sink.ResumeReplay(ContextRevertingTo(Revert));
         await _sink.EndReplay(ContextRevertingTo(Revert));
 

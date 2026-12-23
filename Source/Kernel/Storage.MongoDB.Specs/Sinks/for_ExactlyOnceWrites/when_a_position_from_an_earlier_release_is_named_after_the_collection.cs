@@ -19,7 +19,7 @@ public class when_a_position_from_an_earlier_release_is_named_after_the_collecti
 
         // The earlier release named rows after the read model, whose identifier can be any text, including this collection's UUID.
         var readModel = (await UuidOf(Container))!.AsBsonBinaryData.ToGuid(GuidRepresentation.Standard).ToString();
-        await Ledger.InsertOneAsync(new BsonDocument { { "_id", $"{readModel}/{KeyOf(CounterId)}" }, { "rm", readModel }, { "s", 20L } });
+        await Ledger.InsertOneAsync(new BsonDocument { { "_id", $"{readModel}/{KeyOf("issue-1")}" }, { "rm", readModel }, { "s", 20L } });
 
         await Increment("issue-1", 11);
         _count = await StoredCount();
