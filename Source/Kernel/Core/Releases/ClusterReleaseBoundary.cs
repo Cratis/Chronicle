@@ -72,7 +72,11 @@ public static class ClusterReleaseBoundary
     /// <summary>
     /// The first release whose observer grain service can settle the writes it holds back for a read model key.
     /// </summary>
-    public static readonly SemanticVersion SettleWrites = new(19, 270, 0, "0");
+    /// <remarks>
+    /// The release cut replaces this placeholder with the lowest prerelease of the release that ships the change. Until then no release
+    /// reaches it, because a floor that is too low counts silos that cannot settle writes.
+    /// </remarks>
+    public static readonly SemanticVersion SettleWrites = new(19, 999, 0, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
