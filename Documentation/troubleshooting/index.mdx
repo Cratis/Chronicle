@@ -86,7 +86,7 @@ Chronicle counts and logs a **suspected** skip when an observer's position moves
 The observer writes this warning, inside the scope of the observer it concerns:
 
 ```text
-Observer may have skipped 1 event(s) of partition <partition>, first at sequence number <number> (<reason>); its position is <position>. This is a suspicion, not proof: investigate and consider replaying the partition
+Observer may have skipped 1 event(s) of partition <partition>, first at sequence number <number> (<reason>); its position is <position>. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it
 ```
 
 The reason says how the position moved past the event:
