@@ -11,6 +11,8 @@ public class when_routing_with_an_ownerless_reducer_replay_and_the_definitions_c
 
     Task Because() => RouteAndRepair();
 
-    [Fact] void should_treat_the_read_model_as_shared() => _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
+    [Fact] void should_keep_the_partition_replaying() => _stateStorage.State.ReplayingPartitions.ShouldContain(_partition);
     [Fact] void should_not_fail_the_partition() => Failed.ShouldBeEmpty();
+    [Fact] void should_not_start_a_catch_up() => CheckDidNotStartCatchupJob();
+    [Fact] void should_not_recommend_a_replay() => _recommendationsManager.ReceivedCalls().Any(_ => _.GetMethodInfo().Name == "Add").ShouldBeFalse();
 }

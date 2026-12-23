@@ -45,14 +45,16 @@ public class when_replaying_partition_and_start_throws_before_a_job_was_stored :
         // Other partitions may have advanced the observer-wide cursor before the next watchdog check.
         _stateStorage.State = _stateStorage.State with { LastHandledEventSequenceNumber = 99UL, NextEventSequenceNumber = 100UL };
         _jobStorageCanBeRead = true;
-        await _observer.CheckHealth();
+        for (var pass = 0; pass < 3; pass++)
+        {
+            await _observer.CheckHealth();
+        }
     }
 
     [Fact] void should_report_the_original_start_exception() => ReferenceEquals(_observedException, _startException).ShouldBeTrue();
     [Fact] void should_keep_the_hold_after_the_start_fails() => _heldAfterStart.ShouldBeTrue();
     [Fact] void should_keep_the_hold_when_the_watchdog_cannot_read_the_job_store() => _heldAfterFailedWatchdogCheck.ShouldBeTrue();
     [Fact] void should_not_start_catch_up_until_the_job_store_can_be_read() => _catchUpsWhileUnreadable.ShouldEqual(0);
-    [Fact] void should_release_the_hold_when_the_watchdog_confirms_the_job_does_not_exist() => _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
-    [Fact] void should_catch_up_the_partition_from_the_original_held_back_event() =>
-        _catchUps.Select(_ => (_.Key, _.FromSequenceNumber)).ShouldContainOnly((_partition, _heldBack));
+    [Fact] void should_keep_the_hold_after_repeated_empty_job_listings() => _stateStorage.State.ReplayingPartitions.ShouldContain(_partition);
+    [Fact] void should_not_catch_up_after_an_empty_job_listing() => _catchUps.ShouldBeEmpty();
 }

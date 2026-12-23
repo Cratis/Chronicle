@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
@@ -15,6 +16,7 @@ using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -27,6 +29,7 @@ public partial class Observer
     static readonly string[] _replayDidNotReport = ["The replay of this partition did not report back"];
     readonly Dictionary<Key, ulong> _ownerlessReplays = [];
     readonly Dictionary<Key, ReplayHold> _unconfirmedReplayStarts = [];
+    readonly HashSet<Key> _reportedUnreadableDefinitions = [];
     IGrainTimer? _ownerlessReplayTimer;
 
     void ScheduleOwnerlessReplayRepair(Key[] partitions)
@@ -48,6 +51,7 @@ public partial class Observer
     {
         foreach (var (partition, epoch) in _ownerlessReplays.ToArray())
         {
+            if (!_ownerlessReplays.TryGetValue(partition, out var queuedEpoch) || queuedEpoch != epoch) continue;
             _ownerlessReplays.Remove(partition);
             if (!HasUnconfirmedReplayStart(partition)) await RepairOwnerlessReplay(partition, new(epoch));
         }
@@ -56,9 +60,9 @@ public partial class Observer
     bool HasUnconfirmedReplayStart(Key partition) =>
         _unconfirmedReplayStarts.TryGetValue(partition, out var start) && HoldsReplay(partition, start.Epoch);
 
-    Task SettleReplayWithLostStartAnswer(Key partition, EventSequenceNumber heldBackFrom, ulong? epoch)
+    Task SettleReplayWithLostStartAnswer(Key partition, ulong? epoch)
     {
-        var start = new ReplayHold(epoch, heldBackFrom);
+        var start = new ReplayHold(epoch);
         _unconfirmedReplayStarts[partition] = start;
         return RecheckUnconfirmedReplayStart(partition, start);
     }
@@ -114,8 +118,9 @@ public partial class Observer
     /// <param name="hold">The epoch and, for a start whose absence permits release, the captured held-back position.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// Without a stored job a hold found later may stand for a replay that ran partway. When settling a start whose
-    /// answer just failed, a successful lookup distinguishes absence from an unreadable job store.
+    /// Without a stored job a hold found later may stand for a replay that ran partway. When a start returned a
+    /// failure, a successful lookup distinguishes absence from an unreadable job store. A lost answer instead needs
+    /// positive evidence of a stored job.
     /// </remarks>
     async Task RepairOwnerlessReplay(Key partition, ReplayHold hold)
     {
@@ -135,10 +140,10 @@ public partial class Observer
 
             if (!HoldsReplay(partition, hold.Epoch) || !ReferenceEquals(unconfirmed, _unconfirmedReplayStarts.GetValueOrDefault(partition))) return;
 
-            await SettleReplayFromJobListing(jobs, partition, hold, all);
+            var settled = await SettleReplayFromJobListing(jobs, partition, hold, all, unconfirmed is not null);
 
-            // Only a readable listing settles the lost answer; a follow-up replay may have replaced this entry.
-            if (ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition))) _unconfirmedReplayStarts.Remove(partition);
+            // A follow-up replay may have replaced this entry while the stored job was being settled.
+            if (settled && ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition))) _unconfirmedReplayStarts.Remove(partition);
         }
 #pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
         catch (Exception exception)
@@ -148,16 +153,27 @@ public partial class Observer
         }
     }
 
-    async Task SettleReplayFromJobListing(IJobStorage jobs, Key partition, ReplayHold hold, IEnumerable<JobState> all)
+    async Task<bool> SettleReplayFromJobListing(IJobStorage jobs, Key partition, ReplayHold hold, IEnumerable<JobState> all, bool lostStartAnswer)
     {
         var matching = all.Where(_ => IsReplayOf(_, partition, hold.Epoch));
+        var job = matching.FirstOrDefault();
+        if (lostStartAnswer && job is null)
+        {
+            // The watchdog looks again for as long as the partition is held; only the first look is a warning.
+            logger.ReplayStartAnswerLost(hold.Reported ? LogLevel.Debug : LogLevel.Warning, _observerKey, partition, hold.Epoch);
+            hold.Reported = true;
+            return false;
+        }
 
         // An unstamped job cannot be distinguished from historical owners, so keep the same ownership check as routing.
-        var needsExactOwner = hold.Epoch is not null && ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition));
+        var needsExactOwner = hold.Epoch is not null && lostStartAnswer;
         var potentialOwners = needsExactOwner ? matching : all;
-        if (potentialOwners.PartitionsHeldBy<ReplayObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition)) return;
+        if (!potentialOwners.PartitionsHeldBy<ReplayObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition))
+        {
+            await RepairReplayWithoutOutstandingOwner(jobs, partition, job, hold);
+        }
 
-        await RepairReplayWithoutOutstandingOwner(jobs, partition, matching.FirstOrDefault(), hold);
+        return true;
     }
 
     bool IsReplayOf(JobState job, Key partition, ulong? epoch) => job.Request is ReplayObserverPartitionRequest request &&
@@ -172,7 +188,7 @@ public partial class Observer
         }
         else if (job is null)
         {
-            await RepairUnfinishedReplay(partition, null, EventSequenceNumber.First);
+            await RepairUnfinishedReplay(partition, hold.Epoch, null, EventSequenceNumber.First);
         }
         else if (hold.Epoch is { } stamped)
         {
@@ -223,7 +239,7 @@ public partial class Observer
         }
 
         var resumeAt = Definition.Type == ObserverType.Projection ? await NextAfterCheckpoint(job.Id, state) : EventSequenceNumber.First;
-        await RepairUnfinishedReplay(partition, (replayEpoch, request), resumeAt);
+        await RepairUnfinishedReplay(partition, epoch, (replayEpoch, request), resumeAt);
     }
 
     async Task<EventSequenceNumber> NextAfterCheckpoint(JobId jobId, JobStateWithLastHandledEvent job)
@@ -246,11 +262,11 @@ public partial class Observer
         return checkpoint.IsActualValue ? checkpoint.Next() : EventSequenceNumber.First;
     }
 
-    async Task RepairUnfinishedReplay(Key partition, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job, EventSequenceNumber projectionResumeAt)
+    async Task RepairUnfinishedReplay(Key partition, ulong? epoch, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job, EventSequenceNumber projectionResumeAt)
     {
         if (Definition.Type == ObserverType.Reducer)
         {
-            await RepairUnfinishedReducerReplay(partition, job);
+            await RepairUnfinishedReducerReplay(partition, epoch, job);
         }
         else if (Definition.Type == ObserverType.Projection && job is not null)
         {
@@ -263,18 +279,33 @@ public partial class Observer
         }
     }
 
-    async Task RepairUnfinishedReducerReplay(Key partition, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
+    async Task RepairUnfinishedReducerReplay(Key partition, ulong? epoch, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
     {
         var eventStore = storage.GetEventStore(_observerKey.EventStore);
-        var reducer = await eventStore.Reducers.Get(_observerKey.ObserverId.Value);
         var rehearsal = BranchScope.TryParse(_observerKey.Namespace, out var scope) && scope.IsRehearsal;
+        ReducerDefinition reducer;
+        string? other = null;
+        try
+        {
+            reducer = await eventStore.Reducers.Get(_observerKey.ObserverId.Value);
+            if (!rehearsal && reducer.IsActive) other = await OtherBuilderOf(reducer.ReadModel);
+            _reportedUnreadableDefinitions.Remove(partition);
+        }
+#pragma warning disable CA1031 // An unreadable definition leaves the partition held for the watchdog to recheck.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            logger.KeepingReplayHoldWithUnreadableDefinition(_reportedUnreadableDefinitions.Add(partition) ? LogLevel.Warning : LogLevel.Debug, partition);
+            if (epoch is { } stamped && HoldsReplay(partition, stamped)) _ownerlessReplays[partition] = stamped;
+            return;
+        }
+
         if (rehearsal || !reducer.IsActive)
         {
             await RemoveOwnerlessReplayHold(partition);
             return;
         }
 
-        var other = await OtherBuilderOf(reducer.ReadModel);
         if (other is not null)
         {
             logger.ReleasingOwnerlessReplayOfSharedReadModel(partition, reducer.ReadModel, other);
@@ -304,27 +335,18 @@ public partial class Observer
     }
 
     /// <summary>
-    /// Finds another observer that builds the read model. A definition that can not be read counts as one.
+    /// Finds another observer that builds the read model.
     /// </summary>
     /// <param name="readModel">The read model.</param>
     /// <returns>The other observer, or null when the reducer builds the read model alone.</returns>
     async Task<string?> OtherBuilderOf(ReadModelIdentifier readModel)
     {
-        try
-        {
-            var eventStore = storage.GetEventStore(_observerKey.EventStore);
-            var projections = await eventStore.Projections.GetAll();
-            var reducers = await eventStore.Reducers.GetAll();
-            var others = projections.Where(_ => _.ReadModel == readModel).Select(_ => _.Identifier.Value)
-                .Concat(reducers.Where(_ => _.ReadModel == readModel).Select(_ => _.Identifier.Value));
-            return others.FirstOrDefault(_ => _ != _observerKey.ObserverId.Value);
-        }
-#pragma warning disable CA1031 // An unreadable definition may build this read model.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            return "an unreadable definition";
-        }
+        var eventStore = storage.GetEventStore(_observerKey.EventStore);
+        var projections = await eventStore.Projections.GetAll();
+        var reducers = await eventStore.Reducers.GetAll();
+        var others = projections.Where(_ => _.ReadModel == readModel).Select(_ => _.Identifier.Value)
+            .Concat(reducers.Where(_ => _.ReadModel == readModel).Select(_ => _.Identifier.Value));
+        return others.FirstOrDefault(_ => _ != _observerKey.ObserverId.Value);
     }
 
     async Task FailThenRemoveOwnerlessReplayHold(Key partition, EventSequenceNumber resumeAt, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
@@ -372,5 +394,8 @@ public partial class Observer
                     ChangeId = "held-partition-without-read-model-position"
                 });
 
-    sealed record ReplayHold(ulong? Epoch, EventSequenceNumber? HeldBackFrom = null);
+    sealed record ReplayHold(ulong? Epoch, EventSequenceNumber? HeldBackFrom = null)
+    {
+        public bool Reported { get; set; }
+    }
 }

@@ -249,6 +249,7 @@ public partial class Observer
         _partitionReplayJobs.Clear();
         _ownerlessReplays.Clear();
         _unconfirmedReplayStarts.Clear();
+        _reportedUnreadableDefinitions.Clear();
         _partitionHoldsVersion++;
         await WriteStateAsync();
         await ReplayInRehearsalsAndBranches();
@@ -398,8 +399,8 @@ public partial class Observer
         }
         catch
         {
-            // The job may have been stored before the answer was lost. Lookup failures leave the hold for the watchdog.
-            await SettleReplayWithLostStartAnswer(partition, heldBackFrom, epochs[partition]);
+            // Without an answer, the job may still be stored later. Keep checking until it is found.
+            await SettleReplayWithLostStartAnswer(partition, epochs[partition]);
             throw;
         }
 

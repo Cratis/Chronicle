@@ -24,5 +24,5 @@ public class when_replaying_partition_and_starting_the_replay_job_fails : given.
     async Task Because() => _error = await Cratis.Specifications.Catch.Exception(() => _observer.ReplayPartition(_partition));
 
     [Fact] void should_fail_the_replay_request() => _error.ShouldNotBeNull();
-    [Fact] void should_not_leave_the_partition_replaying() => _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
+    [Fact] void should_keep_the_partition_held_because_the_job_may_still_be_stored() => _stateStorage.State.ReplayingPartitions.ShouldContain(_partition);
 }
