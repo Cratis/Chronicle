@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Serialization;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -11,6 +12,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 
 public class and_the_delivery_is_traced : given.a_traced_observer
 {
+    ObserverSubscriberContext _sent;
     ObserverSubscriberContext _received;
 
     void Establish()
@@ -19,21 +21,25 @@ public class and_the_delivery_is_traced : given.a_traced_observer
         _subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(call =>
             {
-                var services = new ServiceCollection();
-                services.AddSerializer(builder => builder.AddAssembly(typeof(ObserverSubscriberContext).Assembly));
-                using var provider = services.BuildServiceProvider();
-                var serializer = provider.GetRequiredService<Serializer>();
-                var payload = serializer.SerializeToArray(call.Arg<ObserverSubscriberContext>());
-                _received = serializer.Deserialize<ObserverSubscriberContext>(payload);
+                _sent = call.Arg<ObserverSubscriberContext>();
                 return ObserverSubscriberResult.Ok(44UL);
             });
     }
 
-    Task Because() => _observer.Handle("partition",
-    [
-        AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 43UL),
-        AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 44UL)
-    ]);
+    async Task Because()
+    {
+        await _observer.Handle("partition",
+        [
+            AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 43UL),
+            AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 44UL)
+        ]);
+
+        var services = new ServiceCollection();
+        services.AddSerializer(builder => builder.Services.AddConceptSerializer());
+        using var provider = services.BuildServiceProvider();
+        var serializer = provider.GetRequiredService<Serializer>();
+        _received = serializer.Deserialize<ObserverSubscriberContext>(serializer.SerializeToArray(_sent));
+    }
 
     [Fact] void should_carry_the_exact_delivery_parent_across_silos() => _received.TraceParent.ShouldEqual(_activities.Single().Id);
     [Fact] void should_trace_one_delivery() => _activities.Count.ShouldEqual(1);
