@@ -88,6 +88,25 @@ class GateDecisions(unittest.TestCase):
             self.assertEqual(newer, LATEST_REQUESTED("Cratis/Chronicle", SHA, None))
         runs.assert_called_once_with("Cratis/Chronicle", gate.EVIDENCE_WORKFLOW, SHA)
 
+    def test_a_newer_skipped_label_run_never_hides_the_requested_run(self):
+        skipped = dict(SKIPPED, id=9, head_sha=SHA)
+        for status, conclusion in (("in_progress", None), ("queued", None), ("completed", "failure")):
+            requested = dict(GREEN, id=1, status=status, conclusion=conclusion)
+            with self.subTest(status=status), patch.object(gate, "workflow_runs", return_value=[skipped, requested]), \
+                    patch.object(gate, "with_jobs", side_effect=lambda repo, run: run):
+                self.assertEqual(requested, LATEST_REQUESTED("Cratis/Chronicle", SHA, None))
+
+    def test_an_unfinished_run_comes_before_a_newer_finished_one(self):
+        unfinished = dict(GREEN, id=1, status="in_progress", conclusion=None)
+        with patch.object(gate, "workflow_runs", return_value=[dict(GREEN, id=2), unfinished]):
+            self.assertEqual(unfinished, LATEST_REQUESTED("Cratis/Chronicle", SHA, None))
+
+    def test_a_skipped_run_is_reported_when_it_is_the_only_one(self):
+        skipped = dict(SKIPPED, head_sha=SHA)
+        with patch.object(gate, "workflow_runs", return_value=[skipped]), \
+                patch.object(gate, "with_jobs", side_effect=lambda repo, run: run):
+            self.assertEqual(skipped, LATEST_REQUESTED("Cratis/Chronicle", SHA, None))
+
     def test_evidence_is_exact_sha_event_and_job(self):
         cases = [([], False), ([GREEN], True), ([SKIPPED], False)]
         for field, value in [("head_sha", "new-push"), ("event", "workflow_dispatch")]:
@@ -595,6 +614,25 @@ class RefreshDecisions(unittest.TestCase):
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertIn("Nothing to do", result.stdout)
                     self.assertNotIn("Would re-run", result.stdout)
+
+    def test_build_refresh_waits_for_the_requested_run_behind_a_newer_skipped_one(self):
+        skipped = dict(SKIPPED, id=GREEN["id"] + 1, head_sha=SHA)
+        for status, conclusion, reruns in (("in_progress", None, 0), ("completed", "failure", 1)):
+            requested = dict(GREEN, status=status, conclusion=conclusion)
+            with self.subTest(status=status), \
+                    patch.dict(os.environ, dict(ENV, SOURCE_WORKFLOW=".github/workflows/dotnet-build.yml"), clear=True), \
+                    patch.object(gate, "latest_requested", LATEST_REQUESTED), \
+                    patch.object(gate, "workflow_runs", return_value=[skipped, requested]), \
+                    patch.object(gate, "with_jobs", side_effect=lambda repo, run: run), \
+                    patch.object(gate, "current_pr", return_value={"head": {"sha": SHA}}), \
+                    patch.object(gate, "latest_build", return_value=BUILD_GREEN), \
+                    patch.object(gate, "gate_runs", return_value=[FAILED_GATE]), patch.object(gate, "api") as api:
+                args = arguments()
+                args.dry_run = False
+                ok, message = gate.refresh(args)
+                self.assertTrue(ok)
+                self.assertEqual(reruns, api.call_count)
+                self.assertEqual(reruns == 0, "Nothing to do" in message)
 
     def test_rerun_target_uses_latest_completed_failed_gate_only(self):
         passed = dict(FAILED_GATE, id=43, jobs=[{"name": gate.GATE_JOB, "conclusion": "success"}])

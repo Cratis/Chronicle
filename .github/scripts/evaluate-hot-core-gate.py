@@ -244,8 +244,13 @@ def evidence_runs(repo, head_sha, runs_json):
 
 
 def latest_requested(repo, head_sha, runs_json):
+    """The run that decides whether integration is still working, which is not always the one with the highest id."""
     runs = recorded(runs_json) if runs_json else workflow_runs(repo, EVIDENCE_WORKFLOW, head_sha)
-    latest = latest_run(runs, head_sha)
+    # Each label event starts a run, and one for another label is skipped at once. It can have a higher id than
+    # the run doing the work, so an unfinished run comes first, and a skipped one only counts when it is all there is.
+    unfinished = [run for run in runs if in_flight(run)]
+    not_skipped = [run for run in runs if run.get("conclusion") != "skipped"]
+    latest = latest_run(unfinished, head_sha) or latest_run(not_skipped, head_sha) or latest_run(runs, head_sha)
     if latest and latest.get("status") == "completed" and not runs_json:
         return with_jobs(repo, latest)
     return latest
