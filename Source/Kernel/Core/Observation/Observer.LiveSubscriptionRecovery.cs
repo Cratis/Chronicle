@@ -50,8 +50,15 @@ public partial class Observer
         var waiting = await FindEventWaitingForCatchUp();
 
         // CaughtUp interleaves, so a newer catch-up, a replay, a fast forward or an unsubscribe may own the observer once the
-        // lookup returns. Each of them settles the observer itself.
-        if (!CanRetryCatchUp(epoch) || _isFastForwarding) return;
+        // lookup returns. Most of them settle the observer themselves, but a stale report concludes nothing and a fast forward
+        // that finds the observer at the tail, or fails, does not route. A kept backoff has to end soon for those.
+        if (!CanRetryCatchUp(epoch) || _isFastForwarding)
+        {
+            var staysSubscribed = _subscription.IsSubscribed && !IsCatchUpEnded() && State.RunningState != ObserverRunningState.Replaying;
+            if (staysSubscribed && _catchUpBackoffUntil != default) LimitCatchUpBackoffToWatchdogInterval();
+            return;
+        }
+
         if (position != State.NextEventSequenceNumber || !ReferenceEquals(subscription, _subscription))
         {
             // The answer is about a position or subscription the observer has left. Losing one of several client instances

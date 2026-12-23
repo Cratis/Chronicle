@@ -767,7 +767,39 @@ public partial class Observer
                 return request with { OwnershipEpoch = epoch };
             },
             IsObsolete,
-            RestoreAdoptedCatchUp);
+            AdoptRunningCatchUp,
+            IsSupersededCatchUp);
+    }
+
+    /// <summary>
+    /// Gets whether the observer ignores what a running catch-up job reports, because its claim belongs to other work.
+    /// </summary>
+    /// <param name="job">The <see cref="JobState"/> of the running job.</param>
+    /// <returns>True if it does; false without a competing claim, since the report is accepted then.</returns>
+    bool IsSupersededCatchUp(JobState job)
+    {
+        var superseded = false;
+        GuardShadowClaims(() => superseded = _shadowClaims.IsHeldByOtherWork(ClaimHolderKind.ObserverCatchUp, null, job.Id, (job.Request as CatchUpObserverRequest)?.OwnershipEpoch));
+        return superseded;
+    }
+
+    /// <summary>
+    /// Adopts a catch-up job that is already running.
+    /// </summary>
+    /// <param name="job">The <see cref="JobState"/> of the running job.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// A superseded job is only adopted when the owner of the claim is not running. It is neither stopped nor replaced: the
+    /// observer's position may be past events only that job still delivers, so a replacement could skip them (#7081), and one
+    /// running next to it would deliver events twice. The observer waits until the job is no longer live.
+    /// </remarks>
+    Task AdoptRunningCatchUp(JobState job)
+    {
+        if (!IsSupersededCatchUp(job)) return RestoreAdoptedCatchUp(job);
+
+        var claim = _shadowClaims.ObserverWide;
+        logger.WaitingForSupersededCatchUpJob(job.Id, claim?.Epoch.Value, claim?.Job);
+        return Task.CompletedTask;
     }
 
     async Task RestoreClaimedCatchUp()
