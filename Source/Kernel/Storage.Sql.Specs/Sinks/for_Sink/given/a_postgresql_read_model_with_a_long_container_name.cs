@@ -72,6 +72,20 @@ public abstract class a_postgresql_read_model_with_a_long_container_name(Postgre
         return instance is null ? null : Convert.ToInt32(((IDictionary<string, object?>)instance)["count"], System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    protected async Task<bool> ClaimedInEarlierRelease(string revertName)
+    {
+        await using var context = OpenInspectionContext();
+        var physicalName = PrimaryKeyNames.TableIdentifier(DatabaseType.PostgreSql, revertName);
+        return await context.ReplayPromotions
+            .AnyAsync(promotion => promotion.BackupTableName == physicalName && promotion.RevertContainerName != revertName);
+    }
+
+    protected async Task<int> TableClaimCount()
+    {
+        await using var context = OpenInspectionContext();
+        return await context.ReplayPromotions.CountAsync(promotion => promotion.RevertContainerName == ReplayPromotion.TableClaimPrefix);
+    }
+
     protected async Task<string?> BackupTableOf(string backup)
     {
         await using var context = OpenInspectionContext();

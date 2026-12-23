@@ -9,6 +9,7 @@ public class and_a_truncated_backup_name_belongs_to_another_read_model_on_postgr
     int? _live;
     int? _backup;
     int? _otherCount;
+    bool _claimedForEarlierRelease;
 
     protected override int Length => 60;
 
@@ -24,8 +25,10 @@ public class and_a_truncated_backup_name_belongs_to_another_read_model_on_postgr
         _live = await LiveCount();
         _backup = await CountInBackup(FirstBackup);
         _otherCount = await OtherLiveCount();
+        _claimedForEarlierRelease = await ClaimedInEarlierRelease(FirstBackup);
     }
 
+    [Fact] void should_protect_the_other_table_from_retention_after_rollback() => _claimedForEarlierRelease.ShouldBeTrue();
     [Fact] void should_keep_the_other_read_models_row() => _otherCount.ShouldEqual(7);
     [Fact] void should_promote_the_rebuilt_rows() => _live.ShouldEqual(2);
     [Fact] void should_keep_the_previous_live_rows_as_a_backup() => _backup.ShouldEqual(5);

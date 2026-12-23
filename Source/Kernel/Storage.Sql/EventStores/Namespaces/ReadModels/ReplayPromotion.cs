@@ -11,15 +11,18 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 /// Records a committed replay promotion independently of table existence or identifier truncation.
 /// </summary>
 /// <param name="Id">The fixed-size lookup key for the full logical names.</param>
-/// <param name="ContainerName">The complete logical read model container name.</param>
-/// <param name="RevertContainerName">The logical backup name, or a job completion label that cannot name a backup.</param>
-/// <param name="BackupTableName">The physical backup this promotion still owns, or null when the row owns no backup.</param>
+/// <param name="ContainerName">The logical read model container name, or the physical table name for a table claim.</param>
+/// <param name="RevertContainerName">The logical backup name, or a reserved label for a job completion or table claim.</param>
+/// <param name="BackupTableName">The physical table this row protects, or null when it owns no table.</param>
 internal record ReplayPromotion(string Id, string ContainerName, string RevertContainerName, string? BackupTableName)
 {
     /// <summary>
     /// Prefix of job completion labels. Control characters are not valid in read model container names.
     /// </summary>
     internal const string JobCompletionPrefix = "\u001Freplay-job:";
+
+    /// <summary>Prefix of table claim labels, which cannot be logical container names.</summary>
+    internal const string TableClaimPrefix = "\u001Fread-model-table:";
 
     /// <summary>
     /// Gets an identifier without truncating either logical name. The full names are also stored as values.
@@ -43,6 +46,12 @@ internal record ReplayPromotion(string Id, string ContainerName, string RevertCo
         // The job key encodes three values; the legacy revert key always encodes two.
         return new(HashIdentifier(JobCompletionPrefix, containerName, job), containerName, $"{JobCompletionPrefix}{job}", null);
     }
+
+    /// <summary>Claims a physical table an earlier release might mistake for a replay backup.</summary>
+    /// <param name="table">The physical table name.</param>
+    /// <returns>A claim independent of the logical containers using the table.</returns>
+    internal static ReplayPromotion TableClaimFor(string table) =>
+        new(HashIdentifier(TableClaimPrefix, table, string.Empty), table, TableClaimPrefix, table);
 
     static string HashIdentifier(params string[] parts) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(parts))));

@@ -484,6 +484,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             _replayingTables.End(_eventStoreName, _namespace, _tableName);
             if (state == ReplayTableState.Completed)
             {
+                // The winning silo can have a different revert name, so protect this occurrence too.
+                await PerformRenameSwap(context, registered, alreadyCompleted: true);
                 return _noFailedPartitions;
             }
 
@@ -575,8 +577,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
             // A replay that produced nothing has no backup, and a markerless name can reach a read model table.
             var reachesReadModelTable = recorded.Count == 0 && protectsMarkerlessTable;
-            var belongsToAnotherReplay = await scope.DbContext.ReplayPromotions
-                .AnyAsync(promotion => promotion.BackupTableName == physicalName && promotion.RevertContainerName != revertName);
+            var belongsToAnotherReplay = await BelongsToAnotherReplay(scope.DbContext, physicalName, revertName);
             if (belongsToAnotherReplay && refuseReplayBackup)
             {
                 throw new UnverifiedReplayBackup(_tableName, physicalName);
@@ -585,7 +586,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             var removesTable = !belongsToAnotherReplay && !backupNameWasReused && !reachesReadModelTable;
             if (removesTable)
             {
-                await ExecuteDdl(scope, BuildDropSql(scope, physicalName));
+                await DropContainerTable(scope, databaseType, physicalName);
             }
 
             // Retention calls Remove for each unique logical revert name, even after the read model's
@@ -602,6 +603,20 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
             await transaction.CommitAsync();
         });
+    }
+
+    static Task<bool> BelongsToAnotherReplay(ReadModelDbContext context, string physicalName, string revertName) =>
+        context.ReplayPromotions.AnyAsync(promotion => promotion.BackupTableName == physicalName
+            && promotion.RevertContainerName != revertName && promotion.RevertContainerName != ReplayPromotion.TableClaimPrefix);
+
+    static async Task DropContainerTable(DbContextScope<ReadModelDbContext> scope, DatabaseType databaseType, string physicalName)
+    {
+        await ExecuteDdl(scope, BuildDropSql(scope, physicalName));
+        if (databaseType == DatabaseType.PostgreSql)
+        {
+            var claimId = ReplayPromotion.TableClaimFor(physicalName).Id;
+            await scope.DbContext.ReplayPromotions.Where(promotion => promotion.Id == claimId).ExecuteDeleteAsync();
+        }
     }
 
     async Task<bool> RevertNameReachesReadModelTable(DatabaseType databaseType, string revertName, string truncatedName)

@@ -93,8 +93,15 @@ open replays stay resumable. A shortened replay table that does not exist is nei
 release left under a truncated name keep being rescued as before, and are never taken over by a new backup.
 
 The previous release looks for a backup under the truncated name. After a rollback, its retention therefore leaves a shortened backup
-behind and forgets it. For a container name of 63 bytes or more, the truncated name is the live table, and its retention drops that.
-Operators must keep retention from removing those occurrences on the previous release.
+behind and forgets it. If that truncated name reaches an existing read model name, even when it is a different read model's table,
+replay completion in the new release records a claim on the physical name. The previous release sees a foreign backup owner and
+skips the drop. This includes names of 63 bytes or more; the previous release still cannot promote a non-empty replay of those
+read models. The claim also covers empty replays because retention still processes their revert names.
+
+The previous release also skips deliberate drops of claimed tables and refuses rehearsal discard when it would remove one. A
+leftover table still holds its data and must be dropped by hand after verifying it is no longer needed. The new release ignores
+claims when deciding whether to allow a removal and deletes a claim in the same transaction as dropping its table. A read model
+registered later under exactly the truncated backup name is not protected by a claim from that earlier replay.
 
 ## Alternatives considered
 
