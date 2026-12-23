@@ -52,6 +52,11 @@ public class Routing(
     /// </summary>
     internal Func<Key, bool>? HasUnconfirmedReplayStart { get; init; }
 
+    /// <summary>
+    /// Gets whether the last routing pass ended because looking up the events threw.
+    /// </summary>
+    internal bool EventLookupThrew { get; private set; }
+
     /// <inheritdoc/>
     protected override IImmutableList<Type> AllowedTransitions => new[]
     {
@@ -72,6 +77,7 @@ public class Routing(
 
         // An in-flight routing pass owns its lookup; only a completed failure owes a watchdog retry.
         NextEventLookupFailed = false;
+        EventLookupThrew = false;
         _subscription = await Observer.GetSubscription();
 
         logger.Entering();
@@ -82,7 +88,7 @@ public class Routing(
             return state;
         }
 
-        _tailEventSequenceNumber = await eventSequence.GetTailSequenceNumber();
+        _tailEventSequenceNumber = await LookUp(eventSequence.GetTailSequenceNumber);
         if (_tailEventSequenceNumber.IsActualValue && (!state.TailEventSequenceNumber.IsActualValue || state.TailEventSequenceNumber < _tailEventSequenceNumber))
         {
             state = state with { TailEventSequenceNumber = _tailEventSequenceNumber };
@@ -195,12 +201,26 @@ public class Routing(
     async Task<ObserverState> FindNextUnhandledEvent(ObserverState state)
     {
         var nextEventSequenceNumber = FirstPositionToLookFrom(state);
-        var getNextToHandleResult = await eventSequence.GetNextSequenceNumberGreaterOrEqualTo(nextEventSequenceNumber, _subscription.EventTypes.ToList());
+        var getNextToHandleResult = await LookUp(() => eventSequence.GetNextSequenceNumberGreaterOrEqualTo(nextEventSequenceNumber, _subscription.EventTypes.ToList()));
         _nextUnhandledEventSequenceNumber = getNextToHandleResult.Match(
             eventSequenceNumber => eventSequenceNumber,
             error => OnNextEventLookupError(nextEventSequenceNumber, error));
 
         return NextEventLookupFailed ? state : state with { NextEventSequenceNumber = nextEventSequenceNumber };
+    }
+
+    async Task<TResult> LookUp<TResult>(Func<Task<TResult>> lookup)
+    {
+        try
+        {
+            return await lookup();
+        }
+        catch
+        {
+            // The caller sees the failure, and the observer stays in routing until the watchdog routes it again.
+            EventLookupThrew = true;
+            throw;
+        }
     }
 
     EventSequenceNumber FirstPositionToLookFrom(ObserverState state) =>
@@ -310,18 +330,9 @@ public class Routing(
             var readerScope = _subscription.IsSubscribed
                 ? ObserverReaderScope.For(state.SubscribesToAllEvents, _subscription.EventTypes)
                 : ObserverReaderScope.For(state.SubscribesToAllEvents, definitionState.State.EventTypes);
-            var index = await storage
-                .GetEventStore(observerKey.EventStore)
-                .GetNamespace(observerKey.Namespace)
-                .ObserverKeyIndexes
-                .GetFor(observerKey, readerScope);
-
-            await foreach (var key in index.GetKeys(state.NextEventSequenceNumber))
+            if (await HealthyPartitions.HaveEventsFrom(state.NextEventSequenceNumber, Observer, storage, observerKey, readerScope))
             {
-                if (!failedPartitions.Contains(key))
-                {
-                    return true;
-                }
+                return true;
             }
 
             logger.OnlyFailedPartitionsBehind();

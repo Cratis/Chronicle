@@ -639,6 +639,7 @@ public partial class Observer(
             _observerKey.EventSequenceId,
             observerDefinition,
             _eventSequence,
+            storage,
             loggerFactory.CreateLogger<Observing>())
     }.ToImmutableList();
 
@@ -1055,6 +1056,11 @@ public partial class Observer(
         {
             _retryRecoveryAfterQuarantine = false;
             _owedRecoveryAttempts = 0;
+        }
+
+        if (state is States.Replay)
+        {
+            _lastQueueRejoin = null;
         }
     }
 

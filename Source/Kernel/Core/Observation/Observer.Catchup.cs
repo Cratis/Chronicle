@@ -22,6 +22,11 @@ public partial class Observer
     static readonly TimeSpan _catchUpBackoffCap = TimeSpan.FromMinutes(5);
     static readonly TimeSpan[] _shortCatchUpRetryDelays = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)];
 
+    /// <summary>
+    /// The jobs refused their scope since the latest acquisition began.
+    /// </summary>
+    readonly HashSet<JobId> _refusedCatchUpJobs = [];
+
     int _partitionHoldsVersion;
     int _catchUpConclusionsInFlight;
 
@@ -39,64 +44,36 @@ public partial class Observer
     int _catchUpRegistrationVersion;
     bool _catchUpWalkConcluded;
 
+    JobId _acquiredCatchUpJob = JobId.NotSet;
+    JobId _registeredBeforeAcquisition = JobId.NotSet;
+
+    /// <summary>
+    /// The claim epoch the latest acquisition stamped its job with; null until it has.
+    /// </summary>
+    ulong? _acquiredCatchUpEpoch;
+    int _catchUpsInFlight;
+
+    /// <summary>
+    /// Counts the preparations begun, so that a check spanning an await can tell whether it still looks at the same one.
+    /// </summary>
+    int _catchUpPreparations;
+
     bool IsBackingOffCatchUp => _catchUpBackoffUntil != default && DateTimeOffset.UtcNow < _catchUpBackoffUntil;
 
     /// <inheritdoc/>
     public async Task CatchUp()
     {
-        if (IsRetired || _removed || _isFastForwarding) return;
-        TakeOverOwedRouting();
-        _isPreparingCatchup = true;
-        _preparingCatchUpFrom = null;
-        _preparingCatchUpHandedOver = false;
-        InvalidateLagGauge();
-        using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
-
-        if (await AdoptedPendingCatchUpJob() || IsRetired || _removed) return;
-        if (_walkingEveryPartition) ResetRegisteredCatchUp();
-
-        if (State.RunningState == ObserverRunningState.Replaying)
-        {
-            logger.SkippingCatchUpBecauseObserverIsReplaying();
-            _isPreparingCatchup = false;
-            NotePreparationEnded();
-            await RepairMissedDeliveries();
-            return;
-        }
-
-        using var admission = await AdmitCatchUpOrDefer();
-        if (admission is null) return;
-        await SkipProductionHistoryOfRehearsal();
-
-        // Another catch-up may have started acquiring while this one awaited its admission. Starting a second job would take
-        // the observer-wide claim from the first, whose registration of its scope is then refused.
-        while (_pendingCatchUpAcquisition is not null)
-        {
-            if (await AdoptedPendingCatchUpJob() || IsRetired || _removed) return;
-        }
-
-        // Set in the same turn as the check above, so a catch-up interleaving with this one finds it and adopts its outcome.
-        var acquisition = new TaskCompletionSource<JobId>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pendingCatchUpAcquisition = acquisition.Task;
-        _catchUpOwnershipEpoch++;
-        var jobId = JobId.NotSet;
+        _catchUpsInFlight++;
         try
         {
-            var stampedEpoch = default(ulong?);
-            await LiveDeliveriesSettled();
-            jobId = await AcquireCatchUpJob(epoch => stampedEpoch = epoch);
-            ClaimCatchUpJob(jobId, stampedEpoch);
+            await AcquireOrAdoptCatchUp();
         }
         finally
         {
-            if (_pendingCatchUpAcquisition == acquisition.Task)
-            {
-                _pendingCatchUpAcquisition = null;
-            }
-
-            // A failed acquisition hands waiters no job, so they acquire one themselves rather than inherit the failure.
-            acquisition.SetResult(jobId);
+            _catchUpsInFlight--;
         }
+
+        await RecoverRefusedCatchUp();
     }
 
     /// <inheritdoc/>
@@ -106,7 +83,12 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task<bool> RegisterCatchingUpPartitions(JobId jobId, ulong? ownershipEpoch, IEnumerable<Key> partitions, bool walkingEveryPartition = false, bool preparingSteps = false)
     {
-        if (!CanRegisterCatchUp(jobId, ownershipEpoch)) return false;
+        if (!CanRegisterCatchUp(jobId, ownershipEpoch))
+        {
+            await RefuseCatchUpRegistration(jobId, ownershipEpoch);
+            return false;
+        }
+
         using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
         logger.RegisteringCatchingUpPartitions();
         var added = partitions.Where(partition => !State.CatchingUpPartitions.Contains(partition)).ToArray();
@@ -131,9 +113,11 @@ public partial class Observer
         if (!CanRegisterCatchUp(jobId, ownershipEpoch))
         {
             await UndoRefusedCatchUpRegistration(registrationVersion, added);
+            await RefuseCatchUpRegistration(jobId, ownershipEpoch);
             return false;
         }
 
+        _refusedCatchUpJobs.Clear();
         _isPreparingCatchup = false;
         if (preparingSteps && (walkingEveryPartition || State.CatchingUpPartitions.Count > 0))
         {
@@ -236,6 +220,123 @@ public partial class Observer
         }
 
         return !lastHandled.IsActualValue || lastScanned > lastHandled ? lastScanned : lastHandled;
+    }
+
+    async Task AcquireOrAdoptCatchUp()
+    {
+        if (IsRetired || _removed || _isFastForwarding) return;
+        TakeOverOwedRouting();
+        _isPreparingCatchup = true;
+        _catchUpPreparations++;
+        _preparingCatchUpFrom = null;
+        _preparingCatchUpHandedOver = false;
+        InvalidateLagGauge();
+        using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
+
+        if (await AdoptedPendingCatchUpJob() || IsRetired || _removed) return;
+        if (_walkingEveryPartition) ResetRegisteredCatchUp();
+
+        if (State.RunningState == ObserverRunningState.Replaying)
+        {
+            logger.SkippingCatchUpBecauseObserverIsReplaying();
+            _isPreparingCatchup = false;
+            NotePreparationEnded();
+            await RepairMissedDeliveries();
+            return;
+        }
+
+        using var admission = await AdmitCatchUpOrDefer();
+        if (admission is null) return;
+        await SkipProductionHistoryOfRehearsal();
+
+        // Another catch-up may have started acquiring while this one awaited its admission. Starting a second job would take
+        // the observer-wide claim from the first, whose registration of its scope is then refused.
+        while (_pendingCatchUpAcquisition is not null)
+        {
+            if (await AdoptedPendingCatchUpJob() || IsRetired || _removed) return;
+        }
+
+        // Set in the same turn as the check above, so a catch-up interleaving with this one finds it and adopts its outcome.
+        var acquisition = new TaskCompletionSource<JobId>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingCatchUpAcquisition = acquisition.Task;
+        _catchUpOwnershipEpoch++;
+        ExcludeRefusedCatchUpJob();
+        _refusedCatchUpJobs.Clear();
+        _acquiredCatchUpJob = JobId.NotSet;
+        _acquiredCatchUpEpoch = null;
+        _registeredBeforeAcquisition = _registeredCatchUpJob;
+        var jobId = JobId.NotSet;
+        try
+        {
+            var stampedEpoch = default(ulong?);
+            await LiveDeliveriesSettled();
+            jobId = await AcquireCatchUpJob(epoch => _acquiredCatchUpEpoch = stampedEpoch = epoch);
+            ClaimCatchUpJob(jobId, stampedEpoch);
+            if (jobId != JobId.NotSet) _acquiredCatchUpJob = jobId;
+        }
+        catch
+        {
+            // Routing here would be lost when routing itself asked for the catch-up, as the failure ends its transition. The
+            // preparation is left to the recovery every failed start has, which must not take the refused job as its owner.
+            ExcludeRefusedCatchUpJob();
+            throw;
+        }
+        finally
+        {
+            if (_pendingCatchUpAcquisition == acquisition.Task)
+            {
+                _pendingCatchUpAcquisition = null;
+            }
+
+            // A failed acquisition hands waiters no job, so they acquire one themselves rather than inherit the failure.
+            acquisition.SetResult(jobId);
+        }
+    }
+
+    async Task RefuseCatchUpRegistration(JobId jobId, ulong? ownershipEpoch)
+    {
+        var claim = _shadowClaims.ObserverWide;
+        logger.CatchUpRegistrationRefused(jobId, ownershipEpoch, claim?.Holder, claim?.Epoch.Value, claim?.Job);
+        if (jobId == JobId.NotSet) return;
+
+        _refusedCatchUpJobs.Add(jobId);
+
+        // The job runs before the call starting it returns, and that call may fail. The claim it was stamped with identifies it.
+        if (_acquiredCatchUpJob == JobId.NotSet && ownershipEpoch is not null && ownershipEpoch == _acquiredCatchUpEpoch)
+        {
+            _acquiredCatchUpJob = jobId;
+        }
+
+        await RecoverRefusedCatchUp();
+    }
+
+    /// <summary>
+    /// Keeps a refused job nobody has recovered from yet from being taken as an owner while it is still listed as running.
+    /// </summary>
+    void ExcludeRefusedCatchUpJob()
+    {
+        if (_refusedCatchUpJobs.Remove(_acquiredCatchUpJob)) RememberConcludedCatchUpJob(_acquiredCatchUpJob);
+    }
+
+    /// <summary>
+    /// Routes the observer again when the job its latest catch-up acquired was refused its scope.
+    /// </summary>
+    /// <remarks>
+    /// The refused job stops without reporting back, so nothing else ends the preparation it was acquired for. An
+    /// acquisition in flight, or a job that registered since, decides instead. The refused job may still be listed as
+    /// running, so it is excluded like one that concluded, which also keeps it from being recovered from twice.
+    /// </remarks>
+    /// <returns>Awaitable task.</returns>
+    async Task RecoverRefusedCatchUp()
+    {
+        var hasNewerRegistration = _registeredCatchUpJob != JobId.NotSet && _registeredCatchUpJob != _registeredBeforeAcquisition;
+        if (_catchUpsInFlight > 0 || !_isPreparingCatchup || hasNewerRegistration || !_refusedCatchUpJobs.Remove(_acquiredCatchUpJob)) return;
+        if (IsCatchUpEnded() || State.RunningState == ObserverRunningState.Replaying) return;
+
+        RememberConcludedCatchUpJob(_acquiredCatchUpJob);
+        _isPreparingCatchup = false;
+        NotePreparationEnded();
+        await ContinueAfterCatchUpLap(await NoteCatchUpLap(false));
     }
 
     async Task UndoRefusedCatchUpRegistration(int registrationVersion, Key[] added)
@@ -494,6 +595,7 @@ public partial class Observer
             _catchupRecoveryAttempts = 0;
             _zeroWorkCatchUps = 0;
             _shortCatchUpRetries = 0;
+            _lastQueueRejoin = null;
             _catchUpBackoffUntil = default;
             return false;
         }
@@ -537,24 +639,11 @@ public partial class Observer
     {
         var next = State.NextEventSequenceNumber;
         var epoch = _catchUpOwnershipEpoch;
-        try
+        var waiting = await FindEventWaitingForCatchUp();
+        if (waiting is null) return false;
+        if (!waiting.IsActualValue)
         {
-            var lookup = await _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(next, _subscription.EventTypes.ToList());
-            if (lookup.TryGetError(out var error) && error != GetSequenceNumberError.NotFound)
-            {
-                logger.CatchUpEventLookupErrored(next, error);
-                return false;
-            }
-
-            if (!lookup.Match(number => number.IsActualValue, _ => false))
-            {
-                _shortCatchUpRetries = 0;
-                return false;
-            }
-        }
-        catch (Exception exception)
-        {
-            logger.CatchUpEventLookupFailed(next, exception);
+            _shortCatchUpRetries = 0;
             return false;
         }
 
@@ -722,7 +811,42 @@ public partial class Observer
                 return request with { OwnershipEpoch = epoch };
             },
             IsObsolete,
-            RestoreAdoptedCatchUp);
+            AdoptRunningCatchUp,
+            isSuperseded: IsSupersededCatchUp);
+    }
+
+    /// <summary>
+    /// Gets whether the observer ignores what a running catch-up job reports, because its claim belongs to other work.
+    /// </summary>
+    /// <param name="job">The <see cref="JobState"/> of the running job.</param>
+    /// <returns>True if it does; false without a competing claim, since the report is accepted then.</returns>
+    bool IsSupersededCatchUp(JobState job)
+    {
+        var superseded = false;
+        GuardShadowClaims(() => superseded = _shadowClaims.IsHeldByOtherWork(ClaimHolderKind.ObserverCatchUp, null, job.Id, (job.Request as CatchUpObserverRequest)?.OwnershipEpoch));
+        return superseded;
+    }
+
+    /// <summary>
+    /// Adopts a catch-up job that is already running.
+    /// </summary>
+    /// <param name="job">The <see cref="JobState"/> of the running job.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// A superseded job is only adopted when the owner of the claim is not running. It is neither stopped nor replaced: the
+    /// observer's position may be past events only that job still delivers, so a replacement could skip them (#7081), and one
+    /// running next to it would deliver events twice. The observer waits until the job is no longer live.
+    /// </remarks>
+    Task AdoptRunningCatchUp(JobState job)
+    {
+        if (IsSupersededCatchUp(job))
+        {
+            var claim = _shadowClaims.ObserverWide;
+            logger.WaitingForSupersededCatchUpJob(job.Id, claim?.Epoch.Value, claim?.Job);
+        }
+
+        // Registers nothing for a superseded job, but still ends the preparation when its partitions are already registered.
+        return RestoreAdoptedCatchUp(job);
     }
 
     async Task RestoreClaimedCatchUp()

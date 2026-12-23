@@ -96,6 +96,11 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     internal Func<bool>? CanStart { get; init; }
 
     /// <summary>
+    /// Gets the optional check for a job whose claim belongs to other work. Such a job is only taken when no other job is running.
+    /// </summary>
+    internal Func<JobState, bool>? IsSuperseded { get; init; }
+
+    /// <summary>
     /// Starts or resumes the job.
     /// </summary>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
@@ -112,7 +117,8 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         var now = DateTimeOffset.UtcNow;
         jobs = await DeleteAbandonedJobs(jobs, now, observerKey);
 
-        var alreadyRunningJob = jobs.FirstOrDefault(job => job.IsLive(now));
+        var liveJobs = jobs.Where(job => job.IsLive(now)).ToArray();
+        var alreadyRunningJob = liveJobs.FirstOrDefault(job => !(IsSuperseded?.Invoke(job) ?? false)) ?? liveJobs.FirstOrDefault();
         if (alreadyRunningJob is not null)
         {
             return await ReportRunningJob(alreadyRunningJob, observerKey);

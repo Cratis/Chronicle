@@ -178,6 +178,14 @@ public partial class Observer
         // Failures are authoritative: recovery can record progress before removing the failed partition, and
         // count-only changes need not record handling progress at all. Never retain a hook's snapshot count.
         State = State with { FailedPartitionCount = Failures.Partitions.Count() };
+
+        // The ledger is authoritative for claims, as it is for every state write: a claim granted while the hook waited is
+        // not in the snapshot the hook returned, and the job it was granted to would be started without it (#7007).
+        GuardShadowClaims(() =>
+        {
+            var (claims, wide, revision) = _shadowClaims.Snapshot();
+            State = State with { PartitionClaims = claims, ObserverWideClaim = wide, OwnershipRevision = revision };
+        });
         if (handed is null || recorded is null)
         {
             return;

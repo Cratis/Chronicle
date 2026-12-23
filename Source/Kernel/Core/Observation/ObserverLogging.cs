@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation;
@@ -67,6 +68,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Debug, "Retrying routing after a failed next-event lookup from {NextEventSequenceNumber}")]
     internal static partial void WatchdogRetryingEventLookup(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "Watchdog could not look up the events to route by. Trying again on the next tick")]
+    internal static partial void WatchdogRetryingEventLookupFailed(this ILogger<Observer> logger, Exception exception);
 
     [LoggerMessage(LogLevel.Debug, "Subscribing observer")]
     internal static partial void Subscribing(this ILogger<Observer> logger);
@@ -280,6 +284,12 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Trace, "Registering partitions that are catching up")]
     internal static partial void RegisteringCatchingUpPartitions(this ILogger<Observer> logger);
 
+    [LoggerMessage(LogLevel.Warning, "Refused the delivery scope of catch-up job {JobId} started under claim epoch {JobEpoch}. The observer-wide claim is held by {Holder} under epoch {ClaimEpoch}, attached to job {AttachedJob}.")]
+    internal static partial void CatchUpRegistrationRefused(this ILogger<Observer> logger, JobId jobId, ulong? jobEpoch, ClaimHolderKind? holder, ulong? claimEpoch, JobId? attachedJob);
+
+    [LoggerMessage(LogLevel.Warning, "Waiting for running catch-up job {JobId} to end, although what it reports is ignored. The observer-wide claim is held under epoch {ClaimEpoch}, attached to job {AttachedJob}, and no running catch-up job that can own it was found.")]
+    internal static partial void WaitingForSupersededCatchUpJob(this ILogger<Observer> logger, JobId jobId, ulong? claimEpoch, JobId? attachedJob);
+
     [LoggerMessage(LogLevel.Critical, "Observer failed for unknown reasons after handling events")]
     internal static partial void ObserverFailedForUnknownReasonsAfterHandlingEvents(this ILogger<Observer> logger, Exception exception);
 
@@ -342,6 +352,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Watchdog could not look up the next relevant event from {NextEventSequenceNumber}: {Error}. Keeping the observer position unchanged until the next check.")]
     internal static partial void WatchdogNextEventLookupFailed(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber, GetSequenceNumberError error);
+
+    [LoggerMessage(LogLevel.Warning, "Watchdog could not check whether events were missed. Checking again on the next tick.")]
+    internal static partial void WatchdogMissedEventsCheckFailed(this ILogger<Observer> logger, Exception exception);
 
     [LoggerMessage(LogLevel.Debug, "Watchdog fast-forwarding NextEventSequenceNumber from {NextEventSequenceNumber} to tail {TailEventSequenceNumber} because there are no relevant events in that range.")]
     internal static partial void WatchdogFastForwardingNextEventSequenceNumber(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber, EventSequenceNumber tailEventSequenceNumber);
@@ -411,6 +424,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Looking up events of the observer's types from {Next} after a catch-up that moved nothing failed with {Error}. Using the zero-work backoff")]
     internal static partial void CatchUpEventLookupErrored(this ILogger<Observer> logger, EventSequenceNumber next, GetSequenceNumberError error);
+
+    [LoggerMessage(LogLevel.Information, "The appended events queue no longer holds the subscription, and catch-up already retried from {Next} without moving. The subscription is restored when the catch-up is retried")]
+    internal static partial void KeepingCatchUpBackoffWithoutQueueSubscription(this ILogger<Observer> logger, EventSequenceNumber next);
 
     [LoggerMessage(LogLevel.Warning, "A catch-up job concluded without moving the observer forward ({ConsecutiveLaps} in a row)")]
     internal static partial void CatchUpProducedNoWork(this ILogger<Observer> logger, int consecutiveLaps);
