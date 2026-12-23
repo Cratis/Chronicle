@@ -31,6 +31,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 public sealed class AppliedLedger(IMongoDatabase database)
 {
     const string CollectionField = "c";
+    const string PartitionField = "p";
     const string ReadModelField = "rm";
     const string SequenceNumberField = "s";
 
@@ -124,6 +125,7 @@ public sealed class AppliedLedger(IMongoDatabase database)
                     .Max(SequenceNumberField, (long)eventSequenceNumber.Value),
                 new UpdateOptions { IsUpsert = true });
 
-        string IdFor(Key partition) => $"{collection.ToGuid(GuidRepresentation.Standard)}/{partition}";
+        // A document, so that it never equals a row of an earlier release, whose ids are strings.
+        BsonDocument IdFor(Key partition) => new() { { CollectionField, collection }, { PartitionField, partition.ToString() } };
     }
 }
