@@ -142,14 +142,29 @@ Finished receipts are cleaned up in batches; receipts left by crashed owners are
 
 ## Runtime SQL timings
 
-Two settings under `sql` tune SQL storage at runtime.
+These settings under `sql` tune SQL storage at runtime.
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
-| sql.liveQueryPollIntervalSeconds | number | 2 | Seconds between polls of the database for live, database-watching queries. SQL backends have no push-based change stream, so Chronicle polls and re-emits only when the result changes. A larger value lowers database load and delays updates |
+| sql.liveQueryPollIntervalSeconds | number | 2 | Seconds between polls of the database for live, database-watching queries. Chronicle polls and re-emits only when the result changes. A larger value lowers database load and delays updates. Live queries that [listen for changes](#push-live-queries-on-postgresql) poll on `sql.liveQueryPushPollIntervalSeconds` instead |
+| sql.liveQueryPush | boolean | false | Wake live queries when the database reports a change to the table they read, instead of waiting out the polling interval. PostgreSQL only; other providers keep polling |
+| sql.liveQueryPushPollIntervalSeconds | number | 30 | Seconds a live query that listens for changes waits for a signal before it reads anyway, as a safety net for a missed signal |
+| sql.liveQueryMinimumIntervalMilliseconds | number | 250 | Shortest time between two reads of a live query that listens for changes. Every signal reads the query again, so this keeps a constantly written table from being read more often than polling would |
 | sql.shadowIndexDdlTimeoutSeconds | number | 600 | Timeout for shadow-index CREATE and DROP statements and their reconciliation deadline. Must be positive. Ordinary SQL commands keep their own timeout. Raise it for very large tables |
 
 Example: `Cratis__Chronicle__Sql__LiveQueryPollIntervalSeconds=5`.
+
+### Push live queries on PostgreSQL
+
+Polling reads every observed table once per interval, per observation, however rarely it changes. With `sql.liveQueryPush` enabled on PostgreSQL, Chronicle creates a statement-level trigger on each observed table that sends the table name through `LISTEN`/`NOTIFY`. One listener connection per database serves every live query of that database, and a live query reads again when its table changes. Writes from any source, including manual SQL and restores, are seen.
+
+Things to know before you enable it:
+
+- The trigger is created by the Chronicle database user the first time a table is observed, so it needs the privilege to create triggers. It is not created when `storage.schemaMode` is `Verify`; live queries then poll.
+- The listener connects with the connection string of the observed database. A pooler in transaction mode, such as PgBouncer, does not support `LISTEN`, so point Chronicle at the database directly. With Microsoft Entra token authentication, where the password is not in the connection string, or when the listener cannot connect, the live query logs a warning and polls.
+- Notifications are lost while the listener is disconnected. When it reconnects every live query reads again, and the safety poll covers anything else.
+- The trigger adds a small cost to every write statement. Measure it on write-heavy read models before you enable it for them.
+- Replay promotion swaps tables with a rename, which fires no trigger. Chronicle creates the trigger on the promoted table and signals the swap in the promotion transaction.
 
 ## Plan schema changes during a rollout
 

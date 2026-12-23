@@ -25,7 +25,7 @@ public class WebhookDefinitionsStorage(EventStoreName eventStore, IDatabase data
     }
 
     /// <inheritdoc/>
-    public ISubject<IEnumerable<Concepts.Observation.Webhooks.WebhookDefinition>> ObserveAll() => LiveQuery.Observe(GetAll, database, "webhook-definitions");
+    public ISubject<IEnumerable<Concepts.Observation.Webhooks.WebhookDefinition>> ObserveAll() => LiveQuery.Observe(GetAll, database, "webhook-definitions", watch: WatchedTables.Of(() => database.EventStore(eventStore), context => context.WebhookDefinitions));
 
     /// <inheritdoc/>
     public async Task<bool> Has(WebhookId id)

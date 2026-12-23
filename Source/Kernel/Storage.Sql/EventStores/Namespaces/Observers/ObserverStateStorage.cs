@@ -34,7 +34,7 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
     /// timestamp-only write emits (#5483) and an unchanged poll does not. States are mapped only on emission.
     /// </remarks>
     public ISubject<IEnumerable<Observation.ObserverState>> ObserveAll() =>
-        LiveQuery.Observe(GetAllRows, database, "observer-states", ObserverStateRowComparer.Instance, MapAll);
+        LiveQuery.Observe(GetAllRows, database, "observer-states", ObserverStateRowComparer.Instance, MapAll, WatchedTables.Of(() => database.Namespace(eventStore, @namespace), context => context.Observers));
 
     /// <inheritdoc/>
     public async Task<Observation.ObserverState> Get(ObserverId observerId) => (await GetVersioned(observerId)).State;
