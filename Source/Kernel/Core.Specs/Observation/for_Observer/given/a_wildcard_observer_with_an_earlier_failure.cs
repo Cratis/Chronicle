@@ -23,7 +23,7 @@ public class a_wildcard_observer_with_an_earlier_failure : an_observer
     }
 
     protected void GivenReplayRequest(IJobRequest request) =>
-        _jobStorage.GetJob(_replayJobId).Returns(Task.FromResult<Catch<JobState, JobError>>(new JobState { Id = _replayJobId, Request = request }));
+        _jobStorage.GetJob(_replayJobId).Returns(Task.FromResult<Catch<JobState, Cratis.Choreography.Storage.Jobs.JobError>>(new JobState { Id = _replayJobId, Request = request }));
 
     protected Task CompleteReplay() => _observer.ReplayedSuccessfullySince(
         42UL,
