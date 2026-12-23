@@ -18,19 +18,17 @@ namespace Cratis.Chronicle.Security.for_StoreEntitlementCommandFilter;
 
 public class when_changing_a_contribution_without_read_on_the_source : Specification
 {
-    public static TheoryData<object, bool> Commands => new()
-    {
-        { new ContributeToEventStoreSubscription("source", "target", "subscription", "owner", [new() { Id = "first", Generation = 1 }], EventGenerationDelivery.Compatibility, []), true },
-        { new ContributeToEventStoreSubscription("source", "target", "subscription", "owner", [new() { Id = "first", Generation = 1 }], EventGenerationDelivery.Compatibility, []), false },
-        { new ContributeToEventStoreSubscription("source", "target", "subscription", "owner", [new() { Id = "first", Generation = 1 }], EventGenerationDelivery.Pinned, []), false },
-        { new WithdrawEventStoreSubscriptionContribution("source", "target", "subscription", "owner"), true },
-        { new WithdrawEventStoreSubscriptionContribution("source", "target", "subscription", "owner"), false }
-    };
-
     [Theory]
-    [MemberData(nameof(Commands))]
-    public async Task should_refuse_identically_before_the_source_is_looked_up(object command, bool sourceExists)
+    [InlineData(EventGenerationDelivery.Compatibility, true)]
+    [InlineData(EventGenerationDelivery.Compatibility, false)]
+    [InlineData(EventGenerationDelivery.Pinned, false)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    public async Task should_refuse_identically_before_the_source_is_looked_up(EventGenerationDelivery? delivery, bool sourceExists)
     {
+        object command = delivery is { } generationDelivery
+            ? new ContributeToEventStoreSubscription("source", "target", "subscription", "owner", [new() { Id = "first", Generation = 1 }], generationDelivery, [])
+            : new WithdrawEventStoreSubscriptionContribution("source", "target", "subscription", "owner");
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "caller")], "spec"));
         var decisions = Substitute.For<IAuthorizationDecisions>();
         decisions.Decide(Arg.Any<ClaimsPrincipal?>(), Arg.Any<Capability>(), Arg.Any<AuthorizationScope>()).Returns(call =>
