@@ -722,6 +722,15 @@ public partial class Observer(
             return;
         }
 
+        if (!_subscription.IsSubscribed && OwesPromotion)
+        {
+            // Nobody holds the observer until the owed promotion runs, and unsubscribing would forget every standby. The
+            // promotion unsubscribes the observer itself when no standby is left (#7151).
+            LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
+            DropSupersededRegistration(connectionId);
+            return;
+        }
+
         LogClientDisconnected(connectionId, "unsubscribing");
         await Unsubscribe();
     }
