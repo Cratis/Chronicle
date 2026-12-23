@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Monads;
 using Orleans.Core;
 using Orleans.TestKit.Storage;
+using Catch = Cratis.Specifications.Catch;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.when_resuming;
 
