@@ -72,6 +72,13 @@ public record ContributeToEventStoreSubscription(
         if (GenerationDelivery == EventGenerationDelivery.Pinned && types.Length > 0 && SubscriptionContributionsFloor.IsReached(releases))
         {
             EventStoreSubscriptionGenerationValidation.ValidatePins(types);
+
+            // Getting a store registers it, so a source that does not exist yet is refused before it is looked up.
+            if (!await storage.HasEventStore(EventStore))
+            {
+                throw new EventTypeGenerationNotRegisteredForObserver(types[0]);
+            }
+
             foreach (var pin in types.Distinct())
             {
                 await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(EventStore).EventTypes, pin);
