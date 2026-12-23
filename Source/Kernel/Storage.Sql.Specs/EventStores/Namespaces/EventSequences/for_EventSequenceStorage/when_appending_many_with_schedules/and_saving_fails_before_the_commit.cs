@@ -13,7 +13,7 @@ public class and_saving_fails_before_the_commit(PostgreSqlFixture fixture) : giv
     readonly given.FailingBatch _failing = new(new InvalidOperationException());
     Exception _failure;
 
-    protected override IInterceptor[] Interceptors => [_failing];
+    protected override IEnumerable<IInterceptor> Interceptors => [_failing];
 
     async Task Because() => _failure = await Catch.Exception(() => _storage.AppendManyWithSchedules([EventAt(0)], [Schedule("trial:vessel-1")]));
 

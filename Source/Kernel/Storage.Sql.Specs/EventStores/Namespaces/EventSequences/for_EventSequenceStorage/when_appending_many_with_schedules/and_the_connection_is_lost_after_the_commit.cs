@@ -13,7 +13,7 @@ public class and_the_connection_is_lost_after_the_commit(PostgreSqlFixture fixtu
     readonly given.FailingBatch _failing = new(new NpgsqlException("Connection lost", new IOException()), afterCommit: true);
     Exception _failure;
 
-    protected override IInterceptor[] Interceptors => [_failing];
+    protected override IEnumerable<IInterceptor> Interceptors => [_failing];
 
     async Task Because() => _failure = await Catch.Exception(() => _storage.AppendManyWithSchedules([EventAt(0)], [Schedule("trial:vessel-1")]));
 

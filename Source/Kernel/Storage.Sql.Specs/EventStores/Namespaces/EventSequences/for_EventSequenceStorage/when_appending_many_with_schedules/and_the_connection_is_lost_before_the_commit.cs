@@ -16,7 +16,7 @@ public class and_the_connection_is_lost_before_the_commit(PostgreSqlFixture fixt
     readonly given.FailingBatch _failing = new(new NpgsqlException("Connection lost", new IOException()));
     Result<AppendedWithSchedules, AppendWithSchedulesFailure> _result;
 
-    protected override IInterceptor[] Interceptors => [_failing];
+    protected override IEnumerable<IInterceptor> Interceptors => [_failing];
 
     async Task Because() => _result = await _storage.AppendManyWithSchedules([EventAt(0)], [Schedule("trial:vessel-1")]);
 

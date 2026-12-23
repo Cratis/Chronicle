@@ -75,7 +75,7 @@ public abstract class a_server_storage_with_schedules(Func<Task<string>> createD
         }
     }
 
-    protected virtual IInterceptor[] Interceptors => [];
+    protected virtual IEnumerable<IInterceptor> Interceptors => [];
 
     protected EventSequenceDbContext CreateContext() => new(
         new DbContextOptionsBuilder<EventSequenceDbContext>(SpecDbContextOptions.Kernel<EventSequenceDbContext>(_connectionString!)).AddInterceptors(Interceptors).Options,
