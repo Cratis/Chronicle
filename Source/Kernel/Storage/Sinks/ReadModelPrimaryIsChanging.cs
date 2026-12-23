@@ -3,10 +3,10 @@
 
 using Cratis.Chronicle.Concepts.ReadModels;
 
-namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
+namespace Cratis.Chronicle.Storage.Sinks;
 
 /// <summary>
-/// The exception that is thrown when a primary lookup cannot distinguish an absent key from a replay promotion.
+/// The exception that is thrown when replay promotion prevents a reliable read of the primary container.
 /// </summary>
 /// <param name="container">The primary container being promoted.</param>
 public class ReadModelPrimaryIsChanging(ReadModelContainerName container)

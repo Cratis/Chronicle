@@ -93,6 +93,7 @@ public partial class Observer
         _coalescedWriteTimer?.Dispose();
         _shortCatchUpRetryTimer?.Dispose();
         _subscriptionRecoveryAfterLeaveTimer?.Dispose();
+        _owedWakeTimer?.Dispose();
         GC.SuppressFinalize(this);
     }
 

@@ -220,6 +220,7 @@ public partial class Observer
     async Task AcquireOrAdoptCatchUp()
     {
         if (IsRetired || _removed || _isFastForwarding) return;
+        TakeOverOwedRouting();
         _isPreparingCatchup = true;
         _catchUpPreparations++;
         _preparingCatchUpFrom = null;

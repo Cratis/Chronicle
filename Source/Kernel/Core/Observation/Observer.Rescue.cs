@@ -110,6 +110,7 @@ public partial class Observer
         var preparation = _catchUpPreparations;
         var ownershipEpoch = _catchUpOwnershipEpoch;
         if (IsQuarantined ||
+            OwesRouting ||
             !_isPreparingCatchup ||
             await HasRunningCatchupJob() ||
             !IsStillStranded(preparation, ownershipEpoch))

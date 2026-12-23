@@ -407,6 +407,27 @@ test('producer API validates each exact-name pagination count before combining a
     endpoints['artifacts?name=coverage-results-specs-other-1&per_page=30'][0].total_count = 2;
     await assert.rejects(loadProducerEvidence(context, carriedProducerOptions({ context, endpoints })), /Incomplete producer API pagination: artifacts/);
 });
+test('producer API lists jobs again when matrix jobs are added between pages, and rejects a listing that never settles', async () => {
+    const context = { ...retryContext, runAttempt: '1' };
+    const endpoints = producerEndpoints(producerFixture());
+    const listing = 'jobs?filter=latest&per_page=30';
+    const growing = structuredClone(endpoints[listing]);
+    growing[0].total_count++;
+    const options = carriedProducerOptions({ context, endpoints });
+    const waits = [];
+    const wait = async milliseconds => { waits.push(milliseconds); };
+    let listings = 0;
+    const grows = times => async (command, args) => args[3].endsWith(listing) && listings++ < times
+        ? { code: 0, stdout: JSON.stringify(growing) }
+        : options.execute(command, args);
+    assert.equal((await loadProducerEvidence(context, { ...options, wait, execute: grows(2) })).producers.length, ORDINARY_SHARDS);
+    assert.equal(listings, 3);
+    assert.deepEqual(waits, [5000, 10000]);
+
+    listings = 0;
+    await assert.rejects(loadProducerEvidence(context, { ...options, wait, execute: grows(Infinity) }), /Incomplete producer API pagination: jobs/);
+    assert.equal(listings, 5);
+});
 test('producer API still names invalid producer artifact ids', async () => {
     const context = { ...retryContext, runAttempt: '1' };
     const endpoints = producerEndpoints(producerFixture());

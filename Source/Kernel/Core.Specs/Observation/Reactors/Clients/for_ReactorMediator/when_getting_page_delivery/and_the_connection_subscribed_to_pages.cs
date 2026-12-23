@@ -15,8 +15,8 @@ public class and_the_connection_subscribed_to_pages : given.a_reactor_mediator
 
     void Establish()
     {
-        _mediator.Subscribe(new ReactorId("reactor"), new ConnectionId("connection"), new EventStoreName("store"), new EventStoreNamespaceName("namespace"), (_, _, _, _, _) => { });
-        _mediator.SubscribePages(new ReactorId("reactor"), new ConnectionId("connection"), new EventStoreName("store"), new EventStoreNamespaceName("namespace"), (_, _, _, _) => { }, _declared);
+        _mediator.Subscribe(new ReactorId("reactor"), new ConnectionId("connection"), new EventStoreName("store"), new EventStoreNamespaceName("namespace"), (_, _, _, _, _, _) => { });
+        _mediator.SubscribePages(new ReactorId("reactor"), new ConnectionId("connection"), new EventStoreName("store"), new EventStoreNamespaceName("namespace"), (_, _, _, _, _) => { }, _declared);
     }
 
     void Because() => _result = _mediator.GetPageDelivery(new ReactorId("reactor"), new ConnectionId("connection"), new EventStoreName("store"), new EventStoreNamespaceName("namespace"));

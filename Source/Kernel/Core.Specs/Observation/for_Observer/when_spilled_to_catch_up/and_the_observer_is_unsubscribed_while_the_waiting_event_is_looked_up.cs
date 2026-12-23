@@ -46,5 +46,7 @@ public class and_the_observer_is_unsubscribed_while_the_waiting_event_is_looked_
     [Fact] async Task should_not_start_another_catch_up() =>
         await _jobsManager.DidNotReceive().Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>());
 
-    int LookupCount() => _eventSequence.ReceivedCalls().Count(_ => _.GetMethodInfo().Name is nameof(IEventSequence.GetNextSequenceNumberGreaterOrEqualTo) or nameof(IEventSequence.GetTailSequenceNumber));
+    int LookupCount() => _eventSequence.ReceivedCalls().Count(_ =>
+        string.Equals(_.GetMethodInfo().Name, nameof(IEventSequence.GetNextSequenceNumberGreaterOrEqualTo), StringComparison.Ordinal) ||
+        string.Equals(_.GetMethodInfo().Name, nameof(IEventSequence.GetTailSequenceNumber), StringComparison.Ordinal));
 }

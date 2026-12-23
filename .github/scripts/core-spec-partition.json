@@ -198,6 +198,10 @@
             "weight": 0.0009314986405010166
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_EventsToObserve.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_ExceptionFailureKindExtensions.",
             "weight": 0.0005174992447227868
         },

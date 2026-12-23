@@ -72,6 +72,7 @@ public partial class Observer
         }
 
         if (await RelinquishOwnershipIfMoved()) return;
+        ArmOwedWake();
 
         if (_webhookProbe is not null || _armWebhookProbe) await ReconcileWebhookProbe();
         var wasHeldByClient = IsHeldByClient;
@@ -117,7 +118,7 @@ public partial class Observer
 
     async Task<bool> IsWaitingForEventLookupRetry() =>
         !IsQuarantined && _subscription.IsSubscribed && await GetCurrentState() is Routing routing &&
-        (routing.NextEventLookupFailed || (routing.EventLookupThrew && !_retryRecoveryAfterQuarantine));
+        (routing.NextEventLookupFailed || (routing.EventLookupThrew && !_retryRecoveryAfterQuarantine && !_isPreparingCatchup));
 
     /// <summary>
     /// Routes the observer again once the backoff after catch-up jobs that produced no work has elapsed.
