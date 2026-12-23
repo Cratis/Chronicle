@@ -18,7 +18,7 @@ public class EventsToObserve
     /// Gets or sets the Partition.
     /// </summary>
     [ProtoMember(1)]
-    public string Partition { get; set; } = string.Empty;
+    public string? Partition { get; set; }
 
     /// <summary>
     /// Gets or sets the Events.
