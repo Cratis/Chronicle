@@ -17,7 +17,14 @@ public class a_partition_replay_of_a_failed_partition : an_observer_with_subscri
 
     async Task Establish()
     {
-        await _observer.PartitionFailed(Partition, 1UL, ["first"], string.Empty, FailureKind.Handling, null, null,
+        await _observer.PartitionFailed(
+            Partition,
+            1UL,
+            ["first"],
+            string.Empty,
+            FailureKind.Handling,
+            null,
+            null,
             new PartitionFailureContext(ReplayEpoch: new ReplayEpoch(Guid.NewGuid()), ReplayUpTo: 9UL));
         await _observer.TryStartRecoverJobForFailedPartition(Partition);
         _retry = _jobsManager.ReceivedCalls().SelectMany(call => call.GetArguments()).OfType<RetryFailedPartitionRequest>().Single();
@@ -27,6 +34,12 @@ public class a_partition_replay_of_a_failed_partition : an_observer_with_subscri
     }
 
     protected Task ReportReplayFailure() => _observer.PartitionFailed(
-        Partition, 3UL, ["replay"], string.Empty, FailureKind.Handling, null, null,
+        Partition,
+        3UL,
+        ["replay"],
+        string.Empty,
+        FailureKind.Handling,
+        null,
+        null,
         new PartitionFailureContext(ReplayEpoch: _epoch, ReplayUpTo: 7UL) { ReplayJobId = _replay });
 }

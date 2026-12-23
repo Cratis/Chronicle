@@ -34,7 +34,11 @@ public partial class HandleEventsForPartition
 
     Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral) =>
         currentState.RecoveryToken is not null || currentState.ReplayJobId is not null
-            ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId,
+            ? _observer.PartitionDeferred(
+                currentState.Partition,
+                deferral,
+                currentState.EpisodeId,
+                currentState.DeferralId,
                 new PartitionFailureContext(ReplayEpoch: currentState.ReplayEpoch, ReplayUpTo: ReplayBound(currentState))
                 {
                     RecoveryToken = currentState.RecoveryToken,

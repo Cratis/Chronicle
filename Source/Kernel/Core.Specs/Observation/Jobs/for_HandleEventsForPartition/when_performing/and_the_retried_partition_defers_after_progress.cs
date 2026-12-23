@@ -23,6 +23,10 @@ public class and_the_retried_partition_defers_after_progress : given.a_performin
 
     async Task Because() => await _jobStep.InvokePerformStep(_performState);
 
-    [Fact] void should_report_which_retry_reached_the_deferral() => _observer.Received(1).PartitionDeferred("some-partition", _deferral, null, null,
+    [Fact] void should_report_which_retry_reached_the_deferral() => _observer.Received(1).PartitionDeferred(
+        "some-partition",
+        _deferral,
+        null,
+        null,
         Arg.Is<PartitionFailureContext>(context => context.RecoveryToken == _token));
 }
