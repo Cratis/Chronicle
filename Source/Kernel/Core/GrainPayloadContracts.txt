@@ -1293,6 +1293,7 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberContext")] Cratis
   [Id(2)] AbandonAt: System.DateTimeOffset?
   [Id(3)] Origin: Cratis.Chronicle.Concepts.Observation.ObservationOrigin
   [Id(4)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
+  [Id(5)] HandlingBudget: System.TimeSpan?
   [Id(0,Level=0,Constructor=true)] Metadata: object
 orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberResult")] Cratis.Chronicle.Observation.ObserverSubscriberResult
   [Id(4)] FailedPartition: Cratis.Chronicle.Concepts.Keys.Key
