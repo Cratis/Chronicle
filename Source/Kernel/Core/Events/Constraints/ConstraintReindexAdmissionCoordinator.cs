@@ -34,11 +34,18 @@ internal class ConstraintReindexAdmissionCoordinator(
     readonly Dictionary<JobId, ReindexConstraintsRequest> _awaited = [];
     readonly HashSet<JobId> _ended = [];
 
-    // A job reads the definition when its step runs, so one that was running while another revision was requested may
-    // have indexed that one, even when the definition has gone back to what the job was asked for.
+    /// <summary>
+    /// The jobs whose index may not match the current definition.
+    /// </summary>
+    /// <remarks>
+    /// A job reads the definition when its step runs, so one that was running while another revision was requested may
+    /// have indexed that one, even when the definition has gone back to what the job was asked for.
+    /// </remarks>
     readonly HashSet<(JobId Job, ConstraintName Name)> _uncertain = [];
 
-    // Requested while the running jobs could not be read, so the jobs that hold them are not known yet.
+    /// <summary>
+    /// Requested while the running jobs could not be read, so the jobs that hold them are not known yet.
+    /// </summary>
     readonly HashSet<ConstraintName> _requestedWithoutKnowingJobs = [];
     string? _reportedRefusal;
     bool _recovered;
