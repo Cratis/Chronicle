@@ -26,9 +26,11 @@ public partial class ReplayObserver
         var steps = stored.AsT0;
 
         // A successful step can delete its record. Scheduled is saved before dispatch, and its history survives a
-        // refusal or retry that restores Unknown. Only a complete set of freshly prepared steps proves no dispatch.
+        // refusal or retry that restores Unknown. A stop that reaches a step before its dispatch records only Stopped.
+        // Only a complete set of prepared steps with no other history proves no dispatch.
         return steps.Count == State.Progress.TotalSteps && steps.Count > 0 && steps.All(step =>
-            step is { IsPrepared: true, Status: JobStepStatus.Unknown, StatusChanges.Count: 0 });
+            step is { IsPrepared: true, Status: JobStepStatus.Unknown or JobStepStatus.Stopped } &&
+            step.StatusChanges.All(change => change.Status is JobStepStatus.Stopped));
     }
 
     async Task BeginReplay()
