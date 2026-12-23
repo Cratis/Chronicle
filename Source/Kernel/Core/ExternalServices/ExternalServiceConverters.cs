@@ -112,14 +112,26 @@ public static class ExternalServiceConverters
         new(
             (ExternalServiceEndpointType)endpoint.Type,
             endpoint.Http?.ToKernel(),
-            endpoint.Database?.ToKernel());
+            endpoint.Database?.ToKernel(),
+            endpoint.Schema?.ToKernel());
 
     static Contracts.ExternalServices.ExternalServiceEndpoint ToContract(this ExternalServiceEndpoint endpoint) =>
         new()
         {
             Type = (Contracts.ExternalServices.ExternalServiceEndpointType)endpoint.Type,
             Http = endpoint.Http?.ToContract(),
-            Database = endpoint.Database?.ToContract()
+            Database = endpoint.Database?.ToContract(),
+            Schema = endpoint.Schema?.ToContract()
+        };
+
+    static GrpcSchema ToKernel(this Contracts.ExternalServices.GrpcSchema schema) =>
+        new((GrpcSchemaSource)schema.Source, schema.FileDescriptorSet is { Length: > 0 } ? schema.FileDescriptorSet : null);
+
+    static Contracts.ExternalServices.GrpcSchema ToContract(this GrpcSchema schema) =>
+        new()
+        {
+            Source = (Contracts.ExternalServices.GrpcSchemaSource)schema.Source,
+            FileDescriptorSet = schema.FileDescriptorSet ?? []
         };
 
     static HttpEndpointConfiguration ToKernel(this Contracts.ExternalServices.HttpEndpointConfiguration configuration)
