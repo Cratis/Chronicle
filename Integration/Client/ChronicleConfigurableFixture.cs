@@ -742,8 +742,14 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
         return (await DockerContainerEvidence.Inspect(container, timeout.Token))?.ExitCode;
     }
 
+    /// <summary>
+    /// Reads far enough back to find the cause of an exit above the shutdown logging. KernelProcessExited redacts and bounds what it reports.
+    /// </summary>
+    /// <param name="container">The kernel container.</param>
+    /// <param name="cancellationToken">The evidence collection deadline.</param>
+    /// <returns>The captured log tail.</returns>
     static Task<string> ReadKernelTail(IContainer container, CancellationToken cancellationToken) =>
-        DockerContainerEvidence.ReadTail(container, 64, cancellationToken);
+        DockerContainerEvidence.ReadTail(container, 5000, 2 * 1024 * 1024, cancellationToken);
 
     static async Task WaitForOutOfProcessMongoDbPrimary(IContainer container)
     {
