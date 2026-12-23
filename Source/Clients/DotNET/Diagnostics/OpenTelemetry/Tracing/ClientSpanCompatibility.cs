@@ -38,7 +38,11 @@ internal static class ClientSpanCompatibility
     internal static ActivityContext ParseDeliveryParent(string? traceParent) =>
         HasDelimiters(traceParent) && ActivityContext.TryParse(traceParent, traceState: null, isRemote: true, out var context) ? context : default;
 
-    // ActivityContext.TryParse checks the fields but not the characters between them.
+    /// <summary>
+    /// Validates the field separators before parsing the trace parent.
+    /// </summary>
+    /// <param name="traceParent">The delivered W3C trace parent.</param>
+    /// <returns>Whether the expected separators are present.</returns>
     static bool HasDelimiters(string? traceParent) =>
         traceParent is { Length: 55 } && traceParent[2] == '-' && traceParent[35] == '-' && traceParent[52] == '-';
 

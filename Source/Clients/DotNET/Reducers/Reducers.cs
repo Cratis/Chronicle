@@ -886,7 +886,7 @@ public partial class Reducers : IReducers
                         return Task.CompletedTask;
                     }
 
-                    _logger.ReducerDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
+                    _logger.ReducerDeliveryRejected(handler.Id, partition ?? events.Partition ?? string.Empty, rejection);
                     _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result)), () => !IsEnded(cancellationToken)), stream);
                     return Task.CompletedTask;
                 }
