@@ -41,6 +41,16 @@ public class JobStateWithLastHandledEvent : JobState
     public bool HandledAllEvents { get; set; }
 
     /// <summary>
+    /// Gets or sets the partition replay step's proof that every delivery was acknowledged without resuming from a checkpoint.
+    /// </summary>
+    public bool AllReadEventsAcknowledged { get; set; }
+
+    /// <summary>
+    /// Gets or sets the event types read by the partition replay step.
+    /// </summary>
+    public IEnumerable<EventType> EventTypesRead { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets the per-partition replay steps and their successfully handled watermarks.
     /// </summary>
     public IList<ReplayPartitionStep> ReplayPartitionSteps { get; set; } = [];

@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Monads;
@@ -13,7 +12,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_partition_replayed.give
 public class a_failure_without_a_position : an_observer_with_replaying_partition
 {
     protected static readonly EventType _replayedType = new("d9a13e10-21a4-4cfc-896e-fda8dfeb79bb", EventTypeGeneration.First);
-    protected JobState _job;
+    protected JobStateWithLastHandledEvent _job;
 
     protected ReplayObserverPartitionRequest Request => (_job.Request as ReplayObserverPartitionRequest)!;
     protected bool PartitionIsFailed => _failedPartitionsStorage.State.IsFailed(_partition);
@@ -25,18 +24,22 @@ public class a_failure_without_a_position : an_observer_with_replaying_partition
         _failedPartitionsStorage.State.Quarantine(_partition);
         EventSequenceDoesNotHaveNextEvent(_lastHandledEventSequenceNumber);
 
-        _job = new JobState
+        _job = new JobStateWithLastHandledEvent
         {
             Id = JobId.New(),
             Type = typeof(ReplayObserverPartition),
             Status = JobStatus.Running,
             Created = DateTimeOffset.UtcNow.AddMinutes(1),
+            HandledAllEvents = true,
+            AllReadEventsAcknowledged = true,
+            EventTypesRead = [_replayedType],
+            Progress = new() { TotalSteps = 1, SuccessfulSteps = 1 },
             Request = new ReplayObserverPartitionRequest(_observerKey, _definitionStorage.State.Type, _partition, EventSequenceNumber.First, EventSequenceNumber.Max, [_replayedType])
             {
                 ReplaysAllEventTypes = true
             }
         };
-        _jobStorage.GetJob(_job.Id).Returns(_ => Catch<JobState, JobError>.Success(_job));
+        _jobStorage.Read<JobStateWithLastHandledEvent>(_job.Id).Returns(_ => Catch<JobStateWithLastHandledEvent, JobError>.Success(_job));
     }
 
     protected Task CompleteReplay() =>

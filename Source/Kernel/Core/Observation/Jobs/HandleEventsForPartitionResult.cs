@@ -29,6 +29,16 @@ public record HandleEventsForPartitionResult(EventSequenceNumber LastHandledEven
     public EventSequenceNumber LastScannedEventSequenceNumber { get; init; } = EventSequenceNumber.Unavailable;
 
     /// <summary>
+    /// Gets whether the step read its range without resuming from a checkpoint and every delivery was acknowledged.
+    /// </summary>
+    public bool AllReadEventsAcknowledged { get; init; }
+
+    /// <summary>
+    /// Gets the event types the step read.
+    /// </summary>
+    public IEnumerable<EventType> EventTypesRead { get; init; } = [];
+
+    /// <summary>
     /// Gets the timeout that ended the step, when that is why it failed.
     /// </summary>
     /// <remarks>

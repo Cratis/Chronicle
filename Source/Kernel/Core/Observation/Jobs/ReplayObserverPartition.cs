@@ -152,7 +152,7 @@ public class ReplayObserverPartition(
         lastScanned = ScannedBelowHeldBackDeliveryWhenNothingWasRead(lastScanned, replayedEventTypes);
 
         var (handled, scanned) = await CoverageHeldBelowLiveDelivery(observer, State.LastHandledEventSequenceNumber, lastScanned);
-        await PersistWildcardReplayResult(replayedEventTypes);
+        await PersistReplayProof();
         await observer.PartitionReplayed(Request, Request.Key, handled, scanned, replayedEventTypes, JobId);
     }
 
@@ -169,6 +169,9 @@ public class ReplayObserverPartition(
     {
         await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), Request.ToSequenceNumber == EventSequenceNumber.Max ? null : Request.ToSequenceNumber);
         State.HandleResult(result, jsonSerializerOptions);
+        var completed = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
+        State.AllReadEventsAcknowledged = completed is { AllReadEventsAcknowledged: true, EventTypesRead: not null };
+        State.EventTypesRead = completed?.EventTypesRead ?? [];
     }
 
     /// <inheritdoc/>
@@ -217,14 +220,13 @@ public class ReplayObserverPartition(
         return readNothing && replayedEventTypes.Length == 0 && heldBackAfterFirst ? Request.HeldBackFrom - 1UL : lastScanned;
     }
 
-    async Task PersistWildcardReplayResult(EventType[] replayedEventTypes)
+    async Task PersistReplayProof()
     {
-        if (!State.HandledAllEvents || replayedEventTypes.Length != 0) return;
-        if (Request is not { ReplaysAllEventTypes: true, ReaderScope.IsWildcard: true }) return;
+        if (!State.AllReadEventsAcknowledged || !Request.ReplaysAllEventTypes) return;
         if (Request.FromSequenceNumber != EventSequenceNumber.First || Request.ToSequenceNumber != EventSequenceNumber.Max) return;
 
-        // An empty type list alone does not prove coverage. Persist the step result before reporting;
-        // if the write fails, the replay still ends but the observer keeps the failure without stored proof.
+        // Persist the step's proof before reporting. If the write fails, the replay still ends but the observer keeps
+        // the failure without stored proof.
         await WriteState();
     }
 

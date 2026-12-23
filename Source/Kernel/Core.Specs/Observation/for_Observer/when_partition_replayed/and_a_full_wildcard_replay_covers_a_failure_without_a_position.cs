@@ -36,6 +36,8 @@ public class and_a_full_wildcard_replay_covers_a_failure_without_a_position : fo
             Status = JobStatus.Running,
             Request = _request,
             HandledAllEvents = true,
+            AllReadEventsAcknowledged = true,
+            EventTypesRead = (await _observer.GetEventTypes()).ToArray(),
             Progress = new() { TotalSteps = 1, SuccessfulSteps = 1 }
         };
         _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(Catch<JobStateWithLastHandledEvent, JobError>.Success(completed));

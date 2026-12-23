@@ -291,9 +291,11 @@ public partial class Observer
         if (Failures.TryGet(partition, out var failedWithoutPosition) &&
             (failedWithoutPosition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedWithoutPosition)))
         {
-            if (await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, replayedEventTypes))
+            var lastAttempt = failedWithoutPosition.LastAttempt;
+            if (!await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred) ||
+                !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
             {
-                await ResolveFailedPartition(partition);
+                logger.PartitionNeedsAnotherFullReplay(partition);
             }
         }
         else if (replayedEventTypes.Length > 0 && lastHandledEventSequenceNumber.IsActualValue &&

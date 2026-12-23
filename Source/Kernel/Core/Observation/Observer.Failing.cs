@@ -600,7 +600,10 @@ public partial class Observer
         }
     }
 
-    async Task<bool> ResolveFailedPartition(Key partition, (EventSequenceNumber LastHandled, FailedPartitionId? EpisodeId, Guid? DeferralId)? retryCompletion = null)
+    async Task<bool> ResolveFailedPartition(
+        Key partition,
+        (EventSequenceNumber LastHandled, FailedPartitionId? EpisodeId, Guid? DeferralId)? retryCompletion = null,
+        (FailedPartition Failure, FailedPartitionAttempt LastAttempt)? replayedFailure = null)
     {
         var episodeId = retryCompletion?.EpisodeId;
         var deferralId = retryCompletion?.DeferralId;
@@ -608,6 +611,11 @@ public partial class Observer
         try
         {
             if (IsRetired || _removed || !IsCurrentRecovery(partition, episodeId, deferralId)) return false;
+            if (replayedFailure is { } expected &&
+                (!Failures.TryGet(partition, out var current) || !ReferenceEquals(current, expected.Failure) || !ReferenceEquals(current.LastAttempt, expected.LastAttempt)))
+            {
+                return false;
+            }
 
             // Only a replay handles what a lost catch-up missed; a retry has no position to have read it from.
             if (retryCompletion is not null && Failures.TryGet(partition, out var failure) && HasLostItsCatchUp(failure)) return false;

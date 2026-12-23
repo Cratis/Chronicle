@@ -17,6 +17,7 @@ public class and_every_event_is_excluded : given.a_performing_job_step_with_obse
 
     [Fact] void should_not_deliver_any_events() => _handledBatches.ShouldBeEmpty();
     [Fact] void should_succeed() => _succeeded.ShouldBeTrue();
+    [Fact] void should_prove_coverage_without_delivery() => _result.AllReadEventsAcknowledged.ShouldBeTrue();
     [Fact] void should_not_report_any_event_as_handled() => _result.LastHandledEventSequenceNumber.ShouldEqual(EventSequenceNumber.Unavailable);
     [Fact] void should_report_having_read_up_to_the_last_event() => _result.LastScannedEventSequenceNumber.ShouldEqual((EventSequenceNumber)2UL);
 }

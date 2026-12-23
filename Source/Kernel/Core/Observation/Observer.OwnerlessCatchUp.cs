@@ -106,20 +106,6 @@ public partial class Observer
     static PartitionClaim? PartitionCatchUpClaim(ObserverState state, Key partition) =>
         state.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionCatchUp);
 
-    static async Task<JobState?> ReadStoredPartitionReplay(IJobStorage jobs, JobId jobId) =>
-        (await jobs.GetJob(jobId)).TryGetResult(out var job) ? job : null;
-
-    static async Task<JobState?> ReadCompletedWildcardPartitionReplay(IJobStorage jobs, JobId jobId)
-    {
-        var result = await jobs.Read<JobStateWithLastHandledEvent>(jobId);
-        var hasCoverage = result.TryGetResult(out var job) &&
-            job is { HandledAllEvents: true, Status: JobStatus.Running or JobStatus.CompletedSuccessfully } &&
-            job.Progress is { TotalSteps: > 0, HasFailures: false, StoppedSteps: 0, IsCompleted: true } &&
-            job.Request is ReplayObserverPartitionRequest { ReaderScope.IsWildcard: true } request &&
-            !request.EventTypes.Any();
-        return hasCoverage ? job : null;
-    }
-
     bool HasStoredFailure(Key partition) => Failures.IsFailed(partition) && !_lostCatchUpsNotStored.Contains(partition);
 
     IEnumerable<Key> UnsettledCatchUps() => _ownerlessCatchUps.Where(State.CatchingUpPartitions.Contains);
@@ -269,28 +255,29 @@ public partial class Observer
     /// </summary>
     /// <param name="partition">The partition that was replayed.</param>
     /// <param name="jobId">The job that ran the replay, when it is known.</param>
-    /// <param name="replayedEventTypes">The event types the replay completion reported.</param>
-    /// <returns>True when the replay read the whole partition and the failure is older than the replay.</returns>
-    /// <remarks>
-    /// Only the stored request distinguishes a full replay from a bounded one. An empty completion list also needs
-    /// evidence that the steps succeeded: both a successful wildcard replay and a failed replay can report no types.
-    /// </remarks>
-    async Task<bool> ReplayedEverythingSinceFailureWithoutPosition(Key partition, JobId? jobId, EventType[] replayedEventTypes)
+    /// <param name="failedAt">When the failure's last attempt was recorded, before reading the job.</param>
+    /// <returns>True when the replay proved it covered the whole partition and the failure is older than the replay.</returns>
+    async Task<bool> ReplayedEverythingSinceFailureWithoutPosition(Key partition, JobId? jobId, DateTimeOffset failedAt)
     {
         if (jobId is null || jobId == JobId.NotSet) return false;
         try
         {
             var jobs = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs;
-            var job = replayedEventTypes.Length == 0
-                ? await ReadCompletedWildcardPartitionReplay(jobs, jobId)
-                : await ReadStoredPartitionReplay(jobs, jobId);
-            return job?.Request is ReplayObserverPartitionRequest { ReplaysAllEventTypes: true } request &&
-                request.ObserverKey == _observerKey &&
-                request.Key == partition &&
-                request.FromSequenceNumber == EventSequenceNumber.First &&
-                request.ToSequenceNumber == EventSequenceNumber.Max &&
-                Failures.TryGet(partition, out var failure) &&
-                failure.LastAttempt.Occurred <= job.Created;
+            var result = await jobs.Read<JobStateWithLastHandledEvent>(jobId);
+            if (!result.TryGetResult(out var job) ||
+                job is not { AllReadEventsAcknowledged: true, EventTypesRead: not null, Status: JobStatus.Running or JobStatus.CompletedSuccessfully } ||
+                job.Progress is not { TotalSteps: > 0, HasFailures: false, StoppedSteps: 0, IsCompleted: true } ||
+                job.Request is not ReplayObserverPartitionRequest { ReplaysAllEventTypes: true } request ||
+                request.ObserverKey != _observerKey || request.Key != partition ||
+                request.FromSequenceNumber != EventSequenceNumber.First || request.ToSequenceNumber != EventSequenceNumber.Max ||
+                failedAt > job.Created)
+            {
+                return false;
+            }
+
+            if (!ObserverReaderScope.ForRequest(request.ReaderScope, request.EventTypes).IsWildcard) return true;
+            var readTypeIds = job.EventTypesRead.Select(_ => _.Id).ToHashSet();
+            return !request.EventTypes.Any() && (await GetEventTypes()).All(_ => readTypeIds.Contains(_.Id));
         }
 #pragma warning disable CA1031 // Without the job there is no proof, and the failure stays for the operator.
         catch (Exception exception)
