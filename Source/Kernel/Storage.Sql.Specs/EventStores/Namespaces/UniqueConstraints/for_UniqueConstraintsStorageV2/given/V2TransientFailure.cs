@@ -7,12 +7,14 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.UniqueConstraints.for_UniqueConstraintsStorageV2.given;
 
 /// <summary>
-/// Fails one operation with an error the kernel's execution strategies retry, once and only after it has been armed.
+/// Disturbs one operation, once and only after it has been armed: with an error the kernel's execution strategies retry, or with a cancellation.
 /// </summary>
 public class V2TransientFailure : DbCommandInterceptor, IDbTransactionInterceptor
 {
     string? _statement;
     bool _whenStored;
+    CancellationTokenSource? _cancelAfterStatement;
+    CancellationTokenSource? _cancelWhileCommitting;
     Func<Task>? _beforeRetry;
 
     /// <summary>
@@ -38,6 +40,23 @@ public class V2TransientFailure : DbCommandInterceptor, IDbTransactionIntercepto
     }
 
     /// <summary>
+    /// Cancels after the first statement of a kind has succeeded.
+    /// </summary>
+    /// <param name="statement">The leading keyword of the statement.</param>
+    /// <param name="source">The source to cancel.</param>
+    public void CancelAfter(string statement, CancellationTokenSource source)
+    {
+        _statement = statement;
+        _cancelAfterStatement = source;
+    }
+
+    /// <summary>
+    /// Cancels when the commit is about to be sent.
+    /// </summary>
+    /// <param name="source">The source to cancel.</param>
+    public void CancelWhileCommitting(CancellationTokenSource source) => _cancelWhileCommitting = source;
+
+    /// <summary>
     /// Fails when the write is stored: after its commit, or after a statement that commits by itself.
     /// </summary>
     public void FailWhenStored()
@@ -47,22 +66,24 @@ public class V2TransientFailure : DbCommandInterceptor, IDbTransactionIntercepto
     }
 
     /// <inheritdoc/>
-    public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+    public override async ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
     {
-        if (_statement is not null && SqlCommandText.StartsWithStatement(command.CommandText, _statement))
-        {
-            _statement = null;
-            throw Error;
-        }
-
-        return ValueTask.FromResult(result);
+        if (IsArmedFor(command)) await Disturb();
+        return result;
     }
 
     /// <inheritdoc/>
-    public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+    public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
     {
         if (command.Transaction is null && eventData.CommandSource == CommandSource.SaveChanges) FailStoredWrite();
-        return ValueTask.FromResult(result);
+        if (IsArmedFor(command))
+        {
+            // An open reader would block the rollback.
+            await result.DisposeAsync();
+            await Disturb();
+        }
+
+        return result;
     }
 
     /// <inheritdoc/>
@@ -79,10 +100,26 @@ public class V2TransientFailure : DbCommandInterceptor, IDbTransactionIntercepto
     }
 
     /// <inheritdoc/>
+    public async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+    {
+        if (_cancelWhileCommitting is { } source) await source.CancelAsync();
+        return result;
+    }
+
+    /// <inheritdoc/>
     public Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
     {
         FailStoredWrite();
         return Task.CompletedTask;
+    }
+
+    bool IsArmedFor(DbCommand command) => _statement is not null && SqlCommandText.StartsWithStatement(command.CommandText, _statement);
+
+    async Task Disturb()
+    {
+        _statement = null;
+        if (_cancelAfterStatement is null) throw Error;
+        await _cancelAfterStatement.CancelAsync();
     }
 
     void FailStoredWrite()

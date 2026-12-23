@@ -47,6 +47,37 @@ public abstract class UniqueConstraintsStorageV2ServerContract : UniqueConstrain
     }
 
     [Fact]
+    public async Task should_initialize_the_authority_when_the_connection_is_lost_before_the_commit()
+    {
+        _failure.FailAfter("INSERT");
+        (await _storage.InitializeAuthority(_definition.Name, _authority)).IsSuccess.ShouldBeTrue();
+        _failure.Attempts.ShouldEqual(2);
+        (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)_authority);
+    }
+
+    [Fact]
+    public async Task should_store_nothing_when_cancelled_before_the_commit_is_sent()
+    {
+        await Seed();
+        using var source = new CancellationTokenSource();
+        _failure.CancelAfter("DELETE", source);
+        var error = await Specifications.Catch.Exception(() => _storage.Remove(_owner, _definition, _scope, _authority, source.Token));
+        (error is OperationCanceledException).ShouldBeTrue();
+        await ShouldRetainClaim();
+    }
+
+    [Fact]
+    public async Task should_complete_when_cancelled_while_the_commit_is_sent()
+    {
+        await Seed();
+        using var source = new CancellationTokenSource();
+        _failure.CancelWhileCommitting(source);
+        (await _storage.Remove(_owner, _definition, _scope, _authority, source.Token)).IsSuccess.ShouldBeTrue();
+        source.IsCancellationRequested.ShouldBeTrue();
+        (await _storage.GetFor(_owner, _definition, _scope)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task should_refuse_a_retried_save_when_the_authority_has_changed_since_the_first_attempt()
     {
         await Initialize();
@@ -85,6 +116,7 @@ public abstract class UniqueConstraintsStorageV2ServerContract : UniqueConstrain
         _failure.FailWhenStored();
         var error = await Specifications.Catch.Exception(() => _storage.InitializeAuthority(_definition.Name, _authority));
         error.ShouldEqual(_failure.Error);
+        _failure.Attempts.ShouldEqual(1);
         (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)_authority);
     }
 }
