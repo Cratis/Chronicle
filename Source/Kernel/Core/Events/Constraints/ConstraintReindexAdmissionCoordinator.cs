@@ -37,6 +37,10 @@ internal class ConstraintReindexAdmissionCoordinator(
     // A job reads the definition when its step runs, so one that was running while another revision was requested may
     // have indexed that one, even when the definition has gone back to what the job was asked for.
     readonly HashSet<(JobId Job, ConstraintName Name)> _uncertain = [];
+
+    // Requested while the running jobs could not be read, so the jobs that hold them are not known yet.
+    readonly HashSet<ConstraintName> _requestedWithoutKnowingJobs = [];
+    string? _reportedRefusal;
     bool _recovered;
 
     /// <summary>
@@ -62,12 +66,18 @@ internal class ConstraintReindexAdmissionCoordinator(
         {
             // Unknown is not the same as none: starting now could rebuild a constraint in two jobs at once.
             logger.FailedReadingOutstandingReindexes(eventSequenceId, exception);
+            _requestedWithoutKnowingJobs.UnionWith(request.Changes.Select(_ => _.Name));
             return Result<JobId, string>.Failed("The outstanding reindex jobs could not be read. The reindex is tried again.");
         }
 
         var jobs = Known(lookup.AsT0);
+        foreach (var change in request.Changes)
+        {
+            MarkUncertain(jobs, change.Name, held => held.Revision != change.Revision);
+        }
+
         await Recover(jobs);
-        return await Admit(request, jobs, false);
+        return await Admit(request, jobs);
     }
 
     /// <summary>
@@ -147,20 +157,25 @@ internal class ConstraintReindexAdmissionCoordinator(
             return;
         }
 
-        var result = await Admit(new(eventSequenceId, changes), await GetOutstandingJobs(), true);
-        if (result.TryGetError(out var error))
+        var result = await Admit(new(eventSequenceId, changes), await GetOutstandingJobs());
+        _ = result.TryGetError(out var error);
+        if (error is not null && error != _reportedRefusal)
         {
             logger.DeferredReindexNotAdmitted(eventSequenceId, error);
         }
+
+        // A stopped job can hold a constraint for days, and this is tried every few seconds.
+        _reportedRefusal = error;
     }
 
-    async Task<Result<JobId, string>> Admit(ReindexConstraintsRequest request, IReadOnlyCollection<JobState> jobs, bool isFollowUp)
+    async Task<Result<JobId, string>> Admit(ReindexConstraintsRequest request, IReadOnlyCollection<JobState> jobs)
     {
         var outcome = ConstraintReindexAdmissionDecision.ForRequest(request, jobs.Where(_ => !_ended.Contains(_.Id)), (job, name) => _uncertain.Contains((job, name)));
-        // What is deferred or not yet started stays pending, and so does a refused follow-up: it has no caller to retry it.
+
+        // Only a reused job settles a change here. A refused one stays pending: a registration has no caller to repeat it.
         var stillOwed = outcome.ToStart
             .Concat(outcome.Deferred.Select(_ => _.Change))
-            .Concat(isFollowUp ? outcome.Refused.Select(_ => _.Change) : [])
+            .Concat(outcome.Refused.Select(_ => _.Change))
             .Select(_ => _.Name)
             .ToHashSet();
         foreach (var change in request.Changes.Where(_ => !stillOwed.Contains(_.Name)))
@@ -191,7 +206,7 @@ internal class ConstraintReindexAdmissionCoordinator(
         if (outcome.Refused.Count > 0)
         {
             var blocker = outcome.Refused[0].Blocker;
-            return Result<JobId, string>.Failed($"Covering reindex job '{blocker.Id}' has status {blocker.Status}");
+            return Result<JobId, string>.Failed($"Covering reindex job '{blocker.Id}' has status {blocker.Status}. The reindex is tried again when that job no longer holds the constraint.");
         }
 
         return startedJob ?? (outcome.Reused.Count > 0 ? outcome.Reused[0] : outcome.Deferred[0].Blocker.Id);
@@ -205,9 +220,29 @@ internal class ConstraintReindexAdmissionCoordinator(
 
     IReadOnlyCollection<JobState> Known(IReadOnlyCollection<JobState> jobs)
     {
+        foreach (var name in _requestedWithoutKnowingJobs)
+        {
+            MarkUncertain(jobs, name, _ => true);
+        }
+
+        _requestedWithoutKnowingJobs.Clear();
+
         // A job that has left the list can be resumed later and must then count as active again.
         _ended.RemoveWhere(id => !_awaited.ContainsKey(id) && jobs.All(_ => _.Id != id));
         _uncertain.RemoveWhere(_ => !_awaited.ContainsKey(_.Job) && jobs.All(job => job.Id != _.Job));
         return jobs;
+    }
+
+    void MarkUncertain(IEnumerable<JobState> jobs, ConstraintName name, Func<ConstraintDefinitionChange, bool> mayDiffer)
+    {
+        foreach (var job in jobs)
+        {
+            if (job.Request is ReindexConstraintsRequest held &&
+                held.EventSequenceId == eventSequenceId &&
+                held.Changes.Any(change => change.Name == name && mayDiffer(change)))
+            {
+                _uncertain.Add((job.Id, name));
+            }
+        }
     }
 }

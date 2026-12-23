@@ -34,10 +34,11 @@ A constraint has at most one rebuild running in a namespace and event sequence.
 
 `ReindexConstraints` is refused while any reindex job is outstanding on that event sequence, also for constraints the job doesn't cover. Wait for the job to end, then send the request again.
 
-Changed constraint registrations and upgrade patches are not refused, because nobody repeats them. The Kernel handles each constraint they affect separately:
+Changed constraint registrations and upgrade patches are kept instead, because nobody repeats them. The Kernel handles each constraint they affect separately:
 
 - A constraint that is already being rebuilt with the same definition uses the running job.
 - A constraint whose definition changed during a running rebuild is rebuilt again after that job ends.
+- A constraint held by a stopped job, or by a job that is being removed, waits until that job no longer holds it. Resume or delete a stopped job to let the rebuild continue. An upgrade patch reports this as a failure and runs again at the next start.
 - Other constraints start at once, in their own job.
 
 If a rebuild can't be started, or the running jobs can't be read, the Kernel keeps the work and tries again every few seconds.
