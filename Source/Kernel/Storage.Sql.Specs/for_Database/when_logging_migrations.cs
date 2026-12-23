@@ -16,7 +16,7 @@ public class when_logging_migrations : given.a_sqlite_database
 
     async Task Because()
     {
-        var builder = new DbContextOptionsBuilder<NamespaceDbContext>().UseSqlite(_connectionString).AddConceptAsSupport();
+        var builder = new DbContextOptionsBuilder<NamespaceDbContext>().UseSqlite(_connectionString).AddConceptAsSupport().IgnoringManyServiceProviders();
         SqlMigrationTelemetry.Configure(builder, _connectionString, _logger);
         await using var context = new NamespaceDbContext(builder.Options);
         await Migrate(context);
