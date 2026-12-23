@@ -70,14 +70,6 @@ public partial class Observer
             (!job.WasEverPrepared() || IsObsoleteRetryStart(request) ||
                 (request.EpisodeId is not null && !IsCurrentRecovery(request.Key, request.EpisodeId, request.DeferralId)))).ToList();
 
-    bool ExcludeObsoleteRetryStart(IObserverJobRequest candidate)
-    {
-        if (candidate is not RetryFailedPartitionRequest retry || !IsObsoleteRetryStart(retry)) return false;
-        _retryJobSweepRequested = true;
-        if (_retryJobDropBudget is null) SchedulePartitionRecoveryTurn();
-        return true;
-    }
-
     bool IsObsoleteRetryStart(RetryFailedPartitionRequest request) =>
         Failures.TryGet(request.Key, out var failure)
             ? request.RecoveryToken != failure.RetryStart?.Token ||

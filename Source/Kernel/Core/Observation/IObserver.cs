@@ -731,6 +731,18 @@ public interface IObserver : IGrainWithStringKey
     Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, ReplayEpoch? replayEpoch, EventSequenceNumber? replayUpTo);
 
     /// <summary>
+    /// Persist a delivery deadline reported by a retry or replay, with evidence of the start it covered.
+    /// </summary>
+    /// <param name="partition">The partition to defer.</param>
+    /// <param name="deferral">The deadline and first unhandled event.</param>
+    /// <param name="episodeId">The recovery episode, or null for live delivery.</param>
+    /// <param name="expectedDeferralId">The deferral that owned the delivery.</param>
+    /// <param name="context">The retry token or replay job, and any replay epoch and bound.</param>
+    /// <returns>Awaitable task.</returns>
+    [AlwaysInterleave]
+    Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, PartitionFailureContext context);
+
+    /// <summary>
     /// Check recovery ownership and the persisted deadline before delivering.
     /// </summary>
     /// <param name="partition">The partition to deliver.</param>

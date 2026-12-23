@@ -335,8 +335,7 @@ public partial class Observer
             if (previousFailure is not null)
             {
                 WarnAboutLegacyRetryStart(previousFailure);
-                coversRetryStart = (context.RecoveryToken is { } token && token == previousFailure.RetryStart?.Token) ||
-                    ReplayCoversRetryStart(partition, context, previousFailure);
+                coversRetryStart = CoversRetryStart(partition, context, previousFailure);
             }
             var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart);
 
@@ -710,6 +709,7 @@ public partial class Observer
 
     async Task<JobId> StartRecoveryJob(FailedPartition failedPartition, RetryFailedPartitionRequest request, Action? onStartAttempted = null)
     {
+        var excludedObsoleteJob = false;
         var jobId = await _jobsManager.StartOrResumeObserverJobReportingDrops<IRetryFailedPartition, RetryFailedPartitionRequest>(
             logger,
             () => request,
@@ -721,7 +721,13 @@ public partial class Observer
             concludedJobs: null,
             maxJobsToDrop: RetryJobDropsAvailable,
             onJobsDropped: ConsumeRetryJobDrops,
-            isObsolete: ExcludeObsoleteRetryStart);
+            isObsolete: IsObsolete);
+
+        if (excludedObsoleteJob)
+        {
+            _retryJobSweepRequested = true;
+            if (_retryJobDropBudget is null) SchedulePartitionRecoveryTurn();
+        }
 
         // The retry reminder was unregistered when it fired. Without a job nothing would retry this partition again.
         if (jobId == JobId.NotSet)
@@ -734,6 +740,13 @@ public partial class Observer
         }
 
         return jobId;
+
+        bool IsObsolete(IObserverJobRequest candidate)
+        {
+            var obsolete = candidate is RetryFailedPartitionRequest retry && IsObsoleteRetryStart(retry);
+            excludedObsoleteJob |= obsolete;
+            return obsolete;
+        }
 
         Task RecordStartAttempt()
         {

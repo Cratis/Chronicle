@@ -11,15 +11,19 @@ public partial class Observer
 {
     /// <inheritdoc/>
     public Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId = null, Guid? expectedDeferralId = null) =>
-        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, null, null, false);
+        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, new(), false);
 
     /// <inheritdoc/>
     public Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, ReplayEpoch? replayEpoch) =>
-        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, replayEpoch, null, false);
+        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, new(ReplayEpoch: replayEpoch), false);
 
     /// <inheritdoc/>
     public Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, ReplayEpoch? replayEpoch, EventSequenceNumber? replayUpTo) =>
-        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, replayEpoch, replayUpTo, true);
+        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, new(ReplayEpoch: replayEpoch, ReplayUpTo: replayUpTo), true);
+
+    /// <inheritdoc/>
+    public Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, PartitionFailureContext context) =>
+        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, context, true);
 
     /// <inheritdoc/>
     public async Task<bool> CanResumeFailedPartition(Key partition, FailedPartitionId? episodeId = null, Guid? deferralId = null)
@@ -71,7 +75,7 @@ public partial class Observer
         }
     }
 
-    async Task RecordPartitionDeferral(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, ReplayEpoch? replayEpoch, EventSequenceNumber? replayUpTo, bool boundSupplied)
+    async Task RecordPartitionDeferral(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, PartitionFailureContext context, bool boundSupplied)
     {
         await _alertMutationLock.WaitAsync();
         try
@@ -80,11 +84,15 @@ public partial class Observer
             var exists = Failures.TryGet(partition, out var failure);
             failure ??= new() { Partition = partition };
 
-            if (exists) WarnAboutLegacyRetryStart(failure);
-            if (exists && failure.EffectiveRetryStart.IsActualValue &&
-                (!deferral.ResumeFrom.IsActualValue || (episodeId is null && failure.EffectiveRetryStart < deferral.ResumeFrom)))
+            var coversRetryStart = exists && CoversRetryStart(partition, context, failure);
+            if (exists)
             {
-                deferral = deferral with { ResumeFrom = failure.EffectiveRetryStart };
+                WarnAboutLegacyRetryStart(failure);
+                var start = failure.EffectiveRetryStart;
+                if (start.IsActualValue && (!deferral.ResumeFrom.IsActualValue || (!coversRetryStart && start < deferral.ResumeFrom)))
+                {
+                    deferral = deferral with { ResumeFrom = start };
+                }
             }
 
             // A crash here leaves at worst a harmless wake-up. Never commit a deadline without its wake-up.
@@ -98,12 +106,12 @@ public partial class Observer
             _pendingRetryReminders.Remove(failure.Id);
             var deferred = Failures.Defer(partition, deferral);
             deferred.RetryStart = new(deferral.ResumeFrom, Guid.NewGuid());
-            if (replayEpoch is not null)
+            if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
             {
                 // The legacy overload does not carry a bound. Within the same replay it must not erase the bound an earlier
                 // report stored; a different replay starts without one. An explicit bound, even null, is always honoured.
                 var sameReplay = deferred.ReplayEpoch == replayEpoch;
-                deferred.ReplayUpTo = boundSupplied || !sameReplay ? replayUpTo : deferred.ReplayUpTo;
+                deferred.ReplayUpTo = boundSupplied || !sameReplay ? context.ReplayUpTo : deferred.ReplayUpTo;
                 deferred.ReplayEpoch = replayEpoch;
             }
             ChangeAlertState();

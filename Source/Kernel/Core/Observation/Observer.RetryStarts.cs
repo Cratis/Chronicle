@@ -21,8 +21,16 @@ public partial class Observer
     /// Captures the failures a fresh full replay will cover, before it starts.
     /// </summary>
     /// <returns>The token (possibly absent) for each covered partition.</returns>
-    internal IReadOnlyDictionary<Key, Guid?> CaptureRetryStartsForReplay() =>
-        Failures.Partitions.ToDictionary(failure => failure.Partition, failure => failure.RetryStart?.Token);
+    internal IReadOnlyDictionary<Key, Guid?> CaptureRetryStartsForReplay()
+    {
+        var coveredStarts = new Dictionary<Key, Guid?>();
+        foreach (var group in Failures.Partitions.GroupBy(failure => failure.Partition))
+        {
+            var token = group.First().RetryStart?.Token;
+            if (group.All(failure => failure.RetryStart?.Token == token)) coveredStarts[group.Key] = token;
+        }
+        return coveredStarts;
+    }
 
     /// <summary>
     /// Associates a fresh full replay job with the failures that existed before it started.
@@ -37,10 +45,14 @@ public partial class Observer
         _retryStartsCoveredByReplay[jobId] = coveredStarts;
     }
 
-    bool ReplayCoversRetryStart(Key partition, PartitionFailureContext context, FailedPartition failure) =>
-        context.ReplayJobId is { } job &&
-        _retryStartsCoveredByReplay.TryGetValue(job, out var coveredStarts) &&
-        coveredStarts.TryGetValue(partition, out var coveredToken) && coveredToken == failure.RetryStart?.Token;
+    bool CoversRetryStart(Key partition, PartitionFailureContext context, FailedPartition failure)
+    {
+        var currentToken = failure.RetryStart?.Token;
+        if (context.RecoveryToken is { } token) return token == currentToken;
+        return context.ReplayJobId is { } job &&
+            _retryStartsCoveredByReplay.TryGetValue(job, out var coveredStarts) &&
+            coveredStarts.TryGetValue(partition, out var coveredToken) && coveredToken == currentToken;
+    }
 
     void ForgetFullReplayRetryStarts()
     {
