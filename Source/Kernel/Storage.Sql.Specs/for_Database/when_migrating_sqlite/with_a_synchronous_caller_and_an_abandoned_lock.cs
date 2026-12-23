@@ -19,12 +19,18 @@ public class with_a_synchronous_caller_and_an_abandoned_lock : a_migration_block
         var waitLimit = TimeSpan.FromSeconds(2);
         BoundedSqliteHistoryRepository.ClockOverride.Value = clock;
         BoundedSqliteHistoryRepository.WaitLimitOverride.Value = waitLimit;
-        var migration = Task.Run(() =>
-        {
-            var target = new SqlTarget(_connectionString, string.Empty, null);
-            using var context = new ClusterDbContext(_database.BuildOptions<ClusterDbContext>(target));
-            return Catch.Exception(() => context.Database.Migrate());
-        });
+
+        // Like a grain activation, the caller blocks a scheduler that runs one task at a time.
+        var migration = Task.Factory.StartNew(
+            () =>
+            {
+                var target = new SqlTarget(_connectionString, string.Empty, null);
+                using var context = new ClusterDbContext(_database.BuildOptions<ClusterDbContext>(target));
+                return Catch.Exception(() => context.Database.Migrate());
+            },
+            CancellationToken.None,
+            TaskCreationOptions.DenyChildAttach,
+            new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
 
         // Wait for the warning and retry timers, or surface an immediate migration failure.
         var retry = clock.WaitForTimers(2);
