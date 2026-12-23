@@ -32,6 +32,10 @@ Every operator command that changes an observer - replay, retry-failed-partition
 
 Clearing partition quarantine requires Chronicle 19.29.0 or later. Use `--no-retry` if you want to clear it without requesting an immediate retry. Clearing either level of quarantine does not fix the cause. If both levels are quarantined, release the observer first, then address its partitions.
 
+### Events delivered again after a catch-up stopped
+
+When an observer catch-up stops without finishing, for example because its silo went down, Chronicle can catch up the partitions it was holding from where that catch-up started. Events it had already handled for them can then be delivered again. A reactor can repeat a side effect, and a reducer can count an event twice. If a reducer's read model is wrong afterwards, [replay the partition](/cli/chronicle/observers/#replay-partition) to rebuild it.
+
 ### Partitions reported as failed after an upgrade
 
 **Use a stop-start upgrade across this boundary.** Stop all older Chronicle silos before starting the new version. Older silos may clear the persisted quarantine for a lost partition catch-up without replaying the missed events. Do not use a rolling upgrade across this boundary until mixed-version behavior has been verified.
