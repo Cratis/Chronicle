@@ -21,7 +21,7 @@ public class FailedPartition
     /// Attempts counted against the current budget are never trimmed, so <see cref="AttemptsInCurrentBudget"/> and
     /// the attempt the current budget started from are unaffected.
     /// </summary>
-    const int MaxRetainedHistoricalAttempts = 50;
+    public const int MaxRetainedHistoricalAttempts = 50;
 
     [Id(13)]
     List<FailedPartitionAttempt> _attempts = [];
@@ -128,10 +128,28 @@ public class FailedPartition
     public PartitionDeferral? Deferral { get; set; }
 
     /// <summary>
-    /// Gets the recovery cursor, interpreting a legacy entry as live from its last attempt without initializing it.
+    /// Gets or sets the durable start of the next retry, absent on legacy entries.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Id(15)]
+    public FailedPartitionRetryStart? RetryStart { get; set; }
+
+    /// <summary>
+    /// Gets the retry position, falling back to the earliest retained actual position for legacy entries.
     /// </summary>
     [JsonIgnore]
-    public FailedPartitionRecoveryCursor EffectiveRecoveryCursor => RecoveryCursor ?? new(LastAttempt.SequenceNumber, FailedPartitionRecoveryMode.Live, null);
+    public EventSequenceNumber EffectiveRetryStart => RetryStart?.Position ?? (_attempts.Count == 0
+        ? Deferral?.ResumeFrom ?? RecoveryCursor?.Position ?? EventSequenceNumber.Unavailable
+        : _attempts.Where(attempt => attempt.SequenceNumber.IsActualValue)
+            .MinBy(attempt => attempt.SequenceNumber.Value)?.SequenceNumber ?? EventSequenceNumber.Unavailable);
+
+    /// <summary>
+    /// Gets the retry position and the recovery cursor's mode and boundary, defaulting to live.
+    /// </summary>
+    [JsonIgnore]
+    public FailedPartitionRecoveryCursor EffectiveRecoveryCursor => RecoveryCursor is { } cursor
+        ? new(EffectiveRetryStart, cursor.Mode, cursor.ReplayBoundary)
+        : new(EffectiveRetryStart, FailedPartitionRecoveryMode.Live, null);
 
     /// <summary>
     /// Gets the number of attempts counted against the current retry budget, which is the attempts made since the
