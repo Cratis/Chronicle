@@ -24,22 +24,22 @@ using UniqueConstraintDefinition = Cratis.Chronicle.Concepts.Events.Constraints.
 
 namespace Cratis.Chronicle.Kernel.Integration.Events.Constraints;
 
-[Collection(ChronicleCollection.Name)]
+[Collection(given.OverlappingReindexCollection.Name)]
 public class when_a_constraint_definition_changes_during_a_running_reindex(context context) : Given<context>(context)
 {
-    public class context(ChronicleFixture fixture) : Specification<ChronicleFixture>(fixture)
+    public class context(given.OverlappingReindexFixture fixture) : Specification<given.OverlappingReindexFixture>(fixture)
     {
         public int ActiveJobsHoldingTheConstraint;
         public int MostJobsRebuildingTheConstraintAtOnce;
-        public bool RefusedWhileRebuilding;
+        public IEnumerable<KernelCore::Cratis.Chronicle.EventSequences.AppendError> ErrorsWhileRebuilding;
         public bool DuplicateRejected;
         public bool DistinctAccepted;
 
         readonly RebuildHandoffGate _gate = new();
         readonly EventSequenceId _sequenceId = $"overlapping-reindex-{Guid.NewGuid():N}";
-        readonly EventType _claimedByA = new($"overlap-a-{Guid.NewGuid():N}", EventTypeGeneration.First);
-        readonly EventType _claimedByB = new($"overlap-b-{Guid.NewGuid():N}", EventTypeGeneration.First);
-        readonly EventType _claimedByC = new($"overlap-c-{Guid.NewGuid():N}", EventTypeGeneration.First);
+        readonly EventType _claimedByA = new($"email-claim-recorded-{Guid.NewGuid():N}", EventTypeGeneration.First);
+        readonly EventType _claimedByB = new($"phone-claim-recorded-{Guid.NewGuid():N}", EventTypeGeneration.First);
+        readonly EventType _claimedByC = new($"username-claim-recorded-{Guid.NewGuid():N}", EventTypeGeneration.First);
         readonly ConstraintName _a = $"overlap-a-{Guid.NewGuid():N}";
         readonly ConstraintName _b = $"overlap-b-{Guid.NewGuid():N}";
         readonly ConstraintName _c = $"overlap-c-{Guid.NewGuid():N}";
@@ -68,7 +68,7 @@ public class when_a_constraint_definition_changes_during_a_running_reindex(conte
             [
                 Definition(_a, _claimedByA, "email", "name"),
                 Definition(_b, _claimedByB, "email"),
-                Definition(_c, _claimedByC, "email")
+                Definition(_c, _claimedByC, "email", "name")
             ]);
             await WaitForJobs();
 
@@ -106,13 +106,13 @@ public class when_a_constraint_definition_changes_during_a_running_reindex(conte
                 await Reindex(_a, _b);
                 await _gate.Held.WaitAsync(TimeSpan.FromSeconds(30));
 
+                // Nothing asks again: the registration alone has to queue the constraint that is being rebuilt.
                 await GrainFactory.GetGrain<ConstraintsGrain>(eventStore).Register(
                 [
                     Definition(_a, _claimedByA, "email"),
                     Definition(_b, _claimedByB, "email"),
                     Definition(_c, _claimedByC, "email")
                 ]);
-                await Reindex(_a, _c);
 
                 var jobs = KernelCore::Cratis.Chronicle.Jobs.JobsManagerExtensions.GetJobsManager(GrainFactory, eventStore, Concepts.EventStoreNamespaceName.Default);
                 var outstanding = await KernelCore::Cratis.Chronicle.Observation.JobsManagerExtensions.GetOutstandingJobsOf<KernelCore::Cratis.Chronicle.Events.Constraints.IReindexConstraints>(jobs);
@@ -121,7 +121,7 @@ public class when_a_constraint_definition_changes_during_a_running_reindex(conte
                     request.EventSequenceId == _sequenceId &&
                     request.Changes.Any(change => change.Name == _a));
 
-                RefusedWhileRebuilding = !(await Append("early", "early@example.com", "early")).IsSuccess;
+                ErrorsWhileRebuilding = (await Append("early", "early@example.com", "early")).Errors;
             }
             finally
             {
@@ -139,7 +139,7 @@ public class when_a_constraint_definition_changes_during_a_running_reindex(conte
 
     [Fact] void should_have_one_active_job_holding_the_constraint() => Context.ActiveJobsHoldingTheConstraint.ShouldEqual(1);
     [Fact] void should_never_rebuild_the_constraint_in_two_jobs_at_once() => Context.MostJobsRebuildingTheConstraintAtOnce.ShouldEqual(1);
-    [Fact] void should_refuse_a_governed_append_while_rebuilding() => Context.RefusedWhileRebuilding.ShouldBeTrue();
+    [Fact] void should_refuse_a_governed_append_while_rebuilding() => Context.ErrorsWhileRebuilding.ShouldContainOnly(KernelCore::Cratis.Chronicle.EventSequences.AppendError.ConstraintIndexUnavailable);
     [Fact] void should_reject_a_duplicate_under_the_new_definition() => Context.DuplicateRejected.ShouldBeTrue();
     [Fact] void should_accept_a_distinct_value() => Context.DistinctAccepted.ShouldBeTrue();
 

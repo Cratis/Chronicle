@@ -30,13 +30,21 @@ Check the command result for authorization, validation, and execution errors bef
 
 ## Overlapping rebuilds
 
-A constraint has at most one rebuild running in a namespace and event sequence, whether an operator, a changed registration or an upgrade patch asks for it.
+A constraint has at most one rebuild running in a namespace and event sequence.
 
-- A request for a constraint that is already being rebuilt with the same definition returns the ID of the running job.
-- A constraint whose definition changed during a running rebuild is rebuilt again after that job ends. The request returns the ID of the running job, so its success doesn't cover the follow-up job.
-- Other constraints in the same request start at once, in their own job.
+`ReindexConstraints` is refused while any reindex job is outstanding on that event sequence, also for constraints the job doesn't cover. Wait for the job to end, then send the request again.
 
-The Kernel holds the deferred work in memory. After a restart it compares running jobs with the registered definitions, on the next rebuild request and when such a job ends. A follow-up can still be lost if the Kernel loses that memory and the running job is removed, or ends without reporting, before another request arrives. Request the rebuild again in that case.
+Changed constraint registrations and upgrade patches are not refused, because nobody repeats them. The Kernel handles each constraint they affect separately:
+
+- A constraint that is already being rebuilt with the same definition uses the running job.
+- A constraint whose definition changed during a running rebuild is rebuilt again after that job ends.
+- Other constraints start at once, in their own job.
+
+If a rebuild can't be started, or the running jobs can't be read, the Kernel keeps the work and tries again every few seconds.
+
+The Kernel holds waiting work in memory. When a registration or patch next asks for a rebuild on the sequence after a restart, the Kernel compares the running jobs with the registered definitions and queues what they miss. It makes the same comparison when such a job ends. A restart can still lose a rebuild that had not started, or a follow-up whose running job ended or was removed in the meantime. After a restart during a constraint change, check that the constraint has a completed job for the new definition, and use `ReindexConstraints` if it doesn't.
+
+Let running reindex jobs finish before you upgrade from a release without this behavior. Jobs that were running at the upgrade are resumed at startup as they were, so two older jobs for the same constraint can still overlap.
 
 ## Follow the job
 
