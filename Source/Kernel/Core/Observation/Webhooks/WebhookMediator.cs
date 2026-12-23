@@ -21,6 +21,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Polly.CircuitBreaker;
+using WebhookEvents = Cratis.Chronicle.Concepts.Observation.Webhooks.EventsToObserve;
 
 namespace Cratis.Chronicle.Observation.Webhooks;
 
@@ -56,7 +57,7 @@ public class WebhookMediator(IWebhookHttpClientFactory webhookHttpClientFactory,
             var httpClient = webhookHttpClientFactory.Create(webhookTarget, accessToken);
             using var request = new HttpRequestMessage(HttpMethod.Post, string.Empty)
             {
-                Content = JsonContent.Create(new EventsToObserve(partition.ToString(), batch.Select(@event => PublicEventContentRedactor.Redact(@event, jsonSerializerOptions)).ToArray()), options: jsonSerializerOptions)
+                Content = JsonContent.Create(new WebhookEvents(partition.ToString(), batch.Select(@event => PublicEventContentRedactor.Redact(@event, jsonSerializerOptions)).ToArray()), options: jsonSerializerOptions)
             };
             if (eventStore is not null) request.Options.Set(WebhookRequestOptions.EventStore, eventStore);
             if (signingIdentity is not null) await SignRequest(request, eventStore, signingIdentity, deadline.Token);
