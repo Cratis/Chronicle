@@ -23,6 +23,19 @@ public class when_a_stored_failure_has_no_retry_start
     }
 
     [Fact]
+    void should_start_at_the_lowest_webhook_attempt_even_when_its_stored_cursor_is_ahead()
+    {
+        var failure = new FailedPartition
+        {
+            WebhookDisposition = WebhookFailureDisposition.Configuration,
+            RecoveryCursor = new(40UL, FailedPartitionRecoveryMode.Live, null),
+            Attempts = [new() { SequenceNumber = 20UL }, new() { SequenceNumber = 8UL }, new() { SequenceNumber = 15UL }]
+        };
+
+        failure.EffectiveRecoveryCursor.Position.ShouldEqual(new EventSequenceNumber(8));
+    }
+
+    [Fact]
     void should_not_invent_a_position_when_no_attempt_has_one()
     {
         var failure = new FailedPartition { Attempts = [new() { SequenceNumber = EventSequenceNumber.Unavailable }] };

@@ -184,14 +184,9 @@ public partial class Observer
 
     async Task RunWebhookProbe(WebhookProbeState control)
     {
-        if (control.ResumePending)
-        {
-            await CompleteWebhookProbeRecovery(control);
-            return;
-        }
-        var drained = await DrainPendingWebhookProbe(control);
-        if (drained is null) return;
-        control = drained;
+        var ready = await PrepareWebhookProbe(control);
+        if (ready is null) return;
+        control = ready;
         var failure = WebhookProbeEligibility.Select(Failures.Partitions, control);
         if (failure is null)
         {
@@ -206,6 +201,36 @@ public partial class Observer
         }
 
         await ClaimWebhookProbe(control, failure);
+    }
+
+    async Task<WebhookProbeState?> PrepareWebhookProbe(WebhookProbeState control)
+    {
+        if (!control.ResumePending) return await DrainPendingWebhookProbe(control);
+        if (!HasRewoundLegacyProbeStart(control))
+        {
+            await CompleteWebhookProbeRecovery(control);
+            return null;
+        }
+        if (control.Cancelled) return null;
+
+        // The checkpoint only covers the higher position. Keep any outstanding subscriber drain,
+        // but require a fresh delivery from the rewound cursor before resuming recovery.
+        control = control with { ResumePending = false, ResumePosition = null, PartitionCounts = [] };
+        _webhookProbe = control;
+        await WriteStateAsync();
+        if (!ReferenceEquals(_webhookProbe, control)) return null;
+        if (WebhookProbeUnavailable || !CanRunWebhookProbe(control)) return null;
+        return await DrainPendingWebhookProbe(control);
+    }
+
+    bool HasRewoundLegacyProbeStart(WebhookProbeState control)
+    {
+        var failure = Failures.Partitions.FirstOrDefault(_ => _.Id == control.EpisodeId);
+        if (failure is not { RetryStart: null, RecoveryCursor.Position: { } storedPosition }) return false;
+        var start = failure.EffectiveRetryStart;
+        return start.IsActualValue && start < storedPosition &&
+            (control.Position == storedPosition || control.ResumePosition == storedPosition) &&
+            !WebhookProbeEligibility.MatchesPosition(control, failure);
     }
 
     async Task<bool> DeferWebhookProbeUntilDeliveryDeadline(WebhookProbeState control, FailedPartition failure)
