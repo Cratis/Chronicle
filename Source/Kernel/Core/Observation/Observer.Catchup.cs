@@ -381,13 +381,17 @@ public partial class Observer
     /// <returns>Whether the lap made progress; null if a newer catch-up owns what the job concluded.</returns>
     async Task<bool?> ApplyCatchUpConclusion(JobId jobId, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber)
     {
-        // The observer-wide job only owned the partitions it registered. A partition's own catch-up
-        // keeps its hold until it reports PartitionCaughtUp (#5379).
         var releasable = await PartitionHoldsReleasableAfterCatchUp();
 
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
         if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
+
+        // A job can disappear from the listing without settling its partition. Its claim keeps the hold even
+        // if routing has not seen the loss yet. The wide job may only release its own registrations.
+        releasable.ExceptWith((State.PartitionClaims ?? [])
+            .Where(_ => _.Holder == ClaimHolderKind.PartitionCatchUp)
+            .Select(_ => _.Partition));
 
         var previousCursor = State.NextEventSequenceNumber;
         var madeProgress = CatchUpMadeProgress(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);

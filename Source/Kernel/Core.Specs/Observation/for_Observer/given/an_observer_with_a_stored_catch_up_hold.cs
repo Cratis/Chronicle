@@ -23,7 +23,7 @@ public class an_observer_with_a_stored_catch_up_hold : an_observer_with_subscrip
     protected static readonly EventSequenceNumber _grantPosition = 30UL;
     protected static readonly EventSequenceNumber _seededPosition = 101UL;
 
-    protected async Task RestoreStoredHold(EventSequenceNumber? claimPosition, Key? storedJobPartition = null)
+    protected async Task RestoreStoredHold(EventSequenceNumber? claimPosition, Key? storedJobPartition = null, JobId? claimedJob = null)
     {
         _stateStorage.State = _stateStorage.State with
         {
@@ -33,7 +33,7 @@ public class an_observer_with_a_stored_catch_up_hold : an_observer_with_subscrip
             CatchingUpPartitions = new HashSet<Key> { _partition },
             PartitionClaims = claimPosition is null
                 ? null
-                : [new(_partition, ClaimHolderKind.PartitionCatchUp, null, new(HeldEpoch), claimPosition, [])],
+                : [new(_partition, ClaimHolderKind.PartitionCatchUp, claimedJob, new(HeldEpoch), claimPosition, [])],
             OwnershipRevision = claimPosition is null ? null : new(HeldEpoch)
         };
 

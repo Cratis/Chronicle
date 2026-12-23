@@ -167,8 +167,17 @@ public partial class Observer
             }
 
             ChangeAlertState();
-            await WriteStateAsync();
-            await WriteFailedPartitions();
+            if (_lostCatchUpsNotStored.Contains(partition))
+            {
+                // The partition claim remains authoritative until the quarantine is durable.
+                await PersistLostCatchUpFailure(partition);
+                await WriteStateAsync();
+            }
+            else
+            {
+                await WriteStateAsync();
+                await WriteFailedPartitions();
+            }
         }
         finally
         {

@@ -34,6 +34,8 @@ Clearing partition quarantine requires Chronicle 19.29.0 or later. Use `--no-ret
 
 ### Partitions reported as failed after an upgrade
 
+**Use a stop-start upgrade across this boundary.** Stop all older Chronicle silos before starting the new version. Older silos may clear the persisted quarantine for a lost partition catch-up without replaying the missed events. Do not use a rolling upgrade across this boundary until mixed-version behavior has been verified.
+
 After upgrading directly from an older version, a partition can be listed as failed because its catch-up stopped and Chronicle has no reliable position to continue from. This concerns only state that was saved while a catch-up was unfinished:
 
 - Before 19.115.0: any partition that an observer catch-up was holding when Chronicle stopped.

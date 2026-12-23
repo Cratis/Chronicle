@@ -261,7 +261,7 @@ public partial class Observer
     /// </summary>
     /// <param name="partition">The partition that was replayed.</param>
     /// <param name="lastHandledEventSequenceNumber">The last event the replay handled, or <see cref="EventSequenceNumber.Unavailable"/>.</param>
-    /// <param name="replayedEventTypes">The event types the replay proves it handled; non-empty only proves a complete all-type replay. Stopped or selected-type replays that read nothing report HeldBackFrom - 1 as the scanned position when known. When no read or held-back boundary is known (legacy jobs or HeldBackFrom at <see cref="EventSequenceNumber.First"/>), catch-up falls back to the partition's start.</param>
+    /// <param name="replayedEventTypes">The explicit event types reported by a complete all-type replay. A wildcard replay can report none.</param>
     /// <param name="lastScannedEventSequenceNumber">The last event the replay read, handled or excluded by the observer's filters.</param>
     /// <param name="jobId">The job that ran the replay, when it is known.</param>
     /// <returns>Awaitable task.</returns>
@@ -291,7 +291,7 @@ public partial class Observer
         if (Failures.TryGet(partition, out var failedWithoutPosition) &&
             (failedWithoutPosition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedWithoutPosition)))
         {
-            if (replayedEventTypes.Length > 0 && await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId))
+            if (await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, replayedEventTypes))
             {
                 await ResolveFailedPartition(partition);
             }

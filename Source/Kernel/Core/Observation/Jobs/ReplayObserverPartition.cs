@@ -152,6 +152,7 @@ public class ReplayObserverPartition(
         lastScanned = ScannedBelowHeldBackDeliveryWhenNothingWasRead(lastScanned, replayedEventTypes);
 
         var (handled, scanned) = await CoverageHeldBelowLiveDelivery(observer, State.LastHandledEventSequenceNumber, lastScanned);
+        await PersistWildcardReplayResult(replayedEventTypes);
         await observer.PartitionReplayed(Request, Request.Key, handled, scanned, replayedEventTypes, JobId);
     }
 
@@ -214,6 +215,17 @@ public class ReplayObserverPartition(
         var readNothing = !FurthestOf(State.LastHandledEventSequenceNumber, lastScanned).IsActualValue;
         var heldBackAfterFirst = Request.HeldBackFrom.IsActualValue && Request.HeldBackFrom > EventSequenceNumber.First;
         return readNothing && replayedEventTypes.Length == 0 && heldBackAfterFirst ? Request.HeldBackFrom - 1UL : lastScanned;
+    }
+
+    async Task PersistWildcardReplayResult(EventType[] replayedEventTypes)
+    {
+        if (!State.HandledAllEvents || replayedEventTypes.Length != 0) return;
+        if (Request is not { ReplaysAllEventTypes: true, ReaderScope.IsWildcard: true }) return;
+        if (Request.FromSequenceNumber != EventSequenceNumber.First || Request.ToSequenceNumber != EventSequenceNumber.Max) return;
+
+        // An empty type list alone does not prove coverage. Persist the step result before reporting;
+        // if the write fails, the replay still ends but the observer keeps the failure without stored proof.
+        await WriteState();
     }
 
     async Task<(EventSequenceNumber Handled, EventSequenceNumber Scanned)> CoverageHeldBelowLiveDelivery(IObserver observer, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned)
