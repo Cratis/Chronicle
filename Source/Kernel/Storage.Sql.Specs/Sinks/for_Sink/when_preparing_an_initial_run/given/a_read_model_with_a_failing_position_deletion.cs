@@ -30,7 +30,7 @@ public abstract class a_read_model_with_a_failing_position_deletion<THarness> : 
             // The rebuild deletes the rows before the positions, so a deleted position means that both deletions have run.
             // Without the outer transaction they would be durable by now.
             if (result > 0 &&
-                command.CommandText.StartsWith("DELETE", StringComparison.OrdinalIgnoreCase) &&
+                SqlCommandText.StartsWithStatement(command.CommandText, "DELETE") &&
                 command.CommandText.Contains(WellKnownTableNames.SinkAppliedPositions, StringComparison.Ordinal) &&
                 Interlocked.Exchange(ref _failure, null) is { } failure)
             {
