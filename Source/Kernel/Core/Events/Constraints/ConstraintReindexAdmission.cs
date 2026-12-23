@@ -4,6 +4,7 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Jobs;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Storage;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
@@ -13,7 +14,7 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// <summary>
 /// Represents an implementation of <see cref="IConstraintReindexAdmission"/>.
 /// </summary>
-/// <param name="storage"><see cref="IStorage"/> for reading the stored constraint definitions.</param>
+/// <param name="storage"><see cref="IStorage"/> for reading the stored constraint definitions and jobs.</param>
 /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <remarks>
 /// Deliberately neither reentrant nor a stateless worker, and it holds no persisted state.
@@ -31,6 +32,7 @@ public class ConstraintReindexAdmission(IStorage storage, ILogger<ConstraintRein
         _coordinator = new(
             key.EventSequenceId,
             GrainFactory.GetJobsManager(key.EventStore, key.Namespace),
+            () => storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).Jobs.GetOutstandingJobsOf<IReindexConstraints>(),
             () => storage.GetEventStore(key.EventStore).Constraints.GetDefinitions(),
             logger);
         return Task.CompletedTask;

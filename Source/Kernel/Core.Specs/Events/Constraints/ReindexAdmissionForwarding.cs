@@ -1,9 +1,13 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Observation;
+using Cratis.Monads;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Events.Constraints;
@@ -35,6 +39,7 @@ public static class ReindexAdmissionForwarding
             return new ConstraintReindexAdmissionCoordinator(
                 request.EventSequenceId,
                 jobsManager,
+                async () => Catch<IImmutableList<JobState>>.Success(await jobsManager.GetOutstandingJobsOf<IReindexConstraints>()),
                 () => Task.FromResult<IEnumerable<IConstraintDefinition>>([]),
                 NullLogger.Instance).Request(request);
         });

@@ -18,8 +18,12 @@ internal static class ConstraintReindexAdmissionDecision
     /// </summary>
     /// <param name="request">The requested reindex.</param>
     /// <param name="outstanding">The outstanding reindex jobs, without those known to have ended.</param>
+    /// <param name="mayHaveIndexedAnother">Whether a job may have indexed another revision of a constraint than it was asked for.</param>
     /// <returns>The <see cref="ConstraintReindexAdmissionOutcome"/>.</returns>
-    public static ConstraintReindexAdmissionOutcome ForRequest(ReindexConstraintsRequest request, IEnumerable<JobState> outstanding)
+    public static ConstraintReindexAdmissionOutcome ForRequest(
+        ReindexConstraintsRequest request,
+        IEnumerable<JobState> outstanding,
+        Func<JobId, ConstraintName, bool> mayHaveIndexedAnother)
     {
         var jobs = outstanding
             .Where(job => job.Request is ReindexConstraintsRequest held && held.EventSequenceId == request.EventSequenceId)
@@ -29,7 +33,7 @@ internal static class ConstraintReindexAdmissionDecision
         {
             var holders = jobs.Where(job => Holds(job, change.Name)).ToArray();
             var active = holders.Where(job => CanFinishReindex(job.Status)).ToArray();
-            var same = Array.Find(active, job => change.Revision is not null && RevisionOf(job, change.Name) == change.Revision);
+            var same = Array.Find(active, job => change.Revision is not null && RevisionOf(job, change.Name) == change.Revision && !mayHaveIndexedAnother(job.Id, change.Name));
             if (same is not null)
             {
                 outcome.Reused.Add(same.Id);

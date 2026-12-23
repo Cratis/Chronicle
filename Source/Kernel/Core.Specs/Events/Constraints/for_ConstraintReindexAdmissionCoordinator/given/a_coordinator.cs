@@ -19,6 +19,7 @@ public class a_coordinator : Specification
     protected List<IConstraintDefinition> _definitions;
     protected List<ReindexConstraintsRequest> _started;
     protected JobId _startedJob;
+    protected bool _jobsCannotBeRead;
 
     void Establish()
     {
@@ -27,13 +28,15 @@ public class a_coordinator : Specification
         _started = [];
         _startedJob = JobId.New();
         _jobsManager = Substitute.For<IJobsManager>();
-        _jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult<IImmutableList<JobState>>(_jobs.ToImmutableList()));
         _jobsManager
             .Start<IReindexConstraints, ReindexConstraintsRequest>(Arg.Do<ReindexConstraintsRequest>(_started.Add))
             .Returns(Task.FromResult(Result<JobId, StartJobError>.Success(_startedJob)));
         _coordinator = new(
             EventSequenceId.Log,
             _jobsManager,
+            () => Task.FromResult<Catch<IImmutableList<JobState>>>(_jobsCannotBeRead
+                ? new InvalidOperationException("The jobs cannot be read")
+                : _jobs.ToImmutableList()),
             () => Task.FromResult<IEnumerable<IConstraintDefinition>>(_definitions),
             NullLogger.Instance);
     }

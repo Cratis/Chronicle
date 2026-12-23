@@ -14,6 +14,9 @@ internal static partial class ConstraintReindexAdmissionLogMessages
     [LoggerMessage(LogLevel.Warning, "A deferred constraint reindex of event sequence {EventSequenceId} was not admitted: {Error}")]
     internal static partial void DeferredReindexNotAdmitted(this ILogger logger, EventSequenceId eventSequenceId, string error);
 
+    [LoggerMessage(LogLevel.Error, "The outstanding constraint reindex jobs of event sequence {EventSequenceId} could not be read, so the requested reindex waits")]
+    internal static partial void FailedReadingOutstandingReindexes(this ILogger logger, EventSequenceId eventSequenceId, Exception exception);
+
     [LoggerMessage(LogLevel.Error, "Failed reporting that constraint reindex job {JobId} ended")]
     internal static partial void FailedReportingReindexEnded(this ILogger logger, Guid jobId, Exception exception);
 }

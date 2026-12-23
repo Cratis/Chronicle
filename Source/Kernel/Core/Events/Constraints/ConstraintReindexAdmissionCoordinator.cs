@@ -1,11 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -16,6 +16,7 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// </summary>
 /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> being reindexed.</param>
 /// <param name="jobsManager">The <see cref="IJobsManager"/> of the namespace.</param>
+/// <param name="getOutstandingJobs">Reads the outstanding reindex jobs, or the reason they could not be read.</param>
 /// <param name="getDefinitions">Reads the stored constraint definitions.</param>
 /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <remarks>
@@ -25,12 +26,17 @@ namespace Cratis.Chronicle.Events.Constraints;
 internal class ConstraintReindexAdmissionCoordinator(
     EventSequenceId eventSequenceId,
     IJobsManager jobsManager,
+    Func<Task<Catch<IImmutableList<JobState>>>> getOutstandingJobs,
     Func<Task<IEnumerable<IConstraintDefinition>>> getDefinitions,
     ILogger logger)
 {
     readonly Dictionary<ConstraintName, ConstraintDefinitionChange> _pending = [];
     readonly Dictionary<JobId, ReindexConstraintsRequest> _awaited = [];
     readonly HashSet<JobId> _ended = [];
+
+    // A job reads the definition when its step runs, so one that was running while another revision was requested may
+    // have indexed that one, even when the definition has gone back to what the job was asked for.
+    readonly HashSet<(JobId Job, ConstraintName Name)> _uncertain = [];
     bool _recovered;
 
     /// <summary>
@@ -45,7 +51,21 @@ internal class ConstraintReindexAdmissionCoordinator(
     /// <returns>The started, reused or blocking job identifier, or the reason admission was refused.</returns>
     public async Task<Result<JobId, string>> Request(ReindexConstraintsRequest request)
     {
-        var jobs = await GetOutstandingJobs();
+        // Remembered before anything can fail: a registration is only asked for once, so nobody repeats the request.
+        foreach (var change in request.Changes)
+        {
+            _pending[change.Name] = change;
+        }
+
+        var lookup = await getOutstandingJobs();
+        if (lookup.TryGetException(out var exception))
+        {
+            // Unknown is not the same as none: starting now could rebuild a constraint in two jobs at once.
+            logger.FailedReadingOutstandingReindexes(eventSequenceId, exception);
+            return Result<JobId, string>.Failed("The outstanding reindex jobs could not be read. The reindex is tried again.");
+        }
+
+        var jobs = Known(lookup.AsT0);
         await Recover(jobs);
         return await Admit(request, jobs, false);
     }
@@ -136,7 +156,7 @@ internal class ConstraintReindexAdmissionCoordinator(
 
     async Task<Result<JobId, string>> Admit(ReindexConstraintsRequest request, IReadOnlyCollection<JobState> jobs, bool isFollowUp)
     {
-        var outcome = ConstraintReindexAdmissionDecision.ForRequest(request, jobs.Where(_ => !_ended.Contains(_.Id)));
+        var outcome = ConstraintReindexAdmissionDecision.ForRequest(request, jobs.Where(_ => !_ended.Contains(_.Id)), (job, name) => _uncertain.Contains((job, name)));
         // What is deferred or not yet started stays pending, and so does a refused follow-up: it has no caller to retry it.
         var stillOwed = outcome.ToStart
             .Concat(outcome.Deferred.Select(_ => _.Change))
@@ -151,6 +171,7 @@ internal class ConstraintReindexAdmissionCoordinator(
         foreach (var (change, blocker) in outcome.Deferred)
         {
             _pending[change.Name] = change;
+            _uncertain.Add((blocker.Id, change.Name));
             _awaited[blocker.Id] = (ReindexConstraintsRequest)blocker.Request;
         }
 
@@ -178,10 +199,15 @@ internal class ConstraintReindexAdmissionCoordinator(
 
     async Task<IReadOnlyCollection<JobState>> GetOutstandingJobs()
     {
-        var jobs = await jobsManager.GetOutstandingJobsOf<IReindexConstraints>();
+        var lookup = await getOutstandingJobs();
+        return lookup.TryGetException(out var exception) ? throw exception : Known(lookup.AsT0);
+    }
 
+    IReadOnlyCollection<JobState> Known(IReadOnlyCollection<JobState> jobs)
+    {
         // A job that has left the list can be resumed later and must then count as active again.
         _ended.RemoveWhere(id => !_awaited.ContainsKey(id) && jobs.All(_ => _.Id != id));
+        _uncertain.RemoveWhere(_ => !_awaited.ContainsKey(_.Job) && jobs.All(job => job.Id != _.Job));
         return jobs;
     }
 }

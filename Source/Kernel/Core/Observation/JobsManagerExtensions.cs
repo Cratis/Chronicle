@@ -85,6 +85,17 @@ public static class JobsManagerExtensions
         jobStorage.GetJobs(new JobQuery { Statuses = _outstandingStatuses, Take = 0 });
 
     /// <summary>
+    /// Gets the outstanding jobs of one type, preserving lookup failures so they cannot be mistaken for no jobs.
+    /// </summary>
+    /// <param name="jobStorage">The job storage.</param>
+    /// <typeparam name="TJob">The type of the job.</typeparam>
+    /// <returns>The outstanding jobs of that type, or of every type when the type is not known, or the lookup failure.</returns>
+    public static Task<Catch<IImmutableList<JobState>>> GetOutstandingJobsOf<TJob>(this IJobStorage jobStorage) =>
+        JobTypes.Instance is { } jobTypes && jobTypes.GetFor(typeof(TJob)).TryGetResult(out var jobType)
+            ? jobStorage.GetJobs(new JobQuery { Type = jobType, Statuses = _outstandingStatuses, Take = 0 })
+            : jobStorage.GetOutstandingJobs();
+
+    /// <summary>
     /// Starts or resumes an observer job.
     /// </summary>
     /// <param name="jobsManager">The jobs manager.</param>
