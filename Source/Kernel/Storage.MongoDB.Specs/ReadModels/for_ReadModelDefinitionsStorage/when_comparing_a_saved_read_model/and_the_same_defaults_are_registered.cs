@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Storage.MongoDB.ReadModels.for_ReadModelDefinitionsStorage.given;
+using Cratis.Chronicle.Storage.MongoDB.Sinks;
 
 namespace Cratis.Chronicle.Storage.MongoDB.ReadModels.for_ReadModelDefinitionsStorage.when_comparing_a_saved_read_model;
 
