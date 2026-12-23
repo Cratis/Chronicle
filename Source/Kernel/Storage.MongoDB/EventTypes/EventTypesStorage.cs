@@ -36,9 +36,14 @@ public partial class EventTypesStorage(
         logger.Registering(type.Id, type.Generation, eventStore);
 
         var generationKey = type.Generation.ToString();
-        var schemaDocument = BsonDocument.Parse(schema.ToJson());
         using var cursor = await GetCollection().FindAsync(_ => _.Id == type.Id).ConfigureAwait(false);
         var existing = await cursor.FirstOrDefaultAsync().ConfigureAwait(false);
+        if (existing?.Schemas.ContainsKey(generationKey) != true)
+        {
+            EnsureNumbersAreKept(type.Id, type.Generation, schema);
+        }
+
+        var schemaDocument = schema.ToSchemaDocument();
         visibility = EffectiveVisibility(existing, visibility);
         if (existing is not null &&
             existing.Owner == owner && existing.Source == source && existing.Tombstone == type.Tombstone &&
@@ -73,7 +78,7 @@ public partial class EventTypesStorage(
     {
         var path = $"{nameof(EventType.Schemas).ToCamelCase()}.{generation}";
         var filter = Builders<EventType>.Filter.Eq(_ => _.Id, eventTypeId) & Builders<EventType>.Filter.Exists(path);
-        var update = Builders<EventType>.Update.Set(path, BsonDocument.Parse(schema.ToJson()));
+        var update = Builders<EventType>.Update.Set(path, schema.ToSchemaDocument());
         var result = await GetCollection().UpdateOneAsync(filter, update).ConfigureAwait(false);
         return result.ModifiedCount > 0;
     }
@@ -161,6 +166,7 @@ public partial class EventTypesStorage(
         {
             var definition = eventType.Definition;
             var previous = prepared.GetValueOrDefault(definition.Id) ?? stored.GetValueOrDefault(definition.Id);
+            EnsureNewNumbersAreKept(previous, definition);
             prepared[definition.Id] = Merge(previous, definition.ToMongoDB(
                 owner: definition.Owner,
                 source: eventType.Source,
@@ -260,6 +266,22 @@ public partial class EventTypesStorage(
             .Where(et => documents.TryGetValue(et.Id, out var document) && document.Schemas.ContainsKey(et.Generation.ToString()))
             .Select(et => documents[et.Id].ToKernel(et.Generation))
             .ToList();
+    }
+
+    static void EnsureNewNumbersAreKept(EventType? existing, EventTypeDefinition definition)
+    {
+        foreach (var generation in definition.Generations.Where(_ => existing?.Schemas.ContainsKey(_.Generation.ToString()) != true))
+        {
+            EnsureNumbersAreKept(definition.Id, generation.Generation, generation.Schema);
+        }
+    }
+
+    static void EnsureNumbersAreKept(EventTypeId eventTypeId, EventTypeGeneration generation, JsonSchema schema)
+    {
+        if (schema.FindNumberThatLosesDigits() is { } path)
+        {
+            throw new EventTypeSchemaNumberNotSupported(eventTypeId, generation, path);
+        }
     }
 
     static EventType Merge(EventType? existing, EventType incoming) => incoming with
