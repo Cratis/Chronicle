@@ -241,7 +241,7 @@ internal sealed class ReadModels(
         var binding = await readBindings.ResolveOrReject(grainFactory, request.EventStore, request.Namespace, definition, occurrence);
         var skip = Math.Max(0, request.Page * request.PageSize);
 
-        var (instances, totalCount) = await binding.GetInstances(skip, request.PageSize);
+        var (instances, totalCount) = await RetryLater.ReadPrimary(() => binding.GetInstances(skip, request.PageSize));
 
         var schema = definition.GetSchemaForLatestGeneration();
         var releasedInstances = await complianceHelper.Release(
@@ -698,7 +698,7 @@ internal sealed class ReadModels(
     async Task<GetInstanceByKeyResponse> GetMaterializedInstanceByKey(GetInstanceByKeyRequest request, Concepts.ReadModels.ReadModelDefinition definition)
     {
         var key = new Key(request.ReadModelKey, ArrayIndexers.NoIndexers);
-        var instance = await materializedReadModels.FindByKey(request.EventStore, request.Namespace, definition, key);
+        var instance = await RetryLater.ReadPrimary(() => materializedReadModels.FindByKey(request.EventStore, request.Namespace, definition, key));
 
         // Nothing in the sink means the instance was either never created or removed. The observer is
         // authoritative for a materialized read model, so answer with a null model rather than falling back to
@@ -726,7 +726,7 @@ internal sealed class ReadModels(
 
     async Task<GetAllInstancesResponse> GetAllMaterializedInstances(GetAllInstancesRequest request, Concepts.ReadModels.ReadModelDefinition definition)
     {
-        var instances = await materializedReadModels.GetAllInstances(request.EventStore, request.Namespace, definition);
+        var instances = await RetryLater.ReadPrimary(() => materializedReadModels.GetAllInstances(request.EventStore, request.Namespace, definition));
         var schema = definition.GetSchemaForLatestGeneration();
 
         return new GetAllInstancesResponse

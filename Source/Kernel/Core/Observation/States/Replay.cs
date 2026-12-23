@@ -93,11 +93,7 @@ public class Replay(
             return state;
         }
 
-        await storage
-            .GetEventStore(observerKey.EventStore)
-            .GetNamespace(observerKey.Namespace)
-            .ObserverHandledCounts
-            .RemoveAllFor(state.Identifier);
+        await RemoveHandledCounts(state.Identifier);
 
         return state with
         {
@@ -105,6 +101,23 @@ public class Replay(
             HandledEventCount = EventCount.Zero,
             HandledEventCountPerEventType = ImmutableDictionary<EventTypeId, EventCount>.Empty
         };
+    }
+
+    async Task RemoveHandledCounts(ObserverId observerId)
+    {
+        try
+        {
+            await storage
+                .GetEventStore(observerKey.EventStore)
+                .GetNamespace(observerKey.Namespace)
+                .ObserverHandledCounts
+                .RemoveAllFor(observerId);
+        }
+        catch (Exception exception)
+        {
+            // The replay job has already started. Losing the record that the observer is replaying is worse than stale counts.
+            logger.FailedRemovingHandledCounts(exception);
+        }
     }
 
     async Task<JobId> StartOrResumeReplayJob(ObserverState state)

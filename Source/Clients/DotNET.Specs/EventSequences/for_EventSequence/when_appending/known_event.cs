@@ -24,6 +24,8 @@ public class known_event : given.an_event_sequence
     ConcurrencyScope _scope;
     Contracts.Sequences.AppendResponse _response;
     AppendResult _result;
+    AppendedEventWithResult _notification;
+    IDisposable _subscription;
 
     void Establish()
     {
@@ -61,10 +63,14 @@ public class known_event : given.an_event_sequence
 
         _sequences.Append(Arg.Any<Contracts.Sequences.AppendRequest>(), CallContext.Default)
             .Returns(CommandResult<Contracts.Sequences.AppendResponse>.Success(Guid.NewGuid(), _response));
+        _subscription = _eventSequence.AppendOperations.Subscribe(events => _notification = events.Single());
     }
 
     async Task Because() => _result = await _eventSequence.Append(_eventSourceId, _event);
 
+    void Destroy() => _subscription.Dispose();
+
+    [Fact] void should_capture_an_empty_list_when_no_tags_were_submitted() => _notification.SubmittedTags.ToArray().ShouldBeEmpty();
     [Fact] void should_append_event() => _command.ShouldNotBeNull();
     [Fact] void should_append_event_with_correct_event_source_id() => _command.EventSourceId.ShouldEqual(_eventSourceId.Value);
     [Fact] void should_append_with_default_source_type() => _command.EventSourceType.ShouldEqual(EventSourceType.Default.Value);
