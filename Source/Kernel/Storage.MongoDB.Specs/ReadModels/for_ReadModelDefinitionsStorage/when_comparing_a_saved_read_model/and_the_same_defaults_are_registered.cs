@@ -12,7 +12,7 @@ public class and_the_same_defaults_are_registered(MongoDBFixture fixture) : a_sa
 {
     bool _result;
 
-    void Because() => _result = ReadModelDefinitions.AreEqual(_stored, WithRate("0.1"));
+    void Because() => _result = _stored.IsEquivalentTo(WithRate("0.1"));
 
     [Fact] void should_be_equal() => _result.ShouldBeTrue();
 }

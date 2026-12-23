@@ -12,7 +12,7 @@ public class and_a_decimal_default_has_changed(MongoDBFixture fixture) : a_saved
 {
     bool _result;
 
-    void Because() => _result = ReadModelDefinitions.AreEqual(_stored, WithRate("0.2"));
+    void Because() => _result = _stored.IsEquivalentTo(WithRate("0.2"));
 
     [Fact] void should_not_be_equal() => _result.ShouldBeFalse();
 }

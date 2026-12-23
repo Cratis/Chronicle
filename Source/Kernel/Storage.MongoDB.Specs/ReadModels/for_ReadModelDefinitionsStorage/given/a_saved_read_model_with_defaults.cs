@@ -15,6 +15,7 @@ public class a_saved_read_model_with_defaults(MongoDBFixture fixture) : a_read_m
             "rate":{"type":"number","default":RATE},
             "price":{"type":"number","default":19.90},
             "total":{"type":"number","default":100.00},
+            "offset":{"type":"number","default":-0.0},
             "tiny":{"type":"number","default":1E-20},
             "sequence":{"type":"integer","default":9007199254740993},
             "address":{"type":"object","default":{"latitude":59.91}},
