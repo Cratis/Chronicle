@@ -635,6 +635,23 @@ class RefreshDecisions(unittest.TestCase):
                 self.assertEqual(reruns, api.call_count)
                 self.assertEqual(reruns == 0, "Nothing to do" in message)
 
+    def test_a_cancelled_requested_run_refreshes_only_on_green_evidence_from_another_run(self):
+        cancelled = dict(GREEN, id=GREEN["id"] + 1, conclusion="cancelled", jobs=[])
+        for runs, reruns in (([GREEN, cancelled], 1), ([cancelled], 0)):
+            with self.subTest(runs=len(runs)), \
+                    patch.dict(os.environ, dict(ENV, SOURCE_WORKFLOW=".github/workflows/requested-integration.yml"),
+                               clear=True), \
+                    patch.object(gate, "latest_requested", LATEST_REQUESTED), \
+                    patch.object(gate, "workflow_runs", side_effect=lambda repo, workflow, sha:
+                                 runs if workflow == gate.EVIDENCE_WORKFLOW else []), \
+                    patch.object(gate, "with_jobs", side_effect=lambda repo, run: run), \
+                    patch.object(gate, "current_pr", return_value={"head": {"sha": SHA}}), \
+                    patch.object(gate, "gate_runs", return_value=[FAILED_GATE]), patch.object(gate, "api") as api:
+                args = arguments()
+                args.dry_run = False
+                self.assertTrue(gate.refresh(args)[0])
+                self.assertEqual(reruns, api.call_count)
+
     def test_rerun_target_uses_latest_completed_failed_gate_only(self):
         def failed(run_id, job_id, conclusion="failure"):
             return dict(FAILED_GATE, id=run_id, jobs=[{"id": job_id, "name": gate.GATE_JOB, "conclusion": conclusion}])

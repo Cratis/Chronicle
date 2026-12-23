@@ -344,6 +344,7 @@ class SparseIntegrationWorkflows(unittest.TestCase):
         self.assertEqual({"contents": "read", "actions": "write", "pull-requests": "read"}, job["permissions"])
         for guard in ("github.event.workflow_run.event == 'pull_request'",
                       "(github.event.workflow_run.conclusion == 'success' || "
+                      "github.event.workflow_run.conclusion == 'cancelled' || "
                       "github.event.workflow_run.path == '.github/workflows/dotnet-build.yml')",
                       "github.event.workflow_run.head_repository.full_name == github.repository"):
             self.assertIn(guard, job["if"])
@@ -364,13 +365,17 @@ class SparseIntegrationWorkflows(unittest.TestCase):
         self.assertEqual("github.event.workflow_run.event == 'pull_request' && "
                          "github.event.workflow_run.status == 'completed' && "
                          "(github.event.workflow_run.conclusion == 'success' || "
+                         "github.event.workflow_run.conclusion == 'cancelled' || "
                          "github.event.workflow_run.path == '.github/workflows/dotnet-build.yml') && "
                          "github.event.workflow_run.head_repository.full_name == github.repository", job["if"])
         build_path = ".github/workflows/dotnet-build.yml"
         requested_path = ".github/workflows/requested-integration.yml"
-        # Requested Integration must succeed; a build refreshes on any conclusion (refresh checks its specs).
+        # A cancelled Requested Integration may have held back a refresh; a failed one never refreshes.
+        # A build refreshes on any conclusion (refresh checks its specs).
         for event, conclusion, path, same_repo, expected in (
                 ("pull_request", "success", requested_path, True, True),
+                ("pull_request", "cancelled", requested_path, True, True),
+                ("pull_request", "skipped", requested_path, True, False),
                 ("pull_request", "failure", requested_path, True, False),
                 ("pull_request", "failure", build_path, True, True),
                 ("pull_request", "success", build_path, False, False),
