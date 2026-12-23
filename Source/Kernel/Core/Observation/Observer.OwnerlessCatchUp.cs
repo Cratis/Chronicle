@@ -275,9 +275,8 @@ public partial class Observer
                 return false;
             }
 
-            if (!ObserverReaderScope.ForRequest(request.ReaderScope, request.EventTypes).IsWildcard) return true;
-            var readTypeIds = job.EventTypesRead.Select(_ => _.Id).ToHashSet();
-            return !request.EventTypes.Any() && (await GetEventTypes()).All(_ => readTypeIds.Contains(_.Id));
+            var currentEventTypes = await GetEventTypes();
+            return CoversCurrentSubscription(job, request, currentEventTypes);
         }
 #pragma warning disable CA1031 // Without the job there is no proof, and the failure stays for the operator.
         catch (Exception exception)
@@ -286,5 +285,27 @@ public partial class Observer
             logger.FailedReadingReplayJobForFailureWithoutPosition(exception, partition, jobId);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Checks whether a full partition replay read and delivered everything the observer subscribes to now. The observer
+    /// can have been redefined since the replay started.
+    /// </summary>
+    /// <param name="job">The job that ran the replay.</param>
+    /// <param name="request">The request the job ran.</param>
+    /// <param name="currentEventTypes">The event types the observer observes now.</param>
+    /// <returns>True when the replay covered the current subscription.</returns>
+    bool CoversCurrentSubscription(JobStateWithLastHandledEvent job, ReplayObserverPartitionRequest request, EventTypeSet currentEventTypes)
+    {
+        var readEveryType = !request.EventTypes.Any() && ObserverReaderScope.ForRequest(request.ReaderScope, request.EventTypes).IsWildcard;
+        if (ReaderScope.IsWildcard && !readEveryType) return false;
+
+        var readTypeIds = job.EventTypesRead.Select(_ => _.Id).ToHashSet();
+        if (!currentEventTypes.All(_ => readTypeIds.Contains(_.Id))) return false;
+
+        // Filters only leave events out, so a replay without any covers whatever filters the observer has now.
+        if (job.FiltersApplied is not { } applied) return true;
+        return _subscription.IsSubscribed &&
+            FiltersAreEqual(applied.ToObserverFilters(), ObserverDurableSubscriptionFilters.From(_subscription.Filters)?.ToObserverFilters());
     }
 }

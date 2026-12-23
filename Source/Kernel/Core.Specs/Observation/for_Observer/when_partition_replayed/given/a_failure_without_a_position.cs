@@ -19,6 +19,7 @@ public class a_failure_without_a_position : an_observer_with_replaying_partition
 
     void Establish()
     {
+        _definitionStorage.State = _definitionStorage.State with { EventTypes = [_replayedType] };
         _stateStorage.State = _stateStorage.State with { FailedPartitionCount = 1 };
         _failedPartitionsStorage.State.AddFailedPartition(_partition, EventSequenceNumber.Unavailable);
         _failedPartitionsStorage.State.Quarantine(_partition);

@@ -7,6 +7,7 @@ using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -49,6 +50,11 @@ public class JobStateWithLastHandledEvent : JobState
     /// Gets or sets the event types read by the partition replay step.
     /// </summary>
     public IEnumerable<EventType> EventTypesRead { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the observer filters the partition replay step applied, or null when it applied none.
+    /// </summary>
+    public ObserverDurableSubscriptionFilters? FiltersApplied { get; set; }
 
     /// <summary>
     /// Gets or sets the per-partition replay steps and their successfully handled watermarks.

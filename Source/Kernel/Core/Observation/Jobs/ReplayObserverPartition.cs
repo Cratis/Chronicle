@@ -172,6 +172,7 @@ public class ReplayObserverPartition(
         var completed = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
         State.AllReadEventsAcknowledged = completed is { AllReadEventsAcknowledged: true, EventTypesRead: not null };
         State.EventTypesRead = completed?.EventTypesRead ?? [];
+        State.FiltersApplied = completed?.FiltersApplied;
     }
 
     /// <inheritdoc/>

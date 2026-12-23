@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Webhooks;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using HandledBatch = Cratis.Monads.Catch<(Cratis.Chronicle.Observation.ObserverSubscriberResult Result, Cratis.Chronicle.Concepts.Events.AppendedEvent[] HandledEvents), OneOf.Types.None>;
 
@@ -233,7 +234,8 @@ public partial class HandleEventsForPartition
         {
             LastScannedEventSequenceNumber = progress.LastScanned,
             AllReadEventsAcknowledged = progress.AllReadEventsAcknowledged,
-            EventTypesRead = _generationPins
+            EventTypesRead = _generationPins,
+            FiltersApplied = ObserverDurableSubscriptionFilters.From(plan.Filters)
         });
     }
 

@@ -13,6 +13,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.Jobs.for_ReplayObserverPartition;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.TestKit;
@@ -28,6 +29,11 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
     JobStepId _stepId;
     bool _subscribed;
 
+    /// <summary>
+    /// Gets or sets what happens after the job has stored its proof and before the observer uses it.
+    /// </summary>
+    protected Func<Task> WhenProofIsStored { get; set; } = () => Task.CompletedTask;
+
     protected bool PartitionIsFailed => _failedPartitionsStorage.State.IsFailed(_partition);
     protected bool PartitionIsHeld => _stateStorage.State.ReplayingPartitions.Contains(_partition);
 
@@ -38,7 +44,7 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
         _stateStorage.State = _stateStorage.State with { FailedPartitionCount = 1 };
     }
 
-    protected async Task<TestableReplayObserverPartition> StartReplay(bool wildcard, bool stepAlreadyCounted = false, bool failProofWrite = false)
+    protected async Task<TestableReplayObserverPartition> StartReplay(bool wildcard, bool stepAlreadyCounted = false, bool failProofWrite = false, ObserverFilters? filters = null)
     {
         if (!_subscribed)
         {
@@ -49,7 +55,7 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
             }
             else
             {
-                await _observer.Subscribe<NullObserverSubscriber>(ObserverType.Reactor, [_eventType], SiloAddress.Zero);
+                await Subscribe(filters);
             }
             _subscribed = true;
         }
@@ -111,28 +117,36 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
         var persisted = Snapshot(state);
         _jobStorage.Read<JobStateWithLastHandledEvent>(jobId).Returns(_ => Catch<JobStateWithLastHandledEvent, JobStorageError>.Success(persisted));
         var job = await jobSilo.CreateGrainAsync<TestableReplayObserverPartition>(jobId.Value, new JobKey(_observerKey.EventStore, _observerKey.Namespace));
-        job.WriteStateForTesting = written =>
+        job.WriteStateForTesting = async written =>
         {
             if (failProofWrite && written is { Status: JobStatus.Running, AllReadEventsAcknowledged: true })
             {
                 failProofWrite = false;
-                return Task.FromException(new InvalidOperationException("injected proof write failure"));
+                throw new InvalidOperationException("injected proof write failure");
             }
             persisted = Snapshot(written);
-            return Task.CompletedTask;
+            if (!written.AllReadEventsAcknowledged) return;
+
+            var whenProofIsStored = WhenProofIsStored;
+            WhenProofIsStored = () => Task.CompletedTask;
+            await whenProofIsStored();
         };
         return job;
     }
 
+    protected Task Subscribe(ObserverFilters? filters) =>
+        _observer.Subscribe<NullObserverSubscriber>(ObserverType.Reactor, [_eventType], SiloAddress.Zero, filters: filters);
+
     protected void GivenRegisteredTypes(params EventType[] types) => _eventTypesStorage.GetLatestForAllEventTypes()
         .Returns(Task.FromResult<IEnumerable<EventTypeSchema>>(types.Select(type => new EventTypeSchema(type, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema())).ToArray()));
 
-    protected Task CompleteStep(TestableReplayObserverPartition job, bool acknowledged = true) =>
+    protected Task CompleteStep(TestableReplayObserverPartition job, bool acknowledged = true, ObserverFilters? filtersApplied = null) =>
         CompleteStep(job, new HandleEventsForPartitionResult(acknowledged ? 42UL : 41UL)
         {
             LastScannedEventSequenceNumber = 42UL,
             AllReadEventsAcknowledged = acknowledged,
-            EventTypesRead = [_eventType]
+            EventTypesRead = [_eventType],
+            FiltersApplied = ObserverDurableSubscriptionFilters.From(filtersApplied)
         });
 
     async Task CompleteStep(TestableReplayObserverPartition job, HandleEventsForPartitionResult result) =>
@@ -147,6 +161,7 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
         Progress = new() { TotalSteps = state.Progress.TotalSteps, SuccessfulSteps = state.Progress.SuccessfulSteps },
         HandledAllEvents = state.HandledAllEvents,
         AllReadEventsAcknowledged = state.AllReadEventsAcknowledged,
-        EventTypesRead = state.EventTypesRead.ToArray()
+        EventTypesRead = state.EventTypesRead.ToArray(),
+        FiltersApplied = state.FiltersApplied
     };
 }

@@ -43,7 +43,7 @@ After upgrading directly from an older version, a partition can be listed as fai
 
 To avoid this, let running catch-ups finish before you stop the old version. Otherwise, [replay each listed partition](/cli/chronicle/observers/#replay-partition). The replay handles all events of that partition again, so a reactor can repeat its side effects. Chronicle refuses to retry the partition or clear its quarantine, because neither handles the missed events.
 
-A replay can complete without clearing the failure if it did not record proof of full coverage, for example if it resumed from a checkpoint. If the partition is still listed as failed and the log says it needs another full replay, start a new replay of the whole partition.
+A replay can complete without clearing the failure if it did not record proof of full coverage, for example if it resumed from a checkpoint. The failure also stays if the observer's event types or filters changed while the replay ran and the replay does not cover what the observer reads now. If the partition is still listed as failed and the log says it needs another full replay, start a new replay of the whole partition.
 
 An observer that can not be replayed has only one way out: the `ClearFailedPartitions` operation. It discards every failure recorded for that observer, in all its partitions, including their attempt history and pending retries. Nothing is delivered again, so the missed events, and any other event those partitions failed on, stay unhandled. Write down the listed failures before you use it.
 
