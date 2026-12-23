@@ -361,6 +361,7 @@ A kernel behind a firewall dials out, and one connection carries events both way
 - Each direction is decided by its own policy entry, read again before every request. From the accepting kernel's point of view, what the dialer produces is the `AcceptorInbound` entry and what the dialer consumes is the `AcceptorOutbound` entry. Revoking one with `RevokeFederationPolicyDirection` ends that direction while the other keeps running on the same connection; revoking the certificate or the subject ends both.
 
 The dialer reconnects with backoff when the connection is lost and resumes both directions from their cursors. When it renews its certificate it reconnects once so the new certificate is presented.
+If a local read stalls for 30 seconds during a normal link step, the dialer closes any open connection and retries with backoff.
 
 #### Dial-only mode
 

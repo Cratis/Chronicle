@@ -41,9 +41,9 @@ public class FederationInbox(
     /// </remarks>
     public async Task<FederationResumePoint?> GetResumePoint(FederationBindingState binding)
     {
-        var (targetEventStore, targetNamespace) = await Resolve(binding);
+        var (targetEventStore, targetNamespace) = await FederationLocalReads.Within(Resolve(binding), _timeProvider);
         var sequence = storage.GetEventStore(targetEventStore).GetNamespace(targetNamespace).GetEventSequence(InboxId(binding));
-        var end = await sequence.GetTailSequenceNumber();
+        var end = await FederationLocalReads.Within(sequence.GetTailSequenceNumber(), _timeProvider);
         while (end.IsActualValue)
         {
             var start = end.Value >= ResumeScanPageSize - 1 ? end - (ResumeScanPageSize - 1) : EventSequenceNumber.First;
@@ -116,17 +116,17 @@ public class FederationInbox(
 
     static EventSequenceId InboxId(FederationBindingState binding) => new($"{EventSequenceId.InboxPrefix}{binding.LogicalSource}");
 
-    static async Task<FederationResumePoint?> FindResumePointInPage(
+    async Task<FederationResumePoint?> FindResumePointInPage(
         IEventSequenceStorage sequence,
         EventSequenceNumber start,
         EventSequenceNumber end,
         string logicalSource)
     {
-        using var cursor = await sequence.GetRange(start, end);
         var page = new List<AppendedEvent>(ResumeScanPageSize);
-        while (await cursor.MoveNext())
+        await foreach (var batch in FederationLocalReads.ReadBatches(
+            cancellation => sequence.GetRange(start, end, cancellationToken: cancellation), FederationConsumerTiming.LocalReadTimeout, _timeProvider))
         {
-            page.AddRange(cursor.Current);
+            page.AddRange(batch);
         }
 
         return page.OrderByDescending(@event => @event.Context.SequenceNumber.Value)

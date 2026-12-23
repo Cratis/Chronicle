@@ -16,6 +16,11 @@ public class FakeDialClients(FakePull pull, FakeServe serve) : IFederationDialCl
 
     public Func<Task<string?>>? SerialLookup { get; set; }
 
+    /// <summary>
+    /// Gets or sets an override for opening a connection.
+    /// </summary>
+    public Func<Task<IFederationPullConnection>>? OpenConnection { get; set; }
+
     public int Created { get; private set; }
 
     public int Closed { get; private set; }
@@ -25,7 +30,7 @@ public class FakeDialClients(FakePull pull, FakeServe serve) : IFederationDialCl
     public Task<IFederationPullConnection> Create(FederationBindingState binding)
     {
         Created++;
-        return Task.FromResult<IFederationPullConnection>(new Connection(this, pull, serve));
+        return OpenConnection?.Invoke() ?? Task.FromResult<IFederationPullConnection>(new Connection(this, pull, serve));
     }
 
     sealed class Connection(FakeDialClients owner, IFederationPull service, IFederationServe serveService) : IFederationPullConnection

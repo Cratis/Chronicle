@@ -29,6 +29,11 @@ public record FederationConsumerTiming(
         TimeSpan.FromSeconds(30));
 
     /// <summary>
+    /// Gets the time a single local read may take before it is considered failed.
+    /// </summary>
+    public static TimeSpan LocalReadTimeout => TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Gets the interval between serving settings checks while the pull direction is denied.
     /// </summary>
     public TimeSpan DeniedServingCheckInterval => TimeSpan.FromSeconds(15);

@@ -12,9 +12,14 @@ public class FakeSubscriptions : IFederationSubscriptions
 
     public int Reads { get; private set; }
 
+    /// <summary>
+    /// Gets or sets an override for reading subscriptions.
+    /// </summary>
+    public Func<Task<IReadOnlyList<FederationSubscription>>>? Lookup { get; set; }
+
     public Task<IReadOnlyList<FederationSubscription>> Get(FederationBindingState binding)
     {
         Reads++;
-        return Task.FromResult<IReadOnlyList<FederationSubscription>>([.. Subscriptions]);
+        return Lookup?.Invoke() ?? Task.FromResult<IReadOnlyList<FederationSubscription>>([.. Subscriptions]);
     }
 }

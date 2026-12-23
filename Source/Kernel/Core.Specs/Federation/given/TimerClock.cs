@@ -55,14 +55,15 @@ public class TimerClock : TimeProvider
     /// <summary>
     /// Waits until at least one timer is pending, which is the moment the code under test is sitting in a delay.
     /// </summary>
+    /// <param name="scheduledAtOrAfter">The earliest timestamp at which the timer may have been scheduled.</param>
     /// <returns>A task that completes when a delay is pending.</returns>
-    public async Task WaitForPendingTimer()
+    public async Task WaitForPendingTimer(long scheduledAtOrAfter = 0)
     {
         while (true)
         {
             lock (_gate)
             {
-                if (_timers.Exists(_ => !_.IsDisposed))
+                if (_timers.Exists(_ => !_.IsDisposed && _.ScheduledAt >= scheduledAtOrAfter))
                 {
                     return;
                 }
@@ -109,6 +110,11 @@ public class TimerClock : TimeProvider
         int _disposed;
 
         public long DueTicks { get; private set; } = owner.GetTimestamp() + dueTime.Ticks;
+
+        /// <summary>
+        /// Gets the timestamp when this timer was created.
+        /// </summary>
+        public long ScheduledAt { get; } = owner.GetTimestamp();
 
         public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 

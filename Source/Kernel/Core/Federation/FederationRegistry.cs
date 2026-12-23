@@ -28,13 +28,15 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="serializer">The <see cref="IEventSerializer"/> to deserialize events with.</param>
 /// <param name="options">The <see cref="ChronicleOptions"/> holding the federation configuration.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="timeProvider">The time provider.</param>
 [Singleton]
 public class FederationRegistry(
     IStorage storage,
     IGrainFactory grainFactory,
     IEventSerializer serializer,
     IOptions<ChronicleOptions> options,
-    ILogger<FederationRegistry> logger) : IFederationRegistry, IDisposable
+    ILogger<FederationRegistry> logger,
+    TimeProvider? timeProvider = null) : IFederationRegistry, IDisposable
 {
     const int AppendAttempts = 3;
 
@@ -49,6 +51,7 @@ public class FederationRegistry(
 
     readonly SemaphoreSlim _lock = new(1, 1);
     readonly FederationHistory _history = new();
+    readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     EventSequenceNumber _tail = EventSequenceNumber.BeforeFirst;
 
     IEventSequenceStorage Events => storage.GetEventStore(EventStoreName.System)
@@ -469,19 +472,20 @@ public class FederationRegistry(
 
     async Task CatchUp()
     {
-        var tail = await Events.GetTailSequenceNumber(_eventTypes);
+        var tail = await FederationLocalReads.Within(Events.GetTailSequenceNumber(_eventTypes), _timeProvider);
         if (!tail.IsActualValue || (!_tail.IsBeforeFirst && tail <= _tail))
         {
             return;
         }
 
         var from = _tail.IsBeforeFirst ? EventSequenceNumber.First : _tail.Next();
-        using var cursor = await Events.GetRange(from, tail, eventTypes: _eventTypes);
-        while (await cursor.MoveNext())
+        await foreach (var batch in FederationLocalReads.ReadBatches(
+            cancellation => Events.GetRange(from, tail, eventTypes: _eventTypes, cancellationToken: cancellation), FederationConsumerTiming.LocalReadTimeout, _timeProvider))
         {
-            foreach (var @event in cursor.Current)
+            foreach (var @event in batch)
             {
                 _history.Apply(@event.Context.EventSourceId.Value, serializer.Deserialize(@event));
+                _tail = @event.Context.SequenceNumber;
             }
         }
 

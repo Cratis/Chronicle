@@ -42,6 +42,7 @@ public class a_federation_registry : Specification
     IEventSerializer _serializer;
     IGrainFactory _grainFactory;
     IStorage _storage;
+    Func<AppendedEvent[], CancellationToken, IEventCursor>? _openRange;
 
     void Establish()
     {
@@ -136,18 +137,53 @@ public class a_federation_registry : Specification
         _events.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>>(), Arg.Any<EventSourceId>(), Arg.Any<EventSourceType>(), Arg.Any<EventStreamId>(), Arg.Any<EventStreamType>())
             .Returns(call => Task.FromResult(Matching(call.ArgAt<IEnumerable<EventType>>(0)).LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable));
         _events.GetRange(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IEnumerable<Tag>>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.FromResult(Cursor(Matching(call.ArgAt<IEnumerable<EventType>>(3))
-                .Where(_ => _.Context.SequenceNumber >= call.ArgAt<EventSequenceNumber>(0) && _.Context.SequenceNumber <= call.ArgAt<EventSequenceNumber>(1)).ToArray())));
+            .Returns(call =>
+            {
+                var events = Matching(call.ArgAt<IEnumerable<EventType>>(3))
+                    .Where(_ => _.Context.SequenceNumber >= call.ArgAt<EventSequenceNumber>(0) && _.Context.SequenceNumber <= call.ArgAt<EventSequenceNumber>(1)).ToArray();
+                return Task.FromResult(_openRange?.Invoke(events, call.ArgAt<CancellationToken>(5)) ?? Cursor(events));
+            });
 
         _registry = CreateRegistry();
     }
 
     protected static string Pin(byte seed) => new CertificatePin(SHA256.HashData([seed])).ToString();
 
-    protected FederationRegistry CreateRegistry() => new(_storage, _grainFactory, _serializer, Options.Create(_options), NullLogger<FederationRegistry>.Instance);
+    protected FederationRegistry CreateRegistry(TimeProvider? timeProvider = null) =>
+        new(_storage, _grainFactory, _serializer, Options.Create(_options), NullLogger<FederationRegistry>.Instance, timeProvider);
 
-    protected FederationCertificateRegistry CreateCertificateRegistry(ILogger<FederationCertificateRegistry>? logger = null) =>
-        new(_storage, _grainFactory, _serializer, logger ?? NullLogger<FederationCertificateRegistry>.Instance);
+    protected FederationCertificateRegistry CreateCertificateRegistry(ILogger<FederationCertificateRegistry>? logger = null, TimeProvider? timeProvider = null) =>
+        new(_storage, _grainFactory, _serializer, logger ?? NullLogger<FederationCertificateRegistry>.Instance, timeProvider);
+
+    protected async Task<Exception?> TimeOutAfterFirstBatch(Func<Task> read, TimerClock clock)
+    {
+        var ended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _openRange = (events, cancellationToken) =>
+        {
+            var first = events[0];
+            _openRange = (remaining, _) => remaining.Contains(first)
+                ? throw new InvalidOperationException("The retry reread an event already delivered in the first batch.")
+                : Cursor(remaining);
+            var cursor = Substitute.For<IEventCursor>();
+            cursor.Current.Returns([first]);
+            cursor.MoveNext().Returns(Task.FromResult(true), EndOnCancellation(cancellationToken));
+            return cursor;
+        };
+
+        var reading = Catch.Exception(read);
+        await clock.WaitForPendingTimer();
+        clock.Advance(FederationConsumerTiming.LocalReadTimeout);
+        var exception = await reading.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+        return exception;
+
+        async Task<bool> EndOnCancellation(CancellationToken cancellationToken)
+        {
+            // Match an event cursor that returns end-of-stream, rather than throwing, when it is cancelled.
+            using var registration = cancellationToken.Register(() => ended.TrySetResult(false));
+            return await ended.Task;
+        }
+    }
 
     protected FederationBindingState Binding(string id = "orders", string endpoint = "https://peer.example.com:35100") =>
         new(id, "orders-service", endpoint, _pin, "client-cert", "orders", "Default", "local-orders", "Default", FederationOrigin.Runtime);

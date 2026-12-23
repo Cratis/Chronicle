@@ -117,13 +117,6 @@ public sealed class FederationLinkPump(
         @event.Content,
         [.. @event.Tags]);
 
-    static void ObserveLateFault(Task task) =>
-        _ = task.ContinueWith(
-            static faulted => _ = faulted.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-
     async Task<TimeSpan?> StepCore(CancellationToken cancellationToken)
     {
         var federation = options.Value.Federation;
@@ -159,7 +152,8 @@ public sealed class FederationLinkPump(
 
         _binding = binding;
 
-        var selector = new FederationEventSelector(await subscriptions.Get(binding));
+        var selector = new FederationEventSelector(await FederationLocalReads.Within(
+            subscriptions.Get(binding), _timeProvider, cancellationToken));
         var dials = dialClients is not null && FederationDial.IsDial(binding);
         var serves = dials && dial.Serve;
         if (!serves)
@@ -176,7 +170,8 @@ public sealed class FederationLinkPump(
 
         if (!_resumed)
         {
-            await Resume(binding);
+            // Limit each inbox read, not the whole backward scan, so a large inbox can still make progress.
+            await Resume(binding, cancellationToken);
         }
 
         if (dials && _connection is not null && await ShouldReplaceConnection(retryingDeniedDial, cancellationToken))
@@ -190,8 +185,10 @@ public sealed class FederationLinkPump(
             SetStatus(FederationBindingStates.Connecting, null);
             if (dials)
             {
-                _dialSerial = await dialClients!.GetCurrentSerial();
-                _connection = await dialClients.Create(binding);
+                _dialSerial = await FederationLocalReads.Within(
+                    dialClients!.GetCurrentSerial(), _timeProvider, cancellationToken);
+                _connection = await FederationLocalReads.Within(
+                    dialClients.Create(binding), _timeProvider, cancellationToken, static late => late.Dispose());
             }
             else
             {
@@ -292,7 +289,8 @@ public sealed class FederationLinkPump(
     {
         if (_deniedUntil == default)
         {
-            return await ReadLinkSettings(federation, cancellationToken);
+            return await FederationLocalReads.Within(
+                ReadLinkSettings(federation, cancellationToken), _timeProvider, cancellationToken);
         }
 
         if (_deniedUntil <= now)
@@ -358,7 +356,7 @@ public sealed class FederationLinkPump(
         {
             if (cancellation.IsCancellationRequested)
             {
-                ObserveLateFault(read);
+                FederationLocalReads.ObserveLateFault(read);
             }
         }
     }
@@ -424,7 +422,7 @@ public sealed class FederationLinkPump(
             if (_serialLookup == probe)
             {
                 _serialLookup = null;
-                ObserveLateFault(probe);
+                FederationLocalReads.ObserveLateFault(probe);
             }
         }
     }
@@ -450,13 +448,13 @@ public sealed class FederationLinkPump(
         }
         catch (TimeoutException timeout) when (!ReferenceEquals(timeout, probe.Exception?.InnerException))
         {
-            ObserveLateFault(probe);
+            FederationLocalReads.ObserveLateFault(probe);
             cancellationToken.ThrowIfCancellationRequested();
             return false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            ObserveLateFault(probe);
+            FederationLocalReads.ObserveLateFault(probe);
             throw;
         }
     }
@@ -555,9 +553,9 @@ public sealed class FederationLinkPump(
         }
     }
 
-    async Task Resume(FederationBindingState binding)
+    async Task Resume(FederationBindingState binding, CancellationToken cancellationToken)
     {
-        var resumePoint = await inbox.GetResumePoint(binding);
+        var resumePoint = await FederationLocalReads.UntilCancelled(inbox.GetResumePoint(binding), cancellationToken);
         _lastForwarded = resumePoint;
         _cursor = resumePoint is null ? 0 : resumePoint.LastSourceSequenceNumber + 1;
         RebuildGuard(binding);

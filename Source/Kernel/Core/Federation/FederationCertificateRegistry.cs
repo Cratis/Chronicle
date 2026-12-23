@@ -28,12 +28,14 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="grainFactory">The <see cref="IGrainFactory"/> to get the event log to append to.</param>
 /// <param name="serializer">The <see cref="IEventSerializer"/> to deserialize events with.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="timeProvider">The time provider.</param>
 [Singleton]
 public partial class FederationCertificateRegistry(
     IStorage storage,
     IGrainFactory grainFactory,
     IEventSerializer serializer,
-    ILogger<FederationCertificateRegistry> logger) : IFederationCertificateRegistry, IDisposable
+    ILogger<FederationCertificateRegistry> logger,
+    TimeProvider? timeProvider = null) : IFederationCertificateRegistry, IDisposable
 {
     const string RedemptionConstraintName = "FederationEnrollmentRedeemedOnce";
 
@@ -62,6 +64,7 @@ public partial class FederationCertificateRegistry(
 
     readonly SemaphoreSlim _lock = new(1, 1);
     readonly FederationCertificateHistory _history = new();
+    readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     EventSequenceNumber _identityTail = EventSequenceNumber.BeforeFirst;
     FederationPendingKeyStaged? _localPending;
     string? _locallyClearedStaging;
@@ -327,16 +330,16 @@ public partial class FederationCertificateRegistry(
 
     async Task CatchUp()
     {
-        var tail = await Events.GetTailSequenceNumber(_eventTypes);
+        var tail = await FederationLocalReads.Within(Events.GetTailSequenceNumber(_eventTypes), _timeProvider);
         if (!tail.IsActualValue || tail < _next)
         {
             return;
         }
 
-        using var cursor = await Events.GetRange(_next, tail, eventTypes: _eventTypes);
-        while (await cursor.MoveNext())
+        await foreach (var batch in FederationLocalReads.ReadBatches(
+            cancellation => Events.GetRange(_next, tail, eventTypes: _eventTypes, cancellationToken: cancellation), FederationConsumerTiming.LocalReadTimeout, _timeProvider))
         {
-            foreach (var @event in cursor.Current)
+            foreach (var @event in batch)
             {
                 var content = serializer.Deserialize(@event);
                 _history.Apply(@event.Context.EventSourceId.Value, content);
@@ -346,6 +349,7 @@ public partial class FederationCertificateRegistry(
                 }
 
                 ReconcileLocalPending(content);
+                _next = @event.Context.SequenceNumber.Next();
             }
         }
 
