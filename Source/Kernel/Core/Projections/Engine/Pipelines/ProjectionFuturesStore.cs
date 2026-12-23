@@ -12,16 +12,18 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 internal sealed class ProjectionFuturesStore(IProjectionFutures futures) : IProjectionFuturesStore
 {
     /// <inheritdoc/>
-    public Task<IEnumerable<ProjectionFuture>> GetFutures() => futures.GetFutures();
+    public Task<IEnumerable<ProjectionFuture>> GetFutures() => futures.GetFuturesWithReferences();
 
     /// <inheritdoc/>
-    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known) => futures.GetFuturesIfChanged(known);
+    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known) => futures.GetFuturesWithReferencesIfChanged(known);
 
     /// <inheritdoc/>
-    public Task<int> AddFuture(ProjectionFuture future) => futures.AddFuture(future);
+    public Task<int> AddFuture(ProjectionFuture future) =>
+        future.IsReference ? futures.AddFutureReference(future, pinned: false) : futures.AddFuture(future);
 
     /// <inheritdoc/>
-    public Task<int> AddPinnedFuture(ProjectionFuture future) => futures.AddPinnedFuture(future);
+    public Task<int> AddPinnedFuture(ProjectionFuture future) =>
+        future.IsReference ? futures.AddFutureReference(future, pinned: true) : futures.AddPinnedFuture(future);
 
     /// <inheritdoc/>
     public Task ResolveFuture(ProjectionFutureId futureId) => futures.ResolveFuture(futureId);

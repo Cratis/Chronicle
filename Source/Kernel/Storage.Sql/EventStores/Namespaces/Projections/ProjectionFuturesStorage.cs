@@ -39,6 +39,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
         else
         {
             var updated = ProjectionFuturesConverters.ToEntity(projectionId, future, jsonSerializerOptions);
+            entity.EventSequenceId = updated.EventSequenceId;
             entity.EventSequenceNumber = updated.EventSequenceNumber;
             entity.EventTypeId = updated.EventTypeId;
             entity.EventTypeGeneration = updated.EventTypeGeneration;
@@ -53,6 +54,12 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             entity.CanonicalParentKey = updated.CanonicalParentKey;
             entity.ParentKeyHash = updated.ParentKeyHash;
             entity.Created = updated.Created;
+            if (future.IsReference)
+            {
+                var isParked = entity.State is ProjectionFutureEntity.ParkedState or ProjectionFutureEntity.ParkedReferenceState;
+                entity.State = isParked ? ProjectionFutureEntity.ParkedReferenceState : ProjectionFutureEntity.PendingReferenceState;
+            }
+
             await scope.DbContext.SaveChangesAsync();
         }
     }
@@ -64,7 +71,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
 
         var entities = await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .Where(f => f.State == null || f.State == 0)
+            .Where(f => f.State == null || f.State == 0 || f.State == ProjectionFutureEntity.PendingReferenceState)
             .ToListAsync();
 
         return entities.Select(entity => ProjectionFuturesConverters.ToProjectionFuture(entity, jsonSerializerOptions)).ToArray();
@@ -81,7 +88,9 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
             .Where(f => f.Id == id)
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(f => f.State, ProjectionFutureEntity.ParkedState)
+                .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.PendingReferenceState || f.State == ProjectionFutureEntity.ParkedReferenceState
+                    ? ProjectionFutureEntity.ParkedReferenceState
+                    : ProjectionFutureEntity.ParkedState)
                 .SetProperty(f => f.ParkedAt, at)
                 .SetProperty(f => f.ParkReason, reason.Value));
     }
@@ -100,9 +109,9 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
         // One statement, only rows still parked: rows removed concurrently simply match nothing.
         await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .Where(f => f.State == ProjectionFutureEntity.ParkedState && ids.Contains(f.Id))
+            .Where(f => (f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState) && ids.Contains(f.Id))
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(f => f.State, (int?)null)
+                .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.ParkedReferenceState ? ProjectionFutureEntity.PendingReferenceState : null)
                 .SetProperty(f => f.ParkedAt, (DateTimeOffset?)null)
                 .SetProperty(f => f.ParkReason, (string?)null)
                 .SetProperty(f => f.Created, at));
@@ -115,7 +124,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
 
         var entities = await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .Where(f => f.State == ProjectionFutureEntity.ParkedState)
+            .Where(f => f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState)
             .OrderBy(f => f.Id)
             .Skip(skip)
             .Take(take)
@@ -136,7 +145,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
 
         return await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .CountAsync(f => f.State == ProjectionFutureEntity.ParkedState);
+            .CountAsync(f => f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState);
     }
 
     /// <inheritdoc/>
@@ -147,7 +156,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
         var sequence = sequenceNumber.Value;
         var entities = await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .Where(f => f.State == ProjectionFutureEntity.ParkedState && f.EventSequenceNumber == sequence)
+            .Where(f => (f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState) && f.EventSequenceNumber == sequence)
             .Select(f => new { f.Id, f.EventTypeId, f.EventTypeGeneration })
             .ToListAsync();
 
@@ -166,7 +175,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
         var forProjection = scope.DbContext.ProjectionFutures
             .AsNoTracking()
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .Where(f => f.State == null || f.State == 0);
+            .Where(f => f.State == null || f.State == 0 || f.State == ProjectionFutureEntity.PendingReferenceState);
         var indexed = forProjection.Where(f => f.ParentKeyHash == hash && f.CanonicalParentKey != null);
 
         // A null hash means no canonical key; filtering on it lets the (ProjectionId, ParentKeyHash) index seek.
