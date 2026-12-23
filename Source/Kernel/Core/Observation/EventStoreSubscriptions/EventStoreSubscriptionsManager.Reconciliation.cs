@@ -123,22 +123,20 @@ public partial class EventStoreSubscriptionsManager
         }
     }
 
-    async Task<bool> TryReconcile(EventStoreSubscriptionId id) => (await TryReconcile(id, forLegacyWait: false)).Reconciled;
-
-    async Task<(bool Reconciled, bool VerifyHistory)> TryReconcile(EventStoreSubscriptionId id, bool forLegacyWait)
+    async Task<bool> TryReconcile(EventStoreSubscriptionId id, bool forLegacyWait = false)
     {
         var historyForLegacyWait = false;
         try
         {
             historyForLegacyWait = forLegacyWait && await LegacyWaitNeedsHistory(id);
             await Reconcile(id, historyForLegacyWait: historyForLegacyWait);
-            return (true, _historyApplies || historyForLegacyWait);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException && (historyForLegacyWait || ex is not EventStoreSubscriptionRetryNotScheduled))
         {
             // The legacy wait polls even without a reminder. Other triggers need a reminder if they don't retry themselves.
             logger.SubscriptionReconcileFailed(ex, id);
-            return (false, false);
+            return false;
         }
     }
 
@@ -157,7 +155,7 @@ public partial class EventStoreSubscriptionsManager
                 var desired = delivered ?? AsPublished(await TargetStorage.EventStoreSubscriptions.Get(id));
                 var formerSources = FormerSourcesFor(id);
                 var changed = await Publish(id, desired, formerSources, healthCheck);
-                await ReconcileObservers(id, desired, formerSources, healthCheck && !changed);
+                await ReconcileObservers(id, desired, formerSources, healthCheck && changed == false);
             }
 
             _refreshPending.Remove(id);
@@ -206,16 +204,28 @@ public partial class EventStoreSubscriptionsManager
         var formerSources = FormerSourcesFor(id);
         while (true)
         {
-            var committed = await history.Read(id);
-            var changed = await Publish(id, committed, formerSources, healthCheck);
-            if (await history.TailOf(id) != committed.Tail)
+            List<EventStoreSubscriptionDefinition> registered = [];
+            var committed = await history.Read(id, (_, lifecycle) =>
             {
-                // An append while saving the row must be folded before touching an observer.
+                if (lifecycle is EventStoreSubscriptionLifecycle.Live live)
+                {
+                    registered.Add(live.Definition);
+                }
+            });
+
+            // A commit since the read can make the row live again, and deleting it would let a forwarding subscriber pass its events.
+            // Checking right before the deletion narrows that gap; it does not close it.
+            async Task<bool> CanDelete() => await history.TailOf(id) == committed.Tail;
+
+            var changed = await Publish(id, committed, formerSources, healthCheck, canDelete: CanDelete, registered: registered);
+            if (changed is null || await history.TailOf(id) != committed.Tail)
+            {
+                // An append while publishing the row must be folded before touching an observer.
                 healthCheck = false;
                 continue;
             }
 
-            await ReconcileObservers(id, committed, formerSources, healthCheck && !changed);
+            await ReconcileObservers(id, committed, formerSources, healthCheck && changed == false);
             return;
         }
     }
@@ -231,7 +241,25 @@ public partial class EventStoreSubscriptionsManager
         return sources;
     }
 
-    async Task<bool> Publish(EventStoreSubscriptionId id, EventStoreSubscriptionHistory.Committed committed, HashSet<EventStoreName> formerSources, bool healthCheck, bool scheduleRefresh = true)
+    /// <summary>
+    /// Makes the row of a subscription match the given registration.
+    /// </summary>
+    /// <param name="id">The subscription identifier.</param>
+    /// <param name="committed">The registration to publish.</param>
+    /// <param name="formerSources">The sources to clean up, extended with the ones found here.</param>
+    /// <param name="healthCheck">Whether a periodic health check triggered this.</param>
+    /// <param name="scheduleRefresh">Whether to schedule the subscription reminder.</param>
+    /// <param name="canDelete">Optional check made immediately before the row is deleted.</param>
+    /// <param name="registered">Every definition committed history has held, when publishing from history.</param>
+    /// <returns>Whether the row changed; null when <paramref name="canDelete"/> refused the deletion and nothing was published.</returns>
+    async Task<bool?> Publish(
+        EventStoreSubscriptionId id,
+        EventStoreSubscriptionHistory.Committed committed,
+        HashSet<EventStoreName> formerSources,
+        bool healthCheck,
+        bool scheduleRefresh = true,
+        Func<Task<bool>>? canDelete = null,
+        IReadOnlyCollection<EventStoreSubscriptionDefinition>? registered = null)
     {
         var definitions = TargetStorage.EventStoreSubscriptions;
         var row = await definitions.Get(id);
@@ -255,9 +283,22 @@ public partial class EventStoreSubscriptionsManager
         }
 
         var changed = !EventStoreSubscriptionCoverage.Matches(row, definition);
-        if (changed)
+        if (changed && definition is null)
         {
-            await (definition is null ? definitions.Delete(id) : definitions.Save(definition));
+            if (canDelete is not null && !await canDelete())
+            {
+                return null;
+            }
+
+            await definitions.Delete(id);
+        }
+        else if (changed)
+        {
+            await definitions.Save(definition!);
+            if (row is not null && registered?.Any(earlier => EventStoreSubscriptionCoverage.IsSamePolicy(row, earlier)) == false)
+            {
+                logger.RevertedUncommittedSubscriptionChange(id, _targetEventStoreName);
+            }
         }
 
         // Discovery can find a row whose registration was never committed, because the silo stopped between publishing and appending.

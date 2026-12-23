@@ -89,4 +89,7 @@ internal static partial class EventStoreSubscriptionsManagerLogging
 
     [LoggerMessage(LogLevel.Warning, "Removed event store subscription '{SubscriptionId}' because committed history has no live registration for it. Register it again if it is still needed")]
     internal static partial void RemovedSubscriptionWithoutRegistration(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId);
+
+    [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{TargetEventStore}' went back to its committed registration because committed history does not hold the change that was published. Subscribe again if the change is still needed")]
+    internal static partial void RevertedUncommittedSubscriptionChange(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreName targetEventStore);
 }

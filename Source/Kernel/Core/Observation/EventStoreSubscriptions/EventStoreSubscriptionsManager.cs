@@ -114,11 +114,10 @@ public partial class EventStoreSubscriptionsManager(
         EventStoreSubscriptionDefinition? definition = null;
         do
         {
-            var (reconciled, verifyHistory) = await TryReconcile(subscriptionId, forLegacyWait: true);
-            if (reconciled)
+            if (await TryReconcile(subscriptionId, forLegacyWait: true))
             {
                 definition = await TargetStorage.EventStoreSubscriptions.Get(subscriptionId);
-                if (definition is not null && await IsLegacyRegistrationReady(definition, namespaces, verifyHistory))
+                if (definition is not null && await IsLegacyRegistrationReady(definition, namespaces))
                 {
                     logger.SubscriptionReadyForUse(subscriptionId);
                     return;
@@ -344,26 +343,18 @@ public partial class EventStoreSubscriptionsManager(
             return false;
         }
 
-        // The row can be older than the registration the caller committed. A row without a live registration is kept:
-        // an older silo publishes it before it appends.
+        // The row can be older than the registration the caller committed. A row without a live registration is kept,
+        // because an older silo publishes it before it appends, but it is not ready until the commit arrives.
         return await TargetStorage.EventStoreSubscriptions.Get(id) is null || (await History.Read(id)).Definition is not null;
     }
 
-    async Task<bool> IsLegacyRegistrationReady(
-        EventStoreSubscriptionDefinition definition,
-        IEnumerable<EventStoreNamespaceName> namespaces,
-        bool verifyHistory)
+    async Task<bool> IsLegacyRegistrationReady(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
     {
         var canonical = await CanonicalNamespaces(definition, namespaces);
         var results = await Task.WhenAll(canonical.Select(ns => CheckSubscriptionForNamespace(definition, ns)));
         if (!results.All(ready => ready))
         {
             return false;
-        }
-
-        if (!verifyHistory)
-        {
-            return true;
         }
 
         try

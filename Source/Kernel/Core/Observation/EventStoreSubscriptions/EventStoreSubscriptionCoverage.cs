@@ -31,6 +31,15 @@ internal static class EventStoreSubscriptionCoverage
     }
 
     /// <summary>
+    /// Checks whether two definitions deliver the same events, whoever created them.
+    /// </summary>
+    /// <param name="first">The first policy.</param>
+    /// <param name="second">The second policy.</param>
+    /// <returns>Whether the policies are the same.</returns>
+    internal static bool IsSamePolicy(EventStoreSubscriptionDefinition first, EventStoreSubscriptionDefinition second) =>
+        Covers(first, second) && Covers(second, first);
+
+    /// <summary>
     /// Checks whether the published definition is the same as the committed one.
     /// </summary>
     /// <param name="stored">The published policy.</param>
