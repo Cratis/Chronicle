@@ -15,8 +15,8 @@ internal static partial class SaveChangesLogging
     [LoggerMessage(LogLevel.Warning, "Could not check whether projection {Projection} is watched; discovering parents affected by the removal")]
     internal static partial void AskingWhetherWatchedFailed(this ILogger<SaveChanges> logger, Exception exception, ProjectionId projection);
 
-    [LoggerMessage(LogLevel.Error, "Projection {Projection} collapses several event sources onto one read model document, which needs a sink that writes exactly once, but sink type {SinkType} cannot guarantee that. An event that is delivered again, or a failed partition that is retried, can be applied twice and a counter will drift. Use a sink that guarantees it, or avoid collapsing event sources in this projection")]
-    internal static partial void SinkCannotWriteExactlyOnce(this ILogger<SaveChanges> logger, ProjectionId projection, string sinkType);
+    [LoggerMessage(LogLevel.Error, "Projection {Projection} {WriteShape}, which needs a sink that writes exactly once, but sink type {SinkType} cannot guarantee that. An event that is delivered again, or a failed partition that is retried, can be applied twice and a counter will drift. Use a sink that guarantees it, or {Alternative} in this projection")]
+    internal static partial void SinkCannotWriteExactlyOnce(this ILogger<SaveChanges> logger, ProjectionId projection, string writeShape, string sinkType, string alternative);
 
     [LoggerMessage(LogLevel.Trace, "Saving result for event with sequence number {SequenceNumber}")]
     internal static partial void SavingResult(this ILogger<SaveChanges> logger, ulong sequenceNumber);

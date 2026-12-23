@@ -44,7 +44,7 @@ internal sealed class PreviewSink(PropertyPath identifierProperty) : ISink
 
     /// <inheritdoc/>
     /// <remarks>It holds the result of one preview in memory, once per run.</remarks>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(true);
 
     /// <summary>
     /// Try to get the state of the read model for a key value.

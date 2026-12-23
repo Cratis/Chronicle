@@ -178,6 +178,9 @@ public class Projection : IProjection, IDisposable
     public bool SupportsExactlyOnceWrites { get; private set; }
 
     /// <inheritdoc/>
+    public bool SupportsExactlyOnceJoinWrites { get; internal set; }
+
+    /// <inheritdoc/>
     public bool SupportsFencedGlobalWrites => Scope == ProjectionScope.Global && FencedGlobalIneligibilityReason is null;
 
     /// <inheritdoc/>
