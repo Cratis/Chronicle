@@ -173,6 +173,9 @@ public partial class Observer
         };
     }
 
+    static string? TraceParentOf(Activity? delivery) =>
+        delivery is { Recorded: true, IdFormat: ActivityIdFormat.W3C } ? delivery.Id : null;
+
     static string FailureKindCode(FailureKind kind) => kind switch
     {
         FailureKind.Handling => "handling",
@@ -501,7 +504,11 @@ public partial class Observer
                         }
 
                         var subscriber = (GrainFactory.GetGrain(_subscription.SubscriberType, key) as IObserverSubscriber)!;
-                        var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }.WithDeadlines(subscriberTimeout, hold, _clock);
+                        var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments)
+                        {
+                            Origin = ObservationOrigin.Live,
+                            TraceParent = TraceParentOf(activity)
+                        }.WithDeadlines(subscriberTimeout, hold, _clock);
                         deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, context);
                         result = await subscriber.OnNextWithin(subscriberTimeout, partition, decryptedEvents, context, SubscriberCallMeasurement, CancellationToken.None);
                         if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
