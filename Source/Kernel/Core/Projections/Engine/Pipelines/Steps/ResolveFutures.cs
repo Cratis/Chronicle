@@ -447,15 +447,20 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
                 return null;
             }
 
+            if (IsKnownToWait(view, context, new FutureTarget(projection, childProjection, future)))
+            {
+                return null;
+            }
+
             var released = await hydrator.Read(projection, future);
             if (released is null)
             {
-                await RemoveGoneFuture(future, queuedFutures);
+                await RemoveGoneFuture(view, future, queuedFutures);
                 return null;
             }
 
             var hydrated = future with { Event = projection.ForProjection(released) };
-            return await TryApplyReference(context, new FutureTarget(projection, childProjection, hydrated), queuedFutures);
+            return await TryApplyReference(view, context, new FutureTarget(projection, childProjection, hydrated), queuedFutures);
         }
         catch (Exception ex) when (!future.IsReference || ex is not OperationCanceledException)
         {
@@ -464,7 +469,29 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
     }
 
-    async Task<AppendedEvent?> TryApplyReference(ProjectionEventContext context, FutureTarget target, HashSet<ProjectionFutureId> queuedFutures)
+    /// <summary>
+    /// Checks whether an attempt to resolve a reference could only leave it waiting, without reading its event.
+    /// </summary>
+    /// <param name="view">The view holding the parent keys read earlier.</param>
+    /// <param name="context">The <see cref="ProjectionEventContext"/> of the event being processed.</param>
+    /// <param name="target">The reference to check.</param>
+    /// <returns>True when the parent is absent and the event cannot create it; otherwise false.</returns>
+    /// <remarks>
+    /// The held key only decides that nothing can happen. Anything that is applied or removed is decided by reading the event again.
+    /// </remarks>
+    bool IsKnownToWait(ProjectionFuturesView view, ProjectionEventContext context, FutureTarget target)
+    {
+        var (projection, childProjection, future) = target;
+        if (IsParentEvent(childProjection, context.EventType.Id) || view.ParentKeyFor(future) is not { } held)
+        {
+            return false;
+        }
+
+        var parentKey = ConvertParentKey(projection, future with { ParentKey = held });
+        return !FutureParentSearch.TryFindParentWithIndexers(ParentSearch.For(childProjection, context, future, parentKey), out _);
+    }
+
+    async Task<AppendedEvent?> TryApplyReference(ProjectionFuturesView view, ProjectionEventContext context, FutureTarget target, HashSet<ProjectionFutureId> queuedFutures)
     {
         var (projection, childProjection, future) = target;
         var @event = WithClonedContent(future).Event;
@@ -486,7 +513,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
         if (erased)
         {
-            await RemoveGoneFuture(future, queuedFutures);
+            await RemoveGoneFuture(view, future, queuedFutures);
             return null;
         }
 
@@ -496,11 +523,22 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
 
         future = future with { ParentKey = routing.Parent };
-        return await TryApplyFuture(context, target with { Future = future }, queuedFutures, routing.Child);
+        var applied = await TryApplyFuture(context, target with { Future = future }, queuedFutures, routing.Child);
+        if (applied is null)
+        {
+            view.HoldParentKey(future, routing.Parent);
+        }
+        else
+        {
+            view.DropParentKeys(future.Event.Context.SequenceNumber);
+        }
+
+        return applied;
     }
 
-    async Task RemoveGoneFuture(ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
+    async Task RemoveGoneFuture(ProjectionFuturesView view, ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
     {
+        view.DropParentKeys(future.Event.Context.SequenceNumber);
         await _projectionFutures.ResolveFuture(future.Id);
         queuedFutures.Add(future.Id);
         _failedFutures.Remove(future.Id);

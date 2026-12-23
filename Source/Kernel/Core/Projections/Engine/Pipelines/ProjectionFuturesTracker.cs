@@ -66,7 +66,7 @@ public sealed class ProjectionFuturesTracker
     public bool StampUnsupported { get; set; }
 
     /// <summary>
-    /// Replaces the cached futures with a newly received list and carries over conversions of futures still in it.
+    /// Replaces the cached futures with a newly received list and carries over conversions and held parent keys of futures still in it.
     /// </summary>
     /// <param name="stamp">The <see cref="ProjectionFuturesStamp"/> the list belongs to, or <see langword="null"/> when it cannot be reused.</param>
     /// <param name="futures">The futures received.</param>
@@ -74,7 +74,8 @@ public sealed class ProjectionFuturesTracker
     public ProjectionFuturesView Update(ProjectionFuturesStamp? stamp, IEnumerable<ProjectionFuture> futures)
     {
         var list = futures.ToArray();
-        var previous = View.Converted;
+        var previousView = View;
+        var previous = previousView.Converted;
         var converted = new ConcurrentDictionary<ProjectionFutureId, AppendedEvent>();
         foreach (var future in list)
         {
@@ -85,6 +86,14 @@ public sealed class ProjectionFuturesTracker
         }
 
         var view = new ProjectionFuturesView(stamp, list, converted);
+        foreach (var future in list)
+        {
+            if (previousView.ParentKeyFor(future) is { } parentKey)
+            {
+                view.HoldParentKey(future, parentKey);
+            }
+        }
+
         Volatile.Write(ref _view, view);
         return view;
     }

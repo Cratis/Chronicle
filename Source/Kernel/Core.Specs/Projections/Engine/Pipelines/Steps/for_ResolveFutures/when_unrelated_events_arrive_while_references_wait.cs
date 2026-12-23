@@ -63,7 +63,7 @@ public class when_unrelated_events_arrive_while_references_wait : given.a_resolv
         }
     }
 
-    [Fact] void should_read_each_waiting_event_once_for_every_unrelated_event() => _eventReads.ShouldEqual(Waiting * UnrelatedEvents);
+    [Fact] void should_read_each_waiting_event_only_in_the_first_pass() => _eventReads.ShouldEqual(Waiting);
     [Fact] void should_transfer_the_list_only_once() => EntriesReturned.Sum().ShouldEqual(Waiting);
     [Fact] void should_keep_the_futures_pending() => _tracker.Futures.Count.ShouldEqual(Waiting);
 }

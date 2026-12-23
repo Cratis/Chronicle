@@ -58,6 +58,8 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
         var useReferences = ProjectionFutureReferenceFloor.IsReached(ClusterReleases);
         foreach (var deferred in context.DeferredFutures)
         {
+            // A replay after a revision defers the same event again under the future already stored for it.
+            _futuresTracker.View.DropParentKeys(deferred.Event.Context.SequenceNumber);
             var future = useReferences ? ProjectionFutureReference.From(deferred) : deferred;
             int pending;
             try
