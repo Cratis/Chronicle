@@ -235,7 +235,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Refused the delivery scope of catch-up job {JobId} started under claim epoch {JobEpoch}. The observer-wide claim is held by {Holder} under epoch {ClaimEpoch}, attached to job {AttachedJob}.")]
     internal static partial void CatchUpRegistrationRefused(this ILogger<Observer> logger, JobId jobId, ulong? jobEpoch, ClaimHolderKind? holder, ulong? claimEpoch, JobId? attachedJob);
 
-    [LoggerMessage(LogLevel.Warning, "Waiting for running catch-up job {JobId} to end, although what it reports is ignored. The observer-wide claim is held under epoch {ClaimEpoch}, attached to job {AttachedJob}, which is not running.")]
+    [LoggerMessage(LogLevel.Warning, "Waiting for running catch-up job {JobId} to end, although what it reports is ignored. The observer-wide claim is held under epoch {ClaimEpoch}, attached to job {AttachedJob}, and no running catch-up job that can own it was found.")]
     internal static partial void WaitingForSupersededCatchUpJob(this ILogger<Observer> logger, JobId jobId, ulong? claimEpoch, JobId? attachedJob);
 
     [LoggerMessage(LogLevel.Critical, "Observer failed for unknown reasons after handling events")]

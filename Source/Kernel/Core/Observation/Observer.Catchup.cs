@@ -795,11 +795,14 @@ public partial class Observer
     /// </remarks>
     Task AdoptRunningCatchUp(JobState job)
     {
-        if (!IsSupersededCatchUp(job)) return RestoreAdoptedCatchUp(job);
+        if (IsSupersededCatchUp(job))
+        {
+            var claim = _shadowClaims.ObserverWide;
+            logger.WaitingForSupersededCatchUpJob(job.Id, claim?.Epoch.Value, claim?.Job);
+        }
 
-        var claim = _shadowClaims.ObserverWide;
-        logger.WaitingForSupersededCatchUpJob(job.Id, claim?.Epoch.Value, claim?.Job);
-        return Task.CompletedTask;
+        // Registers nothing for a superseded job, but still ends the preparation when its partitions are already registered.
+        return RestoreAdoptedCatchUp(job);
     }
 
     async Task RestoreClaimedCatchUp()
