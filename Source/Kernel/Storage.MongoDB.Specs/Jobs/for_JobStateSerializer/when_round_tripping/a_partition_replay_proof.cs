@@ -17,6 +17,7 @@ public class a_partition_replay_proof : Specification
     static readonly EventType _eventType = new("order-placed", 2U);
     JobStateSerializer _serializer;
     JobStateWithLastHandledEvent _result;
+    JobStateWithLastHandledEvent _withoutFilters;
     JobStateWithLastHandledEvent _older;
 
     void Establish() => _serializer = new JobStateSerializer(Substitute.For<IJobTypes>());
@@ -42,7 +43,11 @@ public class a_partition_replay_proof : Specification
 
         _result = Read(document);
 
-        foreach (var name in new[] { "allReadEventsAcknowledged", "eventTypesRead", "filtersApplied" })
+        document.Contains("filtersApplied").ShouldBeTrue();
+        document.Remove("filtersApplied");
+        _withoutFilters = Read(document);
+
+        foreach (var name in new[] { "allReadEventsAcknowledged", "eventTypesRead" })
         {
             document.Contains(name).ShouldBeTrue();
             document.Remove(name);
@@ -55,6 +60,8 @@ public class a_partition_replay_proof : Specification
     [Fact] void should_keep_the_tags_applied() => _result.FiltersApplied!.Tags.ShouldContainOnly("audited");
     [Fact] void should_keep_the_event_source_type_applied() => _result.FiltersApplied!.EventSourceType.ShouldEqual("order");
     [Fact] void should_keep_the_event_stream_type_applied() => _result.FiltersApplied!.EventStreamType.ShouldEqual("invoicing");
+    [Fact] void should_keep_the_acknowledgement_when_only_the_filters_are_missing() => _withoutFilters.AllReadEventsAcknowledged.ShouldBeTrue();
+    [Fact] void should_read_missing_filters_as_not_recorded() => _withoutFilters.FiltersApplied.ShouldBeNull();
     [Fact] void should_read_no_acknowledgement_from_an_older_job() => _older.AllReadEventsAcknowledged.ShouldBeFalse();
     [Fact] void should_read_no_event_types_from_an_older_job() => _older.EventTypesRead.ShouldBeEmpty();
     [Fact] void should_read_no_filters_from_an_older_job() => _older.FiltersApplied.ShouldBeNull();

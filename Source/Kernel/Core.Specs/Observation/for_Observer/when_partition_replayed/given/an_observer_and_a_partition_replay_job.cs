@@ -146,7 +146,7 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
             LastScannedEventSequenceNumber = 42UL,
             AllReadEventsAcknowledged = acknowledged,
             EventTypesRead = [_eventType],
-            FiltersApplied = ObserverDurableSubscriptionFilters.From(filtersApplied)
+            FiltersApplied = ObserverDurableSubscriptionFilters.From(filtersApplied ?? ObserverFilters.None)
         });
 
     async Task CompleteStep(TestableReplayObserverPartition job, HandleEventsForPartitionResult result) =>

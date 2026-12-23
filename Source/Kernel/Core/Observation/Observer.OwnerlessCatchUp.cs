@@ -303,8 +303,11 @@ public partial class Observer
         var readTypeIds = job.EventTypesRead.Select(_ => _.Id).ToHashSet();
         if (!currentEventTypes.All(_ => readTypeIds.Contains(_.Id))) return false;
 
+        // Without a record of the filters, the replay may have left events out.
+        if (job.FiltersApplied is not { } applied) return false;
+
         // Filters only leave events out, so a replay without any covers whatever filters the observer has now.
-        if (job.FiltersApplied is not { } applied) return true;
+        if (applied is { Tags.Count: 0, EventSourceType: "", EventStreamType: "" }) return true;
         return _subscription.IsSubscribed &&
             FiltersAreEqual(applied.ToObserverFilters(), ObserverDurableSubscriptionFilters.From(_subscription.Filters)?.ToObserverFilters());
     }

@@ -235,7 +235,7 @@ public partial class HandleEventsForPartition
             LastScannedEventSequenceNumber = progress.LastScanned,
             AllReadEventsAcknowledged = progress.AllReadEventsAcknowledged,
             EventTypesRead = _generationPins,
-            FiltersApplied = ObserverDurableSubscriptionFilters.From(plan.Filters)
+            FiltersApplied = ObserverDurableSubscriptionFilters.From(plan.Filters ?? ObserverFilters.None)
         });
     }
 

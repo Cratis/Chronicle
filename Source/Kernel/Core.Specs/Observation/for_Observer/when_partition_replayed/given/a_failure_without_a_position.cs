@@ -34,6 +34,7 @@ public class a_failure_without_a_position : an_observer_with_replaying_partition
             HandledAllEvents = true,
             AllReadEventsAcknowledged = true,
             EventTypesRead = [_replayedType],
+            FiltersApplied = new([], string.Empty, string.Empty),
             Progress = new() { TotalSteps = 1, SuccessfulSteps = 1 },
             Request = new ReplayObserverPartitionRequest(_observerKey, _definitionStorage.State.Type, _partition, EventSequenceNumber.First, EventSequenceNumber.Max, [_replayedType])
             {

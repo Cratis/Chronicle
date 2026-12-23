@@ -52,7 +52,8 @@ public class JobStateWithLastHandledEvent : JobState
     public IEnumerable<EventType> EventTypesRead { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets the observer filters the partition replay step applied, or null when it applied none.
+    /// Gets or sets the observer filters the partition replay step applied. They are empty when it applied none; null means
+    /// it was not recorded, which proves nothing.
     /// </summary>
     public ObserverDurableSubscriptionFilters? FiltersApplied { get; set; }
 

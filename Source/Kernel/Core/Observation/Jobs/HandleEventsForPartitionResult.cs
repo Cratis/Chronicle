@@ -40,7 +40,8 @@ public record HandleEventsForPartitionResult(EventSequenceNumber LastHandledEven
     public IEnumerable<EventType> EventTypesRead { get; init; } = [];
 
     /// <summary>
-    /// Gets the observer filters the step applied to the events it read, or null when it applied none.
+    /// Gets the observer filters the step applied to the events it read. A step without filters records empty ones; null
+    /// means it was not recorded, which proves nothing.
     /// </summary>
     public ObserverDurableSubscriptionFilters? FiltersApplied { get; init; }
 
