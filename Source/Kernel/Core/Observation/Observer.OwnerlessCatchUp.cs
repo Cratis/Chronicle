@@ -158,15 +158,40 @@ public partial class Observer
         });
 
     /// <summary>
+    /// Keeps where the partitions registered by an earlier observer-wide catch-up have to continue, before a new one that
+    /// starts later takes its claim.
+    /// </summary>
+    /// <param name="from">Where the new catch-up starts.</param>
+    /// <remarks>
+    /// Routing normally takes these partitions over first. It can not when the jobs could not be looked up, and the earlier
+    /// job can also disappear after that lookup.
+    /// </remarks>
+    void ClaimPartitionsBeforeAnotherObserverCatchUp(EventSequenceNumber from)
+    {
+        if (!from.IsActualValue ||
+            _shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp } earlier ||
+            (earlier.ResumePosition.IsActualValue && from <= earlier.ResumePosition))
+        {
+            return;
+        }
+
+        ClaimPartitionsRegisteredBy(earlier);
+    }
+
+    /// <summary>
     /// Keeps where the partitions registered by the observer-wide catch-up have to continue, before a replay of the observer
     /// takes its claim. The replay covers them when it completes, but not when it is refused or cancelled.
     /// </summary>
     void ClaimPartitionsBeforeObserverReplay()
     {
-        if (_shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp } claim) return;
+        if (_shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverCatchUp } claim) ClaimPartitionsRegisteredBy(claim);
+    }
+
+    void ClaimPartitionsRegisteredBy(ObserverWideClaim catchUp)
+    {
         foreach (var partition in ShadowCatchingUpPartitions().Where(_ => _shadowClaims.ClaimFor(_) is null).ToArray())
         {
-            ClaimPartitionOfLostObserverCatchUp(partition, claim.ResumePosition);
+            ClaimPartitionOfLostObserverCatchUp(partition, catchUp.ResumePosition);
         }
     }
 
@@ -177,16 +202,15 @@ public partial class Observer
     /// <param name="partition">The partition to check.</param>
     /// <returns>True when catching up from the shared cursor could skip events of the partition.</returns>
     /// <remarks>
-    /// A claim that was filled in starts right after the last handled event of that moment, so one that starts earlier than
-    /// that now was held while the observer moved on. It says that events can be missing, not from where.
-    /// A claim without a position was granted by a catch-up whose start is unknown, so events can be missing there as well.
+    /// A claim that starts before the cursor says that events can be missing, not from where. One without a position was
+    /// granted by a catch-up whose start is unknown, so events can be missing there as well.
     /// </remarks>
     bool CanWaitBehindTheCursor(Key partition)
     {
         var cursor = State.NextEventSequenceNumber;
         if (!cursor.IsActualValue || _shadowClaims.ClaimFor(partition) is not { Holder: ClaimHolderKind.PartitionCatchUp } claim) return false;
         if (_lostObserverCatchUps.TryGetValue(partition, out var lost) && lost.Epoch == claim.Epoch) return cursor > lost.Position;
-        return !claim.ResumePosition.IsActualValue || (claim.ResumePosition < cursor && claim.ResumePosition < ShadowResumePosition());
+        return !claim.ResumePosition.IsActualValue || claim.ResumePosition < cursor;
     }
 
     void ScheduleSettlingOfOwnerlessCatchUps()

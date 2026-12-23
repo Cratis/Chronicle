@@ -291,17 +291,18 @@ public static class JobsManagerExtensions
     /// <param name="observerKey">The observer that owns the work.</param>
     /// <param name="now">The current time.</param>
     /// <param name="observerState">The observer state holding the catching-up partitions and the persisted ownership claims.</param>
-    /// <returns>The held partition keys; empty when that catch-up is not outstanding under the claim's epoch.</returns>
+    /// <returns>The held partition keys; empty when that catch-up is not outstanding.</returns>
     /// <remarks>
     /// The observer-wide catch-up registers its partitions without a partition claim, so a catching-up partition that has a
-    /// partition catch-up claim belongs to that partition catch-up instead. A job stopped before it was prepared cannot
+    /// partition catch-up claim belongs to that partition catch-up instead. A job without an epoch still owns its partitions
+    /// when the claim names it. A job stopped before it was prepared cannot
     /// resume and owns nothing.
     /// </remarks>
     internal static ISet<Key> PartitionsHeldByObserverCatchUp(this IEnumerable<JobState> jobs, ObserverKey observerKey, DateTimeOffset now, ObserverState observerState)
     {
         var wide = observerState.ObserverWideClaim;
         if (wide is not { Holder: ClaimHolderKind.ObserverCatchUp } ||
-            !jobs.Any(job => IsOutstandingUnderWideClaim(job, wide, observerKey, now)))
+            !jobs.Any(job => IsOutstandingUnderWideClaim(job, wide, observerKey, now, allowLegacy: true)))
         {
             return new HashSet<Key>();
         }

@@ -18,16 +18,18 @@ public class an_existing_catch_up_that_started_before_the_cursor : for_Observer.
     protected static readonly Key _partition = "waiting-partition";
     protected static readonly EventSequenceNumber _from = 20UL;
     readonly JobId _existingJob = JobId.New();
+    JobState _job;
 
     protected async Task CatchUpWithExistingJob(JobStatus status)
     {
         _stateStorage.State = _stateStorage.State with { LastHandledEventSequenceNumber = 100UL, NextEventSequenceNumber = 101UL };
-        HasOutstandingJobs(new JobState
+        _job = new JobState
         {
             Id = _existingJob,
             Status = status,
             Request = new CatchUpObserverRequest(_observerKey, _definitionStorage.State.Type, _from, [event_type])
-        });
+        };
+        HasOutstandingJobs(_job);
         _jobsManager.Resume(_existingJob).Returns(true);
         _jobStepStorage.GetForJob(_existingJob, Arg.Any<JobStepStatus[]>()).Returns(
             Catch<IImmutableList<JobStepState>>.Success(ImmutableList.Create<JobStepState>(new HandleEventsForPartitionState { Partition = _partition })));
@@ -39,6 +41,18 @@ public class an_existing_catch_up_that_started_before_the_cursor : for_Observer.
     {
         HasOutstandingJobs();
         _jobStorage.GetJob(_existingJob).Returns(Catch<JobState, JobError>.FromError(JobError.NotFound));
+        await Restart();
+    }
+
+    protected Task RestartWhileTheCatchUpRuns()
+    {
+        _jobStorage.GetJob(_existingJob).Returns(Catch<JobState, JobError>.Success(_job));
+        _jobsManager.ClearReceivedCalls();
+        return Restart();
+    }
+
+    async Task Restart()
+    {
         _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(_from, Arg.Any<IEnumerable<EventType>>(), (EventSourceId)_partition).Returns(_from);
         _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(Arg.Any<CatchUpObserverPartitionRequest>())
             .Returns(Result<JobId, StartJobError>.Success(JobId.New()));

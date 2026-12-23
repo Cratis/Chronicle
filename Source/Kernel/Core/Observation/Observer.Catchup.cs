@@ -739,6 +739,7 @@ public partial class Observer
                 await CatchUpConclusionsApplied();
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
+                ClaimPartitionsBeforeAnotherObserverCatchUp(request.FromEventSequenceNumber);
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };

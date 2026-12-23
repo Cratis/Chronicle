@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Choreography.Jobs;
-
 namespace Cratis.Chronicle.Observation.for_Observer.when_the_observer_catch_up_is_lost;
 
 /// <summary>
@@ -17,11 +15,12 @@ public class and_another_observer_catch_up_concludes_before_it_is_settled : give
     async Task Because()
     {
         await LoseTheCatchUpAndRoute();
-        await _observer.CaughtUp(JobId.New(), 150UL);
+        await ConcludeAnotherCatchUp();
         _heldAfterTheConclusion = _stateStorage.State.CatchingUpPartitions.Contains(_waitingPartition);
         await _silo.TimerRegistry.FireAllAsync();
     }
 
+    [Fact] void should_apply_the_conclusion() => _stateStorage.State.LastHandledEventSequenceNumber.Value.ShouldEqual(150UL);
     [Fact] void should_keep_the_hold_when_the_other_catch_up_concludes() => _heldAfterTheConclusion.ShouldBeTrue();
     [Fact] void should_catch_up_from_the_waiting_event() => PartitionsCaughtUpFromTheWaitingEvent.ShouldContain(_waitingPartition);
 }

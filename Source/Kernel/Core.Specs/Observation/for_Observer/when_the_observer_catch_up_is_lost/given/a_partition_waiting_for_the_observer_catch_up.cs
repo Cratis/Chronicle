@@ -85,6 +85,16 @@ public class a_partition_waiting_for_the_observer_catch_up : for_Observer.given.
         await _observer.TransitionTo<Routing>();
     }
 
+    protected async Task ConcludeAnotherCatchUp()
+    {
+        var another = JobId.New();
+        _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
+            .Returns(Result<JobId, StartJobError>.Success(another));
+        await _observer.CatchUp();
+        await _observer.RegisterCatchingUpPartitions(another, _stateStorage.State.ObserverWideClaim!.Epoch.Value, []);
+        await _observer.CaughtUp(another, 150UL);
+    }
+
     protected void HandleTheWaitingEventBeforeTheLoss() =>
         _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<EventType>>(), (EventSourceId)_waitingPartition)
             .Returns(EventSequenceNumber.Unavailable);
