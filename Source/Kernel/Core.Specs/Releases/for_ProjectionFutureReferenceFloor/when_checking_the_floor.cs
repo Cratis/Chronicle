@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Releases.for_ProjectionFutureReferenceFloor;
 
 public class when_checking_the_floor : Specification
 {
-    // Derived from the boundary, so that raising it for a later release keeps this below it.
+    /// <summary>Derived from the boundary, so that raising it for a later release keeps this below it.</summary>
     static readonly SemanticVersion _older = new(ClusterReleaseBoundary.ProjectionFutureReferences.Major - 1, 0, 0);
     bool _unknown;
     bool _below;

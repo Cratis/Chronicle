@@ -19,8 +19,10 @@ public sealed record ProjectionFuturesView(
     IReadOnlyList<ProjectionFuture> Futures,
     ConcurrentDictionary<ProjectionFutureId, AppendedEvent> Converted)
 {
-    // Keyed by sequence number first, so that everything read from one event can be dropped together.
-    // A parent key can hold a released personal value: it stays in memory and is never stored, logged or sent.
+    /// <summary>
+    /// The held parent keys, by sequence number first, so that everything read from one event can be dropped together.
+    /// A parent key can hold a released personal value: it stays in memory and is never stored, logged or sent.
+    /// </summary>
     readonly ConcurrentDictionary<EventSequenceNumber, ConcurrentDictionary<ProjectionFutureId, Key>> _parentKeys = new();
 
     /// <summary>Gets the parent key held for a future that waits as a reference.</summary>

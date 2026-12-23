@@ -46,10 +46,12 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
         Builders<ProjectionFutureMongo>.Filter.Eq(f => f.State, 0),
         Builders<ProjectionFutureMongo>.Filter.Eq(f => f.State, ProjectionFutureMongo.PendingReferenceState));
 
-    static FilterDefinition<ProjectionFutureMongo> Parked { get; } = Builders<ProjectionFutureMongo>.Filter.In(f => f.State,
+    static FilterDefinition<ProjectionFutureMongo> Parked { get; } = Builders<ProjectionFutureMongo>.Filter.In(
+        f => f.State,
         [ProjectionFutureMongo.ParkedState, ProjectionFutureMongo.ParkedReferenceState]);
 
-    static FilterDefinition<ProjectionFutureMongo> References { get; } = Builders<ProjectionFutureMongo>.Filter.In(f => f.State,
+    static FilterDefinition<ProjectionFutureMongo> References { get; } = Builders<ProjectionFutureMongo>.Filter.In(
+        f => f.State,
         [ProjectionFutureMongo.PendingReferenceState, ProjectionFutureMongo.ParkedReferenceState]);
 
     /// <inheritdoc/>
@@ -121,7 +123,8 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
             .Set(f => f.Created, at);
 
         var filters = Builders<ProjectionFutureMongo>.Filter;
-        await _collection.UpdateManyAsync(filter & filters.Eq(f => f.State, ProjectionFutureMongo.ParkedReferenceState),
+        await _collection.UpdateManyAsync(
+            filter & filters.Eq(f => f.State, ProjectionFutureMongo.ParkedReferenceState),
             update.Set(f => f.State, ProjectionFutureMongo.PendingReferenceState));
         await _collection.UpdateManyAsync(filter & filters.Eq(f => f.State, ProjectionFutureMongo.ParkedState), update.Unset(f => f.State));
     }

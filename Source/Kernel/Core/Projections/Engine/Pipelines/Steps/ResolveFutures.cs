@@ -25,7 +25,6 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     readonly HashSet<ProjectionFutureId> _failedFutures = [];
     readonly IProjectionFuturesStore _projectionFutures;
     readonly ProjectionFuturesTracker _futuresTracker;
-    bool _referenceFloorReached;
     readonly ITypeFormats _typeFormats;
     readonly IObjectComparer _objectComparer;
     readonly ICanProtectFutureChangesets _futureChangesetProtection;
@@ -34,6 +33,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     readonly ISink _sink;
     readonly ProjectionFuturesMetrics? _metrics;
     readonly ProjectionFuturesKey? _metricsKey;
+    bool _referenceFloorReached;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ResolveFutures"/> class.

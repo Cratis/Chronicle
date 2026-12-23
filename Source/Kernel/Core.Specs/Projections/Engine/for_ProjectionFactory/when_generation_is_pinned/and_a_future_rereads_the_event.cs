@@ -7,8 +7,8 @@ using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
-using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 
@@ -27,9 +27,17 @@ public class and_a_future_rereads_the_event : given.a_projection_with_generation
         _release.Release(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>()).Returns([live]);
         _eventCompliance.ReleaseReportingErasure(stored, Arg.Any<JsonSchema>()).Returns(live);
         _projection = await _factory.Create("store", "namespace", _definition with { GenerationDelivery = delivery }, _readModel, _schemas);
-        var future = ProjectionFutureReference.From(new ProjectionFuture(
-            ProjectionFutureId.New(), _projection.Identifier, live,
-            PropertyPath.Root, "items", "id", "id", new Key("parent", ArrayIndexers.NoIndexers), DateTimeOffset.UnixEpoch), _projection.EventSequenceId);
+        var original = new ProjectionFuture(
+            ProjectionFutureId.New(),
+            _projection.Identifier,
+            live,
+            PropertyPath.Root,
+            "items",
+            "id",
+            "id",
+            new Key("parent", ArrayIndexers.NoIndexers),
+            DateTimeOffset.UnixEpoch);
+        var future = ProjectionFutureReference.From(original, _projection.EventSequenceId);
         var cursor = Substitute.For<IEventCursor>();
         cursor.Current.Returns([stored]);
         cursor.MoveNext().Returns(true, false);

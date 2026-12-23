@@ -4,11 +4,11 @@
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Events;
-using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage.Compliance;
 
 namespace Cratis.Chronicle.Compliance.GDPR.for_PIICompliancePropertyValueHandler.when_reporting_erasure;
 
+[PerFactSpecificationLifecycle]
 public class for_a_stored_future : given.a_property_handler
 {
     void Establish()

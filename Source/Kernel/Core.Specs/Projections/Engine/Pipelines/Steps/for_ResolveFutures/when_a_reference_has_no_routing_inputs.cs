@@ -24,8 +24,7 @@ public class when_a_reference_has_no_routing_inputs : given.a_resolve_futures_st
         cursor.MoveNext().Returns(true, false);
         cursor.Current.Returns([original.Event]);
         _eventSequenceStorage.GetRange(8, 8).Returns(cursor);
-        KeyResolver withoutKeys = (_, _, _) => Task.FromResult(KeyResolverResult.Unresolvable());
-        _child.GetKeyResolverFor(original.Event.Context.EventType).Returns(withoutKeys);
+        _child.GetKeyResolverFor(original.Event.Context.EventType).Returns((_, _, _) => Task.FromResult(KeyResolverResult.Unresolvable()));
         _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
         var releases = Substitute.For<IClusterReleases>();

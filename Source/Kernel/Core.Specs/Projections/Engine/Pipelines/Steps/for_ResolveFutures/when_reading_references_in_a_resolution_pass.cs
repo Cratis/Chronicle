@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Storage.EventSequences;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;

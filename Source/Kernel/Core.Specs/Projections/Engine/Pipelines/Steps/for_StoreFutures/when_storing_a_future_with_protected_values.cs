@@ -41,7 +41,7 @@ public class when_storing_a_future_with_protected_values : given.a_store_futures
     async Task Because() => await _step.Perform(_projection, _context);
 
     [Fact] void should_store_the_event_sequence_of_the_projection() => _stored.EventSequenceId.ShouldEqual(EventSequenceId.Log);
-    [Fact] void should_not_store_the_released_event_content() => ((IDictionary<string, object?>)_stored.Event.Content).ShouldBeEmpty();
+    [Fact] void should_not_store_the_released_event_content() => _stored.Event.Content.ShouldBeEmpty();
     [Fact] void should_not_store_the_subject() => _stored.Event.Context.Subject.ShouldEqual(EventContext.Empty.Subject);
     [Fact] void should_not_store_the_protected_parent_key() => _stored.ParentKey.Value.ShouldBeNull();
     [Fact] void should_not_store_the_canonical_protected_parent_key() => _stored.CanonicalParentKey.ShouldBeNull();

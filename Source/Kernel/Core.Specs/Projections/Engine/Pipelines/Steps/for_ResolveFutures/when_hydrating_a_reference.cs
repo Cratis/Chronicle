@@ -7,6 +7,7 @@ using Cratis.Chronicle.Storage.EventSequences;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;
 
+[PerFactSpecificationLifecycle]
 public class when_hydrating_a_reference : given.a_resolve_futures_step_over_a_real_grain
 {
     [Fact]

@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
@@ -34,6 +33,7 @@ public class when_a_released_future_has_erased_values : given.a_resolve_futures_
             }.AsExpandoObject(),
             ErasedProperties = [erasedProperty]
         };
+
         // In the parent case, the current read model is deliberately addressable by the erased value.
         if (erasedProperty == "parentId")
         {

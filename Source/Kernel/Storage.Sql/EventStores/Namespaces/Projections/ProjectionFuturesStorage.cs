@@ -56,10 +56,10 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             entity.Created = updated.Created;
             if (future.IsReference)
             {
-                entity.State = entity.State is ProjectionFutureEntity.ParkedState or ProjectionFutureEntity.ParkedReferenceState
-                    ? ProjectionFutureEntity.ParkedReferenceState
-                    : ProjectionFutureEntity.PendingReferenceState;
+                var isParked = entity.State is ProjectionFutureEntity.ParkedState or ProjectionFutureEntity.ParkedReferenceState;
+                entity.State = isParked ? ProjectionFutureEntity.ParkedReferenceState : ProjectionFutureEntity.PendingReferenceState;
             }
+
             await scope.DbContext.SaveChangesAsync();
         }
     }
@@ -110,8 +110,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
             .Where(f => (f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState) && ids.Contains(f.Id))
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.ParkedReferenceState
-                    ? ProjectionFutureEntity.PendingReferenceState : (int?)null)
+                .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.ParkedReferenceState ? ProjectionFutureEntity.PendingReferenceState : null)
                 .SetProperty(f => f.ParkedAt, (DateTimeOffset?)null)
                 .SetProperty(f => f.ParkReason, (string?)null)
                 .SetProperty(f => f.Created, at));
@@ -124,7 +123,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
 
         var entities = await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .Where(f => (f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState))
+            .Where(f => f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState)
             .OrderBy(f => f.Id)
             .Skip(skip)
             .Take(take)
@@ -145,7 +144,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
 
         return await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .CountAsync(f => (f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState));
+            .CountAsync(f => f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState);
     }
 
     /// <inheritdoc/>
