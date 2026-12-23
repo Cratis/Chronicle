@@ -273,7 +273,7 @@ public partial class Observer
                 var registered = new HashSet<FailedPartitionId>();
                 foreach (var (failureId, retryDelay) in reminders)
                 {
-                    if (!IsQuarantined && Failures.Partitions.Any(_ => _.Id == failureId && !_.IsQuarantined))
+                    if (!IsQuarantined && Failures.Partitions.Any(_ => _.Id == failureId && CanBeRetried(_)))
                     {
                         await RegisterPartitionRetryWakeup(failureId, retryDelay);
                         registered.Add(failureId);

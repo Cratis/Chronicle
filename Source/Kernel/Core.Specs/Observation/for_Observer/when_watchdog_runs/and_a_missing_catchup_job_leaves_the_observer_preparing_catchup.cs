@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage.Keys;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_watchdog_runs;
 
@@ -17,7 +18,20 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_watchdog_runs;
 /// </summary>
 public class and_a_missing_catchup_job_leaves_the_observer_preparing_catchup : given.an_observer_behind_on_a_relevant_event
 {
-    void Establish() => _stateStorage.State.CatchingUpPartitions.Add(new Key("some-partition", ArrayIndexers.NoIndexers));
+    static readonly Key _held = new("held-partition", ArrayIndexers.NoIndexers);
+
+    void Establish()
+    {
+        var behind = new Key("another-partition", ArrayIndexers.NoIndexers);
+        _stateStorage.State.CatchingUpPartitions.Add(_held);
+
+        // Routing now checks the index when an unsettled hold exists. The other partition still needs catch-up.
+        var index = Substitute.For<IObserverKeyIndex>();
+        index.GetKeys(Arg.Any<EventSequenceNumber>()).Returns(_ => new ObserverKeysForTesting([behind]));
+        var indexes = Substitute.For<IObserverKeyIndexes>();
+        indexes.GetFor(Arg.Any<ObserverKey>(), Arg.Any<ObserverReaderScope>()).Returns(index);
+        _eventStoreNamespaceStorage.ObserverKeyIndexes.Returns(indexes);
+    }
 
     async Task Because() => await _observer.RunWatchdogAsync();
 
@@ -28,6 +42,8 @@ public class and_a_missing_catchup_job_leaves_the_observer_preparing_catchup : g
     [Fact] void should_re_subscribe_the_observer_to_its_queue_once() => _appendedEventsQueues
         .Received(1)
         .Subscribe(Arg.Any<ObserverKey>(), Arg.Any<EventTypeSet>(), Arg.Any<ObserverFilters?>());
+
+    [Fact] void should_keep_the_unsettled_partition_held() => _stateStorage.State.CatchingUpPartitions.ShouldContain(_held);
 
     [Fact] void should_leave_the_observer_active() => _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
 }

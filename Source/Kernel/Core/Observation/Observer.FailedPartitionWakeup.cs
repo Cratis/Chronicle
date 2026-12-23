@@ -20,13 +20,20 @@ public partial class Observer
     readonly Dictionary<FailedPartitionId, RetryReminderTick> _retryReminderTicks = [];
     IGrainReminder? _failedPartitionWakeup;
 
+    /// <summary>
+    /// A lost catch-up has no position to retry from and needs a replay, so it never gets a retry wakeup, even when it is not quarantined.
+    /// </summary>
+    /// <param name="failure">The failure to check.</param>
+    /// <returns>True when an automatic retry can recover it.</returns>
+    static bool CanBeRetried(FailedPartition failure) => !failure.IsQuarantined && !HasLostItsCatchUp(failure);
+
     bool HasReminderOwner() => _observerExists && KeyOwnsDefinition;
 
     bool CanScheduleFailedPartitionRetries() =>
         !_retirementClearingFailed && HasReminderOwner() && !IsRetired && !_removed && !IsQuarantined;
 
     bool TryGetRetryableFailure(Key partition, RetryWakeupIdentity identity, [NotNullWhen(true)] out FailedPartition? failure) =>
-        Failures.TryGet(partition, out failure) && !failure.IsQuarantined && RetryWakeupIdentity.For(failure) == identity;
+        Failures.TryGet(partition, out failure) && CanBeRetried(failure) && RetryWakeupIdentity.For(failure) == identity;
 
     /// <summary>
     /// All partition reminder registrations and tick cleanup share the source mutation lock. A registration
@@ -65,7 +72,7 @@ public partial class Observer
         await _alertMutationLock.WaitAsync();
         try
         {
-            if (_retirementClearingFailed) return;
+            if (_retirementClearingFailed || await QueueRecoveryRequestedByOperator(name)) return;
 
             // Main also registered raw partition keys. A canonical match takes priority over a legacy key.
             failure = RetryableFailureForReminder(name);
@@ -102,12 +109,33 @@ public partial class Observer
         }
     }
 
+    /// <summary>
+    /// Queues the retry an operator asked for when an earlier start got no job. That start put the partition back in
+    /// quarantine, which the operator's request overrides. Called with the mutation lock held.
+    /// </summary>
+    /// <param name="name">The name of the reminder that fired.</param>
+    /// <returns>True when a recovery was queued.</returns>
+    async Task<bool> QueueRecoveryRequestedByOperator(string name)
+    {
+        var failure = Failures.Partitions.FirstOrDefault(_ => IsNamedByRetryReminder(_, name) && _operatorRecoveriesAwaitingReminder.Contains(_.Id));
+        if (failure is null) return false;
+
+        _operatorRecoveriesAwaitingReminder.Remove(failure.Id);
+        if (CannotRecoverFromReminder()) return false;
+
+        // The request is only remembered in memory, so a partition that is not quarantined keeps its reminder.
+        if (!CanBeRetried(failure)) await UnregisterReminderNamed(name);
+        QueueReleasedRecovery(failure.Id, requestedByOperator: true);
+        SchedulePartitionRecoveryTurn();
+        return true;
+    }
+
     FailedPartition? RetryableFailureForReminder(string name)
     {
         if (!CanScheduleFailedPartitionRetries()) return null;
         var failure = Failures.Partitions.FirstOrDefault(_ => PartitionReminderName(_.Id) == name) ??
             Failures.Partitions.FirstOrDefault(_ => _.Partition.ToString() == name);
-        return failure is { IsQuarantined: false } ? failure : null;
+        return failure is not null && CanBeRetried(failure) ? failure : null;
     }
 
     async Task<bool> SettleRetryWakeup(Key partition, RetryWakeupIdentity identity, RetryFailedPartitionRequest? acquired, RetryReminderTick? tick)
@@ -287,7 +315,7 @@ public partial class Observer
     {
         var covered = true;
         var restored = 0;
-        foreach (var failure in Failures.Partitions.Where(_ => !_.IsQuarantined && registered?.Contains(_.Id) != true))
+        foreach (var failure in Failures.Partitions.Where(_ => CanBeRetried(_) && registered?.Contains(_.Id) != true))
         {
             try
             {

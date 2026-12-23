@@ -244,6 +244,8 @@ public partial class Observer
             if (_shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionCatchUp) ReleaseCatchUpHold(partition);
         }
 
+        QueueRecoveriesReleasedByCatchUp();
+
         InvalidateLagGauge();
         if (added.Length > 0 && !IsRetired && !_removed) await WriteStateAsync();
     }
@@ -289,20 +291,35 @@ public partial class Observer
             try
             {
                 var result = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetOutstandingJobs();
-                if (!result.TryGetResult(out var jobs)) return new HashSet<Key>();
+                if (!result.TryGetResult(out var jobs)) return HoldsRegisteredByObserverCatchUp();
                 if (version != CurrentPartitionHoldsVersion()) continue;
 
                 var owned = jobs.PartitionsHeldBy<CatchUpObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State);
-                return partitions.Where(partition => !owned.Contains(partition)).ToHashSet();
+                return partitions.Where(partition => !owned.Contains(partition) && !_ownerlessCatchUps.Contains(partition)).ToHashSet();
             }
             catch (Exception)
             {
-                return new HashSet<Key>();
+                return HoldsRegisteredByObserverCatchUp();
             }
         }
 
-        return new HashSet<Key>();
+        return HoldsRegisteredByObserverCatchUp();
     }
+
+    /// <summary>
+    /// Finds the partitions held for the observer-wide catch-up from the claims alone, for when its jobs can not be looked up.
+    /// </summary>
+    /// <returns>The held partitions without a partition catch-up of their own; empty when the claims can not tell.</returns>
+    /// <remarks>
+    /// Keeping these holds after the catch-up has handed over would make them look like lost partition catch-ups, and every
+    /// one of them would be recorded as failed although nothing is missing (#7054).
+    /// </remarks>
+    HashSet<Key> HoldsRegisteredByObserverCatchUp() =>
+        _claimsTrusted && _shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverCatchUp }
+            ? State.CatchingUpPartitions
+                .Where(partition => _shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionCatchUp && !_ownerlessCatchUps.Contains(partition))
+                .ToHashSet()
+            : [];
 
     async Task HandOverCaughtUpJob(JobId jobId, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber)
     {
@@ -365,19 +382,24 @@ public partial class Observer
     /// <returns>Whether the lap made progress; null if a newer catch-up owns what the job concluded.</returns>
     async Task<bool?> ApplyCatchUpConclusion(JobId jobId, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber)
     {
-        // The observer-wide job only owned the partitions it registered. A partition's own catch-up
-        // keeps its hold until it reports PartitionCaughtUp (#5379).
         var releasable = await PartitionHoldsReleasableAfterCatchUp();
 
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
         if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
 
+        // A job can disappear from the listing without settling its partition. Its claim keeps the hold even
+        // if routing has not seen the loss yet. The wide job may only release its own registrations.
+        releasable.ExceptWith((State.PartitionClaims ?? [])
+            .Where(_ => _.Holder == ClaimHolderKind.PartitionCatchUp)
+            .Select(_ => _.Partition));
+
         var previousCursor = State.NextEventSequenceNumber;
         var madeProgress = CatchUpMadeProgress(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         HandleNewLastHandledEvent(lastHandledEventSequenceNumber);
         State.CatchingUpPartitions.ExceptWith(releasable);
         _partitionHoldsVersion++;
+        QueueRecoveriesReleasedByCatchUp();
         _registeredCatchUpJob = JobId.NotSet;
         _catchUpWalkConcluded = true;
         if (HasScannedUpToNext(lastScannedEventSequenceNumber))

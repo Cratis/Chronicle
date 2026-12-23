@@ -70,14 +70,15 @@ public partial class Observer
     /// <summary>
     /// Gets the partitions whose catch-up hold the claim ledger is compared against.
     /// </summary>
-    /// <returns>The held partitions, without failed ones.</returns>
+    /// <returns>The held partitions without a stored failure.</returns>
     /// <remarks>
     /// A failed partition keeps its catch-up hold, but its catch-up no longer runs and the failed-partition recovery
-    /// retries it under no claim. Counting it would report a claim released on failure as missing, and seed it again.
+    /// retries it under no claim. A lost catch-up still needs its claim until the failure is durable: after a reload,
+    /// a wide catch-up could otherwise mistake the hold for one of its own registrations.
     /// </remarks>
     ISet<Key> ShadowCatchingUpPartitions() =>
-        State.CatchingUpPartitions.Any(Failures.IsFailed)
-            ? State.CatchingUpPartitions.Where(partition => !Failures.IsFailed(partition)).ToHashSet()
+        State.CatchingUpPartitions.Any(HasStoredFailure)
+            ? State.CatchingUpPartitions.Where(partition => !HasStoredFailure(partition)).ToHashSet()
             : State.CatchingUpPartitions;
 
     void ShadowHandOverFailedPartition(Key partition) => ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);

@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Webhooks;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using HandledBatch = Cratis.Monads.Catch<(Cratis.Chronicle.Observation.ObserverSubscriberResult Result, Cratis.Chronicle.Concepts.Events.AppendedEvent[] HandledEvents), OneOf.Types.None>;
 
@@ -42,7 +43,10 @@ public partial class HandleEventsForPartition
 
     async Task<Catch<JobStepResult>> PerformPreparedStep(HandleEventsForPartitionState currentState, CancellationToken cancellationToken)
     {
-        var progress = new PerformProgress();
+        var progress = new PerformProgress
+        {
+            AllReadEventsAcknowledged = !currentState.LastSuccessfullyHandledEventSequenceNumber.IsActualValue
+        };
         var subscription = await _observer.GetSubscription();
         _generationDelivery = subscription.GenerationDelivery;
 
@@ -228,7 +232,10 @@ public partial class HandleEventsForPartition
         LogHandledAll(plan.State, progress.LastHandled);
         return JobStepResult.Succeeded(CreateResult(progress.LastHandled) with
         {
-            LastScannedEventSequenceNumber = progress.LastScanned
+            LastScannedEventSequenceNumber = progress.LastScanned,
+            AllReadEventsAcknowledged = progress.AllReadEventsAcknowledged,
+            EventTypesRead = _generationPins,
+            FiltersApplied = ObserverDurableSubscriptionFilters.From(plan.Filters ?? ObserverFilters.None)
         });
     }
 
@@ -282,9 +289,18 @@ public partial class HandleEventsForPartition
         if (handleEventsResult.TryGetResult(out var handledEventsResult))
         {
             var (eventObserverResult, handledEvents) = handledEventsResult;
+            if (eventObserverResult.State != ObserverSubscriberState.Ok ||
+                handledEvents.Length == 0 ||
+                !eventObserverResult.LastSuccessfulObservation.IsActualValue ||
+                eventObserverResult.LastSuccessfulObservation < handledEvents[^1].Context.SequenceNumber)
+            {
+                progress.AllReadEventsAcknowledged = false;
+            }
+
             return await ApplyObserverResult(plan, progress, new(eventObserverResult, handledEvents, slice), cancellationToken);
         }
 
+        // A batch filtered out before delivery has no subscriber answer to acknowledge.
         return BatchOutcome.Continue;
     }
 

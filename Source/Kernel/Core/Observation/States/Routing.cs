@@ -95,7 +95,7 @@ public class Routing(
         logger.TailEventSequenceNumbers(_tailEventSequenceNumber, _nextUnhandledEventSequenceNumber);
 
         // A partition's own outstanding job keeps its hold, including while draining (#5379).
-        // Ownerless holds are released; re-issuing them needs a claim resume position (DR0018 increment 4).
+        // The observer settles ownerless catch-up holds outside this turn (#7054); other ownerless holds are released.
         state = await KeepOwnedPartitionHolds(state);
 
         return await EvaluateState(state);
@@ -131,6 +131,7 @@ public class Routing(
                 if (!result.TryGetResult(out var jobs))
                 {
                     logger.KeepingPartitionHoldsJobLookupFailed(heldCount);
+                    (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
                     return state;
                 }
 
@@ -143,11 +144,13 @@ public class Routing(
             catch (Exception)
             {
                 logger.KeepingPartitionHoldsJobLookupFailed(heldCount);
+                (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
                 return state;
             }
         }
 
         logger.KeepingPartitionHoldsChangedDuringLookup(state.CatchingUpPartitions.Count + state.ReplayingPartitions.Count);
+        (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
         return state;
     }
 
@@ -163,8 +166,10 @@ public class Routing(
         var ownedReplay = jobs.PartitionsHeldBy<ReplayObserverPartitionRequest>(observerKey, now, state);
         var ownerlessCatchUp = catchingUp.Where(partition => !ownedCatchUp.Contains(partition)).ToArray();
         var ownerlessReplay = replaying.Where(partition => !ownedReplay.Contains(partition)).ToArray();
-        var released = ownerlessCatchUp.Count(state.CatchingUpPartitions.Remove) +
-            ownerlessReplay.Count(state.ReplayingPartitions.Remove);
+        var takenOver = (StateMachine as Observer)?.TakeOverOwnerlessCatchUps(state, ownerlessCatchUp) ?? [];
+        var releasedCatchUp = ownerlessCatchUp.Except(takenOver).Count(state.CatchingUpPartitions.Remove);
+        var released = releasedCatchUp + ownerlessReplay.Count(state.ReplayingPartitions.Remove);
+        if (releasedCatchUp > 0) (StateMachine as Observer)?.QueueRecoveriesReleasedByCatchUp();
 
         if (released > 0) logger.ReleasedPartitionHolds(released);
         if (heldCount > released) logger.KeptOwnedPartitionHolds(heldCount - released);
@@ -278,12 +283,11 @@ public class Routing(
     {
         try
         {
-            if (!await Observer.HasFailedPartitions())
+            var failedPartitions = (await Observer.GetFailedPartitionKeys()).ToHashSet();
+            if (failedPartitions.Count == 0)
             {
                 return true;
             }
-
-            var failedPartitions = (await Observer.GetFailedPartitionKeys()).ToHashSet();
 
             // Subscribed, the events delivered are of the subscription's types, so the lookup uses those, as the catch-up does.
             var readerScope = _subscription.IsSubscribed

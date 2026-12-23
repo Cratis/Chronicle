@@ -91,6 +91,11 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     internal Func<IObserverJobRequest, bool>? IsObsolete { get; init; }
 
     /// <summary>
+    /// Gets the optional check for whether a job may still be resumed or started once the existing jobs have been looked up.
+    /// </summary>
+    internal Func<bool>? CanStart { get; init; }
+
+    /// <summary>
     /// Starts or resumes the job.
     /// </summary>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
@@ -117,6 +122,12 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         if (MaxJobsToDrop > 0 && !await TryDropJobsThatCanNeverResume(pausedJobs, observerKey))
         {
             // A job that can never resume blocks the work, or may still do so after a failed delete, so nothing is started until a later lookup lists none. The caller re-arms its own retry.
+            return JobId.NotSet;
+        }
+
+        // The observer may have moved on while the jobs were looked up. Nothing is awaited between this and the resume or start.
+        if (CanStart?.Invoke() == false)
+        {
             return JobId.NotSet;
         }
 

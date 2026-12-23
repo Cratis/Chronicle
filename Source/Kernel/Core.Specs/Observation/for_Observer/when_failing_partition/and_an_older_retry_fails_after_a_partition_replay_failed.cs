@@ -12,6 +12,7 @@ public class and_an_older_retry_fails_after_a_partition_replay_failed : given.a_
     async Task Because()
     {
         await ReportReplayFailure();
+        await _observer.PartitionReplayed(Partition, 2UL, EventSequenceNumber.Unavailable, [], null, _replay);
         await _observer.PartitionFailed(Partition, 5UL, ["retry"], string.Empty, FailureKind.Handling, null, null, new PartitionFailureContext(ReplayEpoch: _retry.ReplayEpoch, ReplayUpTo: _retry.ReplayUpTo)
         {
             RecoveryToken = _retry.RecoveryToken

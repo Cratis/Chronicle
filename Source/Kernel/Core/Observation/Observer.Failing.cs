@@ -83,7 +83,7 @@ public partial class Observer
         try
         {
             if (!CanScheduleFailedPartitionRetries() || !IsCurrentRecovery(partition, episodeId, deferralId) ||
-                !Failures.TryGet(partition, out var failure) || failure.IsQuarantined)
+                !Failures.TryGet(partition, out var failure) || !CanBeRetried(failure))
             {
                 return;
             }
@@ -123,7 +123,7 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task<PartitionRecoveryOutcome> TryStartRecoverJobForFailedPartition(Key partition)
     {
-        var (outcome, startFailed) = await TryRecoverFailedPartitionForOperator(partition);
+        var (outcome, startFailed) = await TryRecoverFailedPartitionForOperator(partition, Failures.TryGet(partition, out var failure) ? failure.Id : null);
         if (startFailed)
         {
             throw new FailedPartitionRecoveryCouldNotStart(partition, _observerKey);
@@ -153,6 +153,8 @@ public partial class Observer
                 logger.SkippingClearPartitionQuarantineBecausePartitionNotQuarantined(partition);
                 return new(ClearPartitionQuarantineOutcome.NotQuarantined, PartitionRecoveryOutcome.Started);
             }
+
+            if (HasLostItsCatchUp(failure)) throw new PartitionHasToBeReplayed(partition, _observerKey, Definition.IsReplayable);
 
             logger.ClearingPartitionQuarantine(partition);
             failures.State.ClearQuarantine(partition);
@@ -240,7 +242,7 @@ public partial class Observer
     static TimeSpan GetRetryReminderPeriod(TimeSpan retryDelay) =>
         retryDelay > _minimumRetryReminderPeriod ? retryDelay : _minimumRetryReminderPeriod;
 
-    async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartition(Key partition, Action? onJobStarted = null)
+    async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartition(Key partition, Action? onJobStarted = null, FailedPartitionId? failureId = null)
     {
         await using var admission = await AdmitRehearsalObserverStart();
         ThrowIfSealed();
@@ -253,7 +255,7 @@ public partial class Observer
             return (PartitionRecoveryOutcome.ObserverQuarantined, false);
         }
 
-        if (!Failures.TryGet(partition, out var failure))
+        if (!Failures.TryGet(partition, out var failure) || !IsExpectedFailure(failure, failureId))
         {
             logger.SkippingFailedPartitionRecoveryBecausePartitionNotFound(partition);
             return (PartitionRecoveryOutcome.PartitionNotFound, false);
@@ -268,6 +270,7 @@ public partial class Observer
         await _alertMutationLock.WaitAsync();
         try
         {
+            if (!IsStillFailing(failure)) return (PartitionRecoveryOutcome.PartitionNotFound, false);
             if (failure.Deferral is { } deferral)
             {
                 WarnAboutLegacyRetryStart(failure);
@@ -416,6 +419,9 @@ public partial class Observer
             {
                 quarantineObserver = ShouldQuarantineObserver(config);
             }
+
+            // Only a replay can recover a lost catch-up, so failing again schedules no retry.
+            if (HasLostItsCatchUp(failure)) retryDelayToRegister = null;
 
             // Arm durable webhook backoff before persisting it, including coalesced writes.
             if (failure.Deferral is { } backoff && retryDelayToRegister is not null)
@@ -607,6 +613,7 @@ public partial class Observer
                 failures.State.Remove(partition.Partition);
                 ForgetRecoveryStart(partition.Partition);
                 _warnedAboutLegacyRetryStarts.Remove(partition.Id);
+                ForgetHeldRecovery(partition.Id);
             }
 
             State = State with { FailedPartitionCount = 0 };
@@ -620,7 +627,10 @@ public partial class Observer
         }
     }
 
-    async Task<bool> ResolveFailedPartition(Key partition, RetryCompletion? retryCompletion = null)
+    async Task<bool> ResolveFailedPartition(
+        Key partition,
+        RetryCompletion? retryCompletion = null,
+        (FailedPartition Failure, FailedPartitionAttempt LastAttempt)? replayedFailure = null)
     {
         var episodeId = retryCompletion?.EpisodeId;
         var deferralId = retryCompletion?.DeferralId;
@@ -631,13 +641,22 @@ public partial class Observer
             if (retryCompletion is { } completion && IsOutdated(partition, completion))
             {
                 logger.OutdatedRetryDidNotRecoverPartition(partition);
-                if (CanScheduleFailedPartitionRetries() && Failures.TryGet(partition, out var failure) && !failure.IsQuarantined)
+                if (CanScheduleFailedPartitionRetries() && Failures.TryGet(partition, out var outdated) && CanBeRetried(outdated))
                 {
-                    ForgetOutdatedRecoveryStart(failure);
-                    await EnsureFailedPartitionRetryWakeup(failure);
+                    ForgetOutdatedRecoveryStart(outdated);
+                    await EnsureFailedPartitionRetryWakeup(outdated);
                 }
                 return false;
             }
+
+            if (replayedFailure is { } expected &&
+                (!Failures.TryGet(partition, out var current) || !ReferenceEquals(current, expected.Failure) || !ReferenceEquals(current.LastAttempt, expected.LastAttempt)))
+            {
+                return false;
+            }
+
+            // Only a replay handles what a lost catch-up missed; a retry has no position to have read it from.
+            if (retryCompletion is not null && Failures.TryGet(partition, out var failure) && HasLostItsCatchUp(failure)) return false;
             if (retryCompletion is null || !State.ReplayingPartitions.Contains(partition))
             {
                 await PersistResolvedPartition(partition, retryCompletion?.LastHandled);
@@ -667,6 +686,7 @@ public partial class Observer
             _warnedAboutLegacyRetryStarts.Remove(failure.Id);
             failures.State.Remove(partition);
             ForgetRecoveryStart(partition);
+            ForgetHeldRecovery(failure.Id);
             State = State with { FailedPartitionCount = State.FailedPartitionCount - 1 };
         }
 
@@ -692,6 +712,7 @@ public partial class Observer
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         if (failedPartition.IsQuarantined ||
+            HasLostItsCatchUp(failedPartition) ||
             await ParkExpiredWebhookRetry(failedPartition, await GetRetryConfiguration()) ||
             !await IsDeferralDue(failedPartition))
         {
@@ -708,6 +729,7 @@ public partial class Observer
         if (IsHeldByCatchUp(failedPartition.Partition))
         {
             logger.FailedPartitionRetryDidNotStart(failedPartition.Partition, "CatchUpInFlight");
+            HoldRecoveryUntilCaughtUp(failedPartition);
             return JobId.NotSet;
         }
 
@@ -733,6 +755,13 @@ public partial class Observer
             RecoveryToken = failedPartition.RetryStart?.Token
         };
 
+    bool IsStillFailing(FailedPartition failedPartition) => Failures.Partitions.Any(_ => _.Id == failedPartition.Id);
+
+    bool CanStillStartRecovery(FailedPartition failedPartition) =>
+        !IsHeldByCatchUp(failedPartition.Partition) && !IsPartitionReplaying(failedPartition.Partition) && IsStillFailing(failedPartition);
+
+    bool IsPartitionReplaying(Key partition) => State.ReplayingPartitions.Contains(partition);
+
     async Task<(JobId Job, bool CoversFailure)> StartRecoveryJob(
         FailedPartition failedPartition, RetryFailedPartitionRequest request, Action? onStartAttempted, RetryReminderTick? tick)
     {
@@ -755,12 +784,26 @@ public partial class Observer
             {
                 acquiredRequest = (RetryFailedPartitionRequest)job.Request;
                 return Task.CompletedTask;
-            });
+            },
+            canStart: () => CanStillStartRecovery(failedPartition));
 
         if (excludedObsoleteJob)
         {
             _retryJobSweepRequested = true;
             if (_retryJobDropBudget is null) SchedulePartitionRecoveryTurn();
+        }
+
+        if (jobId != JobId.NotSet)
+        {
+            _recoveriesHeldByCatchUp.Remove(failedPartition.Id);
+            _operatorRecoveriesAwaitingReminder.Remove(failedPartition.Id);
+        }
+        else if (IsHeldByCatchUp(failedPartition.Partition))
+        {
+            // Catch-up took the partition while the jobs were looked up. A reminder that fired stays registered until a retry covers the failure.
+            logger.FailedPartitionRetryDidNotStart(failedPartition.Partition, "CatchUpInFlight");
+            HoldRecoveryUntilCaughtUp(failedPartition);
+            return (jobId, false);
         }
 
         var coversFailure = await SettleRetryWakeup(failedPartition.Partition, identity, jobId == JobId.NotSet ? null : acquiredRequest, tick);

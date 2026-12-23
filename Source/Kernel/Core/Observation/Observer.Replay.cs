@@ -143,7 +143,7 @@ public partial class Observer
 
         ForgetPartitionReplayRetryStarts(partition);
         _partitionReplayJobs.Remove(partition);
-        await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, replayedWildcard);
+        await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, jobId, replayedWildcard);
     }
 
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
@@ -261,6 +261,7 @@ public partial class Observer
             NextEventSequenceNumber = lastHandledEventSequenceNumber == EventSequenceNumber.Unavailable ? EventSequenceNumber.First : lastHandledEventSequenceNumber.Next()
         };
         State.CatchingUpPartitions.Clear();
+        _ownerlessCatchUps.Clear();
         ResetRegisteredCatchUp();
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
@@ -281,8 +282,9 @@ public partial class Observer
     /// </summary>
     /// <param name="partition">The partition that was replayed.</param>
     /// <param name="lastHandledEventSequenceNumber">The last event the replay handled, or <see cref="EventSequenceNumber.Unavailable"/>.</param>
-    /// <param name="replayedEventTypes">The event types the replay proves it handled; non-empty only proves a complete all-type replay. Stopped or selected-type replays that read nothing report HeldBackFrom - 1 as the scanned position when known. When no read or held-back boundary is known (legacy jobs or HeldBackFrom at <see cref="EventSequenceNumber.First"/>), catch-up falls back to the partition's start.</param>
+    /// <param name="replayedEventTypes">The explicit event types reported by a complete all-type replay. A wildcard replay can report none.</param>
     /// <param name="lastScannedEventSequenceNumber">The last event the replay read, handled or excluded by the observer's filters.</param>
+    /// <param name="jobId">The job that ran the replay, when it is known.</param>
     /// <param name="replayedWildcard">Whether the completed job read with wildcard scope.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
@@ -291,7 +293,7 @@ public partial class Observer
     /// Events held back while it replayed are handed to catch-up from the furthest event the replay read.
     /// If no read or held-back boundary is known (including legacy jobs), catch-up falls back to the partition's start.
     /// </remarks>
-    async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, bool replayedWildcard = false)
+    async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false)
     {
         if (IsRetired || _removed) return;
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
@@ -308,7 +310,17 @@ public partial class Observer
             _partitionHoldsVersion++;
         }
 
-        if (replayedEventTypes.Length > 0 && lastHandledEventSequenceNumber.IsActualValue &&
+        if (Failures.TryGet(partition, out var failedWithoutPosition) &&
+            (failedWithoutPosition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedWithoutPosition)))
+        {
+            var lastAttempt = failedWithoutPosition.LastAttempt;
+            if (!await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred) ||
+                !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
+            {
+                logger.PartitionNeedsAnotherFullReplay(partition);
+            }
+        }
+        else if (replayedEventTypes.Length > 0 && lastHandledEventSequenceNumber.IsActualValue &&
             Failures.TryGet(partition, out var failure) && failure.LastAttempt.SequenceNumber <= lastHandledEventSequenceNumber &&
             ReplayCanClearRetryStart(failure, lastHandledEventSequenceNumber, replayedEventTypes.Select(type => type.Id).ToHashSet(), replayedWildcard))
         {
@@ -451,7 +463,10 @@ public partial class Observer
 
     void ReleaseCatchUpHold(Key partition)
     {
-        if (State.CatchingUpPartitions.Remove(partition)) _partitionHoldsVersion++;
+        _ownerlessCatchUps.Remove(partition);
+        if (!State.CatchingUpPartitions.Remove(partition)) return;
+        _partitionHoldsVersion++;
+        QueueRecoveriesReleasedByCatchUp();
     }
 
     async Task DrainCatchUpPartitionReplays()

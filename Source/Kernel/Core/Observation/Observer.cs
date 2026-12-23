@@ -409,7 +409,8 @@ public partial class Observer(
     public Task<bool> IsObserverQuarantined() => Task.FromResult(IsQuarantined);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<Key>> GetFailedPartitionKeys() => Task.FromResult(Failures.Partitions.Select(p => p.Partition));
+    public Task<IEnumerable<Key>> GetFailedPartitionKeys() =>
+        Task.FromResult<IEnumerable<Key>>([.. Failures.Partitions.Select(p => p.Partition).Union(UnsettledCatchUps())]);
 
     /// <inheritdoc/>
     public async Task ClearObserverQuarantine()
@@ -925,6 +926,9 @@ public partial class Observer(
             }
         }
     }
+
+    static bool IsNamedByRetryReminder(FailedPartition partition, string reminderName) =>
+        PartitionReminderName(partition.Id) == reminderName || partition.Partition.ToString() == reminderName;
 
     static void ThrowIfPinsMultipleGenerations(IEnumerable<EventType> eventTypes)
     {

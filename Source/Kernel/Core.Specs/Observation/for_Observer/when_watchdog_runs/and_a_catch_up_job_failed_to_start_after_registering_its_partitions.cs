@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_watchdog_runs;
 
@@ -23,6 +24,10 @@ public class and_a_catch_up_job_failed_to_start_after_registering_its_partitions
     void Establish()
     {
         _connectedClientsGrain.IsConnected(_connectedClient.ConnectionId).Returns(Task.FromResult(true));
+        _stateStorage.State = _stateStorage.State with
+        {
+            ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, null, new(1), EventSequenceNumber.First, [])
+        };
         _stateStorage.State.CatchingUpPartitions.Add(_registeredPartition);
 
         IImmutableList<JobState> jobs = ImmutableList.Create(new JobState
@@ -37,5 +42,6 @@ public class and_a_catch_up_job_failed_to_start_after_registering_its_partitions
     async Task Because() => await _observer.RunWatchdogAsync();
 
     [Fact] void should_release_the_partition_the_failed_job_registered() => _stateStorage.State.CatchingUpPartitions.ShouldBeEmpty();
+    [Fact] void should_not_record_the_partition_as_failed() => _failedPartitionsStorage.State.IsFailed(_registeredPartition).ShouldBeFalse();
     [Fact] void should_be_in_active_state() => _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
 }
