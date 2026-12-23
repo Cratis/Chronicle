@@ -34,7 +34,7 @@ public abstract class and_an_interrupted_replay_had_applied_the_event<THarness> 
     }
 
     [Fact]
-    void should_apply_the_same_event_once_in_the_new_replay()
+    public void should_apply_the_same_event_once_in_the_new_replay()
     {
         _interruptedCount.ShouldEqual(1);
         _rebuiltCount.ShouldEqual(1);

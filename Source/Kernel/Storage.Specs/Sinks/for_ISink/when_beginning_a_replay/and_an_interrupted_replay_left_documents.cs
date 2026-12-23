@@ -38,7 +38,7 @@ public abstract class and_an_interrupted_replay_left_documents<THarness> : for_I
     }
 
     [Fact]
-    void should_only_promote_the_document_written_after_starting_over()
+    public void should_only_promote_the_document_written_after_starting_over()
     {
         _wroteBothDocuments.ShouldBeTrue();
         _rebuiltCount.ShouldEqual(3);
