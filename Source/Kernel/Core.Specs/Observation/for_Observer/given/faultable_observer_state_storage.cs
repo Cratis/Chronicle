@@ -19,6 +19,11 @@ public class faultable_observer_state_storage : IStorage<ObserverState>, IStorag
     public string Etag => string.Empty;
     public bool RecordExists { get; private set; }
 
+    /// <summary>
+    /// Gets the state of the last write that succeeded, which is what a restart would find.
+    /// </summary>
+    public ObserverState? Persisted { get; private set; }
+
     public void FailNextWriteOf(ObserverRunningState runningState, Exception failure)
     {
         _failNextWriteOf = runningState;
@@ -48,6 +53,7 @@ public class faultable_observer_state_storage : IStorage<ObserverState>, IStorag
         }
 
         RecordExists = true;
+        Persisted = State;
         Stats.Writes++;
         return Task.CompletedTask;
     }

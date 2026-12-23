@@ -45,6 +45,7 @@ public partial class Observer
     public async Task CatchUp()
     {
         if (IsRetired || _removed || _isFastForwarding) return;
+        TakeOverOwedRouting();
         _isPreparingCatchup = true;
         _preparingCatchUpFrom = null;
         _preparingCatchUpHandedOver = false;
