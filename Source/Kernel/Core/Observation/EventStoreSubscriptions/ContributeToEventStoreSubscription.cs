@@ -53,6 +53,7 @@ public record ContributeToEventStoreSubscription(
     /// <param name="releases">The <see cref="IClusterReleases"/>.</param>
     /// <param name="services">The <see cref="IServiceProvider"/> to resolve the optional event proof and logging from.</param>
     /// <returns>The <see cref="EventStoreSubscriptionContributionOutcome"/>.</returns>
+    /// <exception cref="EventTypeGenerationNotRegisteredForObserver">The source event store does not exist for a pinned contribution.</exception>
     public async Task<EventStoreSubscriptionContributionOutcome> Handle(
         IGrainFactory grainFactory,
         IStorage storage,
