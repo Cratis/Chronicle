@@ -75,6 +75,11 @@ public class JobStateWithLastHandledEvent : JobState
     public bool ReplayPartitionLedgerCleared { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the replay target was cleared before any step was dispatched.
+    /// </summary>
+    public bool ReplayTargetCleared { get; set; }
+
+    /// <summary>
     /// The <see cref="ObserverKey"/>.
     /// </summary>
     public IObserverJobRequest ObserverRequest => (IObserverJobRequest)Request;

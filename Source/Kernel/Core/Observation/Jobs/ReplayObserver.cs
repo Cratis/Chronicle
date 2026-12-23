@@ -204,7 +204,7 @@ public partial class ReplayObserver(
         await EnsureNotReplaced();
         await EnsureReplaySupported();
         await DeleteAllOtherJobsForObserver();
-        await replayStateServiceClient.BeginReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
+        await BeginReplay();
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
@@ -269,7 +269,19 @@ public partial class ReplayObserver(
             }
         }
 
-        await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
+        if (await ClearIsOwed())
+        {
+            await EnsureNotReplaced();
+            await BeginReplay();
+        }
+        else if (_clearingReplayTarget is { } pending)
+        {
+            await pending;
+        }
+        else
+        {
+            await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
+        }
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 

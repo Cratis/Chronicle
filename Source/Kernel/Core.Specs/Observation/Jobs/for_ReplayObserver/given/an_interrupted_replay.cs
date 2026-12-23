@@ -29,6 +29,7 @@ public class an_interrupted_replay : a_replay_observer_job
 
     protected async Task ArrangeInterruptedReplay(JobStatus status)
     {
+        _observer.GetFailedPartitionKeys().Returns([]);
         var steps = await _job.PrepareStepsForTesting(_request);
         _stateStorage.State.Request = _request;
         _stateStorage.State.Status = status;
