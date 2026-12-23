@@ -45,12 +45,12 @@ public class EventStoreSubscriptionObserverSubscriber(
     const string ForwardKeyPrefix = "event-store-subscription:";
 
     /// <summary>
-    /// The tail through which the history of a subscription without a published definition was not live. Only a new lifecycle
-    /// event makes it live, and that moves the tail, so an unchanged tail makes reading the history again unnecessary.
-    /// Changing an earlier event in place does not: a redaction never makes a registration live, and
+    /// The tail through which the history held no live registration of a subscription for the source of this observer. Only a new
+    /// lifecycle event changes that, and it moves the tail, so an unchanged tail makes reading the history again unnecessary.
+    /// Changing an earlier event in place does not: a redaction only takes away what the event registered, and
     /// <see cref="Sequences.SystemSequenceAppendRules"/> refuses revisions of these events.
     /// </summary>
-    readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), EventSequenceNumber> _notLiveThrough = [];
+    readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), EventSequenceNumber> _notRegisteredThrough = [];
 
     ObserverKey _key = ObserverKey.NotSet;
 
@@ -283,12 +283,10 @@ public class EventStoreSubscriptionObserverSubscriber(
         var subscriptionId = EventStoreSubscriptionObserverIds.GetSubscriptionId(_key.ObserverId, targetEventStore);
         EventStoreSubscriptionId legacyId = _key.ObserverId;
         EventStoreSubscriptionId[] ids = subscriptionId is null ? [legacyId] : [subscriptionId, legacyId];
-        var isPublished = false;
         EventStoreSubscriptionDefinition? definition = null;
         foreach (var id in ids)
         {
             var published = await target.EventStoreSubscriptions.Get(id);
-            isPublished |= published is not null;
             if (IsDefinitionOf(published, id))
             {
                 definition = published;
@@ -296,13 +294,10 @@ public class EventStoreSubscriptionObserverSubscriber(
             }
         }
 
-        // The published definition is a copy of the committed registration, and it can be missing while the registration is
-        // live. Skipping would then acknowledge the events without forwarding them, so the registration decides. A published
-        // definition that does not match is an answer in itself.
-        if (!isPublished)
-        {
-            definition = await ResolveRegisteredDefinition(target, targetEventStore, ids);
-        }
+        // The published definition is a copy of the committed registration. It can be missing, or still name an earlier source,
+        // while the registration is live for this one. Skipping would then acknowledge the events without forwarding them, so
+        // the registration decides.
+        definition ??= await ResolveRegisteredDefinition(target, targetEventStore, ids);
 
         if (definition?.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
@@ -319,23 +314,19 @@ public class EventStoreSubscriptionObserverSubscriber(
         foreach (var id in ids)
         {
             var key = (targetEventStore, id);
-            if (_notLiveThrough.TryGetValue(key, out var tail) && await history.TailOf(id) == tail)
+            if (_notRegisteredThrough.TryGetValue(key, out var tail) && await history.TailOf(id) == tail)
             {
                 continue;
             }
 
             var committed = await history.Read(id);
-            if (committed.Definition is null)
-            {
-                _notLiveThrough[key] = committed.Tail;
-                continue;
-            }
-
-            _notLiveThrough.Remove(key);
             if (IsDefinitionOf(committed.Definition, id))
             {
+                _notRegisteredThrough.Remove(key);
                 return committed.Definition;
             }
+
+            _notRegisteredThrough[key] = committed.Tail;
         }
 
         return null;
