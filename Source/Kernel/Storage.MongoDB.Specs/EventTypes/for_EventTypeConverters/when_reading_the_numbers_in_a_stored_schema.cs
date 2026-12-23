@@ -31,8 +31,8 @@ public class when_reading_the_numbers_in_a_stored_schema : Specification
     void Because()
     {
         var stored = _definition.ToMongoDB();
-        _fromDefinition = stored.ToDefinition().Generations.Single().Schema.Node["properties"]!;
-        _fromKernel = stored.ToKernel().Schema.Node["properties"]!;
+        _fromDefinition = PropertiesOf(stored.ToDefinition().Generations.Single().Schema);
+        _fromKernel = PropertiesOf(stored.ToKernel().Schema);
     }
 
     [Theory]
@@ -54,7 +54,9 @@ public class when_reading_the_numbers_in_a_stored_schema : Specification
     void should_use_the_shortest_text_for(string declared, string expected) =>
         _fromDefinition["price"]!["enum"]![Array.IndexOf(_declared, declared)]!.ToJsonString().ShouldEqual(expected);
 
-    [Fact] void should_keep_every_value_as_declared() => JsonNode.DeepEquals(_fromDefinition, _definition.Generations.Single().Schema.Node["properties"]).ShouldBeTrue();
+    [Fact] void should_keep_every_value_as_declared() => JsonNode.DeepEquals(_fromDefinition, PropertiesOf(_definition.Generations.Single().Schema)).ShouldBeTrue();
     [Fact] void should_read_a_single_generation_the_same_way() => _fromKernel.ToJsonString().ShouldEqual(_fromDefinition.ToJsonString());
     [Fact] void should_leave_numbers_in_text_as_they_are() => _fromDefinition["code"]!["pattern"]!.GetValue<string>().ShouldEqual("^0.10000000000000001 \"1.10E1\"$");
+
+    static JsonNode PropertiesOf(JsonSchema schema) => JsonNode.Parse(schema.ToJson())!["properties"]!;
 }
