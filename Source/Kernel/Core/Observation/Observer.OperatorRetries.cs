@@ -17,6 +17,9 @@ public partial class Observer
 
     async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartitionForOperator(Key partition, FailedPartitionId? failureId, Action? onJobStarted = null)
     {
+        // Nothing says where a retry has to start, and one that reads nothing would clear the failure.
+        if (Failures.TryGet(partition, out var failure) && HasLostItsCatchUp(failure)) return (PartitionRecoveryOutcome.PartitionQuarantined, false);
+
         // The partition can recover and fail anew while this waits. The new failure was not the one asked for.
         var releasedFailure = await ReleaseAutomaticRetryLimit(partition, failureId);
         var jobStarted = false;

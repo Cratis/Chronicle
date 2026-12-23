@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_partition_replayed.give
 
 public class a_failure_without_a_position : an_observer_with_replaying_partition
 {
-    static readonly EventType _replayedType = new("d9a13e10-21a4-4cfc-896e-fda8dfeb79bb", EventTypeGeneration.First);
+    protected static readonly EventType _replayedType = new("d9a13e10-21a4-4cfc-896e-fda8dfeb79bb", EventTypeGeneration.First);
     protected JobState _job;
 
     protected ReplayObserverPartitionRequest Request => (_job.Request as ReplayObserverPartitionRequest)!;

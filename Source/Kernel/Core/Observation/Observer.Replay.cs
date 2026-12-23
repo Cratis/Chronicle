@@ -288,7 +288,8 @@ public partial class Observer
             _partitionHoldsVersion++;
         }
 
-        if (Failures.TryGet(partition, out var failedWithoutPosition) && failedWithoutPosition.LastAttempt.SequenceNumber.IsUnavailable)
+        if (Failures.TryGet(partition, out var failedWithoutPosition) &&
+            (failedWithoutPosition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedWithoutPosition)))
         {
             if (replayedEventTypes.Length > 0 && await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId))
             {

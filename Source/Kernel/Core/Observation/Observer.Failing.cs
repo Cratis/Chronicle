@@ -142,6 +142,8 @@ public partial class Observer
                 return new(ClearPartitionQuarantineOutcome.NotQuarantined, PartitionRecoveryOutcome.Started);
             }
 
+            if (HasLostItsCatchUp(failure)) throw new PartitionHasToBeReplayed(partition, _observerKey, Definition.IsReplayable);
+
             logger.ClearingPartitionQuarantine(partition);
             failures.State.ClearQuarantine(partition);
             ChangeAlertState();
@@ -606,6 +608,9 @@ public partial class Observer
         try
         {
             if (IsRetired || _removed || !IsCurrentRecovery(partition, episodeId, deferralId)) return false;
+
+            // Only a replay handles what a lost catch-up missed; a retry has no position to have read it from.
+            if (retryCompletion is not null && Failures.TryGet(partition, out var failure) && HasLostItsCatchUp(failure)) return false;
             if (retryCompletion is null || !State.ReplayingPartitions.Contains(partition))
             {
                 await PersistResolvedPartition(partition, retryCompletion?.LastHandled);
@@ -660,6 +665,7 @@ public partial class Observer
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         if (failedPartition.IsQuarantined ||
+            HasLostItsCatchUp(failedPartition) ||
             await ParkExpiredWebhookRetry(failedPartition, await GetRetryConfiguration()) ||
             !await IsDeferralDue(failedPartition))
         {

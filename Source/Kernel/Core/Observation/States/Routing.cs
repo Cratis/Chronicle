@@ -131,6 +131,7 @@ public class Routing(
                 if (!result.TryGetResult(out var jobs))
                 {
                     logger.KeepingPartitionHoldsJobLookupFailed(heldCount);
+                    (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
                     return state;
                 }
 
@@ -143,11 +144,13 @@ public class Routing(
             catch (Exception)
             {
                 logger.KeepingPartitionHoldsJobLookupFailed(heldCount);
+                (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
                 return state;
             }
         }
 
         logger.KeepingPartitionHoldsChangedDuringLookup(state.CatchingUpPartitions.Count + state.ReplayingPartitions.Count);
+        (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
         return state;
     }
 
@@ -280,12 +283,11 @@ public class Routing(
     {
         try
         {
-            if (!await Observer.HasFailedPartitions())
+            var failedPartitions = (await Observer.GetFailedPartitionKeys()).ToHashSet();
+            if (failedPartitions.Count == 0)
             {
                 return true;
             }
-
-            var failedPartitions = (await Observer.GetFailedPartitionKeys()).ToHashSet();
 
             // Subscribed, the events delivered are of the subscription's types, so the lookup uses those, as the catch-up does.
             var readerScope = _subscription.IsSubscribed
