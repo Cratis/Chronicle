@@ -56,6 +56,11 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     internal required Func<Task> OnResume { get; init; }
 
     /// <summary>
+    /// Gets the optional callback with the stopped job, called right before it is resumed.
+    /// </summary>
+    internal Action<JobState>? Resuming { get; init; }
+
+    /// <summary>
     /// Gets the callback for when a new job is about to be started.
     /// </summary>
     internal required Func<Task> OnStartNew { get; init; }
@@ -175,6 +180,7 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     {
         Logger.FoundStoppedJob(pausedJob.Id, pausedJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnResume();
+        Resuming?.Invoke(pausedJob);
 
         // Resuming can refuse - the observer is no longer subscribed, the job was never prepared. Reporting
         // the job's id anyway told the caller something is driving catch-up forward when nothing is: the job

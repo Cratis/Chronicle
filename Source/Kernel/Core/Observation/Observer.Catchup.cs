@@ -36,6 +36,11 @@ public partial class Observer
     EventSequenceNumber? _preparingCatchUpFrom;
     bool _preparingCatchUpHandedOver;
     JobId _registeredCatchUpJob = JobId.NotSet;
+
+    /// <summary>
+    /// Where the catch-up job this activation last adopted or resumed had started.
+    /// </summary>
+    (JobId Job, EventSequenceNumber From)? _existingCatchUpJob;
     int _catchUpRegistrationVersion;
     bool _catchUpWalkConcluded;
 
@@ -666,8 +671,25 @@ public partial class Observer
         var holder = _shadowClaims.ObserverWide?.Holder;
         if (holder is not ClaimHolderKind.ObserverCatchUp and not ClaimHolderKind.ObserverReplay)
         {
-            ShadowGrantObserverWide(ClaimHolderKind.ObserverCatchUp, jobId, State.NextEventSequenceNumber);
+            ShadowGrantObserverWide(ClaimHolderKind.ObserverCatchUp, jobId, StartOfCatchUpJob(jobId));
         }
+    }
+
+    void RememberStartOfCatchUpJob(JobState job)
+    {
+        if (job.Request is CatchUpObserverRequest request) _existingCatchUpJob = (job.Id, request.FromEventSequenceNumber);
+    }
+
+    /// <summary>
+    /// Gets where a catch-up job without a stamped claim started, which can be before the shared cursor.
+    /// </summary>
+    /// <param name="jobId">The <see cref="JobId"/> of the job.</param>
+    /// <returns>The earliest of where the job started and the shared cursor.</returns>
+    EventSequenceNumber StartOfCatchUpJob(JobId jobId)
+    {
+        var cursor = State.NextEventSequenceNumber;
+        if (_existingCatchUpJob is not { } existing || existing.Job != jobId || !existing.From.IsActualValue) return cursor;
+        return cursor.IsActualValue && cursor < existing.From ? cursor : existing.From;
     }
 
     async Task<JobId> AcquireCatchUpJob(Action<ulong?> onStamped)
@@ -722,7 +744,8 @@ public partial class Observer
                 return request with { OwnershipEpoch = epoch };
             },
             IsObsolete,
-            RestoreAdoptedCatchUp);
+            RestoreAdoptedCatchUp,
+            resuming: RememberStartOfCatchUpJob);
     }
 
     async Task RestoreClaimedCatchUp()
@@ -740,6 +763,7 @@ public partial class Observer
 
     async Task RestoreAdoptedCatchUp(JobState job)
     {
+        RememberStartOfCatchUpJob(job);
         if (_registeredCatchUpJob == job.Id)
         {
             _isPreparingCatchup = false;

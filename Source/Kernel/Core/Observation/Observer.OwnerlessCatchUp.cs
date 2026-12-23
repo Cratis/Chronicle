@@ -19,6 +19,8 @@ namespace Cratis.Chronicle.Observation;
 /// The shared cursor can be past the events the partition still waits for, so dropping the hold would skip them. A claim
 /// does not say whether it was granted for a catch-up or filled in from the shared cursor, so its position is never used:
 /// only the request of a stored job under the claim's epoch says where the partition has to continue (DR0018, #7054).
+/// The claim of an observer-wide catch-up records where its job started, so the partitions it registered can continue
+/// from there once that catch-up is lost (#7081).
 /// </remarks>
 public partial class Observer
 {
@@ -27,6 +29,11 @@ public partial class Observer
     /// failures stored with another text would become retryable, and a retry clears them without handling the missing events.
     /// </summary>
     const string LostCatchUpReason = "The catch-up of this partition stopped and there is no reliable record of where it has to continue, so events may be missing. Replay the partition to handle all its events. Until then it can not be retried and its quarantine can not be cleared. If the observer can not be replayed, clearing all its failed partitions is the only way out, and the missing events are then never handled.";
+
+    /// <summary>
+    /// The most holds settled in one go. Settling holds back live delivery, so the rest wait for the next pass.
+    /// </summary>
+    const int MaxHoldsSettledPerPass = 50;
 
     /// <summary>
     /// The partitions whose hold must outlive a concluding observer-wide catch-up, because it started past what they miss.
@@ -38,6 +45,15 @@ public partial class Observer
     /// </summary>
     readonly HashSet<Key> _lostCatchUpsNotStored = [];
 
+    /// <summary>
+    /// Where the partitions of a lost observer-wide catch-up have to continue, with the claim granted for each of them.
+    /// A position counts only while the partition still has that claim. It is lost with the activation; the claim is stored,
+    /// so the partition is then recorded as failed instead of being released.
+    /// </summary>
+    readonly Dictionary<Key, (ClaimEpoch Epoch, EventSequenceNumber Position)> _lostObserverCatchUps = [];
+
+    readonly Queue<Key> _holdsToSettle = [];
+
     IGrainTimer? _ownerlessCatchUpTimer;
 
     /// <summary>
@@ -48,30 +64,25 @@ public partial class Observer
     /// <returns>The partitions that keep their hold until the observer has settled them, outside the routing turn.</returns>
     internal Key[] TakeOverOwnerlessCatchUps(ObserverState state, Key[] ownerless)
     {
-        // Recovery owns a failed partition and a replay reads the whole partition. A partition registered by the
-        // observer-wide catch-up has no claim of its own; that catch-up starts again from the shared cursor.
-        var registeredByObserverCatchUp = state.ObserverWideClaim is { Holder: ClaimHolderKind.ObserverCatchUp };
-        var taken = ownerless.Where(partition =>
-            !HasStoredFailure(partition) &&
-            !state.ReplayingPartitions.Contains(partition) &&
-            (!registeredByObserverCatchUp || PartitionCatchUpClaim(state, partition) is not null)).ToArray();
-        if (registeredByObserverCatchUp)
-        {
-            foreach (var partition in ownerless.Where(_ => !HasStoredFailure(_) && !state.ReplayingPartitions.Contains(_)).Except(taken))
-            {
-                logger.ReleasingHoldRegisteredByObserverCatchUp(_observerId, partition);
-            }
-        }
+        // Recovery owns a failed partition and a replay reads the whole partition.
+        var unsettled = ownerless.Where(_ => !HasStoredFailure(_) && !state.ReplayingPartitions.Contains(_)).ToArray();
+        var taken = state.ObserverWideClaim is { Holder: ClaimHolderKind.ObserverCatchUp } lost
+            ? TakeOverFromLostObserverCatchUp(state, lost, unsettled)
+            : unsettled;
 
         // Routing sees every hold, so what it did not take over is owned, failed or released.
         _ownerlessCatchUps.Clear();
+        _ownerlessCatchUps.UnionWith(taken);
+        foreach (var partition in _lostObserverCatchUps.Keys.Where(_ => !_ownerlessCatchUps.Contains(_)).ToArray())
+        {
+            _lostObserverCatchUps.Remove(partition);
+        }
+
+        _holdsToSettle.Clear();
         if (taken.Length == 0) return taken;
 
-        _ownerlessCatchUps.UnionWith(taken);
-        _ownerlessCatchUpTimer?.Dispose();
-        _ownerlessCatchUpTimer = this.RegisterGrainTimer(
-            SettleOwnerlessCatchUps,
-            new GrainTimerCreationOptions { DueTime = TimeSpan.Zero, Period = Timeout.InfiniteTimeSpan });
+        foreach (var partition in taken) _holdsToSettle.Enqueue(partition);
+        ScheduleSettlingOfOwnerlessCatchUps();
         return taken;
     }
 
@@ -106,6 +117,54 @@ public partial class Observer
     static PartitionClaim? PartitionCatchUpClaim(ObserverState state, Key partition) =>
         state.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionCatchUp);
 
+    /// <summary>
+    /// Takes over the holds an observer-wide catch-up without an outstanding job has left behind.
+    /// </summary>
+    /// <param name="state">The <see cref="ObserverState"/> routing works on.</param>
+    /// <param name="lost">The claim of the lost catch-up.</param>
+    /// <param name="unsettled">The partitions to consider.</param>
+    /// <returns>The partitions to settle. The others are safe to release.</returns>
+    /// <remarks>
+    /// A partition the catch-up registered has no claim of its own. While the shared cursor is not past where the catch-up
+    /// started, the next one covers it. Otherwise it needs a catch-up of its own, and gets a claim in the same write as the
+    /// routing, before another observer-wide catch-up can replace the only record of the position.
+    /// </remarks>
+    Key[] TakeOverFromLostObserverCatchUp(ObserverState state, ObserverWideClaim lost, Key[] unsettled)
+    {
+        var registered = unsettled.Where(_ => PartitionCatchUpClaim(state, _) is null).ToArray();
+        if (registered.Length == 0) return unsettled;
+
+        var cursor = state.NextEventSequenceNumber;
+        if (!cursor.IsActualValue || (lost.ResumePosition.IsActualValue && cursor <= lost.ResumePosition))
+        {
+            foreach (var partition in registered) logger.ReleasingHoldRegisteredByObserverCatchUp(_observerId, partition);
+            return [.. unsettled.Except(registered)];
+        }
+
+        logger.CatchingUpPartitionsOfLostObserverCatchUp(_observerId, registered.Length, lost.ResumePosition, cursor);
+        foreach (var partition in registered) ClaimPartitionOfLostObserverCatchUp(partition, lost.ResumePosition);
+        return unsettled;
+    }
+
+    void ClaimPartitionOfLostObserverCatchUp(Key partition, EventSequenceNumber position) =>
+        GuardShadowClaims(() =>
+        {
+            // The lost catch-up still has the observer-wide claim, so the grant always reports an exclusion that says nothing.
+            _shadowClaims.Grant(partition, ClaimHolderKind.PartitionCatchUp, null, position);
+            if (position.IsActualValue && _shadowClaims.ClaimFor(partition) is { } claim)
+            {
+                _lostObserverCatchUps[partition] = (claim.Epoch, position);
+            }
+        });
+
+    void ScheduleSettlingOfOwnerlessCatchUps()
+    {
+        _ownerlessCatchUpTimer?.Dispose();
+        _ownerlessCatchUpTimer = this.RegisterGrainTimer(
+            SettleOwnerlessCatchUps,
+            new GrainTimerCreationOptions { DueTime = TimeSpan.Zero, Period = Timeout.InfiniteTimeSpan });
+    }
+
     bool HasStoredFailure(Key partition) => Failures.IsFailed(partition) && !_lostCatchUpsNotStored.Contains(partition);
 
     IEnumerable<Key> UnsettledCatchUps() => _ownerlessCatchUps.Where(State.CatchingUpPartitions.Contains);
@@ -113,7 +172,7 @@ public partial class Observer
     async Task SettleOwnerlessCatchUps(CancellationToken cancellationToken)
     {
         // Whatever can not be settled now keeps its hold, and the next routing hands it over again.
-        var claims = _ownerlessCatchUps.ToDictionary(_ => _, _ => PartitionCatchUpClaim(State, _));
+        var claims = NextHoldsToSettle().ToDictionary(_ => _, _ => PartitionCatchUpClaim(State, _));
         try
         {
             var stored = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetJobs(new JobQuery { Take = 0 });
@@ -127,6 +186,8 @@ public partial class Observer
             {
                 await TrySettleOwnerlessCatchUp(partition, claim, jobs);
             }
+
+            if (_holdsToSettle.Count > 0) ScheduleSettlingOfOwnerlessCatchUps();
         }
 #pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
         catch (Exception exception)
@@ -134,6 +195,17 @@ public partial class Observer
         {
             logger.SettlingOwnerlessCatchUpsFailed(exception);
         }
+    }
+
+    List<Key> NextHoldsToSettle()
+    {
+        var next = new List<Key>();
+        while (next.Count < MaxHoldsSettledPerPass && _holdsToSettle.TryDequeue(out var partition))
+        {
+            if (_ownerlessCatchUps.Contains(partition)) next.Add(partition);
+        }
+
+        return next;
     }
 
     async Task TrySettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs)
@@ -164,6 +236,12 @@ public partial class Observer
         // missing is filled in by any state write, so its appearance says nothing.
         if (claim is not null && PartitionCatchUpClaim(State, partition)?.Epoch != claim.Epoch) return;
         if (jobs.PartitionsHeldBy<CatchUpObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition)) return;
+
+        if (_lostObserverCatchUps.TryGetValue(partition, out var lost) && _shadowClaims.ClaimFor(partition)?.Epoch == lost.Epoch)
+        {
+            await RestartOwnerlessCatchUp(partition, lost.Position);
+            return;
+        }
 
         var request = jobs.Select(_ => _.Request).OfType<CatchUpObserverPartitionRequest>().FirstOrDefault(_ =>
             claim is not null && _.ObserverKey == _observerKey && _.Key == partition && _.OwnershipEpoch == claim.Epoch.Value && _.FromSequenceNumber.IsActualValue);

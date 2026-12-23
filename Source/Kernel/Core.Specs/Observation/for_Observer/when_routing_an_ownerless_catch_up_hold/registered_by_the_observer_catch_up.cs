@@ -11,7 +11,7 @@ public class registered_by_the_observer_catch_up : given.an_observer_with_a_stor
     {
         _stateStorage.State = _stateStorage.State with
         {
-            ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, null, new(HeldEpoch), _jobPosition, [])
+            ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, null, new(HeldEpoch), _seededPosition, [])
         };
         await RestoreStoredHold(null);
     }

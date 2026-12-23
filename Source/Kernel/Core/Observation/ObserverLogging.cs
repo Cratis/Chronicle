@@ -214,8 +214,11 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Settling partitions held for a catch-up without an outstanding job failed. They stay held and the next routing tries again")]
     internal static partial void SettlingOwnerlessCatchUpsFailed(this ILogger<Observer> logger, Exception exception);
 
-    [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} releases partition {Partition}, which its observer-wide catch-up had registered, because that catch-up has no outstanding job. Catch-up starts again from the shared cursor; events of the partition before that cursor that were not handled are not delivered")]
+    [LoggerMessage(LogLevel.Information, "Observer {ObserverId} releases partition {Partition}, which its observer-wide catch-up had registered, because that catch-up has no outstanding job. The observer has not moved past where it started, so the next catch-up covers the partition")]
     internal static partial void ReleasingHoldRegisteredByObserverCatchUp(this ILogger<Observer> logger, ObserverId observerId, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "The observer-wide catch-up of observer {ObserverId} has no outstanding job, and the observer has moved on to {Cursor} since. The {Partitions} partitions it had registered are caught up separately from {Position}, where it started. Events it had already handled for them can be delivered again")]
+    internal static partial void CatchingUpPartitionsOfLostObserverCatchUp(this ILogger<Observer> logger, ObserverId observerId, int partitions, EventSequenceNumber position, EventSequenceNumber cursor);
 
     [LoggerMessage(LogLevel.Warning, "Could not read job {JobId} that replayed partition {Partition}, so the partition stays failed. Replay it again")]
     internal static partial void FailedReadingReplayJobForFailureWithoutPosition(this ILogger<Observer> logger, Exception exception, Key partition, JobId jobId);
