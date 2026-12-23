@@ -36,7 +36,7 @@ public class and_the_delivery_is_traced : given.a_traced_observer
 
         var services = new ServiceCollection();
         services.AddSerializer(builder => builder.Services.AddConceptSerializer());
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
         var serializer = provider.GetRequiredService<Serializer>();
         _received = serializer.Deserialize<ObserverSubscriberContext>(serializer.SerializeToArray(_sent));
     }
