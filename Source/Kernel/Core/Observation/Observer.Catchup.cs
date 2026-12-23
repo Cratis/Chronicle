@@ -781,6 +781,8 @@ public partial class Observer
 
     async Task StartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber)
     {
+        // A replay may have taken the partition while the catch-up probe was awaiting storage.
+        if (State.ReplayingPartitions.Contains(partition)) return;
         if (IsRetired || _removed || _isFastForwarding) return;
         if (IsWithoutClient)
         {

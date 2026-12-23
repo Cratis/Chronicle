@@ -607,7 +607,10 @@ public partial class Observer(
             storage,
             CurrentPartitionHoldsVersion,
             loggerFactory.CreateLogger<Routing>(),
-            ScheduleOwnerlessReplayRepair),
+            ScheduleOwnerlessReplayRepair)
+        {
+            HasUnconfirmedReplayStart = HasUnconfirmedReplayStart
+        },
 
         new Replay(
             _observerKey,

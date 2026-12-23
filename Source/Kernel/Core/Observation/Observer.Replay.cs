@@ -247,6 +247,8 @@ public partial class Observer
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
         _partitionReplayJobs.Clear();
+        _ownerlessReplays.Clear();
+        _unconfirmedReplayStarts.Clear();
         _partitionHoldsVersion++;
         await WriteStateAsync();
         await ReplayInRehearsalsAndBranches();
@@ -347,7 +349,7 @@ public partial class Observer
         await StartPartitionReplay(partition, request);
     }
 
-    async Task StartPartitionReplay(Key partition, PendingPartitionReplay request, EventSequenceNumber? heldBackFromPreviousReplay = null)
+    async Task StartPartitionReplay(Key partition, PendingPartitionReplay request, EventSequenceNumber? heldBackFromPreviousReplay = null, Action? onHoldGranted = null)
     {
         var (sequenceNumber, eventTypesToReplay, retainOtherCounts) = request;
         await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
@@ -379,7 +381,10 @@ public partial class Observer
         Skips.JobStarted(partition);
         RecordedHandlingState();
         using var start = BeginPartitionJobStart(isReplay: true);
+        _ownerlessReplays.Remove(partition);
+        _unconfirmedReplayStarts.Remove(partition);
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
+        onHoldGranted?.Invoke();
         Result<JobId, StartJobError>? result;
         try
         {
@@ -390,24 +395,23 @@ public partial class Observer
                 HeldBackFrom = heldBackFrom,
                 OwnershipEpoch = epochs[partition]
             });
-            if (result?.TryGetResult(out var jobId) is true)
-            {
-                _partitionReplayJobs[partition] = jobId;
-            }
-            else
-            {
-                _partitionReplayJobs.Remove(partition);
-            }
         }
         catch
         {
-            // No job owns the marker, so nothing would ever release it. The sink is untouched: hand the partition
-            // back to catch-up from the captured bound, as a refused replay does, and report the failure.
-            await ReleaseRefusedPartitionReplay(partition, heldBackFrom, epochs[partition]);
+            // The job may have been stored before the answer was lost. Lookup failures leave the hold for the watchdog.
+            await SettleReplayWithLostStartAnswer(partition, heldBackFrom, epochs[partition]);
             throw;
         }
 
-        // Outside the try: nothing thrown while settling may reach the release above and drop a hold that is kept.
+        if (result?.TryGetResult(out var jobId) is true)
+        {
+            _partitionReplayJobs[partition] = jobId;
+        }
+        else
+        {
+            _partitionReplayJobs.Remove(partition);
+        }
+
         await SettleReplayThatDidNotStart(partition, heldBackFrom, epochs[partition], result);
     }
 
@@ -451,14 +455,15 @@ public partial class Observer
         // Transfer the hold before any await in replay preparation can let live delivery through.
         State.ReplayingPartitions.Add(partition);
         _partitionHoldsVersion++;
+        var holdGranted = false;
         try
         {
-            return await StartPendingPartitionReplay(partition, heldBackFrom);
+            return await StartPendingPartitionReplay(partition, heldBackFrom, () => holdGranted = true);
         }
         catch
         {
-            // Failures after acquiring the claim are settled by StartPartitionReplay.
-            if (_shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay)
+            // Once granted, StartPartitionReplay settles the hold, including when no epoch could be stamped.
+            if (!holdGranted && _shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay)
             {
                 State.ReplayingPartitions.Remove(partition);
                 _partitionHoldsVersion++;
@@ -468,7 +473,7 @@ public partial class Observer
         }
     }
 
-    async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom)
+    async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, Action? onHoldGranted = null)
     {
         if (State.RunningState == ObserverRunningState.Replaying || !_pendingPartitionReplays.TryGetValue(partition, out var pending)) return false;
 
@@ -479,7 +484,7 @@ public partial class Observer
             _pendingPartitionReplays.Remove(partition);
         }
 
-        await StartPartitionReplay(partition, next, heldBackFrom);
+        await StartPartitionReplay(partition, next, heldBackFrom, onHoldGranted);
         return true;
     }
 

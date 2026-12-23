@@ -25,12 +25,19 @@ public partial class Observer
 {
     static readonly TimeSpan _ownerlessReplayTimeout = TimeSpan.FromSeconds(20);
     static readonly string[] _replayDidNotReport = ["The replay of this partition did not report back"];
-    readonly HashSet<Key> _ownerlessReplays = [];
+    readonly Dictionary<Key, ulong> _ownerlessReplays = [];
+    readonly Dictionary<Key, ReplayHold> _unconfirmedReplayStarts = [];
     IGrainTimer? _ownerlessReplayTimer;
 
     void ScheduleOwnerlessReplayRepair(Key[] partitions)
     {
-        _ownerlessReplays.UnionWith(partitions);
+        foreach (var partition in partitions)
+        {
+            var scope = new ObserverJobScope(ClaimHolderKind.PartitionReplay, partition);
+            if (scope.EpochIn(State) is { } epoch) _ownerlessReplays[partition] = epoch.Value;
+        }
+
+        // Routing may be part of activation; the repair can start a job that asks this observer if it is subscribed.
         _ownerlessReplayTimer?.Dispose();
         _ownerlessReplayTimer = this.RegisterGrainTimer(
             RepairOwnerlessReplays,
@@ -39,16 +46,43 @@ public partial class Observer
 
     async Task RepairOwnerlessReplays(CancellationToken cancellationToken)
     {
-        foreach (var partition in _ownerlessReplays.ToArray())
+        foreach (var (partition, epoch) in _ownerlessReplays.ToArray())
         {
             _ownerlessReplays.Remove(partition);
-            var claim = State.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionReplay);
-            if (claim is not null)
-            {
-                await RepairOwnerlessReplay(partition, claim.Epoch.Value);
-            }
+            if (!HasUnconfirmedReplayStart(partition)) await RepairOwnerlessReplay(partition, new(epoch));
         }
     }
+
+    bool HasUnconfirmedReplayStart(Key partition) =>
+        _unconfirmedReplayStarts.TryGetValue(partition, out var start) && HoldsReplay(partition, start.Epoch);
+
+    Task SettleReplayWithLostStartAnswer(Key partition, EventSequenceNumber heldBackFrom, ulong? epoch)
+    {
+        var start = new ReplayHold(epoch, heldBackFrom);
+        _unconfirmedReplayStarts[partition] = start;
+        return RecheckUnconfirmedReplayStart(partition, start);
+    }
+
+    async Task RecheckUnconfirmedReplayStarts()
+    {
+        foreach (var (partition, start) in _unconfirmedReplayStarts.ToArray())
+        {
+            await RecheckUnconfirmedReplayStart(partition, start);
+        }
+    }
+
+    Task RecheckUnconfirmedReplayStart(Key partition, ReplayHold start)
+    {
+        if (!ReferenceEquals(_unconfirmedReplayStarts.GetValueOrDefault(partition), start)) return Task.CompletedTask;
+        if (HoldsReplay(partition, start.Epoch)) return RepairOwnerlessReplay(partition, start);
+
+        _unconfirmedReplayStarts.Remove(partition);
+        return Task.CompletedTask;
+    }
+
+    bool HoldsReplay(Key partition, ulong? epoch) =>
+        !IsRetired && !_removed && KeyOwnsDefinition && State.ReplayingPartitions.Contains(partition) &&
+        (epoch is null || new ObserverJobScope(ClaimHolderKind.PartitionReplay, partition).EpochIn(State)?.Value == epoch);
 
     async Task SettleReplayThatDidNotStart(Key partition, EventSequenceNumber heldBackFrom, ulong? epoch, Result<JobId, StartJobError>? result)
     {
@@ -70,22 +104,24 @@ public partial class Observer
         }
 
         // Some steps may have started; only then can a missing job have done part of the replay.
-        await RepairOwnerlessReplay(partition, startedWith, error == StartJobError.FailedStartingSomeJobSteps ? null : heldBackFrom);
+        await RepairOwnerlessReplay(partition, new(startedWith, error == StartJobError.FailedStartingSomeJobSteps ? null : heldBackFrom));
     }
 
     /// <summary>
     /// Settles the hold of a partition whose replay job is not outstanding.
     /// </summary>
     /// <param name="partition">The held partition.</param>
-    /// <param name="epoch">The epoch the replay was granted under.</param>
-    /// <param name="heldBackFromFailedStart">Where delivery was held back from, when the replay just failed to start; otherwise null.</param>
+    /// <param name="hold">The epoch and, for a start whose absence permits release, the captured held-back position.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// Without a stored job a hold found later may stand for a replay that ran partway. One whose start just failed did not run.
+    /// Without a stored job a hold found later may stand for a replay that ran partway. When settling a start whose
+    /// answer just failed, a successful lookup distinguishes absence from an unreadable job store.
     /// </remarks>
-    async Task RepairOwnerlessReplay(Key partition, ulong epoch, EventSequenceNumber? heldBackFromFailedStart = null)
+    async Task RepairOwnerlessReplay(Key partition, ReplayHold hold)
     {
-        if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
+        if (!HoldsReplay(partition, hold.Epoch)) return;
+        var unconfirmed = _unconfirmedReplayStarts.GetValueOrDefault(partition);
+        if (unconfirmed is not null && !ReferenceEquals(unconfirmed, hold)) return;
 
         try
         {
@@ -97,30 +133,51 @@ public partial class Observer
                 return;
             }
 
-            if (all.PartitionsHeldBy<ReplayObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition)) return;
+            if (!HoldsReplay(partition, hold.Epoch) || !ReferenceEquals(unconfirmed, _unconfirmedReplayStarts.GetValueOrDefault(partition))) return;
 
-            var job = all.FirstOrDefault(_ => _.Request is ReplayObserverPartitionRequest request &&
-                request.ObserverKey == _observerKey && request.Key == partition && request.OwnershipEpoch == epoch);
-            if (job is null && heldBackFromFailedStart is not null)
-            {
-                logger.OwnerlessReplayDidNotRun(partition);
-                await ReleaseRefusedPartitionReplay(partition, heldBackFromFailedStart, epoch);
-                return;
-            }
+            await SettleReplayFromJobListing(jobs, partition, hold, all);
 
-            if (job is null)
-            {
-                await RepairUnfinishedReplay(partition, null, EventSequenceNumber.First);
-                return;
-            }
-
-            await RepairReplayOfStoredJob(jobs, partition, job, epoch);
+            // Only a readable listing settles the lost answer; a follow-up replay may have replaced this entry.
+            if (ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition))) _unconfirmedReplayStarts.Remove(partition);
         }
 #pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
         catch (Exception exception)
 #pragma warning restore CA1031
         {
             logger.OwnerlessReplayRepairFailed(exception, partition);
+        }
+    }
+
+    async Task SettleReplayFromJobListing(IJobStorage jobs, Key partition, ReplayHold hold, IEnumerable<JobState> all)
+    {
+        var matching = all.Where(_ => IsReplayOf(_, partition, hold.Epoch));
+
+        // An unstamped job cannot be distinguished from historical owners, so keep the same ownership check as routing.
+        var needsExactOwner = hold.Epoch is not null && ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition));
+        var potentialOwners = needsExactOwner ? matching : all;
+        if (potentialOwners.PartitionsHeldBy<ReplayObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition)) return;
+
+        await RepairReplayWithoutOutstandingOwner(jobs, partition, matching.FirstOrDefault(), hold);
+    }
+
+    bool IsReplayOf(JobState job, Key partition, ulong? epoch) => job.Request is ReplayObserverPartitionRequest request &&
+        request.ObserverKey == _observerKey && request.Key == partition && request.OwnershipEpoch == epoch;
+
+    async Task RepairReplayWithoutOutstandingOwner(IJobStorage jobs, Key partition, JobState? job, ReplayHold hold)
+    {
+        if (job is null && hold.HeldBackFrom is { } heldBackFrom)
+        {
+            logger.OwnerlessReplayDidNotRun(partition);
+            await ReleaseRefusedPartitionReplay(partition, heldBackFrom, hold.Epoch);
+        }
+        else if (job is null)
+        {
+            await RepairUnfinishedReplay(partition, null, EventSequenceNumber.First);
+        }
+        else if (hold.Epoch is { } stamped)
+        {
+            // Only a stamped job can be identified as the job that owned this hold.
+            await RepairReplayOfStoredJob(jobs, partition, job, stamped);
         }
     }
 
@@ -314,4 +371,6 @@ public partial class Observer
                     ObserverType = Definition.Type,
                     ChangeId = "held-partition-without-read-model-position"
                 });
+
+    sealed record ReplayHold(ulong? Epoch, EventSequenceNumber? HeldBackFrom = null);
 }
