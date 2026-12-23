@@ -18,6 +18,7 @@ using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
@@ -42,6 +43,14 @@ public class EventStoreSubscriptionObserverSubscriber(
     INamespaceCasing namespaceCasing) : Grain, IEventStoreSubscriptionObserverSubscriber
 {
     const string ForwardKeyPrefix = "event-store-subscription:";
+
+    /// <summary>
+    /// The tail through which the history of a subscription without a published definition was not live. Only a new lifecycle
+    /// event makes it live, and that moves the tail, so an unchanged tail makes reading the history again unnecessary.
+    /// Changing an earlier event in place does not: a redaction never makes a registration live, and
+    /// <see cref="Sequences.SystemSequenceAppendRules"/> refuses revisions of these events.
+    /// </summary>
+    readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), EventSequenceNumber> _notLiveThrough = [];
 
     ObserverKey _key = ObserverKey.NotSet;
 
@@ -270,31 +279,76 @@ public class EventStoreSubscriptionObserverSubscriber(
     {
         // Read committed policy, not the manager grain: replay/reconciliation can await this delivery.
         // Resolve on every batch so an old Compatibility job also observes a deliberate mode update.
-        var definitions = storage.GetEventStore(targetEventStore).EventStoreSubscriptions;
+        var target = storage.GetEventStore(targetEventStore);
         var subscriptionId = EventStoreSubscriptionObserverIds.GetSubscriptionId(_key.ObserverId, targetEventStore);
-        var definition = subscriptionId is null ? null : await GetMatchingDefinition(subscriptionId);
-        definition ??= await GetMatchingDefinition(_key.ObserverId);
+        EventStoreSubscriptionId legacyId = _key.ObserverId;
+        EventStoreSubscriptionId[] ids = subscriptionId is null ? [legacyId] : [subscriptionId, legacyId];
+        var isPublished = false;
+        EventStoreSubscriptionDefinition? definition = null;
+        foreach (var id in ids)
+        {
+            var published = await target.EventStoreSubscriptions.Get(id);
+            isPublished |= published is not null;
+            if (IsDefinitionOf(published, id))
+            {
+                definition = published;
+                break;
+            }
+        }
+
+        // The published definition is a copy of the committed registration, and it can be missing while the registration is
+        // live. Skipping would then acknowledge the events without forwarding them, so the registration decides. A published
+        // definition that does not match is an answer in itself.
+        if (!isPublished)
+        {
+            definition = await ResolveRegisteredDefinition(target, targetEventStore, ids);
+        }
+
         if (definition?.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
             EventStoreSubscriptionGenerationValidation.ValidatePins(definition.EventTypes);
         }
 
         return definition;
-
-        async Task<EventStoreSubscriptionDefinition?> GetMatchingDefinition(EventStoreSubscriptionId id)
-        {
-            var candidate = await definitions.Get(id);
-            return candidate is not null && candidate.Identifier.Value == id.Value && candidate.SourceEventStore == _key.EventStore
-                ? candidate
-                : null;
-        }
     }
+
+    async Task<EventStoreSubscriptionDefinition?> ResolveRegisteredDefinition(IEventStoreStorage target, EventStoreName targetEventStore, IEnumerable<EventStoreSubscriptionId> ids)
+    {
+        // The proof only decides who is recorded as the creator, which forwarding does not use.
+        var history = new EventStoreSubscriptionHistory(target, ServiceProvider.GetService<IEventSerializer>(), null);
+        foreach (var id in ids)
+        {
+            var key = (targetEventStore, id);
+            if (_notLiveThrough.TryGetValue(key, out var tail) && await history.TailOf(id) == tail)
+            {
+                continue;
+            }
+
+            var committed = await history.Read(id);
+            if (committed.Definition is null)
+            {
+                _notLiveThrough[key] = committed.Tail;
+                continue;
+            }
+
+            _notLiveThrough.Remove(key);
+            if (IsDefinitionOf(committed.Definition, id))
+            {
+                return committed.Definition;
+            }
+        }
+
+        return null;
+    }
+
+    bool IsDefinitionOf(EventStoreSubscriptionDefinition? definition, EventStoreSubscriptionId id) =>
+        definition is not null && definition.Identifier.Value == id.Value && definition.SourceEventStore == _key.EventStore;
 
     bool IsForSubscription(EventStoreSubscriptionDefinition? definition, HashSet<EventTypeId> subscribedTypes, AppendedEvent incoming)
     {
-        // Not for this subscription: no committed definition (fail closed - a removed subscription whose observer could not
-        // be revoked must not keep forwarding unfiltered), a malformed source namespace (defense in depth behind the
-        // manager revoking the observer), or a type or tag mismatch.
+        // Not for this subscription: neither a matching published definition nor a live registration (fail closed - a removed
+        // subscription whose observer could not be revoked must not keep forwarding unfiltered), a malformed source namespace
+        // (defense in depth behind the manager revoking the observer), or a type or tag mismatch.
         if (definition is null)
         {
             logger.NoDefinitionForObserver(_key);
