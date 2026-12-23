@@ -126,7 +126,7 @@ public class RetryFailedPartition(
     /// <inheritdoc/>
     protected override async Task OnStepCompletedOrStopped(JobStepId jobStepId, JobStepResult result)
     {
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, Request.ReplayEpoch, Request.ReplayUpTo);
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, Request.ReplayEpoch, Request.ReplayUpTo, Request.RecoveryToken);
         State.HandleResult(result, jsonSerializerOptions);
     }
 
@@ -148,7 +148,8 @@ public class RetryFailedPartition(
                     ReaderScope = request.ReaderScope,
                     EpisodeId = request.EpisodeId,
                     DeferralId = request.DeferralId,
-                    ReplayEpoch = request.ReplayEpoch
+                    ReplayEpoch = request.ReplayEpoch,
+                    RecoveryToken = request.RecoveryToken
                 })
         }.ToImmutableList();
 

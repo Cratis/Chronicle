@@ -172,8 +172,10 @@ public partial class HandleEventsForPartition(
         State.EpisodeId = request.EpisodeId;
         State.DeferralId = request.DeferralId;
         State.ReplayEpoch = request.ReplayEpoch;
+        State.RecoveryToken = request.RecoveryToken;
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
+        State.ReplayJobId = request.EventObservationState == EventObservationState.Replay ? State.Id.JobId : null;
         State.EventTypes = EventTypeInterner.Intern(request.EventTypes);
         State.ReaderScope = EventTypeInterner.Intern(request.ReaderScope);
         State.Partition = request.Partition;

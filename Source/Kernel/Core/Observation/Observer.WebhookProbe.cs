@@ -475,7 +475,9 @@ public partial class Observer
         {
             if (!CurrentWebhookProbe(control, failure)) return false;
             var cursor = failure.EffectiveRecoveryCursor;
+            WarnAboutLegacyRetryStart(failure);
             failure.RecoveryCursor = new(next, cursor.Mode, cursor.ReplayBoundary);
+            if (failure.RetryStart?.Position != next) failure.RetryStart = new(next, Guid.NewGuid());
 
             // Only the delivered episode consumed its deferral. Other partitions retain their deadlines and resume positions.
             failure.Deferral = null;
@@ -543,10 +545,12 @@ public partial class Observer
         try
         {
             var failure = Failures.Partitions.FirstOrDefault(_ => _.Id == control.EpisodeId);
-            if (failure is null || failure.EffectiveRecoveryCursor.Position > next) return;
+            if (failure is null || !WebhookProbeEligibility.MatchesPosition(control, failure) || failure.EffectiveRecoveryCursor.Position > next) return;
             await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).ObserverHandledCounts.SetForRecovery(_observerId, failure.Partition, control.PartitionCounts.ToDictionary(_ => _.EventTypeId, _ => _.Count));
             var cursor = failure.EffectiveRecoveryCursor;
+            WarnAboutLegacyRetryStart(failure);
             failure.RecoveryCursor = new(next, cursor.Mode, cursor.ReplayBoundary);
+            if (failure.RetryStart?.Position != next) failure.RetryStart = new(next, Guid.NewGuid());
             failure.RecoveryOwner = null;
             await WriteFailedPartitions();
         }

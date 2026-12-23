@@ -420,7 +420,8 @@ public class an_observer : Specification
                 Deferral = partition.Deferral,
                 RecoveryCursor = partition.RecoveryCursor,
                 ReplayEpoch = partition.ReplayEpoch,
-                ReplayUpTo = partition.ReplayUpTo
+                ReplayUpTo = partition.ReplayUpTo,
+                RetryStart = partition.RetryStart
             }).ToArray()
         };
 

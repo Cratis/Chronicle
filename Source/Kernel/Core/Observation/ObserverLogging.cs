@@ -76,6 +76,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Recovery job for partition {Partition} did not start: {Reason}")]
     internal static partial void FailedPartitionRetryDidNotStart(this ILogger<Observer> logger, Key partition, string reason);
 
+    [LoggerMessage(LogLevel.Warning, "Older failed attempts may be missing for partition {Partition}. Retry starts at the earliest retained position; replay the partition if events were skipped")]
+    internal static partial void LegacyRetryStartMayBeIncomplete(this ILogger<Observer> logger, Key partition);
+
     [LoggerMessage(LogLevel.Warning, "Skipping recovery of partition {Partition} — already exceeded max retry attempts ({AttemptCount}/{MaxRetryAttempts}). Partition requires manual intervention or server restart to retry")]
     internal static partial void SkippingRecoveryMaxAttemptsExceeded(this ILogger<Observer> logger, Key partition, int attemptCount, int maxRetryAttempts);
 

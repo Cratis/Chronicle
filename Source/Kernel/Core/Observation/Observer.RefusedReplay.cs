@@ -81,6 +81,8 @@ public partial class Observer
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
 
+        ForgetPartitionReplayRetryStarts(partition);
+
         // Keep ownership until the catch-up decision, but claim no replay coverage or successful delivery.
         Skips.JobStarted(partition);
         var ownership = Skips.OwnershipTicket(partition);
@@ -115,6 +117,8 @@ public partial class Observer
     {
         Skips.Reset();
         _pendingPartitionReplays.Clear();
+        ForgetFullReplayRetryStarts();
+        _retryStartsCoveredByReplay.Clear();
         State = State with
         {
             IsReplaying = false,
@@ -146,6 +150,7 @@ public partial class Observer
         try
         {
             var alreadyFailed = Failures.TryGet(partition, out var existing);
+            if (alreadyFailed) WarnAboutLegacyRetryStart(existing!);
             var position = alreadyFailed ? existing!.LastAttempt.SequenceNumber : EventSequenceNumber.Unavailable;
             var failure = failures.State.RegisterAttempt(partition, position, [reason], string.Empty);
             if (alreadyFailed)

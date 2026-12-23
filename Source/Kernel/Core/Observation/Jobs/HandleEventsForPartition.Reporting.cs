@@ -41,7 +41,8 @@ public partial class HandleEventsForPartition
         ReportPartitionFailed(currentState, failedAt, failure.Messages, failure);
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, IEnumerable<string> messages, BatchFailure failure) =>
-        currentState.ReplayEpoch is not null || failure.WebhookGone is not null
+        currentState.ReplayEpoch is not null || failure.WebhookGone is not null ||
+        currentState.RecoveryToken is not null || currentState.ReplayJobId is not null
             ? _observer.PartitionFailed(
                 _eventSourceId,
                 failedAt,
@@ -50,7 +51,12 @@ public partial class HandleEventsForPartition
                 failure.Kind,
                 currentState.EpisodeId,
                 currentState.DeferralId,
-                new PartitionFailureContext(failure.Policy, null, currentState.ReplayEpoch, currentState.ReplayEpoch is null ? null : ReplayBound(currentState)) { WebhookGone = failure.WebhookGone })
+                new PartitionFailureContext(failure.Policy, null, currentState.ReplayEpoch, currentState.ReplayEpoch is null ? null : ReplayBound(currentState))
+                {
+                    WebhookGone = failure.WebhookGone,
+                    RecoveryToken = currentState.RecoveryToken,
+                    ReplayJobId = currentState.ReplayJobId
+                })
             : _observer.PartitionFailed(_eventSourceId, failedAt, messages, failure.StackTrace, failure.Kind, currentState.EpisodeId, currentState.DeferralId, failure.Policy);
 
     async Task<bool> TryReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, Exception error)

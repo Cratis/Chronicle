@@ -183,13 +183,13 @@ public partial class Observer
         ScheduleAlertReport();
     }
 
-    static void SetWebhookFailureMetadata(FailedPartition failure, WebhookDeliveryFailurePolicy failurePolicy, EventSequenceNumber sequenceNumber)
+    static void SetWebhookFailureMetadata(FailedPartition failure, WebhookDeliveryFailurePolicy failurePolicy)
     {
         failure.WebhookDisposition = WebhookProbeOutcome.Disposition(failurePolicy);
 
         // This deadline belongs to the attempt that just ran, not the next retry.
         failure.Deferral = null;
-        failure.RecoveryCursor = new(sequenceNumber, failure.RecoveryCursor?.Mode ?? FailedPartitionRecoveryMode.Live, failure.RecoveryCursor?.ReplayBoundary);
+        failure.RecoveryCursor = new(failure.EffectiveRetryStart, failure.RecoveryCursor?.Mode ?? FailedPartitionRecoveryMode.Live, failure.RecoveryCursor?.ReplayBoundary);
     }
 
     static TimeSpan GetNextRetryDelay(FailedPartition failure, Observers config)
@@ -258,7 +258,8 @@ public partial class Observer
         {
             if (failure.Deferral is { } deferral)
             {
-                failure.RecoveryCursor = new(deferral.ResumeFrom, FailedPartitionRecoveryMode.Live, null);
+                WarnAboutLegacyRetryStart(failure);
+                failure.RecoveryCursor = new(failure.EffectiveRetryStart, FailedPartitionRecoveryMode.Live, null);
                 failure.Deferral = null;
                 await WriteFailedPartitions();
                 logger.PartitionDeferralOverridden(partition, deferral.Reason, deferral.Until);
@@ -329,11 +330,18 @@ public partial class Observer
             var config = await GetRetryConfiguration();
             using var scope = logger.BeginObserverScope(_observerId, _observerKey);
             _metrics?.PartitionFailed();
-            var partitionWasAlreadyFailed = Failures.IsFailed(partition);
-            var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind);
+            var partitionWasAlreadyFailed = Failures.TryGet(partition, out var previousFailure);
+            var coversRetryStart = false;
+            if (previousFailure is not null)
+            {
+                WarnAboutLegacyRetryStart(previousFailure);
+                coversRetryStart = (context.RecoveryToken is { } token && token == previousFailure.RetryStart?.Token) ||
+                    ReplayCoversRetryStart(partition, context, previousFailure);
+            }
+            var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart);
 
             // The epoch is an identity tag: a failure from a non-replay delivery never clears it.
-            if (context.ReplayEpoch is { } replayEpoch)
+            if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
             {
                 failure.ReplayEpoch = replayEpoch;
                 failure.ReplayUpTo = context.ReplayUpTo;
@@ -359,7 +367,7 @@ public partial class Observer
 
             _metrics?.LegacyPartitionRetryAttempt();
             var webhook = typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType);
-            if (webhook) SetWebhookFailureMetadata(failure, context.Policy, sequenceNumber);
+            if (webhook) SetWebhookFailureMetadata(failure, context.Policy);
             if (webhook && context.Policy == WebhookDeliveryFailurePolicy.ParkPartition && context.WebhookGone is { } gone)
             {
                 ResetWebhookProbeBudget(failure, gone.LifecycleId);
@@ -382,7 +390,7 @@ public partial class Observer
                     if ((config.MaxRetryAttempts == 0 || failure.AttemptsInCurrentBudget <= config.MaxRetryAttempts) &&
                         (!webhook || GetRemainingRetryBudget(failure, config) > TimeSpan.Zero))
                     {
-                        retryDelayToRegister = webhook ? SetWebhookRetryBackoff(failure, config, sequenceNumber) : GetNextRetryDelay(failure, config);
+                        retryDelayToRegister = webhook ? SetWebhookRetryBackoff(failure, config) : GetNextRetryDelay(failure, config);
                     }
                     else
                     {
@@ -498,7 +506,7 @@ public partial class Observer
         return true;
     }
 
-    TimeSpan SetWebhookRetryBackoff(FailedPartition failure, Observers config, EventSequenceNumber sequenceNumber)
+    TimeSpan SetWebhookRetryBackoff(FailedPartition failure, Observers config)
     {
         var now = DateTimeOffset.UtcNow;
         var maximum = TimeSpan.FromSeconds(Math.Max(1, config.MaximumBackoffDelay));
@@ -512,7 +520,7 @@ public partial class Observer
         {
             delay = remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1);
         }
-        failure.Deferral = new(Guid.NewGuid(), PartitionDeferralReason.RetryBackoff, now, now + delay, sequenceNumber);
+        failure.Deferral = new(Guid.NewGuid(), PartitionDeferralReason.RetryBackoff, now, now + delay, failure.EffectiveRetryStart);
         logger.WebhookRetryScheduled(failure.Partition, failure.AttemptsInCurrentBudget, failure.Deferral.Until);
         return delay;
     }
@@ -583,6 +591,7 @@ public partial class Observer
                 await RemoveReminder(partition);
                 failures.State.Remove(partition.Partition);
                 ForgetRecoveryStart(partition.Partition);
+                _warnedAboutLegacyRetryStarts.Remove(partition.Id);
             }
 
             State = State with { FailedPartitionCount = 0 };
@@ -630,6 +639,7 @@ public partial class Observer
         if (Failures.TryGet(partition, out var failure))
         {
             _alertEndings[failure.Id] = AlertClearedReason.Recovered;
+            _warnedAboutLegacyRetryStarts.Remove(failure.Id);
             failures.State.Remove(partition);
             ForgetRecoveryStart(partition);
             State = State with { FailedPartitionCount = State.FailedPartitionCount - 1 };
@@ -677,6 +687,7 @@ public partial class Observer
         }
 
         logger.TryingToRecoverFailedPartition(failedPartition.Partition);
+        WarnAboutLegacyRetryStart(failedPartition);
         var request = CreateRetryFailedPartitionRequest(failedPartition, usesDeferrals);
         if (usesDeferrals)
         {
@@ -687,13 +698,14 @@ public partial class Observer
     }
 
     RetryFailedPartitionRequest CreateRetryFailedPartitionRequest(FailedPartition failedPartition, bool usesDeferrals) =>
-        new(_observerKey, Definition.Type, failedPartition.Partition, failedPartition.Deferral?.ResumeFrom ?? (usesDeferrals ? failedPartition.RecoveryCursor?.Position : null) ?? failedPartition.LastAttempt.SequenceNumber, Definition.EventTypes)
+        new(_observerKey, Definition.Type, failedPartition.Partition, failedPartition.EffectiveRetryStart, Definition.EventTypes)
         {
             ReaderScope = ReaderScope,
             EpisodeId = usesDeferrals ? failedPartition.Id : null,
             DeferralId = failedPartition.Deferral?.Id,
             ReplayEpoch = failedPartition.ReplayEpoch,
-            ReplayUpTo = failedPartition.ReplayUpTo
+            ReplayUpTo = failedPartition.ReplayUpTo,
+            RecoveryToken = failedPartition.RetryStart?.Token
         };
 
     async Task<JobId> StartRecoveryJob(FailedPartition failedPartition, RetryFailedPartitionRequest request, Action? onStartAttempted = null)
@@ -708,7 +720,8 @@ public partial class Observer
             onResumeRefused: null,
             concludedJobs: null,
             maxJobsToDrop: RetryJobDropsAvailable,
-            onJobsDropped: ConsumeRetryJobDrops);
+            onJobsDropped: ConsumeRetryJobDrops,
+            isObsolete: ExcludeObsoleteRetryStart);
 
         // The retry reminder was unregistered when it fired. Without a job nothing would retry this partition again.
         if (jobId == JobId.NotSet)

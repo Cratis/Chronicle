@@ -80,6 +80,13 @@ public partial class Observer
             var exists = Failures.TryGet(partition, out var failure);
             failure ??= new() { Partition = partition };
 
+            if (exists) WarnAboutLegacyRetryStart(failure);
+            if (exists && failure.EffectiveRetryStart.IsActualValue &&
+                (!deferral.ResumeFrom.IsActualValue || (episodeId is null && failure.EffectiveRetryStart < deferral.ResumeFrom)))
+            {
+                deferral = deferral with { ResumeFrom = failure.EffectiveRetryStart };
+            }
+
             // A crash here leaves at worst a harmless wake-up. Never commit a deadline without its wake-up.
             await RegisterDeferralReminder(failure, deferral);
             if (!exists)
@@ -90,6 +97,7 @@ public partial class Observer
 
             _pendingRetryReminders.Remove(failure.Id);
             var deferred = Failures.Defer(partition, deferral);
+            deferred.RetryStart = new(deferral.ResumeFrom, Guid.NewGuid());
             if (replayEpoch is not null)
             {
                 // The legacy overload does not carry a bound. Within the same replay it must not erase the bound an earlier

@@ -199,6 +199,7 @@ public partial class HandleEventsForObserver(
         };
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
+        State.ReplayJobId = request.EventObservationState == EventObservationState.Replay ? State.Id.JobId : null;
         State.EventTypes = request.EventTypes.ToArray();
         State.ReaderScope = request.ReaderScope;
         State.StartEventSequenceNumber = request.StartEventSequenceNumber;
@@ -544,7 +545,7 @@ public partial class HandleEventsForObserver(
                                 }
 
                                 if (!await FlushReplayReports()) return ClosedResult();
-                                await _observer.PartitionFailed(partition, lastEventSequenceNumberAttempted, exceptionMessages, exceptionStackTrace, handleEventsException.ToFailureKind());
+                                await ReportPartitionFailure(currentState, partition, lastEventSequenceNumberAttempted, exceptionMessages, exceptionStackTrace, handleEventsException.ToFailureKind());
                                 if (!Advanced(await FlushFromWork()))
                                 {
                                     return ClosedResult();
@@ -1019,7 +1020,7 @@ public partial class HandleEventsForObserver(
                 var lastEventSequenceNumberAttempted = handledEvents[0].Context.SequenceNumber;
                 logger.EventHandlerDisconnected(partition, lastSuccessfullyHandledEventSequenceNumber);
                 if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-                await _observer.PartitionFailed(partition, lastEventSequenceNumberAttempted, [SubscriberDisconnected], string.Empty, FailureKind.Disconnected);
+                await ReportPartitionFailure(currentState, partition, lastEventSequenceNumberAttempted, [SubscriberDisconnected], string.Empty, FailureKind.Disconnected);
                 if (!Advanced(await FlushFromWork()))
                 {
                     return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
@@ -1154,22 +1155,15 @@ public partial class HandleEventsForObserver(
         logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
         var failedAt = lastEventSequenceNumberAttempted.IsActualValue ? lastEventSequenceNumberAttempted : currentState.StartEventSequenceNumber;
         if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        if (eventObserverResult.WebhookGone is { } gone)
-        {
-            await _observer.PartitionFailed(
-                partition,
-                eventObserverResult.FailedAt.IsActualValue ? eventObserverResult.FailedAt : failedAt,
-                eventObserverResult.ExceptionMessages,
-                eventObserverResult.ExceptionStackTrace,
-                FailureKind.Handling,
-                null,
-                null,
-                new PartitionFailureContext(eventObserverResult.FailurePolicy) { WebhookGone = gone });
-        }
-        else
-        {
-            await _observer.PartitionFailed(partition, failedAt, eventObserverResult.ExceptionMessages, eventObserverResult.ExceptionStackTrace, FailureKind.Handling, failurePolicy: eventObserverResult.FailurePolicy);
-        }
+        await ReportPartitionFailure(
+            currentState,
+            partition,
+            eventObserverResult.WebhookGone is not null && eventObserverResult.FailedAt.IsActualValue ? eventObserverResult.FailedAt : failedAt,
+            eventObserverResult.ExceptionMessages,
+            eventObserverResult.ExceptionStackTrace,
+            FailureKind.Handling,
+            eventObserverResult.FailurePolicy,
+            eventObserverResult.WebhookGone);
 
         if (!Advanced(await FlushFromWork()))
         {
@@ -1183,6 +1177,23 @@ public partial class HandleEventsForObserver(
                 eventObserverResult.ExceptionStackTrace)),
             lastSuccessfullyHandledEventSequenceNumber);
     }
+
+    Task ReportPartitionFailure(
+        HandleEventsForObserverState currentState,
+        Key partition,
+        EventSequenceNumber failedAt,
+        IEnumerable<string> messages,
+        string stackTrace,
+        FailureKind kind,
+        WebhookDeliveryFailurePolicy policy = WebhookDeliveryFailurePolicy.Retry,
+        WebhookGoneDelivery? gone = null) =>
+        currentState.ReplayJobId is not null || gone is not null
+            ? _observer.PartitionFailed(partition, failedAt, messages, stackTrace, kind, null, null, new PartitionFailureContext(policy)
+            {
+                WebhookGone = gone,
+                ReplayJobId = currentState.ReplayJobId
+            })
+            : _observer.PartitionFailed(partition, failedAt, messages, stackTrace, kind, failurePolicy: policy);
 
     async Task<JobStepResult> HandlePageDispatchException(AppendedEvent firstEvent, Exception exception)
     {

@@ -59,15 +59,30 @@ public partial class Observer
     /// <param name="jobs">The jobs to inspect.</param>
     /// <returns>The jobs that can be dropped, as a materialized list.</returns>
     /// <remarks>
-    /// Both criteria only ever grow: a job that was never prepared never becomes prepared, and an old episode or
-    /// deferral never becomes current again.
+    /// A job that was never prepared never becomes prepared, and an old episode, deferral or retry token never
+    /// becomes current again.
     /// </remarks>
     List<JobState> RetryJobsThatCanNeverRun(IEnumerable<JobState> jobs) =>
         jobs.Where(job =>
             job.Status == JobStatus.Stopped &&
             job.Request is RetryFailedPartitionRequest request &&
             request.ObserverKey == _observerKey &&
-            (!job.WasEverPrepared() || (request.EpisodeId is not null && !IsCurrentRecovery(request.Key, request.EpisodeId, request.DeferralId)))).ToList();
+            (!job.WasEverPrepared() || IsObsoleteRetryStart(request) ||
+                (request.EpisodeId is not null && !IsCurrentRecovery(request.Key, request.EpisodeId, request.DeferralId)))).ToList();
+
+    bool ExcludeObsoleteRetryStart(IObserverJobRequest candidate)
+    {
+        if (candidate is not RetryFailedPartitionRequest retry || !IsObsoleteRetryStart(retry)) return false;
+        _retryJobSweepRequested = true;
+        if (_retryJobDropBudget is null) SchedulePartitionRecoveryTurn();
+        return true;
+    }
+
+    bool IsObsoleteRetryStart(RetryFailedPartitionRequest request) =>
+        Failures.TryGet(request.Key, out var failure)
+            ? request.RecoveryToken != failure.RetryStart?.Token ||
+                (request.RecoveryToken is null && request.FromSequenceNumber > failure.EffectiveRetryStart)
+            : request.RecoveryToken is not null;
 
     /// <summary>
     /// Drops a bounded number of the retry jobs that can never run, taking from the recovery turn's shared budget.
