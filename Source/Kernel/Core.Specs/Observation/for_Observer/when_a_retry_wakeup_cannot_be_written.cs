@@ -50,7 +50,7 @@ public class when_a_retry_wakeup_cannot_be_written : given.an_observer_with_subs
     {
         // The interval is read on activation.
         _configurationProvider.GetFor(Arg.Any<string>()).Returns(new Configuration.Observers { WriteCoalescingInterval = writeCoalescingInterval });
-        await Crash(keepReminders: true);
+        await Crash();
         await _observer.PartitionFailed(Partition, 42UL, ["Failed"], "stack");
         await _observer.RunWatchdogAsync();
         var canonical = Observer.PartitionReminderName(_failedPartitionsStorage.State.Partitions.Single().Id);
