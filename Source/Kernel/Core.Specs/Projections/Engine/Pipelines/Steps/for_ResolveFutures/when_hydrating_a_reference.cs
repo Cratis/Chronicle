@@ -10,14 +10,14 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures
 public class when_hydrating_a_reference : given.a_resolve_futures_step_over_a_real_grain
 {
     [Fact]
-    public async Task should_distinguish_a_successful_empty_read_from_cancellation()
+    public async Task should_distinguish_a_missing_event_from_cancellation()
     {
         using var cancelled = new CancellationTokenSource();
         var future = ProjectionFutureReference.From(FutureAt(10));
         var cursor = Substitute.For<IEventCursor>();
         _eventSequenceStorage.GetRange(10, 10, cancellationToken: Arg.Any<CancellationToken>()).Returns(cursor);
         cursor.MoveNext().Returns(false);
-        (await new ProjectionFutureHydrator(_eventSequenceStorage).Read(_projection, future)).ShouldBeNull();
+        await Assert.ThrowsAsync<MissingEventForProjectionFuture>(() => new ProjectionFutureHydrator(_eventSequenceStorage).Read(_projection, future));
 
         cursor.MoveNext().Returns(_ =>
         {

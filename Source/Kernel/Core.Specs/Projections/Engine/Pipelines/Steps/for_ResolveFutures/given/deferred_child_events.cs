@@ -6,18 +6,22 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Dynamic;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine.Expressions;
 using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Changes;
@@ -63,7 +67,11 @@ public class deferred_child_events : Specification
         }
     }
 
-    protected async Task<DeferredChildRun> CreateRun(PropertyPath childrenPath, IProjectionFuturesStore futures)
+    protected async Task<DeferredChildRun> CreateRun(
+        PropertyPath childrenPath,
+        IProjectionFuturesStore futures,
+        IClusterReleases? releases = null,
+        IEventGenerationRelease? eventRelease = null)
     {
         EventStoreName eventStore = "event-store";
         EventStoreNamespaceName @namespace = "namespace";
@@ -85,7 +93,8 @@ public class deferred_child_events : Specification
             new ExpandoObjectConverter(formats),
             keyResolvers,
             storage,
-            NullLogger<ProjectionFactory>.Instance);
+            NullLogger<ProjectionFactory>.Instance,
+            eventGenerationRelease: eventRelease);
         var schema = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{
               "id":{"type":"string"},"name":{"type":"string"},"count":{"type":"integer","format":"int64"},
@@ -108,7 +117,15 @@ public class deferred_child_events : Specification
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
             []);
-        var projection = await factory.Create(eventStore, @namespace, Definition(childrenPath), readModel, []);
+        var definition = Definition(childrenPath);
+        EventTypeSchema[] eventTypeSchemas = [];
+        if (eventRelease is not null)
+        {
+            definition = definition with { GenerationDelivery = EventGenerationDelivery.Pinned };
+            eventTypeSchemas = [.. new[] { _childAdded, _emailChanged, _rootCreated }.Select(type => new EventTypeSchema(type, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()))];
+        }
+
+        var projection = await factory.Create(eventStore, @namespace, definition, readModel, eventTypeSchemas);
         var sink = new InMemorySink(readModel, formats);
         var tracker = new ProjectionFuturesTracker();
         var resolve = new ResolveFutures(
@@ -119,16 +136,19 @@ public class deferred_child_events : Specification
             Substitute.For<ICanProtectFutureChangesets>(),
             NullLogger<ResolveFutures>.Instance,
             sequence,
-            sink);
+            sink)
+        {
+            ClusterReleases = releases
+        };
         var save = new SaveChanges(futures, sink, Substitute.For<IChangesetStorage>(), false, NullLogger<SaveChanges>.Instance);
         ICanPerformProjectionPipelineStep[] beforeResolve =
         [
             new ResolveKey(sequence, sink, formats, NullLogger<ResolveKey>.Instance),
             new SetInitialState(sink, NullLogger<SetInitialState>.Instance),
             new HandleEvent(sequence, sink, NullLogger<HandleEvent>.Instance),
-            new StoreFutures(tracker, futures, NullLogger<StoreFutures>.Instance)
+            new StoreFutures(tracker, futures, NullLogger<StoreFutures>.Instance) { ClusterReleases = releases }
         ];
-        var run = new DeferredChildRun(projection, sink, resolve, save, beforeResolve, childrenPath);
+        var run = new DeferredChildRun(projection, sequence, sink, resolve, save, beforeResolve, childrenPath);
         _runs.Add(run);
         return run;
     }
@@ -179,6 +199,7 @@ public class deferred_child_events : Specification
 
     protected sealed class DeferredChildRun(
         IProjection projection,
+        EventSequenceStorage eventLog,
         InMemorySink sink,
         ResolveFutures resolve,
         SaveChanges save,
@@ -186,6 +207,8 @@ public class deferred_child_events : Specification
         PropertyPath childrenPath)
     {
         public IProjection Projection { get; } = projection;
+
+        public EventSequenceStorage EventLog { get; } = eventLog;
 
         public InMemorySink Sink { get; } = sink;
 

@@ -17,10 +17,11 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
     readonly Dictionary<EventSequenceNumber, Task<AppendedEvent?>> _reads = [];
     readonly Dictionary<(EventSequenceNumber, EventType), Task<AppendedEvent?>> _deliveries = [];
 
-    /// <summary>Reads and releases the referenced event, or returns null after a confirmed removal.</summary>
+    /// <summary>Reads and releases the referenced event, or returns null when it was redacted.</summary>
     /// <param name="projection">The projection defining how to release the event.</param>
     /// <param name="future">The reference to hydrate.</param>
-    /// <returns>The released event, if present.</returns>
+    /// <returns>The released event, or null when it was redacted.</returns>
+    /// <exception cref="MissingEventForProjectionFuture">The event is not in the event sequence.</exception>
     internal Task<AppendedEvent?> Read(IProjection projection, ProjectionFuture future)
     {
         var reference = future.Event.Context;
@@ -42,8 +43,9 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
             _reads.Add(reference.SequenceNumber, read);
         }
 
-        var stored = await read;
-        if (stored is null || stored.Context.EventType.Id == GlobalEventTypes.Redaction)
+        // Only a redaction confirms that the event is gone. A missing event may come back, and a removed future cannot.
+        var stored = await read ?? throw new MissingEventForProjectionFuture(reference.SequenceNumber);
+        if (stored.Context.EventType.Id == GlobalEventTypes.Redaction)
         {
             return null;
         }

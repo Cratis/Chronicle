@@ -674,11 +674,11 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     {
         if (_failedFutures.Add(future.Id))
         {
-            _logger.FailedToResolveFuture(exception.GetType().Name, future.Id, future.ProjectionId);
+            _logger.FailedToResolveFuture(exception.GetType().Name, future.Id, future.Event.Context.SequenceNumber, future.ProjectionId);
         }
         else
         {
-            _logger.FutureStillUnresolved(exception.GetType().Name, future.Id, future.ProjectionId);
+            _logger.FutureStillUnresolved(exception.GetType().Name, future.Id, future.Event.Context.SequenceNumber, future.ProjectionId);
         }
     }
 
