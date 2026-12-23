@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Events.Constraints;
@@ -14,6 +15,19 @@ public static class ReindexAdmissionForwarding
 {
     public static void ForwardReindexAdmissionTo(this IGrainFactory grainFactory, IJobsManager jobsManager)
     {
+        var admission = CreateAdmission(jobsManager);
+        grainFactory.GetGrain<IConstraintReindexAdmission>(Arg.Any<string>(), Arg.Any<string?>()).Returns(admission);
+    }
+
+    public static void ForwardReindexAdmissionTo(this IGrainFactory grainFactory, IJobsManager jobsManager, EventSequenceKey key)
+    {
+        var admission = CreateAdmission(jobsManager);
+        string primaryKey = key;
+        grainFactory.GetGrain<IConstraintReindexAdmission>(primaryKey, Arg.Any<string?>()).Returns(admission);
+    }
+
+    static IConstraintReindexAdmission CreateAdmission(IJobsManager jobsManager)
+    {
         var admission = Substitute.For<IConstraintReindexAdmission>();
         admission.Request(Arg.Any<ReindexConstraintsRequest>()).Returns(call =>
         {
@@ -24,6 +38,6 @@ public static class ReindexAdmissionForwarding
                 () => Task.FromResult<IEnumerable<IConstraintDefinition>>([]),
                 NullLogger.Instance).Request(request);
         });
-        grainFactory.GetGrain<IConstraintReindexAdmission>(Arg.Any<string>(), Arg.Any<string?>()).Returns(admission);
+        return admission;
     }
 }
