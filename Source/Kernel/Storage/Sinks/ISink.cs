@@ -138,6 +138,7 @@ public interface ISink
     /// </summary>
     /// <param name="key">Key of the read model to find.</param>
     /// <returns>The primary instance, or null if the key is absent.</returns>
+    /// <exception cref="ReadModelPrimaryIsChanging">Replay promotion prevents a reliable read of the primary container.</exception>
     /// <remarks>This query-side read does not use the projection's replay state or pending bulk writes.</remarks>
     Task<ExpandoObject?> FindInPrimaryOrDefault(Key key);
 
@@ -389,6 +390,7 @@ public interface ISink
     /// <param name="skip">Number of instances to skip.</param>
     /// <param name="take">Number of instances to take.</param>
     /// <returns>Instances ordered by their key within the sink, and the total count.</returns>
+    /// <exception cref="ReadModelPrimaryIsChanging">Replay promotion prevents a reliable read of the primary container.</exception>
     /// <remarks>
     /// Re-reading a page is repeatable while membership stays unchanged. Offset paging does not provide
     /// a consistent walk if instances are inserted or deleted between page reads.
@@ -413,6 +415,7 @@ public interface ISink
     /// <param name="take">Number of instances to take.</param>
     /// <param name="visibility">The <see cref="ReadModelInstanceVisibility"/> to apply.</param>
     /// <returns>Instances ordered by their key within the sink, and the total count.</returns>
+    /// <exception cref="ReadModelPrimaryIsChanging">Replay promotion prevents a reliable read of the primary container.</exception>
     /// <remarks>
     /// The overload without a visibility is the <see cref="ReadModelInstanceVisibility.InitializedOnly"/> contract. The default
     /// implementation ignores the visibility so that a sink written against the previous contract keeps compiling.

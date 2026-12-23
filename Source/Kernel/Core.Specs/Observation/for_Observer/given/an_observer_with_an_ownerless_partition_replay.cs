@@ -94,19 +94,20 @@ public class an_observer_with_an_ownerless_partition_replay : an_observer_with_s
             OwnershipEpoch = 1UL
         };
 
-    protected void GivenAnEarlierFailureAt(EventSequenceNumber sequenceNumber, ReplayEpoch? replayEpoch = null)
+    protected void GivenAnEarlierFailureAt(EventSequenceNumber sequenceNumber, ReplayEpoch? replayEpoch = null, string message = "earlier")
     {
         var failures = new FailedPartitions();
-        var failure = failures.RegisterAttempt(_partition, sequenceNumber, ["earlier"], string.Empty);
+        var failure = failures.RegisterAttempt(_partition, sequenceNumber, [message], string.Empty);
         failure.ReplayEpoch = replayEpoch;
         _failedPartitionsStorage.State = failures;
     }
 
-    protected JobState DispatchedReplayJob(JobId jobId, bool allEventTypes = true) =>
+    protected JobState DispatchedReplayJob(JobId jobId, bool allEventTypes = true, DateTimeOffset? created = null) =>
         new()
         {
             Id = jobId,
             Status = JobStatus.Failed,
+            Created = created ?? DateTimeOffset.UtcNow.AddMinutes(1),
             Request = ReplayRequest() with { ReplaysAllEventTypes = allEventTypes },
             StatusChanges = [new() { Status = JobStatus.StartingSteps }]
         };

@@ -225,6 +225,19 @@ public partial class ReplayObserver(
         }
 
         await EnsureReplaySupported();
+        try
+        {
+            if (!await CheckRecovery())
+            {
+                return false;
+            }
+        }
+        catch (Exception exception) when (exception is GenerationInitializationReplayNotSupported or ReplayResumeHeld)
+        {
+            WarnReplayHeld(exception);
+            return false;
+        }
+
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
         if (!await observer.IsSubscribed())
         {
@@ -255,9 +268,24 @@ public partial class ReplayObserver(
     /// </para>
     /// </remarks>
     /// <exception cref="ObserverDidNotEnterReplay">The observer did not enter replay with this job.</exception>
+    /// <exception cref="ReplayResumeHeld">The replay is held because its context cannot be verified.</exception>
+    /// <exception cref="InterruptedReplayMustStartAgain">The replay was failed so it can start again with a new job.</exception>
     protected override async Task OnBeforeResumingJobSteps()
     {
         await EnsureReplaySupported();
+        try
+        {
+            if (!await CheckRecovery())
+            {
+                throw new InterruptedReplayMustStartAgain(JobId);
+            }
+        }
+        catch (Exception exception) when (exception is GenerationInitializationReplayNotSupported or ReplayResumeHeld)
+        {
+            WarnReplayHeld(exception);
+            throw;
+        }
+
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
         var observerState = await observer.GetState();
         if (observerState.RunningState != ObserverRunningState.Replaying)
@@ -269,7 +297,17 @@ public partial class ReplayObserver(
             }
         }
 
-        await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
+        try
+        {
+            await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
+        }
+        catch (Exception exception) when (ObserverService.RebuildsReadModel(State.ObserverDetails) && exception is not OperationCanceledException)
+        {
+            WarnReplayHeld(exception);
+            throw;
+        }
+
+        _lastHeldWarning = null;
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
@@ -284,7 +322,7 @@ public partial class ReplayObserver(
     /// <inheritdoc/>
     protected override async Task OnStepCompletedOrStopped(JobStepId jobStepId, JobStepResult result)
     {
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value));
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), replayJobId: JobId);
         State.HandleResult(result, jsonSerializerOptions);
         var handled = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
         if (handled?.LastHandledEventSequenceNumber.IsActualValue == true)

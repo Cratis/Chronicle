@@ -411,7 +411,8 @@ public partial class Observer(
     public Task<bool> IsObserverQuarantined() => Task.FromResult(IsQuarantined);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<Key>> GetFailedPartitionKeys() => Task.FromResult(Failures.Partitions.Select(p => p.Partition));
+    public Task<IEnumerable<Key>> GetFailedPartitionKeys() =>
+        Task.FromResult<IEnumerable<Key>>([.. Failures.Partitions.Select(p => p.Partition).Union(UnsettledCatchUps())]);
 
     /// <inheritdoc/>
     public async Task ClearObserverQuarantine()
@@ -738,9 +739,20 @@ public partial class Observer(
         // What storage holds is unknown until the next activation reads it, so no reminder is released or acted on.
         if (_retirementClearingFailed) return;
 
-        if (!KeyOwnsDefinition || !_observerExists)
+        if (!HasReminderOwner())
         {
-            await UnregisterReminderNamed(reminderName);
+            await _alertMutationLock.WaitAsync();
+            try
+            {
+                if (!_retirementClearingFailed && !HasReminderOwner())
+                {
+                    await UnregisterReminderNamed(reminderName);
+                }
+            }
+            finally
+            {
+                _alertMutationLock.Release();
+            }
             return;
         }
 
@@ -770,21 +782,7 @@ public partial class Observer(
             return;
         }
 
-        if (!Failures.Partitions.Any(_ => IsRetryReminderFor(_, reminderName) && _.Deferral is not null))
-        {
-            await UnregisterReminderNamed(reminderName);
-        }
-
-        if (CannotRecoverFromReminder())
-        {
-            return;
-        }
-
-        // Accept raw names registered by main as well as bounded episode-specific retry names.
-        foreach (var partition in Failures.Partitions.Where(partition => IsRetryReminderFor(partition, reminderName)))
-        {
-            await StartRecoverJobForFailedPartition(partition);
-        }
+        await ReceivePartitionRetryReminder(reminderName);
     }
 
     /// <summary>
@@ -935,9 +933,8 @@ public partial class Observer(
         }
     }
 
-    static bool IsRetryReminderFor(FailedPartition partition, string reminderName) =>
-        !partition.IsQuarantined &&
-        (PartitionReminderName(partition.Id) == reminderName || partition.Partition.ToString() == reminderName);
+    static bool IsNamedByRetryReminder(FailedPartition partition, string reminderName) =>
+        PartitionReminderName(partition.Id) == reminderName || partition.Partition.ToString() == reminderName;
 
     static void ThrowIfPinsMultipleGenerations(IEnumerable<EventType> eventTypes)
     {
@@ -1039,8 +1036,6 @@ public partial class Observer(
     }
 
     bool CannotWriteState() => _disposed || _stateWritingSuspended || !HasWritableSnapshot || !KeyOwnsDefinition;
-
-    bool CannotRecoverFromReminder() => IsRetired || _removed || IsQuarantined || !_subscription.IsSubscribed;
 
     void ResetRecoveryFlagsForEntering(IState<ObserverState> state)
     {
@@ -1639,6 +1634,7 @@ public partial class Observer(
 
     async Task UnregisterReminderNamed(string reminderName)
     {
+        if (reminderName == FailedPartitionWakeupReminderName) _failedPartitionWakeup = null;
         var reminder = await this.GetReminder(reminderName);
         if (reminder is not null)
         {

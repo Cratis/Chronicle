@@ -168,6 +168,7 @@ public class ReplayObserverPartition(
         // The observer is always told the replay is over, even when it handled nothing - a replay that read only
         // events the observer's filters exclude still has to stop holding back live delivery for the partition.
         var (handled, scanned, replayedEventTypes) = await CoverageToReport(observer, Request, State);
+        await PersistReplayProof();
         await observer.PartitionReplayed(Request, Request.Key, handled, scanned, replayedEventTypes, JobId);
     }
 
@@ -182,8 +183,12 @@ public class ReplayObserverPartition(
     /// <inheritdoc/>
     protected override async Task OnStepCompletedOrStopped(JobStepId jobStepId, JobStepResult result)
     {
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), Request.ToSequenceNumber == EventSequenceNumber.Max ? null : Request.ToSequenceNumber);
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), Request.ToSequenceNumber == EventSequenceNumber.Max ? null : Request.ToSequenceNumber, replayJobId: JobId);
         State.HandleResult(result, jsonSerializerOptions);
+        var completed = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
+        State.AllReadEventsAcknowledged = completed is { AllReadEventsAcknowledged: true, EventTypesRead: not null };
+        State.EventTypesRead = completed?.EventTypesRead ?? [];
+        State.FiltersApplied = completed?.FiltersApplied;
     }
 
     /// <inheritdoc/>
@@ -275,6 +280,16 @@ public class ReplayObserverPartition(
             // Without a known held-back position or proof of full coverage, catch-up must start at First.
             return (EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable);
         }
+    }
+
+    async Task PersistReplayProof()
+    {
+        if (!State.AllReadEventsAcknowledged || !Request.ReplaysAllEventTypes) return;
+        if (Request.FromSequenceNumber != EventSequenceNumber.First || Request.ToSequenceNumber != EventSequenceNumber.Max) return;
+
+        // Persist the step's proof before reporting. If the write fails, the replay still ends but the observer keeps
+        // the failure without stored proof.
+        await WriteState();
     }
 
     async Task ClearAppliedPartition()

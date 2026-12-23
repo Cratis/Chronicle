@@ -15,9 +15,11 @@ public class when_the_watchdog_runs_after_the_replay_failure_was_counted_but_not
         .Setup(registry => registry.RegisterOrUpdateReminder(It.IsAny<GrainId>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()))
         .Returns((GrainId _, string name, TimeSpan _, TimeSpan _) =>
         {
-            if (!Failed.Any(_ => Observer.PartitionReminderName(_.Id) == name)) return Task.FromResult(new Mock<IGrainReminder>().Object);
+            // The failure is stored when either its own reminder or the shared wakeup is registered, so both have to fail.
+            var isOwnReminder = Failed.Any(_ => Observer.PartitionReminderName(_.Id) == name);
+            if (!isOwnReminder && name != Observer.FailedPartitionWakeupReminderName) return Task.FromResult(new Mock<IGrainReminder>().Object);
             if (!_remindersAreAvailable) return Task.FromException<IGrainReminder>(new InvalidOperationException("reminders unavailable"));
-            _reminderName = name;
+            if (isOwnReminder) _reminderName = name;
             return Task.FromResult(new Mock<IGrainReminder>().Object);
         });
 

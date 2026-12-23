@@ -90,6 +90,7 @@ public class FailedPartitions
     /// <param name="messages">Collection of messages associated with the error.</param>
     /// <param name="stackTrace">The stack trace associated with the error.</param>
     /// <param name="kind">What kind of thing went wrong on the attempt.</param>
+    /// <param name="coversRetryStart">Whether the run that failed covered the current retry start.</param>
     /// <returns>A <see cref="FailedPartition"/> instance.</returns>
     /// <remarks>
     /// An attempt that fails at a later event than the previous attempt did made progress, and starts a new retry
@@ -101,7 +102,8 @@ public class FailedPartitions
         EventSequenceNumber sequenceNumber,
         IEnumerable<string> messages,
         string stackTrace,
-        FailureKind kind = FailureKind.Unknown)
+        FailureKind kind = FailureKind.Unknown,
+        bool coversRetryStart = false)
     {
         if (!TryGet(partition, out var failure))
         {
@@ -113,7 +115,12 @@ public class FailedPartitions
             Add(failure);
         }
 
-        if (AdvancedSincePreviousAttempt(failure, sequenceNumber))
+        var oldStart = failure.EffectiveRetryStart;
+        var retryFrom = sequenceNumber.IsActualValue && (coversRetryStart || !oldStart.IsActualValue || sequenceNumber < oldStart)
+            ? sequenceNumber
+            : oldStart;
+        if (AdvancedSincePreviousAttempt(failure, sequenceNumber) ||
+            (coversRetryStart && oldStart.IsActualValue && retryFrom > oldStart))
         {
             // The partition moved forward since the last attempt, so it is not stuck: the attempt starts a new retry
             // budget instead of spending the old one. A partition failing on the same event keeps counting.
@@ -129,6 +136,7 @@ public class FailedPartitions
             Kind = kind
         });
 
+        failure.RetryStart = new(retryFrom, Guid.NewGuid());
         return failure;
     }
 
@@ -317,8 +325,10 @@ public class FailedPartitions
     /// <param name="Hold">The hold.</param>
     /// <param name="Deferral">The deferral.</param>
     /// <param name="ReplayEpoch">The replay epoch.</param>
+    /// <param name="ReplayUpTo">The last event sequence number the replay covers.</param>
     /// <param name="WebhookDisposition">The webhook failure disposition.</param>
     /// <param name="WebhookRecoveryId">The webhook recovery identifier.</param>
+    /// <param name="RetryStart">The retry start and token.</param>
     sealed record Snapshot(
         Key Partition,
         ObserverId ObserverId,
@@ -333,8 +343,10 @@ public class FailedPartitions
         FailedPartitionHold? Hold,
         PartitionDeferral? Deferral,
         ReplayEpoch? ReplayEpoch,
+        EventSequenceNumber? ReplayUpTo,
         WebhookFailureDisposition? WebhookDisposition,
-        Guid? WebhookRecoveryId)
+        Guid? WebhookRecoveryId,
+        FailedPartitionRetryStart? RetryStart)
     {
         internal static Snapshot Of(FailedPartition failedPartition) => new(
             failedPartition.Partition,
@@ -350,8 +362,10 @@ public class FailedPartitions
             failedPartition.Hold,
             failedPartition.Deferral,
             failedPartition.ReplayEpoch,
+            failedPartition.ReplayUpTo,
             failedPartition.WebhookDisposition,
-            failedPartition.WebhookRecoveryId);
+            failedPartition.WebhookRecoveryId,
+            failedPartition.RetryStart);
 
         internal bool Matches(FailedPartition failedPartition) => Equals(Of(failedPartition));
     }

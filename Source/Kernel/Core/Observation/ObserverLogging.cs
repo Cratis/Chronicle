@@ -101,6 +101,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Recovery job for partition {Partition} did not start: {Reason}")]
     internal static partial void FailedPartitionRetryDidNotStart(this ILogger<Observer> logger, Key partition, string reason);
 
+    [LoggerMessage(LogLevel.Warning, "Older failed attempts may be missing for partition {Partition}. Retry starts at the earliest retained position; replay the partition if events were skipped")]
+    internal static partial void LegacyRetryStartMayBeIncomplete(this ILogger<Observer> logger, Key partition);
+
     [LoggerMessage(LogLevel.Warning, "Skipping recovery of partition {Partition} — already exceeded max retry attempts ({AttemptCount}/{MaxRetryAttempts}). Partition requires manual intervention or server restart to retry")]
     internal static partial void SkippingRecoveryMaxAttemptsExceeded(this ILogger<Observer> logger, Key partition, int attemptCount, int maxRetryAttempts);
 
@@ -176,6 +179,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Restored the retry reminders of {Count} failed partitions whose follow-up write was lost")]
     internal static partial void FailedPartitionRetryWakeupsRestored(this ILogger<Observer> logger, int count);
 
+    [LoggerMessage(LogLevel.Warning, "Could not confirm a retry wakeup write for failed partition episode {Episode}: {ErrorType}")]
+    internal static partial void RetryWakeupWriteFailed(this ILogger<Observer> logger, FailedPartitionId episode, string errorType);
+
     [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} position {Cursor} is ahead of the confirmed tail {ConfirmedTail} of event sequence {EventSequenceId}; expected next {ExpectedNext}. Holding delivery in quarantine; the log may have been restored or truncated. Clear the quarantine to continue from {ExpectedNext}, then replay if the sink reflects events no longer in the log")]
     internal static partial void CursorAheadOfConfirmedTail(this ILogger<Observer> logger, ObserverId observerId, EventSequenceId eventSequenceId, EventSequenceNumber cursor, EventSequenceNumber confirmedTail, EventSequenceNumber expectedNext);
 
@@ -193,6 +199,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Information, "Recovery of failing partition {Partition} deferred to partition replay")]
     internal static partial void RecoveryDeferredToPartitionReplay(this ILogger<Observer> logger, Key partition);
+
+    [LoggerMessage(LogLevel.Information, "Keeping the failure of partition {Partition}; the retry that succeeded was started for an earlier failure and does not cover it")]
+    internal static partial void OutdatedRetryDidNotRecoverPartition(this ILogger<Observer> logger, Key partition);
 
     [LoggerMessage(LogLevel.Debug, "Failing partition {Partition} has partially recovered. Last successfully handled event was {LastEventSequenceNumber}")]
     internal static partial void FailingPartitionPartiallyRecovered(this ILogger<Observer> logger, Key partition, EventSequenceNumber lastEventSequenceNumber);
@@ -220,6 +229,24 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is catching up events and cannot accept new events to handle")]
     internal static partial void PartitionCatchingUpCannotHandleNewEvents(this ILogger<Observer> logger, Key partition);
+
+    [LoggerMessage(LogLevel.Error, "The catch-up of partition {Partition} has no outstanding job and no reliable position to continue from (its claim names {ClaimPosition}, which can be too late). The partition is recorded as failed; replay it to handle all its events")]
+    internal static partial void OwnerlessCatchUpHasNoReliablePosition(this ILogger<Observer> logger, Key partition, EventSequenceNumber claimPosition);
+
+    [LoggerMessage(LogLevel.Warning, "Keeping {Held} partitions held for a catch-up without an outstanding job, because what they have to continue from could not be read. The next routing tries again")]
+    internal static partial void KeepingOwnerlessCatchUpHolds(this ILogger<Observer> logger, int held);
+
+    [LoggerMessage(LogLevel.Warning, "Settling partitions held for a catch-up without an outstanding job failed. They stay held and the next routing tries again")]
+    internal static partial void SettlingOwnerlessCatchUpsFailed(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} releases partition {Partition}, which its observer-wide catch-up had registered, because that catch-up has no outstanding job. Catch-up starts again from the shared cursor; events of the partition before that cursor that were not handled are not delivered")]
+    internal static partial void ReleasingHoldRegisteredByObserverCatchUp(this ILogger<Observer> logger, ObserverId observerId, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read job {JobId} that replayed partition {Partition}, so the partition stays failed. Replay it again")]
+    internal static partial void FailedReadingReplayJobForFailureWithoutPosition(this ILogger<Observer> logger, Exception exception, Key partition, JobId jobId);
+
+    [LoggerMessage(LogLevel.Warning, "The replay did not prove coverage of the current failure for partition {Partition}. The partition stays failed and needs another full replay")]
+    internal static partial void PartitionNeedsAnotherFullReplay(this ILogger<Observer> logger, Key partition);
 
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is not starting catch up job because it is a failing partition")]
     internal static partial void PartitionToCatchUpIsFailing(this ILogger<Observer> logger, Key partition);

@@ -49,7 +49,7 @@ public sealed class FailedPartitionEqualityComparer :
         SameRecoveryCursor(x, y) && SameRetryBudget(x, y);
 
     static bool SameRecoveryCursor(Concepts.Observation.FailedPartition x, Concepts.Observation.FailedPartition y) =>
-        x.RecoveryCursor == y.RecoveryCursor && x.RecoveryOwner == y.RecoveryOwner && x.Hold == y.Hold;
+        x.RecoveryCursor == y.RecoveryCursor && x.RecoveryOwner == y.RecoveryOwner && x.Hold == y.Hold && x.RetryStart == y.RetryStart;
 
     static bool SameRetryBudget(Concepts.Observation.FailedPartition x, Concepts.Observation.FailedPartition y) =>
         x.WebhookRecoveryId == y.WebhookRecoveryId && Equals(x.ReplayEpoch, y.ReplayEpoch) && x.ReplayUpTo == y.ReplayUpTo && x.AttemptsBeforeBudgetReset == y.AttemptsBeforeBudgetReset && x.Deferral == y.Deferral;

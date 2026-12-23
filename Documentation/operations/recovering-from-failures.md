@@ -23,6 +23,7 @@ Resolve the cause before restarting processing. A transient dependency failure m
 | One partition's state needs rebuilding | [Replay partition](/cli/chronicle/observers/#replay-partition) | Processes that partition's history from its first event. Other partitions are not rebuilt. |
 | A logic change requires rebuilding all partitions | [Full observer replay](/cli/chronicle/observers/#replay) | Processes history across the observer. The wider scope can repeat work that was already correct. |
 | A partition has exhausted its retry budget | [Clear partition quarantine](/cli/chronicle/observers/#clear-partition-quarantine) | Resets its retry budget, keeps attempt history and, by default, starts a retry. It does not repair state. |
+| A partition failed because its catch-up stopped and Chronicle has no reliable position to continue from | [Replay partition](/cli/chronicle/observers/#replay-partition) | Processes the whole partition, including the events that were missed. The failure clears only if the replay recorded that it covered the full partition. Chronicle refuses to retry it or clear its quarantine, because neither handles the missed events. |
 | The observer itself is quarantined | [Clear observer quarantine](/cli/chronicle/observers/#clear-quarantine) | Lets the observer resume, but leaves individually quarantined partitions quarantined. |
 
 For several failed partitions with the same resolved cause, [`retry-failed-partitions`](/cli/chronicle/observers/#retry-failed-partitions) requests recovery together. It requires Chronicle 19.80.0 or later and returns before recovery finishes. Inspect the remaining failures rather than treating the command result as completion.
@@ -31,6 +32,21 @@ Every operator command that changes an observer - replay, retry-failed-partition
 
 Clearing partition quarantine requires Chronicle 19.29.0 or later. Use `--no-retry` if you want to clear it without requesting an immediate retry. Clearing either level of quarantine does not fix the cause. If both levels are quarantined, release the observer first, then address its partitions.
 
+### Partitions reported as failed after an upgrade
+
+**Use a stop-start upgrade across this boundary.** Stop all older Chronicle silos before starting the new version. Older silos may clear the persisted quarantine for a lost partition catch-up without replaying the missed events. Do not use a rolling upgrade across this boundary until mixed-version behavior has been verified.
+
+After upgrading directly from an older version, a partition can be listed as failed because its catch-up stopped and Chronicle has no reliable position to continue from. This concerns only state that was saved while a catch-up was unfinished:
+
+- Before 19.124.0: any partition that an observer catch-up was holding when Chronicle stopped.
+- Before 19.124.0: a partition whose own catch-up had failed, was lost or had not started its work yet. One that was stopped while running continues after the upgrade.
+
+To avoid this, let running catch-ups finish before you stop the old version. Otherwise, [replay each listed partition](/cli/chronicle/observers/#replay-partition). The replay handles all events of that partition again, so a reactor can repeat its side effects. Chronicle refuses to retry the partition or clear its quarantine, because neither handles the missed events.
+
+A replay can complete without clearing the failure if it did not record proof of full coverage, for example if it resumed from a checkpoint. The failure also stays if the observer's event types or filters changed while the replay ran and the replay does not cover what the observer reads now. If the partition is still listed as failed and the log says it needs another full replay, start a new replay of the whole partition.
+
+An observer that can not be replayed has only one way out: the `ClearFailedPartitions` operation. It discards every failure recorded for that observer, in all its partitions, including their attempt history and pending retries. Nothing is delivered again, so the missed events, and any other event those partitions failed on, stay unhandled. Write down the listed failures before you use it.
+
 ### Replay and side effects
 
 Both retry and replay can deliver an event that a handler has seen before. Make external effects idempotent: processing the same delivery again must not create an unintended duplicate, such as a second payment or notification. A handler can finish an external call and then fail before Chronicle records its progress. [Delivery identity](/chronicle/reactors/delivery-identity/) explains how to recognize that repeated delivery.
@@ -38,6 +54,14 @@ Both retry and replay can deliver an event that a handler has seen before. Make 
 Replay has an additional boundary: only replayable observers can replay, and reactor replay rules determine which handler runs. In the .NET client, `[OnceOnly]` on a reactor class makes the whole reactor non-replayable; on a method it excludes that handler during replay. A `[Replay]` handler can provide different behavior for replayed events. Neither attribute prevents duplicate work during an ordinary failed-partition retry. See [Once only](/chronicle/reactors/once-only/) and [Replay](/chronicle/reactors/replay/).
 
 For a projection, a full replay rebuilds the read model. Projections with `Global` or `Both` scope reject namespace-local replay because their read-model storage is shared across namespaces and needs a coordinated rebuild. For supported replays, follow [Rebuild a read model](/chronicle/scenarios/rebuild-a-read-model/), then check the job result and the resulting data. Request acceptance is not evidence that the rebuild has completed.
+
+### Interrupted full replays
+
+A projection or reducer replay does not start over in the same job. If Chronicle can establish from the complete saved plan that none of the steps started, and a replacement is allowed to start, it marks the interrupted job `Failed`. The observer can then start a fresh job. If a step may have started, the existing job can resume only with its replay context. Missing or unreadable context leaves the job held rather than starting a second rebuild. Starting a replacement can also be blocked while projection-generation initialization is in progress.
+
+Chronicle warns when it first holds the job and then at most once an hour while the job stays active. Inspect the warning and the recorded job and step states with [`jobs get`](/cli/chronicle/jobs/). A `Stopped` status does not establish that all earlier work has finished. Before removing a held job, stop or restart every silo that ran it. Removing the job alone does not drain its work.
+
+The stored step check is not a dispatch barrier. A start call already in flight can reach a step after the check. Generation initialization can also begin between the replacement check and the new job's admission check. Neither window is bounded by the observer watchdog interval.
 
 ## From application code
 

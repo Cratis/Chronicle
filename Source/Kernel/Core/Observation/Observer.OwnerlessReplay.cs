@@ -268,7 +268,7 @@ public partial class Observer
         }
 
         var resumeAt = Definition.Type == ObserverType.Projection ? await NextAfterCheckpoint(job.Id, state) : EventSequenceNumber.First;
-        await RepairUnfinishedReplay(partition, epoch, (replayEpoch, request), resumeAt);
+        await RepairUnfinishedReplay(partition, epoch, new(job.Id, replayEpoch, request, job.Created), resumeAt);
     }
 
     async Task<EventSequenceNumber> NextAfterCheckpoint(JobId jobId, JobStateWithLastHandledEvent job)
@@ -291,7 +291,7 @@ public partial class Observer
         return checkpoint.IsActualValue ? checkpoint.Next() : EventSequenceNumber.First;
     }
 
-    async Task RepairUnfinishedReplay(Key partition, ulong? epoch, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job, EventSequenceNumber projectionResumeAt)
+    async Task RepairUnfinishedReplay(Key partition, ulong? epoch, StoredReplay? job, EventSequenceNumber projectionResumeAt)
     {
         if (Definition.Type == ObserverType.Reducer)
         {
@@ -308,7 +308,7 @@ public partial class Observer
         }
     }
 
-    async Task RepairUnfinishedReducerReplay(Key partition, ulong? epoch, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
+    async Task RepairUnfinishedReducerReplay(Key partition, ulong? epoch, StoredReplay? job)
     {
         var eventStore = storage.GetEventStore(_observerKey.EventStore);
         var rehearsal = BranchScope.TryParse(_observerKey.Namespace, out var scope) && scope.IsRehearsal;
@@ -378,7 +378,7 @@ public partial class Observer
         return others.FirstOrDefault(_ => _ != _observerKey.ObserverId.Value);
     }
 
-    async Task FailThenRemoveOwnerlessReplayHold(Key partition, ulong? epoch, EventSequenceNumber resumeAt, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
+    async Task FailThenRemoveOwnerlessReplayHold(Key partition, ulong? epoch, EventSequenceNumber resumeAt, StoredReplay? job)
     {
         // Without a stored job the failure carries no replay epoch, so only this activation knows it was already counted.
         if (epoch is not null &&
@@ -404,7 +404,12 @@ public partial class Observer
         var attemptBefore = LastAttemptOn(partition);
         try
         {
-            await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, new PartitionFailureContext(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo));
+            var context = new PartitionFailureContext(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo)
+            {
+                RecoveryToken = RetryStartReplayedBy(partition, job),
+                ReplayJobId = job?.Id
+            };
+            await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, context);
         }
         finally
         {
@@ -421,6 +426,25 @@ public partial class Observer
 
         await RemoveOwnerlessReplayHold(partition);
     }
+
+    /// <summary>
+    /// Gets the token of the retry start a stored replay job replayed past.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="job">The stored job, if there is one.</param>
+    /// <returns>The token, or null when nothing proves that the replay covered it.</returns>
+    /// <remarks>
+    /// Without it the retry goes back to the earlier failure and handles events the replay already handled. Only a replay
+    /// of every event from the first, created after the failure was last recorded, is known to have covered it.
+    /// </remarks>
+    Guid? RetryStartReplayedBy(Key partition, StoredReplay? job) =>
+        job is { Request: { ReplaysAllEventTypes: true } request } &&
+        request.FromSequenceNumber == EventSequenceNumber.First &&
+        Failures.TryGet(partition, out var failure) &&
+        failure.LastAttempt.Occurred <= job.Created &&
+        (failure.Deferral is not { } deferral || deferral.Since <= job.Created)
+            ? failure.RetryStart?.Token
+            : null;
 
     FailedPartitionAttempt? LastAttemptOn(Key partition) => Failures.TryGet(partition, out var failure) ? failure.Attempts.LastOrDefault() : null;
 
@@ -447,7 +471,8 @@ public partial class Observer
     /// </remarks>
     async Task StoreFailureThenRemoveOwnerlessReplayHold(Key partition, Concepts.Observation.FailedPartition failure)
     {
-        if (!failure.IsQuarantined) await RegisterRetryReminder(failure);
+        // Only a replay can recover a lost catch-up, so it gets no retry.
+        if (CanBeRetried(failure)) await RegisterRetryReminder(failure);
         await failures.WriteStateAsync();
         await RemoveOwnerlessReplayHold(partition);
     }
@@ -472,6 +497,8 @@ public partial class Observer
                     ObserverType = Definition.Type,
                     ChangeId = "held-partition-without-read-model-position"
                 });
+
+    sealed record StoredReplay(JobId Id, ReplayEpoch Epoch, ReplayObserverPartitionRequest Request, DateTimeOffset Created);
 
     sealed record ReplayHold(ulong? Epoch, EventSequenceNumber? HeldBackFrom = null)
     {

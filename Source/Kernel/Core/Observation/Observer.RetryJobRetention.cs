@@ -59,15 +59,21 @@ public partial class Observer
     /// <param name="jobs">The jobs to inspect.</param>
     /// <returns>The jobs that can be dropped, as a materialized list.</returns>
     /// <remarks>
-    /// Both criteria only ever grow: a job that was never prepared never becomes prepared, and an old episode or
-    /// deferral never becomes current again.
+    /// A job that was never prepared never becomes prepared, and an old episode, deferral or retry token never
+    /// becomes current again.
     /// </remarks>
     List<JobState> RetryJobsThatCanNeverRun(IEnumerable<JobState> jobs) =>
         jobs.Where(job =>
             job.Status == JobStatus.Stopped &&
             job.Request is RetryFailedPartitionRequest request &&
             request.ObserverKey == _observerKey &&
-            (!job.WasEverPrepared() || (request.EpisodeId is not null && !IsCurrentRecovery(request.Key, request.EpisodeId, request.DeferralId)))).ToList();
+            (!job.WasEverPrepared() || IsObsoleteRetryStart(request) ||
+                (request.EpisodeId is not null && !IsCurrentRecovery(request.Key, request.EpisodeId, request.DeferralId)))).ToList();
+
+    bool IsObsoleteRetryStart(RetryFailedPartitionRequest request) =>
+        Failures.TryGet(request.Key, out var failure)
+            ? !CoversRetryStart(failure, request.FromSequenceNumber, request.RecoveryToken)
+            : request.RecoveryToken is not null;
 
     /// <summary>
     /// Drops a bounded number of the retry jobs that can never run, taking from the recovery turn's shared budget.
@@ -135,7 +141,7 @@ public partial class Observer
         var backoff = TimeSpan.FromTicks(Math.Min(MaxRetryWithoutJobDelay.Ticks, _firstRetryWithoutJobDelay.Ticks * (1L << Math.Min(retries - 1, 20))));
         var normalDelay = failure.Deferral is { } deferral ? deferral.Until - DateTimeOffset.UtcNow : GetNextRetryDelay(failure, await GetRetryConfiguration());
         var delay = normalDelay > backoff ? normalDelay : backoff;
-        await this.RegisterOrUpdateReminder(PartitionReminderName(failure.Id), delay, GetRetryReminderPeriod(delay));
+        await RegisterPartitionRetryWakeup(failure.Id, delay);
     }
 
     async Task<bool> DropRetryJob(JobState job)

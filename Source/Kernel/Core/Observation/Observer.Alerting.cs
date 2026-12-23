@@ -92,6 +92,7 @@ public partial class Observer
         _metrics?.Dispose();
         _coalescedWriteTimer?.Dispose();
         _shortCatchUpRetryTimer?.Dispose();
+        _ownerlessCatchUpTimer?.Dispose();
         _subscriptionRecoveryAfterLeaveTimer?.Dispose();
         _owedWakeTimer?.Dispose();
         _ownerlessReplayTimer?.Dispose();

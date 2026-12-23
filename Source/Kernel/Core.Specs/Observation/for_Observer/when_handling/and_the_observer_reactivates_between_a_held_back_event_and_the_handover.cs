@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 
@@ -16,18 +17,22 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 /// </summary>
 public class and_the_observer_reactivates_between_a_held_back_event_and_the_handover : given.an_observer_with_skip_detection
 {
+    readonly JobId _catchUpJob = JobId.New();
     Cratis.Chronicle.Storage.Observation.HeldBackPartition[] _persistedBeforeCrash;
     Cratis.Chronicle.Storage.Observation.HeldBackPartition[] _seededAfterCrash;
 
-    void Establish()
+    async Task Establish()
     {
         PersistStartedPartitionCatchUps();
         _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = 5UL };
+        _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
+            .Returns(Result<JobId, StartJobError>.Success(_catchUpJob));
+        await _observer.CatchUp();
     }
 
     async Task Because()
     {
-        await _observer.RegisterCatchingUpPartitions(["A", "B"]);
+        await _observer.RegisterCatchingUpPartitions(_catchUpJob, _stateStorage.State.ObserverWideClaim!.Epoch.Value, ["A", "B"], preparingSteps: true);
         await _observer.Handle("B", [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 10UL)]);
         _persistedBeforeCrash = _stateStorage.State.HeldBackDeliveries?.ToArray();
         await Crash();

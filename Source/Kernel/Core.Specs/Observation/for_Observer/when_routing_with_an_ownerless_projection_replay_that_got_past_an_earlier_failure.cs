@@ -23,4 +23,5 @@ public class when_routing_with_an_ownerless_projection_replay_that_got_past_an_e
     Task Because() => RouteAndRepair();
 
     [Fact] void should_move_the_failure_past_what_was_replayed() => Failed.Single().LastAttempt.SequenceNumber.ShouldEqual((EventSequenceNumber)48UL);
+    [Fact] void should_retry_from_after_what_was_replayed() => Failed.Single().EffectiveRetryStart.ShouldEqual((EventSequenceNumber)48UL);
 }
