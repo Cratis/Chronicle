@@ -727,6 +727,13 @@ public partial class EventSequence(
         };
     }
 
+    static bool IsTemporaryKeyFenceFailure(Exception exception) => exception switch
+    {
+        SchemaMetadataActionFailed { InnerException: { } cause } => IsTemporaryKeyFenceFailure(cause),
+        EncryptionKeyFenceUnavailable { IsTemporary: true } or EncryptionKeyStorageUnavailable { IsTemporary: true } => true,
+        _ => false
+    };
+
     /// <summary>
     /// Creates the namespace when it does not exist yet. Every append path calls it, so the first append is what brings a
     /// namespace into being, never an activation.
@@ -1251,13 +1258,6 @@ public partial class EventSequence(
             return IsTemporaryKeyFenceFailure(ex) ? AppendResult.Failed(correlationId, [AppendError.EncryptionKeyFenceUnavailable]) : failed;
         }
     }
-
-    static bool IsTemporaryKeyFenceFailure(Exception exception) => exception switch
-    {
-        SchemaMetadataActionFailed { InnerException: { } cause } => IsTemporaryKeyFenceFailure(cause),
-        EncryptionKeyFenceUnavailable { IsTemporary: true } or EncryptionKeyStorageUnavailable { IsTemporary: true } => true,
-        _ => false
-    };
 
     /// <summary>
     /// Validates the constraints of a prepared event.

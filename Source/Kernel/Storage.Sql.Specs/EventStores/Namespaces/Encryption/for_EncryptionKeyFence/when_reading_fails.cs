@@ -43,7 +43,7 @@ public class when_reading_fails() : for_EncryptionKeyStorage.given.a_key_store(S
     static bool TemporaryIn(Exception failure)
     {
         failure.ShouldBeOfExactType<EncryptionKeyFenceUnavailable>();
-        return ((EncryptionKeyFenceUnavailable)failure).IsTemporary;
+        return failure is EncryptionKeyFenceUnavailable { IsTemporary: true };
     }
 
     Task ReadExternalFence() => ((IEncryptionKeyFence)_harness.Storage).ReadFor(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, "subject");

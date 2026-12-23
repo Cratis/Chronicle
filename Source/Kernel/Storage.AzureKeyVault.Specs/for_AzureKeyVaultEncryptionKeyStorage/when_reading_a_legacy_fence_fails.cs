@@ -4,10 +4,12 @@
 using Azure;
 using Azure.Security.KeyVault.Secrets;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Compliance;
 using Cratis.Chronicle.Storage.Compliance;
 
 namespace Cratis.Chronicle.Storage.AzureKeyVault.for_AzureKeyVaultEncryptionKeyStorage;
 
+[PerFactSpecificationLifecycle]
 public class when_reading_a_legacy_fence_fails : Specification
 {
     SecretClient _client;

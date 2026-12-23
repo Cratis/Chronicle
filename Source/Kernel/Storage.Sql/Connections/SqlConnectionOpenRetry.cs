@@ -138,17 +138,6 @@ internal static class SqlConnectionOpenRetry
         return result;
     }
 
-    static Task OpenWithCancellationCheck(Func<CancellationToken, Task> open, OpenPolicy policy, TimeProvider? timeProvider, CancellationToken cancellationToken) =>
-        OpenCore(
-            async token =>
-            {
-                await open(token);
-                token.ThrowIfCancellationRequested();
-            },
-            policy,
-            timeProvider,
-            cancellationToken);
-
     /// <summary>
     /// Decide whether a provider failure is transient, looking through the wrappers EF Core adds.
     /// </summary>
@@ -159,7 +148,7 @@ internal static class SqlConnectionOpenRetry
     {
         // Without a retrying execution strategy, EF Core wraps a failure its provider classifies as transient in an
         // InvalidOperationException. Classify the provider failure itself, including its access-denial checks.
-        InvalidOperationException { InnerException: DbException provider } => IsTransient(provider, databaseMayBeComingOnline),
+        InvalidOperationException { InnerException: DbException or TimeoutException } => IsTransient(error.InnerException, databaseMayBeComingOnline),
 
         // A context configured with a retrying execution strategy gives up after its own retry count, which can end
         // before the outage does. Keep retrying within this budget when the last provider failure was transient.
@@ -169,6 +158,17 @@ internal static class SqlConnectionOpenRetry
         TimeoutException => true,
         _ => false
     };
+
+    static Task OpenWithCancellationCheck(Func<CancellationToken, Task> open, OpenPolicy policy, TimeProvider? timeProvider, CancellationToken cancellationToken) =>
+        OpenCore(
+            async token =>
+            {
+                await open(token);
+                token.ThrowIfCancellationRequested();
+            },
+            policy,
+            timeProvider,
+            cancellationToken);
 
     static async Task OpenCore(Func<CancellationToken, Task> open, OpenPolicy policy, TimeProvider? timeProvider, CancellationToken cancellationToken)
     {

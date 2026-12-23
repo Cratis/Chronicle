@@ -12,6 +12,7 @@ using MongoDB.Driver.Core.Servers;
 
 namespace Cratis.Compliance.MongoDB.for_EncryptionKeyStorage.when_getting_the_fence;
 
+[PerFactSpecificationLifecycle]
 public class and_the_read_fails : racing_encryption_key_collections
 {
     static readonly ConnectionId _connection = new(new ServerId(new ClusterId(1), new DnsEndPoint("localhost", 27017)));
