@@ -3,7 +3,6 @@
 
 using System.Diagnostics.Metrics;
 using System.Net;
-using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -18,6 +17,7 @@ using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Federation;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Server.given;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -97,7 +97,7 @@ public class a_hosted_federation_link : Specification
         }
 
         _cancellation = new(TimeSpan.FromSeconds(60));
-        var port = FreePort();
+        var port = LoopbackPorts.Take();
         var endpoint = new Uri($"https://localhost:{port}/");
         _authority = FederationCertificateAuthority.CreateAuthority("example", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
 
@@ -326,15 +326,6 @@ public class a_hosted_federation_link : Specification
         {
             return inbox.Count;
         }
-    }
-
-    static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     FederationPullService CreateOperatorPullService(IOptions<ChronicleOptions> options, IFederationPeerAdmission admission, IMeterFactory meterFactory, IFederationCaller caller)

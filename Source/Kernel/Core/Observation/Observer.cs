@@ -652,7 +652,7 @@ public partial class Observer(
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
         await PauseJobs();
-        await TransitionTo<Disconnected>();
+        await DisconnectAfterStateLeave();
         await PersistForgottenDurableSubscription();
         if (wasHeldByClient) await RecordSeenByClient(force: true);
     }
@@ -872,6 +872,8 @@ public partial class Observer(
     /// <inheritdoc/>
     protected override async Task OnBeforeEnteringState(IState<ObserverState> state)
     {
+        // Choreography clears its leaving flag after OnAfterLeavingState returns, not inside that hook.
+        CompleteStateLeave();
         ResetRecoveryFlagsForEntering(state);
         _isQuarantined = state is QuarantinedObserver;
         if (state is BaseObserverState { RunningState: not ObserverRunningState.Active }) InvalidateLagGauge();

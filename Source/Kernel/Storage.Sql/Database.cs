@@ -114,6 +114,8 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     readonly System.Collections.Concurrent.ConcurrentDictionary<(DatabaseMigrationLock Target, Type Context, string Table), long> _ensuredTableGenerations = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _ensuredDatabaseKeys = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _ensuredSchemaKeys = new();
+    readonly Lock _indexBuildGate = new();
+    readonly List<Task> _indexBuilds = [];
 
     /// <inheritdoc/>
     public TimeSpan LiveQueryPollingInterval { get; } = TimeSpan.FromSeconds(options.Value.Sql.LiveQueryPollIntervalSeconds);
@@ -146,6 +148,18 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
 
     /// <summary>Gets the metric naming mode selected for this database.</summary>
     internal MetricNames MetricNames { get; } = options.Value.Telemetry.MetricNames;
+
+    /// <summary>
+    /// Gets completion of the event sequence index builds currently running in the background.
+    /// </summary>
+    /// <remarks>Each build has a connection of its own, which outlives the scope that queued it.</remarks>
+    internal Task IndexBuildCompletion
+    {
+        get
+        {
+            lock (_indexBuildGate) return Task.WhenAll(_indexBuilds.ToArray());
+        }
+    }
 
     bool CanCreateSchema => options.Value.Storage.CreateIfMissing && !VerifySchema;
 
@@ -265,7 +279,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
         if (!VerifySchema)
         {
             var stopping = serviceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
-            _ = EventSequenceMigrator.QueueCorrelationIndex(scope.DbContext, CorrelationIndexLogger, stopping);
+            TrackIndexBuild(EventSequenceMigrator.QueueCorrelationIndex(scope.DbContext, CorrelationIndexLogger, stopping));
         }
         return scope;
     }
@@ -803,6 +817,17 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
         return await scope.DbContext.DatabaseNames.Select(row => row.PhysicalName).ToArrayAsync();
     }
 #endif
+
+    void TrackIndexBuild(Task build)
+    {
+        // Only the first use of a sequence queues a build; every later use returns a completed task.
+        if (build.IsCompleted) return;
+        lock (_indexBuildGate)
+        {
+            _indexBuilds.RemoveAll(static running => running.IsCompleted);
+            _indexBuilds.Add(build);
+        }
+    }
 
     /// <summary>
     /// Builds the connection string for a per-event-store or per-namespace database.

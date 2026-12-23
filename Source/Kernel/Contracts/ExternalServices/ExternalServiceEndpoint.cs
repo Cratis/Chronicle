@@ -26,4 +26,10 @@ public class ExternalServiceEndpoint
     /// </summary>
     [ProtoMember(3)]
     public DatabaseEndpointConfiguration? Database { get; set; }
+
+    /// <summary>
+    /// Gets or sets how the messages of a gRPC endpoint are described. Unset means reflection. Ignored for other endpoint types.
+    /// </summary>
+    [ProtoMember(4)]
+    public GrpcSchema? Schema { get; set; }
 }
