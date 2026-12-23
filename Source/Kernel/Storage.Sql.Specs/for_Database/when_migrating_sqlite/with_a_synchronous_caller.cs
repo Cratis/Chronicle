@@ -14,13 +14,18 @@ public class with_a_synchronous_caller : a_cluster_database
 
     async Task Because()
     {
-        var target = new SqlTarget(_connectionString, string.Empty, null);
-        await using var context = new ClusterDbContext(_database.BuildOptions<ClusterDbContext>(target));
-        context.Database.Migrate();
+        MigrateSynchronously();
 
         _pending = await PendingClusterMigrations();
         using var deadline = new CancellationTokenSource(Deadline);
         _remainingTimestamp = await ReadLockTimestamp(deadline.Token);
+    }
+
+    void MigrateSynchronously()
+    {
+        var target = new SqlTarget(_connectionString, string.Empty, null);
+        using var context = new ClusterDbContext(_database.BuildOptions<ClusterDbContext>(target));
+        context.Database.Migrate();
     }
 
     [Fact] void should_apply_the_migrations() => _pending.ShouldBeEmpty();

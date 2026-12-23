@@ -40,7 +40,7 @@ public class with_a_synchronous_caller_and_an_abandoned_lock : a_migration_block
             clock.Advance(waitLimit);
         }
 
-        _failure = await migration.WaitAsync(Deadline);
+        _failure = await migration.WaitAsync(Deadline, TimeProvider.System);
         using var deadline = new CancellationTokenSource(Deadline);
         _remainingTimestamp = await ReadLockTimestamp(deadline.Token);
     }
