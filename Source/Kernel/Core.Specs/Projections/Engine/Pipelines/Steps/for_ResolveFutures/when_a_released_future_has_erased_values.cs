@@ -40,6 +40,10 @@ public class when_a_released_future_has_erased_values : given.a_resolve_futures_
             _context = _context with { Key = new Key(erasedValue, ArrayIndexers.NoIndexers) };
         }
 
+        // A child whose identifier was erased is already there and belongs to somebody else.
+        var other = new { id = erasedValue, note = "somebody-else" }.AsExpandoObject();
+        ((IDictionary<string, object?>)_context.Changeset.CurrentState)["children"] = new List<object> { other };
+
         var releases = Substitute.For<IClusterReleases>();
         releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ProjectionFutureReferences, 1)], 0, 0));
         var removed = false;
@@ -77,5 +81,8 @@ public class when_a_released_future_has_erased_values : given.a_resolve_futures_
 
         removed.ShouldBeTrue();
         observedNote.ShouldEqual(erasedProperty == "note" ? erasedValue : null);
+        ((IDictionary<string, object?>)other)["note"].ShouldEqual("somebody-else");
+        _child.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IProjection.OnNext)).ShouldEqual(erasedProperty == "note" ? 1 : 0);
+        _context.PendingFutureSaves.ShouldBeEmpty();
     }
 }
