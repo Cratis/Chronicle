@@ -79,6 +79,7 @@ public abstract class an_accumulating_read_model<THarness> : Specification
 
         var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
         changeset.InitialState.Returns(new ExpandoObject());
+        changeset.CurrentState.Returns(state);
         Change[] changes = [propertiesChanged];
         changeset.Changes.Returns(changes);
         return changeset;
