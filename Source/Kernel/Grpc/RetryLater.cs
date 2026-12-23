@@ -40,6 +40,7 @@ internal static class RetryLater
     /// <typeparam name="T">The type of result from the read.</typeparam>
     /// <param name="read">The read to run.</param>
     /// <returns>The result of the read.</returns>
+    /// <exception cref="RpcException">Thrown when the read was interrupted by a replay promotion and can be retried.</exception>
     internal static async Task<T> ReadPrimary<T>(Func<Task<T>> read)
     {
         try
