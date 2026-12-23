@@ -64,7 +64,7 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
     {
         await RefreshConstraints(eventStore, @namespace, eventSequenceId);
         var result = await StartReindex(eventStore, @namespace, eventSequenceId, changes);
-        return result.Match(id => id, error => throw new Operator.ConstraintReindexCouldNotBeStarted($"Constraint reindex could not be started: {error}."));
+        return result.Match(id => id, error => throw new Operator.ConstraintReindexCouldNotBeStarted($"Constraint reindex could not be started: {error}"));
     }
 
     async Task RebuildStaleIndexes(
