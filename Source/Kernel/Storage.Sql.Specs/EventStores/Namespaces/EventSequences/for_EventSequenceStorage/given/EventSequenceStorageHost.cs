@@ -136,7 +136,7 @@ public sealed class EventSequenceStorageHost : IDisposable
     {
         var builder = new DbContextOptionsBuilder<EventSequenceDbContext>();
         _configure(builder);
-        builder.AddConceptAsSupport().AddInterceptors(_interceptors);
+        builder.AddConceptAsSupport().IgnoringManyServiceProviders().AddInterceptors(_interceptors);
         return new EventSequenceDbContext(builder.Options, _tableName, _migrator);
     }
 }
