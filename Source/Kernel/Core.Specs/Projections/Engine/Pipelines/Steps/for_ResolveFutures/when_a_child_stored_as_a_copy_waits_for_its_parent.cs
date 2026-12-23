@@ -8,6 +8,7 @@ using Cratis.Chronicle.Observation;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;
 
+[PerFactSpecificationLifecycle]
 public class when_a_child_stored_as_a_copy_waits_for_its_parent : given.deferred_child_events
 {
     PropertyExpression _childKey = "id";
@@ -48,6 +49,16 @@ public class when_a_child_stored_as_a_copy_waits_for_its_parent : given.deferred
 
         afterUpdate.Select(child => $"{child["id"]}={child["name"]},{child["email"]}").ShouldContainOnly("line-1=Child,updated@example.com");
         afterRemoval.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task should_add_the_child_once_when_two_equal_events_waited_for_it()
+    {
+        _childKey = "id";
+
+        var keys = await KeysAfter(ChildAdded(1, true), ChildAdded(2, true), RootCreated(3));
+
+        keys.ShouldEqual("order-1");
     }
 
     async Task<string> KeysAfter(params AppendedEvent[] events)
