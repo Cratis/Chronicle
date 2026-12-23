@@ -155,7 +155,7 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         if (future.IsReference && !RefreshReferenceVisibility())
         {
             // A membership change between the writer and this grain must not persist a reference below the floor.
-            throw new InvalidOperationException("The cluster cannot store projection future references yet.");
+            throw new ProjectionFutureReferencesNotSupportedByCluster();
         }
 
         EnsureIndexes();

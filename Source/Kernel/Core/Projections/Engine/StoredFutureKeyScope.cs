@@ -49,16 +49,20 @@ internal sealed class StoredFutureKeyScope : IDisposable
         }
     }
 
-    /// <summary>Captures the key inputs before the resolver searches parent history.</summary>
+    /// <summary>Captures the key inputs, so the resolver can stop before it searches parent history or the sink.</summary>
     /// <param name="event">The event that supplied the keys.</param>
     /// <param name="parent">The parent key.</param>
     /// <param name="child">The child key.</param>
-    internal static void Capture(AppendedEvent @event, Key parent, Key child)
+    /// <returns>True when the inputs were captured and nothing else is needed; otherwise false.</returns>
+    internal static bool TryCapture(AppendedEvent @event, Key parent, Key child)
     {
-        if (_current.Value is { } routing && ReferenceEquals(@event, routing.Event))
+        if (_current.Value is not { } routing || !ReferenceEquals(@event, routing.Event))
         {
-            routing.Keys ??= (parent, child);
+            return false;
         }
+
+        routing.Keys ??= (parent, child);
+        return true;
     }
 
     static bool IsAtOrBelow(string path, string ancestor) => path == ancestor ||

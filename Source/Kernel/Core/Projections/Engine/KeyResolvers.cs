@@ -183,7 +183,12 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         }
 
         var key = (childKeyResult as ResolvedKey)!.Key;
-        StoredFutureKeyScope.Capture(@event, parentKey, key);
+        if (StoredFutureKeyScope.TryCapture(@event, parentKey, key))
+        {
+            // A stored reference only needs its routing inputs here; the placement is resolved like any other future.
+            ThrowIfMissingParentKey(projection, parentKey, @event);
+            return KeyResolverResult.Unresolvable();
+        }
 
         // If the node identified by the child key was already created (by a different event known to this
         // projection, including its descendant collections' creators), resolve to that node's actual location

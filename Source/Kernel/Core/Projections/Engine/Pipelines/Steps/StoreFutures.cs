@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Releases;
 using Microsoft.Extensions.Logging;
 
@@ -58,9 +59,18 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
         foreach (var deferred in context.DeferredFutures)
         {
             var future = useReferences ? ProjectionFutureReference.From(deferred) : deferred;
-            var pending = projection.GenerationDelivery == EventGenerationDelivery.Pinned
-                ? await _projectionFutures.AddPinnedFuture(future)
-                : await _projectionFutures.AddFuture(future);
+            int pending;
+            try
+            {
+                pending = await Add(projection, future);
+            }
+            catch (ProjectionFutureReferencesNotSupportedByCluster)
+            {
+                // The grain's silo has seen a membership change this one has not. Use the form of a mixed cluster.
+                useReferences = false;
+                pending = await Add(projection, deferred);
+            }
+
             if (pending > 0)
             {
                 _futuresTracker.HasPending = true;
@@ -70,4 +80,9 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
 
         return context;
     }
+
+    Task<int> Add(IProjection projection, ProjectionFuture future) =>
+        projection.GenerationDelivery == EventGenerationDelivery.Pinned
+            ? _projectionFutures.AddPinnedFuture(future)
+            : _projectionFutures.AddFuture(future);
 }

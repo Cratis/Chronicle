@@ -22,6 +22,15 @@ internal static partial class ObserverDormancyLogging
     [LoggerMessage(LogLevel.Warning, "The appended events queue could not drop the stored subscription that could not be restored")]
     internal static partial void ForgettingDormantEntryFailed(this ILogger<Observer> logger, Exception exception);
 
+    [LoggerMessage(LogLevel.Warning, "Routing the observer after it woke failed; the watchdog routes it again")]
+    internal static partial void RoutingAfterWakeFailed(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Repairing the deliveries held back before the observer was released failed")]
+    internal static partial void RepairingHeldBackAfterWakeFailed(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Handing the observer to another client after it woke failed; the watchdog tries again")]
+    internal static partial void PromotingAfterWakeFailed(this ILogger<Observer> logger, Exception exception);
+
     [LoggerMessage(LogLevel.Debug, "The supervisor of the observer could not be told or asked which connection serves it; the observer relies on its own record")]
     internal static partial void SharingBindingFailed(this ILogger<Observer> logger, Exception exception);
 }
