@@ -34,20 +34,21 @@ public static class DockerContainerEvidence
     }
 
     /// <summary>
-    /// Reads at most 16 KiB of the requested log tail.
+    /// Reads the requested log tail up to a byte limit.
     /// </summary>
     /// <param name="container">The container whose logs to read.</param>
     /// <param name="lines">The maximum number of log lines requested.</param>
+    /// <param name="maximumBytes">The maximum number of bytes to capture.</param>
     /// <param name="cancellationToken">The evidence collection deadline.</param>
     /// <returns>The captured UTF-8 log tail.</returns>
-    public static async Task<string> ReadTail(IContainer container, int lines, CancellationToken cancellationToken)
+    public static async Task<string> ReadTail(IContainer container, int lines, int maximumBytes, CancellationToken cancellationToken)
     {
         using var client = TestcontainersSettings.OS.DockerEndpointAuthConfig.GetDockerClientBuilder(Guid.NewGuid()).Build();
         using var stream = await client.Containers.GetContainerLogsAsync(
             container.Id,
             new ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Tail = lines.ToString(CultureInfo.InvariantCulture), Follow = false },
             cancellationToken);
-        var bytes = new byte[16384];
+        var bytes = new byte[maximumBytes];
         var count = 0;
         while (count < bytes.Length)
         {

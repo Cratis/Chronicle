@@ -13,13 +13,18 @@ namespace Cratis.Chronicle.XUnit.Integration;
 public sealed partial class KernelProcessExited : Exception
 {
     /// <summary>
+    /// The fixed start of the critical message SingleWriterLeaseKeeper logs in the kernel; the owner follows it.
+    /// </summary>
+    const string LeaseLostMessage = "Single-writer lease lost for ";
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="KernelProcessExited"/> class.
     /// </summary>
     /// <param name="containerId">The exited container's identity.</param>
     /// <param name="exitCode">The confirmed process exit code.</param>
-    /// <param name="tail">The bounded diagnostic output.</param>
+    /// <param name="tail">The captured diagnostic output, which is redacted and bounded before it is reported.</param>
     internal KernelProcessExited(string containerId, long exitCode, string tail)
-        : base($"Kernel container '{containerId}' exited with code {exitCode}: {Sanitize(tail)}")
+        : base($"Kernel container '{containerId}' exited with code {exitCode}{DescribeCause(tail)}: {Sanitize(tail)}")
     {
     }
 
@@ -27,6 +32,14 @@ public sealed partial class KernelProcessExited : Exception
     // Only these fixed markers may leave the fixture; no captured substrings are included.
     [GeneratedRegex(@"Out of memory\.|Stack overflow\.|Fatal error\.|System\.(?:OutOfMemoryException|InvalidOperationException|IOException)", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex CrashMarker { get; }
+
+    /// <summary>
+    /// Names a recognized cause. Shutdown logging follows the message, so the whole captured output is searched, not only the reported lines.
+    /// </summary>
+    /// <param name="tail">The captured diagnostic output.</param>
+    /// <returns>A fixed phrase naming the cause, or an empty string.</returns>
+    static string DescribeCause(string tail) =>
+        tail.Contains(LeaseLostMessage, StringComparison.Ordinal) ? " because it lost its single-writer lease" : string.Empty;
 
     static string Sanitize(string tail)
     {
