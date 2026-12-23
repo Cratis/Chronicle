@@ -316,6 +316,15 @@ public partial class HandleEventsForObserver(
 
     static HandleEventsForPartitionResult CreateResult(EventSequenceNumber lastSuccessfullyHandled) => new(lastSuccessfullyHandled);
 
+    static ObserverSubscriberResult RequirePageProgress(ObserverSubscriberResult answer, int handled) =>
+        // A successful reply must acknowledge a prefix of this slice, not an earlier or unsent position.
+        answer.State == ObserverSubscriberState.Ok && handled == 0
+            ? ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not acknowledge an event in the page slice")
+            : answer;
+
+    static int AcknowledgedPrefixLength(AppendedEvent[] slice, EventSequenceNumber position) =>
+        position.IsActualValue ? Array.FindIndex(slice, @event => @event.Context.SequenceNumber == position) + 1 : 0;
+
     async Task ResolveSubscriberSubject(ObserverKey key, bool restoreMeasurement = false)
     {
         if (_subscriberSubjectResolved) return;
@@ -961,15 +970,6 @@ public partial class HandleEventsForObserver(
     void ResizePageLimit(int handled, int sent) => _pageLimit = handled < sent
         ? Math.Max(1, handled)
         : (int)Math.Min(_options.Value.ReadModels.MaxBatchSize, 2L * _pageLimit);
-
-    // A successful reply must acknowledge a prefix of this slice, not an earlier or unsent position.
-    static ObserverSubscriberResult RequirePageProgress(ObserverSubscriberResult answer, int handled) =>
-        answer.State == ObserverSubscriberState.Ok && handled == 0
-            ? ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not acknowledge an event in the page slice")
-            : answer;
-
-    static int AcknowledgedPrefixLength(AppendedEvent[] slice, EventSequenceNumber position) =>
-        position.IsActualValue ? Array.FindIndex(slice, @event => @event.Context.SequenceNumber == position) + 1 : 0;
 
     async Task<(JobStepResult? Result, EventSequenceNumber LastSuccessfullyHandledEventSequenceNumber)> HandleSubscriberResult(
         HandleEventsForObserverState currentState,

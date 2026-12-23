@@ -235,13 +235,6 @@ public class ProjectionObserverSubscriber(
         }
     }
 
-    Func<bool>? StartBudget(TimeSpan? duration)
-    {
-        if (duration is not { } budget) return null;
-        var started = _clock.GetTimestamp();
-        return () => _clock.GetElapsedTime(started) >= budget;
-    }
-
     static IEnumerable<(Key Partition, AppendedEvent[] Events)> PartitionRuns(AppendedEvent[] page)
     {
         var offset = 0;
@@ -279,6 +272,13 @@ public class ProjectionObserverSubscriber(
         definition.Graph?.IsEmpty != false &&
         definition.RemovedWith.Count == 0 &&
         definition.RemovedWithJoin.Count == 0;
+
+    Func<bool>? StartBudget(TimeSpan? duration)
+    {
+        if (duration is not { } budget) return null;
+        var started = _clock.GetTimestamp();
+        return () => _clock.GetElapsedTime(started) >= budget;
+    }
 
     async ValueTask<Dictionary<Key, PageChange>?> StartPageChangeTracking(int pageLength) =>
         pageLength > 0 && !_watchGate.IsOpen && CanReadFinalPageState() && !await AskNotifierWhetherWatched() ? [] : null;
