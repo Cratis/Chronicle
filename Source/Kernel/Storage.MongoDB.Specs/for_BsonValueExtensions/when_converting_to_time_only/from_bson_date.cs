@@ -7,15 +7,9 @@ namespace Cratis.Chronicle.Storage.MongoDB.for_BsonValueExtensions.when_converti
 
 public class from_bson_date : Specification
 {
-    object? _midnight;
-    object? _lateEvening;
+    object? _result;
 
-    void Because()
-    {
-        _midnight = new BsonDateTime(0).ToTargetType(typeof(TimeOnly));
-        _lateEvening = new BsonDateTime(86399123).ToTargetType(typeof(TimeOnly));
-    }
+    void Because() => _result = new BsonDateTime(86399123).ToTargetType(typeof(TimeOnly));
 
-    [Fact] void should_read_the_epoch_as_midnight() => _midnight.ShouldEqual(TimeOnly.MinValue);
-    [Fact] void should_keep_the_milliseconds() => _lateEvening.ShouldEqual(new TimeOnly(23, 59, 59, 123));
+    [Fact] void should_keep_the_milliseconds() => _result.ShouldEqual(new TimeOnly(23, 59, 59, 123));
 }

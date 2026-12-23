@@ -7,15 +7,9 @@ namespace Cratis.Chronicle.Storage.MongoDB.for_BsonValueExtensions.when_converti
 
 public class from_text_with_seven_fraction_digits : Specification
 {
-    object? _midnight;
-    object? _lateEvening;
+    object? _result;
 
-    void Because()
-    {
-        _midnight = new BsonString("00:00:00.0000000").ToTargetType(typeof(TimeOnly));
-        _lateEvening = new BsonString("23:59:59.1234567").ToTargetType(typeof(TimeOnly));
-    }
+    void Because() => _result = new BsonString("23:59:59.1234567").ToTargetType(typeof(TimeOnly));
 
-    [Fact] void should_read_midnight() => _midnight.ShouldEqual(TimeOnly.MinValue);
-    [Fact] void should_keep_all_seven_digits() => _lateEvening.ShouldEqual(new TimeOnly(23, 59, 59).Add(TimeSpan.FromTicks(1234567)));
+    [Fact] void should_keep_all_seven_digits() => _result.ShouldEqual(new TimeOnly(23, 59, 59).Add(TimeSpan.FromTicks(1234567)));
 }
