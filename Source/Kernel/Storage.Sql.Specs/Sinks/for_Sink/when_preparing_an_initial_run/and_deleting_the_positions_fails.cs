@@ -14,20 +14,20 @@ public abstract class and_deleting_the_positions_fails<THarness> : given.a_read_
     int? _count;
     long? _position;
 
-    [Fact] public void should_report_the_failure() => _error.ShouldEqual(PositionDeletionFailure);
+    [Fact] public void should_report_the_failure() => ReferenceEquals(_error, RebuildFailure).ShouldBeTrue();
     [Fact] public void should_keep_the_read_model_row() => _count.ShouldEqual(1);
     [Fact] public void should_keep_the_applied_position() => _position.ShouldEqual(10L);
 
     async Task Establish()
     {
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(1), 10UL, SinkWriteMode.ExactlyOnce);
-        FailPositionDeletion();
+        FailAfterRebuildSave();
     }
 
     async Task Because()
     {
-        _error = await Catch.Exception(() => _sink.PrepareInitialRun());
-        _count = await CurrentCountOrNull();
+        _error = await Catch.Exception(_sink.PrepareInitialRun);
+        _count = await StoredCount(ContainerName);
 
         var readModelKey = SinkAppliedPosition.Digest(CreateReadModelDefinition().Identifier.Value);
         var partitionKey = SinkAppliedPosition.Digest($"{_key}");

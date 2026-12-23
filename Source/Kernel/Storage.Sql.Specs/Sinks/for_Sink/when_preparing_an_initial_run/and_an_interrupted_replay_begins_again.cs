@@ -11,25 +11,30 @@ public abstract class and_an_interrupted_replay_begins_again<THarness> : given.a
 {
     ReplayContext _replay;
     ISink _newSink;
+    int? _interruptedCount;
     SinkWriteResult _first;
     SinkWriteResult _second;
 
+    [Fact] public void should_keep_the_interrupted_replay_row_until_the_restart() => _interruptedCount.ShouldEqual(2);
     [Fact] public void should_apply_the_first_event_again() => _first.IsSuperseded.ShouldBeFalse();
     [Fact] public void should_apply_the_second_event_again() => _second.IsSuperseded.ShouldBeFalse();
 
     async Task Establish()
     {
         _replay = ReplayContext();
+        await _sink.BeginReplay(_replay);
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(1), 10UL, SinkWriteMode.ExactlyOnce);
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(2), 11UL, SinkWriteMode.ExactlyOnce);
 
-        FailPositionDeletion();
-        (await Catch.Exception(() => _sink.BeginReplay(_replay))).ShouldEqual(PositionDeletionFailure);
+        FailAfterRebuildSave();
+        var error = await Catch.Exception(() => _sink.BeginReplay(_replay));
+        ReferenceEquals(error, RebuildFailure).ShouldBeTrue();
         _newSink = _sqlHarness.CreateSink(CreateReadModelDefinition());
     }
 
     async Task Because()
     {
+        _interruptedCount = await CurrentCountOrNull();
         await _newSink.BeginReplay(_replay);
         _first = await _newSink.ApplyChangesWithResult(_key, ChangesetSettingCountTo(1), 10UL, SinkWriteMode.ExactlyOnce);
         _second = await _newSink.ApplyChangesWithResult(_key, ChangesetSettingCountTo(2), 11UL, SinkWriteMode.ExactlyOnce);
