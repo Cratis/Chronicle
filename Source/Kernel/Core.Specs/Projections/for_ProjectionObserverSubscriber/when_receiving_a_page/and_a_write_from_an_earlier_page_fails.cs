@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine;
 using NSubstitute.Extensions;
