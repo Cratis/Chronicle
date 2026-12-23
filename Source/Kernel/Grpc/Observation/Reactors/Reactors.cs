@@ -27,6 +27,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
+using EventsToObserve = Cratis.Chronicle.Contracts.Observation.EventsToObserve;
 using ObserverType = Cratis.Chronicle.Concepts.Observation.ObserverType;
 
 namespace Cratis.Chronicle.Services.Observation.Reactors;
@@ -144,16 +145,11 @@ internal sealed class Reactors(
                     registration.ConnectionId);
 
                 var deliversPages = registration.PageDelivery?.Enabled == true;
-                deliver = (partition, events, tcs, deliverWithin, origin) =>
+                deliver = (partition, events, tcs, deliverWithin, origin, traceParent) =>
                 {
                     var deliveryId = pendingDeliveries.Add(partition, tcs);
                     var eventsToObserve = events.Select(_ => _.ToContract(jsonSerializerOptions)).ToArray();
-                    var message = new EventsToObserve
-                    {
-                        DeliveryId = deliveryId,
-                        DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(deliverWithin),
-                        Origin = origin.ToContract()
-                    };
+                    var message = CreateDelivery(deliveryId, deliverWithin, origin, traceParent);
 
                     if (deliversPages)
                     {
@@ -169,23 +165,19 @@ internal sealed class Reactors(
                 };
                 if (deliversPages)
                 {
-                    deliverPage = (batches, completions, deliverWithin, origin) =>
+                    deliverPage = (batches, completions, deliverWithin, origin, traceParent) =>
                     {
                         var deliveryId = pendingDeliveries.AddPage(completions.ToDictionary(_ => (Cratis.Chronicle.Concepts.Events.EventSourceId)_.Key, _ => _.Value));
-                        observer.OnNext(new EventsToObserve
-                        {
-                            DeliveryId = deliveryId,
-                            DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(deliverWithin),
-                            Origin = origin.ToContract(),
-                            Partitions =
-                            [
-                                .. batches.Select(batch => new PartitionEvents
-                                {
-                                    Partition = batch.Partition.Value.ToString()!,
-                                    Events = batch.Events.Select(_ => _.ToContract(jsonSerializerOptions)).ToArray()
-                                })
-                            ]
-                        });
+                        var message = CreateDelivery(deliveryId, deliverWithin, origin, traceParent);
+                        message.Partitions =
+                        [
+                            .. batches.Select(batch => new PartitionEvents
+                            {
+                                Partition = batch.Partition.Value.ToString()!,
+                                Events = batch.Events.Select(_ => _.ToContract(jsonSerializerOptions)).ToArray()
+                            })
+                        ];
+                        observer.OnNext(message);
                     };
                 }
 
@@ -354,6 +346,14 @@ internal sealed class Reactors(
         var definition = await eventStore.Reactors.Get(new(request.ReactorId));
         return new HasReactorResponse { Exists = true, EventSequenceId = definition.EventSequenceId.Value };
     }
+
+    static EventsToObserve CreateDelivery(ulong deliveryId, TimeSpan? deliverWithin, Concepts.Observation.ObservationOrigin origin, string? traceParent) => new()
+    {
+        DeliveryId = deliveryId,
+        DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(deliverWithin),
+        Origin = origin.ToContract(),
+        TraceParent = traceParent
+    };
 
     static IObservable<EventsToObserve> MonitorRegistration(IObservable<EventsToObserve> source, ObserverRegistrationHandshake<RegisterReactor> handshake, CallContext context, (IDisposable Messages, CancellationTokenRegistration? Registration) lifetime) =>
         Observable.FromAsync(() => handshake.Task.WaitAsync(context.CancellationToken))

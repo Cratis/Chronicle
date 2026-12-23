@@ -160,7 +160,28 @@ internal static class ReplayWaitDiagnostics
 
         var history = latest.OrderBy(_ => _.Occurred).Select(_ => $"{_.Occurred:O} {_.Status}");
         var marker = ordered.Length > latest.Count ? $" {TruncatedMarker}" : string.Empty;
-        return $"step {step.Id.Value:D} type={Sanitize(step.Type.Value)} status={step.Status} history{marker}=[{string.Join(", ", history)}]";
+        var failure = ordered.LastOrDefault(_ => IsFailedStep(_.Status)) is { } failed ? $" {DescribeFailure(failed)}" : string.Empty;
+        return $"step {step.Id.Value:D} type={Sanitize(step.Type.Value)} status={step.Status}{failure} history{marker}=[{string.Join(", ", history)}]";
+    }
+
+    static string DescribeFailure(JobStepStatusChanged failure)
+    {
+        const int maxMessages = 4;
+
+        // Failure data can contain event content. Only exact matches from this bounded prefix produce a classification.
+        foreach (var message in (failure.ExceptionMessages ?? []).Take(maxMessages))
+        {
+            var description = message switch
+            {
+                "Subscriber is disconnected" => "failure: subscriber disconnected",
+                "The prepared job step state was missing its observer key" => "failure: missing observer key",
+                "One or more partitions failed and are parked for recovery" => "failure: partitions parked for recovery",
+                _ => null
+            };
+            if (description is not null) return description;
+        }
+
+        return "failure details unavailable";
     }
 
     static bool IsFailedStep(JobStepStatus status) => status is JobStepStatus.Failed or JobStepStatus.CompletedWithFailure;
