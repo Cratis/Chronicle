@@ -432,10 +432,13 @@ public partial class Observer
     /// </summary>
     /// <param name="partition">The partition.</param>
     /// <param name="job">The stored job, if there is one.</param>
-    /// <returns>The token, or null when nothing proves that the replay covered it.</returns>
+    /// <returns>The token, or null when the replay can not have covered it.</returns>
     /// <remarks>
     /// Without it the retry goes back to the earlier failure and handles events the replay already handled. Only a replay
-    /// of every event from the first, created after the failure was last recorded, is known to have covered it.
+    /// of every event from the first, created after the failure was last recorded, can have covered it. For a projection
+    /// the resume position comes from that replay's own progress, so it did. For a reducer it comes from the stored row,
+    /// which may be older than the replay: if the replay wrote nothing, the retry starts after the row and an event that
+    /// failed below it is not handled again.
     /// </remarks>
     Guid? RetryStartReplayedBy(Key partition, StoredReplay? job) =>
         job is { Request: { ReplaysAllEventTypes: true } request } &&
