@@ -49,7 +49,7 @@ public partial class EventTypesStorage(
             existing.Owner == owner && existing.Source == source && existing.Tombstone == type.Tombstone &&
             existing.Visibility == visibility && (existing.Origin ?? string.Empty) == origin &&
             existing.Schemas.TryGetValue(generationKey, out var storedSchema) &&
-            JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(storedSchema.ToJson(), schemaDocument.ToJson()))
+            JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(storedSchema.ToSchemaJson(), schemaDocument.ToSchemaJson()))
         {
             return false;
         }
@@ -295,7 +295,7 @@ public partial class EventTypesStorage(
     {
         var schemas = new Dictionary<string, BsonDocument>(stored);
         foreach (var (generation, schema) in incoming.Where(_ => !stored.TryGetValue(_.Key, out var previous) ||
-            !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(previous.ToJson(), _.Value.ToJson())))
+            !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(previous.ToSchemaJson(), _.Value.ToSchemaJson())))
         {
             schemas[generation] = schema;
         }
@@ -343,7 +343,7 @@ public partial class EventTypesStorage(
         }
 
         if (effective.Schemas.Any(_ => !existing.Schemas.TryGetValue(_.Key, out var storedSchema) ||
-            !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(storedSchema.ToJson(), _.Value.ToJson())))
+            !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(storedSchema.ToSchemaJson(), _.Value.ToSchemaJson())))
         {
             return true;
         }
@@ -365,7 +365,7 @@ public partial class EventTypesStorage(
 
         update = effective.Schemas.Where(schema => existing is null ||
                 !existing.Schemas.TryGetValue(schema.Key, out var stored) ||
-                !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(stored.ToJson(), schema.Value.ToJson()))
+                !JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(stored.ToSchemaJson(), schema.Value.ToSchemaJson()))
             .Aggregate(update, (current, schema) => current.Set($"{nameof(EventType.Schemas).ToCamelCase()}.{schema.Key}", schema.Value));
 
         if (!MigrationsEqual(existing?.Migrations ?? [], effective.Migrations ?? []))

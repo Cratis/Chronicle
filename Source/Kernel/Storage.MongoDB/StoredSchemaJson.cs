@@ -21,6 +21,12 @@ internal static class StoredSchemaJson
     internal const int SupportedDigits = 34;
 
     const string DecimalKey = "$numberDecimal";
+    const string DoubleKey = "$numberDouble";
+
+    /// <summary>
+    /// A stored decimal is written as an object, which adds a level to a schema that already is as deep as a schema can be.
+    /// </summary>
+    static readonly JsonReaderOptions _storedOptions = new() { MaxDepth = 128 };
 
     /// <summary>
     /// Converts a schema to the document to store, keeping the exact value of every number that can be kept.
@@ -30,6 +36,7 @@ internal static class StoredSchemaJson
     /// <remarks>
     /// The MongoDB driver stores a number as a 64-bit integer or a double. Only a number neither of them keeps is stored as a Decimal128;
     /// everything else is stored exactly as the driver parses it. A number a Decimal128 cannot keep either is left to the driver.
+    /// Converting what <see cref="ToSchemaJson"/> returns gives equal numbers, so a schema that was read can be found again by its value.
     /// </remarks>
     internal static BsonDocument ToSchemaDocument(this JsonSchema schema)
     {
@@ -37,22 +44,18 @@ internal static class StoredSchemaJson
         var reader = new Utf8JsonReader(json);
         var result = new StringBuilder(json.Length);
         var copied = 0;
-        var isExtendedJson = false;
+        var isDouble = false;
         while (reader.Read())
         {
-            if (reader.TokenType is JsonTokenType.Number && !isExtendedJson)
+            if (reader.TokenType is JsonTokenType.Number && !isDouble && TryReplace(Encoding.UTF8.GetString(reader.ValueSpan), out var replacement))
             {
-                var text = Encoding.UTF8.GetString(reader.ValueSpan);
-                if (!IsKeptByTheDriver(text) && TryGetDecimal(text, out var value))
-                {
-                    var start = (int)reader.TokenStartIndex;
-                    result.Append(Encoding.UTF8.GetString(json, copied, start - copied)).Append($$"""{"{{DecimalKey}}":"{{value}}"}""");
-                    copied = start + reader.ValueSpan.Length;
-                }
+                var start = (int)reader.TokenStartIndex;
+                result.Append(Encoding.UTF8.GetString(json, copied, start - copied)).Append(replacement);
+                copied = start + reader.ValueSpan.Length;
             }
 
-            // The value of a key such as $date belongs to the driver's own notation and has to stay a plain number.
-            isExtendedJson = reader.TokenType is JsonTokenType.PropertyName && reader.ValueSpan.StartsWith("$"u8);
+            // This is the only key of the driver's own notation that takes a number the driver would change. It asks for a double.
+            isDouble = reader.TokenType is JsonTokenType.PropertyName && reader.ValueTextEquals(DoubleKey);
         }
 
         return BsonDocument.Parse(result.Append(Encoding.UTF8.GetString(json, copied, json.Length - copied)).ToString());
@@ -80,7 +83,7 @@ internal static class StoredSchemaJson
     internal static string ToSchemaJson(this BsonDocument schema)
     {
         var json = Encoding.UTF8.GetBytes(schema.ToJson());
-        var reader = new Utf8JsonReader(json);
+        var reader = new Utf8JsonReader(json, _storedOptions);
         var result = new StringBuilder(json.Length);
         var copied = 0;
         while (reader.Read())
@@ -114,16 +117,48 @@ internal static class StoredSchemaJson
         _ => null
     };
 
-    static bool LosesDigits(string number) => !IsKeptByTheDriver(number) && !TryGetDecimal(number, out _);
+    static bool LosesDigits(string number) => !IsKeptByTheDriver(number) && !TryReplace(number, out _);
 
-    static bool IsKeptByTheDriver(string number)
+    static bool IsKeptByTheDriver(string number) =>
+        IsInteger(number)
+            ? long.TryParse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _)
+            : IsKeptByADouble(number, out _);
+
+    /// <summary>
+    /// Gets what to store instead of a number the driver would change or refuse.
+    /// </summary>
+    /// <param name="number">The declared number.</param>
+    /// <param name="replacement">The JSON to store instead.</param>
+    /// <returns>Whether there is a replacement that keeps the value.</returns>
+    static bool TryReplace(string number, out string replacement)
     {
-        if (number.AsSpan().IndexOfAny('.', 'e', 'E') < 0)
+        replacement = string.Empty;
+        if (IsKeptByTheDriver(number))
         {
-            return long.TryParse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);
+            return false;
         }
 
-        var value = double.Parse(number, CultureInfo.InvariantCulture);
+        // The driver refuses a whole number above 64 bits. A double is read back as a double, so it has to be stored as one.
+        if (IsKeptByADouble(number, out var value))
+        {
+            replacement = Shortest(value);
+            return true;
+        }
+
+        if (!TryGetDecimal(number, out var exact))
+        {
+            return false;
+        }
+
+        replacement = $$"""{"{{DecimalKey}}":"{{exact}}"}""";
+        return true;
+    }
+
+    static bool IsInteger(string number) => number.AsSpan().IndexOfAny('.', 'e', 'E') < 0;
+
+    static bool IsKeptByADouble(string number, out double value)
+    {
+        value = double.Parse(number, CultureInfo.InvariantCulture);
         if (value == 0)
         {
             // A number too small for a double also becomes zero.
