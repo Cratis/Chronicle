@@ -121,7 +121,7 @@ public partial class Observer
             }
 
             // A crash here leaves at worst a harmless wake-up. Never commit a deadline without its wake-up.
-            await RegisterDeferralReminderUnderLock(failure, deferral);
+            await RegisterRetryWakeupWithFallback(failure.Id, () => RegisterDeferralReminderUnderLock(failure, deferral), ArmFailedPartitionWakeup);
             if (!exists)
             {
                 Failures.Partitions = Failures.Partitions.Append(failure).ToArray();

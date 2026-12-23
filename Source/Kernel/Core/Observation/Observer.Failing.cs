@@ -91,7 +91,7 @@ public partial class Observer
             ForgetRecoveryStart(partition);
             using var scope = logger.BeginObserverScope(_observerId, _observerKey);
             logger.FailingPartitionNotRecovered(partition);
-            await RegisterRetryReminder(failure);
+            await RegisterRetryWakeupWithFallback(failure.Id, () => RegisterRetryReminder(failure), ArmFailedPartitionWakeup);
         }
         finally
         {
@@ -420,7 +420,7 @@ public partial class Observer
             // Arm durable webhook backoff before persisting it, including coalesced writes.
             if (failure.Deferral is { } backoff && retryDelayToRegister is not null)
             {
-                await RegisterDeferralReminderUnderLock(failure, backoff);
+                await RegisterRetryWakeupWithFallback(failure.Id, () => RegisterDeferralReminderUnderLock(failure, backoff), ArmFailedPartitionWakeup);
                 retryDelayToRegister = null;
             }
 
@@ -431,9 +431,9 @@ public partial class Observer
                 // what made a burst of failures cost O(n) writes each. The reminder and the observer state, which a
                 // burst of failures has in common, are written together by the flush.
                 // The durable wakeup goes first so a saved failure never waits for the flush to get a retry; one wakeup serves the whole burst.
-                if (retryDelayToRegister is not null)
+                if (retryDelayToRegister is { } fallbackDelay)
                 {
-                    await ArmFailedPartitionWakeup();
+                    await RegisterRetryWakeupWithFallback(failure.Id, ArmFailedPartitionWakeup, () => RegisterPartitionRetryWakeup(failure.Id, fallbackDelay));
                 }
 
                 await SaveFailedPartition(partition);
@@ -449,7 +449,7 @@ public partial class Observer
             {
                 if (retryDelayToRegister is { } retryDelay)
                 {
-                    await RegisterPartitionRetryWakeup(failure.Id, retryDelay);
+                    await RegisterRetryWakeupWithFallback(failure.Id, () => RegisterPartitionRetryWakeup(failure.Id, retryDelay), ArmFailedPartitionWakeup);
                 }
 
                 // Fence old reports before the partition write. A crash between the two writes reports whichever

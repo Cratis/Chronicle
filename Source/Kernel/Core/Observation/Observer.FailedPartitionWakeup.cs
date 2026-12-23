@@ -186,6 +186,45 @@ public partial class Observer
     }
 
     /// <summary>
+    /// Schedules the retry of a failure whose fired reminder may already be gone. One failed write must not leave
+    /// it without a durable trigger, so the other wakeup is registered instead. Called with the mutation lock held.
+    /// </summary>
+    /// <param name="episode">The failed-partition episode.</param>
+    /// <param name="register">Registers the preferred wakeup.</param>
+    /// <param name="fallback">Registers the other wakeup.</param>
+    /// <returns>A task that completes when a durable wakeup is registered.</returns>
+    /// <remarks>
+    /// The preferred wakeup is always written, even when a row exists: that row may belong to a tick about to delete it.
+    /// When both writes fail the first error is rethrown as it is, since the caller tells a timeout from its type.
+    /// </remarks>
+    async Task RegisterRetryWakeupWithFallback(FailedPartitionId episode, Func<Task> register, Func<Task> fallback)
+    {
+        try
+        {
+            await register();
+        }
+        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
+        {
+            logger.RetryWakeupWriteFailed(episode, ex.GetType().Name);
+            if (!await TryRegisterFallbackWakeup(episode, fallback)) throw;
+        }
+    }
+
+    async Task<bool> TryRegisterFallbackWakeup(FailedPartitionId episode, Func<Task> fallback)
+    {
+        try
+        {
+            await fallback();
+            return true;
+        }
+        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
+        {
+            logger.RetryWakeupWriteFailed(episode, ex.GetType().Name);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Outdated completion can't rely on another callback. Confirm one durable trigger before tolerating an error.
     /// </summary>
     /// <param name="failure">The failure that needs a durable wakeup.</param>
