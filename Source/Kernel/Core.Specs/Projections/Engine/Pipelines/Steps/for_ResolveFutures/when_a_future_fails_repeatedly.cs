@@ -20,7 +20,6 @@ public class when_a_future_fails_repeatedly : given.a_resolve_futures_step
 
     void Establish()
     {
-        _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.Parent.Returns(_projection);
         child.Path.Returns(new ProjectionPath("children"));
@@ -61,13 +60,9 @@ public class when_a_future_fails_repeatedly : given.a_resolve_futures_step
 
     [Fact] void should_warn_only_for_the_first_failure() => FailureLogs(LogLevel.Warning).ShouldEqual(1);
     [Fact] void should_report_subsequent_failures_at_debug() => FailureLogs(LogLevel.Debug).ShouldEqual(1);
-    [Fact] void should_not_log_the_exception_message() => Enum.GetValues<LogLevel>().SelectMany(Logs).ShouldNotContain(message => message.Contains(_failure.Message));
+    [Fact] void should_not_log_the_exception_message() => _logger.Contains(_failure.Message).ShouldBeFalse();
     [Fact] void should_allow_the_future_to_recover() => _context.PendingFutureSaves.Single().FutureId.ShouldEqual(_future.Id);
     [Fact] void should_not_discard_the_deferred_event() => _projectionFutures.DidNotReceive().ResolveFuture(_future.Id);
 
-    int FailureLogs(LogLevel level) => Logs(level).Count(message => message.Contains($"({_failure.GetType().Name})"));
-
-    IEnumerable<string> Logs(LogLevel level) => _logger.ReceivedCalls()
-        .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log) && level.Equals(call.GetArguments()[0]))
-        .Select(call => $"{call.GetArguments()[2]} {call.GetArguments()[3]}");
+    int FailureLogs(LogLevel level) => _logger.Count(level, $"({_failure.GetType().Name})");
 }

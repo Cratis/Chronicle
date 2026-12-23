@@ -48,5 +48,5 @@ public class when_readmitting_a_reference_alongside_legacy_futures : given.a_sto
     [Fact] void should_not_hash_the_protected_key() => _row.ParentKeyHash.ShouldBeNull();
     [Fact] void should_restore_the_pending_reference() => _pending.Single(future => future.Id == _reference.Id).IsReference.ShouldBeTrue();
     [Fact] void should_restore_the_event_sequence_of_the_reference() => _pending.Single(future => future.Id == _reference.Id).EventSequenceId.ShouldEqual(_eventSequenceId);
-    [Fact] void should_still_read_the_legacy_payload() => ((IDictionary<string, object?>)_pending.Single(future => future.Id == _future.Id).Event.Content)["name"].ShouldEqual("payload-of-the-first");
+    [Fact] void should_still_read_the_legacy_payload() => ((IDictionary<string, object?>)_pending.Single(future => future.Id == _future.Id).Event.Content)["name"]!.ToString().ShouldEqual("payload-of-the-first");
 }

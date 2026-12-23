@@ -16,7 +16,6 @@ public class when_a_reference_is_not_from_the_event_sequence_of_the_projection :
         var pending = (await _grain.GetFuturesWithReferences()).Single();
         await _grain.ResolveFuture(pending.Id);
         await _grain.AddFutureReference(pending with { EventSequenceId = eventSequenceId is null ? null : new EventSequenceId(eventSequenceId) }, pinned: true);
-        _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
         await HandleEventFor("parent-key");
         await HandleEventFor("parent-key");
@@ -24,9 +23,6 @@ public class when_a_reference_is_not_from_the_event_sequence_of_the_projection :
         _eventReads.ShouldEqual(0);
         _applied.ShouldEqual(0);
         (await _grain.GetFuturesWithReferences()).Single().Id.ShouldEqual(pending.Id);
-        _logger.ReceivedCalls().Count(call =>
-            call.GetMethodInfo().Name == nameof(ILogger.Log) &&
-            LogLevel.Warning.Equals(call.GetArguments()[0]) &&
-            call.GetArguments()[2]!.ToString()!.Contains(nameof(ProjectionFutureFromAnotherEventSequence))).ShouldEqual(1);
+        _logger.Count(LogLevel.Warning, nameof(ProjectionFutureFromAnotherEventSequence)).ShouldEqual(1);
     }
 }
