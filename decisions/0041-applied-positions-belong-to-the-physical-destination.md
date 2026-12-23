@@ -78,10 +78,10 @@ problem, but keep their positions by read model identifier in the same stored fo
   to it can be applied twice.
 - **Before a rollback, finish the open replays.** A replay that is still open must be started again on the previous release, not
   resumed. If it was resumed and promoted there, rebuild that read model after the next upgrade.
-- **A rebuild that is interrupted on the previous release can hide events later.** That release deletes the documents before the
-  positions. If it stops between the two, positions in the new format remain without their documents. The previous release ignores
-  them, but the next upgrade does not, and then skips redelivered events up to those positions. Complete the rebuild before
-  upgrading again, or rebuild the read model after the upgrade.
+- **A rebuild that is interrupted on a release before 19.269.0 can hide events later.** Those releases delete the documents before
+  the positions; from 19.269.0 on, both are deleted in one transaction. If a rebuild stops between the two, positions in the new
+  format remain without their documents. The older release ignores them, but the next upgrade does not, and then skips redelivered
+  events up to those positions. Complete the rebuild before upgrading again, or rebuild the read model after the upgrade.
 - An upgrade does not repair documents. If an abandoned replay on an earlier version hid an event from the live documents, only a
   rebuild brings it back.
 - The shared contract binds positions to a destination before they are used. The MongoDB sink binds them to the read model, so what it
