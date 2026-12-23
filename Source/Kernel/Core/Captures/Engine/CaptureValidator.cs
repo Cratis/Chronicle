@@ -87,6 +87,19 @@ public class CaptureValidator(IStorage storage) : ICaptureValidator
             {
                 messages.Add(new($"The route of an api source on the gRPC external service '{source.Api}' must name a service and a method, e.g. 'package.Service/Method'"));
             }
+            else if (externalService.Endpoint.Type == ExternalServiceEndpointType.Grpc
+                && externalService.Endpoint.Schema is { IsDescriptor: true } schema
+                && GrpcCaptureRoute.TryParse(source.Route, out var route))
+            {
+                try
+                {
+                    GrpcDescriptorSet.FindMethod(schema.FileDescriptorSet ?? [], route);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    messages.Add(new($"The gRPC external service '{source.Api}' cannot serve the route '{source.Route}': {ex.Message}"));
+                }
+            }
         }
 
         if (string.IsNullOrWhiteSpace(source.Poll))
