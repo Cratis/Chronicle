@@ -4,7 +4,12 @@
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Reactors;
+using Cratis.Chronicle.Storage;
 using context = Cratis.Chronicle.Integration.for_EventStoreSubscriptions.when_registering_implicit_subscriptions.and_the_source_event_store_starts_later.context;
+using KernelEventSequenceId = Cratis.Chronicle.Concepts.EventSequences.EventSequenceId;
+using KernelEventStoreName = Cratis.Chronicle.Concepts.EventStoreName;
+using KernelEventStoreNamespaceName = Cratis.Chronicle.Concepts.EventStoreNamespaceName;
+using KernelEventTypeExtensions = Cratis.Chronicle.Concepts.Events.EventTypeExtensions;
 
 namespace Cratis.Chronicle.Integration.for_EventStoreSubscriptions.when_registering_implicit_subscriptions;
 
@@ -16,8 +21,8 @@ public class and_the_source_event_store_starts_later(context context) : Given<co
         public const string SourceEventStoreName = "late-shipping";
         public const string ConsumerEventStoreName = "early-ordering";
         readonly TaskCompletionSource<string> _received = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public int AnnouncementsBeforeTheSourceStarted { get; private set; }
-        public int AnnouncementsAfterTheSourceStarted { get; private set; }
+        public ulong AnnouncementsBeforeTheSourceStarted { get; private set; }
+        public ulong AnnouncementsAfterTheSourceStarted { get; private set; }
         public string ReceivedShipment { get; private set; } = string.Empty;
 
         public override IEnumerable<Type> EventTypes => [typeof(OrderShipped)];
@@ -42,16 +47,22 @@ public class and_the_source_event_store_starts_later(context context) : Given<co
             ReceivedShipment = await _received.Task.WaitAsync(timeout);
         }
 
-        async Task<int> CountAnnouncements()
+        async Task<ulong> CountAnnouncements()
         {
-            var system = await ChronicleClient.GetEventStore(EventStoreName.System, null, RegistrationMode.AtDeployment);
-            var events = await system.GetEventSequence(EventSequenceId.System).GetFromSequenceNumber(EventSequenceNumber.First, SourceEventStoreName);
-            return events.Count(@event => @event.Context.EventType.Id.Value == "EventStoreAdded");
+            // The application's client cannot read the System store. Inspect the test host's persisted events instead.
+            var sequence = Services.GetRequiredService<IStorage>()
+                .GetEventStore(KernelEventStoreName.System)
+                .GetNamespace(KernelEventStoreNamespaceName.Default)
+                .GetEventSequence(KernelEventSequenceId.System);
+            var count = await sequence.GetCountMatching(new(
+                EventSourceId: SourceEventStoreName,
+                EventTypes: [KernelEventTypeExtensions.GetEventType(typeof(EventStoreAdded))]));
+            return count.Value;
         }
     }
 
-    [Fact] void should_not_announce_the_source_before_it_starts() => Context.AnnouncementsBeforeTheSourceStarted.ShouldEqual(0);
-    [Fact] void should_announce_the_source_once_it_starts() => Context.AnnouncementsAfterTheSourceStarted.ShouldEqual(1);
+    [Fact] void should_not_announce_the_source_before_it_starts() => Context.AnnouncementsBeforeTheSourceStarted.ShouldEqual(0UL);
+    [Fact] void should_announce_the_source_once_it_starts() => Context.AnnouncementsAfterTheSourceStarted.ShouldEqual(1UL);
     [Fact] void should_deliver_an_event_from_the_outbox_of_the_source() => Context.ReceivedShipment.ShouldEqual("first-shipment");
 
     [EventType("7c0d0b5e-3f0e-4c1c-9d0a-6a3b1f0c7109")]
