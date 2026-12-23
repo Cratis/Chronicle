@@ -20,7 +20,7 @@ public class when_jobs_migrations_are_called_directly_in_verify_mode : given.a_s
         await _provisioner.Migrate(Scope);
         await using var scope = await _schemaDatabase.Namespace("orders", "production");
         _connection = scope.DbContext.Database.GetConnectionString();
-        await using var jobs = new JobsDbContext(Database.BuildOptions<JobsDbContext>(_services, _connection));
+        await using var jobs = new JobsDbContext(new DbContextOptionsBuilder<JobsDbContext>(Database.BuildOptions<JobsDbContext>(_services, _connection)).IgnoringManyServiceProviders().Options);
         _migration = jobs.Database.GetMigrations().First();
         await scope.DbContext.Database.ExecuteSqlAsync($"DELETE FROM __EFMigrationsHistory WHERE MigrationId = {_migration}");
     }
@@ -28,7 +28,7 @@ public class when_jobs_migrations_are_called_directly_in_verify_mode : given.a_s
     async Task Because()
     {
         var services = CreateServices(SchemaMode.Verify);
-        await using var context = new JobsDbContext(Database.BuildOptions<JobsDbContext>(services, _connection));
+        await using var context = new JobsDbContext(new DbContextOptionsBuilder<JobsDbContext>(Database.BuildOptions<JobsDbContext>(services, _connection)).IgnoringManyServiceProviders().Options);
         _asyncException = await Catch.Exception(() => context.Database.MigrateAsync());
         _syncException = Catch.Exception(context.Database.Migrate);
     }
