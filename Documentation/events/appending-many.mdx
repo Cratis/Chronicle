@@ -27,7 +27,7 @@ In the .NET client, each `EventForEventSourceId` can supply its own `Causation`,
 
 When a batch spans event sources, set `IdempotencyKey` on each `EventForEventSourceId` instead. If any event in the batch has a key, the batch is appended once. Events without a key are appended normally, so a mixed batch is valid and `Outcomes` reports `Appended` for them.
 
-If the outcome of a mixed batch is unknown, the keys protect only the events that have one. Before you retry, [check whether the events without a key are already stored](./appending#when-the-outcome-is-unknown), and reuse the same keys for the others. Give every event a key when you need to retry the whole batch safely.
+If the outcome of a mixed batch is unknown, the keys protect only the events that have one. Before you retry, [check whether the events without a key are already stored](./appending.mdx#when-the-outcome-is-unknown), and reuse the same keys for the others. Give every event a key when you need to retry the whole batch safely.
 
 <ChronicleClientTabs snippet="events/appending-many/keyed-events" />
 
