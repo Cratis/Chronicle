@@ -325,6 +325,7 @@ public class FailedPartitions
     /// <param name="Hold">The hold.</param>
     /// <param name="Deferral">The deferral.</param>
     /// <param name="ReplayEpoch">The replay epoch.</param>
+    /// <param name="ReplayUpTo">The last event sequence number the replay covers.</param>
     /// <param name="WebhookDisposition">The webhook failure disposition.</param>
     /// <param name="WebhookRecoveryId">The webhook recovery identifier.</param>
     /// <param name="RetryStart">The retry start and token.</param>
@@ -342,6 +343,7 @@ public class FailedPartitions
         FailedPartitionHold? Hold,
         PartitionDeferral? Deferral,
         ReplayEpoch? ReplayEpoch,
+        EventSequenceNumber? ReplayUpTo,
         WebhookFailureDisposition? WebhookDisposition,
         Guid? WebhookRecoveryId,
         FailedPartitionRetryStart? RetryStart)
@@ -360,6 +362,7 @@ public class FailedPartitions
             failedPartition.Hold,
             failedPartition.Deferral,
             failedPartition.ReplayEpoch,
+            failedPartition.ReplayUpTo,
             failedPartition.WebhookDisposition,
             failedPartition.WebhookRecoveryId,
             failedPartition.RetryStart);
