@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -11,6 +12,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Projections.for_Pr
 public class when_readmitting_a_reference_alongside_legacy_futures : given.a_storage_with_two_futures
 {
     const string Sentinel = "fictional-protected-routing-value";
+    static readonly EventSequenceId _eventSequenceId = new("fictional-inbox");
     ProjectionFuture _reference;
     ProjectionFuture[] _pending;
     string _raw;
@@ -22,6 +24,7 @@ public class when_readmitting_a_reference_alongside_legacy_futures : given.a_sto
         {
             Id = ProjectionFutureId.New(),
             IsReference = true,
+            EventSequenceId = _eventSequenceId,
             Event = _future.Event with { Context = _future.Event.Context with { SequenceNumber = 44, Subject = Sentinel } },
             ParentKey = new Key(Sentinel, ArrayIndexers.NoIndexers),
             CanonicalParentKey = Sentinel
@@ -44,5 +47,6 @@ public class when_readmitting_a_reference_alongside_legacy_futures : given.a_sto
     [Fact] void should_not_persist_event_content() => _row.EventContentJson.ShouldNotContain("payload-of-the-first");
     [Fact] void should_not_hash_the_protected_key() => _row.ParentKeyHash.ShouldBeNull();
     [Fact] void should_restore_the_pending_reference() => _pending.Single(future => future.Id == _reference.Id).IsReference.ShouldBeTrue();
+    [Fact] void should_restore_the_event_sequence_of_the_reference() => _pending.Single(future => future.Id == _reference.Id).EventSequenceId.ShouldEqual(_eventSequenceId);
     [Fact] void should_still_read_the_legacy_payload() => ((IDictionary<string, object?>)_pending.Single(future => future.Id == _future.Id).Event.Content)["name"].ShouldEqual("payload-of-the-first");
 }
