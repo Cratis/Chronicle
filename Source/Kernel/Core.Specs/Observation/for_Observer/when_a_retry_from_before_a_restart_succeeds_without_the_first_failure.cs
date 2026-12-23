@@ -2,62 +2,88 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
-using Cratis.Monads;
+using Moq;
+using Orleans.TestKit.Reminders;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
-/// <summary>
-/// A retry that was running when the server stopped continues without asking the observer. While it runs no other retry
-/// starts, so its report has to schedule the one that covers the first failure.
-/// </summary>
 public class when_a_retry_from_before_a_restart_succeeds_without_the_first_failure : given.an_observer_with_subscription
 {
     const string Partition = "SomePartition";
-    FailedPartition _failure;
-    JobState _runningJob;
+    string _reminderName;
+    IGrainReminder _originalWakeup;
+    IGrainReminder? _wakeupAfterWriteFault;
+    TestReminder? _nextWakeup;
+    TestReminder? _wakeupAfterRepeatedTicks;
     int _startsWhileRunning;
-    int _remindersAfterReport;
+    bool _wakeupConsumed;
 
-    void Establish()
+    async Task Establish()
     {
-        _failure = new() { Partition = (Key)Partition, Attempts = [new() { SequenceNumber = 42UL }, new() { SequenceNumber = 44UL }] };
-        _failedPartitionsState.Partitions = [_failure];
-        _runningJob = given.stopped_retry_jobs.Prepared(_observerKey, Partition);
-        _runningJob.Status = JobStatus.Running;
-        _runningJob.Request = ((RetryFailedPartitionRequest)_runningJob.Request) with { FromSequenceNumber = 44UL };
-        HasOutstandingJobs(_runningJob);
-        _jobsManager.Start<IRetryFailedPartition, RetryFailedPartitionRequest>(Arg.Any<RetryFailedPartitionRequest>())
-            .Returns(Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
+        var failure = new FailedPartition { Partition = (Key)Partition, Attempts = [new() { SequenceNumber = 42UL }, new() { SequenceNumber = 44UL }] };
+        _failedPartitionsState.Partitions = [failure];
+        _reminderName = Observer.PartitionReminderName(failure.Id);
+        _originalWakeup = await _observer.RegisterOrUpdateReminder(_reminderName, TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(1));
+        var runningJob = given.stopped_retry_jobs.Prepared(_observerKey, Partition);
+        runningJob.Status = JobStatus.Running;
+        runningJob.Request = ((RetryFailedPartitionRequest)runningJob.Request) with { FromSequenceNumber = 44UL };
+        HasOutstandingJobs(runningJob);
+
+        await _observer.FailedPartitionRecovered(Partition, 44UL, 44UL, retryStart: 44UL);
+        var writes = 0;
+        _silo.ReminderRegistry.Mock.Setup(registry => registry.RegisterOrUpdateReminder(
+                It.IsAny<GrainId>(), _reminderName, It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()))
+            .Returns(() => ++writes == 1
+                ? Task.FromException<IGrainReminder>(new InvalidOperationException("Backoff reminder write failed"))
+                : Task.FromResult(Substitute.For<IGrainReminder>()));
     }
 
     async Task Because()
     {
-        await _observer.ReceiveReminder(Partition, default);
-        _startsWhileRunning = RetryStarts().Count;
-        var remindersBefore = Reminders();
-
-        await _observer.FailedPartitionRecovered(Partition, 44UL, 44UL, retryStart: 44UL);
-        _remindersAfterReport = Reminders() - remindersBefore;
+        await TickIfScheduled();
+        _wakeupAfterWriteFault = await _observer.GetReminder(_reminderName);
+        await TickIfScheduled();
+        _nextWakeup = (TestReminder?)await _observer.GetReminder(_reminderName);
+        for (var tick = 0; tick < 10; tick++)
+        {
+            await TickIfScheduled();
+        }
+        _wakeupAfterRepeatedTicks = (TestReminder?)await _observer.GetReminder(_reminderName);
+        _startsWhileRunning = RetryStarts().Count();
 
         HasOutstandingJobs();
-        await _observer.ReceiveReminder(Partition, default);
+        await TickIfScheduled();
+        _wakeupConsumed = await _observer.GetReminder(_reminderName) is null;
+        await _observer.FailedPartitionRecovered(Partition, 44UL, 44UL, retryStart: 42UL);
+        await TickIfScheduled();
     }
 
-    [Fact] void should_not_start_another_retry_while_it_runs() => _startsWhileRunning.ShouldEqual(0);
-    [Fact] void should_schedule_the_next_retry_when_it_reports() => _remindersAfterReport.ShouldEqual(1);
-    [Fact] void should_start_the_next_retry_from_the_first_failure() => RetryStarts().Single().FromSequenceNumber.ShouldEqual(new EventSequenceNumber(42));
+    [Fact] void should_not_start_another_retry_while_the_older_retry_is_listed() => _startsWhileRunning.ShouldEqual(0);
+    [Fact] async Task should_not_resume_or_delete_the_running_retry()
+    {
+        await _jobsManager.DidNotReceive().Resume(Arg.Any<JobId>());
+        await _jobsManager.DidNotReceive().Delete(Arg.Any<JobId>());
+    }
 
-    List<RetryFailedPartitionRequest> RetryStarts() => _jobsManager.ReceivedCalls()
-        .Where(call => call.GetMethodInfo().Name == "Start")
-        .SelectMany(call => call.GetArguments())
-        .OfType<RetryFailedPartitionRequest>()
-        .ToList();
+    [Fact] void should_keep_the_periodic_row_when_the_backoff_write_fails() => ReferenceEquals(_originalWakeup, _wakeupAfterWriteFault).ShouldBeTrue();
+    [Fact] void should_delay_the_next_retry_while_the_older_job_is_running() => (_nextWakeup!.DueTime > TimeSpan.Zero).ShouldBeTrue();
+    [Fact] void should_cap_the_delay_after_repeated_obsolete_ticks() => _wakeupAfterRepeatedTicks!.DueTime.ShouldEqual(TimeSpan.FromMinutes(5));
+    [Fact] void should_start_one_retry_that_covers_the_failure() => RetryStarts().Single().FromSequenceNumber.ShouldEqual(new EventSequenceNumber(42));
+    [Fact] void should_stop_waking_once_the_covering_retry_owns_the_failure() => _wakeupConsumed.ShouldBeTrue();
+    [Fact] void should_clear_the_failure_after_the_covering_retry() => _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
 
-    int Reminders() => _silo.ReminderRegistry.Mock.Invocations
-        .Count(_ => _.Method.Name == "RegisterOrUpdateReminder" && (string)_.Arguments[1] == Observer.PartitionReminderName(_failure.Id));
+    IEnumerable<RetryFailedPartitionRequest> RetryStarts() => _jobsManager.ReceivedCalls()
+        .SelectMany(call => call.GetArguments()).OfType<RetryFailedPartitionRequest>();
+
+    async Task TickIfScheduled()
+    {
+        if (await _observer.GetReminder(_reminderName) is { } reminder)
+        {
+            await _observer.ReceiveReminder(reminder.ReminderName, default);
+        }
+    }
 }

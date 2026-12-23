@@ -141,7 +141,7 @@ public partial class Observer
         var backoff = TimeSpan.FromTicks(Math.Min(MaxRetryWithoutJobDelay.Ticks, _firstRetryWithoutJobDelay.Ticks * (1L << Math.Min(retries - 1, 20))));
         var normalDelay = failure.Deferral is { } deferral ? deferral.Until - DateTimeOffset.UtcNow : GetNextRetryDelay(failure, await GetRetryConfiguration());
         var delay = normalDelay > backoff ? normalDelay : backoff;
-        await this.RegisterOrUpdateReminder(PartitionReminderName(failure.Id), delay, GetRetryReminderPeriod(delay));
+        await RegisterPartitionRetryWakeup(failure.Id, delay);
     }
 
     async Task<bool> DropRetryJob(JobState job)

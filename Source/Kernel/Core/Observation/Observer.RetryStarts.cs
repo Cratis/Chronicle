@@ -45,15 +45,6 @@ public partial class Observer
         _retryStartsCoveredByReplay[jobId] = coveredStarts;
     }
 
-    bool CoversRetryStart(Key partition, PartitionFailureContext context, FailedPartition failure)
-    {
-        var currentToken = failure.RetryStart?.Token;
-        if (context.RecoveryToken is { } token) return token == currentToken;
-        return context.ReplayJobId is { } job &&
-            _retryStartsCoveredByReplay.TryGetValue(job, out var coveredStarts) &&
-            coveredStarts.TryGetValue(partition, out var coveredToken) && coveredToken == currentToken;
-    }
-
     /// <summary>
     /// Gets whether a retry was started for what the failure records now.
     /// </summary>
@@ -64,6 +55,15 @@ public partial class Observer
     static bool CoversRetryStart(FailedPartition failure, EventSequenceNumber retryStart, Guid? recoveryToken) =>
         recoveryToken == failure.RetryStart?.Token &&
         (recoveryToken is not null || retryStart <= failure.EffectiveRetryStart);
+
+    bool CoversRetryStart(Key partition, PartitionFailureContext context, FailedPartition failure)
+    {
+        var currentToken = failure.RetryStart?.Token;
+        if (context.RecoveryToken is { } token) return token == currentToken;
+        return context.ReplayJobId is { } job &&
+            _retryStartsCoveredByReplay.TryGetValue(job, out var coveredStarts) &&
+            coveredStarts.TryGetValue(partition, out var coveredToken) && coveredToken == currentToken;
+    }
 
     bool IsOutdated(Key partition, RetryCompletion completion) =>
         completion.RetryStart is { } retryStart &&

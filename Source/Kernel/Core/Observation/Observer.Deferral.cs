@@ -11,7 +11,7 @@ public partial class Observer
 {
     /// <inheritdoc/>
     public Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId = null, Guid? expectedDeferralId = null) =>
-        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, new(), false);
+        RecordPartitionDeferral(partition, deferral, episodeId, expectedDeferralId, default, false);
 
     /// <inheritdoc/>
     public Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, ReplayEpoch? replayEpoch) =>
@@ -57,21 +57,46 @@ public partial class Observer
         return false;
     }
 
-    Task<IGrainReminder> RegisterDeferralReminder(FailedPartition failure, PartitionDeferral deferral)
+    Task<IGrainReminder> RegisterDeferralReminderUnderLock(FailedPartition failure, PartitionDeferral deferral)
     {
         var delay = deferral.Until - DateTimeOffset.UtcNow;
         if (delay <= TimeSpan.Zero) delay = TimeSpan.FromMilliseconds(1);
-        return this.RegisterOrUpdateReminder(PartitionReminderName(failure.Id), delay, GetRetryReminderPeriod(delay));
+        return RegisterPartitionRetryWakeup(failure.Id, delay);
+    }
+
+    async Task RegisterDeferralReminder(FailedPartition failure, PartitionDeferral deferral)
+    {
+        var identity = RetryWakeupIdentity.For(failure) with { Deferral = deferral };
+        await _alertMutationLock.WaitAsync();
+        try
+        {
+            if (CanScheduleFailedPartitionRetries() && TryGetRetryableFailure(failure.Partition, identity, out var current))
+            {
+                await RegisterDeferralReminderUnderLock(current, deferral);
+            }
+        }
+        finally
+        {
+            _alertMutationLock.Release();
+        }
     }
 
     async Task ReconcilePartitionDeferrals()
     {
         // The deferrals of an activation that does not own the definition are the real observer's; a reminder for
         // them would only keep reactivating this inert grain.
-        if (IsRetired || _removed || !KeyOwnsDefinition) return;
-        foreach (var failure in Failures.Partitions.Where(_ => _.Deferral is not null && !_.IsQuarantined).ToArray())
+        await _alertMutationLock.WaitAsync();
+        try
         {
-            await RegisterDeferralReminder(failure, failure.Deferral!);
+            if (!CanScheduleFailedPartitionRetries()) return;
+            foreach (var failure in Failures.Partitions.Where(_ => _.Deferral is not null && !_.IsQuarantined))
+            {
+                await RegisterDeferralReminderUnderLock(failure, failure.Deferral!);
+            }
+        }
+        finally
+        {
+            _alertMutationLock.Release();
         }
     }
 
@@ -96,7 +121,7 @@ public partial class Observer
             }
 
             // A crash here leaves at worst a harmless wake-up. Never commit a deadline without its wake-up.
-            await RegisterDeferralReminder(failure, deferral);
+            await RegisterDeferralReminderUnderLock(failure, deferral);
             if (!exists)
             {
                 Failures.Partitions = Failures.Partitions.Append(failure).ToArray();

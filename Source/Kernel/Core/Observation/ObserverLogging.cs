@@ -154,6 +154,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Restored the retry reminders of {Count} failed partitions whose follow-up write was lost")]
     internal static partial void FailedPartitionRetryWakeupsRestored(this ILogger<Observer> logger, int count);
 
+    [LoggerMessage(LogLevel.Warning, "Could not confirm a retry wakeup write for failed partition episode {Episode}: {ErrorType}")]
+    internal static partial void RetryWakeupWriteFailed(this ILogger<Observer> logger, FailedPartitionId episode, string errorType);
+
     [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} position {Cursor} is ahead of the confirmed tail {ConfirmedTail} of event sequence {EventSequenceId}; expected next {ExpectedNext}. Holding delivery in quarantine; the log may have been restored or truncated. Clear the quarantine to continue from {ExpectedNext}, then replay if the sink reflects events no longer in the log")]
     internal static partial void CursorAheadOfConfirmedTail(this ILogger<Observer> logger, ObserverId observerId, EventSequenceId eventSequenceId, EventSequenceNumber cursor, EventSequenceNumber confirmedTail, EventSequenceNumber expectedNext);
 

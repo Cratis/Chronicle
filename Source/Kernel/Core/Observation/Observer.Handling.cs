@@ -270,16 +270,18 @@ public partial class Observer
 
             try
             {
+                var registered = new HashSet<FailedPartitionId>();
                 foreach (var (failureId, retryDelay) in reminders)
                 {
                     if (!IsQuarantined && Failures.Partitions.Any(_ => _.Id == failureId && !_.IsQuarantined))
                     {
-                        await this.RegisterOrUpdateReminder(PartitionReminderName(failureId), retryDelay, GetRetryReminderPeriod(retryDelay));
+                        await RegisterPartitionRetryWakeup(failureId, retryDelay);
+                        registered.Add(failureId);
                     }
                 }
 
                 await WriteStateAsync();
-                await ReleaseFailedPartitionWakeup();
+                await ReleaseFailedPartitionWakeup(registered: registered);
             }
             catch
             {
@@ -541,6 +543,7 @@ public partial class Observer
                         exceptionMessages = result.ExceptionMessages;
                         exceptionStackTrace = result.ExceptionStackTrace;
                         tailEventSequenceNumber = result.HandledAnyEvents ? result.LastSuccessfulObservation : firstEvent.Context.SequenceNumber;
+
                         // A buffered projection write can fail for an event before this delivery. The retry has to start at that event.
                         if (result.FailedAt.IsActualValue && (webhookGone is not null || result.FailedPartition == partition))
                         {
