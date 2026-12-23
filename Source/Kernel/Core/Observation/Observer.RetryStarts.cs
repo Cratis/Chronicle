@@ -65,11 +65,11 @@ public partial class Observer
         if (_partitionReplayJobs.TryGetValue(partition, out var job)) _retryStartsCoveredByReplay.Remove(job);
     }
 
-    bool ReplayCanClearRetryStart(FailedPartition failure, EventSequenceNumber handledTo, HashSet<EventTypeId> replayedEventTypes)
+    bool ReplayCanClearRetryStart(FailedPartition failure, EventSequenceNumber handledTo, HashSet<EventTypeId> replayedEventTypes, bool replayedWildcard)
     {
         var retryStart = failure.EffectiveRetryStart;
         return retryStart <= handledTo &&
-            (retryStart == failure.LastAttempt.SequenceNumber ||
+            (replayedWildcard || retryStart == failure.LastAttempt.SequenceNumber ||
                 (!ReaderScope.IsWildcard && Definition.EventTypes.All(type => replayedEventTypes.Contains(type.Id))));
     }
 
