@@ -15,7 +15,9 @@ public class when_routing_with_an_ownerless_reducer_replay_and_a_silo_has_not_se
     async Task Because()
     {
         var repair = RouteAndRepair();
-        await Task.WhenAny(repair, Task.Delay(TimeSpan.FromMilliseconds(200)));
+        using var window = new CancellationTokenSource();
+        await Task.WhenAny(repair, Task.Delay(TimeSpan.FromMilliseconds(200), _timeProvider, window.Token));
+        await window.CancelAsync();
         _readBeforeSettled = _sink.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(_sink.GetLastHandledPosition));
         _settled.SetResult();
         await repair;

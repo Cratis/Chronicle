@@ -23,7 +23,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Replay of partition {Partition} did not run; releasing the partition so catch-up takes over")]
     internal static partial void OwnerlessReplayDidNotRun(this ILogger<Observer> logger, Key partition);
 
-    [LoggerMessage("The replay start answer for observer {ObserverKey}, partition {Partition}, epoch {Epoch} was lost; no job is stored yet and the partition stays held")]
+    [LoggerMessage("The replay start answer for observer {ObserverKey}, partition {Partition}, epoch {Epoch} was lost; no stored job is known to belong to it yet and the partition stays held")]
     internal static partial void ReplayStartAnswerLost(this ILogger<Observer> logger, LogLevel level, ObserverKey observerKey, Key partition, ulong? epoch);
 
     [LoggerMessage(LogLevel.Warning, "Partition {Partition} stays held for a replay no job owns ({Reason})")]
@@ -32,8 +32,11 @@ internal static partial class ObserverLogMessages
     [LoggerMessage("Partition {Partition} stays held for a replay no job owns, because a definition can not be read")]
     internal static partial void KeepingReplayHoldWithUnreadableDefinition(this ILogger<Observer> logger, LogLevel level, Key partition);
 
-    [LoggerMessage(LogLevel.Warning, "Could not settle the replay of partition {Partition}; it stays held")]
-    internal static partial void OwnerlessReplayRepairFailed(this ILogger<Observer> logger, Exception exception, Key partition);
+    [LoggerMessage("Partition {Partition} stays held for a replay no job owns, because the jobs can not be listed")]
+    internal static partial void KeepingReplayHoldWithoutJobListing(this ILogger<Observer> logger, LogLevel level, Key partition);
+
+    [LoggerMessage("Could not settle the replay of partition {Partition}; it stays held")]
+    internal static partial void OwnerlessReplayRepairFailed(this ILogger<Observer> logger, LogLevel level, Exception exception, Key partition);
 
     [LoggerMessage(LogLevel.Warning, "Releasing partition {Partition} although read model {ReadModel} is also built by {Other}; held events may be missing. A read model should have one projection or one reducer")]
     internal static partial void ReleasingOwnerlessReplayOfSharedReadModel(this ILogger<Observer> logger, Key partition, ReadModelIdentifier readModel, string other);

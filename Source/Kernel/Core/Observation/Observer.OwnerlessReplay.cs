@@ -30,6 +30,7 @@ public partial class Observer
     readonly Dictionary<Key, ulong> _ownerlessReplays = [];
     readonly Dictionary<Key, ReplayHold> _unconfirmedReplayStarts = [];
     readonly HashSet<Key> _reportedUnreadableDefinitions = [];
+    readonly HashSet<Key> _reportedReplayRepairFailures = [];
     IGrainTimer? _ownerlessReplayTimer;
 
     void ScheduleOwnerlessReplayRepair(Key[] partitions)
@@ -134,7 +135,8 @@ public partial class Observer
             var stored = await jobs.GetJobs(new JobQuery { Take = 0 });
             if (!stored.TryGetResult(out var all))
             {
-                logger.KeepingOwnerlessReplayHold(partition, "JobLookupFailed");
+                logger.KeepingReplayHoldWithoutJobListing(ReplayRepairFailureLevel(partition), partition);
+                RepairOwnerlessReplayLater(partition, hold.Epoch);
                 return;
             }
 
@@ -144,20 +146,37 @@ public partial class Observer
 
             // A follow-up replay may have replaced this entry while the stored job was being settled.
             if (settled && ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition))) _unconfirmedReplayStarts.Remove(partition);
+            _reportedReplayRepairFailures.Remove(partition);
         }
 #pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
         catch (Exception exception)
 #pragma warning restore CA1031
         {
-            logger.OwnerlessReplayRepairFailed(exception, partition);
+            logger.OwnerlessReplayRepairFailed(ReplayRepairFailureLevel(partition), exception, partition);
+            RepairOwnerlessReplayLater(partition, hold.Epoch);
         }
+    }
+
+    // The watchdog tries again on every tick; only the first failure is a warning.
+    LogLevel ReplayRepairFailureLevel(Key partition) => _reportedReplayRepairFailures.Add(partition) ? LogLevel.Warning : LogLevel.Debug;
+
+    void RepairOwnerlessReplayLater(Key partition, ulong? epoch)
+    {
+        if (epoch is { } stamped && HoldsReplay(partition, stamped)) _ownerlessReplays[partition] = stamped;
     }
 
     async Task<bool> SettleReplayFromJobListing(IJobStorage jobs, Key partition, ReplayHold hold, IEnumerable<JobState> all, bool lostStartAnswer)
     {
         var matching = all.Where(_ => IsReplayOf(_, partition, hold.Epoch));
         var job = matching.FirstOrDefault();
-        if (lostStartAnswer && job is null)
+
+        // An unstamped job cannot be distinguished from historical owners, so keep the same ownership check as routing.
+        var needsExactOwner = hold.Epoch is not null && lostStartAnswer;
+        var potentialOwners = needsExactOwner ? matching : all;
+        var hasOwner = potentialOwners.PartitionsHeldBy<ReplayObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition);
+
+        // Without an epoch, a finished job may be an older replay's and says nothing about the start that was lost.
+        if (lostStartAnswer && (job is null || (hold.Epoch is null && !hasOwner)))
         {
             // The watchdog looks again for as long as the partition is held; only the first look is a warning.
             logger.ReplayStartAnswerLost(hold.Reported ? LogLevel.Debug : LogLevel.Warning, _observerKey, partition, hold.Epoch);
@@ -165,14 +184,7 @@ public partial class Observer
             return false;
         }
 
-        // An unstamped job cannot be distinguished from historical owners, so keep the same ownership check as routing.
-        var needsExactOwner = hold.Epoch is not null && lostStartAnswer;
-        var potentialOwners = needsExactOwner ? matching : all;
-        if (!potentialOwners.PartitionsHeldBy<ReplayObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition))
-        {
-            await RepairReplayWithoutOutstandingOwner(jobs, partition, job, hold);
-        }
-
+        if (!hasOwner) await RepairReplayWithoutOutstandingOwner(jobs, partition, job, hold);
         return true;
     }
 
@@ -296,7 +308,7 @@ public partial class Observer
 #pragma warning restore CA1031
         {
             logger.KeepingReplayHoldWithUnreadableDefinition(_reportedUnreadableDefinitions.Add(partition) ? LogLevel.Warning : LogLevel.Debug, partition);
-            if (epoch is { } stamped && HoldsReplay(partition, stamped)) _ownerlessReplays[partition] = stamped;
+            RepairOwnerlessReplayLater(partition, epoch);
             return;
         }
 

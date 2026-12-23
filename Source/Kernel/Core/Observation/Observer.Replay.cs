@@ -250,6 +250,7 @@ public partial class Observer
         _ownerlessReplays.Clear();
         _unconfirmedReplayStarts.Clear();
         _reportedUnreadableDefinitions.Clear();
+        _reportedReplayRepairFailures.Clear();
         _partitionHoldsVersion++;
         await WriteStateAsync();
         await ReplayInRehearsalsAndBranches();
