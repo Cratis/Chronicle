@@ -17,7 +17,7 @@ If the handler performs external work, check whether that work completed before 
 
 First decide whether the existing state is correct. Retry resumes processing; it does not undo bad state written before the failure. Replay is a rebuild, so choose only the scope whose history needs processing again.
 
-- If the state is correct and the cause is resolved, [retry the partition](/cli/chronicle/observers/#retry-partition). It resumes at the earliest event not known to have been handled, without resetting the accumulated state. Events from that position can be delivered again.
+- If the state is correct and the cause is resolved, [retry the partition](/cli/chronicle/observers/#retry-partition). It resumes at the earliest event not known to have been handled, without resetting the accumulated state. Events from that position can be delivered again. A failure recorded by an earlier Chronicle version does not store this position, so its first retry starts at the earliest failed event Chronicle still has on record, even if later retries got further. Review reactors that are not idempotent before that retry.
 - If that partition's state is wrong, [replay the partition](/cli/chronicle/observers/#replay-partition) from its first event. Other partitions are outside that rebuild.
 - If a projection or handler change requires rebuilding every partition, [replay the observer](/cli/chronicle/observers/#replay). Follow [Rebuild a read model](/chronicle/scenarios/rebuild-a-read-model/) for the full read-model workflow.
 
