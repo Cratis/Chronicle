@@ -16,7 +16,9 @@ internal class WithdrawEventStoreSubscriptionContributionValidator : CommandVali
     /// </summary>
     public WithdrawEventStoreSubscriptionContributionValidator()
     {
-        RuleFor(_ => _.EventStore).RequiredEventStore();
+        // A subscription can be registered before its source event store exists, so it must also be possible to withdraw
+        // from it then. The cross-cutting EventStoreNameValidator existence check therefore applies to the target only.
+        RuleFor(_ => _.EventStore).IgnoreConceptRules().RequiredEventStore();
         RuleFor(_ => _.EventStore).NotSystemEventStore();
         RuleFor(_ => _.TargetEventStore).RequiredEventStore();
         RuleFor(_ => _.TargetEventStore).NotSystemEventStore();
