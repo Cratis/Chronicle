@@ -90,13 +90,27 @@ public partial class EventSequence
             }
             if (stored.Count != attempted.Count) return null;
             stored.Sort((left, right) => left.Context.SequenceNumber.CompareTo(right.Context.SequenceNumber));
-            return stored.Zip(attempted).All(pair => MatchesAppend(pair.First, pair.Second)) ? stored : null;
+            if (!stored.Zip(attempted).All(pair => MatchesAppend(pair.First, pair.Second))) return null;
+            return await HoldsOwnIdentities(attempted, deadline.Token) ? stored : null;
         }
         catch (Exception)
         {
             // A failed or timed-out probe cannot establish absence, even when it read no events.
             return null;
         }
+    }
+
+    async Task<bool> HoldsOwnIdentities(List<EventToAppendToStorage> attempted, CancellationToken cancellationToken)
+    {
+        // Another append can have stored an equal event in the slot, also under the same identity but with another intent.
+        // Our own write stores our fingerprint unchanged. Anything else is left to the comparison of the two intents.
+        var identified = attempted.Where(_ => _.Identity is not null).ToList();
+        if (identified.Count == 0) return true;
+        var stored = await PublicationStorage.TryGetPublications(identified.Select(_ => _.Identity!.Id)).WaitAsync(cancellationToken);
+        return identified.TrueForAll(@event =>
+            stored.TryGetValue(@event.Identity!.Id, out var publication) &&
+            publication.SequenceNumber == @event.SequenceNumber &&
+            string.Equals(publication.Fingerprint, @event.Identity.Fingerprint, StringComparison.Ordinal));
     }
 
     async Task CompleteConfirmedAppend(

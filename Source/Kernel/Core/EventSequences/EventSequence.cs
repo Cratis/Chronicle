@@ -1065,6 +1065,7 @@ public partial class EventSequence(
                 attempted = new EventToAppendToStorage(State.SequenceNumber, eventSourceType, eventSourceId, eventStreamType, eventStreamId, eventType, correlationId, CausationForStorage(causation), identity, tags, occurred ?? _timeProvider.GetUtcNow(), compliantEvent, contentHashes.TryGetValue(eventType.Generation, out var hash) ? hash : EventHash.NotSet, subject)
                 {
                     CompensationFor = compensationFor,
+                    Identity = publication,
                     GenerationalContent = migratedContent,
                     ContentHashes = contentHashes
                 };
