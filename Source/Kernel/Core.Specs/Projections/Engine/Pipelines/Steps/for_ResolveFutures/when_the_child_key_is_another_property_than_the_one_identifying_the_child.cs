@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Projections.for_ProjectionFutures.given;
 using Cratis.Chronicle.Releases;
-using Cratis.Chronicle.Storage.EventSequences;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;
 
@@ -63,15 +62,5 @@ public class when_the_child_key_is_another_property_than_the_one_identifying_the
 
         (await grain.GetFuturesWithReferences()).ShouldBeEmpty();
         return string.Join(',', (await run.StoredChildren(context!.Key)).Select(child => $"{child["id"]}={child["name"]}"));
-    }
-
-    static async Task Append(DeferredChildRun run, AppendedEvent @event)
-    {
-        var context = @event.Context;
-        var result = await run.EventLog.AppendMany(
-        [
-            new EventToAppendToStorage(context.SequenceNumber, EventSourceType.Default, context.EventSourceId, EventStreamType.All, EventStreamId.Default, context.EventType, CorrelationId.New(), [], [], [], DateTimeOffset.UnixEpoch, @event.Content, EventHash.NotSet)
-        ]);
-        result.TryGetResult(out _).ShouldBeTrue();
     }
 }
