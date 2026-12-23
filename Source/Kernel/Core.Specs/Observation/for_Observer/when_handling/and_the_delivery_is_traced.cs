@@ -2,13 +2,32 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Microsoft.Extensions.DependencyInjection;
+using Orleans.Serialization;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 
 public class and_the_delivery_is_traced : given.a_traced_observer
 {
-    void Establish() => _definitionStorage.State = _definitionStorage.State with { Type = ObserverType.Reactor };
+    ObserverSubscriberContext _received;
+
+    void Establish()
+    {
+        _definitionStorage.State = _definitionStorage.State with { Type = ObserverType.Reactor };
+        _subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(call =>
+            {
+                var services = new ServiceCollection();
+                services.AddSerializer(builder => builder.AddAssembly(typeof(ObserverSubscriberContext).Assembly));
+                using var provider = services.BuildServiceProvider();
+                var serializer = provider.GetRequiredService<Serializer>();
+                var payload = serializer.SerializeToArray(call.Arg<ObserverSubscriberContext>());
+                _received = serializer.Deserialize<ObserverSubscriberContext>(payload);
+                return ObserverSubscriberResult.Ok(44UL);
+            });
+    }
 
     Task Because() => _observer.Handle("partition",
     [
@@ -16,6 +35,7 @@ public class and_the_delivery_is_traced : given.a_traced_observer
         AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 44UL)
     ]);
 
+    [Fact] void should_carry_the_exact_delivery_parent_across_silos() => _received.TraceParent.ShouldEqual(_activities.Single().Id);
     [Fact] void should_trace_one_delivery() => _activities.Count.ShouldEqual(1);
     [Fact] void should_keep_the_operation_name() => _activities.Single().OperationName.ShouldEqual("cratis.chronicle.observer.handle");
     [Fact] void should_tag_the_observer_id() => _activities.Single().GetTagItem("cratis.observer.id").ShouldEqual(_observerKey.ObserverId.Value);

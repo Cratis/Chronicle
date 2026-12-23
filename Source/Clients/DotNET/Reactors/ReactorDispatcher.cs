@@ -116,7 +116,8 @@ internal sealed class ReactorDispatcher(
 
         using var span = activitySource.Handle(
             new(eventStore.Name, @namespace, handler.EventSequenceId, handler.Id),
-            SpanNames);
+            SpanNames,
+            ClientSpanCompatibility.ParseDeliveryParent(events.TraceParent));
 
         var partitions = events.PartitionsOf();
         var outcomes = new List<PartitionOutcome>(partitions.Count);

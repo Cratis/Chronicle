@@ -83,7 +83,8 @@ internal sealed class ReducerDispatcher(
 
         using var span = activitySource.Handle(
             new(eventStore.Name, @namespace, handler.EventSequenceId, handler.Id),
-            SpanNames);
+            SpanNames,
+            ClientSpanCompatibility.ParseDeliveryParent(operation.TraceParent));
 
         var partitions = operation.PartitionsOf();
         var batchContext = CreateBatchContext();

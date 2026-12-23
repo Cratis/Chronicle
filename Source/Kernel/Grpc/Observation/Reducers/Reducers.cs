@@ -33,6 +33,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
 using ObserverType = Cratis.Chronicle.Concepts.Observation.ObserverType;
+using ReduceOperationMessage = Cratis.Chronicle.Contracts.Observation.Reducers.ReduceOperationMessage;
 
 namespace Cratis.Chronicle.Services.Observation.Reducers;
 
@@ -228,12 +229,7 @@ internal sealed class Reducers(
                         {
                             var deliveryId = pendingDeliveries.Add(reduceOperation.Partition, tcs);
                             var reducerPartition = ToPartition(reduceOperation);
-                            var message = new ReduceOperationMessage()
-                            {
-                                DeliveryId = deliveryId,
-                                DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(reduceOperation.DeliverWithin),
-                                Origin = reduceOperation.Origin.ToContract()
-                            };
+                            var message = CreateDelivery(deliveryId, reduceOperation);
 
                             if (deliversPages)
                             {
@@ -254,13 +250,9 @@ internal sealed class Reducers(
                             deliverPage = (operations, completions) =>
                             {
                                 var deliveryId = pendingDeliveries.AddPage(completions.ToDictionary(_ => (Concepts.Events.EventSourceId)_.Key, _ => _.Value));
-                                observer.OnNext(new ReduceOperationMessage
-                                {
-                                    DeliveryId = deliveryId,
-                                    DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(operations[0].DeliverWithin),
-                                    Origin = operations[0].Origin.ToContract(),
-                                    Partitions = [.. operations.Select(ToPartition)]
-                                });
+                                var message = CreateDelivery(deliveryId, operations[0]);
+                                message.Partitions = [.. operations.Select(ToPartition)];
+                                observer.OnNext(message);
                             };
                         }
 
@@ -447,6 +439,15 @@ internal sealed class Reducers(
             return false;
         }
     }
+
+    static ReduceOperationMessage CreateDelivery(ulong deliveryId, ReduceOperation operation) => new()
+    {
+        Partition = null!, // Page deliveries omit the single-partition field.
+        DeliveryId = deliveryId,
+        DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(operation.DeliverWithin),
+        Origin = operation.Origin.ToContract(),
+        TraceParent = operation.TraceParent
+    };
 
     static bool IsInitialStateUnchanged(ReducerStateFingerprints stateFingerprints, string partition, ExpandoObject? initialState)
     {

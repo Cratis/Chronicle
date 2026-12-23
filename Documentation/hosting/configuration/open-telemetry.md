@@ -415,6 +415,8 @@ traces. Streaming calls can remain open for the lifetime of a client; tracing th
 long-running spans rather than useful delivery traces. Reactor and reducer registration is traced
 as a separate root operation, without the untraced stream request as its parent.
 
+For live reactor and reducer deliveries, the kernel passes the current recorded W3C trace parent when available. An instrumented .NET client uses it as the parent of its handling span, so the handler appears in the same trace without tracing the long-lived stream. Replay and catch-up jobs do not attach a delivery trace parent.
+
 Queue enqueue and dispatch operations do not create spans. Accepted, non-empty observer deliveries
 produce `cratis.chronicle.observer.handle` spans with `cratis.observer.id`, `cratis.eventstore.name`,
 `cratis.eventstore.namespace`, `cratis.eventsequence.id`, `cratis.observer.type`, and the numeric

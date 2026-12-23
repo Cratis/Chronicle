@@ -105,6 +105,8 @@ For local development you can explicitly select `EventSourceIdTracing.Raw`. It e
 
 ## Correlating spans
 
+For live deliveries with a recorded W3C trace, the .NET reactor or reducer handling span appears as a child of the kernel span that sent the delivery. The client uses its normal trace context when the delivery carries no valid parent, including deliveries from older kernels and deliveries from replay or catch-up jobs.
+
 `client.unit_of_work.commit` and `client.unit_of_work.rollback` carry the unit of work's `correlation_id`. The append, reactor and reducer spans do not carry it, so searching on a correlation id finds the commit or rollback span only.
 
 ## See also
