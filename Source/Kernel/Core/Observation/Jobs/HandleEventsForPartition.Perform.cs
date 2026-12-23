@@ -353,6 +353,12 @@ public partial class HandleEventsForPartition
             progress.LastAttempted = batch.HandledEvents[0].Context.SequenceNumber;
         }
 
+        // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.
+        if (eventObserverResult.FailedPartition is not null && eventObserverResult.FailedAt.IsActualValue)
+        {
+            progress.LastAttempted = eventObserverResult.FailedAt;
+        }
+
         logger.FailedHandlingEvents(plan.State.Partition, handledCount, progress.LastAttempted, progress.LastHandled);
         return BatchOutcome.Fail(failure);
     }

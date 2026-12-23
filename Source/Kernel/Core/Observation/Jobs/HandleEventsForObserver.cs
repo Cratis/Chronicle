@@ -1145,7 +1145,7 @@ public partial class HandleEventsForObserver(
             lastEventSequenceNumberAttempted = handledEvents[0].Context.SequenceNumber;
         }
 
-        if (page && eventObserverResult.FailedAt.IsActualValue && eventObserverResult.FailedPartition is not null)
+        if (eventObserverResult.FailedAt.IsActualValue && eventObserverResult.FailedPartition is not null)
         {
             partition = eventObserverResult.FailedPartition;
             lastEventSequenceNumberAttempted = eventObserverResult.FailedAt;

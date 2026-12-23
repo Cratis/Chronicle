@@ -169,15 +169,7 @@ public class ProjectionObserverSubscriber(
                 var (result, notification) = await HandleRun(partition, run, buildNotification, (context.Origin, budgetElapsed));
                 if (result.State != ObserverSubscriberState.Ok)
                 {
-                    var failedEvent = result.HandledAnyEvents
-                        ? run.FirstOrDefault(_ => _.Context.SequenceNumber > result.LastSuccessfulObservation) ?? run[^1]
-                        : run[0];
-                    failure = result with
-                    {
-                        LastSuccessfulObservation = result.HandledAnyEvents ? result.LastSuccessfulObservation : lastSuccessful,
-                        FailedPartition = partition,
-                        FailedAt = failedEvent.Context.SequenceNumber
-                    };
+                    failure = FailureInPage(page, partition, run, result, lastSuccessful);
                     break;
                 }
 
@@ -233,6 +225,31 @@ public class ProjectionObserverSubscriber(
         {
             preparedPipeline?.ClearPreparedPage();
         }
+    }
+
+    static ObserverSubscriberResult FailureInPage(AppendedEvent[] page, Key partition, AppendedEvent[] run, ObserverSubscriberResult result, EventSequenceNumber lastSuccessful)
+    {
+        var handledUpTo = result.HandledAnyEvents ? result.LastSuccessfulObservation : lastSuccessful;
+        if (result.FailedAt.IsActualValue)
+        {
+            // The failed write can be from an earlier run, so runs after it do not count as handled either.
+            if (handledUpTo.IsActualValue && handledUpTo >= result.FailedAt)
+            {
+                handledUpTo = page.LastOrDefault(_ => _.Context.SequenceNumber < result.FailedAt)?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+            }
+
+            return result with { LastSuccessfulObservation = handledUpTo, FailedPartition = partition };
+        }
+
+        var failedEvent = result.HandledAnyEvents
+            ? run.FirstOrDefault(_ => _.Context.SequenceNumber > result.LastSuccessfulObservation) ?? run[^1]
+            : run[0];
+        return result with
+        {
+            LastSuccessfulObservation = handledUpTo,
+            FailedPartition = partition,
+            FailedAt = failedEvent.Context.SequenceNumber
+        };
     }
 
     static IEnumerable<(Key Partition, AppendedEvent[] Events)> PartitionRuns(AppendedEvent[] page)
@@ -664,7 +681,7 @@ public class ProjectionObserverSubscriber(
                 FailureKind.Handling);
         }
 
-        var deliveryFailure = failedPartitions.FirstOrDefault(_ => _.EventSourceId == partition);
+        var deliveryFailure = failedPartitions.Where(_ => _.EventSourceId == partition).MinBy(_ => _.EventSequenceNumber.Value);
         if (deliveryFailure is null)
         {
             return null;
@@ -672,7 +689,14 @@ public class ProjectionObserverSubscriber(
 
         var lastHandled = events.TakeWhile(_ => _.Context.SequenceNumber < deliveryFailure.EventSequenceNumber)
             .LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
-        return ObserverSubscriberResult.Failed(lastHandled, ProjectionBulkFailures.MessageFor(deliveryFailure));
+
+        // A buffered write can belong to an earlier run, page or batch than the events delivered now. Name its event,
+        // so a retry starts there and not at the first event of this delivery.
+        return ObserverSubscriberResult.Failed(lastHandled, ProjectionBulkFailures.MessageFor(deliveryFailure)) with
+        {
+            FailedPartition = partition,
+            FailedAt = deliveryFailure.EventSequenceNumber
+        };
     }
 
     async Task EnsurePipeline()
