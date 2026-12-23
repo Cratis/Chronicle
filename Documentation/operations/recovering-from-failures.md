@@ -34,7 +34,7 @@ Clearing partition quarantine requires Chronicle 19.29.0 or later. Use `--no-ret
 
 ### Events delivered again after a catch-up stopped
 
-When an observer catch-up stops without finishing, for example because its silo went down, Chronicle can catch up the partitions it was holding from where that catch-up started. Events it had already handled for them can then be delivered again. A reactor can repeat a side effect, and a reducer can count an event twice. If a reducer's read model is wrong afterwards, [replay the partition](/cli/chronicle/observers/#replay-partition) to rebuild it.
+When an observer catch-up stops without finishing, for example because its silo went down, Chronicle can catch up the partitions it was holding from where that catch-up started. Events it had already handled for them can then be delivered again. A reactor can repeat a side effect, and a reducer can count an event twice. If a reducer's read model is wrong afterwards, replay the whole observer to rebuild it. Replaying only the partition does not reset the state the reducer already stored.
 
 ### Partitions reported as failed after an upgrade
 
