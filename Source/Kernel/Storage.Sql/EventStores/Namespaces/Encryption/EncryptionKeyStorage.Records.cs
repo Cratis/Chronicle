@@ -63,6 +63,15 @@ public partial class EncryptionKeyStorage : IEncryptionKeyFenceRecords
         context.Database.SetCommandTimeout(TimeSpan.FromSeconds(10));
         string N(string name) => EncryptionKeyFenceWrites.Name(context, name);
         var seal = EncryptionKeyFenceState.Seal(value);
+        if (context.Database.IsNpgsql())
+        {
+            const string insert = """INSERT INTO "EncryptionKeyFenceRecords" ("Id", "Value", "Seal") VALUES ({0}, {1}, {2}) ON CONFLICT ("Id") DO""";
+            const string update = """ UPDATE SET "Value" = EXCLUDED."Value", "Seal" = EXCLUDED."Seal" """;
+            var statement = replace ? insert + update : insert + " NOTHING";
+            await EncryptionKeyFenceWrites.Write(null, () => EncryptionKeyFenceWrites.Execute(context, statement, id, value, seal));
+            return;
+        }
+
         try
         {
             await EncryptionKeyFenceWrites.Write(null, () => EncryptionKeyFenceWrites.Execute(context, $"INSERT INTO {N("EncryptionKeyFenceRecords")} ({N("Id")}, {N("Value")}, {N("Seal")}) VALUES ({{0}}, {{1}}, {{2}})", id, value, seal));

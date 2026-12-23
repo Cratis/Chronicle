@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Storage.Projections;
@@ -21,6 +22,30 @@ public class ProjectionDefinitionHistoryStorage(EventStoreName eventStore, IData
     {
         var definition = entry.Definition.ToSql();
         await using var scope = await database.EventStore(eventStore);
+        if (scope.DbContext.Database.IsNpgsql())
+        {
+            var definitions = JsonSerializer.Serialize(definition.Definitions);
+            try
+            {
+                const string sql = """INSERT INTO "ProjectionDefinitionHistory" ("ProjectionId", "Digest", "DigestAlgorithm", "RegisteringVersion", "RecordedAt", "Definitions") """ +
+                    """VALUES ({0}, {1}, {2}, {3}, {4}, CAST({5} AS jsonb)) ON CONFLICT ("ProjectionId", "Digest") DO NOTHING""";
+                await scope.DbContext.Database.ExecuteSqlRawAsync(
+                    sql,
+                    entry.Projection.Value,
+                    entry.Digest.Value,
+                    entry.DigestAlgorithm,
+                    entry.RegisteringVersion,
+                    entry.RecordedAt,
+                    definitions);
+            }
+            catch (Npgsql.PostgresException error)
+            {
+                throw new DbUpdateException("PostgreSQL rejected the projection history entry.", error);
+            }
+
+            return;
+        }
+
         scope.DbContext.ProjectionDefinitionHistory.Add(new()
         {
             ProjectionId = entry.Projection,
