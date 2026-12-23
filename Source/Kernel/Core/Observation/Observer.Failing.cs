@@ -65,7 +65,7 @@ public partial class Observer
     /// the failure is cleared, from the furthest event the recovery read - including events the observer's filters
     /// exclude, which are never counted as handled.
     /// </remarks>
-    public async Task FailedPartitionRecovered(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, FailedPartitionId? episodeId = null, Guid? deferralId = null)
+    public async Task FailedPartitionRecovered(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, FailedPartitionId? episodeId = null, Guid? deferralId = null, EventSequenceNumber? retryStart = null, Guid? recoveryToken = null)
     {
         if (IsRetired || _removed) return;
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);

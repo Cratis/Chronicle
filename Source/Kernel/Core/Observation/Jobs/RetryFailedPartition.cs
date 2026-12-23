@@ -66,7 +66,7 @@ public class RetryFailedPartition(
             if (State.LastScannedEventSequenceNumber.IsActualValue)
             {
                 logger.ClearingFailedPartitionWithOnlyExcludedEvents(Request.Key, State.LastScannedEventSequenceNumber);
-                await observer.FailedPartitionRecovered(Request.Key, EventSequenceNumber.Unavailable, State.LastScannedEventSequenceNumber, Request.EpisodeId, Request.DeferralId);
+                await observer.FailedPartitionRecovered(Request.Key, EventSequenceNumber.Unavailable, State.LastScannedEventSequenceNumber, Request.EpisodeId, Request.DeferralId, Request.FromSequenceNumber, Request.RecoveryToken);
                 return;
             }
 
@@ -83,7 +83,7 @@ public class RetryFailedPartition(
             }
 
             logger.ClearingFailedPartitionWithNothingLeftToHandle(Request.Key, Request.FromSequenceNumber);
-            await observer.FailedPartitionRecovered(Request.Key, Request.FromSequenceNumber, EventSequenceNumber.Unavailable, Request.EpisodeId, Request.DeferralId);
+            await observer.FailedPartitionRecovered(Request.Key, Request.FromSequenceNumber, EventSequenceNumber.Unavailable, Request.EpisodeId, Request.DeferralId, Request.FromSequenceNumber, Request.RecoveryToken);
             return;
         }
 
@@ -94,7 +94,7 @@ public class RetryFailedPartition(
             return;
         }
 
-        await observer.FailedPartitionRecovered(Request.Key, State.LastHandledEventSequenceNumber, State.LastScannedEventSequenceNumber, Request.EpisodeId, Request.DeferralId);
+        await observer.FailedPartitionRecovered(Request.Key, State.LastHandledEventSequenceNumber, State.LastScannedEventSequenceNumber, Request.EpisodeId, Request.DeferralId, Request.FromSequenceNumber, Request.RecoveryToken);
     }
 
     /// <inheritdoc/>

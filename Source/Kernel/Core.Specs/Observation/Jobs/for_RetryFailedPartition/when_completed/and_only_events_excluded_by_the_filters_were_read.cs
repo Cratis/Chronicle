@@ -20,5 +20,5 @@ public class and_only_events_excluded_by_the_filters_were_read : given.a_retry_f
 
     async Task Because() => await _job.Start(_request);
 
-    [Fact] void should_resolve_the_failed_partition_from_what_was_read_without_claiming_a_handled_event() => _observer.Received(1).FailedPartitionRecovered(_request.Key, EventSequenceNumber.Unavailable, (EventSequenceNumber)7UL);
+    [Fact] void should_resolve_the_failed_partition_from_what_was_read_without_claiming_a_handled_event() => _observer.Received(1).FailedPartitionRecovered(_request.Key, EventSequenceNumber.Unavailable, (EventSequenceNumber)7UL, retryStart: _request.FromSequenceNumber);
 }

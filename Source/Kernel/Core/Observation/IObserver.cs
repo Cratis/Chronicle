@@ -776,9 +776,11 @@ public interface IObserver : IGrainWithStringKey
     /// <param name="lastScannedEventSequenceNumber">The event sequence number of the last event the recovery read for the partition, handled or excluded by the observer's filters, or <see cref="EventSequenceNumber.Unavailable"/> when it read nothing.</param>
     /// <param name="episodeId">The recovery episode, or null for a legacy callback.</param>
     /// <param name="deferralId">The deferral that owned the recovery.</param>
+    /// <param name="retryStart">The event sequence number the reporting retry started from, or null when the caller does not know it.</param>
+    /// <param name="recoveryToken">The retry start token the reporting retry holds, or null for a retry stored by an earlier version.</param>
     /// <returns>Awaitable task.</returns>
     [AlwaysInterleave]
-    Task FailedPartitionRecovered(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, FailedPartitionId? episodeId = null, Guid? deferralId = null);
+    Task FailedPartitionRecovered(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, FailedPartitionId? episodeId = null, Guid? deferralId = null, EventSequenceNumber? retryStart = null, Guid? recoveryToken = null);
 
     /// <summary>
     /// Notify that a recovery attempt ended without recovering the partition and without recording a new failure.
