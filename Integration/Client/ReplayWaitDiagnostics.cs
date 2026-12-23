@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
@@ -14,7 +15,7 @@ namespace Cratis.Chronicle.Diagnostics;
 /// <summary>
 /// Adds a bounded, best effort snapshot of jobs and observers to a replay wait failure, without changing the wait.
 /// </summary>
-internal static class ReplayWaitDiagnostics
+internal static partial class ReplayWaitDiagnostics
 {
     internal const int MaxJobs = 20;
     internal const int MaxIdentifierLength = 128;
@@ -160,8 +161,56 @@ internal static class ReplayWaitDiagnostics
 
         var history = latest.OrderBy(_ => _.Occurred).Select(_ => $"{_.Occurred:O} {_.Status}");
         var marker = ordered.Length > latest.Count ? $" {TruncatedMarker}" : string.Empty;
-        return $"step {step.Id.Value:D} type={Sanitize(step.Type.Value)} status={step.Status} history{marker}=[{string.Join(", ", history)}]";
+        var failure = ordered.LastOrDefault(_ => IsFailedStep(_.Status)) is { } failed ? $" {DescribeFailure(failed)}" : string.Empty;
+        return $"step {step.Id.Value:D} type={Sanitize(step.Type.Value)} status={step.Status}{failure} history{marker}=[{string.Join(", ", history)}]";
     }
+
+    /// <summary>
+    /// Describes a failed step transition. Exception messages can carry event content and are never printed; only type and
+    /// method names and a fixed classification are.
+    /// </summary>
+    /// <param name="failure">The failed transition.</param>
+    /// <returns>Safe diagnostic evidence for the failure.</returns>
+    static string DescribeFailure(JobStepStatusChanged failure)
+    {
+        const int maxFrames = 3;
+        var lines = (failure.ExceptionStackTrace ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var type = lines.Length > 0 ? ExceptionTypeHeader.Match(lines[0]) : Match.Empty;
+        var frames = lines
+            .Select(_ => StackFrame.Match(_))
+            .Where(_ => _.Success)
+            .Take(maxFrames)
+            .Select(_ => Sanitize(_.Groups["method"].Value))
+            .ToArray();
+
+        if (!type.Success && frames.Length == 0)
+        {
+            var classification = (failure.ExceptionMessages ?? []).Select(Classify).FirstOrDefault(_ => _ is not null);
+            return classification is null ? "no exception recorded" : $"no exception recorded ({classification})";
+        }
+
+        var exception = type.Success ? Sanitize(type.Groups["type"].Value) : "unknown";
+        return $"exception={exception} frames=[{string.Join(" <- ", frames)}]";
+    }
+
+    /// <summary>
+    /// Classifies the fixed messages the kernel's observer job steps fail with without an exception.
+    /// </summary>
+    /// <param name="message">A message from the failed transition.</param>
+    /// <returns>The allowlisted classification, or null for any other message.</returns>
+    static string? Classify(string message) => message switch
+    {
+        "Subscriber is disconnected" => "subscriber disconnected",
+        "The prepared job step state was missing its observer key" => "missing observer key",
+        "One or more partitions failed and are parked for recovery" => "partitions parked for recovery",
+        _ => null
+    };
+
+    [GeneratedRegex(@"^\s*(?<type>(?:[A-Za-z_]\w*\.)+\w*Exception)(?=:|\s*$)", RegexOptions.ExplicitCapture, 1000)]
+    private static partial Regex ExceptionTypeHeader { get; }
+
+    [GeneratedRegex(@"^\s*at (?<method>[\w.`<>+\[\],|]+)\(", RegexOptions.ExplicitCapture, 1000)]
+    private static partial Regex StackFrame { get; }
 
     static bool IsFailedStep(JobStepStatus status) => status is JobStepStatus.Failed or JobStepStatus.CompletedWithFailure;
 
