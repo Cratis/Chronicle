@@ -92,14 +92,28 @@ public class after_a_legacy_registration_below_the_release_floor : given.a_manag
     }
 
     [Fact]
-    async Task should_keep_a_published_row_that_is_not_committed_yet()
+    async Task should_keep_a_published_row_that_is_not_committed_but_not_report_it_ready()
     {
         await _manager.Add(Definition());
         await _manager.Reserve(Definition(), Guid.NewGuid());
 
-        await _manager.WaitUntilSubscribed(SubscriptionName, TimeSpan.Zero);
+        var error = await Catch.Exception(() => _manager.WaitUntilSubscribed(SubscriptionName, TimeSpan.Zero));
 
+        error.ShouldBeOfExactType<TimeoutException>();
         (await _history.Store.Get(SubscriptionName)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    async Task should_report_a_published_row_ready_when_its_commit_arrives_during_the_wait()
+    {
+        await _manager.Add(Definition());
+        var wait = _manager.WaitUntilSubscribed(SubscriptionName, TimeSpan.FromSeconds(5));
+        var readyBeforeTheCommit = wait.IsCompleted;
+        _history.Commit(Definition());
+
+        await wait;
+
+        readyBeforeTheCommit.ShouldBeFalse();
     }
 
     void TrackInstalledEventTypes(string name)
