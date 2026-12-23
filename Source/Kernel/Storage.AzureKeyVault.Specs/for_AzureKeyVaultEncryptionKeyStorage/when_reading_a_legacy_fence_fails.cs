@@ -3,8 +3,8 @@
 
 using Azure;
 using Azure.Security.KeyVault.Secrets;
+using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
-using Cratis.Chronicle.Concepts.Compliance;
 using Cratis.Chronicle.Storage.Compliance;
 
 namespace Cratis.Chronicle.Storage.AzureKeyVault.for_AzureKeyVaultEncryptionKeyStorage;
