@@ -213,7 +213,8 @@ public partial class EventStoreSubscriptionsManager
                 }
             });
 
-            // A commit since the read can make the row live again, and deleting it would let a forwarding subscriber pass its events.
+            // A commit since the read can make the row live again, and deleting it would make forwarding subscribers read the
+            // registration from the history until the row is back.
             // Checking right before the deletion narrows that gap; it does not close it.
             async Task<bool> CanDelete() => await history.TailOf(id) == committed.Tail;
 
