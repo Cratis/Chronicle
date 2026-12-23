@@ -65,7 +65,7 @@ public partial class ReplayObserver
             if (observerState.RunningState is not (ObserverRunningState.Replaying or ObserverRunningState.Quarantined or ObserverRunningState.Disconnected) &&
                 await observer.IsSubscribed())
             {
-                CompletionNotification = NotifyObserverWithRetry(() => observer.Replay());
+                CompletionNotification = NotifyObserverWithRetry(observer.Replay);
             }
 
             return false;
