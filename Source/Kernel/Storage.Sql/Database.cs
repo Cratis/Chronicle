@@ -118,6 +118,14 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     /// <inheritdoc/>
     public TimeSpan LiveQueryPollingInterval { get; } = TimeSpan.FromSeconds(options.Value.Sql.LiveQueryPollIntervalSeconds);
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Listening needs a trigger on each observed table, so it is never enabled while runtime schema operations are read-only.
+    /// </remarks>
+    public LiveQueryPushOptions? LiveQueryPush { get; } = options.Value.Sql.LiveQueryPush && options.Value.Storage.SchemaMode != SchemaMode.Verify
+        ? new(TimeSpan.FromSeconds(options.Value.Sql.LiveQueryPushPollIntervalSeconds), TimeSpan.FromMilliseconds(options.Value.Sql.LiveQueryMinimumIntervalMilliseconds))
+        : null;
+
     /// <summary>
     /// Gets whether runtime schema operations are read-only.
     /// </summary>
@@ -127,6 +135,11 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     /// Gets the logger for live-query polling diagnostics.
     /// </summary>
     internal ILogger LiveQueryLogger => _liveQueryLogger.Value;
+
+    /// <summary>
+    /// Gets the factory for loggers of components a live query starts.
+    /// </summary>
+    internal ILoggerFactory LoggerFactory => serviceProvider.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance;
 
     /// <summary>Gets the SQL instruments selected for this database.</summary>
     internal SqlStorageTelemetry Telemetry { get; } = new(options.Value.Telemetry.MetricNames);

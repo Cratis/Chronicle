@@ -20,6 +20,12 @@ namespace Cratis.Chronicle.Storage.Sql;
 /// subscribers automatic updates without a manual refresh while honoring the per-store connection.
 /// Failed polls are logged, metered and retried with capped exponential backoff, never delivered as
 /// <c language="csharp">OnError</c> to the subscriber.
+/// <para>
+/// When the database enables <see cref="IDatabase.LiveQueryPush"/> and the query names the table it reads, a PostgreSQL
+/// database wakes the query when the table changes instead of waiting out the polling interval. The interval then only
+/// bounds how long a missed signal can go unnoticed, and a minimum time between reads keeps a constantly written table
+/// from being read more often than polling would read it. A query that cannot listen polls as before.
+/// </para>
 /// </remarks>
 public static class LiveQuery
 {
@@ -73,14 +79,16 @@ public static class LiveQuery
     /// <param name="database">The database whose polling interval and live-query logger to use.</param>
     /// <param name="name">The bounded query name used in logs and metrics.</param>
     /// <param name="comparer">The item equality comparer, or null for the default.</param>
+    /// <param name="watch">Resolves the table the query reads, to wake the query when it changes, or null to only poll.</param>
     /// <typeparam name="TResult">The type of each item.</typeparam>
     /// <returns>A subject whose subscriptions stop polling when disposed.</returns>
     internal static ISubject<IEnumerable<TResult>> Observe<TResult>(
         Func<Task<IEnumerable<TResult>>> query,
         IDatabase database,
         string name,
-        IEqualityComparer<TResult>? comparer = null) =>
-        Observe(query, database.LiveQueryPollingInterval, comparer, name, LiveQueryDiagnostics.For(database), TimeProvider.System, static rows => rows);
+        IEqualityComparer<TResult>? comparer = null,
+        ResolveWatchedTable? watch = null) =>
+        Observe(query, database.LiveQueryPollingInterval, comparer, name, LiveQueryDiagnostics.For(database), TimeProvider.System, static rows => rows, PushFor(database, watch));
 
     /// <summary>
     /// Observes a query, retrying failed polls with capped exponential backoff instead of faulting the subscription.
@@ -110,6 +118,7 @@ public static class LiveQuery
     /// <param name="name">The bounded query name used in logs and metrics.</param>
     /// <param name="comparer">The row equality comparer used to detect changes.</param>
     /// <param name="project">Maps a changed snapshot of rows to the emitted results. Not invoked for unchanged polls.</param>
+    /// <param name="watch">Resolves the table the query reads, to wake the query when it changes, or null to only poll.</param>
     /// <typeparam name="TRow">The type of each polled row.</typeparam>
     /// <typeparam name="TResult">The type of each emitted item.</typeparam>
     /// <returns>A subject whose subscriptions stop polling when disposed.</returns>
@@ -118,8 +127,9 @@ public static class LiveQuery
         IDatabase database,
         string name,
         IEqualityComparer<TRow> comparer,
-        Func<TRow[], IEnumerable<TResult>> project) =>
-        Observe(query, database.LiveQueryPollingInterval, comparer, name, LiveQueryDiagnostics.For(database), TimeProvider.System, project);
+        Func<TRow[], IEnumerable<TResult>> project,
+        ResolveWatchedTable? watch = null) =>
+        Observe(query, database.LiveQueryPollingInterval, comparer, name, LiveQueryDiagnostics.For(database), TimeProvider.System, project, PushFor(database, watch));
 
     /// <summary>
     /// Observes a query, comparing the polled rows and mapping them to results only when a change is detected.
@@ -131,6 +141,7 @@ public static class LiveQuery
     /// <param name="diagnostics">The logger and preselected instruments for poll failures and recovery.</param>
     /// <param name="timeProvider">The time provider used for delays.</param>
     /// <param name="project">Maps a changed snapshot of rows to the emitted results. Not invoked for unchanged polls.</param>
+    /// <param name="push">How the query is woken by a change, or null to only poll.</param>
     /// <typeparam name="TRow">The type of each polled row.</typeparam>
     /// <typeparam name="TResult">The type of each emitted item.</typeparam>
     /// <returns>A subject whose subscriptions stop polling when disposed.</returns>
@@ -141,16 +152,21 @@ public static class LiveQuery
         string name,
         LiveQueryDiagnostics diagnostics,
         TimeProvider timeProvider,
-        Func<TRow[], IEnumerable<TResult>> project)
+        Func<TRow[], IEnumerable<TResult>> project,
+        LiveQueryPush? push = null)
     {
         comparer ??= EqualityComparer<TRow>.Default;
 
         var observable = Observable.Create<IEnumerable<TResult>>(async (observer, cancellationToken) =>
         {
+            await using var watching = push is null ? null : await Watching.Start(push, name, diagnostics, cancellationToken);
             IReadOnlyCollection<TRow>? previous = null;
             var failures = 0;
             while (!cancellationToken.IsCancellationRequested)
             {
+                // Armed before the read, so a change made while it runs ends the wait that follows.
+                watching?.Signal.Arm();
+                var readStarted = timeProvider.GetTimestamp();
                 TRow[] current;
                 try
                 {
@@ -186,7 +202,10 @@ public static class LiveQuery
                     previous = current;
                 }
 
-                if (!await Wait(pollingInterval, timeProvider, cancellationToken))
+                var proceed = watching is null
+                    ? await Wait(pollingInterval, timeProvider, cancellationToken)
+                    : await watching.WaitForChange(pollingInterval, readStarted, timeProvider, cancellationToken);
+                if (!proceed)
                 {
                     return;
                 }
@@ -195,6 +214,11 @@ public static class LiveQuery
 
         return new ReadOnlyObservableSubject<IEnumerable<TResult>>(observable);
     }
+
+    static LiveQueryPush? PushFor(IDatabase database, ResolveWatchedTable? watch) =>
+        watch is not null && database.LiveQueryPush is { } options
+            ? new LiveQueryPush(options, watch, database is Database sql ? sql.LoggerFactory : NullLoggerFactory.Instance)
+            : null;
 
     static TimeSpan RetryDelayAfter(int failures, TimeSpan interval)
     {
