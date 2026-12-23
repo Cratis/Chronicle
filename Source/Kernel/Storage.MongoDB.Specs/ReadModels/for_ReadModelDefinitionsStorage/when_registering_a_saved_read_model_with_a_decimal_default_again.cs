@@ -27,7 +27,7 @@ public class when_registering_a_saved_read_model_with_a_decimal_default_again(Mo
     {
         Schemas = new Dictionary<ReadModelGeneration, JsonSchema>
         {
-            [ReadModelGeneration.First] = JsonSchema.FromJson($$"""{"type":"object","properties":{"rate":{"type":"number","default":{{rate}}}}}""")
+            [ReadModelGeneration.First] = JsonSchema.FromJson($$$$"""{"type":"object","properties":{"rate":{"type":"number","default":{{{{rate}}}}}}}""")
         }
     };
 }
