@@ -242,7 +242,13 @@ class [GrainType("eventtypescachegrainservice")] Cratis.Chronicle.EventTypes.Eve
 interface [GrainInterfaceType("Cratis.Chronicle.EventTypes.IEventTypesCacheGrainService")] Cratis.Chronicle.EventTypes.IEventTypesCacheGrainService [Version(0)]
   99EF1690: Invalidate(Cratis.Chronicle.Concepts.EventStoreName, Cratis.Chronicle.Concepts.Events.EventTypeId) -> Task
 
+class [GrainType("constraintreindexadmission")] Cratis.Chronicle.Events.Constraints.ConstraintReindexAdmission
+
 class [GrainType("constraints")] Cratis.Chronicle.Events.Constraints.Constraints
+
+interface [GrainInterfaceType("Cratis.Chronicle.Events.Constraints.IConstraintReindexAdmission")] Cratis.Chronicle.Events.Constraints.IConstraintReindexAdmission [Version(0)]
+  0613CBF9: JobEnded(Cratis.Choreography.Jobs.JobId, Cratis.Chronicle.Events.Constraints.ReindexConstraintsRequest) -> Task
+  909CE415: Request(Cratis.Chronicle.Events.Constraints.ReindexConstraintsRequest) -> Task<Cratis.Monads.Result<Cratis.Choreography.Jobs.JobId, string>>
 
 interface [GrainInterfaceType("Cratis.Chronicle.Events.Constraints.IConstraints")] Cratis.Chronicle.Events.Constraints.IConstraints [Version(0)]
   6D68F12F: GetDefinitions() -> Task<System.Collections.Generic.IReadOnlyCollection<Cratis.Chronicle.Concepts.Events.Constraints.IConstraintDefinition>>

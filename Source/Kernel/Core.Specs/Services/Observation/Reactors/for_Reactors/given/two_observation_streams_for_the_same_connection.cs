@@ -10,7 +10,6 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reactors;
 using Cratis.Chronicle.Configuration;
-using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Reactors.Clients;
@@ -19,6 +18,7 @@ using Cratis.Chronicle.Supervision;
 using Cratis.Traces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using EventsToObserve = Cratis.Chronicle.Contracts.Observation.EventsToObserve;
 
 namespace Cratis.Chronicle.Services.Observation.Reactors.for_Reactors.given;
 
@@ -125,14 +125,14 @@ public class two_observation_streams_for_the_same_connection : Specification
         public Concepts.Observation.PageDeliveryDefinition? GetPageDelivery(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
             inner.GetPageDelivery(reactorId, connectionId, eventStore, @namespace);
 
-        public void OnNextPage(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>> completions, TimeSpan? deliverWithin = null, Concepts.Observation.ObservationOrigin origin = Concepts.Observation.ObservationOrigin.Unknown) =>
-            inner.OnNextPage(reactorId, connectionId, eventStore, @namespace, batches, completions, deliverWithin, origin);
+        public void OnNextPage(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>> completions, TimeSpan? deliverWithin = null, Concepts.Observation.ObservationOrigin origin = Concepts.Observation.ObservationOrigin.Unknown, string? traceParent = null) =>
+            inner.OnNextPage(reactorId, connectionId, eventStore, @namespace, batches, completions, deliverWithin, origin, traceParent);
 
         public void SubscribeReplayNotifications(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, ReactorReplayObserver target) =>
             inner.SubscribeReplayNotifications(reactorId, connectionId, eventStore, @namespace, target);
 
-        public void OnNext(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition, IEnumerable<AppendedEvent> events, TaskCompletionSource<ObserverSubscriberResult> taskCompletionSource, TimeSpan? deliverWithin = null, Concepts.Observation.ObservationOrigin origin = Concepts.Observation.ObservationOrigin.Unknown) =>
-            inner.OnNext(reactorId, connectionId, eventStore, @namespace, partition, events, taskCompletionSource, deliverWithin, origin);
+        public void OnNext(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition, IEnumerable<AppendedEvent> events, TaskCompletionSource<ObserverSubscriberResult> taskCompletionSource, TimeSpan? deliverWithin = null, Concepts.Observation.ObservationOrigin origin = Concepts.Observation.ObservationOrigin.Unknown, string? traceParent = null) =>
+            inner.OnNext(reactorId, connectionId, eventStore, @namespace, partition, events, taskCompletionSource, deliverWithin, origin, traceParent);
 
         public void OnBeginReplay(ReactorId reactorId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
             inner.OnBeginReplay(reactorId, eventStore, @namespace);

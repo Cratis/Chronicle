@@ -84,6 +84,11 @@ public class a_single_event_with_observers(context context) : Given<context>(con
             await Reactor.WaitTillHandledEventReaches(2, startupTimeout);
             await Reducer.WaitTillHandledEventReaches(2, startupTimeout);
 
+            // Handling the last event comes before the replay concludes, and nothing above waits for the projection's replay.
+            await reactorHandler.WaitTillActive(startupTimeout);
+            await reducerHandler.WaitTillActive(startupTimeout);
+            await projectionHandler.WaitTillActive(startupTimeout);
+
             var redactedSeq = EventSequenceNumber.First + 1;
             var eventLogEvents = await EventStore.EventLog.GetFromSequenceNumber(redactedSeq);
             RedactedStoredEvent = eventLogEvents[0];

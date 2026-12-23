@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Patching;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -50,7 +49,7 @@ public class RebuildConstraintIndexesForDecryptedValues(IStorage storage, IGrain
             logger.FoundUniqueConstraints(eventStore, uniqueConstraintDefinitions.Length);
 
             var changes = uniqueConstraintDefinitions
-                .Select(_ => new ConstraintDefinitionChange(_.Name, true, [ConstraintChangeType.IndexedPropertiesChanged]))
+                .Select(_ => new ConstraintDefinitionChange(_.Name, true, [ConstraintChangeType.IndexedPropertiesChanged], ConstraintDefinitionComparison.ComputeRevision(_)))
                 .ToArray();
 
             var namespaces = grainFactory.GetGrain<INamespaces>(eventStore);
@@ -60,8 +59,7 @@ public class RebuildConstraintIndexesForDecryptedValues(IStorage storage, IGrain
             {
                 logger.RebuildingConstraintIndexes(eventStore, namespaceName);
 
-                var jobsManager = grainFactory.GetJobsManager(eventStore, namespaceName);
-                var result = await jobsManager.StartReindexUnlessCovered(new(EventSequenceId.Log, changes));
+                var result = await grainFactory.StartReindexUnlessCovered(eventStore, namespaceName, new(EventSequenceId.Log, changes));
                 if (result.TryGetError(out var error))
                 {
                     logger.FailedRebuildingConstraintIndexes(eventStore, namespaceName, error);

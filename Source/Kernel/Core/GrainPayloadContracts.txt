@@ -273,6 +273,7 @@ enum Cratis.Chronicle.Concepts.Events.Constraints.ConstraintChangeType : int
   EventSequencesChanged = 4
   IndexedPropertiesChanged = 3
   None = 0
+concept Cratis.Chronicle.Concepts.Events.Constraints.ConstraintDefinitionRevision : string
 concept Cratis.Chronicle.Concepts.Events.Constraints.ConstraintName : string
 enum Cratis.Chronicle.Concepts.Events.Constraints.ConstraintType : int
   ClosesStream = 5
@@ -949,6 +950,7 @@ orleans [Alias("Cratis.Chronicle.Events.Constraints.ConstraintDefinitionChange")
   [Id(0,Level=0,Constructor=true)] Name: Cratis.Chronicle.Concepts.Events.Constraints.ConstraintName
   [Id(1,Level=0,Constructor=true)] RequiresReindex: bool
   [Id(2,Level=0,Constructor=true)] ChangeTypes: System.Collections.Generic.IReadOnlyCollection<Cratis.Chronicle.Concepts.Events.Constraints.ConstraintChangeType>
+  [Id(3,Level=0,Constructor=true)] Revision: Cratis.Chronicle.Concepts.Events.Constraints.ConstraintDefinitionRevision
 orleans [Alias("Cratis.Chronicle.Events.Constraints.ConstraintViolation")] Cratis.Chronicle.Events.Constraints.ConstraintViolation
   [Id(0,Level=0,Constructor=true)] EventTypeId: Cratis.Chronicle.Concepts.Events.EventTypeId
   [Id(1,Level=0,Constructor=true)] SequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
@@ -1302,7 +1304,8 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberContext")] Cratis
   [Id(2)] AbandonAt: System.DateTimeOffset?
   [Id(3)] Origin: Cratis.Chronicle.Concepts.Observation.ObservationOrigin
   [Id(4)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
-  [Id(5)] HandlingBudget: System.TimeSpan?
+  [Id(5)] TraceParent: string
+  [Id(6)] HandlingBudget: System.TimeSpan?
   [Id(0,Level=0,Constructor=true)] Metadata: object
 orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberResult")] Cratis.Chronicle.Observation.ObserverSubscriberResult
   [Id(4)] FailedPartition: Cratis.Chronicle.Concepts.Keys.Key
@@ -1787,6 +1790,9 @@ concept Cratis.Execution.CorrelationId : System.Guid
 oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobError>
   case0: OneOf.Types.None
   case1: Cratis.Choreography.Jobs.JobError
+oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobId,string>
+  case0: Cratis.Choreography.Jobs.JobId
+  case1: string
 oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobStepError>
   case0: OneOf.Types.None
   case1: Cratis.Choreography.Jobs.JobStepError

@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -143,6 +144,12 @@ public partial class Observer
         DeliveryFenceContext? fence = null;
         using (new WriteSuspension(this))
         {
+            // The partitions are settled one at a time with a span each after this. The subscriber sees the page once, before any of them.
+            using var span = activitySource.DeliverPage();
+            var activity = span?.Activity;
+            activity?.Tag(_observerKey);
+            activity?.Tag(Definition.Type);
+            activity?.TagEventCount(candidates.Sum(_ => _.Events.Count));
             try
             {
                 var decrypted = new List<ObserverPartitionBatch>();
@@ -155,8 +162,11 @@ public partial class Observer
                 var hold = await GetClientDeliveryHold();
                 var target = subscriberSelector.Select(_subscription, candidates[0].Partition);
                 var subscriber = (IObserverPartitionPageSubscriber)GrainFactory.GetGrain(_subscription.SubscriberType, _subscription.GetSubscriberKeyFor(ObserverSubscriberKey.AllPartitions, target.SiloAddress));
-                var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }
-                    .WithDeadlines(subscriberTimeout, hold, _clock);
+                var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments)
+                {
+                    Origin = ObservationOrigin.Live,
+                    TraceParent = TraceParentOf(activity)
+                }.WithDeadlines(subscriberTimeout, hold, _clock);
                 fence = AbandonedDeliveryDrain.Capture(_subscription, ObserverSubscriberKey.AllPartitions, target, context);
                 var pageResult = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, context, SubscriberCallMeasurement);
                 foreach (var candidate in candidates)
@@ -168,6 +178,7 @@ public partial class Observer
             }
             catch (Exception ex)
             {
+                activity?.RecordFailure(ex);
                 foreach (var candidate in candidates)
                 {
                     _prefetchedPartitions[candidate.Partition] = new(null, ex, fence);

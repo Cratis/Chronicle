@@ -15,5 +15,6 @@ public class when_delivering_to_a_client_that_takes_pages : given.a_page_observa
     [Fact] void should_send_the_events_as_a_page_with_one_partition() => _deliveries[0].Partitions.Single().Partition.ShouldEqual("partition");
     [Fact] void should_send_no_initial_state_when_there_is_none() => _deliveries[0].Partitions.Single().InitialState.ShouldBeNull();
     [Fact] void should_not_send_the_single_partition_fields() => _deliveries[0].Partition.ShouldBeNull();
+    [Fact] void should_omit_the_parent_on_catch_up() => _deliveries[0].TraceParent.ShouldBeNull();
     [Fact] void should_tell_the_client_the_origin() => _deliveries[0].Origin.ShouldEqual(ObservationOrigin.CatchingUp);
 }

@@ -4,7 +4,10 @@
 using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Jobs;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Events.Constraints;
 
@@ -32,10 +35,24 @@ public class ReindexConstraints : Job<ReindexConstraintsRequest, JobState>, IRei
     }
 
     /// <inheritdoc/>
-    protected override Task OnAllStepsCompleted()
+    /// <remarks>
+    /// Admission learns that the job ended, so it can start what it deferred. The hook runs again after a resume, and it
+    /// must never throw: a throwing hook marks the job as failed.
+    /// </remarks>
+    protected override async Task OnAllStepsCompleted()
     {
         JobFailures.Completed(ServiceProvider, "reindex_constraints", State.Progress);
-        return base.OnAllStepsCompleted();
+        try
+        {
+            var key = new EventSequenceKey(Request.EventSequenceId, JobKey.Scope, JobKey.Namespace);
+            await GrainFactory.GetGrain<IConstraintReindexAdmission>(key).JobEnded(JobId, Request);
+        }
+        catch (Exception ex)
+        {
+            ServiceProvider.GetService<ILogger<ReindexConstraints>>()?.FailedReportingReindexEnded(JobId.Value, ex);
+        }
+
+        await base.OnAllStepsCompleted();
     }
 
     /// <inheritdoc/>

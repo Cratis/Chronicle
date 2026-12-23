@@ -55,6 +55,11 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion HeldBackDeliveries = new(19, 254, 0);
 
     /// <summary>
+    /// Gets the first release that reconciles event store subscriptions from committed history and serves withdrawal (#6948, #6982).
+    /// </summary>
+    public static readonly SemanticVersion CommittedSubscriptions = new(19, 263, 0);
+
+    /// <summary>
     /// Gets the first release that folds and writes event store subscription contributions (#6973).
     /// </summary>
     /// <remarks>
