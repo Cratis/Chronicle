@@ -69,6 +69,8 @@ When events from several event sources update the same read model, Chronicle rec
 - **Before a rollback**, let open replays finish. If one is still open, start it again on the older release instead of resuming it. The older release does not see the new records, so an event delivered again after the rollback can also be applied twice.
 - **After a rollback**, let every replay finish before upgrading again. The older release deletes the read model before its records, so an interrupted replay can leave records behind without the read model. If a replay was resumed or interrupted on the older release, replay that projection after the next upgrade. Otherwise its read model can miss events that are delivered again.
 
+In MongoDB, each of these writes now makes two more round trips to the database, because Chronicle looks up which collection it is writing to every time. Against a local MongoDB, the median write went from 2.0 ms to between 2.2 and 2.4 ms. It did not grow with the number of collections, measured with up to 500 others in the same database. Expect more when the database is further away, since the cost follows the network latency. Other read model writes are not affected.
+
 ## Roll out administrator authorization
 
 Keep `Authentication.EnforceAdministratorPolicyForOperations=false` on every node while replacing nodes
