@@ -88,6 +88,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Partition {Partition} has exceeded maximum retry attempts and is being quarantined. Manual intervention required to resume processing.")]
     internal static partial void QuarantiningFailedPartition(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Information, "Reactivation of the retired webhook deferred; retry in {Delay}")]
+    internal static partial void WebhookReactivationDeferred(this ILogger<Observer> logger, TimeSpan delay);
+
     [LoggerMessage(LogLevel.Warning, "Observer is quarantined. Automatic retries and catch-up are paused until quarantine is cleared.")]
     internal static partial void ObserverQuarantined(this ILogger logger);
 
@@ -344,6 +347,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Replay could not prepare its job steps; quarantining the observer with the replay pending until the quarantine is cleared")]
     internal static partial void ReplayStepsCouldNotBePrepared(this ILogger<Observer> logger);
+
+    [LoggerMessage(LogLevel.Information, "Replay was cancelled before it was promoted; the observer keeps the position it had before the replay")]
+    internal static partial void ReplayWasCancelled(this ILogger<Observer> logger);
 
     [LoggerMessage(LogLevel.Information, "Catch-up concluded without moving the observer while events of its types exist from {Next}. Retry {Attempt} in {Delay}")]
     internal static partial void RetryingStaleCatchUp(this ILogger<Observer> logger, EventSequenceNumber next, int attempt, TimeSpan delay);

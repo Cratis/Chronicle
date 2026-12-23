@@ -103,7 +103,8 @@ internal static class ReducerBatchMethods
         {
             return new(initialReadModelContent, EventSequenceNumber.Unavailable, exception.GetAllMessages(), exception.StackTrace ?? string.Empty)
             {
-                ExceptionType = exception.GetType().FullName
+                ExceptionType = exception.GetType().FullName,
+                Error = exception
             };
         }
     }
@@ -116,6 +117,6 @@ internal static class ReducerBatchMethods
         }
 
         var exception = outcome.Exception ?? new PartitionFailedInBatch(outcome.Partition);
-        return new(initialReadModelContent, EventSequenceNumber.Unavailable, exception.GetAllMessages(), exception.StackTrace ?? string.Empty);
+        return new(initialReadModelContent, EventSequenceNumber.Unavailable, exception.GetAllMessages(), exception.StackTrace ?? string.Empty) { Error = exception };
     }
 }

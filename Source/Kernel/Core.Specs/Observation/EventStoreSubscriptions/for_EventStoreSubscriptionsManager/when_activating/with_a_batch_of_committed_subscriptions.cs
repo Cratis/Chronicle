@@ -11,11 +11,13 @@ public class with_a_batch_of_committed_subscriptions : given.a_manager_over_seve
 
     void Establish()
     {
-        for (var index = 2; index <= 16; index++)
+        for (var index = 2; index < 16; index++)
         {
             _history.Commit(DefinitionFor() with { Identifier = new($"subscription-{index}") });
         }
 
+        var contribution = DefinitionFor() with { Identifier = new("subscription-16") };
+        _history.Commit(contribution.Identifier, new EventStoreSubscriptionContributed("owner", null, contribution.SourceEventStore, contribution.EventTypes));
         _readsBefore = _history.SystemSequenceReads;
     }
 
@@ -30,9 +32,17 @@ public class with_a_batch_of_committed_subscriptions : given.a_manager_over_seve
     [Fact] void should_only_make_the_reads_needed_for_discovery_and_reconciliation() =>
         (_history.SystemSequenceReads - _readsBefore).ShouldEqual(82);
 
-    [Fact] void should_discover_by_registration_types_only() =>
+    [Fact] void should_discover_by_lifecycle_types_only() =>
         (_history.HistoryReadTypes.Single(read => read.Source is null).Types?.Select(type => type.Id).ToHashSet().SetEquals(
-            [typeof(EventStoreSubscriptionAdded).GetEventType().Id, typeof(EventStoreSubscriptionRemoved).GetEventType().Id]) == true).ShouldBeTrue();
+            [
+                typeof(EventStoreSubscriptionAdded).GetEventType().Id,
+                typeof(EventStoreSubscriptionRemoved).GetEventType().Id,
+                typeof(EventStoreSubscriptionContributed).GetEventType().Id,
+                typeof(EventStoreSubscriptionContributionWithdrawn).GetEventType().Id
+            ]) == true).ShouldBeTrue();
+
+    [Fact] async Task should_publish_a_committed_contribution_without_a_legacy_registration() =>
+        (await _history.Store.Get("subscription-16")).ShouldNotBeNull();
 
     [Fact] void should_read_each_history_with_redaction_markers() =>
         _history.HistoryReadTypes.Where(read => read.Source is not null)

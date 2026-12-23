@@ -426,7 +426,9 @@ public class an_observer : Specification
                 WebhookRecoveryId = partition.WebhookRecoveryId,
                 AttemptsBeforeBudgetReset = partition.AttemptsBeforeBudgetReset,
                 Deferral = partition.Deferral,
-                RecoveryCursor = partition.RecoveryCursor
+                RecoveryCursor = partition.RecoveryCursor,
+                ReplayEpoch = partition.ReplayEpoch,
+                ReplayUpTo = partition.ReplayUpTo
             }).ToArray()
         };
 

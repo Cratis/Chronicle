@@ -20,9 +20,10 @@ internal class ObserverServiceDrain
     /// <param name="observer">The observer.</param>
     /// <param name="replay">Whether the window belongs to a replay.</param>
     /// <param name="callback">The work to join at stop.</param>
+    /// <param name="trackWindow">Whether the work can open a bulk window.</param>
     /// <returns>The result of the work.</returns>
     /// <exception cref="ObserverServiceStopping">The service no longer accepts work.</exception>
-    internal async Task<T> Run<T>(ObserverDetails observer, bool replay, Func<Task<T>> callback)
+    internal async Task<T> Run<T>(ObserverDetails observer, bool replay, Func<Task<T>> callback, bool trackWindow = true)
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock)
@@ -32,7 +33,11 @@ internal class ObserverServiceDrain
                 throw new ObserverServiceStopping();
             }
 
-            _windows.Add((observer, replay));
+            if (trackWindow)
+            {
+                _windows.Add((observer with { ReplayJobId = null }, replay));
+            }
+
             _inFlight.Add(completion.Task);
         }
 
@@ -99,7 +104,7 @@ internal class ObserverServiceDrain
     {
         lock (_lock)
         {
-            _windows.Remove((observer, replay));
+            _windows.Remove((observer with { ReplayJobId = null }, replay));
         }
     }
 }

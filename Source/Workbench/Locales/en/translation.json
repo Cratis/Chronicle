@@ -367,6 +367,7 @@
             "projections": {
                 "title": "Projections",
                 "empty": "No projections",
+                "declarationUnavailable": "This projection cannot be shown as a declaration",
                 "actions": {
                     "new": "New",
                     "newGraph": "New graph",

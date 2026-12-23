@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -13,8 +14,11 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// The first operation starts the <see cref="UpdateDefinition{TDocument}"/>; every later one is chained onto it, so
 /// the order the operations are added in is the order MongoDB sees them.
 /// </remarks>
-internal sealed class UpdateAccumulator
+internal sealed partial class UpdateAccumulator
 {
+    readonly Dictionary<string, List<(BsonDocument Filter, string Alias)>> _aliases = new(StringComparer.Ordinal);
+    readonly HashSet<string> _usedAliases = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Gets the update built so far, or null when no operation has been added.
     /// </summary>
@@ -39,6 +43,9 @@ internal sealed class UpdateAccumulator
     /// Gets the indexed parents that must be unset when null before a leaf is written beneath them.
     /// </summary>
     public List<NullArrayParent> NullArrayParents { get; } = [];
+
+    [GeneratedRegex(@"\$\[(?<identifier>\w+)\]", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, 1000)]
+    private static partial Regex PositionalMarker { get; }
 
     /// <summary>
     /// Add a $set operation.
@@ -102,8 +109,39 @@ internal sealed class UpdateAccumulator
     /// <summary>
     /// Add the filters of a property, recording the array path the property is positioned in.
     /// </summary>
+    /// <remarks>
+    /// MongoDB allows one filter per identifier in an update. When an identifier is already taken, by a different
+    /// filter of the same array (one write targeting several children) or by an identifier given to another array,
+    /// the filter and the property get an identifier of their own. The returned property is the one to write to.
+    /// </remarks>
     /// <param name="property">The <see cref="MongoDBProperty"/> to add the filters of.</param>
-    public void AddArrayFilters(MongoDBProperty property) => ArrayFilters.AddRange(property.Property, property.ArrayFilters);
+    /// <returns>The <see cref="MongoDBProperty"/> positioned with the identifiers the update uses.</returns>
+    public MongoDBProperty AddArrayFilters(MongoDBProperty property)
+    {
+        var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var filters = new ArrayFilters();
+        foreach (var filter in property.ArrayFilters)
+        {
+            var declared = AliasOf(filter.Document);
+            var alias = declared is null ? null : AliasFor(declared, filter.Document);
+            if (alias is null || alias == declared)
+            {
+                filters.Add(filter);
+                continue;
+            }
+
+            renamed[declared!] = alias;
+            filters.Add(new BsonDocumentArrayFilterDefinition<BsonDocument>(RenameAlias(filter.Document, declared!, alias)));
+        }
+
+        // Rewrite every marker in one pass, so a marker renamed to another marker's original name is not renamed again.
+        var path = renamed.Count == 0
+            ? property.Property
+            : PositionalMarker.Replace(property.Property, match => renamed.TryGetValue(match.Groups["identifier"].Value, out var alias) ? $"$[{alias}]" : match.Value);
+        var positioned = new MongoDBProperty(path, filters);
+        ArrayFilters.AddRange(positioned.Property, positioned.ArrayFilters);
+        return positioned;
+    }
 
     /// <summary>
     /// Record a missing parent that has to be unset when null before a leaf is written beneath it.
@@ -145,6 +183,47 @@ internal sealed class UpdateAccumulator
 
     static int DepthOf(string path) => path.Count(ch => ch == '.');
 
+    static string? AliasOf(BsonDocument filter)
+    {
+        foreach (var element in filter)
+        {
+            if (!element.Name.StartsWith('$'))
+            {
+                var dot = element.Name.IndexOf('.');
+                return dot < 0 ? element.Name : element.Name[..dot];
+            }
+
+            if (element.Value is BsonArray conditions &&
+                conditions.OfType<BsonDocument>().Select(AliasOf).FirstOrDefault(alias => alias is not null) is { } alias)
+            {
+                return alias;
+            }
+        }
+
+        return null;
+    }
+
+    static BsonDocument RenameAlias(BsonDocument filter, string from, string to)
+    {
+        var renamed = new BsonDocument();
+        foreach (var element in filter)
+        {
+            if (element.Name.StartsWith('$'))
+            {
+                var value = element.Value is BsonArray conditions
+                    ? new BsonArray(conditions.Select(condition => condition is BsonDocument document ? RenameAlias(document, from, to) : condition))
+                    : element.Value;
+                renamed.Add(element.Name, value);
+                continue;
+            }
+
+            var isAliased = string.Equals(element.Name, from, StringComparison.Ordinal) || element.Name.StartsWith($"{from}.", StringComparison.Ordinal);
+            renamed.Add(isAliased ? $"{to}{element.Name[from.Length..]}" : element.Name, element.Value);
+        }
+
+        return renamed;
+    }
+
     static BsonDocumentArrayFilterDefinition<BsonDocument> RestrictToNullParent(string parentProperty, BsonDocumentArrayFilterDefinition<BsonDocument> innermostFilter)
     {
         var innermost = innermostFilter.Document.DeepClone().AsBsonDocument;
@@ -156,5 +235,29 @@ internal sealed class UpdateAccumulator
         var relativePath = parentProperty[(markerEnd + 2)..];
         innermost[$"{identifier}.{relativePath}"] = new BsonDocument("$type", "null");
         return new BsonDocumentArrayFilterDefinition<BsonDocument>(innermost);
+    }
+
+    string AliasFor(string declared, BsonDocument filter)
+    {
+        if (!_aliases.TryGetValue(declared, out var assigned))
+        {
+            _aliases[declared] = assigned = [];
+        }
+
+        var existing = assigned.Find(_ => _.Filter.Equals(filter));
+        if (existing.Alias is not null)
+        {
+            return existing.Alias;
+        }
+
+        // Every identifier, declared or generated, is claimed from one set, so no two filters share one.
+        var alias = declared;
+        for (var match = 1; !_usedAliases.Add(alias); match++)
+        {
+            alias = $"{declared}Match{match}";
+        }
+
+        assigned.Add((filter, alias));
+        return alias;
     }
 }

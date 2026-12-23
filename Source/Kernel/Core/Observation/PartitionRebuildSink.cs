@@ -52,7 +52,7 @@ internal sealed class PartitionRebuildSink(Key partition) : ISink
 
     /// <inheritdoc/>
     /// <remarks>It folds one partition in memory, once per rebuild.</remarks>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(true);
 
     /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key)

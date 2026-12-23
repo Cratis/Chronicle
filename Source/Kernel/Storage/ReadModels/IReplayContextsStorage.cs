@@ -38,4 +38,13 @@ public interface IReplayContextsStorage
     /// <param name="readModel">The <see cref="ReadModelIdentifier"/> to get the context for.</param>
     /// <returns>Awaitable task.</returns>
     Task Remove(ReadModelIdentifier readModel);
+
+    /// <summary>
+    /// Atomically remove the context only if it still belongs to the expected replay job.
+    /// </summary>
+    /// <param name="readModel">The read model the context is for.</param>
+    /// <param name="replayJobId">The expected replay job, or null for a context without a job identity.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="NotSupportedException">The implementation does not support conditional removal.</exception>
+    Task Remove(ReadModelIdentifier readModel, Guid? replayJobId) => throw new NotSupportedException();
 }

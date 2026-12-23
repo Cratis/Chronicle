@@ -15,8 +15,14 @@ public static class JsonSchemaCompatibilityExtensions
     const string EnumerationNamesKey = "x-enumNames";
     const string FormatKey = "format";
     const string DetailsKey = "details";
+    const string DialectKey = "$schema";
     static readonly string[] _protectionKeys = ["compliance", "security"];
     static readonly string[] _annotationKeywords = ["title", "description", "deprecated", "examples", "$comment", "contentEncoding", JsonSchemaAnnotations.AddedInPlace];
+
+    /// <summary>
+    /// The dialect markers the Cratis clients write. A client that writes none describes the same shape as either.
+    /// </summary>
+    static readonly string[] _clientDialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 
     /// <summary>
     /// Determines whether a generated schema still describes the stored data.
@@ -25,7 +31,7 @@ public static class JsonSchemaCompatibilityExtensions
     /// <param name="generated">The incoming schema.</param>
     /// <returns>Whether the schemas are compatible.</returns>
     /// <remarks>
-    /// Annotation-only keywords (title, description, deprecated, examples, $comment, contentEncoding), the free-text details of protection metadata,
+    /// Annotation-only keywords (title, description, deprecated, examples, $comment, contentEncoding), a root $schema marker the clients write when the other schema has none, the free-text details of protection metadata,
     /// nullable format markers, growing or renamed enumerations and default-only property refinements are tolerated.
     /// Annotations are ignored only at schema declarations, never in payload data or property names.
     /// Protection metadata may be added, but existing metadata may not be removed or changed.
@@ -51,6 +57,7 @@ public static class JsonSchemaCompatibilityExtensions
         StripNullableFormatMarkers(generatedNode);
         StripAnnotations(storedNode);
         StripAnnotations(generatedNode);
+        StripUnmatchedClientDialect(storedNode, generatedNode);
         StripProtectionDetails(storedNode);
         StripProtectionDetails(generatedNode);
         var tolerated = DefaultOnlyPropertyRefinement.EraseCompatibleDifferences(storedNode, generatedNode) &&
@@ -71,13 +78,14 @@ public static class JsonSchemaCompatibilityExtensions
     /// <param name="stored">The stored schema JSON.</param>
     /// <param name="incoming">The incoming schema JSON.</param>
     /// <returns>Whether the schemas differ only by annotations.</returns>
-    /// <remarks>Ignores title, description, deprecated, examples, and $comment at schema declarations, never in payload data or property names.</remarks>
+    /// <remarks>Ignores title, description, deprecated, examples, $comment and contentEncoding at schema declarations, and a root $schema marker the clients write when the other schema has none, never in payload data or property names.</remarks>
     public static bool EqualsIgnoringAnnotations(string stored, string incoming)
     {
         var storedNode = JsonNode.Parse(stored);
         var incomingNode = JsonNode.Parse(incoming);
         StripAnnotations(storedNode);
         StripAnnotations(incomingNode);
+        StripUnmatchedClientDialect(storedNode, incomingNode);
         return JsonNode.DeepEquals(storedNode, incomingNode);
     }
 
@@ -105,6 +113,48 @@ public static class JsonSchemaCompatibilityExtensions
         SchemaEvolution.RetainInPlaceAdditions(storedNode, generatedNode);
         return new JsonSchema(generatedNode);
     }
+
+    /// <summary>
+    /// Retains stored properties, including their protection metadata, that a client submits as default-only.
+    /// </summary>
+    /// <param name="stored">The stored schema.</param>
+    /// <param name="generated">The incoming schema.</param>
+    /// <returns>The incoming schema with only its default-only properties refined.</returns>
+    /// <remarks>
+    /// Unlike <see cref="MorePrecise"/>, a removed nullable format marker is a change and is kept as submitted.
+    /// Use this for schemas that may change without a new generation.
+    /// </remarks>
+    public static JsonSchema RetainingPreciseProperties(this JsonSchema stored, JsonSchema generated)
+    {
+        var generatedNode = JsonNode.Parse(generated.ToJson())!.AsObject();
+        DefaultOnlyPropertyRefinement.RetainPreciseProperties(JsonNode.Parse(stored.ToJson()), generatedNode);
+        return new JsonSchema(generatedNode);
+    }
+
+    /// <summary>
+    /// Restores the complete declaration of default-only properties whose precise declaration carries protection metadata.
+    /// </summary>
+    /// <param name="legacy">The schema with default-only properties.</param>
+    /// <param name="precise">The precise schema of the same type.</param>
+    /// <returns>The legacy schema with its protected properties described precisely. Other properties keep the legacy shape.</returns>
+    /// <remarks>
+    /// The declaration is restored as a whole because the metadata can sit below the property, on the items of a collection for instance.
+    /// </remarks>
+    public static JsonSchema RestoringProtectedProperties(this JsonSchema legacy, JsonSchema precise)
+    {
+        var restored = JsonNode.Parse(legacy.ToJson())!.AsObject();
+        DefaultOnlyPropertyRefinement.RestoreProtectedProperties(JsonNode.Parse(precise.ToJson()), restored);
+        return new JsonSchema(restored);
+    }
+
+    /// <summary>
+    /// Finds default-only properties whose precise declaration carries protection metadata.
+    /// </summary>
+    /// <param name="legacy">The schema with default-only properties.</param>
+    /// <param name="precise">The precise schema of the same type.</param>
+    /// <returns>The schema paths of the properties.</returns>
+    public static IEnumerable<string> UnprotectedPropertyPaths(this JsonSchema legacy, JsonSchema precise) =>
+        DefaultOnlyPropertyRefinement.UnprotectedProperties(JsonNode.Parse(precise.ToJson()), JsonNode.Parse(legacy.ToJson())).Select(pair => pair.Path);
 
     /// <summary>
     /// Checks whether existing protection metadata is retained in an incoming schema.
@@ -153,6 +203,33 @@ public static class JsonSchemaCompatibilityExtensions
     /// </summary>
     /// <param name="node">The schema node.</param>
     internal static void StripAnnotations(JsonNode? node) => JsonSchemaAnnotations.RemoveKeywords(node, _annotationKeywords);
+
+    /// <summary>
+    /// Strips the root dialect marker a client wrote when the schema it is compared with has no marker.
+    /// </summary>
+    /// <param name="stored">The root of the stored schema.</param>
+    /// <param name="incoming">The root of the incoming schema.</param>
+    /// <remarks>
+    /// Two different markers are still compared, because dialects can give the same keyword a different meaning.
+    /// So are markers of other dialects and markers below the root.
+    /// </remarks>
+    internal static void StripUnmatchedClientDialect(JsonNode? stored, JsonNode? incoming)
+    {
+        if (stored is not JsonObject storedRoot ||
+            incoming is not JsonObject incomingRoot ||
+            storedRoot.ContainsKey(DialectKey) == incomingRoot.ContainsKey(DialectKey))
+        {
+            return;
+        }
+
+        var marked = storedRoot.ContainsKey(DialectKey) ? storedRoot : incomingRoot;
+        if (marked[DialectKey] is JsonValue marker &&
+            marker.TryGetValue<string>(out var dialect) &&
+            _clientDialects.Contains(dialect))
+        {
+            marked.Remove(DialectKey);
+        }
+    }
 
     /// <summary>
     /// Strips the free-text details from compliance and security metadata; the metadata type and scope remain.

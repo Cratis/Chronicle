@@ -64,7 +64,10 @@ public class SnapshotSink(
     public bool IsInBulkMode => inner.IsInBulkMode;
 
     /// <inheritdoc/>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => inner.CanGuaranteeExactlyOnceWrites();
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => inner.CanGuaranteeExactlyOnceWrites(write);
+
+    /// <inheritdoc/>
+    public Task ClearAppliedPartition(Key partition, ProjectionSinkWriter writer) => inner.ClearAppliedPartition(partition, writer);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => inner.EnsureProvenance();
@@ -85,6 +88,14 @@ public class SnapshotSink(
     /// <inheritdoc/>
     public Task<Option<Key>> TryFindRootKeyByChildValue(PropertyPath childPropertyPath, object childValue) =>
         inner.TryFindRootKeyByChildValue(childPropertyPath, childValue);
+
+    /// <inheritdoc/>
+    public Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue) =>
+        inner.HasJoinMatch(joinOnProperty, joinValue);
+
+    /// <inheritdoc/>
+    public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance) =>
+        inner.WouldMatchJoin(joinOnProperty, joinValue, key, instance);
 
     /// <inheritdoc/>
     public Task<Option<Key>> TryFindRootKeyByChildValueInRoot(PropertyPath childPropertyPath, object childValue, Key rootKey) =>
@@ -109,6 +120,39 @@ public class SnapshotSink(
     {
         await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
         return await inner.ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode);
+    }
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
+    {
+        if (mode != SinkWriteMode.ExactlyOnceRootJoins)
+        {
+            return SinkWriteResult.Applied(await ApplyChanges(key, changeset, eventSequenceNumber, mode));
+        }
+
+        // Preserving fork-point copies does not split the write to the origin: forward the entire cycle and its outcome.
+        await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
+        return await inner.ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
+    }
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
+    {
+        if (mode != SinkWriteMode.ExactlyOnceRootJoins)
+        {
+            return SinkWriteResult.Applied(await ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode));
+        }
+
+        await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
+        return await inner.ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode);
+    }
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyRootJoinChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, ProjectionSinkWriter writer)
+    {
+        // Preserving fork-point copies does not split the write to the origin: forward the entire cycle and its outcome.
+        await PreserveForBranches(key, changeset, eventSequenceNumber, SinkWriteMode.ExactlyOnceRootJoins);
+        return await inner.ApplyRootJoinChanges(key, changeset, eventSequenceNumber, writer);
     }
 
     /// <inheritdoc/>

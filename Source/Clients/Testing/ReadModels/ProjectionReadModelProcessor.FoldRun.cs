@@ -57,6 +57,8 @@ internal static partial class ProjectionReadModelProcessor
 
         public required bool ExplicitInitialStateIsPresent { get; set; }
 
+        public required bool TrackInitialization { get; init; }
+
         public bool HasSeededInstances => _seededKeys.Count > 0;
 
         public void Seed(object key, Func<ExpandoObject> createState)
@@ -91,6 +93,7 @@ internal static partial class ProjectionReadModelProcessor
                         CreateSeedState,
                         _deferredEvents,
                         _deferredChildren,
+                        TrackInitialization,
                         PreserveSeededIdentifiers);
                     Record(releasedKey, removed);
                 }
@@ -182,9 +185,20 @@ internal static partial class ProjectionReadModelProcessor
                 return _skipped;
             }
 
+            var isUpdateOnly = Projection.GetOperationTypeFor(@event.Context.EventType).HasFlag(KernelProjectionEngine::ProjectionOperationType.UpdateOnly);
             if (keyResult is KernelProjectionEngine::DeferredKey)
             {
-                _deferredEvents.Enqueue(@event);
+                if (!isUpdateOnly)
+                {
+                    _deferredEvents.Enqueue(@event);
+                }
+
+                return _skipped;
+            }
+
+            if (isUpdateOnly && (keyResult is not KernelProjectionEngine::ResolvedKey target ||
+                target.Key.Value is null || !IsInitialized(await Sink.FindOrDefault(target.Key))))
+            {
                 return _skipped;
             }
 
@@ -195,7 +209,7 @@ internal static partial class ProjectionReadModelProcessor
                 return _skipped;
             }
 
-            var removed = await ApplyResolvedEvent(Projection, Storage, Sink, @event, key, _statesByKey, CreateSeedState, _deferredChildren, resolvedKey.JoinKey);
+            var removed = await ApplyResolvedEvent(Projection, Storage, Sink, @event, key, _statesByKey, CreateSeedState, _deferredChildren, TrackInitialization, resolvedKey.JoinKey);
             return (key, removed);
         }
 

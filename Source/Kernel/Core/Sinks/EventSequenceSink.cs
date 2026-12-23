@@ -91,7 +91,7 @@ public class EventSequenceSink(
 
     /// <inheritdoc/>
     /// <remarks>The append is idempotent on a deterministic publication identity, so a redelivered step returns the committed event.</remarks>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(true);
 
     /// <inheritdoc/>
     public async Task<ExpandoObject?> FindOrDefault(Key key)
@@ -138,23 +138,27 @@ public class EventSequenceSink(
 
         var last = await FindLast(key);
         var occurrence = _replayOccurrence ?? (last is null ? InitialOccurrence : OccurrenceOf(last));
+        var destination = configuration.Destination;
+        var keyText = key.Value?.ToString() ?? string.Empty;
+        var inputPosition = eventSequenceNumber.Value.ToString();
+        var observer = ObserverName();
+        var publicationId = PublicationIdentity.For(eventStore.Value, @namespace.Value, destination.Value, observer, occurrence, keyText, inputPosition);
 
-        if (mode == SinkWriteMode.OnlyWhenAdvancingWatermark && last is not null && OccurrenceOf(last) == occurrence && InputPositionOf(last) >= eventSequenceNumber.Value)
+        var lastPosition = PositionInOccurrence(last, occurrence);
+        if (mode == SinkWriteMode.OnlyWhenAdvancingWatermark && lastPosition >= eventSequenceNumber.Value)
         {
             // Already published for this position or a later one: redelivery, nothing new to say.
+            return [];
+        }
+
+        if (mode is SinkWriteMode.ExactlyOnce or SinkWriteMode.ExactlyOnceRootJoins && await WasPublished(lastPosition, eventSequenceNumber, publicationId))
+        {
             return [];
         }
 
         var source = changeset.Incoming;
         var schema = definition.GetTargetSchema();
         var content = expandoObjectConverter.ToJsonObject(changeset.CurrentState.WithoutBookkeeping(schema), schema);
-        var destination = configuration.Destination;
-        var keyText = key.Value?.ToString() ?? string.Empty;
-        var inputPosition = eventSequenceNumber.Value.ToString();
-        var observer = ObserverName();
-
-        var publicationId = PublicationIdentity.For(eventStore.Value, @namespace.Value, destination.Value, observer, occurrence, keyText, inputPosition);
-
         var causation = source.Context.Causation.Append(new Causation(
             source.Context.Occurred,
             CausationType,
@@ -263,6 +267,9 @@ public class EventSequenceSink(
 
     static ulong InputPositionOf(AppendedEvent @event) => ulong.TryParse(Property(@event, InputPositionProperty), out var position) ? position : 0;
 
+    static ulong? PositionInOccurrence(AppendedEvent? last, string occurrence) =>
+        last is not null && OccurrenceOf(last) == occurrence ? InputPositionOf(last) : null;
+
     static string DescribeFailure(AppendResult result) =>
         string.Join(
             "; ",
@@ -302,6 +309,17 @@ public class EventSequenceSink(
     IEventSequence EventSequence(Concepts.EventSequences.EventSequenceId destination) =>
         grainFactory.GetEventSequence(destination, eventStore, @namespace);
 
+    IEventSequenceStorage DestinationStorage() => storage.GetEventStore(eventStore).GetNamespace(@namespace).GetEventSequence(configuration.Destination);
+
+    async Task<bool> WasPublished(ulong? lastPosition, EventSequenceNumber position, string publicationId)
+    {
+        if (lastPosition == position.Value) return true;
+
+        // A later publication does not prove that this partition's input was applied.
+        return DestinationStorage() is IEventPublicationStorage publications &&
+            (await publications.TryGetPublications([publicationId])).ContainsKey(publicationId);
+    }
+
     /// <summary>
     /// Finds the last event of the target type for the key that THIS observer published. Events of the same type
     /// published by anything else - another observer or an ordinary append - are not this target's state.
@@ -313,7 +331,7 @@ public class EventSequenceSink(
         // A refused destination is never opened: opening sequence storage can provision tables.
         if (!await DestinationMayBeWritten()) return null;
 
-        var sequenceStorage = storage.GetEventStore(eventStore).GetNamespace(@namespace).GetEventSequence(configuration.Destination);
+        var sequenceStorage = DestinationStorage();
         var eventSourceId = new EventSourceId(key.Value?.ToString() ?? string.Empty);
         var observer = ObserverName();
         var last = await sequenceStorage.TryGetLastInstanceOfAny(eventSourceId, [configuration.EventType.Id]);

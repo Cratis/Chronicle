@@ -113,7 +113,8 @@ public class OverlaySink(
     public bool IsReplaying => _replay.IsActive;
 
     /// <inheritdoc/>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => own.CanGuaranteeExactlyOnceWrites();
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) =>
+        write == ExactlyOnceWrite.Document ? own.CanGuaranteeExactlyOnceWrites(write) : Task.FromResult(false);
 
     /// <summary>
     /// Check whether an event changes an instance, following the rules of a live rehearsal.
@@ -293,6 +294,41 @@ public class OverlaySink(
         var theirs = await origin.TryFindRootKeyByChildValue(childPropertyPath, childValue);
         return theirs.TryGetValue(out var key) && !await IsShadowedOrRemoved(key) ? theirs : Option<Key>.None();
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A join writes to the overlay's own container, so the own sink answers with its own predicate. In a live run the
+    /// join first copies the origin's instances it reaches that the overlay does not own and that existed at the fork,
+    /// so one of those is a match as well when the own sink's join write would match it after the copy. Finding an instance
+    /// compares loosely, so it alone does not tell. A replay sees only its own instances.
+    /// </remarks>
+    public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
+    {
+        if (await own.HasJoinMatch(joinOnProperty, joinValue))
+        {
+            return true;
+        }
+
+        if (_replay.IsActive)
+        {
+            return false;
+        }
+
+        foreach (var (key, instance) in await Scan(origin, joinOnProperty, joinValue))
+        {
+            if (!await IsShadowedOrRemoved(key) && !IsNewerThanFork(instance) &&
+                await own.WouldMatchJoin(joinOnProperty, joinValue, key, instance))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance) =>
+        own.WouldMatchJoin(joinOnProperty, joinValue, key, instance);
 
     /// <inheritdoc/>
     public async Task<Option<Key>> TryFindRootKeyByChildValueInRoot(PropertyPath childPropertyPath, object childValue, Key rootKey)
@@ -647,6 +683,9 @@ public class OverlaySink(
     static EventSequenceNumber WatermarkBefore(EventSequenceNumber eventSequenceNumber) =>
         IsAfterFirst(eventSequenceNumber) ? eventSequenceNumber - 1 : EventSequenceNumber.First;
 
+    static bool IsGuardedByWatermark(SinkWriteMode mode) =>
+        mode is SinkWriteMode.OnlyWhenAdvancingWatermark or SinkWriteMode.GuardedUpsert;
+
     /// <summary>
     /// Read an instance the rehearsal or branch does not have from the origin.
     /// </summary>
@@ -757,10 +796,9 @@ public class OverlaySink(
         var copied = !removed && touchesKey && !wasRemoved && await CopyOnFirstWrite(key, eventSequenceNumber);
         await CopyInstancesTouchedAcross(changes, changeset.Incoming, eventSequenceNumber);
 
-        // A copy is recorded just before the event that caused it, so the event itself still advances the watermark.
-        // At the very first position of the sequence nothing can come before it, and nothing of the rehearsal or branch
-        // has been applied to the copy yet, so there is nothing for a guard to protect.
-        var writeMode = copied && !IsAfterFirst(eventSequenceNumber) ? SinkWriteMode.Always : mode;
+        // A copy is recorded just before the event that caused it, except at the first position where the copy's
+        // watermark would block the event itself. Bypass only the watermark guard; ExactlyOnce still needs its ledger.
+        var writeMode = copied && !IsAfterFirst(eventSequenceNumber) && IsGuardedByWatermark(mode) ? SinkWriteMode.Always : mode;
         var failed = await write(key, changeset, writeMode);
 
         if (removed)

@@ -617,6 +617,7 @@ orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.FromEveryDefin
   [Id(0)] Properties: System.Collections.Generic.IReadOnlyDictionary<Cratis.Chronicle.Properties.PropertyPath,string>
   [Id(2)] AutoMap: Cratis.Chronicle.Concepts.Projections.Definitions.AutoMap
   [Id(3)] Key: Cratis.Chronicle.Concepts.Projections.PropertyExpression
+  [Id(4)] UnmatchedJoinFallback: bool
   [Id(1,Level=0,Constructor=true)] IncludeChildren: bool
 orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.ImmutableJsonObject")] Cratis.Chronicle.Concepts.Projections.Definitions.ImmutableJsonObject
   [Id(0)] Json: string
@@ -911,6 +912,7 @@ json Cratis.Chronicle.EventSequences.Migrations.BackfillEventTypeGenerationsStep
   lease: Cratis.Choreography.Storage.Jobs.JobStepLease
   name: Cratis.Choreography.Jobs.JobStepName
   progress: Cratis.Choreography.Jobs.JobStepProgress
+  scanClosed: bool
   stage: Cratis.Choreography.Jobs.Stages.JobStepStage
   status: Cratis.Choreography.Jobs.JobStepStatus
   statusChanges: System.Collections.Generic.IList<Cratis.Choreography.Jobs.JobStepStatusChanged>
@@ -925,6 +927,7 @@ json Cratis.Chronicle.EventSequences.Migrations.MigrateExistingEventsForTypeStep
   lease: Cratis.Choreography.Storage.Jobs.JobStepLease
   name: Cratis.Choreography.Jobs.JobStepName
   progress: Cratis.Choreography.Jobs.JobStepProgress
+  scanClosed: bool
   stage: Cratis.Choreography.Jobs.Stages.JobStepStage
   status: Cratis.Choreography.Jobs.JobStepStatus
   statusChanges: System.Collections.Generic.IList<Cratis.Choreography.Jobs.JobStepStatusChanged>
@@ -1246,6 +1249,7 @@ orleans [Alias("Cratis.Chronicle.Observation.Jobs.RetryFailedPartitionRequest")]
   [Id(1,Level=1,Constructor=true)] ObserverType: Cratis.Chronicle.Concepts.Observation.ObserverType
   [Id(2,Level=1,Constructor=true)] Key: Cratis.Chronicle.Concepts.Keys.Key
 orleans [Alias("Cratis.Chronicle.Observation.ObserverDetails")] Cratis.Chronicle.Observation.ObserverDetails
+  [Id(2)] ReplayJobId: System.Guid?
   [Id(0,Level=0,Constructor=true)] Key: Cratis.Chronicle.Concepts.Observation.ObserverKey
   [Id(1,Level=0,Constructor=true)] Type: Cratis.Chronicle.Concepts.Observation.ObserverType
 orleans [Alias("Cratis.Chronicle.Observation.ObserverInformationSnapshot")] Cratis.Chronicle.Observation.ObserverInformationSnapshot
@@ -1395,6 +1399,7 @@ orleans [Alias("Cratis.Chronicle.Projections.ProjectionWithDeclaration")] Cratis
   [Id(0,Level=0,Constructor=true)] Identifier: Cratis.Chronicle.Concepts.Projections.ProjectionId
   [Id(1,Level=0,Constructor=true)] ContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
   [Id(2,Level=0,Constructor=true)] Declaration: Cratis.Chronicle.Concepts.Projections.ProjectionDeclaration
+  [Id(3,Level=0,Constructor=true)] DeclarationUnavailableReason: string
 orleans Cratis.Chronicle.Projections.SingleReadModelProjectionState
   [Id(0)] Model: System.Dynamic.ExpandoObject
   [Id(1)] Exists: bool
@@ -1734,6 +1739,7 @@ orleans [Alias("Cratis.Chronicle.Storage.ReadModels.ReadModelOccurrence")] Crati
   [Id(3,Level=0,Constructor=true)] ContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
   [Id(4,Level=0,Constructor=true)] RevertContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
 orleans [Alias("Cratis.Chronicle.Storage.ReadModels.ReplayContext")] Cratis.Chronicle.Storage.ReadModels.ReplayContext
+  [Id(4)] ReplayJobId: System.Guid?
   [Id(0,Level=0,Constructor=true)] Type: Cratis.Chronicle.Concepts.ReadModels.ReadModelType
   [Id(1,Level=0,Constructor=true)] ContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
   [Id(2,Level=0,Constructor=true)] RevertContainerName: Cratis.Chronicle.Concepts.ReadModels.ReadModelContainerName
