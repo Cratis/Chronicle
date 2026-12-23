@@ -29,7 +29,7 @@ public class and_a_future_rereads_the_event : given.a_projection_with_generation
         _projection = await _factory.Create("store", "namespace", _definition with { GenerationDelivery = delivery }, _readModel, _schemas);
         var future = ProjectionFutureReference.From(new ProjectionFuture(
             ProjectionFutureId.New(), _projection.Identifier, live,
-            PropertyPath.Root, "items", "id", "id", new Key("parent", ArrayIndexers.NoIndexers), DateTimeOffset.UnixEpoch));
+            PropertyPath.Root, "items", "id", "id", new Key("parent", ArrayIndexers.NoIndexers), DateTimeOffset.UnixEpoch), _projection.EventSequenceId);
         var cursor = Substitute.For<IEventCursor>();
         cursor.Current.Returns([stored]);
         cursor.MoveNext().Returns(true, false);

@@ -16,7 +16,7 @@ public class when_a_reference_has_no_routing_inputs : given.a_resolve_futures_st
     void Establish()
     {
         var original = FutureAt(8);
-        _reference = ProjectionFutureReference.From(original);
+        _reference = ProjectionFutureReference.From(original, Concepts.EventSequences.EventSequenceId.Log);
         _projectionFutures = Substitute.For<IProjectionFutures>();
         _projectionFutures.GetFuturesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(new ProjectionFuturesSnapshot(new ProjectionFuturesStamp(Guid.Empty, 1), [_reference], 1));
         _projection.GenerationDelivery.Returns(EventGenerationDelivery.Pinned);

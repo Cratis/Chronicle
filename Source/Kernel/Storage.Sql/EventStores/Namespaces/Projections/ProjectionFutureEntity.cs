@@ -32,6 +32,11 @@ public class ProjectionFutureEntity
     public string ProjectionId { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the event sequence a reference was read from. Null for futures that hold their event.
+    /// </summary>
+    public string? EventSequenceId { get; set; }
+
+    /// <summary>
     /// Gets or sets the event sequence number.
     /// </summary>
     public ulong EventSequenceNumber { get; set; }

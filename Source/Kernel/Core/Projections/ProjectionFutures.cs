@@ -24,8 +24,7 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
 {
     readonly Guid _activation = Guid.NewGuid();
     readonly Dictionary<ProjectionFutureId, ProjectionFuture> _byId = [];
-    readonly Dictionary<EventSequenceNumber, int> _bySequence = [];
-    readonly Dictionary<(EventSequenceNumber SequenceNumber, EventType EventType), int> _bySequenceAndType = [];
+    readonly Dictionary<EventSequenceNumber, List<ProjectionFuture>> _bySequenceNumber = [];
     ProjectionFuturesKey? _metricsKey;
     IList<ProjectionFuture>? _indexed;
     int _indexedCount;
@@ -133,22 +132,17 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         }
     };
 
-    static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
-        where TKey : notnull
-    {
-        if (!counts.TryGetValue(key, out var count))
-        {
-            return;
-        }
-
-        if (count <= 1)
-        {
-            counts.Remove(key);
-            return;
-        }
-
-        counts[key] = count - 1;
-    }
+    /// <summary>
+    /// Checks whether two futures with the same sequence number can be for the same event. The form that holds its event does not
+    /// persist its sequence, so such a future without one counts as the same event, as it did before references existed.
+    /// </summary>
+    /// <param name="left">The first future.</param>
+    /// <param name="right">The second future.</param>
+    /// <returns>True when the sequences are equal or one of them is not known; otherwise false.</returns>
+    static bool CanBeFromSameSequence(ProjectionFuture left, ProjectionFuture right) =>
+        (left.EventSequenceId is null && !left.IsReference) ||
+        (right.EventSequenceId is null && !right.IsReference) ||
+        left.EventSequenceId == right.EventSequenceId;
 
     async Task<int> AddFuture(ProjectionFuture future, bool pinned)
     {
@@ -159,11 +153,7 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         }
 
         EnsureIndexes();
-        var sequenceNumber = future.Event.Context.SequenceNumber;
-        var isDuplicate = pinned
-            ? _bySequenceAndType.ContainsKey((sequenceNumber, future.Event.Context.EventType))
-            : _bySequence.ContainsKey(sequenceNumber);
-        if (isDuplicate)
+        if (IsDuplicate(future, pinned))
         {
             return State.Futures.Count;
         }
@@ -191,6 +181,11 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         return State.Futures.Count;
     }
 
+    bool IsDuplicate(ProjectionFuture future, bool pinned) =>
+        _bySequenceNumber.TryGetValue(future.Event.Context.SequenceNumber, out var existing) &&
+        existing.Exists(other =>
+            (!pinned || other.Event.Context.EventType == future.Event.Context.EventType) && CanBeFromSameSequence(other, future));
+
     bool RefreshReferenceVisibility()
     {
         var visible = ProjectionFutureReferenceFloor.IsReached(ServiceProvider.GetService<IClusterReleases>());
@@ -215,8 +210,7 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         }
 
         _byId.Clear();
-        _bySequence.Clear();
-        _bySequenceAndType.Clear();
+        _bySequenceNumber.Clear();
         foreach (var future in State.Futures)
         {
             AddToIndexes(future);
@@ -235,18 +229,30 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
     void Unindex(ProjectionFuture future)
     {
         _byId.Remove(future.Id);
-        Decrement(_bySequence, future.Event.Context.SequenceNumber);
-        Decrement(_bySequenceAndType, (future.Event.Context.SequenceNumber, future.Event.Context.EventType));
+        var sequenceNumber = future.Event.Context.SequenceNumber;
+        if (_bySequenceNumber.TryGetValue(sequenceNumber, out var futures))
+        {
+            futures.Remove(future);
+            if (futures.Count == 0)
+            {
+                _bySequenceNumber.Remove(sequenceNumber);
+            }
+        }
+
         _indexedCount = State.Futures.Count;
     }
 
     void AddToIndexes(ProjectionFuture future)
     {
         _byId.TryAdd(future.Id, future);
-        var context = future.Event.Context;
-        _bySequence[context.SequenceNumber] = _bySequence.GetValueOrDefault(context.SequenceNumber) + 1;
-        var pair = (context.SequenceNumber, context.EventType);
-        _bySequenceAndType[pair] = _bySequenceAndType.GetValueOrDefault(pair) + 1;
+        var sequenceNumber = future.Event.Context.SequenceNumber;
+        if (!_bySequenceNumber.TryGetValue(sequenceNumber, out var futures))
+        {
+            futures = [];
+            _bySequenceNumber[sequenceNumber] = futures;
+        }
+
+        futures.Add(future);
     }
 
     void Record(Action<ProjectionFuturesMetrics, ProjectionFuturesKey, IEnumerable<ProjectionFuture>> record)

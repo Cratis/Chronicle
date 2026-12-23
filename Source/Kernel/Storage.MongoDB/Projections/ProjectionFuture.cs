@@ -44,6 +44,10 @@ public record ProjectionFuture(
     [BsonIgnoreIfNull]
     public BsonDocument? Context { get; init; }
 
+    /// <summary>Gets the event sequence a reference was read from. Absent for futures that hold their event.</summary>
+    [BsonIgnoreIfNull]
+    public string? EventSequence { get; init; }
+
     /// <summary>Gets the schema-typed key of the awaited parent, when known.</summary>
     [BsonIgnoreIfNull]
     public string? CanonicalParentKey { get; init; }

@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -44,6 +45,7 @@ public class a_resolve_futures_step : Specification
 
         _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("test-projection"));
+        _projection.EventSequenceId.Returns(EventSequenceId.Log);
         _projection.TargetReadModelSchema.Returns(new JsonSchema());
         _projection.ChildProjections.Returns([]);
         _projection.ChildrenPropertyPath.Returns(PropertyPath.Root);

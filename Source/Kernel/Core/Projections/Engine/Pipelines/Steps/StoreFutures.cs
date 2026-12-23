@@ -60,7 +60,8 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
         {
             // A replay after a revision defers the same event again under the future already stored for it.
             _futuresTracker.View.DropParentKeys(deferred.Event.Context.SequenceNumber);
-            var future = useReferences ? ProjectionFutureReference.From(deferred) : deferred;
+            var payload = deferred with { EventSequenceId = projection.EventSequenceId };
+            var future = useReferences ? ProjectionFutureReference.From(deferred, projection.EventSequenceId) : payload;
             int pending;
             try
             {
@@ -70,7 +71,7 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
             {
                 // The grain's silo has seen a membership change this one has not. Use the form of a mixed cluster.
                 useReferences = false;
-                pending = await Add(projection, deferred);
+                pending = await Add(projection, payload);
             }
 
             if (pending > 0)

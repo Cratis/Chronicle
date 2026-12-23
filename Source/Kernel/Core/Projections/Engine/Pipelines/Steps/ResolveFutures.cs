@@ -447,6 +447,13 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
                 return null;
             }
 
+            // The same sequence number is another event in another sequence. A missing sequence is never guessed.
+            if (future.EventSequenceId is null || future.EventSequenceId != projection.EventSequenceId)
+            {
+                LogFailure(new ProjectionFutureFromAnotherEventSequence(future.Id), future);
+                return null;
+            }
+
             if (IsKnownToWait(view, context, new FutureTarget(projection, childProjection, future)))
             {
                 return null;

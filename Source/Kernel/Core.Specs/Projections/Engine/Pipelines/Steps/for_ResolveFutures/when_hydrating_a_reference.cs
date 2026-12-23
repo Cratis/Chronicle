@@ -13,7 +13,7 @@ public class when_hydrating_a_reference : given.a_resolve_futures_step_over_a_re
     public async Task should_distinguish_a_missing_event_from_cancellation()
     {
         using var cancelled = new CancellationTokenSource();
-        var future = ProjectionFutureReference.From(FutureAt(10));
+        var future = ProjectionFutureReference.From(FutureAt(10), Concepts.EventSequences.EventSequenceId.Log);
         var cursor = Substitute.For<IEventCursor>();
         _eventSequenceStorage.GetRange(10, 10, cancellationToken: Arg.Any<CancellationToken>()).Returns(cursor);
         cursor.MoveNext().Returns(false);
@@ -30,7 +30,7 @@ public class when_hydrating_a_reference : given.a_resolve_futures_step_over_a_re
     [Fact]
     public async Task should_not_return_a_redacted_event_for_projection()
     {
-        var future = ProjectionFutureReference.From(FutureAt(10));
+        var future = ProjectionFutureReference.From(FutureAt(10), Concepts.EventSequences.EventSequenceId.Log);
         var redaction = AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(new EventType(GlobalEventTypes.Redaction, 1), 10);
         var cursor = Substitute.For<IEventCursor>();
         cursor.MoveNext().Returns(true, false);
@@ -44,7 +44,7 @@ public class when_hydrating_a_reference : given.a_resolve_futures_step_over_a_re
     {
         _projection.GenerationDelivery.Returns(EventGenerationDelivery.Pinned);
         var original = FutureAt(10);
-        var future = ProjectionFutureReference.From(original);
+        var future = ProjectionFutureReference.From(original, Concepts.EventSequences.EventSequenceId.Log);
         var read = 0;
         _eventSequenceStorage.GetRange(10, 10).Returns(_ =>
         {

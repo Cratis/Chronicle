@@ -23,7 +23,7 @@ public class when_a_released_future_has_erased_values : given.a_resolve_futures_
     public async Task should_only_apply_the_future_if_its_routing_inputs_are_intact(string erasedProperty, object erasedValue)
     {
         var original = FutureAt(8);
-        var reference = ProjectionFutureReference.From(original);
+        var reference = ProjectionFutureReference.From(original, Concepts.EventSequences.EventSequenceId.Log);
         var released = original.Event with
         {
             Content = new

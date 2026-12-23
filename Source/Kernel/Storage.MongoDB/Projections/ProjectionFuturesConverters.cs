@@ -43,6 +43,7 @@ public static class ProjectionFuturesConverters
         {
             CanonicalParentKey = future.IsReference ? null : future.CanonicalParentKey,
             Context = future.IsReference ? null : EventContentBson.FromJson(JsonSerializer.Serialize(future.Event.Context, jsonSerializerOptions)),
+            EventSequence = future.IsReference ? future.EventSequenceId?.Value : null,
             State = future.IsReference ? ProjectionFuture.PendingReferenceState : null
         };
     }
@@ -80,7 +81,8 @@ public static class ProjectionFuturesConverters
             document.Created)
         {
             CanonicalParentKey = document.CanonicalParentKey,
-            IsReference = ProjectionFuture.IsReference(document.State)
+            IsReference = ProjectionFuture.IsReference(document.State),
+            EventSequenceId = document.EventSequence is { } eventSequence ? new(eventSequence) : null
         };
     }
 }

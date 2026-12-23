@@ -25,7 +25,7 @@ public class when_unrelated_events_arrive_while_references_wait : given.a_resolv
         (_grain, _) = await a_persisted_futures_store.CreateStore(_telemetry, FuturesTelemetry.Key, releases: releases);
         for (ulong sequence = 1; sequence <= Waiting; sequence++)
         {
-            await _grain.AddPinnedFuture(ProjectionFutureReference.From(FutureAt(sequence)));
+            await _grain.AddPinnedFuture(ProjectionFutureReference.From(FutureAt(sequence), Concepts.EventSequences.EventSequenceId.Log));
         }
 
         _projection.GenerationDelivery.Returns(EventGenerationDelivery.Pinned);

@@ -39,6 +39,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
         else
         {
             var updated = ProjectionFuturesConverters.ToEntity(projectionId, future, jsonSerializerOptions);
+            entity.EventSequenceId = updated.EventSequenceId;
             entity.EventSequenceNumber = updated.EventSequenceNumber;
             entity.EventTypeId = updated.EventTypeId;
             entity.EventTypeGeneration = updated.EventTypeGeneration;

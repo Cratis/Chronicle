@@ -28,6 +28,7 @@ public static class ProjectionFuturesConverters
         {
             Id = future.Id.Value.ToString(),
             ProjectionId = projectionId.Value,
+            EventSequenceId = future.IsReference ? future.EventSequenceId?.Value : null,
             EventSequenceNumber = future.Event.Context.SequenceNumber.Value,
             EventTypeId = future.Event.Context.EventType.Id.Value,
             EventTypeGeneration = future.Event.Context.EventType.Generation.Value,
@@ -78,7 +79,8 @@ public static class ProjectionFuturesConverters
             entity.Created)
         {
             CanonicalParentKey = entity.CanonicalParentKey,
-            IsReference = ProjectionFutureEntity.IsReference(entity.State)
+            IsReference = ProjectionFutureEntity.IsReference(entity.State),
+            EventSequenceId = entity.EventSequenceId is { } eventSequenceId ? new(eventSequenceId) : null
         };
     }
 }
