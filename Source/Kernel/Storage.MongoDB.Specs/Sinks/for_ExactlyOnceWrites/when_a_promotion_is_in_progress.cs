@@ -20,7 +20,7 @@ public class when_a_promotion_is_in_progress(ReplicaSetMongoDBFixture fixture) :
         Interrupt(
             command =>
             {
-                if (command.CommandName == "listCollections") _lookups++;
+                if (LooksUpDestination(command)) _lookups++;
                 return false;
             },
             () => { });

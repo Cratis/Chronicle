@@ -37,6 +37,11 @@ static class CollectionIdentity
     /// <summary>
     /// Gets the state an exactly-once write needs, where an existing collection has to have a UUID.
     /// </summary>
+    /// <remarks>
+    /// MongoDB finds a collection directly only when the filter is an exact name; a regular expression makes it go through
+    /// every collection in the database. The collection a promotion claims is therefore only looked for, together with the
+    /// written one, when the written one is missing.
+    /// </remarks>
     /// <param name="database">The database holding the collections.</param>
     /// <param name="containerName">The name of the collection that is written.</param>
     /// <param name="promotingName">The name a replay is claimed under while it is promoted.</param>
@@ -47,7 +52,10 @@ static class CollectionIdentity
         CollectionState state;
         try
         {
-            state = await GetState(database, containerName, promotingName);
+            var written = await Find(database, containerName);
+            state = written is null
+                ? await GetState(database, containerName, promotingName)
+                : new CollectionState(false, true, IdOf(written) ?? BsonNull.Value);
         }
         catch (MongoCommandException exception) when (exception.Code == Unauthorized)
         {
@@ -67,9 +75,8 @@ static class CollectionIdentity
     /// <returns>The UUID, or null when the collection does not exist or the server does not return one.</returns>
     internal static async Task<BsonValue?> Of(IMongoDatabase database, string name)
     {
-        var options = new ListCollectionsOptions { Filter = new BsonDocument("name", name) };
-        var collections = await (await database.ListCollectionsAsync(options)).ToListAsync();
-        return collections.Count > 0 ? IdOf(collections[0]) : null;
+        var collection = await Find(database, name);
+        return collection is null ? null : IdOf(collection);
     }
 
     /// <summary>
@@ -81,6 +88,13 @@ static class CollectionIdentity
     {
         var collections = await (await database.ListCollectionsAsync()).ToListAsync();
         return collections.Select(IdOf).OfType<BsonValue>().ToList();
+    }
+
+    static async Task<BsonDocument?> Find(IMongoDatabase database, string name)
+    {
+        var options = new ListCollectionsOptions { Filter = new BsonDocument("name", name) };
+        using var cursor = await database.ListCollectionsAsync(options);
+        return (await cursor.ToListAsync()).FirstOrDefault();
     }
 
     static BsonValue? IdOf(BsonDocument collection) =>

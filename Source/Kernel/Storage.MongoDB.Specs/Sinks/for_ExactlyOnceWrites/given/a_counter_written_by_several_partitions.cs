@@ -86,6 +86,15 @@ public abstract class a_counter_written_by_several_partitions(ReplicaSetMongoDBF
         _interrupt!();
     }
 
+    /// <summary>
+    /// Whether a command is the lookup every attempt to write starts with: by the exact name, which MongoDB answers without
+    /// going through the other collections. The lookup that follows when the collection is missing does not count.
+    /// </summary>
+    /// <param name="command">The command.</param>
+    /// <returns>True if it is.</returns>
+    protected bool LooksUpDestination(CommandStartedEvent command) =>
+        command.CommandName == "listCollections" && command.Command["filter"]["name"] == Container;
+
     protected static Key KeyOf(string id) => new(id, ArrayIndexers.NoIndexers);
 
     /// <summary>

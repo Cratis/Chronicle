@@ -19,7 +19,7 @@ public class when_a_promotion_finishes_before_the_last_attempt(ReplicaSetMongoDB
         var promoting = $"replay-{Container}-promoting";
         await _otherDatabase.RenameCollectionAsync(Container, promoting);
         Interrupt(
-            command => command.CommandName == "listCollections" && ++_lookups == 2,
+            command => LooksUpDestination(command) && ++_lookups == 2,
             () => _otherDatabase.RenameCollection(promoting, Container));
 
         await Apply(CounterId, 10);
