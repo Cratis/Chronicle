@@ -50,6 +50,11 @@ public static class GrpcServerReflection
     }
 
     /// <summary>
+    /// Gets the descriptors of the protobuf well-known types the kernel carries, by file name.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, FileDescriptor> WellKnown => _wellKnown;
+
+    /// <summary>
     /// Find the <see cref="MethodDescriptor"/> of a method on a server.
     /// </summary>
     /// <param name="invoker">The <see cref="CallInvoker"/> to reach the server with.</param>
@@ -141,7 +146,7 @@ public static class GrpcServerReflection
     /// <param name="Name">The name of the file.</param>
     /// <param name="Dependencies">The names of the files it imports.</param>
     /// <param name="Bytes">The serialized descriptor.</param>
-    sealed record FileEntry(string Name, IReadOnlyList<string> Dependencies, ByteString Bytes)
+    internal sealed record FileEntry(string Name, IReadOnlyList<string> Dependencies, ByteString Bytes)
     {
         /// <summary>
         /// Reads the name and the imports of a serialized file descriptor: field 1 is the name and field 3 each file it imports.

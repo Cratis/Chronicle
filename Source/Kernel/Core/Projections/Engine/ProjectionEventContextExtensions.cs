@@ -309,9 +309,14 @@ public static class ProjectionEventContextExtensions
         bool fillRecordedDefaults = true)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
-        var released = storedSchemas.TryGetValue(@event.Context.EventType, out var schema)
-            ? await eventCompliance.Release(@event, schema.Schema)
-            : @event;
+        var released = @event;
+        if (storedSchemas.TryGetValue(@event.Context.EventType, out var schema))
+        {
+            released = StoredFutureReleaseScope.IsActive
+                ? await eventCompliance.ReleaseReportingErasure(@event, schema.Schema)
+                : await eventCompliance.Release(@event, schema.Schema);
+        }
+
         if (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any())
         {
             return released;

@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Microsoft.Extensions.Logging;
 
@@ -24,17 +23,17 @@ internal static partial class ResolveFuturesLogging
     [LoggerMessage(LogLevel.Debug, "Found {Count} pending futures for projection {ProjectionId}")]
     internal static partial void FoundPendingFutures(this ILogger<ResolveFutures> logger, int count, ProjectionId projectionId);
 
-    [LoggerMessage(LogLevel.Warning, "Change-stamped futures read is not available; reading the full futures list instead")]
-    internal static partial void ChangeStampedReadUnsupported(this ILogger<ResolveFutures> logger, Exception exception);
+    [LoggerMessage(LogLevel.Warning, "Change-stamped futures read is not available; reading the full futures list instead ({FailureType})")]
+    internal static partial void ChangeStampedReadUnsupported(this ILogger<ResolveFutures> logger, string failureType);
 
     [LoggerMessage(LogLevel.Debug, "Resolved future {FutureId} for projection {ProjectionId}")]
     internal static partial void ResolvedFuture(this ILogger<ResolveFutures> logger, ProjectionFutureId futureId, ProjectionId projectionId);
 
-    [LoggerMessage(LogLevel.Warning, "Failed to resolve future {FutureId} for projection {ProjectionId}")]
-    internal static partial void FailedToResolveFuture(this ILogger<ResolveFutures> logger, Exception exception, ProjectionFutureId futureId, ProjectionId projectionId);
+    [LoggerMessage(LogLevel.Warning, "Failed to resolve future {FutureId} at sequence number {SequenceNumber} for projection {ProjectionId} ({FailureType})")]
+    internal static partial void FailedToResolveFuture(this ILogger<ResolveFutures> logger, string failureType, ProjectionFutureId futureId, EventSequenceNumber sequenceNumber, ProjectionId projectionId);
 
-    [LoggerMessage(LogLevel.Debug, "Future {FutureId} for projection {ProjectionId} is still unresolved")]
-    internal static partial void FutureStillUnresolved(this ILogger<ResolveFutures> logger, Exception exception, ProjectionFutureId futureId, ProjectionId projectionId);
+    [LoggerMessage(LogLevel.Debug, "Future {FutureId} at sequence number {SequenceNumber} for projection {ProjectionId} is still unresolved ({FailureType})")]
+    internal static partial void FutureStillUnresolved(this ILogger<ResolveFutures> logger, string failureType, ProjectionFutureId futureId, EventSequenceNumber sequenceNumber, ProjectionId projectionId);
 
     [LoggerMessage(LogLevel.Debug, "Checking if parent exists in current state for future {FutureId}")]
     internal static partial void CheckingParentInCurrentState(this ILogger<ResolveFutures> logger, ProjectionFutureId futureId);
@@ -48,8 +47,11 @@ internal static partial class ResolveFuturesLogging
     [LoggerMessage(LogLevel.Debug, "Key resolution deferred for future {FutureId}")]
     internal static partial void KeyResolutionDeferred(this ILogger<ResolveFutures> logger, ProjectionFutureId futureId);
 
-    [LoggerMessage(LogLevel.Debug, "Resolved key {Key} for future {FutureId}, calling OnNext")]
-    internal static partial void ResolvedKeyCallingOnNext(this ILogger<ResolveFutures> logger, Key key, ProjectionFutureId futureId);
+    [LoggerMessage(LogLevel.Debug, "Resolved key for future {FutureId}, calling OnNext")]
+    internal static partial void ResolvedKeyCallingOnNext(this ILogger<ResolveFutures> logger, ProjectionFutureId futureId);
+
+    [LoggerMessage(LogLevel.Information, "Removed future {FutureId} because its event was redacted or a routing value was erased")]
+    internal static partial void RemovedGoneFuture(this ILogger<ResolveFutures> logger, ProjectionFutureId futureId);
 
     [LoggerMessage(LogLevel.Debug, "Found child projection at path {ProjectionPath} for future {FutureId}")]
     internal static partial void FoundChildProjection(this ILogger<ResolveFutures> logger, string projectionPath, ProjectionFutureId futureId);

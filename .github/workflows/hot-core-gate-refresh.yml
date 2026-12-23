@@ -12,15 +12,18 @@ concurrency:
   cancel-in-progress: false
 jobs:
   refresh:
-    # Same-repo PR runs only. Requested Integration must have succeeded; other labels cannot supply green
-    # evidence. Completed .NET Build & Integration runs refresh either specs verdict, so a gate whose
-    # pending wait timed out or returned a waiting notice can report the final result. Failed/cancelled
-    # Requested Integration never triggers refresh. The evaluator also refuses refresh while any required
-    # Requested Integration/build job is in flight; running gates report for themselves.
+    # Same-repo PR runs only. Requested Integration must have succeeded or been cancelled: a cancelled run is
+    # no evidence, but an earlier refresh may have waited for it while another run for this head is green, and
+    # the evaluator re-runs nothing without that evidence. Other labels cannot supply green evidence.
+    # Completed .NET Build & Integration runs refresh either specs verdict, so a gate whose pending wait timed
+    # out or returned a waiting notice can report the final result. A failed Requested Integration never
+    # triggers refresh. The evaluator also refuses refresh while any required Requested Integration/build job
+    # is in flight; running gates report for themselves.
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.status == 'completed' &&
       (github.event.workflow_run.conclusion == 'success' ||
+      github.event.workflow_run.conclusion == 'cancelled' ||
       github.event.workflow_run.path == '.github/workflows/dotnet-build.yml') &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
@@ -84,7 +87,7 @@ jobs:
           git -C "$tools" archive "$revision" .github | tar -x -C "$tools"
           echo "::notice::Gate tools revision: $revision"
           echo "GATE_TOOLS=$tools" >> "$GITHUB_ENV"
-      # Confirm on first post-merge use that GITHUB_TOKEN can re-run failed jobs. If it cannot,
+      # Confirm on first post-merge use that GITHUB_TOKEN can re-run a job. If it cannot,
       # D3's unimplemented fallback is POST /repos/{repo}/check-runs with checks: write, name
       # hot-core-gate, this head_sha and conclusion success. The GitHub Actions app would own
       # that check too, satisfying the same required context. Do not switch automatically.

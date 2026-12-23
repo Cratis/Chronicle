@@ -355,10 +355,17 @@ public class EventCompliance(
     async Task<AppendedEvent> ReleaseReportingErasureAfterLookup(AppendedEvent @event, ValueTask<JsonSchema> lookup) =>
         await ReleaseReportingErasureWithEffective(@event, await lookup);
 
-    Task<AppendedEvent> ReleaseReportingErasureWithEffective(AppendedEvent @event, JsonSchema effective) =>
-        @event.Context.Subject is not null
+    Task<AppendedEvent> ReleaseReportingErasureWithEffective(AppendedEvent @event, JsonSchema effective)
+    {
+        if (StoredFutureReleaseScope.IsActive && effective.HasSchemaMetadata() && @event.Context.Subject?.IsSet != true)
+        {
+            throw new InvalidOperationException("The protected event has no compliance subject.");
+        }
+
+        return @event.Context.Subject is not null
             ? ReleaseReportingErasureResolved(@event, effective)
             : Task.FromResult(effective.HasSchemaMetadata() ? @event : _contentDefaults.Fill(@event, effective));
+    }
 
     async Task<AppendedEvent> ReleaseReportingErasureResolved(AppendedEvent @event, JsonSchema schema)
     {

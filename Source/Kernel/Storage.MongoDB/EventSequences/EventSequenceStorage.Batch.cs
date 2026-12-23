@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.ScheduledAppends;
@@ -32,21 +33,29 @@ public partial class EventSequenceStorage
         await scheduledAppends.EnsureIndexesCreated();
         var results = new List<ScheduleResult>();
         var delivering = new List<string>();
-        var appended = await AppendBatch(events, false, async session =>
-        {
-            foreach (var schedule in schedules)
+        var appended = await AppendBatch(
+            events,
+            false,
+            async session =>
             {
-                var result = await scheduledAppends.ScheduleInTransaction(session, schedule);
-                if (result.Outcome == ScheduleOutcome.Delivering)
+                foreach (var schedule in schedules)
                 {
-                    delivering.Add(schedule.Key);
+                    var result = await scheduledAppends.ScheduleInTransaction(session, schedule);
+                    if (result.Outcome == ScheduleOutcome.Delivering)
+                    {
+                        delivering.Add(schedule.Key);
+                    }
+
+                    results.Add(result);
                 }
 
-                results.Add(result);
-            }
-
-            return delivering.Count == 0;
-        });
+                return delivering.Count == 0;
+            },
+            () =>
+            {
+                results.Clear();
+                delivering.Clear();
+            });
 
         if (appended.TryGetResult(out var committed))
         {
@@ -61,7 +70,8 @@ public partial class EventSequenceStorage
     async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(
         IEnumerable<EventToAppendToStorage> events,
         bool persistIdentities,
-        Func<IClientSessionHandle, Task<bool>>? commitSchedules = null)
+        Func<IClientSessionHandle, Task<bool>>? commitSchedules = null,
+        Action? forgetPreviousAttempt = null)
     {
         EventToAppendToStorage[] eventsArray;
         try
@@ -69,7 +79,9 @@ public partial class EventSequenceStorage
             eventsArray = events.Select(@event => @event with
             {
                 Occurred = StoredTimestamps.Normalize(@event.Occurred),
-                Causation = @event.Causation.Select(StoredTimestamps.Normalize).ToArray()
+                Causation = @event.Causation.Select(StoredTimestamps.Normalize).ToArray(),
+                CausedByChain = @event.CausedByChain.ToArray(),
+                Tags = @event.Tags.ToArray()
             }).ToArray();
         }
         catch (Exception error)
@@ -81,6 +93,30 @@ public partial class EventSequenceStorage
             return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success([]);
         }
 
+        var started = BatchRetryTimestamp();
+        for (var attempt = 1; ; attempt++)
+        {
+            forgetPreviousAttempt?.Invoke();
+            try
+            {
+                return await AppendBatchOnce(eventsArray, persistIdentities, commitSchedules).ConfigureAwait(false);
+            }
+            catch (EventsNotCommitted error) when (
+                error.InnerException is MongoException cause && IsRetryableTransient(cause) &&
+                attempt < EffectReceiptTransactionAttempts && Stopwatch.GetElapsedTime(started, BatchRetryTimestamp()) < _receiptTransactionRetries.Deadline)
+            {
+                // MongoDB aborted the whole transaction, and the attempt has released its session and admission.
+                logger.RetryingTransientBatchTransaction(eventStore, @namespace, eventSequenceId, attempt, EffectReceiptTransactionAttempts, cause);
+                await Task.Delay(_receiptTransactionRetries.BackoffFor(attempt)).ConfigureAwait(false);
+            }
+        }
+    }
+
+    async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatchOnce(
+        EventToAppendToStorage[] eventsArray,
+        bool persistIdentities,
+        Func<IClientSessionHandle, Task<bool>>? commitSchedules)
+    {
         MongoAdmission admission = default;
         IClientSessionHandle session;
         try
@@ -97,13 +133,13 @@ public partial class EventSequenceStorage
         using var sessionLifetime = session;
         var writeIssued = false;
         var insertingEvents = false;
+        var appendedEvents = new List<AppendedEvent>();
 
         try
         {
             session.StartTransaction(EventDataConsistency.ResolveTransaction(database.Client.Settings));
             var collection = _collection;
             var eventsToInsert = new List<Event>();
-            var appendedEvents = new List<AppendedEvent>();
 
             foreach (var eventToAppend in eventsArray)
             {
@@ -193,8 +229,6 @@ public partial class EventSequenceStorage
             }
 
             await session.CommitTransactionAsync().ConfigureAwait(false);
-            logger.AppendingInserted(eventsToInsert.Count, appendedEvents.Count, eventSequenceId);
-            return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
         }
         catch (MongoException error) when (error.HasErrorLabel("UnknownTransactionCommitResult"))
         {
@@ -223,5 +257,9 @@ public partial class EventSequenceStorage
             await AbortReceiptTransaction(session).ConfigureAwait(false);
             throw persistIdentities ? ClassifyIdentityAppendFailure(error, writeIssued) : ClassifyAppendFailure(error, writeIssued);
         }
+
+        // The batch is durable here, so nothing that fails from now on may be classified as not committed and retried.
+        logger.AppendingInserted(eventsArray.Length, appendedEvents.Count, eventSequenceId);
+        return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
     }
 }

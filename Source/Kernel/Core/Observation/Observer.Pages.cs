@@ -95,6 +95,22 @@ public partial class Observer
         return [.. pages.Where(_ => _.Count > 1 && !ExceedsLiveBudget(configuration, _.Sum(batch => batch.Events.Count)))];
     }
 
+    static AppendedEvent[] WithoutCopies(AppendedEvent[] events)
+    {
+        // The same event can be queued twice before a delivery. The events are in sequence order, so copies are next to each other.
+        // The array belongs to this page and is compacted in place; only one that held copies is allocated again.
+        var count = 0;
+        foreach (var appendedEvent in events)
+        {
+            if (count == 0 || events[count - 1].Context.SequenceNumber != appendedEvent.Context.SequenceNumber)
+            {
+                events[count++] = appendedEvent;
+            }
+        }
+
+        return count == events.Length ? events : events[..count];
+    }
+
     EventSequenceNumber CursorAfter(EventSequenceNumber candidate) =>
         _pageFloor is null || candidate > State.NextEventSequenceNumber ? candidate : State.NextEventSequenceNumber;
 
@@ -194,7 +210,7 @@ public partial class Observer
         var now = _clock.GetUtcNow();
         foreach (var batch in batches)
         {
-            var events = batch.Events.Where(_ => _.Context.SequenceNumber >= floor).ToArray();
+            var events = WithoutCopies(batch.Events.Where(_ => _.Context.SequenceNumber >= floor).ToArray());
             if (events.Length == 0 ||
                 !ShouldHandleEvent(batch.Partition) ||
                 _deliveryFences.IsHeld(batch.Partition, now) ||

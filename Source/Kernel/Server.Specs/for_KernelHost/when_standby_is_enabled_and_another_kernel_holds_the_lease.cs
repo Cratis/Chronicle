@@ -29,8 +29,8 @@ public class when_standby_is_enabled_and_another_kernel_holds_the_lease : given.
 
     async Task Because()
     {
-        _start = _app.StartAsync(_startup.Token);
-        await _leaseContended.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        BeginStartup();
+        await WaitForStandby();
         CaptureBoundListeners();
         using var ready = await _client.GetAsync("/health/ready");
         _standbyReady = ready.StatusCode;
@@ -49,7 +49,7 @@ public class when_standby_is_enabled_and_another_kernel_holds_the_lease : given.
         _activeWhileInStandby = _hold.Entered.Task.IsCompleted;
 
         _leaseFree = true;
-        await _hold.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await WaitForActive();
         _bodyWhileStarting = await _client.GetStringAsync("/health/ready");
 
         _hold.Release.TrySetResult();

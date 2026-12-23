@@ -58,7 +58,7 @@ public class and_a_child_precedes_a_content_keyed_parent : Cratis.Chronicle.Proj
         await Append(2, _parentEventType, ParentSource, new { rootId = LaterRoot });
 
         _futures = Substitute.For<IProjectionFutures>();
-        _futures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
+        _futures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         _futures.ServeFuturesFromTheFullList();
         _tracker = new ProjectionFuturesTracker { HasPending = true };
         _step = new ResolveFutures(
