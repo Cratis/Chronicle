@@ -33,7 +33,7 @@ GREEN = {"id": 39822452184, "head_sha": SHA, "event": "pull_request", "status": 
 SKIPPED = {"id": 39837419547, "head_sha": SKIPPED_SHA, "event": "pull_request", "status": "completed", "conclusion": "skipped",
            "jobs": [{"name": "hot-core-gate-requested-${{ github.event.label.name }}", "status": "completed", "conclusion": "skipped"}]}
 FAILED_GATE = {"id": 42, "head_sha": SHA, "event": "pull_request", "status": "completed",
-               "jobs": [{"name": gate.GATE_JOB, "status": "completed", "conclusion": "failure"}]}
+               "jobs": [{"id": 420, "name": gate.GATE_JOB, "status": "completed", "conclusion": "failure"}]}
 BUILD_GREEN = {"id": 70, "head_sha": SHA, "event": "pull_request", "status": "completed",
                "conclusion": "success", "html_url": "https://github.com/Cratis/Chronicle/actions/runs/70",
                "jobs": [{"name": "specs", "status": "completed", "conclusion": "success"}]}
@@ -96,10 +96,11 @@ class GateDecisions(unittest.TestCase):
                     patch.object(gate, "with_jobs", side_effect=lambda repo, run: run):
                 self.assertEqual(requested, LATEST_REQUESTED("Cratis/Chronicle", SHA, None))
 
-    def test_an_unfinished_run_comes_before_a_newer_finished_one(self):
+    def test_an_older_run_in_progress_never_hides_a_newer_green_one(self):
         unfinished = dict(GREEN, id=1, status="in_progress", conclusion=None)
-        with patch.object(gate, "workflow_runs", return_value=[dict(GREEN, id=2), unfinished]):
-            self.assertEqual(unfinished, LATEST_REQUESTED("Cratis/Chronicle", SHA, None))
+        with patch.object(gate, "workflow_runs", return_value=[dict(GREEN, id=2), unfinished]), \
+                patch.object(gate, "with_jobs", side_effect=lambda repo, run: run):
+            self.assertEqual(dict(GREEN, id=2), LATEST_REQUESTED("Cratis/Chronicle", SHA, None))
 
     def test_a_skipped_run_is_reported_when_it_is_the_only_one(self):
         skipped = dict(SKIPPED, head_sha=SHA)
@@ -635,17 +636,27 @@ class RefreshDecisions(unittest.TestCase):
                 self.assertEqual(reruns == 0, "Nothing to do" in message)
 
     def test_rerun_target_uses_latest_completed_failed_gate_only(self):
-        passed = dict(FAILED_GATE, id=43, jobs=[{"name": gate.GATE_JOB, "conclusion": "success"}])
-        cases = [([], SHA, None), ([FAILED_GATE], "new-push", None), ([FAILED_GATE], SHA, 42),
+        def failed(run_id, job_id, conclusion="failure"):
+            return dict(FAILED_GATE, id=run_id, jobs=[{"id": job_id, "name": gate.GATE_JOB, "conclusion": conclusion}])
+
+        passed = failed(43, 430, "success")
+        cases = [([], SHA, None), ([FAILED_GATE], "new-push", None), ([FAILED_GATE], SHA, 420),
                  ([FAILED_GATE, passed], SHA, None), ([passed, FAILED_GATE], SHA, None),
-                 ([FAILED_GATE, dict(FAILED_GATE, id=44)], SHA, 44),
-                 ([FAILED_GATE, dict(FAILED_GATE, id=44, status="in_progress")], SHA, None),
+                 ([FAILED_GATE, failed(44, 440)], SHA, 440),
+                 ([FAILED_GATE, dict(failed(44, 440), status="in_progress")], SHA, None),
                  ([dict(FAILED_GATE, event="workflow_dispatch")], SHA, None),
                  ([dict(FAILED_GATE, jobs=[])], SHA, None),
-                 ([dict(FAILED_GATE, jobs=[{"name": gate.GATE_JOB, "conclusion": "timed_out"}])], SHA, 42)]
+                 ([failed(42, 420, "timed_out")], SHA, 420)]
         for runs, current, expected in cases:
             with self.subTest(runs=runs, current=current):
                 self.assertEqual(expected, gate.rerun_target(runs, SHA, current))
+
+    def test_rerun_target_never_repeats_the_called_integration(self):
+        cancelled = {"id": 1, "name": "requested / requested-detect-hot-core-run-integration", "conclusion": "cancelled"}
+        for detect, expected in (("success", 420), ("failure", 2), ("timed_out", 2)):
+            jobs = [cancelled, {"id": 2, "name": gate.DETECT_JOB, "conclusion": detect}, *FAILED_GATE["jobs"]]
+            with self.subTest(detect=detect):
+                self.assertEqual(expected, gate.rerun_target([dict(FAILED_GATE, jobs=jobs)], SHA, SHA))
 
     def test_refresh_returns_without_polling_while_the_latest_gate_is_running(self):
         for status in ("queued", "in_progress"):
@@ -690,7 +701,7 @@ class RefreshDecisions(unittest.TestCase):
                 self.assertTrue(gate.refresh(args)[0])
                 self.assertEqual(expected_calls, api.call_count)
                 if expected_calls:
-                    api.assert_called_once_with("repos/Cratis/Chronicle/actions/runs/42/rerun-failed-jobs", method="POST")
+                    api.assert_called_once_with("repos/Cratis/Chronicle/actions/jobs/420/rerun", method="POST")
 
     def test_build_source_refresh_requires_completion_and_delivers_both_verdicts(self):
         for latest, expected_calls in [(BUILD_GREEN, 1), (None, 0),
@@ -709,7 +720,7 @@ class RefreshDecisions(unittest.TestCase):
                 build.assert_called_once_with("Cratis/Chronicle", SHA, None)
                 self.assertEqual(expected_calls, api.call_count)
                 if expected_calls:
-                    api.assert_called_once_with("repos/Cratis/Chronicle/actions/runs/42/rerun-failed-jobs", method="POST")
+                    api.assert_called_once_with("repos/Cratis/Chronicle/actions/jobs/420/rerun", method="POST")
 
     def test_build_refresh_never_reruns_a_moved_head(self):
         for heads in (["new"], [SHA, "new"]):
@@ -748,7 +759,7 @@ def recorded_checks():
         for name in ("current", "stale"):
             cases.append(("refresh-" + name, ["refresh", "--dry-run", "--runs-json", paths["green"],
                                              "--gate-runs-json", paths["gate"], "--pr-json", paths[name]],
-                          {}, 0, "run 42" if name == "current" else "Nothing to do"))
+                          {}, 0, "job 420" if name == "current" else "Nothing to do"))
         cases.extend([
             ("specs-green", ["gate", "--runs-json", paths["green"], "--build-runs-json", paths["build"]],
              {"BUILD_TRIGGERED": "true"}, 0, "specs passed"),
@@ -756,7 +767,7 @@ def recorded_checks():
              {"BUILD_TRIGGERED": "true"}, 1, "has not started"),
             ("refresh-build", ["refresh", "--dry-run", "--build-runs-json", paths["build"],
                                "--gate-runs-json", paths["gate"], "--pr-json", paths["current"]],
-             {"SOURCE_WORKFLOW": ".github/workflows/dotnet-build.yml"}, 0, "run 42")])
+             {"SOURCE_WORKFLOW": ".github/workflows/dotnet-build.yml"}, 0, "job 420")])
         for name, args, overrides, expected, text in cases:
             if "--build-runs-json" not in args:
                 args.extend(["--build-runs-json", paths["no-build"]])

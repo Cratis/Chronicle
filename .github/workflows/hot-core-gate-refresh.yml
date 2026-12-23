@@ -84,7 +84,7 @@ jobs:
           git -C "$tools" archive "$revision" .github | tar -x -C "$tools"
           echo "::notice::Gate tools revision: $revision"
           echo "GATE_TOOLS=$tools" >> "$GITHUB_ENV"
-      # Confirm on first post-merge use that GITHUB_TOKEN can re-run failed jobs. If it cannot,
+      # Confirm on first post-merge use that GITHUB_TOKEN can re-run a job. If it cannot,
       # D3's unimplemented fallback is POST /repos/{repo}/check-runs with checks: write, name
       # hot-core-gate, this head_sha and conclusion success. The GitHub Actions app would own
       # that check too, satisfying the same required context. Do not switch automatically.

@@ -18,6 +18,7 @@ EVIDENCE_WORKFLOW = "requested-integration.yml"
 EVIDENCE_JOB = "hot-core-gate-requested-run-integration"
 GATE_WORKFLOW = "hot-core-gate.yml"
 GATE_JOB = "hot-core-gate"
+DETECT_JOB = "detect"
 BUILD_WORKFLOW = "dotnet-build.yml"
 
 
@@ -170,14 +171,21 @@ def latest_run(runs, head_sha):
 
 
 def rerun_target(gate_runs, head_sha, pr_head_sha):
-    """Never refresh a superseded head, a running gate, or a gate that already passed."""
+    """The job to re-run. Never refresh a superseded head, a running gate, or a gate that already passed.
+
+    Re-running a job also re-runs the jobs that need it, and nothing else. Re-running all failed jobs would repeat
+    the called Requested Integration when a label event cancelled it, although the evidence comes from that event's run.
+    """
     if head_sha != pr_head_sha:
         return None
     run = latest_run(gate_runs, head_sha)
-    if run and run["status"] == "completed" and any(
-            job["name"] == GATE_JOB and job["conclusion"] in ("failure", "timed_out") for job in run.get("jobs", [])):
-        return run["id"]
-    return None
+    if not run or run["status"] != "completed":
+        return None
+    failed = {job["name"]: job["id"] for job in run.get("jobs", []) if job["conclusion"] in ("failure", "timed_out")}
+    if GATE_JOB not in failed:
+        return None
+    # The gate cannot pass on a failed detection, and it runs again after detection.
+    return failed.get(DETECT_JOB, failed[GATE_JOB])
 
 
 # GitHub answers 5xx now and then, and a timeout is no verdict either: retry those a bounded number of times,
@@ -244,13 +252,12 @@ def evidence_runs(repo, head_sha, runs_json):
 
 
 def latest_requested(repo, head_sha, runs_json):
-    """The run that decides whether integration is still working, which is not always the one with the highest id."""
+    """The newest run that was not skipped, or the newest skipped one when there is nothing else."""
     runs = recorded(runs_json) if runs_json else workflow_runs(repo, EVIDENCE_WORKFLOW, head_sha)
     # Each label event starts a run, and one for another label is skipped at once. It can have a higher id than
-    # the run doing the work, so an unfinished run comes first, and a skipped one only counts when it is all there is.
-    unfinished = [run for run in runs if in_flight(run)]
+    # the run doing the work.
     not_skipped = [run for run in runs if run.get("conclusion") != "skipped"]
-    latest = latest_run(unfinished, head_sha) or latest_run(not_skipped, head_sha) or latest_run(runs, head_sha)
+    latest = latest_run(not_skipped, head_sha) or latest_run(runs, head_sha)
     if latest and latest.get("status") == "completed" and not runs_json:
         return with_jobs(repo, latest)
     return latest
@@ -464,9 +471,9 @@ def refresh(arguments):
     if target is None:
         return True, "Nothing to do: the latest gate did not fail or the pull request head moved."
     if arguments.dry_run:
-        return True, f"Would re-run failed jobs for Hot Core Gate run {target}."
-    api(f"repos/{repo}/actions/runs/{target}/rerun-failed-jobs", method="POST")
-    return True, f"Re-running failed jobs for Hot Core Gate run {target}."
+        return True, f"Would re-run Hot Core Gate job {target}."
+    api(f"repos/{repo}/actions/jobs/{target}/rerun", method="POST")
+    return True, f"Re-running Hot Core Gate job {target}."
 
 
 def main():
