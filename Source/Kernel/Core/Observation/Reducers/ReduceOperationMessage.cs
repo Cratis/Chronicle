@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.Observation.Reducers;
 /// <summary>
 /// Represents the message from the server for handling a reduce operation.
 /// </summary>
-/// <param name="Partition">The partition that was observed.</param>
+/// <param name="Partition">The partition that was observed. Null when the message carries a page.</param>
 /// <param name="InitialState">The initial state.</param>
 /// <param name="Events">The events to reduce.</param>
 /// <param name="ReplayState">The replay state for this message.</param>
@@ -28,7 +28,7 @@ namespace Cratis.Chronicle.Observation.Reducers;
 /// </remarks>
 [WireContract]
 internal record ReduceOperationMessage(
-    string Partition,
+    string? Partition,
     string? InitialState,
     IList<AppendedEvent> Events,
     ContractReplayState ReplayState,

@@ -36,7 +36,11 @@ internal static class ClientSpanCompatibility
     /// <param name="traceParent">The delivered W3C trace parent.</param>
     /// <returns>The remote parent context, or default when the value cannot be parsed.</returns>
     internal static ActivityContext ParseDeliveryParent(string? traceParent) =>
-        ActivityContext.TryParse(traceParent, traceState: null, isRemote: true, out var context) ? context : default;
+        HasDelimiters(traceParent) && ActivityContext.TryParse(traceParent, traceState: null, isRemote: true, out var context) ? context : default;
+
+    // ActivityContext.TryParse checks the fields but not the characters between them.
+    static bool HasDelimiters(string? traceParent) =>
+        traceParent is { Length: 55 } && traceParent[2] == '-' && traceParent[35] == '-' && traceParent[52] == '-';
 
     static ActivityScope<T> StartLegacy<T>(ActivitySource source, ClientSpanDefinition definition, ClientSpanValues values, ActivityContext parentContext)
     {

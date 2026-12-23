@@ -17,6 +17,9 @@ public static class WellKnownSpanNames
     /// <summary>Handling events in an observer.</summary>
     public const string ObserverHandle = "cratis.chronicle.observer.handle";
 
+    /// <summary>Delivering a page of partitions to an observer's subscriber in one call.</summary>
+    public const string ObserverDeliverPage = "cratis.chronicle.observer.deliver_page";
+
     /// <summary>Enqueueing events on the appended events queue.</summary>
     public const string AppendedEventsQueueEnqueue = "cratis.chronicle.appended_events_queue.enqueue";
 

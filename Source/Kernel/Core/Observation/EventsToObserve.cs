@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Observation;
 /// <summary>
 /// Represents the payload when observing an event sequence.
 /// </summary>
-/// <param name="Partition">The partition to observe.</param>
+/// <param name="Partition">The partition to observe. Null when the message carries a page.</param>
 /// <param name="Events">The events to observe.</param>
 /// <param name="ReplayState">The replay state for this message.</param>
 /// <param name="DeliveryId">The stream-local delivery identifier to echo in the result. Zero identifies a legacy delivery.</param>
@@ -26,7 +26,7 @@ namespace Cratis.Chronicle.Observation;
 /// </remarks>
 [WireContract]
 internal record EventsToObserve(
-    string Partition,
+    string? Partition,
     IList<AppendedEvent> Events,
     ContractReplayState ReplayState,
     ulong DeliveryId,

@@ -173,8 +173,8 @@ public partial class Observer
         };
     }
 
-    static string? CaptureDeliveryTraceParent() =>
-        Activity.Current is { Recorded: true, IdFormat: ActivityIdFormat.W3C } activity ? activity.Id : null;
+    static string? TraceParentOf(Activity? delivery) =>
+        delivery is { Recorded: true, IdFormat: ActivityIdFormat.W3C } ? delivery.Id : null;
 
     static string FailureKindCode(FailureKind kind) => kind switch
     {
@@ -507,7 +507,7 @@ public partial class Observer
                         var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments)
                         {
                             Origin = ObservationOrigin.Live,
-                            TraceParent = CaptureDeliveryTraceParent()
+                            TraceParent = TraceParentOf(activity)
                         }.WithDeadlines(subscriberTimeout, hold, _clock);
                         deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, context);
                         result = await subscriber.OnNextWithin(subscriberTimeout, partition, decryptedEvents, context, SubscriberCallMeasurement, CancellationToken.None);

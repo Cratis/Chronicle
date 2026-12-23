@@ -11,9 +11,11 @@ public class and_the_delivery_carries_trace_context : given.a_reactor_dispatcher
     [InlineData(ClientSpanNames.Legacy, true, null)]
     [InlineData(ClientSpanNames.Legacy, false, null)]
     [InlineData(ClientSpanNames.Legacy, false, "malformed")]
+    [InlineData(ClientSpanNames.Legacy, false, "00_11111111111111111111111111111111_2222222222222222_01")]
     [InlineData(ClientSpanNames.Convention, true, null)]
     [InlineData(ClientSpanNames.Convention, false, null)]
     [InlineData(ClientSpanNames.Convention, false, "malformed")]
+    [InlineData(ClientSpanNames.Convention, false, "00_11111111111111111111111111111111_2222222222222222_01")]
     public async Task should_use_the_delivered_parent_when_valid_and_the_ambient_parent_otherwise(ClientSpanNames names, bool valid, string? invalidValue)
     {
         var remoteTrace = ActivityTraceId.CreateRandom();

@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.Observation.Reducers.for_ReduceOperationMessage.given
 [ProtoContract]
 public class LegacyReduceOperationMessage
 {
-    [ProtoMember(1)] public string Partition { get; set; } = string.Empty;
+    [ProtoMember(1)] public string? Partition { get; set; }
     [ProtoMember(2)] public string? InitialState { get; set; }
     [ProtoMember(3)] public IList<AppendedEvent> Events { get; set; } = [];
     [ProtoMember(4)] public ContractReplayState ReplayState { get; set; }

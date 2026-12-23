@@ -22,6 +22,20 @@ public class when_reading_old_and_new_clients
     }
 
     [Fact]
+    public void should_leave_an_omitted_partition_unset_in_both_directions()
+    {
+        using var stream = new MemoryStream();
+        Serializer.Serialize(stream, new given.LegacyEventsToObserve { DeliveryId = 12 });
+        stream.Position = 0;
+        Serializer.Deserialize<ContractMessage>(stream).Partition.ShouldBeNull();
+
+        stream.SetLength(0);
+        Serializer.Serialize(stream, new ContractMessage { DeliveryId = 12 });
+        stream.Position = 0;
+        Serializer.Deserialize<given.LegacyEventsToObserve>(stream).Partition.ShouldBeNull();
+    }
+
+    [Fact]
     public void should_keep_every_original_field_readable_to_an_old_client()
     {
         using var stream = new MemoryStream();

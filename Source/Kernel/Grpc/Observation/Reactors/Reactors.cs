@@ -349,7 +349,6 @@ internal sealed class Reactors(
 
     static EventsToObserve CreateDelivery(ulong deliveryId, TimeSpan? deliverWithin, Concepts.Observation.ObservationOrigin origin, string? traceParent) => new()
     {
-        Partition = null!, // Page deliveries omit the single-partition field.
         DeliveryId = deliveryId,
         DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(deliverWithin),
         Origin = origin.ToContract(),

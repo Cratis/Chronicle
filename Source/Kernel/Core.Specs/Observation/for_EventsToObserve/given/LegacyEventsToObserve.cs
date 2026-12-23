@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Observation.for_EventsToObserve.given;
 [ProtoContract]
 public class LegacyEventsToObserve
 {
-    [ProtoMember(1)] public string Partition { get; set; } = string.Empty;
+    [ProtoMember(1)] public string? Partition { get; set; }
     [ProtoMember(2)] public IList<AppendedEvent> Events { get; set; } = [];
     [ProtoMember(3)] public ContractReplayState ReplayState { get; set; }
     [ProtoMember(4)] public ulong DeliveryId { get; set; }

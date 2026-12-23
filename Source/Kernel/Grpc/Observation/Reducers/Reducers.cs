@@ -442,7 +442,6 @@ internal sealed class Reducers(
 
     static ReduceOperationMessage CreateDelivery(ulong deliveryId, ReduceOperation operation) => new()
     {
-        Partition = null!, // Page deliveries omit the single-partition field.
         DeliveryId = deliveryId,
         DeliverWithinMilliseconds = DeliveryDeadlines.ToMilliseconds(operation.DeliverWithin),
         Origin = operation.Origin.ToContract(),
