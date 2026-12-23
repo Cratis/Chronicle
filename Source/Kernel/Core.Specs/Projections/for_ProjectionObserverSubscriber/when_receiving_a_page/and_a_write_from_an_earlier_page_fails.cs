@@ -9,7 +9,7 @@ using Cratis.Chronicle.Projections.Engine;
 using NSubstitute.Extensions;
 using FailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
 
-namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_receiving_a_page;
+namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber;
 
 public class and_a_write_from_an_earlier_page_fails : given.a_page_subscriber
 {
