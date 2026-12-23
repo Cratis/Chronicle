@@ -3,10 +3,10 @@
 
 using Cratis.Chronicle.Concepts.ReadModels;
 
-namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
+namespace Cratis.Chronicle.Storage.Sinks;
 
 /// <summary>
-/// The exception that is thrown when a replay promotion prevents a lookup in, or a write to, the primary container.
+/// The exception that is thrown when replay promotion prevents a reliable read or write of the primary container.
 /// </summary>
 /// <param name="container">The primary container being promoted.</param>
 public class ReadModelPrimaryIsChanging(ReadModelContainerName container)

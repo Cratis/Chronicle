@@ -163,6 +163,12 @@ public partial class Observer
 
     async Task RepairMissedDeliveries()
     {
+        if (_resumingFromDormancy)
+        {
+            await RewindInterruptedDormantResume();
+            return;
+        }
+
         if (!_isPreparingCatchup) QueueUnownedHeldBackDeliveries();
         if (_discardNoticeFirsts.Count > 0 && !CanRepairMissedDeliveries())
         {

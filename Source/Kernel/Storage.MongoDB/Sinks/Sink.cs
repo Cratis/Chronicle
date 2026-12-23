@@ -1667,8 +1667,29 @@ public partial class Sink(
         // Resolved exactly like ObserveInstances, so the count and the page of an observed response come from the same collection.
         string containerName = occurrence ?? readModel.ContainerName;
         var collection = collections.GetCollection(containerName);
-        var totalCount = await collection.CountDocumentsAsync(VisibleInstancesFilter(visibility));
-        var instances = await ReadPage(new(collection, containerName, occurrence is null, skip, take, visibility), CancellationToken.None);
+        var request = new PageRequest(collection, containerName, occurrence is null, skip, take, visibility);
+        return await (occurrence is null ? WithPrimaryRetry(() => ReadPrimaryInstances(request)) : ReadInstances(request));
+    }
+
+    async Task<ReadModelInstances> ReadPrimaryInstances(PageRequest request)
+    {
+        var before = _primaryState ??= await GetPrimaryState(request.Collection.Database);
+        var result = await ReadInstances(request);
+
+        // The count and the page are separate reads, so even a page with rows can carry the count of the primary it replaced.
+        var after = await GetPrimaryState(request.Collection.Database);
+        if (after.PrimaryExists != before.PrimaryExists || after.PrimaryId != before.PrimaryId)
+        {
+            throw new ReadModelPrimaryIsChanging(readModel.ContainerName);
+        }
+
+        return result;
+    }
+
+    async Task<ReadModelInstances> ReadInstances(PageRequest request)
+    {
+        var totalCount = await request.Collection.CountDocumentsAsync(VisibleInstancesFilter(request.Visibility));
+        var instances = await ReadPage(request, CancellationToken.None);
         return new ReadModelInstances(instances, totalCount);
     }
 

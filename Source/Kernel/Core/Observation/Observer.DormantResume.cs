@@ -229,7 +229,7 @@ public partial class Observer
         if (_promoteStandbyAfterWake)
         {
             _promoteStandbyAfterWake = false;
-            await PromoteSupersededRegistrationOrUnsubscribe();
+            OwePromotion(wasHeldByClient: false);
         }
 
         if (!_resumingFromDormancy)
@@ -242,18 +242,24 @@ public partial class Observer
         {
             resumed = await ResumeFromCursor();
         }
-        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
+        catch (Exception ex) when (!_dormantRewindUnconfirmed && ObservationOnlyFailures.CanBeContained(ex))
         {
             logger.ResumeFromDormancyFailed(ex);
         }
 
-        // Routing (now without the flag) is what finds the events from the cursor by catch-up when the resume was not clean.
-        _resumingFromDormancy = false;
         _metrics?.DormantResumed(resumed ? DormantResumeOutcomes.Cursor : DormantResumeOutcomes.CatchUp);
-        if (!resumed)
+        if (OwesPromotion)
         {
-            await TransitionTo<Routing>();
+            await ForgetInFlightOfDepartedClient();
         }
+        else if (!resumed)
+        {
+            // Routing finds the events from the cursor by catch-up when the resume was not clean. It can wait for a job that asks
+            // this observer something, so it runs once the activation is done (#7043).
+            OweRouting();
+        }
+
+        _resumingFromDormancy = false;
     }
 
     async Task RepairStaleDurableSubscription()
@@ -296,6 +302,13 @@ public partial class Observer
         if (State.RunningState != ObserverRunningState.Active || !_subscription.IsSubscribed || !State.NextEventSequenceNumber.IsActualValue)
         {
             return true;
+        }
+
+        if (_heldBackDeliveries.Count > 0 || _missedDeliveries.Count > 0)
+        {
+            // What was held back needs a job of its own, which is started after the activation. The range is stored with the
+            // observer, so the cursor stays where it is and other partitions are not read again.
+            return false;
         }
 
         for (var round = 0; round < MaxDormantResumeRounds; round++)
@@ -362,10 +375,17 @@ public partial class Observer
     async Task<bool> DeliverDormantGap(List<AppendedEvent> gap)
     {
         var runs = AppendedEventsQueue.SplitIntoRuns(gap);
+        var configuration = await configurationProvider.GetFor(_observerKey);
         if (_subscription.DeliversPartitionPages && runs.Count > 1)
         {
-            await HandlePage([.. runs.Select(run => new ObserverPartitionBatch(run.Partition, run.Events))]);
-            return true;
+            ObserverPartitionBatch[] batches = [.. runs.Select(run => new ObserverPartitionBatch(run.Partition, run.Events))];
+            if (MergeByPartition(batches).Exists(batch => ExceedsLiveBudget(configuration, batch.Events.Count)))
+            {
+                return false;
+            }
+
+            await HandlePage(batches);
+            return !_dormantGapInterrupted;
         }
 
         if (runs.Count > AppendedEventsQueue.MaxPartitionRunsPerLiveDispatch)
@@ -374,11 +394,19 @@ public partial class Observer
         }
 
         var maxPerCall = await configurationProvider.GetMaxEventsPerSubscriberCallForObserver(_observerKey, _subscription.SubscriberType);
+        if (runs.Exists(run => ExceedsLiveBudget(configuration, maxPerCall > 0 ? Math.Min(maxPerCall, run.Events.Length) : run.Events.Length)))
+        {
+            // A batch over the live delivery budget is handed to a job, which cannot be started before the activation is done.
+            return false;
+        }
+
         foreach (var (partition, events) in runs)
         {
             foreach (var chunk in maxPerCall > 0 ? events.Chunk(maxPerCall) : [events])
             {
                 await Handle(partition, chunk);
+                if (_dormantGapInterrupted) return false;
+                if (!_subscription.IsSubscribed) return true;
             }
         }
 

@@ -8,6 +8,7 @@ using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Security;
+using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc;
 
@@ -39,7 +40,7 @@ internal sealed class MaterializedReadModels(
         var binding = await readBindings.ResolveOrReject(grainFactory, request.EventStore, request.Namespace, definition, occurrence);
         var skip = Math.Max(0, request.Page * request.PageSize);
 
-        var (instances, totalCount) = await binding.GetInstances(skip, request.PageSize);
+        var (instances, totalCount) = await RetryLater.ReadPrimary(() => binding.GetInstances(skip, request.PageSize));
 
         var schema = definition.GetSchemaForLatestGeneration();
         var releasedInstances = await complianceHelper.Release(
@@ -88,7 +89,7 @@ internal sealed class MaterializedReadModels(
         .SelectMany(state =>
             state.binding.Guard(state.binding.ObserveInstances(state.skip, request.PageSize)
                 .SelectLatestSequentially(
-                    instances => state.binding.ForObservation(async () =>
+                    instances => state.binding.ForObservation<ObserveInstancesResponse?>(async () =>
                     {
                         var releasedInstances = await complianceHelper.Release(
                             request.EventStore,
@@ -97,16 +98,25 @@ internal sealed class MaterializedReadModels(
                             instances);
 
                         var instancesAsJson = releasedInstances.Select(instance => JsonSerializer.Serialize(instance.WithoutInitializationState(state.schema))).ToList();
-                        var (_, totalCount) = await state.binding.GetInstances(state.skip, request.PageSize);
-
-                        return new ObserveInstancesResponse
+                        try
                         {
-                            Instances = instancesAsJson,
-                            TotalCount = (int)totalCount,
-                            Page = request.Page,
-                            PageSize = request.PageSize
-                        };
+                            var (_, totalCount) = await state.binding.GetInstances(state.skip, request.PageSize);
+                            return new ObserveInstancesResponse
+                            {
+                                Instances = instancesAsJson,
+                                TotalCount = (int)totalCount,
+                                Page = request.Page,
+                                PageSize = request.PageSize
+                            };
+                        }
+                        catch (ReadModelPrimaryIsChanging)
+                        {
+                            // As with the observed page itself, wait for the next change rather than emitting an ambiguous result.
+                            return null;
+                        }
                     }),
-                    logger)));
+                    logger)
+                .Where(response => response is not null)
+                .Select(response => response!)));
     }
 }
