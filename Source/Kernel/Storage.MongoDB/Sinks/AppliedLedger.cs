@@ -125,7 +125,11 @@ public sealed class AppliedLedger(IMongoDatabase database)
                     .Max(SequenceNumberField, (long)eventSequenceNumber.Value),
                 new UpdateOptions { IsUpsert = true });
 
-        // A document, so that it never equals a row of an earlier release, whose ids are strings.
+        /// <summary>
+        /// Gets the identifier of the row for a partition: a document, so that it never equals a row of an earlier release, whose ids are strings.
+        /// </summary>
+        /// <param name="partition">The partition the row is for.</param>
+        /// <returns>The identifier.</returns>
         BsonDocument IdFor(Key partition) => new() { { CollectionField, collection }, { PartitionField, partition.ToString() } };
     }
 }
