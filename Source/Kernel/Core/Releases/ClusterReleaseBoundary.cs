@@ -64,8 +64,15 @@ public static class ClusterReleaseBoundary
     /// </remarks>
     public static readonly SemanticVersion SubscriptionContributions = new(19, 268, 0, "0");
 
-    /// <summary>Gets the first release that can resolve projection futures stored as event references (#7068).</summary>
-    public static readonly SemanticVersion ProjectionFutureReferences = new(19, 270, 0, "0");
+    /// <summary>
+    /// Gets the first release that can resolve projection futures stored as event references (#7068).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo reads a reference as an event without content, so references are stored only while every silo runs one release
+    /// at or after this one. The lowest prerelease of 19.271.0 is used, so that the prerelease images continuous integration builds
+    /// before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion ProjectionFutureReferences = new(19, 271, 0, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.

@@ -23,9 +23,9 @@ public class when_checking_the_floor : Specification
     void Because()
     {
         _unknown = ProjectionFutureReferenceFloor.IsReached(null);
-        _below = ProjectionFutureReferenceFloor.IsReached(Releases(new([(new SemanticVersion(19, 178, 9), 3)], 0, 0)));
+        _below = ProjectionFutureReferenceFloor.IsReached(Releases(new([(new SemanticVersion(19, 270, 0), 3)], 0, 0)));
         _at = ProjectionFutureReferenceFloor.IsReached(Releases(new([(ClusterReleaseBoundary.ProjectionFutureReferences, 3)], 0, 0)));
-        _mixed = ProjectionFutureReferenceFloor.IsReached(Releases(new([(ClusterReleaseBoundary.ProjectionFutureReferences, 2), (new SemanticVersion(19, 178, 9), 1)], 0, 0)));
+        _mixed = ProjectionFutureReferenceFloor.IsReached(Releases(new([(ClusterReleaseBoundary.ProjectionFutureReferences, 2), (new SemanticVersion(19, 270, 0), 1)], 0, 0)));
         _unpublished = ProjectionFutureReferenceFloor.IsReached(Releases(new([(ClusterReleaseBoundary.ProjectionFutureReferences, 2)], 1, 0)));
     }
 
