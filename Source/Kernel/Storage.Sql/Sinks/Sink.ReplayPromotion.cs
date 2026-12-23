@@ -3,7 +3,11 @@
 
 using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Chronicle.Storage.Sql.Branches;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -19,23 +23,63 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// </content>
 public partial class Sink
 {
-    async Task PerformRenameSwap(ReplayContext context)
+    enum ReplayTableState
     {
-        var replayName = ReplayTableNameFor(_tableName);
+        Available = 0,
+        Completed = 1,
+        Missing = 2
+    }
 
-        // Open the scope on the replay table so the DbContext we use for DDL is bound to
-        // the rebuilt table. Other scopes may still be reading the primary table. The swap renames
-        // tables, so it connects as the schema identity when connection resolution distinguishes one.
-        await using var scope = await OpenScope(replayName, ConnectionPurpose.Schema);
+    async Task<ReplayTableState> GetReplayTableState(ReplayContext context, string replayTable)
+    {
+        if (replayTable == ReplayContainerNames.ReplayFor(_tableName))
+        {
+            return ReplayTableState.Available;
+        }
 
+        // Check on the primary: opening the replay table could recreate it after the swap committed.
+        await using var scope = await OpenScope(_tableName, ConnectionPurpose.Schema);
         await scope.DbContext.EnsureReplayPromotions();
-        var hasPositions = await EnsureAppliedPositions();
-        var replayHasRows = await scope.DbContext.Entries.AsNoTracking().AnyAsync();
+        var tableExists = await TableMigrator<ReadModelDbContext>.TableExists(scope.DbContext, replayTable);
+        var marker = PromotionMarker(context.RevertContainerName.Value);
+        if (await SwapHasCommitted(scope.DbContext, marker, JobCompletionMarker(context, replayTable)))
+        {
+            return ReplayTableState.Completed;
+        }
+
+        return tableExists ? ReplayTableState.Available : ReplayTableState.Missing;
+    }
+
+    ReplayPromotion PromotionMarker(string revertName, string? backupTableName = null) =>
+        new(ReplayPromotion.IdentifierFor(_tableName, revertName), _tableName, revertName, backupTableName);
+
+    ReplayPromotion? JobCompletionMarker(ReplayContext context, string replayName) =>
+        context.ReplayJobId is Guid jobId && replayName != ReplayContainerNames.ReplayFor(_tableName)
+            ? ReplayPromotion.JobCompletionFor(_tableName, jobId)
+            : null;
+
+    async Task PerformRenameSwap(ReplayContext context, ReadModelDefinition[] registered)
+    {
+        var replayName = await ReplayTableName();
+        var jobCompletion = JobCompletionMarker(context, replayName);
+
+        // For a shortened replay job, open only the primary. Another silo may have just
+        // removed the shadow in the swap; opening it here would recreate it before our check.
+        await using var scope = await OpenScope(jobCompletion is null ? replayName : _tableName, ConnectionPurpose.Schema);
+        await scope.DbContext.EnsureReplayPromotions();
+        var replayHasRows = jobCompletion is null && await scope.DbContext.Entries.AsNoTracking().AnyAsync();
         var databaseType = scope.DbContext.Database.GetDatabaseType();
         var revertName = context.RevertContainerName.Value;
-        var physicalRevert = PrimaryKeyNames.TableIdentifier(databaseType, revertName);
-        var marker = new ReplayPromotion(ReplayPromotion.IdentifierFor(_tableName, revertName), _tableName, revertName, physicalRevert);
-        var promotion = new ReplayTablePromotion(replayName, revertName, physicalRevert, databaseType, replayHasRows, hasPositions, marker);
+        var physicalRevert = ReplayTableNames.ForBackup(databaseType, revertName);
+
+        // Where an earlier release put a backup of the same logical name. It differs only for a shortened name.
+        var truncatedRevert = PrimaryKeyNames.TableIdentifier(databaseType, revertName);
+        var reachesOwnTable = truncatedRevert == PrimaryKeyNames.TableIdentifier(databaseType, _tableName)
+            || truncatedRevert == PrimaryKeyNames.TableIdentifier(databaseType, replayName);
+        var reachesAnotherTable = truncatedRevert != revertName
+            && ReplayTableNames.PhysicalOwnerOf(_tableName, truncatedRevert, registered) is not null;
+        var marker = PromotionMarker(revertName, physicalRevert);
+        var promotion = new ReplayTablePromotion(replayName, revertName, physicalRevert, truncatedRevert, databaseType, replayHasRows, marker, reachesOwnTable || reachesAnotherTable);
         var recoveryName = $"chronicle_replay_backup_{Guid.NewGuid():N}";
         var preservedLegacyBackup = false;
 
@@ -52,28 +96,65 @@ public partial class Sink
                 // Verification can fail to observe a commit after its acknowledgment is lost. Every attempt must
                 // independently recognize that this replay already published, even if a late writer
                 // has recreated and populated the replay table.
-                if (await SwapHasCommitted(scope.DbContext, marker))
+                if (await SwapHasCommitted(scope.DbContext, marker, jobCompletion))
                 {
                     return;
                 }
 
                 preservedLegacyBackup = false;
-                preservedLegacyBackup = await PromoteReplayTable(scope, promotion, recoveryName);
+                preservedLegacyBackup = await PromoteAndRecordCompletion(scope, promotion, recoveryName, jobCompletion);
             },
 
-            () => SwapHasCommitted(scope.DbContext, marker)),
+            () => SwapHasCommitted(scope.DbContext, marker, jobCompletion)),
             _telemetry);
 
         if (preservedLegacyBackup)
         {
-            _logger.PreservedLegacyReplayBackup(_eventStoreName.Value, _namespace.Value, _tableName, physicalRevert, recoveryName);
+            _logger.PreservedLegacyReplayBackup(_eventStoreName.Value, _namespace.Value, _tableName, truncatedRevert, recoveryName);
         }
+    }
+
+    async Task<bool> PromoteAndRecordCompletion(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion, string recoveryName, ReplayPromotion? jobCompletion)
+    {
+        if (jobCompletion is null)
+        {
+            return await PromoteReplayTable(scope, promotion, recoveryName);
+        }
+
+        var hasRows = await JobReplayTableHasRows(scope.DbContext, promotion.ReplayName);
+        var preservedLegacyBackup = await PromoteReplayTable(scope, promotion with { ReplayHasRows = hasRows }, recoveryName);
+        await RecordJobCompletion(scope.DbContext, jobCompletion);
+        return preservedLegacyBackup;
+    }
+
+    async Task<bool> JobReplayTableHasRows(ReadModelDbContext context, string replayName)
+    {
+        if (!await TableExists(context.Database, DatabaseType.PostgreSql, TableSuffixes.Name(context, replayName)))
+        {
+            throw new ReplayTableIsMissing(_tableName, replayName);
+        }
+
+        return await ReplayTableHasRows(context, replayName);
+    }
+
+    static Task<bool> ReplayTableHasRows(ReadModelDbContext context, string replayName)
+    {
+        if (context.TableName == replayName)
+        {
+            return context.Entries.AsNoTracking().AnyAsync();
+        }
+
+        var sqlHelper = context.GetService<ISqlGenerationHelper>();
+        var table = sqlHelper.DelimitIdentifier(TableSuffixes.Name(context, replayName));
+#pragma warning disable EF1002 // The table identifier is delimited by ISqlGenerationHelper.
+        return context.Database.SqlQueryRaw<int>($"SELECT 1 AS \"Value\" FROM {table}").AnyAsync();
+#pragma warning restore EF1002
     }
 
     /// <summary>
     /// Renames the replay table into place inside the promotion transaction.
     /// </summary>
-    /// <param name="scope">The <see cref="DbContextScope{TContext}"/> bound to the replay table.</param>
+    /// <param name="scope">The <see cref="DbContextScope{TContext}"/> holding the promotion transaction.</param>
     /// <param name="promotion">The <see cref="ReplayTablePromotion"/> describing the tables involved.</param>
     /// <param name="recoveryName">The name a markerless legacy backup is preserved under.</param>
     /// <returns>True when a markerless legacy backup was preserved under the recovery name.</returns>
@@ -81,22 +162,29 @@ public partial class Sink
     /// <exception cref="UnverifiedReplayBackup">An existing backup cannot be distinguished from a legacy half-swap.</exception>
     async Task<bool> PromoteReplayTable(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion, string recoveryName)
     {
-        var (replayName, revertName, physicalRevert, databaseType, replayHasRows, hasPositions, marker) = promotion;
+        var (replayName, _, physicalRevert, truncatedRevert, databaseType, replayHasRows, marker, _) = promotion;
         if (!replayHasRows)
         {
             // No backup is touched on this path, so its ownership cannot block an empty replay.
+            var hasPositions = await HasAppliedPositionsTable(scope.DbContext);
+            await ExecuteDdl(scope, BuildDropSql(scope, replayName));
             if (hasPositions)
             {
                 await RootJoinPositionsFor(scope.DbContext, replayName).ExecuteDeleteAsync();
+                await PositionsOf(scope.DbContext, replayName).Clear();
             }
 
-            await ExecuteDdl(scope, BuildDropSql(scope, replayName));
+            if (replayName != ReplayContainerNames.ReplayFor(_tableName))
+            {
+                await RecordPromotion(scope.DbContext, marker with { BackupTableName = null });
+            }
+
             return false;
         }
 
         // Re-check on every attempt before touching the backup. A reader can recreate an empty
         // replay table after a committed swap; it must never replace the rebuilt primary.
-        if (!await scope.DbContext.Entries.AsNoTracking().AnyAsync())
+        if (!await ReplayTableHasRows(scope.DbContext, replayName))
         {
             throw new ReplayTableBecameEmpty(replayName);
         }
@@ -111,26 +199,22 @@ public partial class Sink
 
         var preservedLegacyBackup = await PreserveLegacyBackup(scope, promotion, recoveryName);
 
-        // The old backup is absent, safely preserved, or owned by an earlier identified replay.
-        await ExecuteDdl(scope, BuildDropSql(scope, revertName));
-        await ExecuteDdl(scope, BuildRenameSql(scope, databaseType, _tableName, revertName));
+        // The old backup is absent, safely preserved, or owned by an earlier identified replay. A shortened name belongs
+        // to this replay alone, so there is nothing to drop under it.
+        if (physicalRevert == truncatedRevert)
+        {
+            await ExecuteDdl(scope, BuildDropSql(scope, physicalRevert));
+        }
+
+        await ExecuteDdl(scope, BuildRenameSql(scope, databaseType, _tableName, physicalRevert));
         await ExecuteDdl(scope, BuildRenameSql(scope, databaseType, replayName, _tableName));
 
         // Constraint names must move in the same transaction, before the next replay is created.
-        await PrimaryKeyConstraints.NameAfterTable(scope, revertName);
+        await PrimaryKeyConstraints.NameAfterTable(scope, physicalRevert);
         await PrimaryKeyConstraints.NameAfterTable(scope, _tableName);
-        await ReadModelIndexes.NameAfterTable(scope.DbContext, revertName);
+        await ReadModelIndexes.NameAfterTable(scope.DbContext, physicalRevert);
         await ReadModelIndexes.NameAfterTable(scope.DbContext, _tableName);
-
-        // Keep the live ledger until the table swap commits. An abandoned replay must not leave its
-        // positions attached to the live rows. Backups retain their own positions until removed.
-        if (hasPositions)
-        {
-            await RootJoinPositionsFor(scope.DbContext, revertName).ExecuteDeleteAsync();
-            await MoveRootJoinPositions(scope.DbContext, _tableName, revertName);
-            await MoveRootJoinPositions(scope.DbContext, replayName, _tableName);
-        }
-
+        await PromoteAppliedPositions(scope.DbContext, replayName, physicalRevert);
         await RecordPromotion(scope.DbContext, marker);
         return preservedLegacyBackup;
     }
@@ -138,9 +222,22 @@ public partial class Sink
     async Task<bool> PreserveLegacyBackup(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion, string recoveryName)
     {
         var database = scope.DbContext.Database;
-        var (_, revertName, physicalRevert, databaseType, _, _, _) = promotion;
-        if (!await TableExists(database, databaseType, revertName) ||
-            await scope.DbContext.ReplayPromotions.AnyAsync(entry => entry.BackupTableName == physicalRevert && entry.ContainerName == _tableName))
+        var (_, _, physicalRevert, truncatedRevert, databaseType, _, _, legacyNameReachesReadModelTable) = promotion;
+
+        // A name can truncate to a live or replay table, which is no backup to rescue.
+        if (legacyNameReachesReadModelTable)
+        {
+            return false;
+        }
+
+        if (!await TableExists(database, databaseType, truncatedRevert) ||
+            await scope.DbContext.ReplayPromotions.AnyAsync(entry => entry.BackupTableName == truncatedRevert && entry.ContainerName == _tableName))
+        {
+            return false;
+        }
+
+        // Another read model's recorded backup stays where it is when the new backup cannot take its name.
+        if (physicalRevert != truncatedRevert && await scope.DbContext.ReplayPromotions.AnyAsync(entry => entry.BackupTableName == truncatedRevert))
         {
             return false;
         }
@@ -150,36 +247,54 @@ public partial class Sink
         // Exact-name half-swaps and tables owned by another read model still need recovery.
         if (await IsUnverifiableBackup(scope, promotion))
         {
-            throw new UnverifiedReplayBackup(_tableName, physicalRevert);
+            throw new UnverifiedReplayBackup(_tableName, truncatedRevert);
         }
 
-        await ExecuteDdl(scope, BuildRenameSql(scope, databaseType, physicalRevert, recoveryName));
+        await ExecuteDdl(scope, BuildRenameSql(scope, databaseType, truncatedRevert, recoveryName));
         await PrimaryKeyConstraints.NameAfterTable(scope, recoveryName);
         return true;
     }
 
     async Task<bool> IsUnverifiableBackup(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion)
     {
-        var (_, revertName, physicalRevert, databaseType, _, _, _) = promotion;
-        if (physicalRevert == revertName || !await TableExists(scope.DbContext.Database, databaseType, _tableName))
+        var (_, revertName, _, truncatedRevert, databaseType, _, _, _) = promotion;
+        if (truncatedRevert == revertName || !await TableExists(scope.DbContext.Database, databaseType, _tableName))
         {
             return true;
         }
 
         return await scope.DbContext.ReplayPromotions.AnyAsync(entry =>
-            entry.BackupTableName == physicalRevert || entry.RevertContainerName == revertName);
+            entry.BackupTableName == truncatedRevert || entry.RevertContainerName == revertName);
     }
 
-    static Task<bool> SwapHasCommitted(ReadModelDbContext context, ReplayPromotion marker) =>
-        context.ReplayPromotions.AnyAsync(promotion => promotion.Id == marker.Id
-            && promotion.ContainerName == marker.ContainerName && promotion.RevertContainerName == marker.RevertContainerName);
+    static Task<bool> SwapHasCommitted(ReadModelDbContext context, ReplayPromotion marker, ReplayPromotion? jobCompletion)
+    {
+        var jobMarkerId = jobCompletion?.Id;
+        return context.ReplayPromotions.AnyAsync(promotion => promotion.ContainerName == marker.ContainerName
+            && ((promotion.Id == marker.Id && promotion.RevertContainerName == marker.RevertContainerName)
+                || (jobMarkerId != null && promotion.Id == jobMarkerId)));
+    }
+
+    static async Task RecordJobCompletion(ReadModelDbContext context, ReplayPromotion jobCompletion)
+    {
+        // Backup retention still removes only revert-keyed rows. A newer job supersedes the
+        // previous completion marker without forgetting any of the backups that remain.
+        await context.ReplayPromotions.Where(promotion => promotion.ContainerName == jobCompletion.ContainerName
+            && promotion.RevertContainerName.StartsWith(ReplayPromotion.JobCompletionPrefix) && promotion.Id != jobCompletion.Id)
+            .ExecuteDeleteAsync();
+        await RecordPromotion(context, jobCompletion);
+    }
 
     static async Task RecordPromotion(ReadModelDbContext context, ReplayPromotion marker)
     {
         // Retain older completion rows until their logical backups are pruned, but transfer ownership
         // of a colliding physical table. Pruning the old name must not drop the newly created backup.
-        await context.ReplayPromotions.Where(promotion => promotion.BackupTableName == marker.BackupTableName)
-            .ExecuteUpdateAsync(properties => properties.SetProperty(promotion => promotion.BackupTableName, (string?)null));
+        if (marker.BackupTableName is not null)
+        {
+            await context.ReplayPromotions.Where(promotion => promotion.BackupTableName == marker.BackupTableName)
+                .ExecuteUpdateAsync(properties => properties.SetProperty(promotion => promotion.BackupTableName, (string?)null));
+        }
+
         context.ReplayPromotions.Add(marker);
         try
         {
@@ -247,8 +362,9 @@ public partial class Sink
         string ReplayName,
         string RevertName,
         string PhysicalRevert,
+        string TruncatedRevert,
         DatabaseType DatabaseType,
         bool ReplayHasRows,
-        bool HasPositions,
-        ReplayPromotion Marker);
+        ReplayPromotion Marker,
+        bool LegacyNameReachesReadModelTable);
 }

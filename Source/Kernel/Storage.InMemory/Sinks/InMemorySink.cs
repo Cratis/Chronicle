@@ -448,7 +448,6 @@ public partial class InMemorySink(
                 var wrote = false;
                 var applied = ExactlyOnceApplication.ApplyOnce(
                     new LockedPositions(AppliedPositions),
-                    readModel.Identifier,
                     PartitionOf(key, changeset),
                     eventSequenceNumber,
                     () =>
