@@ -136,7 +136,12 @@ public sealed class EventSequenceStorageHost : IDisposable
     {
         var builder = new DbContextOptionsBuilder<EventSequenceDbContext>();
         _configure(builder);
-        builder.AddConceptAsSupport().AddInterceptors(_interceptors);
+
+        // The benchmarks compile this file without SpecDbContextOptions, so the warning is configured here.
+        builder
+            .AddConceptAsSupport()
+            .ConfigureWarnings(warnings => warnings.Log(CoreEventId.ManyServiceProvidersCreatedWarning))
+            .AddInterceptors(_interceptors);
         return new EventSequenceDbContext(builder.Options, _tableName, _migrator);
     }
 }

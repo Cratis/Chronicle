@@ -34,7 +34,7 @@ public class a_controlled_registry_interleaving : a_mutation_registry
         database.Namespace(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>()).Returns(_ =>
         {
             var options = new DbContextOptionsBuilder<NamespaceDbContext>().UseSqlite(_connection)
-                .AddConceptAsSupport().AddInterceptors(interceptor).Options;
+                .AddConceptAsSupport().IgnoringManyServiceProviders().AddInterceptors(interceptor).Options;
             return Task.FromResult(new DbContextScope<NamespaceDbContext>(new(options), () => { }));
         });
         return new EventSequenceMutationRegistry(_eventStore, _namespace, database);
