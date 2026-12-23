@@ -25,10 +25,7 @@ public class and_the_delivery_is_not_sampled : given.a_traced_observer
             });
     }
 
-    async Task Because() => await _observer.Handle("partition-1", [AppendedEvent.EmptyWithEventType(_eventType) with
-    {
-        Context = AppendedEvent.Empty.Context with { SequenceNumber = 44UL }
-    }]);
+    Task Because() => _observer.Handle("partition-1", [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 44UL)]);
 
     [Fact] void should_omit_the_parent() => _received.TraceParent.ShouldBeNull();
 }
