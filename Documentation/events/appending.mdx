@@ -70,6 +70,8 @@ Prepared content is plaintext, just like an ordinary append request. Verificatio
 
 An idempotency key makes a retry safe. Append with the same key again and Chronicle writes nothing a second time. Use one when the outcome of an append is unknown, for example after a timeout, a dropped connection, or a restart in the middle of an operation.
 
+A key is also the only way to tell two identical events apart. If you append the same event twice with the same correlation ID and the same `occurred` value, and mean two separate facts, give each one its own key. Without keys, Chronicle can take the second event for a repeat of the first when it recovers from a lost connection or a competing writer.
+
 In the .NET client, call `AppendOnce` with an `IdempotencyKey` (or `AppendOnceWithNamedTags` when the event carries [named tags](./appending-with-tags)). It takes the same optional arguments as `Append`.
 
 <ChronicleClientTabs snippet="events/appending/once" />

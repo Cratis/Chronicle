@@ -146,12 +146,6 @@ public partial class EventSequenceStorage
                 {
                     await PostgreSqlEventCopy.WriteBatch(scope.DbContext, copyEntries, () => writeIssued = true, cancellationToken);
                 }
-                else if (persistIdentities)
-                {
-                    // A replay after an unseen commit collides with the batch's own identities, and those settle it.
-                    writeIssued = true;
-                    await scope.DbContext.SaveChangesAsync(cancellationToken);
-                }
                 else
                 {
                     await CommitOnce(scope.DbContext, null, () => writeIssued = true, cancellationToken);

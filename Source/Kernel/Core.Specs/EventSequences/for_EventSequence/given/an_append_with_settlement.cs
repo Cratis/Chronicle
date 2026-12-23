@@ -15,6 +15,7 @@ public class an_append_with_settlement : an_event_sequence_with_repairable_index
 {
     protected bool _incomplete;
     protected bool _throwAfterWrite;
+    protected bool _throwBeforeWrite;
     protected bool _reportTakenAfterFirstWrite;
     protected bool _storeOnlyFirstOfBatch;
     protected bool _anotherWriterStoresTheSameContent;
@@ -24,6 +25,7 @@ public class an_append_with_settlement : an_event_sequence_with_repairable_index
     protected bool _empty;
     protected bool _probeFails;
     protected bool _foreign;
+    protected Func<EventContext, EventContext> _storedAs = context => context;
     protected bool _unsetHash;
     protected AppendManyResult _batchResult;
     protected Exception _error;
@@ -39,6 +41,7 @@ public class an_append_with_settlement : an_event_sequence_with_repairable_index
             _writes++;
             var submitted = call.Arg<IEnumerable<EventToAppendToStorage>>().ToList();
             if (_anotherWriterStoresTheSameContent && _writes == 1) await _log.AppendMany(submitted.ConvertAll(e => e with { Occurred = e.Occurred.AddSeconds(-1) }));
+            if (_throwBeforeWrite) throw new SimulatedStorageError();
             var result = await _log.AppendMany(_storeOnlyFirstOfBatch ? submitted.Take(1) : submitted);
             if (_throwAfterWrite) throw new SimulatedStorageError();
             if (_reportTakenAfterFirstWrite)
@@ -55,6 +58,7 @@ public class an_append_with_settlement : an_event_sequence_with_repairable_index
                 if (_notCommitted) throw new EventsNotCommitted(new SimulatedStorageError());
                 _writes++;
                 if (_anotherWriterStoresTheSameContent && _writes == 1) await Store(call, call.ArgAt<DateTimeOffset>(10).AddSeconds(-1));
+                if (_throwBeforeWrite) throw new SimulatedStorageError();
                 var result = await Store(call, call.ArgAt<DateTimeOffset>(10));
                 if (_throwAfterWrite) throw new SimulatedStorageError();
                 if (_reportTakenAfterFirstWrite)
@@ -73,7 +77,7 @@ public class an_append_with_settlement : an_event_sequence_with_repairable_index
             var events = _log.Events.Where(e => e.Context.SequenceNumber >= call.ArgAt<EventSequenceNumber>(0) && e.Context.SequenceNumber <= call.ArgAt<EventSequenceNumber>(1))
                 .Select(e => e with
                 {
-                    Context = _foreign ? e.Context with { CorrelationId = CorrelationId.New() } : e.Context,
+                    Context = _foreign ? e.Context with { CorrelationId = CorrelationId.New() } : _storedAs(e.Context),
                     GenerationalHashes = _unsetHash ? new Dictionary<int, EventHash> { [1] = EventHash.NotSet } : e.GenerationalHashes
                 }).ToList();
             return Task.FromResult<IEventCursor>(new EventCursor(events));

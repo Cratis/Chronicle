@@ -27,14 +27,31 @@ public partial class EventSequence
         ThisAppend = 2
     }
 
+    /// <summary>
+    /// Matches a stored event with the one this append submitted. Every path that has to recognize its own events uses this.
+    /// </summary>
+    /// <param name="stored">The event found in storage.</param>
+    /// <param name="attempted">The event as it was submitted.</param>
+    /// <returns>True when the stored event is the submitted one, false otherwise.</returns>
+    /// <remarks>
+    /// Two appends that agree on all of this, including a caller-supplied occurrence, cannot be told apart. Only an idempotency key does that.
+    /// </remarks>
     static bool MatchesAppend(AppendedEvent stored, EventToAppendToStorage attempted) =>
-        MatchesIdentity(stored, attempted) && MatchesContentHash(stored, attempted);
+        MatchesSubmission(stored, attempted) && MatchesRouting(stored, attempted) && MatchesContentHash(stored, attempted);
 
-    static bool MatchesIdentity(AppendedEvent stored, EventToAppendToStorage attempted) =>
+    /// <summary>
+    /// Matches the submission without its details. The occurrence tells it from an equal event another writer appended in the
+    /// same correlation. Storage may keep fewer fractional digits, so it is compared within a millisecond.
+    /// </summary>
+    /// <param name="stored">The event found in storage.</param>
+    /// <param name="attempted">The event as it was submitted.</param>
+    /// <returns>True when the stored event can only be the submitted one or one that cannot be told from it, false when it is another.</returns>
+    static bool MatchesSubmission(AppendedEvent stored, EventToAppendToStorage attempted) =>
         stored.Context.SequenceNumber == attempted.SequenceNumber &&
         stored.Context.CorrelationId == attempted.CorrelationId &&
         stored.Context.EventType.Id == attempted.EventType.Id &&
-        stored.Context.EventSourceId == attempted.EventSourceId;
+        stored.Context.EventSourceId == attempted.EventSourceId &&
+        (stored.Context.Occurred - attempted.Occurred).Duration() <= TimeSpan.FromMilliseconds(1);
 
     static bool MatchesContentHash(AppendedEvent stored, EventToAppendToStorage attempted) =>
         stored.GenerationalHashes.TryGetValue((int)attempted.EventType.Generation.Value, out var hash) &&
@@ -43,19 +60,32 @@ public partial class EventSequence
         hash == submitted;
 
     /// <summary>
-    /// Matches the event this append submitted. The occurrence tells it from an equal event another writer appended in the
-    /// same correlation. Storage may keep fewer fractional digits, so it is compared within a millisecond.
+    /// Matches what the content hash does not cover. Named tags and the event source name are left out, because a single append
+    /// does not carry them here.
     /// </summary>
     /// <param name="stored">The event found in storage.</param>
     /// <param name="attempted">The event as it was submitted.</param>
-    /// <returns>True when the stored event is the submitted one, false otherwise.</returns>
-    static bool MatchesSubmission(AppendedEvent stored, EventToAppendToStorage attempted) =>
-        MatchesIdentity(stored, attempted) && (stored.Context.Occurred - attempted.Occurred).Duration() <= TimeSpan.FromMilliseconds(1);
+    /// <returns>True when the stored event has the submitted routing, subject and tags, false otherwise.</returns>
+    static bool MatchesRouting(AppendedEvent stored, EventToAppendToStorage attempted) =>
+        SameValue(stored.Context.EventSourceType?.Value, attempted.EventSourceType?.Value) &&
+        SameValue(stored.Context.EventStreamType?.Value, attempted.EventStreamType?.Value) &&
+        SameValue(stored.Context.EventStreamId?.Value, attempted.EventStreamId?.Value) &&
+        SubjectOf(stored.Context.Subject, attempted.EventSourceId) == SubjectOf(attempted.Subject, attempted.EventSourceId) &&
+        (stored.Context.Tags ?? []).Select(tag => tag.Value).SequenceEqual((attempted.Tags ?? []).Select(tag => tag.Value), StringComparer.Ordinal);
+
+    static bool SameValue(string? left, string? right) =>
+        string.Equals(left ?? string.Empty, right ?? string.Empty, StringComparison.Ordinal);
+
+    /// <summary>Storage reads an unset subject back as the event source.</summary>
+    /// <param name="subject">The subject, if any.</param>
+    /// <param name="eventSourceId">The event source of the event.</param>
+    /// <returns>The value that identifies the subject.</returns>
+    static string SubjectOf(Subject? subject, EventSourceId eventSourceId) => subject?.IsSet == true ? subject.Value : eventSourceId.Value;
 
     static TakenSlotsOwner OwnerOf(List<AppendedEvent> stored, List<EventToAppendToStorage> attempted)
     {
         if (!stored.Exists(@event => attempted.Exists(submitted => MatchesSubmission(@event, submitted)))) return TakenSlotsOwner.AnotherAppend;
-        return stored.Count == attempted.Count && stored.Zip(attempted).All(pair => MatchesSubmission(pair.First, pair.Second) && MatchesContentHash(pair.First, pair.Second))
+        return stored.Count == attempted.Count && stored.Zip(attempted).All(pair => MatchesAppend(pair.First, pair.Second))
             ? TakenSlotsOwner.ThisAppend
             : TakenSlotsOwner.Unknown;
     }
@@ -157,7 +187,9 @@ public partial class EventSequence
                 if (stored.Count > 0)
                 {
                     stored.Sort((left, right) => left.Context.SequenceNumber.CompareTo(right.Context.SequenceNumber));
-                    return (OwnerOf(stored, attempted), stored);
+                    var owner = OwnerOf(stored, attempted);
+                    if (owner == TakenSlotsOwner.ThisAppend && !await HoldsOwnIdentities(attempted, deadline.Token)) owner = TakenSlotsOwner.Unknown;
+                    return (owner, stored);
                 }
 
                 // The deadline runs on real time, so the wait must too.
