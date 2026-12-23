@@ -31,6 +31,7 @@ public partial class Observer
     readonly Dictionary<Key, ReplayHold> _unconfirmedReplayStarts = [];
     readonly HashSet<Key> _reportedUnreadableDefinitions = [];
     readonly HashSet<Key> _reportedReplayRepairFailures = [];
+    readonly Dictionary<Key, ulong> _failuresCountedForReplays = [];
     IGrainTimer? _ownerlessReplayTimer;
 
     void ScheduleOwnerlessReplayRepair(Key[] partitions)
@@ -104,7 +105,7 @@ public partial class Observer
         // Without the epoch no stored job can be told apart from another replay's.
         if (epoch is not { } startedWith)
         {
-            logger.KeepingOwnerlessReplayHold(partition, "StartedWithoutEpoch");
+            logger.KeepingOwnerlessReplayHold(LogLevel.Warning, partition, "StartedWithoutEpoch");
             return;
         }
 
@@ -146,7 +147,9 @@ public partial class Observer
 
             // A follow-up replay may have replaced this entry while the stored job was being settled.
             if (settled && ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition))) _unconfirmedReplayStarts.Remove(partition);
-            _reportedReplayRepairFailures.Remove(partition);
+
+            // A repair that is queued again has not settled anything; its next failure is no news.
+            if (!_ownerlessReplays.ContainsKey(partition)) _reportedReplayRepairFailures.Remove(partition);
         }
 #pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
         catch (Exception exception)
@@ -167,6 +170,18 @@ public partial class Observer
     void RepairOwnerlessReplayLater(Key partition, ulong? epoch)
     {
         if (epoch is { } stamped && HoldsReplay(partition, stamped)) _ownerlessReplays[partition] = stamped;
+    }
+
+    /// <summary>
+    /// Keeps the hold for a reason that can pass by itself, and has the watchdog look again.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="epoch">The epoch of the hold.</param>
+    /// <param name="reason">Why the hold can not be settled now.</param>
+    void KeepOwnerlessReplayHoldForNow(Key partition, ulong? epoch, string reason)
+    {
+        logger.KeepingOwnerlessReplayHold(ReplayRepairFailureLevel(partition), partition, reason);
+        RepairOwnerlessReplayLater(partition, epoch);
     }
 
     async Task<bool> SettleReplayFromJobListing(IJobStorage jobs, Key partition, ReplayHold hold, IEnumerable<JobState> all, bool lostStartAnswer)
@@ -228,16 +243,14 @@ public partial class Observer
         var replayEpoch = new ReplayEpoch(job.Id.Value);
         if (Failures.TryGet(partition, out var failure) && failure.ReplayEpoch == replayEpoch)
         {
-            // The attempt that recorded it may not have stored it; the hold only goes once it is stored.
-            await failures.WriteStateAsync();
-            await RemoveOwnerlessReplayHold(partition);
+            await StoreFailureThenRemoveOwnerlessReplayHold(partition, failure);
             return;
         }
 
         var read = await jobs.Read<JobStateWithLastHandledEvent>(job.Id);
         if (!read.TryGetResult(out var state))
         {
-            logger.KeepingOwnerlessReplayHold(partition, "JobStateUnreadable");
+            KeepOwnerlessReplayHoldForNow(partition, epoch, "JobStateUnreadable");
             return;
         }
 
@@ -286,12 +299,12 @@ public partial class Observer
         }
         else if (Definition.Type == ObserverType.Projection && job is not null)
         {
-            await FailThenRemoveOwnerlessReplayHold(partition, projectionResumeAt, job);
+            await FailThenRemoveOwnerlessReplayHold(partition, epoch, projectionResumeAt, job);
         }
         else
         {
             // Starting the replay again is not done from here.
-            logger.KeepingOwnerlessReplayHold(partition, "ReplayMustBeStartedAgain");
+            logger.KeepingOwnerlessReplayHold(LogLevel.Warning, partition, "ReplayMustBeStartedAgain");
         }
     }
 
@@ -331,7 +344,7 @@ public partial class Observer
 
         if (observerServiceClient is null || !SettleWritesFloor.IsReached(clusterReleases))
         {
-            logger.KeepingOwnerlessReplayHold(partition, "ClusterCanNotSettleWrites");
+            KeepOwnerlessReplayHoldForNow(partition, epoch, "ClusterCanNotSettleWrites");
             return;
         }
 
@@ -347,7 +360,7 @@ public partial class Observer
         }
 
         var resumeAt = position.Outcome == LastHandledPositionOutcome.NoRow ? EventSequenceNumber.First : position.SequenceNumber.Next();
-        await FailThenRemoveOwnerlessReplayHold(partition, resumeAt, job);
+        await FailThenRemoveOwnerlessReplayHold(partition, epoch, resumeAt, job);
     }
 
     /// <summary>
@@ -365,8 +378,18 @@ public partial class Observer
         return others.FirstOrDefault(_ => _ != _observerKey.ObserverId.Value);
     }
 
-    async Task FailThenRemoveOwnerlessReplayHold(Key partition, EventSequenceNumber resumeAt, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
+    async Task FailThenRemoveOwnerlessReplayHold(Key partition, ulong? epoch, EventSequenceNumber resumeAt, (ReplayEpoch Epoch, ReplayObserverPartitionRequest Request)? job)
     {
+        // Without a stored job the failure carries no replay epoch, so only this activation knows it was already counted.
+        if (epoch is not null &&
+            _failuresCountedForReplays.TryGetValue(partition, out var countedFor) &&
+            countedFor == epoch &&
+            Failures.TryGet(partition, out var counted))
+        {
+            await StoreFailureThenRemoveOwnerlessReplayHold(partition, counted);
+            return;
+        }
+
         // An earlier failure only moves forward when a replay of every event type got past it.
         if (job?.Request.ReplaysAllEventTypes is not true &&
             Failures.TryGet(partition, out var earlier) &&
@@ -378,20 +401,48 @@ public partial class Observer
 
         var upTo = job?.Request.ToSequenceNumber;
         if (resumeAt == EventSequenceNumber.First || upTo == EventSequenceNumber.Max) upTo = null;
-        await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, new PartitionFailureContext(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo));
-
-        // The hold only goes once the failure that takes over from it is recorded.
-        if (!Failures.TryGet(partition, out var failure) || (job is not null && failure.ReplayEpoch != job.Value.Epoch))
+        var attemptsBefore = AttemptsOn(partition);
+        try
         {
-            logger.KeepingOwnerlessReplayHold(partition, "FailureNotRecorded");
+            await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, new PartitionFailureContext(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo));
+        }
+        finally
+        {
+            // The attempt is counted before it is stored, so it can be counted even when storing it throws.
+            if (epoch is { } stamped && AttemptsOn(partition) > attemptsBefore) _failuresCountedForReplays[partition] = stamped;
+        }
+
+        // The hold only goes once the failure that takes over from it is recorded. A deferred partition refuses it for now.
+        if (AttemptsOn(partition) <= attemptsBefore)
+        {
+            KeepOwnerlessReplayHoldForNow(partition, epoch, "FailureNotRecorded");
             return;
         }
 
         await RemoveOwnerlessReplayHold(partition);
     }
 
+    int AttemptsOn(Key partition) => Failures.TryGet(partition, out var failure) ? failure.Attempts.Count() : 0;
+
+    /// <summary>
+    /// Stores a failure an earlier repair already counted, and then removes the hold.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="failure">The failure that takes over from the hold.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The repair that counted it may have stopped before it registered the retry or stored the failure.
+    /// </remarks>
+    async Task StoreFailureThenRemoveOwnerlessReplayHold(Key partition, Concepts.Observation.FailedPartition failure)
+    {
+        if (!failure.IsQuarantined) await RegisterRetryReminder(failure);
+        await failures.WriteStateAsync();
+        await RemoveOwnerlessReplayHold(partition);
+    }
+
     async Task RemoveOwnerlessReplayHold(Key partition)
     {
+        _failuresCountedForReplays.Remove(partition);
         if (!State.ReplayingPartitions.Remove(partition)) return;
         _partitionHoldsVersion++;
         RecordedHandlingState();

@@ -26,8 +26,8 @@ internal static partial class ObserverLogMessages
     [LoggerMessage("The replay start answer for observer {ObserverKey}, partition {Partition}, epoch {Epoch} was lost; no stored job is known to belong to it yet and the partition stays held")]
     internal static partial void ReplayStartAnswerLost(this ILogger<Observer> logger, LogLevel level, ObserverKey observerKey, Key partition, ulong? epoch);
 
-    [LoggerMessage(LogLevel.Warning, "Partition {Partition} stays held for a replay no job owns ({Reason})")]
-    internal static partial void KeepingOwnerlessReplayHold(this ILogger<Observer> logger, Key partition, string reason);
+    [LoggerMessage("Partition {Partition} stays held for a replay no job owns ({Reason})")]
+    internal static partial void KeepingOwnerlessReplayHold(this ILogger<Observer> logger, LogLevel level, Key partition, string reason);
 
     [LoggerMessage("Partition {Partition} stays held for a replay no job owns, because a definition can not be read")]
     internal static partial void KeepingReplayHoldWithUnreadableDefinition(this ILogger<Observer> logger, LogLevel level, Key partition);
