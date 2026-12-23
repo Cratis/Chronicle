@@ -15,6 +15,11 @@ public class an_append_with_settlement : an_event_sequence_with_repairable_index
 {
     protected bool _incomplete;
     protected bool _throwAfterWrite;
+    protected bool _reportTakenAfterFirstWrite;
+    protected bool _storeOnlyFirstOfBatch;
+    protected bool _anotherWriterStoresTheSameContent;
+    protected int _emptyProbes;
+    protected int _writes;
     protected bool _notCommitted;
     protected bool _empty;
     protected bool _probeFails;
@@ -31,22 +36,40 @@ public class an_append_with_settlement : an_event_sequence_with_repairable_index
         {
             if (_notCommitted) throw new EventsNotCommitted(new SimulatedStorageError());
             if (_empty) throw new SimulatedStorageError();
-            var result = await _log.AppendMany(call.Arg<IEnumerable<EventToAppendToStorage>>());
+            _writes++;
+            var submitted = call.Arg<IEnumerable<EventToAppendToStorage>>().ToList();
+            if (_anotherWriterStoresTheSameContent && _writes == 1) await _log.AppendMany(submitted.ConvertAll(e => e with { Occurred = e.Occurred.AddSeconds(-1) }));
+            var result = await _log.AppendMany(_storeOnlyFirstOfBatch ? submitted.Take(1) : submitted);
             if (_throwAfterWrite) throw new SimulatedStorageError();
+            if (_reportTakenAfterFirstWrite)
+            {
+                _reportTakenAfterFirstWrite = false;
+                return new DuplicateEventSequenceNumber((await _log.GetTailSequenceNumber()).Next());
+            }
+
             return _incomplete ? Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success([]) : result;
         });
         _eventSequenceStorage.Append(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceType>(), Arg.Any<EventSourceId>(), Arg.Any<EventStreamType>(), Arg.Any<EventStreamId>(), Arg.Any<EventType>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<IEnumerable<IdentityId>>(), Arg.Any<IEnumerable<Tag>>(), Arg.Any<DateTimeOffset>(), Arg.Any<IDictionary<EventTypeGeneration, ExpandoObject>>(), Arg.Any<IDictionary<EventTypeGeneration, EventHash>>(), Arg.Any<Subject?>())
             .Returns(async call =>
             {
                 if (_notCommitted) throw new EventsNotCommitted(new SimulatedStorageError());
-                var result = await _log.Append(call.ArgAt<EventSequenceNumber>(0), call.ArgAt<EventSourceType>(1), call.ArgAt<EventSourceId>(2), call.ArgAt<EventStreamType>(3), call.ArgAt<EventStreamId>(4), call.ArgAt<EventType>(5), call.ArgAt<CorrelationId>(6), call.ArgAt<IEnumerable<Causation>>(7), call.ArgAt<IEnumerable<IdentityId>>(8), call.ArgAt<IEnumerable<Tag>>(9), call.ArgAt<DateTimeOffset>(10), call.ArgAt<IDictionary<EventTypeGeneration, ExpandoObject>>(11), call.ArgAt<IDictionary<EventTypeGeneration, EventHash>>(12), call.ArgAt<Subject?>(13));
+                _writes++;
+                if (_anotherWriterStoresTheSameContent && _writes == 1) await Store(call, call.ArgAt<DateTimeOffset>(10).AddSeconds(-1));
+                var result = await Store(call, call.ArgAt<DateTimeOffset>(10));
                 if (_throwAfterWrite) throw new SimulatedStorageError();
+                if (_reportTakenAfterFirstWrite)
+                {
+                    _reportTakenAfterFirstWrite = false;
+                    return new DuplicateEventSequenceNumber((await _log.GetTailSequenceNumber()).Next());
+                }
+
                 return result;
             });
         _eventSequenceStorage.ReadBackAppend(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             _probes++;
             if (_probeFails) throw new SimulatedStorageError();
+            if (_emptyProbes-- > 0) return Task.FromResult<IEventCursor>(new EventCursor([]));
             var events = _log.Events.Where(e => e.Context.SequenceNumber >= call.ArgAt<EventSequenceNumber>(0) && e.Context.SequenceNumber <= call.ArgAt<EventSequenceNumber>(1))
                 .Select(e => e with
                 {
@@ -57,6 +80,9 @@ public class an_append_with_settlement : an_event_sequence_with_repairable_index
         });
         _eventSequenceStorage.GetTailSequenceNumber().Returns(_ => _log.GetTailSequenceNumber());
     }
+
+    Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> Store(NSubstitute.Core.CallInfo call, DateTimeOffset occurred) =>
+        _log.Append(call.ArgAt<EventSequenceNumber>(0), call.ArgAt<EventSourceType>(1), call.ArgAt<EventSourceId>(2), call.ArgAt<EventStreamType>(3), call.ArgAt<EventStreamId>(4), call.ArgAt<EventType>(5), call.ArgAt<CorrelationId>(6), call.ArgAt<IEnumerable<Causation>>(7), call.ArgAt<IEnumerable<IdentityId>>(8), call.ArgAt<IEnumerable<Tag>>(9), occurred, call.ArgAt<IDictionary<EventTypeGeneration, ExpandoObject>>(11), call.ArgAt<IDictionary<EventTypeGeneration, EventHash>>(12), call.ArgAt<Subject?>(13));
 
     protected async Task AppendBatch(bool governed = false)
     {

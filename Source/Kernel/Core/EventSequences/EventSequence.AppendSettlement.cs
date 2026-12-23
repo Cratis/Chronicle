@@ -8,7 +8,24 @@ namespace Cratis.Chronicle.EventSequences;
 
 public partial class EventSequence
 {
+    static readonly TimeSpan _takenSlotsReadInterval = TimeSpan.FromMilliseconds(50);
+
     bool _appendTailUncertain;
+
+    /// <summary>
+    /// Tells who stored the events in the slots an append found taken.
+    /// </summary>
+    enum TakenSlotsOwner
+    {
+        /// <summary>It could not be established, so appending again could store the events twice.</summary>
+        Unknown = 0,
+
+        /// <summary>Another append stored them, and this append stored nothing.</summary>
+        AnotherAppend = 1,
+
+        /// <summary>This append stored them, but its acknowledgment was lost.</summary>
+        ThisAppend = 2
+    }
 
     static bool MatchesAppend(AppendedEvent stored, EventToAppendToStorage attempted) =>
         MatchesIdentity(stored, attempted) && MatchesContentHash(stored, attempted);
@@ -24,6 +41,24 @@ public partial class EventSequence
         hash is not null && hash != EventHash.NotSet &&
         attempted.ContentHashes.TryGetValue(attempted.EventType.Generation, out var submitted) &&
         hash == submitted;
+
+    /// <summary>
+    /// Matches the event this append submitted. The occurrence tells it from an equal event another writer appended in the
+    /// same correlation. Storage may keep fewer fractional digits, so it is compared within a millisecond.
+    /// </summary>
+    /// <param name="stored">The event found in storage.</param>
+    /// <param name="attempted">The event as it was submitted.</param>
+    /// <returns>True when the stored event is the submitted one, false otherwise.</returns>
+    static bool MatchesSubmission(AppendedEvent stored, EventToAppendToStorage attempted) =>
+        MatchesIdentity(stored, attempted) && (stored.Context.Occurred - attempted.Occurred).Duration() <= TimeSpan.FromMilliseconds(1);
+
+    static TakenSlotsOwner OwnerOf(List<AppendedEvent> stored, List<EventToAppendToStorage> attempted)
+    {
+        if (!stored.Exists(@event => attempted.Exists(submitted => MatchesSubmission(@event, submitted)))) return TakenSlotsOwner.AnotherAppend;
+        return stored.Count == attempted.Count && stored.Zip(attempted).All(pair => MatchesSubmission(pair.First, pair.Second) && MatchesContentHash(pair.First, pair.Second))
+            ? TakenSlotsOwner.ThisAppend
+            : TakenSlotsOwner.Unknown;
+    }
 
     async Task RefreshUncertainAppendTail()
     {
@@ -96,6 +131,42 @@ public partial class EventSequence
         {
             // A failed or timed-out probe cannot establish absence, even when it read no events.
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Finds out who holds the slots storage reported as taken. Storage can retry a write whose acknowledgment was lost and
+    /// then collide with the events of that same write.
+    /// </summary>
+    /// <param name="attempted">The events that were submitted, with the numbers they were submitted with.</param>
+    /// <returns>The owner, and the stored events when this append is the owner.</returns>
+    /// <remarks>
+    /// A committed read can trail the write that took the slots, so empty slots are read again until the deadline.
+    /// </remarks>
+    async Task<(TakenSlotsOwner Owner, List<AppendedEvent> Stored)> FindOwnerOfTakenSlots(List<EventToAppendToStorage> attempted)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            while (true)
+            {
+                using var cursor = await EventSequenceStorage.ReadBackAppend(attempted[0].SequenceNumber, attempted[^1].SequenceNumber, deadline.Token).WaitAsync(deadline.Token);
+                List<AppendedEvent> stored = [];
+                while (await cursor.MoveNext().WaitAsync(deadline.Token)) stored.AddRange(cursor.Current);
+                if (stored.Count > 0)
+                {
+                    stored.Sort((left, right) => left.Context.SequenceNumber.CompareTo(right.Context.SequenceNumber));
+                    return (OwnerOf(stored, attempted), stored);
+                }
+
+                // The deadline runs on real time, so the wait must too.
+                await Task.Delay(_takenSlotsReadInterval, TimeProvider.System, deadline.Token);
+            }
+        }
+        catch (Exception)
+        {
+            // A failed or timed-out read cannot establish that this append stored nothing.
+            return (TakenSlotsOwner.Unknown, []);
         }
     }
 

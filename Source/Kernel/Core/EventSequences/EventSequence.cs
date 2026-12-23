@@ -832,6 +832,14 @@ public partial class EventSequence(
                     ? Task.FromResult<AppendManyResult?>(AppendManyResult.Failed(correlationId, [AppendError.SchedulesDelivering]))
                     : ValidateAppendManyRetry(correlationId),
                 async () => await ReadBackAppend(eventsToAppend),
+                async () =>
+                {
+                    // Schedules being delivered refuse the append without a collision, and a namespace fence reports an
+                    // unknown commit as such, so its collisions are always with another append.
+                    if (schedules?.Delivering.Count > 0 || _namespaceAppendStorage is not null) return (TakenSlotsOwner.AnotherAppend, null);
+                    var (owner, stored) = await FindOwnerOfTakenSlots(eventsToAppend);
+                    return (owner, stored);
+                },
                 () =>
                 {
                     MarkAppendOutcomeUnknown(eventsToAppend[0].SequenceNumber);
@@ -874,6 +882,7 @@ public partial class EventSequence(
         Func<DuplicateEventSequenceNumber, Task> renumber,
         Func<Task<TFailure?>> validateRetry,
         Func<Task<TAppended?>> settle,
+        Func<Task<(TakenSlotsOwner Owner, TAppended? Stored)>> findOwner,
         Func<Task<TFailure>> unknown,
         Func<TFailure> collisionsPersisted)
         where TAppended : class
@@ -893,6 +902,12 @@ public partial class EventSequence(
                 return stored is null ? await unknown() : Result<TAppended, TFailure>.Success(stored);
             }
             if (!result.TryGetError(out var duplicateError)) return Result<TAppended, TFailure>.Success(result.GetResult());
+
+            // Decided before anything is renumbered or validated again: the events of this append must neither be stored
+            // twice nor count as a concurrency violation against themselves.
+            var (owner, own) = await findOwner();
+            if (owner == TakenSlotsOwner.Unknown) return await unknown();
+            if (owner == TakenSlotsOwner.ThisAppend) return Result<TAppended, TFailure>.Success(own!);
             await renumber(duplicateError);
             if (SequenceNumberCollisionsExhausted(++collisions)) return collisionsPersisted();
             if (await validateRetry() is { } failure) return failure;
@@ -963,9 +978,10 @@ public partial class EventSequence(
                 kvp => kvp.Key,
                 kvp => eventHashCalculator.Calculate(eventType.Id, eventSourceId, kvp.Value));
 
+            EventToAppendToStorage? attempted = null;
             async Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> WriteToStorage()
             {
-                var eventOccurred = occurred ?? _timeProvider.GetUtcNow();
+                var eventOccurred = attempted!.Occurred;
                 logger.Appending(
                     _eventSequenceKey.EventStore,
                     _eventSequenceKey.Namespace,
@@ -1059,7 +1075,6 @@ public partial class EventSequence(
                         subject,
                         namedTags);
             }
-            EventToAppendToStorage? attempted = null;
             Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> AppendToStorage()
             {
                 attempted = new EventToAppendToStorage(State.SequenceNumber, eventSourceType, eventSourceId, eventStreamType, eventStreamId, eventType, correlationId, CausationForStorage(causation), identity, tags, occurred ?? _timeProvider.GetUtcNow(), compliantEvent, contentHashes.TryGetValue(eventType.Generation, out var hash) ? hash : EventHash.NotSet, subject)
@@ -1075,6 +1090,13 @@ public partial class EventSequence(
                 error => HandleFailedAppendResult((Result<AppendedEvent, DuplicateEventSequenceNumber>)error, eventType, eventSourceId, eventType.Id),
                 () => ValidateAppendRetry(correlationId),
                 async () => (await ReadBackAppend([attempted!]))?.Single(),
+                async () =>
+                {
+                    // A publication settles its own replays by its identity.
+                    if (publication is not null || _namespaceAppendStorage is not null) return (TakenSlotsOwner.AnotherAppend, null);
+                    var (owner, stored) = await FindOwnerOfTakenSlots([attempted!]);
+                    return (owner, owner == TakenSlotsOwner.ThisAppend ? stored[0] : null);
+                },
                 () =>
                 {
                     MarkAppendOutcomeUnknown(attempted!.SequenceNumber);
