@@ -38,7 +38,7 @@ Clearing partition quarantine requires Chronicle 19.29.0 or later. Use `--no-ret
 
 After upgrading directly from an older version, a partition can be listed as failed because its catch-up stopped and Chronicle has no reliable position to continue from. This concerns only state that was saved while a catch-up was unfinished:
 
-- Before 19.115.0: any partition that an observer catch-up was holding when Chronicle stopped.
+- Before 19.124.0: any partition that an observer catch-up was holding when Chronicle stopped.
 - Before 19.124.0: a partition whose own catch-up had failed, was lost or had not started its work yet. One that was stopped while running continues after the upgrade.
 
 To avoid this, let running catch-ups finish before you stop the old version. Otherwise, [replay each listed partition](/cli/chronicle/observers/#replay-partition). The replay handles all events of that partition again, so a reactor can repeat its side effects. Chronicle refuses to retry the partition or clear its quarantine, because neither handles the missed events.

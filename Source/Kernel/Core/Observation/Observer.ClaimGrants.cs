@@ -53,6 +53,7 @@ public partial class Observer : IObserverOwnershipClaims
         _partitionHoldsVersion++;
         if (!CanGrantClaims())
         {
+            if (holder == ClaimHolderKind.PartitionCatchUp) GuardShadowClaims(() => ClaimPartitionCatchUpsWithoutStamp(keys, resumePosition));
             await WriteStateAsync();
             return keys.ToDictionary(_ => _, _ => (ulong?)null);
         }
@@ -108,6 +109,24 @@ public partial class Observer : IObserverOwnershipClaims
 
         _partitionHoldsVersion++;
         return new PartitionJobStart(this, isReplay);
+    }
+
+    /// <summary>
+    /// Claims partitions for catch-ups whose jobs can not be stamped, for example while a live delivery suspends state writing.
+    /// </summary>
+    /// <param name="partitions">The partitions to claim.</param>
+    /// <param name="resumePosition">The position the catch-ups start from.</param>
+    /// <remarks>
+    /// Without the claim, an observer-wide catch-up takes the hold for one of its own registrations. If the partition's job
+    /// then disappears, the hold is released and its events are skipped. A claim that is already held is left as it is.
+    /// </remarks>
+    void ClaimPartitionCatchUpsWithoutStamp(Key[] partitions, EventSequenceNumber resumePosition)
+    {
+        if (_removed || IsRetired || _shadowClaims.ObserverWide?.Holder == ClaimHolderKind.ObserverReplay) return;
+        foreach (var partition in partitions.Where(_ => _shadowClaims.ClaimFor(_) is null))
+        {
+            ReportShadowDivergences(_shadowClaims.Grant(partition, ClaimHolderKind.PartitionCatchUp, null, resumePosition));
+        }
     }
 
     bool CanGrantClaims() => _claimsTrusted && !_removed && !IsRetired && !CannotWriteState();

@@ -120,6 +120,11 @@ public partial class Observer
         {
             AttachObserverWideJob(epoch, jobId);
         }
+        else if (jobId != JobId.NotSet)
+        {
+            // Without a claim for the job, the write below would give each of its registrations a partition claim.
+            ClaimCatchUpJob(jobId, null);
+        }
 
         InvalidateLagGauge();
         await WriteStateAsync();
@@ -383,16 +388,21 @@ public partial class Observer
     async Task<bool?> ApplyCatchUpConclusion(JobId jobId, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber)
     {
         var releasable = await PartitionHoldsReleasableAfterCatchUp();
+        var keepsClaimedHolds = !_claimsTrusted || _shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverCatchUp };
 
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
         if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
 
         // A job can disappear from the listing without settling its partition. Its claim keeps the hold even
-        // if routing has not seen the loss yet. The wide job may only release its own registrations.
-        releasable.ExceptWith((State.PartitionClaims ?? [])
-            .Where(_ => _.Holder == ClaimHolderKind.PartitionCatchUp)
-            .Select(_ => _.Partition));
+        // if routing has not seen the loss yet. The wide job may only release its own registrations. Without a claim
+        // of its own, any state write gave those registrations partition claims too, so the claims can not tell. A hold
+        // whose partition job disappeared unseen is then released as well. Only a job from before 19.124.0 gets here.
+        // Claims that could not be restored keep every hold: a partition reported as failed is better than skipped events.
+        if (keepsClaimedHolds)
+        {
+            releasable.ExceptWith(releasable.Where(HasPartitionCatchUpClaim).ToArray());
+        }
 
         var previousCursor = State.NextEventSequenceNumber;
         var madeProgress = CatchUpMadeProgress(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
@@ -410,6 +420,18 @@ public partial class Observer
         LogCatchUpConclusion(jobId, previousCursor, lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         return madeProgress;
     }
+
+    /// <summary>
+    /// Gets whether a partition is claimed by a catch-up of its own.
+    /// </summary>
+    /// <param name="partition">The partition to check.</param>
+    /// <returns>True if either the stored state or the ledger has the claim.</returns>
+    /// <remarks>
+    /// While writing is suspended only the ledger has a new claim; after a failed restore only the stored state has the old ones.
+    /// </remarks>
+    bool HasPartitionCatchUpClaim(Key partition) =>
+        PartitionCatchUpClaim(State, partition) is not null ||
+        _shadowClaims.ClaimFor(partition)?.Holder == ClaimHolderKind.PartitionCatchUp;
 
     void LogCatchUpConclusion(JobId jobId, EventSequenceNumber previousCursor, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned)
     {
