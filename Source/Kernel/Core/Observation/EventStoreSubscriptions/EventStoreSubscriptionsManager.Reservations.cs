@@ -6,16 +6,21 @@ using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
 /// <content>
-/// Compatibility triggers for callers that still reserve before appending.
+/// Serves legacy callers that reserve before appending. A reservation publishes nothing and is not remembered; the readiness wait reads committed history instead.
 /// </content>
 public partial class EventStoreSubscriptionsManager
 {
     /// <inheritdoc/>
-    public Task Reserve(EventStoreSubscriptionDefinition definition, Guid reservation) => TryReconcile(definition.Identifier);
+    public async Task Reserve(EventStoreSubscriptionDefinition definition, Guid reservation)
+    {
+        await FollowReleaseFloor();
+        await TryReconcile(definition.Identifier);
+    }
 
     /// <inheritdoc/>
     public async Task<bool> ReleaseReservation(EventStoreSubscriptionId subscriptionId, Guid reservation)
     {
+        await FollowReleaseFloor();
         await TryReconcile(subscriptionId);
         return false;
     }

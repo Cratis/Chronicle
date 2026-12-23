@@ -3,6 +3,7 @@
 
 using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
+using Cratis.Arc.EntityFrameworkCore.Observe;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
@@ -239,7 +240,31 @@ public partial class Sink
         await ReadModelIndexes.NameAfterTable(scope.DbContext, _tableName);
         await PromoteAppliedPositions(scope.DbContext, replayName, physicalRevert);
         await RecordPromotion(scope.DbContext, marker);
+        await SignalPromotion(scope);
         return preservedLegacyBackup;
+    }
+
+    /// <summary>
+    /// Tells live queries that listen for changes that the table was swapped.
+    /// </summary>
+    /// <param name="scope">The scope the swap runs in.</param>
+    /// <remarks>
+    /// The promoted table is new, so it gets the change trigger, and the rename itself fires no trigger, so the swap is signalled
+    /// explicitly. Both happen in the promotion transaction, which sends the signal when it commits.
+    /// </remarks>
+    async Task SignalPromotion(DbContextScope<ReadModelDbContext> scope)
+    {
+        var context = scope.DbContext;
+        if (_database.LiveQueryPush is null || context.Database.GetDatabaseType() != DatabaseType.PostgreSql)
+        {
+            return;
+        }
+
+        var schema = context.Entries.EntityType.GetSchema() ?? context.Model.GetDefaultSchema();
+        var connection = context.Database.GetDbConnection();
+        var transaction = context.Database.CurrentTransaction?.GetDbTransaction();
+        await PostgreSqlChangeSignal.EnsureTrigger(connection, schema, _tableName, transaction);
+        await PostgreSqlChangeSignal.Notify(connection, schema, _tableName, transaction);
     }
 
     async Task<bool> PreserveLegacyBackup(DbContextScope<ReadModelDbContext> scope, ReplayTablePromotion promotion, string recoveryName)

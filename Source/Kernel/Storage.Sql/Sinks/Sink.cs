@@ -832,7 +832,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     public IObservable<IEnumerable<ExpandoObject>> ObserveInstances(ReadModelContainerName? occurrence, int skip, int take, ReadModelInstanceVisibility visibility)
     {
         // Watch notifies projection changes, but misses reducer writes, removals, and the replay
-        // rename swap. Poll stored state like other SQL live queries to observe all of these changes.
+        // rename swap. Read stored state like other SQL live queries to observe all of these changes: woken by a
+        // change to the table when the database listens for them, and polling otherwise.
         // The table is resolved on every poll rather than once for the subscription, so a subscription
         // never stays bound to a table a replay promotion has renamed away.
         async Task<IEnumerable<ObservedPage>> ReadPage()
@@ -845,7 +846,13 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             return [new ObservedPage(totalCount, entries)];
         }
 
-        return LiveQuery.Observe(ReadPage, _database, "read-model-instances", ObservedPageComparer.Instance)
+        async Task<WatchedTable?> TableToWatch()
+        {
+            await using var scope = await OpenQueriedTable(occurrence);
+            return scope is null ? null : WatchedTable.For(scope.DbContext, scope.DbContext.Entries.EntityType);
+        }
+
+        return LiveQuery.Observe(ReadPage, _database, "read-model-instances", ObservedPageComparer.Instance, TableToWatch)
             .Select(pages => pages.Single().Entries.Select(MaterializeInstance).ToArray().AsEnumerable())
             .Catch<IEnumerable<ExpandoObject>, Exception>(error =>
                 Observable.Throw<IEnumerable<ExpandoObject>>(new FailedToObserveReadModelInstances(TypeId, _readModelIdentifier, QueriedTableNameFor(occurrence), error)));
