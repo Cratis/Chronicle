@@ -25,8 +25,13 @@ internal sealed class ObserverReplayFence
     /// <param name="observer">The observer and replay job.</param>
     /// <param name="resume">Whether this opens an existing replay.</param>
     /// <param name="open">The work opening the window and returning the handlers' results.</param>
+    /// <param name="validate">Optional validation of the handler results after updating local ownership.</param>
     /// <returns>Awaitable task.</returns>
-    internal Task Open(ObserverDetails observer, bool resume, Func<Task<Result<ICanHandleReplayForObserver.Error>[]>> open) => InTurn(observer.Key, async () =>
+    internal Task Open(
+        ObserverDetails observer,
+        bool resume,
+        Func<Task<Result<ICanHandleReplayForObserver.Error>[]>> open,
+        Action<Result<ICanHandleReplayForObserver.Error>[]>? validate = null) => InTurn(observer.Key, async () =>
     {
         var hasOwner = _jobs.TryGetValue(observer.Key, out var job);
         if (resume && hasOwner && observer.ReplayJobId is Guid callerJobId && job != callerJobId)
@@ -43,6 +48,7 @@ internal sealed class ObserverReplayFence
             _jobs.TryRemove(observer.Key, out _);
         }
 
+        validate?.Invoke(results);
         return true;
     });
 

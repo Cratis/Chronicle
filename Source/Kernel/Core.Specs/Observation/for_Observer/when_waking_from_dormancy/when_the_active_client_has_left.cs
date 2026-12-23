@@ -10,15 +10,19 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_waking_from_dormancy;
 public class when_the_active_client_has_left : given.a_dormant_client_observer_with_a_standby
 {
     ObserverSubscription _subscription;
+    bool _subscribedWhileActivating;
 
     void Establish() => _connectedClients.IsConnected(_activeClient.ConnectionId).Returns(false);
 
     async Task Because()
     {
         await Wake();
+        _subscribedWhileActivating = await _observer.IsSubscribed();
+        await FinishWake();
         _subscription = await _observer.GetSubscription();
     }
 
+    [Fact] void should_not_hand_over_inside_the_activation() => _subscribedWhileActivating.ShouldBeFalse();
     [Fact] void should_be_subscribed() => _subscription.IsSubscribed.ShouldBeTrue();
     [Fact] void should_have_a_single_target() => _subscription.Targets.Count.ShouldEqual(1);
     [Fact] void should_target_the_standby() => _subscription.Targets[0].ConnectedClient!.ConnectionId.ShouldEqual(_client.ConnectionId);
