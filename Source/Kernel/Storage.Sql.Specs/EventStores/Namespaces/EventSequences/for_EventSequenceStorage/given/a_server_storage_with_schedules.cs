@@ -11,6 +11,7 @@ using Cratis.Chronicle.Storage.Identities;
 using Cratis.Chronicle.Storage.ScheduledAppends;
 using Cratis.Chronicle.Storage.Sql.EventStores.ScheduledAppends;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for_EventSequenceStorage.given;
@@ -74,7 +75,18 @@ public abstract class a_server_storage_with_schedules(Func<Task<string>> createD
         }
     }
 
-    protected EventSequenceDbContext CreateContext() => new(SpecDbContextOptions.Kernel<EventSequenceDbContext>(_connectionString!), _tableName, _migrator);
+    protected virtual IInterceptor[] Interceptors => [];
+
+    protected EventSequenceDbContext CreateContext() => new(
+        new DbContextOptionsBuilder<EventSequenceDbContext>(SpecDbContextOptions.Kernel<EventSequenceDbContext>(_connectionString!)).AddInterceptors(Interceptors).Options,
+        _tableName,
+        _migrator);
+
+    protected async Task<int> CountEvents()
+    {
+        await using var context = CreateContext();
+        return await context.Events.CountAsync();
+    }
 
     protected Task<ScheduledAppend?> Scheduled(string key) => _schedules.Get(_tableName, key);
 
