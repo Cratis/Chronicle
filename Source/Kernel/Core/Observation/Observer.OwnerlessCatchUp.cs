@@ -157,6 +157,38 @@ public partial class Observer
             }
         });
 
+    /// <summary>
+    /// Keeps where the partitions registered by the observer-wide catch-up have to continue, before a replay of the observer
+    /// takes its claim. The replay covers them when it completes, but not when it is refused or cancelled.
+    /// </summary>
+    void ClaimPartitionsBeforeObserverReplay()
+    {
+        if (_shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp } claim) return;
+        foreach (var partition in ShadowCatchingUpPartitions().Where(_ => _shadowClaims.ClaimFor(_) is null).ToArray())
+        {
+            ClaimPartitionOfLostObserverCatchUp(partition, claim.ResumePosition);
+        }
+    }
+
+    /// <summary>
+    /// Checks whether a partition can wait for events before the shared cursor, so its hold must outlive a replay that
+    /// ended without covering it.
+    /// </summary>
+    /// <param name="partition">The partition to check.</param>
+    /// <returns>True when catching up from the shared cursor could skip events of the partition.</returns>
+    /// <remarks>
+    /// A claim that was filled in starts right after the last handled event of that moment, so one that starts earlier than
+    /// that now was held while the observer moved on. It says that events can be missing, not from where.
+    /// A claim without a position was granted by a catch-up whose start is unknown, so events can be missing there as well.
+    /// </remarks>
+    bool CanWaitBehindTheCursor(Key partition)
+    {
+        var cursor = State.NextEventSequenceNumber;
+        if (!cursor.IsActualValue || _shadowClaims.ClaimFor(partition) is not { Holder: ClaimHolderKind.PartitionCatchUp } claim) return false;
+        if (_lostObserverCatchUps.TryGetValue(partition, out var lost) && lost.Epoch == claim.Epoch) return cursor > lost.Position;
+        return !claim.ResumePosition.IsActualValue || (claim.ResumePosition < cursor && claim.ResumePosition < ShadowResumePosition());
+    }
+
     void ScheduleSettlingOfOwnerlessCatchUps()
     {
         _ownerlessCatchUpTimer?.Dispose();

@@ -31,6 +31,7 @@ public partial class Observer : IObserverOwnershipClaims
             return null;
         }
 
+        if (holder == ClaimHolderKind.ObserverReplay) ClaimPartitionsBeforeObserverReplay();
         ClaimEpoch? epoch = null;
         GuardShadowClaims(() =>
         {

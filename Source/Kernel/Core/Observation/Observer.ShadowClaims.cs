@@ -51,6 +51,8 @@ public partial class Observer
         {
             if (!_shadowClaims.IsAligned(State.ReplayingPartitions, ShadowCatchingUpPartitions(), IsObserverReplaying()))
             {
+                if (IsObserverReplaying()) ClaimPartitionsBeforeObserverReplay();
+
                 // Reconcile reports stale releases, but silently seeds missing claims. Report those before they are repaired.
                 ReportShadowDivergences(_shadowClaims.Compare(State.ReplayingPartitions, ShadowCatchingUpPartitions(), IsObserverReplaying())
                     .Where(_ => _.Divergence == ShadowClaimDivergence.DerivedSetWithoutClaim).ToArray());

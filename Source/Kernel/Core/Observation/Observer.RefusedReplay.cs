@@ -125,9 +125,9 @@ public partial class Observer
             IsReplaying = false,
             ReplayingPartitions = new HashSet<Key>(),
 
-            // Full replay supersedes partition catch-ups. Routing clears these markers too and re-evaluates
-            // outstanding work from the retained cursor; refusal must not fabricate any completed coverage.
-            CatchingUpPartitions = new HashSet<Key>()
+            // Full replay supersedes partition catch-ups, and routing re-evaluates outstanding work from the retained
+            // cursor. A partition that can wait for events before it stays held, and routing hands it over to be settled.
+            CatchingUpPartitions = State.CatchingUpPartitions.Where(CanWaitBehindTheCursor).ToHashSet()
         };
         SeedSuspectedSkipOwnership();
         RecordedHandlingState();
