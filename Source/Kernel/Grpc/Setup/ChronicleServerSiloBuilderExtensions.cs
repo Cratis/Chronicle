@@ -218,7 +218,8 @@ public static class ChronicleServerSiloBuilderExtensions
                     sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Clients.ConnectionService>>(),
                     sp.GetRequiredService<IOptions<ChronicleOptions>>(),
                     reservationVerifier: sp.GetRequiredService<IConnectionReservationVerifier>(),
-                    refusals: sp.GetRequiredService<Cratis.Chronicle.Services.RefusalLogThrottle>()),
+                    refusals: sp.GetRequiredService<Cratis.Chronicle.Services.RefusalLogThrottle>(),
+                    clusterReleases: sp.GetService<IClusterReleases>()),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.EventSources.EventSources>(sp))
             {
                 Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp),

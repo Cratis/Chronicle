@@ -15,8 +15,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventSequences;
 public sealed class ReplicaSetMongoDBFixture : IAsyncLifetime
 {
     const int MongoDBPort = 27017;
-    internal const string StartupCommand = "mongod --replSet rs0 --bind_ip_all > /proc/1/fd/1 2>/proc/1/fd/2 & " +
-        "until mongosh --quiet --eval 'db.adminCommand(\"ping\")' >/dev/null 2>&1; do sleep 0.1; done; " +
+    internal const string StartupCommand = "mongod --replSet rs0 --bind_ip_all & mongod_pid=$!; " +
+        "until mongosh --quiet --eval 'db.adminCommand(\"ping\")' >/dev/null 2>&1; do kill -0 \"$mongod_pid\" 2>/dev/null || { echo 'mongod exited before it was ready.' >&2; exit 1; }; sleep 0.1; done; " +
         "mongosh --eval 'const result = rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"localhost:27017\"}]}); " +
         "if (result.ok !== 1) { throw new Error(\"rs.initiate returned: \" + JSON.stringify(result)); }'; " +
         "status=$?; if [ \"$status\" -ne 0 ]; then " +

@@ -19,6 +19,11 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 public static class BsonValueExtensions
 {
     /// <summary>
+    /// The only text form a <see cref="TimeOnly"/> is read from, as a <see cref="TimeSpan"/> format. Times are written as BSON dates.
+    /// </summary>
+    const string TimeOnlyTextFormat = @"hh\:mm\:ss\.fffffff";
+
+    /// <summary>
     /// Convert a CLR value to the correct <see cref="BsonValue"/>.
     /// </summary>
     /// <param name="input">Input value to convert from.</param>
@@ -295,6 +300,14 @@ public static class BsonValueExtensions
         {
             var dateTime = bsonTimeOnly.ToUniversalTime();
             return new TimeOnly(dateTime.Hour, dateTime.Minute, dateTime.Second, dateTime.Millisecond);
+        }
+
+        // Parsed as a TimeSpan because exact TimeOnly parsing accepts 24:00:00.
+        if (targetType == typeof(TimeOnly) &&
+            value is BsonString bsonTimeOnlyString &&
+            TimeSpan.TryParseExact(bsonTimeOnlyString.Value, TimeOnlyTextFormat, CultureInfo.InvariantCulture, out var timeOfDay))
+        {
+            return TimeOnly.FromTimeSpan(timeOfDay);
         }
 
         if (targetType == typeof(TimeSpan) && value is BsonString bsonTimeStampString)

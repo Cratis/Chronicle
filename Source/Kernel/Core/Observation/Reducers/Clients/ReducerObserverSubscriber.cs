@@ -292,7 +292,12 @@ public partial class ReducerObserverSubscriber(
                     client.ConnectionId,
                     _key.EventStore,
                     _key.Namespace,
-                    new(reduction.Key, events, initialState) { DeliverWithin = context.RemainingDeliveryTime(_clock), Origin = context.Origin },
+                    new(reduction.Key, events, initialState)
+                    {
+                        DeliverWithin = context.RemainingDeliveryTime(_clock),
+                        Origin = context.Origin,
+                        TraceParent = context.TraceParent
+                    },
                     reducerSubscriberResultTCS);
 
                 var result = await deliveryWait.For(reducerSubscriberResultTCS.Task, result => result.ObserverResult, context);

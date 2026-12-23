@@ -124,6 +124,7 @@ message ReduceOperationMessage {
    repeated ReducerPartition Partitions = 7;
    ObservationOrigin Origin = 8;
    bool InitialStateUnchanged = 9;
+   string TraceParent = 10;
 }
 message ReducerDefinition {
    string ReducerId = 1;

@@ -24,11 +24,13 @@ internal static class ReactorTraces
     /// <param name="source">The activity source.</param>
     /// <param name="context">The routing attributes.</param>
     /// <param name="names">The naming convention.</param>
+    /// <param name="parentContext">The parent context carried with the delivery, if any.</param>
     /// <returns>The activity scope.</returns>
-    internal static IActivityScope<Reactors> Handle(this IActivitySource<Reactors> source, ObserverSpanContext context, ClientSpanNames names = ClientSpanNames.Legacy) =>
+    internal static IActivityScope<Reactors> Handle(this IActivitySource<Reactors> source, ObserverSpanContext context, ClientSpanNames names = ClientSpanNames.Legacy, ActivityContext parentContext = default) =>
         ClientSpanCompatibility.Start(
             source,
             _handle,
             names,
-            new(context.EventStoreName, context.NamespaceName, context.EventSequenceId, context.ObserverId));
+            new(context.EventStoreName, context.NamespaceName, context.EventSequenceId, context.ObserverId),
+            parentContext);
 }

@@ -39,6 +39,12 @@ public record ObserverSubscriberContext([Id(0)] object? Metadata)
     public ReplayEpoch? ReplayEpoch { get; init; }
 
     /// <summary>
+    /// Gets the W3C trace parent captured for a live delivery, if available.
+    /// </summary>
+    [Id(5)]
+    public string? TraceParent { get; init; }
+
+    /// <summary>
     /// Gets how long is left before the caller stops accepting a result.
     /// </summary>
     /// <param name="clock">The clock.</param>

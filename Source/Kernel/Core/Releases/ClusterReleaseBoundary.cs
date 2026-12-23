@@ -55,6 +55,11 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion HeldBackDeliveries = new(19, 254, 0);
 
     /// <summary>
+    /// Gets the first release that reconciles event store subscriptions from committed history and serves withdrawal (#6948, #6982).
+    /// </summary>
+    public static readonly SemanticVersion CommittedSubscriptions = new(19, 263, 0);
+
+    /// <summary>
     /// Gets the first release that folds and writes event store subscription contributions (#6973).
     /// </summary>
     /// <remarks>
@@ -69,10 +74,10 @@ public static class ClusterReleaseBoundary
     /// </summary>
     /// <remarks>
     /// An earlier silo reads a reference as an event without content, so references are stored only while every silo runs a
-    /// release at or after this one; the releases can differ. The lowest prerelease of 19.272.0 is used, so that the prerelease images
+    /// release at or after this one; the releases can differ. The lowest prerelease of 19.273.0 is used, so that the prerelease images
     /// continuous integration builds before the release also reach it.
     /// </remarks>
-    public static readonly SemanticVersion ProjectionFutureReferences = new(19, 272, 0, "0");
+    public static readonly SemanticVersion ProjectionFutureReferences = new(19, 273, 0, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
