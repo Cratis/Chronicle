@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Arc.Commands;
+using Cratis.Chronicle.Captures.Engine;
 using Cratis.Chronicle.Helpers;
 using Cratis.Chronicle.Sequences;
 using FluentValidation;
@@ -26,6 +27,24 @@ internal class AddExternalServicesValidator : CommandValidator<AddExternalServic
             service.RuleFor(_ => _.Name).NotEmpty().WithMessage("External service name is required.");
             service.RuleFor(_ => _.Endpoint.Http!.Headers).SetValidator(new CustomHttpHeadersValidator())
                 .When(_ => _.Endpoint.Type is Contracts.ExternalServices.ExternalServiceEndpointType.Http or Contracts.ExternalServices.ExternalServiceEndpointType.Grpc && _.Endpoint.Http is not null);
+            service.RuleFor(_ => _.Endpoint.Schema!)
+                .Must(schema => Enum.IsDefined(schema.Source))
+                .WithMessage("The gRPC schema source is not known.")
+                .When(_ => _.Endpoint.Schema is not null);
+            service.RuleFor(_ => _.Endpoint.Schema!)
+                .Must((definition, schema) => definition.Endpoint.Type == Contracts.ExternalServices.ExternalServiceEndpointType.Grpc)
+                .WithMessage("A descriptor schema is only for a gRPC external service.")
+                .When(_ => _.Endpoint.Schema is { Source: Contracts.ExternalServices.GrpcSchemaSource.Descriptor });
+            service.RuleFor(_ => _.Endpoint.Schema!)
+                .Custom((schema, context) =>
+                {
+                    var problem = GrpcDescriptorSet.Problem(schema.FileDescriptorSet);
+                    if (problem is not null)
+                    {
+                        context.AddFailure($"The gRPC descriptor set is not usable: {problem}");
+                    }
+                })
+                .When(_ => _.Endpoint.Schema is { Source: Contracts.ExternalServices.GrpcSchemaSource.Descriptor });
         });
     }
 }

@@ -36,16 +36,26 @@ internal sealed class held_silo_startup_diagnostics(TimeProvider clock)
             TaskScheduler.Default);
     }
 
-    internal async Task WaitForActive(Task startup, held_active_stage hold, CancellationToken startupToken)
+    internal Task WaitForActive(Task startup, held_active_stage hold, CancellationToken startupToken) =>
+        WaitFor("Orleans Active hold entry", hold.Entered.Task, startup, hold, startupToken);
+
+    internal async Task WaitFor(string name, Task signal, Task startup, held_active_stage hold, CancellationToken startupToken)
     {
-        Record("waiting for Orleans Active hold entry");
+        Record($"waiting for {name}");
         try
         {
-            await hold.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), clock);
+            // Startup that has ended can no longer give the signal, so waiting out the deadline would only hide why it ended.
+            await Task.WhenAny(signal, startup).WaitAsync(TimeSpan.FromSeconds(10), clock);
         }
         catch (TimeoutException exception)
         {
-            throw new TimeoutException($"Timed out waiting for Orleans Active hold entry (timeout=10000 ms). {Describe(startup, hold, startupToken)}", exception);
+            throw new TimeoutException($"Timed out waiting for {name} (timeout=10000 ms). {Describe(startup, hold, startupToken)}", exception);
+        }
+
+        if (!signal.IsCompleted)
+        {
+            // No inner exception: the runner would print its message, which Describe leaves out on purpose.
+            throw new InvalidOperationException($"Host startup ended before {name}. {Describe(startup, hold, startupToken)}");
         }
     }
 

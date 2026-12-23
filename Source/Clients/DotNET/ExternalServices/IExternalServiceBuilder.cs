@@ -25,6 +25,32 @@ public interface IExternalServiceBuilder
     IExternalServiceBuilder Grpc(string url);
 
     /// <summary>
+    /// Describes the messages of a gRPC endpoint with a protobuf descriptor set, so the kernel never asks the server for them.
+    /// The server then needs no gRPC reflection. Without this, or with <see cref="WithGrpcReflection"/>, the kernel asks the server by reflection.
+    /// </summary>
+    /// <param name="fileDescriptorSet">A serialized 'google.protobuf.FileDescriptorSet' of the service and every file it imports, as
+    /// 'protoc --descriptor_set_out --include_imports' writes it. The kernel uses what is registered now, so register it again when the service changes.</param>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support descriptor sets.</exception>
+    IExternalServiceBuilder WithGrpcDescriptorSet(byte[] fileDescriptorSet) =>
+        throw new NotSupportedException("This builder does not support gRPC descriptor sets.");
+
+    /// <summary>
+    /// Describes the messages of a gRPC endpoint with a protobuf descriptor set read from a file.
+    /// </summary>
+    /// <param name="path">The path of the file 'protoc --descriptor_set_out --include_imports' wrote.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder WithGrpcDescriptorSetFile(string path) => WithGrpcDescriptorSet(File.ReadAllBytes(path));
+
+    /// <summary>
+    /// Has the kernel ask the gRPC server for its messages through server reflection. That is the default; this undoes a descriptor set.
+    /// </summary>
+    /// <returns>The builder continuation.</returns>
+    /// <exception cref="NotSupportedException">The builder does not support choosing how a gRPC endpoint is described.</exception>
+    IExternalServiceBuilder WithGrpcReflection() =>
+        throw new NotSupportedException("This builder does not support choosing how a gRPC endpoint is described.");
+
+    /// <summary>
     /// Configures basic authentication for an HTTP endpoint.
     /// </summary>
     /// <param name="username">The username.</param>

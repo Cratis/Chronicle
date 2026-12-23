@@ -49,7 +49,7 @@ public class a_great_grandchild_future : a_resolve_futures_step
             new PropertyPath("grandchildId"),
             new Key("grandchild-2", ArrayIndexers.NoIndexers),
             DateTimeOffset.UtcNow);
-        _projectionFutures.GetFutures().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
+        _projectionFutures.GetFuturesWithReferences().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
         _projectionFutures.ResolveFuture(_future.Id).Returns(_ =>
         {
             _resolved = true;

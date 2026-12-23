@@ -138,7 +138,7 @@ These limits affect regulated use. The linked issues track related work.
 - [#4978](https://github.com/Cratis/Chronicle/issues/4978): Erasure invalidates key caches, but individual key-store reads do not all validate the erasure fence. Stale or recovered key material can still permit decryption. See [key-store erasure guarantees](./key-store-erasure-guarantees.md).
 - [#4979](https://github.com/Cratis/Chronicle/issues/4979): Persistent backends check the erasure fence and write key material in separate operations. A save or provisioning operation already in flight can persist a key after deletion. Stop forwarding and appends for the subject, then repeat erasure.
 - [#4980](https://github.com/Cratis/Chronicle/issues/4980): Materialized read models are not rebuilt after redaction or revision when their key differs from the event's source.
-- [#7068](https://github.com/Cratis/Chronicle/issues/7068): When a projection receives a child event before its parent, Chronicle stores a copy of the event until the parent arrives. `[PII]` and `[Encrypted]` values in that copy are in plaintext, and erasing the subject's key does not affect them. The changes applied to the read model are protected.
+- [#7068](https://github.com/Cratis/Chronicle/issues/7068): Older releases and mixed-version upgrades can persist `[PII]` and `[Encrypted]` child values in deferred projection futures. Existing futures are not rewritten when the [release floor is reached](../hosting/rolling-deploy.md#projection-futures).
 
 For the threat model, see [The threat model](./key-lifecycle.mdx#the-threat-model).
 
