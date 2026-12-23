@@ -49,10 +49,10 @@ public class AppendManyOnceResult
     public bool HasErrors => Errors.Any();
 
     /// <summary>
-    /// Gets whether the attempt was refused solely because of an unavailable constraint index, persistent sequence number collisions, or an ongoing merge into an event source.
+    /// Gets whether the attempt was refused solely because of errors that wrote nothing and can succeed later: an unavailable constraint index or encryption key fence, persistent sequence number collisions, or an ongoing merge into an event source.
     /// </summary>
     public bool IsRetryable => !HasConstraintViolations && !HasConcurrencyViolations && HasErrors &&
-        Errors.All(error => error == AppendError.ConstraintIndexUnavailable || error == AppendError.SequenceNumberCollisionsPersisted || error == AppendError.EventSourceIsBeingMerged);
+        Errors.All(RetryableAppendErrors.Contains);
 
     /// <summary>
     /// Gets the suggested delay before retrying a retryable refusal, otherwise null.

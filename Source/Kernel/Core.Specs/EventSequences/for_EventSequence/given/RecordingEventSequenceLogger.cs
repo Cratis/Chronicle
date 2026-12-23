@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.EventSequences.for_EventSequence.given;
 public sealed class RecordingEventSequenceLogger : ILogger<EventSequence>
 {
     readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
+    readonly ConcurrentQueue<Exception> _exceptions = new();
 
     /// <summary>
     /// Gets the formatted warnings.
@@ -23,6 +24,11 @@ public sealed class RecordingEventSequenceLogger : ILogger<EventSequence>
     /// </summary>
     public IEnumerable<string> Errors => _entries.Where(entry => entry.Level == LogLevel.Error).Select(entry => entry.Message);
 
+    /// <summary>
+    /// Gets the logged exceptions.
+    /// </summary>
+    public IEnumerable<Exception> Exceptions => _exceptions;
+
     /// <inheritdoc/>
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
@@ -31,6 +37,9 @@ public sealed class RecordingEventSequenceLogger : ILogger<EventSequence>
     public bool IsEnabled(LogLevel logLevel) => true;
 
     /// <inheritdoc/>
-    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
         _entries.Enqueue((logLevel, formatter(state, exception)));
+        if (exception is not null) _exceptions.Enqueue(exception);
+    }
 }

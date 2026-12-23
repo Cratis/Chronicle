@@ -38,6 +38,19 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage
         throw new EncryptionKeyFenceUnavailable(address.Identifier);
     }
 
+    /// <summary>
+    /// Decide whether the vault only failed to answer. The client reports several failed attempts together.
+    /// </summary>
+    /// <param name="exception">The failure.</param>
+    /// <returns><see langword="true"/> for no response, a timeout, throttling or a server failure.</returns>
+    static bool IsTemporary(Exception exception) => exception switch
+    {
+        RequestFailedException failure => failure.Status is 0 or 408 or 429 or >= 500,
+        TaskCanceledException => true,
+        AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(IsTemporary),
+        _ => false
+    };
+
     async Task<KeyVaultSecret?> ReadLegacyFence(Address address, string name)
     {
         try
@@ -45,6 +58,10 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage
             var secret = await TryRead(name);
             if (secret?.Properties.Enabled == false) throw new EncryptionKeyFenceUnavailable(address.Identifier);
             return secret;
+        }
+        catch (Exception exception) when (IsTemporary(exception))
+        {
+            throw EncryptionKeyFenceUnavailable.Temporarily(address.Identifier, exception);
         }
         catch (RequestFailedException)
         {

@@ -464,7 +464,7 @@ public class CompositeEncryptionKeyStorage : IEncryptionKeyStorage, IEvictEncryp
             }
         }
 
-        if (failures.Count > 0) throw new EncryptionKeyFenceUnavailable(new AggregateException(failures));
+        if (failures.Count > 0) throw EncryptionKeyFenceUnavailable.FromFailures(failures);
         if (fences.Count == 0)
         {
             return null;

@@ -158,9 +158,9 @@ public partial class EncryptionKeyStorage(IDatabase database, ILogger<Encryption
             var row = await ReadFence(eventStore, eventStoreNamespace, identifier);
             return row is null ? null : EncryptionKeyFenceWrites.Read(identifier, row);
         }
-        catch (Exception exception) when (exception is DbException or TimeoutException or OperationCanceledException)
+        catch (Exception exception) when (EncryptionKeyFenceWrites.IsUnavailable(exception))
         {
-            throw new EncryptionKeyFenceUnavailable(identifier);
+            throw EncryptionKeyFenceWrites.Unavailable(identifier, exception);
         }
     }
 
@@ -422,9 +422,9 @@ public partial class EncryptionKeyStorage(IDatabase database, ILogger<Encryption
         {
             return await ReadPublishedCore(eventStore, eventStoreNamespace, identifier, revision);
         }
-        catch (Exception exception) when (exception is DbException or TimeoutException or OperationCanceledException)
+        catch (Exception exception) when (EncryptionKeyFenceWrites.IsUnavailable(exception))
         {
-            throw new EncryptionKeyFenceUnavailable(identifier);
+            throw EncryptionKeyFenceWrites.Unavailable(identifier, exception);
         }
     }
 
@@ -499,9 +499,9 @@ public partial class EncryptionKeyStorage(IDatabase database, ILogger<Encryption
             var row = await ReadFence(eventStore, eventStoreNamespace, identifier) ?? throw new EncryptionKeyFenceUnavailable(identifier);
             return EncryptionKeyFenceWrites.Read(identifier, row);
         }
-        catch (Exception exception) when (exception is DbException or TimeoutException or OperationCanceledException)
+        catch (Exception exception) when (EncryptionKeyFenceWrites.IsUnavailable(exception))
         {
-            throw new EncryptionKeyFenceUnavailable(identifier);
+            throw EncryptionKeyFenceWrites.Unavailable(identifier, exception);
         }
     }
 
@@ -518,9 +518,9 @@ public partial class EncryptionKeyStorage(IDatabase database, ILogger<Encryption
             if (row is null) await EnsureNotUnderReview(context, identifier, stored);
             return row;
         }
-        catch (Exception exception) when (exception is DbException or TimeoutException or OperationCanceledException)
+        catch (Exception exception) when (EncryptionKeyFenceWrites.IsUnavailable(exception))
         {
-            throw new EncryptionKeyFenceUnavailable(identifier);
+            throw EncryptionKeyFenceWrites.Unavailable(identifier, exception);
         }
     }
 
