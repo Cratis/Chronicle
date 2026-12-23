@@ -311,6 +311,7 @@ public partial class Observer(
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
     {
         CancelLiveHandoff();
+        DisposeOwedWakeTimer();
         try
         {
             await Deactivate(reason, cancellationToken);
@@ -642,6 +643,7 @@ public partial class Observer(
             logger.Unsubscribed();
         }
 
+        ReleaseOwedWake();
         await CancelWebhookProbe();
         SupersedeRecoveryAfterQuarantine();
         var wasHeldByClient = IsHeldByClient;
@@ -1244,6 +1246,7 @@ public partial class Observer(
         _webhookProbe = null;
         _armWebhookProbe = false;
         _recoverSubscriptionAfterQuarantine = false;
+        ReleaseOwedWake();
         _isPreparingCatchup = false;
         NotePreparationEnded();
         _catchupRecoveryAttempts = 0;
