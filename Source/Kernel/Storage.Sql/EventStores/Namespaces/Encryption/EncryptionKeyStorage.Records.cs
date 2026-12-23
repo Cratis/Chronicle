@@ -62,25 +62,31 @@ public partial class EncryptionKeyStorage : IEncryptionKeyFenceRecords
         var context = scope.DbContext;
         context.Database.SetCommandTimeout(TimeSpan.FromSeconds(10));
         string N(string name) => EncryptionKeyFenceWrites.Name(context, name);
+        var table = N(WellKnownTableNames.EncryptionKeyFenceRecords);
+        var keyColumn = N(nameof(EncryptionKeyFenceRecord.Id));
+        var valueColumn = N(nameof(EncryptionKeyFenceRecord.Value));
+        var sealColumn = N(nameof(EncryptionKeyFenceRecord.Seal));
+        var insert = $"INSERT INTO {table} ({keyColumn}, {valueColumn}, {sealColumn}) VALUES ({{0}}, {{1}}, {{2}})";
         var seal = EncryptionKeyFenceState.Seal(value);
         if (context.Database.IsNpgsql())
         {
-            const string insert = """INSERT INTO "EncryptionKeyFenceRecords" ("Id", "Value", "Seal") VALUES ({0}, {1}, {2}) ON CONFLICT ("Id") DO""";
-            const string update = """ UPDATE SET "Value" = EXCLUDED."Value", "Seal" = EXCLUDED."Seal" """;
-            var statement = replace ? insert + update : insert + " NOTHING";
+            var action = replace
+                ? $"UPDATE SET {valueColumn} = EXCLUDED.{valueColumn}, {sealColumn} = EXCLUDED.{sealColumn}"
+                : "NOTHING";
+            var statement = $"{insert} ON CONFLICT ({keyColumn}) DO {action}";
             await EncryptionKeyFenceWrites.Write(null, () => EncryptionKeyFenceWrites.Execute(context, statement, id, value, seal));
             return;
         }
 
         try
         {
-            await EncryptionKeyFenceWrites.Write(null, () => EncryptionKeyFenceWrites.Execute(context, $"INSERT INTO {N("EncryptionKeyFenceRecords")} ({N("Id")}, {N("Value")}, {N("Seal")}) VALUES ({{0}}, {{1}}, {{2}})", id, value, seal));
+            await EncryptionKeyFenceWrites.Write(null, () => EncryptionKeyFenceWrites.Execute(context, insert, id, value, seal));
         }
         catch (DbException exception) when (EncryptionKeyFenceWrites.IsDuplicate(exception))
         {
             if (replace)
             {
-                await EncryptionKeyFenceWrites.Write(null, () => EncryptionKeyFenceWrites.Execute(context, $"UPDATE {N("EncryptionKeyFenceRecords")} SET {N("Value")} = {{1}}, {N("Seal")} = {{2}} WHERE {N("Id")} = {{0}}", id, value, seal));
+                await EncryptionKeyFenceWrites.Write(null, () => EncryptionKeyFenceWrites.Execute(context, $"UPDATE {table} SET {valueColumn} = {{1}}, {sealColumn} = {{2}} WHERE {keyColumn} = {{0}}", id, value, seal));
             }
         }
     }

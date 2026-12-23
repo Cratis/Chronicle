@@ -114,6 +114,8 @@ public static class KernelProjectionDeclarations
             return string.Join('.', names);
         }
 
+        // KernelProjectionBuilder.BuildFor only writes destinations in initial state, From and FromEvery.
+        // If the builder adds joins, children or other destinations, bind their paths here too.
         Dictionary<PropertyPath, string> Bind(IReadOnlyDictionary<PropertyPath, string> properties) =>
             properties.ToDictionary(pair => new PropertyPath(Column(pair.Key.Path)), pair => pair.Value);
 
