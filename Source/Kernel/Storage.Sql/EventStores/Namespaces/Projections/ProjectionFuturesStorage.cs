@@ -89,7 +89,8 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             .Where(f => f.Id == id)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.PendingReferenceState || f.State == ProjectionFutureEntity.ParkedReferenceState
-                    ? ProjectionFutureEntity.ParkedReferenceState : ProjectionFutureEntity.ParkedState)
+                    ? ProjectionFutureEntity.ParkedReferenceState
+                    : ProjectionFutureEntity.ParkedState)
                 .SetProperty(f => f.ParkedAt, at)
                 .SetProperty(f => f.ParkReason, reason.Value));
     }

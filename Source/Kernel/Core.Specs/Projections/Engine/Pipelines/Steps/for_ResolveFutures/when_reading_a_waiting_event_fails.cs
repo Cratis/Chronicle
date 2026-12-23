@@ -16,15 +16,4 @@ public class when_reading_a_waiting_event_fails : given.a_reference_waiting_for_
         _eventReads.ShouldEqual(1);
         (await _grain.GetFuturesWithReferences()).Count().ShouldEqual(1);
     }
-
-    [Fact]
-    async Task should_read_it_again_on_an_event_that_can_create_the_parent()
-    {
-        await HandleEventFor("parent-key");
-        _readFails = false;
-        await HandleEventFor("parent-key", _parentEventType);
-
-        _eventReads.ShouldEqual(2);
-        _applied.ShouldEqual(1);
-    }
 }

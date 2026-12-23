@@ -34,7 +34,7 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetFutures() =>
-        Task.FromResult(FuturesWithoutReferences());
+        Task.FromResult<IEnumerable<ProjectionFuture>>(FuturesWithoutReferences());
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetFuturesWithReferences() =>
@@ -205,7 +205,7 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         existing.Exists(other =>
             (!pinned || other.Event.Context.EventType == future.Event.Context.EventType) && CanBeFromSameSequence(other, future));
 
-    IEnumerable<ProjectionFuture> FuturesWithoutReferences() => State.Futures.Where(future => !future.IsReference).ToArray();
+    ProjectionFuture[] FuturesWithoutReferences() => State.Futures.Where(future => !future.IsReference).ToArray();
 
     ProjectionFuturesSnapshot SnapshotIfChanged(ProjectionFuturesStamp? known, IEnumerable<ProjectionFuture> futures)
     {
