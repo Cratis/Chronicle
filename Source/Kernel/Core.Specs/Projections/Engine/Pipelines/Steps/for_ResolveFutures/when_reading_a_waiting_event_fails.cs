@@ -8,12 +8,17 @@ public class when_reading_a_waiting_event_fails : given.a_reference_waiting_for_
     void Establish() => _readFails = true;
 
     [Fact]
-    async Task should_not_read_it_again_on_an_unrelated_event()
+    async Task should_read_it_again_only_after_a_minute()
     {
         await HandleEventFor("parent-key");
+        _time.Advance(TimeSpan.FromSeconds(59));
+        await HandleEventFor("parent-key");
+        _eventReads.ShouldEqual(1);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
         await HandleEventFor("parent-key");
 
-        _eventReads.ShouldEqual(1);
+        _eventReads.ShouldEqual(2);
         (await _grain.GetFuturesWithReferences()).Count().ShouldEqual(1);
     }
 }

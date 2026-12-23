@@ -16,9 +16,17 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 internal sealed record HeldFutureAttempt(Key? ParentKey, DateTimeOffset ReadAt)
 {
     /// <summary>
-    /// How long an attempt is held after its event was read, no matter how it ended or how busy the pipeline is.
+    /// How long the parent key is held after its event was read, no matter how busy the pipeline is.
     /// </summary>
-    internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
+    internal static readonly TimeSpan ParentKeyLifetime = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// How long a failed attempt is held. The parent can already exist, so the wait is short, but long enough to avoid a read for every event during an outage.
+    /// </summary>
+    internal static readonly TimeSpan FailureLifetime = TimeSpan.FromMinutes(1);
+
+    /// <summary>Gets how long this attempt is held after its event was read.</summary>
+    internal TimeSpan Lifetime => ParentKey is null ? FailureLifetime : ParentKeyLifetime;
 
     /// <inheritdoc/>
     public override string ToString() => $"{nameof(HeldFutureAttempt)} {{ {nameof(ReadAt)} = {ReadAt:O} }}";

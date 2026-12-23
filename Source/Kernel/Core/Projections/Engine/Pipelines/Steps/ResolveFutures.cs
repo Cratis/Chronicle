@@ -418,9 +418,10 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
 
         DateTimeOffset? readAt = null;
+        IProjection? childProjection = null;
         try
         {
-            var childProjection = FindChildProjectionByPath(projection, future.ChildPath);
+            childProjection = FindChildProjectionByPath(projection, future.ChildPath);
             if (childProjection is null)
             {
                 LogFailure(new InvalidOperationException(), future);
@@ -459,7 +460,15 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         {
             if (readAt is { } failedReadAt)
             {
-                view.Hold(future, new(null, failedReadAt));
+                if (IsParentEvent(childProjection!, context.EventType.Id))
+                {
+                    // This event may have created the parent, so the next event tries again.
+                    view.DropAttempts(future.Event.Context.SequenceNumber);
+                }
+                else
+                {
+                    view.Hold(future, new(null, failedReadAt));
+                }
             }
 
             LogFailure(ex, future);

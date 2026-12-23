@@ -45,7 +45,7 @@ public sealed record ProjectionFuturesView(
     {
         foreach (var (sequenceNumber, attempts) in _attempts)
         {
-            foreach (var attempt in attempts.Where(attempt => now - attempt.Value.ReadAt >= HeldFutureAttempt.Lifetime))
+            foreach (var attempt in attempts.Where(attempt => now - attempt.Value.ReadAt >= attempt.Value.Lifetime))
             {
                 attempts.TryRemove(attempt);
             }

@@ -111,7 +111,7 @@ Once the cluster stores a reference, do not downgrade below the floor while refe
 
 Do not start a node with an older release after the whole cluster has been upgraded, because that is a downgrade too. While the older node is active, the other nodes store new projection futures in the old format again. They still resolve the references that are already stored, but the older node does not see them. If the older node handles the parent event, the waiting child is added at the next event for that read model on an upgraded node, or when the projection is replayed.
 
-Chronicle reads the referenced event again when it resolves a reference. If the event cannot be found, or the projection has moved to another event sequence since the reference was stored, the reference stays pending and Chronicle logs a warning with the future, its sequence number and the projection. After a failed read, Chronicle tries again when an event that can create the parent arrives, or when an event arrives 30 minutes or more after the failed read. A reference to a redacted event is removed.
+Chronicle reads the referenced event again when it resolves a reference. If the event cannot be found, or the projection has moved to another event sequence since the reference was stored, the reference stays pending and Chronicle logs a warning with the future, its sequence number and the projection. After a failed read, Chronicle tries again when an event that can create the parent arrives, or when an event arrives a minute or more after the failed read. If the read failed while Chronicle handled an event that can create the parent, it tries again on the next event. A reference to a redacted event is removed.
 
 ## Know what a starting node does
 
