@@ -53,6 +53,11 @@ public partial class Observer
     ulong? _acquiredCatchUpEpoch;
     int _catchUpsInFlight;
 
+    /// <summary>
+    /// Counts the preparations begun, so that a check spanning an await can tell whether it still looks at the same one.
+    /// </summary>
+    int _catchUpPreparations;
+
     bool IsBackingOffCatchUp => _catchUpBackoffUntil != default && DateTimeOffset.UtcNow < _catchUpBackoffUntil;
 
     /// <inheritdoc/>
@@ -216,6 +221,7 @@ public partial class Observer
     {
         if (IsRetired || _removed || _isFastForwarding) return;
         _isPreparingCatchup = true;
+        _catchUpPreparations++;
         _preparingCatchUpFrom = null;
         _preparingCatchUpHandedOver = false;
         InvalidateLagGauge();

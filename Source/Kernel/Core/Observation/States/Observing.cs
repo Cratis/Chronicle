@@ -40,7 +40,8 @@ public class Observing(
     public override ObserverRunningState RunningState => ObserverRunningState.Active;
 
     /// <summary>
-    /// Gets a value indicating whether the check for missed events could not be answered, so the watchdog has to repeat it.
+    /// Gets a value indicating whether events were missed, or it could not be told, and routing has not taken over since. The
+    /// watchdog then has to check again.
     /// </summary>
     internal bool MissedEventsCheckOwed { get; private set; }
 
@@ -104,7 +105,13 @@ public class Observing(
     /// </summary>
     /// <param name="state">The observer state.</param>
     /// <param name="subscription">The active subscription.</param>
-    /// <returns>True if there are; false if there are none, or if it cannot tell and <see cref="MissedEventsCheckOwed"/> is set.</returns>
+    /// <returns>True if there are; false if there are none or if it cannot tell.</returns>
+    /// <remarks>
+    /// Only finding none settles the check. Otherwise <see cref="MissedEventsCheckOwed"/> stays set until the state is left, as
+    /// whatever was going to route the observer may fail before it does.
+    /// A lookup that finds nothing reports <see cref="GetSequenceNumberError.NotFound"/>. So does a sequence whose reserved name
+    /// keeps it from ever being written, which holds no events to miss. Any other error says nothing about the events.
+    /// </remarks>
     internal async Task<bool> HasMissedEvents(ObserverState state, ObserverSubscription subscription)
     {
         bool? missed = false;
@@ -113,10 +120,11 @@ public class Observing(
         {
             var eventTypes = subscription.IsSubscribed ? subscription.EventTypes : EventTypeSet.From(definitionState.State.EventTypes);
             var nextUnhandled = await eventSequence.GetNextSequenceNumberGreaterOrEqualTo(state.NextEventSequenceNumber, eventTypes.ToList());
-            if (nextUnhandled.Match(n => n.IsActualValue, _ => false)) missed = await AreMissedEventsForCatchUp(state, eventTypes);
+            missed = nextUnhandled.Match<bool?>(n => n.IsActualValue, error => error == GetSequenceNumberError.NotFound ? false : null);
+            if (missed is true) missed = await AreMissedEventsForCatchUp(state, eventTypes);
         }
 
-        MissedEventsCheckOwed = missed is null;
+        MissedEventsCheckOwed = missed is not false;
         if (missed is not true) return false;
 
         logger.EventsMissedAfterSubscription(state.NextEventSequenceNumber, tailSequenceNumber);

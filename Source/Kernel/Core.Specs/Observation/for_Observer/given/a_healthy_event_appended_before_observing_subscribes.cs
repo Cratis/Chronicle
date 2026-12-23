@@ -27,6 +27,12 @@ public class a_healthy_event_appended_before_observing_subscribes : an_observer_
     /// </summary>
     protected int _failingLookups;
     protected int _failedLookups;
+
+    /// <summary>
+    /// How many lookups of the next event the event sequence answers with a storage error once the event is appended.
+    /// </summary>
+    protected int _storageErrors;
+    protected int _reportedStorageErrors;
     protected int _subscribed;
     protected EventSequenceNumber _cursorBefore;
     bool _appendBeforeSubscribed;
@@ -36,8 +42,16 @@ public class a_healthy_event_appended_before_observing_subscribes : an_observer_
         _eventSequence.GetTailSequenceNumber().Returns(_ => (EventSequenceNumber)_log[^1].Sequence);
         _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<EventType>>()).Returns(call =>
         {
+            if (_log.Count > 3 && _storageErrors > 0)
+            {
+                _storageErrors--;
+                _reportedStorageErrors++;
+                return Result<EventSequenceNumber, GetSequenceNumberError>.Failed(GetSequenceNumberError.StorageError);
+            }
+
             var from = call.Arg<EventSequenceNumber>().Value;
-            return _log.Exists(_ => _.Sequence >= from) ? (EventSequenceNumber)_log.First(_ => _.Sequence >= from).Sequence : EventSequenceNumber.Unavailable;
+            return Result<EventSequenceNumber, GetSequenceNumberError>.Success(
+                _log.Exists(_ => _.Sequence >= from) ? (EventSequenceNumber)_log.First(_ => _.Sequence >= from).Sequence : EventSequenceNumber.Unavailable);
         });
         var index = Substitute.For<IObserverKeyIndex>();
         index.GetKeys(Arg.Any<EventSequenceNumber>()).Returns(call =>
