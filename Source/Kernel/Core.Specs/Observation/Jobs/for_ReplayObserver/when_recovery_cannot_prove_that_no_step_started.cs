@@ -54,12 +54,12 @@ public class when_recovery_cannot_prove_that_no_step_started : given.a_recoverin
 
     public enum MissingProof
     {
-        MissingStep,
-        ExtraStep,
-        DuplicateStep,
-        EmptyPlan,
-        ScheduledStep,
-        PreviouslyScheduledStep,
-        PreviouslyRunningJob
+        MissingStep = 0,
+        ExtraStep = 1,
+        DuplicateStep = 2,
+        EmptyPlan = 3,
+        ScheduledStep = 4,
+        PreviouslyScheduledStep = 5,
+        PreviouslyRunningJob = 6
     }
 }

@@ -7,6 +7,7 @@ using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver;
 
+[PerFactSpecificationLifecycle]
 public class when_recovering_before_the_observer_recorded_the_replay : given.a_recovering_replay_with_a_step_plan
 {
     ObserverState _observerState;
