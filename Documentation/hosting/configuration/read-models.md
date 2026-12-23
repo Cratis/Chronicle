@@ -34,7 +34,7 @@ A replay builds the new read model in a temporary `replay-<container>` container
 
 A revert container is named `<container>-<yyyyMMddHHmmss>-<guid8>`, where the timestamp is when the replay started. Chronicle records each replay as an occurrence in the namespace: the `replayed-read-models` collection on MongoDB, or the `ReplayedReadModels` table on SQL.
 
-PostgreSQL identifiers are limited to 63 bytes. A longer `replay-<container>` or revert container name is stored there as a shortened prefix, `_` and a digest of the full name. Known limit: reading such a revert container as an occurrence returns no instances, although the table keeps them.
+When the sink is PostgreSQL, whichever store the kernel uses, identifiers are limited to 63 bytes. A longer `replay-<container>` or revert container name is stored there as a shortened prefix, `_` and a digest of the full name. Names in other sinks are not shortened. See [long container names on PostgreSQL](../rolling-deploy.md#long-container-names-on-postgresql) before upgrading or rolling back. Known limit: reading such a revert container as an occurrence returns no instances, although the table keeps them.
 
 ## Replay retention behavior
 

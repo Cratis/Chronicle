@@ -42,4 +42,4 @@
 | [0038-lazy-observers-routed-by-a-silo-local-table](0038-lazy-observers-routed-by-a-silo-local-table.md) | Route events by a silo-local table replicated by revision, ring observers without a live subscription, and keep no grain alive that owes nothing | Proposed | None | — | — |
 | [0039-scheduled-appends](0039-scheduled-appends.md) | Let the kernel append an event at a due time, replaceable and cancellable by key | Proposed | None | — | — |
 | [0040-schedule-appends-atomically-with-an-append](0040-schedule-appends-atomically-with-an-append.md) | Let an append carry scheduled appends that commit with it or not at all | Proposed | None | — | — |
-| [0041-applied-positions-belong-to-the-physical-destination](0041-applied-positions-belong-to-the-physical-destination.md) | Keep the positions of exactly-once writes for each physical destination, not for each read model | Proposed | None | — | — |
+| [0041-applied-positions-belong-to-the-physical-destination](0041-applied-positions-belong-to-the-physical-destination.md) | Keep the positions of exactly-once writes in SQL sinks for each table, not for each read model | Proposed | None | — | — |
