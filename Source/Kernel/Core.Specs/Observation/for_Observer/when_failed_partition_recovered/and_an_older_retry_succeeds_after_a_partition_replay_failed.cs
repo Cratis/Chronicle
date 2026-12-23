@@ -5,7 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_failed_partition_recovered;
 
-public class and_an_older_retry_succeeds_after_a_partition_replay_failed : given.a_partition_replay_of_a_failed_partition
+public class and_an_older_retry_succeeds_after_a_partition_replay_failed : for_Observer.given.a_partition_replay_of_a_failed_partition
 {
     async Task Establish()
     {
