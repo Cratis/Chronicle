@@ -18,9 +18,12 @@ public sealed partial class UniqueConstraintsStorageV2
         if (phase is null) throw new InvalidUniqueConstraintV2Input(nameof(UniqueConstraintWritePhase));
         var failure = await CheckAuthority(constraint, expected, cancellationToken);
         if (failure is not null) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(failure.Value);
-        await using var context = _schema.Context();
-        await using var transaction = await V2Transactions.Begin(context, cancellationToken);
-        failure = await Fence(context, constraint, expected, cancellationToken);
+        return await V2Transactions.Run(() => _schema.Context(), (context, commit, token) => Transition(context, constraint, expected, phase, commit, token), cancellationToken);
+    }
+
+    async Task<Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>> Transition(V2DbContext context, ConstraintName constraint, UniqueConstraintWriteAuthority expected, UniqueConstraintWritePhase phase, Func<Task> commit, CancellationToken cancellationToken)
+    {
+        var failure = await Fence(context, constraint, expected, cancellationToken);
         if (failure is not null) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(failure.Value);
         var next = expected.Revision.Next();
         if (!next.IsSuccess) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(next.GetError());
@@ -32,7 +35,7 @@ public sealed partial class UniqueConstraintsStorageV2
                 .SetProperty(row => row.RunId, run)
                 .SetProperty(row => row.Revision, next.GetResult().Value),
             cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        await commit();
         return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Success(expected with { Phase = phase, Revision = next.GetResult() });
     }
 }

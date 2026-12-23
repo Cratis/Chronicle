@@ -18,6 +18,7 @@ namespace Cratis.Chronicle.Storage.Events.Constraints.V2;
 /// 32-character tokens, including the caller-encoded unscoped token. No plaintext or key enters this API.
 /// Invalid input throws <see cref="InvalidUniqueConstraintV2Input"/> before mutation. Cancellation
 /// throws before mutation. Expected refusals are results. Live names a phase, not runtime admission.
+/// When a write throws because the connection was lost, it may still have been stored: read the authority or claim again.
 /// </remarks>
 public interface IUniqueConstraintsStorageV2
 {
