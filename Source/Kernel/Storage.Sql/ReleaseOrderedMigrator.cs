@@ -87,7 +87,9 @@ public class ReleaseOrderedMigrator(
 
         if (_sqliteHistory is not null)
         {
-            throw new NotSupportedException("SQLite schema migrations must use MigrateAsync.");
+            // Keep asynchronous lock waits and cleanup off the scheduler the caller is blocking.
+            Task.Run(() => MigrateAsync(targetMigration)).GetAwaiter().GetResult();
+            return;
         }
 
         base.Migrate(targetMigration);
