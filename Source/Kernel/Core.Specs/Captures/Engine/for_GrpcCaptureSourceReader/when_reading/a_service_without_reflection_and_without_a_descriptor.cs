@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Captures.Engine;
-
 namespace Cratis.Chronicle.Captures.Engine.for_GrpcCaptureSourceReader.when_reading;
 
 public class a_service_without_reflection_and_without_a_descriptor : given.a_spectrum_that_has_no_reflection
