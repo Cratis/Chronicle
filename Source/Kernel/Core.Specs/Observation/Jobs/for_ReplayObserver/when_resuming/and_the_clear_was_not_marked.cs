@@ -32,7 +32,7 @@ public class and_the_clear_was_not_marked : given.an_interrupted_replay
         var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var markSaved = false;
         var dispatchedAfterMark = false;
-        _heldStorage.WriteStateAsync().Returns(_ =>
+        Func<Task> onWrite = () =>
         {
             if (_heldStorage.State.ReplayTargetCleared)
             {
@@ -40,7 +40,8 @@ public class and_the_clear_was_not_marked : given.an_interrupted_replay
                 return write.Task;
             }
             return Task.CompletedTask;
-        });
+        };
+        _heldStorage.WriteStateAsync().Returns(_ => onWrite());
         _step.Start(Arg.Any<GrainId>()).Returns(_ =>
         {
             dispatchedAfterMark = markSaved;
@@ -59,11 +60,11 @@ public class and_the_clear_was_not_marked : given.an_interrupted_replay
         (await Catch.Exception(() => overlappingResume)).ShouldEqual(failure);
         _heldStorage.State.ReplayTargetCleared.ShouldBeFalse();
 
-        _heldStorage.WriteStateAsync().Returns(_ =>
+        onWrite = () =>
         {
             markSaved |= _heldStorage.State.ReplayTargetCleared;
             return Task.CompletedTask;
-        });
+        };
         var retry = await _job.Resume();
 
         retry.IsSuccess.ShouldBeTrue();
