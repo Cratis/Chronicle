@@ -10,7 +10,9 @@ namespace Cratis.Chronicle.ReadModels.for_ReadModelsManager.when_registering_a_r
 
 public class and_its_stored_default_lost_digits : given.a_read_models_manager
 {
-    // Earlier versions stored the declared number as a double in MongoDB.
+    /// <summary>
+    /// Gets the definitions as earlier versions stored them, with the declared number as a double in MongoDB.
+    /// </summary>
     protected override IEnumerable<ReadModelDefinition> PersistedDefinitions =>
         [WithSchema(JsonSchema.FromJson(BsonDocument.Parse(Declared().ToJson()).ToSchemaJson()))];
 
