@@ -92,9 +92,9 @@ public class Observing(
             }
         }
 
-        if (state.CatchingUpPartitions.Count == 0 && !await Observer.IsPreparingCatchup() && !await Observer.IsCatchUpBackedOff())
+        if (state.CatchingUpPartitions.Count == 0 && !await Observer.IsPreparingCatchup() && !await Observer.IsCatchUpBackedOff() && await HasMissedEvents(state, subscription))
         {
-            if (await HasMissedEvents(state, subscription)) await StateMachine.TransitionTo<Routing>();
+            await StateMachine.TransitionTo<Routing>();
         }
 
         return state;
