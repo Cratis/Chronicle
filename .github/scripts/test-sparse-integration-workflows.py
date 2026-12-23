@@ -344,6 +344,7 @@ class SparseIntegrationWorkflows(unittest.TestCase):
         self.assertEqual({"contents": "read", "actions": "write", "pull-requests": "read"}, job["permissions"])
         for guard in ("github.event.workflow_run.event == 'pull_request'",
                       "(github.event.workflow_run.conclusion == 'success' || "
+                      "github.event.workflow_run.conclusion == 'cancelled' || "
                       "github.event.workflow_run.path == '.github/workflows/dotnet-build.yml')",
                       "github.event.workflow_run.head_repository.full_name == github.repository"):
             self.assertIn(guard, job["if"])
@@ -364,13 +365,17 @@ class SparseIntegrationWorkflows(unittest.TestCase):
         self.assertEqual("github.event.workflow_run.event == 'pull_request' && "
                          "github.event.workflow_run.status == 'completed' && "
                          "(github.event.workflow_run.conclusion == 'success' || "
+                         "github.event.workflow_run.conclusion == 'cancelled' || "
                          "github.event.workflow_run.path == '.github/workflows/dotnet-build.yml') && "
                          "github.event.workflow_run.head_repository.full_name == github.repository", job["if"])
         build_path = ".github/workflows/dotnet-build.yml"
         requested_path = ".github/workflows/requested-integration.yml"
-        # Requested Integration must succeed; a build refreshes on any conclusion (refresh checks its specs).
+        # A cancelled Requested Integration may have held back a refresh; a failed one never refreshes.
+        # A build refreshes on any conclusion (refresh checks its specs).
         for event, conclusion, path, same_repo, expected in (
                 ("pull_request", "success", requested_path, True, True),
+                ("pull_request", "cancelled", requested_path, True, True),
+                ("pull_request", "skipped", requested_path, True, False),
                 ("pull_request", "failure", requested_path, True, False),
                 ("pull_request", "failure", build_path, True, True),
                 ("pull_request", "success", build_path, False, False),
@@ -419,6 +424,28 @@ class SparseIntegrationWorkflows(unittest.TestCase):
                             ("REQUESTED_TOUCHED", "outputs.touched"),
                             ("REQUESTED_ALL_PROVIDERS", "outputs.all_providers")):
             self.assertEqual("${{ needs.requested." + value + " }}", step["env"][name])
+
+    def test_each_pull_request_event_starts_requested_integration_exactly_once(self):
+        called = self.hot_core["jobs"]["requested"]["if"]
+        standalone = self.requested["jobs"]["requested-detect-hot-core"]["if"]
+        # Each case lists every event GitHub sends for it: opening with labels also sends one labeled event per label.
+        for case, events, starts in (
+                ("opened with the label", ("opened", "labeled"), ["labeled"]),
+                ("label added later", ("labeled",), ["labeled"]),
+                ("push", ("synchronize",), ["synchronize"]),
+                ("reopened", ("reopened",), ["reopened"])):
+            with self.subTest(case=case):
+                started = []
+                for action in events:
+                    bindings = {"github.event_name": "pull_request", "github.event.action": action,
+                                "github.event.label.name": "run-integration" if action == "labeled" else "",
+                                "contains(github.event.pull_request.labels.*.name, 'run-integration')": True,
+                                "github.event.pull_request.head.repo.full_name == github.repository": True}
+                    if action in self.requested["on"]["pull_request"]["types"]:
+                        started += [action] * evaluate_boolean_condition(standalone, bindings)
+                    if action in self.hot_core["on"]["pull_request"]["types"]:
+                        started += [action] * evaluate_boolean_condition(called, bindings)
+                self.assertEqual(starts, started)
 
     def test_gate_check_identity_and_event_contract_are_unchanged(self):
         job = self.hot_core["jobs"]["hot-core-gate"]

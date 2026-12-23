@@ -47,7 +47,7 @@ public class when_flat_identity_is_violated_in_a_pipeline : given.a_runtime_lang
         _sink.FindOrDefault(Arg.Any<Key>()).Returns(_ => _cached);
         _history = Substitute.For<IChangesetStorage>();
         _futures = Substitute.For<IProjectionFutures>();
-        _futures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
+        _futures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
         _futures.ServeFuturesFromTheFullList();
         _compliance = Substitute.For<IReadModelsCompliance>();
     }

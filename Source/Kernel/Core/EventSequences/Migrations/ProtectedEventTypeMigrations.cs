@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -140,6 +141,7 @@ internal class ProtectedEventTypeMigrations(
     /// <param name="target">The pinned target generation.</param>
     /// <returns>The migrated plaintext.</returns>
     /// <exception cref="Events.PinnedEventTypeGenerationUnavailable">The target cannot be reached.</exception>
+    /// <exception cref="InvalidOperationException">Erasure makes the routing value of a migrated future uncertain.</exception>
     internal async Task<ExpandoObject> ReleaseAndMigrateTo(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
@@ -150,7 +152,23 @@ internal class ProtectedEventTypeMigrations(
         EventTypeGeneration target)
     {
         var sourceSchema = GenerationProtectionSchemas.For(definition, source.Generation);
-        var plaintext = await metadataManager.ReleaseStrict(eventStore, @namespace, sourceSchema, subject, protectedContent);
+        JsonObject plaintext;
+        if (StoredFutureReleaseScope.IsActive)
+        {
+            var released = await metadataManager.ReleaseReportingErasedProperties(eventStore, @namespace, sourceSchema, subject, protectedContent);
+            if (released.ErasedPaths.Count > 0)
+            {
+                // An arbitrary migration can move or transform a routing value. Do not route without its provenance.
+                throw new InvalidOperationException("Cannot establish the routing keys after migration and erasure.");
+            }
+
+            plaintext = released.Value;
+        }
+        else
+        {
+            plaintext = await metadataManager.ReleaseStrict(eventStore, @namespace, sourceSchema, subject, protectedContent);
+        }
+
         NormalizeEnumValues(plaintext, sourceSchema);
         var content = converter.ToExpandoObject(plaintext, sourceSchema);
         var generations = await migrations.MigrateToAllGenerations(definition, source, plaintext, content);

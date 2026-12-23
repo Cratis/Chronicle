@@ -12,7 +12,7 @@ public class when_encoding_for_sql_server : Specification
     string[] _encoded;
     string[] _decoded;
 
-    void Establish() => _context = new(new DbContextOptionsBuilder<NamespaceDbContext>().UseSqlServer("Server=localhost;Database=encoding;TrustServerCertificate=True").Options);
+    void Establish() => _context = new(new DbContextOptionsBuilder<NamespaceDbContext>().UseSqlServer("Server=localhost;Database=encoding;TrustServerCertificate=True").IgnoringManyServiceProviders().Options);
 
     void Because()
     {
