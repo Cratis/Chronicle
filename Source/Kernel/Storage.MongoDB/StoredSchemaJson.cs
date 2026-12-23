@@ -45,6 +45,7 @@ internal static class StoredSchemaJson
         var result = new StringBuilder(json.Length);
         var copied = 0;
         var isDouble = false;
+        var previous = JsonTokenType.None;
         while (reader.Read())
         {
             if (reader.TokenType is JsonTokenType.Number && !isDouble && TryReplace(Encoding.UTF8.GetString(reader.ValueSpan), out var replacement))
@@ -55,7 +56,9 @@ internal static class StoredSchemaJson
             }
 
             // This is the only key of the driver's own notation that takes a number the driver would change. It asks for a double.
-            isDouble = reader.TokenType is JsonTokenType.PropertyName && reader.ValueTextEquals(DoubleKey);
+            // The driver only looks for its notation in the first key of an object.
+            isDouble = previous is JsonTokenType.StartObject && reader.TokenType is JsonTokenType.PropertyName && reader.ValueTextEquals(DoubleKey);
+            previous = reader.TokenType;
         }
 
         return BsonDocument.Parse(result.Append(Encoding.UTF8.GetString(json, copied, json.Length - copied)).ToString());

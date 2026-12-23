@@ -64,6 +64,10 @@ public class when_storing_the_numbers_in_a_schema : Specification
         DefaultOf(SchemaWith("""{"$amount":123.456789012345678901}""").ToSchemaDocument())["$amount"].BsonType.ShouldEqual(BsonType.Decimal128);
 
     [Fact]
+    void should_keep_a_number_below_a_key_of_the_driver_that_is_not_the_first_key() =>
+        DefaultOf(SchemaWith("""{"x":0,"$numberDouble":123.456789012345678901}""").ToSchemaDocument())["$numberDouble"].BsonType.ShouldEqual(BsonType.Decimal128);
+
+    [Fact]
     void should_read_a_number_at_the_deepest_level_of_a_schema()
     {
         var schema = JsonSchema.FromJson($$"""{"examples":{{new string('[', 63)}}123.456789012345678901{{new string(']', 63)}}}""");
