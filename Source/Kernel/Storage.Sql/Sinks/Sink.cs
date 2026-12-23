@@ -445,7 +445,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         var replayTable = await ReplayTableName();
         if (await GetReplayTableState(context, replayTable) == ReplayTableState.Missing)
         {
-            // Refused rather than left alone: a failed resume does not stop the job from handling events.
+            // Refused rather than left alone: a write that arrives while the replay is held would otherwise land in the live table.
             _replayingTables.Refuse(_eventStoreName, _namespace, _tableName);
             throw new ReplayTableIsMissing(_tableName, replayTable);
         }
