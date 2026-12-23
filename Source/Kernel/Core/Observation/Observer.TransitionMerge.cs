@@ -59,6 +59,9 @@ public partial class Observer
         _stateTransitionInProgress = true;
         _leavingState = true;
         _failedStateLeave = null;
+
+        // Release waiters of a leave that never reached entering; they wait again for this one.
+        CompleteStateLeave();
         _stateLeaveCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         BeginTransitionHook();
         return Task.CompletedTask;
