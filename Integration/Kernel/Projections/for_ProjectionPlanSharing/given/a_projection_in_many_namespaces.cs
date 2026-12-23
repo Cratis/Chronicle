@@ -76,30 +76,54 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
     /// <param name="namespace">The namespace to read in.</param>
     /// <param name="condition">The condition the read model must satisfy.</param>
     /// <param name="orderId">The order to read.</param>
-    /// <returns>The read model, or the last one seen when the condition never held.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when no read model was ever read.</exception>
+    /// <returns>The read model satisfying the condition.</returns>
+    /// <exception cref="ReadModelDidNotSatisfyCondition">The condition did not hold within the deadline.</exception>
     protected async Task<SharedOrder> WaitForOrder(string @namespace, Func<SharedOrder, bool> condition, string orderId = OrderId)
     {
+        var pollInterval = TimeSpan.FromMilliseconds(250);
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         SharedOrder? last = null;
         Exception? notProjectedYet = null;
+        Task<string>? projection = null;
         while (DateTime.UtcNow < deadline)
         {
             try
             {
-                last = await _stores[@namespace].ReadModels.GetInstanceById<SharedOrder>(orderId);
-                if (last is not null && condition(last)) return last;
+                var candidate = await _stores[@namespace].ReadModels.GetInstanceById<SharedOrder>(orderId);
+                if (candidate is not null)
+                {
+                    last = candidate;
+                    if (condition(candidate)) return candidate;
+                }
             }
             catch (Exception exception)
             {
                 notProjectedYet = exception;
             }
 
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero) break;
+            if (remaining <= pollInterval) projection ??= DescribeProjectionIn(@namespace);
+
             // Task.Delay: poll interval while waiting for the projection to catch up, bounded by the deadline.
-            await Task.Delay(250);
+            await Task.Delay(remaining < pollInterval ? remaining : pollInterval);
         }
 
-        return last ?? throw new InvalidOperationException("The read model was never projected.", notProjectedYet);
+        var state = projection is { IsCompletedSuccessfully: true } ? await projection : "unavailable before deadline";
+        throw new ReadModelDidNotSatisfyCondition(@namespace, orderId, last, state, notProjectedYet);
+    }
+
+    async Task<string> DescribeProjectionIn(string @namespace)
+    {
+        try
+        {
+            var state = await _stores[@namespace].Projections.GetStateFor<SharedOrderProjection>();
+            return $"state={state.RunningState} next={state.NextEventSequenceNumber.Value} lastHandled={state.LastHandledEventSequenceNumber.Value}";
+        }
+        catch (Exception exception)
+        {
+            return $"unavailable ({exception.GetType().Name})";
+        }
     }
 
     protected static bool IsComplete(SharedOrder order, string @namespace) =>
@@ -165,7 +189,7 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
         await first.RegisterAll();
         (await first.WaitForRegistration(TimeSpan.FromSeconds(30))).IsSuccess.ShouldBeTrue();
 
-        // Each namespace comes into existence through its first append, before the projection is registered.
+        // The projection is already registered when each namespace gets its first events.
         foreach (var @namespace in Namespaces)
         {
             (await _stores[@namespace].EventLog.Append(CustomerId, new SharedCustomerRegistered(CustomerNameIn(@namespace)))).IsSuccess.ShouldBeTrue();
@@ -181,12 +205,7 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
 
         foreach (var @namespace in Namespaces)
         {
-            var order = await WaitForOrder(@namespace, candidate => IsComplete(candidate, @namespace));
-            order.ShouldNotBeNull();
-            if (!IsComplete(order, @namespace))
-            {
-                throw new InvalidOperationException($"Namespace {@namespace} did not project completely: {System.Text.Json.JsonSerializer.Serialize(order)}");
-            }
+            await WaitForOrder(@namespace, candidate => IsComplete(candidate, @namespace));
         }
     }
 }
