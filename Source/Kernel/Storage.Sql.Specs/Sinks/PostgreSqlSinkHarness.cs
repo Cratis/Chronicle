@@ -31,6 +31,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 public class PostgreSqlSinkHarness : ISqlSinkHarness
 {
     ReadModelMigrator? _migrator;
+    ReadModelDefinition? _definition;
 
     /// <summary>
     /// Gets or sets the <see cref="PostgreSqlFixture"/> supplying the container.
@@ -59,6 +60,11 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
     public Action<DbContextOptionsBuilder<ReadModelDbContext>>? ConfigureOptions { get; init; }
 
     /// <summary>
+    /// Gets how live queries are woken by a change instead of polling, or null to poll every 50 milliseconds.
+    /// </summary>
+    public LiveQueryPushOptions? Push { get; init; }
+
+    /// <summary>
     /// Gets the logger for index diagnostics.
     /// </summary>
     public ILogger<SqlSink> Logger { get; init; } = Substitute.For<ILogger<SqlSink>>();
@@ -77,8 +83,10 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
             ConnectionString = Fixture!.CreateDatabase().GetAwaiter().GetResult();
         }
 
+        _definition = definition;
         var database = Substitute.For<IDatabase>();
-        database.LiveQueryPollingInterval.Returns(TimeSpan.FromMilliseconds(50));
+        database.LiveQueryPollingInterval.Returns(Push is null ? TimeSpan.FromMilliseconds(50) : Push.SafetyPollInterval);
+        database.LiveQueryPush.Returns(Push);
         database.ReadModelTable(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<ProjectedColumn>>(), Arg.Any<ConnectionPurpose>(), Arg.Any<SinkProvenanceTarget?>())
             .Returns(callInfo => OpenTable(callInfo.ArgAt<string>(2), callInfo.ArgAt<IReadOnlyList<ProjectedColumn>>(3)));
         database.ExistingReadModelTable(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<ProjectedColumn>>(), Arg.Any<SinkProvenanceTarget?>())
@@ -94,6 +102,12 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
             Logger,
             RegisteredReadModels);
     }
+
+    /// <summary>
+    /// Creates another sink for the read model the last sink was created for, over the same database.
+    /// </summary>
+    /// <returns>A separate <see cref="ISink"/> instance writing to the same tables.</returns>
+    public ISink CreateSinkForTheSameReadModel() => CreateSink(_definition!);
 
     /// <inheritdoc/>
     public void Dispose()
