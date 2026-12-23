@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -81,44 +82,84 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
     protected async Task<SharedOrder> WaitForOrder(string @namespace, Func<SharedOrder, bool> condition, string orderId = OrderId)
     {
         var pollInterval = TimeSpan.FromMilliseconds(250);
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+        var timeout = TimeSpan.FromSeconds(60);
+        var elapsed = Stopwatch.StartNew();
+        using var deadline = new CancellationTokenSource(timeout);
         SharedOrder? last = null;
         Exception? notProjectedYet = null;
-        Task<string>? projection = null;
-        while (DateTime.UtcNow < deadline)
+        var projection = "unavailable before deadline";
+        while (WithinDeadline())
         {
+            SharedOrder? candidate = null;
             try
             {
-                var candidate = await _stores[@namespace].ReadModels.GetInstanceById<SharedOrder>(orderId);
-                if (candidate is not null)
-                {
-                    last = candidate;
-                    if (condition(candidate)) return candidate;
-                }
+                candidate = await WaitForRead(_stores[@namespace].ReadModels.GetInstanceById<SharedOrder>(orderId), deadline.Token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                break;
             }
             catch (Exception exception)
             {
                 notProjectedYet = exception;
             }
 
-            var remaining = deadline - DateTime.UtcNow;
-            if (remaining <= TimeSpan.Zero) break;
-            if (remaining <= pollInterval) projection ??= DescribeProjectionIn(@namespace);
+            if (!WithinDeadline()) break;
+            if (candidate is not null)
+            {
+                last = candidate;
+                if (condition(candidate) && WithinDeadline()) return candidate;
+            }
 
-            // Task.Delay: poll interval while waiting for the projection to catch up, bounded by the deadline.
-            await Task.Delay(remaining < pollInterval ? remaining : pollInterval);
+            if (!WithinDeadline()) break;
+            if (timeout - elapsed.Elapsed <= pollInterval)
+            {
+                // No further poll is due before the deadline. Use only what remains for diagnostics.
+                var description = await DescribeProjectionIn(@namespace, deadline.Token);
+                if (WithinDeadline()) projection = description;
+                break;
+            }
+
+            try
+            {
+                // Task.Delay: poll interval while waiting for the projection to catch up, bounded by the deadline.
+                await Task.Delay(pollInterval, deadline.Token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                break;
+            }
         }
 
-        var state = projection is { IsCompletedSuccessfully: true } ? await projection : "unavailable before deadline";
-        throw new ReadModelDidNotSatisfyCondition(@namespace, orderId, last, state, notProjectedYet);
+        throw new ReadModelDidNotSatisfyCondition(@namespace, orderId, last, projection, notProjectedYet);
+
+        bool WithinDeadline() => elapsed.Elapsed < timeout && !deadline.IsCancellationRequested;
     }
 
-    async Task<string> DescribeProjectionIn(string @namespace)
+    static async Task<T> WaitForRead<T>(Task<T> read, CancellationToken deadline)
     {
         try
         {
-            var state = await _stores[@namespace].Projections.GetStateFor<SharedOrderProjection>();
+            return await read.WaitAsync(deadline);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            // WaitAsync ends the wait, not the client read. Observe any eventual fault from the abandoned read.
+            _ = read.ContinueWith(static task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    async Task<string> DescribeProjectionIn(string @namespace, CancellationToken deadline)
+    {
+        try
+        {
+            var state = await WaitForRead(_stores[@namespace].Projections.GetStateFor<SharedOrderProjection>(), deadline);
             return $"state={state.RunningState} next={state.NextEventSequenceNumber.Value} lastHandled={state.LastHandledEventSequenceNumber.Value}";
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            return "unavailable before deadline";
         }
         catch (Exception exception)
         {
