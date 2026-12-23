@@ -1052,6 +1052,11 @@ public partial class Observer(
             _retryRecoveryAfterQuarantine = false;
             _owedRecoveryAttempts = 0;
         }
+
+        if (state is States.Replay)
+        {
+            _lastQueueRejoin = null;
+        }
     }
 
     void TrackQuarantineAlertFor(BaseObserverState observerState)

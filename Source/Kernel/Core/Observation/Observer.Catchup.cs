@@ -550,6 +550,7 @@ public partial class Observer
             _catchupRecoveryAttempts = 0;
             _zeroWorkCatchUps = 0;
             _shortCatchUpRetries = 0;
+            _lastQueueRejoin = null;
             _catchUpBackoffUntil = default;
             return false;
         }
@@ -593,24 +594,11 @@ public partial class Observer
     {
         var next = State.NextEventSequenceNumber;
         var epoch = _catchUpOwnershipEpoch;
-        try
+        var waiting = await FindEventWaitingForCatchUp();
+        if (waiting is null) return false;
+        if (!waiting.IsActualValue)
         {
-            var lookup = await _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(next, _subscription.EventTypes.ToList());
-            if (lookup.TryGetError(out var error) && error != GetSequenceNumberError.NotFound)
-            {
-                logger.CatchUpEventLookupErrored(next, error);
-                return false;
-            }
-
-            if (!lookup.Match(number => number.IsActualValue, _ => false))
-            {
-                _shortCatchUpRetries = 0;
-                return false;
-            }
-        }
-        catch (Exception exception)
-        {
-            logger.CatchUpEventLookupFailed(next, exception);
+            _shortCatchUpRetries = 0;
             return false;
         }
 

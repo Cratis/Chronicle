@@ -367,6 +367,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Looking up events of the observer's types from {Next} after a catch-up that moved nothing failed with {Error}. Using the zero-work backoff")]
     internal static partial void CatchUpEventLookupErrored(this ILogger<Observer> logger, EventSequenceNumber next, GetSequenceNumberError error);
 
+    [LoggerMessage(LogLevel.Information, "The appended events queue no longer holds the subscription, and catch-up already retried from {Next} without moving. The subscription is restored when the catch-up is retried")]
+    internal static partial void KeepingCatchUpBackoffWithoutQueueSubscription(this ILogger<Observer> logger, EventSequenceNumber next);
+
     [LoggerMessage(LogLevel.Warning, "A catch-up job concluded without moving the observer forward ({ConsecutiveLaps} in a row)")]
     internal static partial void CatchUpProducedNoWork(this ILogger<Observer> logger, int consecutiveLaps);
 
