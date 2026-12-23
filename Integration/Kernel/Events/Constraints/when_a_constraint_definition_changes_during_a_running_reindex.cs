@@ -12,7 +12,6 @@ using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
-using Cratis.Chronicle.Storage.Events.Constraints;
 using Cratis.Chronicle.Storage.EventSequences;
 using ConstraintName = Cratis.Chronicle.Concepts.Events.Constraints.ConstraintName;
 using ConstraintsGrain = KernelCore::Cratis.Chronicle.Events.Constraints.IConstraints;
