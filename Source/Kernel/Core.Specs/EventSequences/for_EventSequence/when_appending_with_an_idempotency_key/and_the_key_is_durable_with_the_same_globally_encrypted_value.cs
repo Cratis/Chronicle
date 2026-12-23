@@ -6,7 +6,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.EventSequences.Idempotency;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage.Compliance;
 
 namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_appending_with_an_idempotency_key;
 
