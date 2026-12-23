@@ -116,7 +116,8 @@ public partial class Observer
         await CheckDeferredRouting() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation() || await CheckOwedMissedEvents();
 
     async Task<bool> IsWaitingForEventLookupRetry() =>
-        !IsQuarantined && _subscription.IsSubscribed && await GetCurrentState() is Routing { NextEventLookupFailed: true };
+        !IsQuarantined && _subscription.IsSubscribed && await GetCurrentState() is Routing routing &&
+        (routing.NextEventLookupFailed || (routing.EventLookupThrew && !_retryRecoveryAfterQuarantine));
 
     /// <summary>
     /// Routes the observer again once the backoff after catch-up jobs that produced no work has elapsed.
@@ -193,7 +194,19 @@ public partial class Observer
         }
 
         logger.WatchdogRetryingEventLookup(State.NextEventSequenceNumber);
-        await TransitionTo<Routing>();
+        try
+        {
+            await TransitionTo<Routing>();
+        }
+        catch (Exception ex)
+        {
+            if (!await IsWaitingForEventLookupRetry()) throw;
+
+            // The next tick tries again. Nothing was recovered, so a stalled job still has to be resumed in this one.
+            logger.WatchdogRetryingEventLookupFailed(ex);
+            await NudgeStalledJobs();
+        }
+
         return true;
     }
 

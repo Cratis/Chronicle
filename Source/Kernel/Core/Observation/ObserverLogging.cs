@@ -44,6 +44,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Retrying routing after a failed next-event lookup from {NextEventSequenceNumber}")]
     internal static partial void WatchdogRetryingEventLookup(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber);
 
+    [LoggerMessage(LogLevel.Warning, "Watchdog could not look up the events to route by. Trying again on the next tick")]
+    internal static partial void WatchdogRetryingEventLookupFailed(this ILogger<Observer> logger, Exception exception);
+
     [LoggerMessage(LogLevel.Debug, "Subscribing observer")]
     internal static partial void Subscribing(this ILogger<Observer> logger);
 

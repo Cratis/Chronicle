@@ -31,7 +31,7 @@ public partial class Observer
     /// <remarks>
     /// Restoring the subscription routes the observer, which starts a catch-up at once when an event is waiting. That is right
     /// the first time, since the event may have been appended after the concluded catch-up read. When the same event still
-    /// waits after that, the backoff stands (#7078). The subscription is left out until then as well: the queue would find the
+    /// waits after that, the backoff stands (#7078). A missing subscription is left out until then as well: the queue would find the
     /// waiting event as a gap at the next append, drop the subscription and start another catch-up. The retry after the backoff
     /// routes, which restores the subscription and checks for missed events. That wait is never longer than a watchdog interval,
     /// because the observer gets no live events in the meantime.
@@ -42,13 +42,24 @@ public partial class Observer
         ResumeLiveDeliveryAfterWalk();
         await DrainCatchUpPartitionReplays();
         await TransitionTo<Observing>();
-        if (await _appendedEventsQueues.IsSubscribed(_observerKey)) return;
 
         var epoch = _catchUpOwnershipEpoch;
+        var subscription = _subscription;
+        var position = State.NextEventSequenceNumber;
+        if (await _appendedEventsQueues.IsSubscribed(_observerKey)) return;
         var waiting = await FindEventWaitingForCatchUp();
 
-        // CaughtUp interleaves, so a newer catch-up or a replay may own the observer once the lookup returns.
-        if (epoch != _catchUpOwnershipEpoch || IsCatchUpEnded() || State.RunningState == ObserverRunningState.Replaying) return;
+        // CaughtUp interleaves, so a newer catch-up, a replay, a fast forward or an unsubscribe may own the observer once the
+        // lookup returns. Each of them settles the observer itself.
+        if (!CanRetryCatchUp(epoch) || _isFastForwarding) return;
+        if (position != State.NextEventSequenceNumber || !ReferenceEquals(subscription, _subscription))
+        {
+            // The answer is about a position or subscription the observer has left. Losing one of several client instances
+            // changes the subscription without routing, so a kept backoff has to end soon: it ends with a route, which looks again.
+            if (_catchUpBackoffUntil != default) LimitCatchUpBackoffToWatchdogInterval();
+            return;
+        }
+
         if (waiting is null || (waiting.IsActualValue && IsSameQueueRejoin(waiting)))
         {
             LimitCatchUpBackoffToWatchdogInterval();
