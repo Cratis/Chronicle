@@ -14,7 +14,7 @@ public class and_the_job_cannot_be_started : given.a_coordinator
     {
         _definitions = [Definition("A")];
         _jobsManager
-            .Start<IReindexConstraints, ReindexConstraintsRequest>(Arg.Do<ReindexConstraintsRequest>(_started.Add))
+            .Start<IReindexConstraints, ReindexConstraintsRequest>(Arg.Any<ReindexConstraintsRequest>())
             .Returns(
                 Task.FromResult(Result<JobId, StartJobError>.Failed(StartJobError.Unknown)),
                 Task.FromResult(Result<JobId, StartJobError>.Success(_startedJob)));
