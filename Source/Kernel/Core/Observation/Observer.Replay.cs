@@ -424,6 +424,10 @@ public partial class Observer
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
         onHoldGranted?.Invoke();
         ForgetPartitionReplayRetryStarts(partition);
+
+        // An earlier replay may have ended without reporting. Its id must not make this replay's completion look replaced
+        // when the answer to this start is lost.
+        _partitionReplayJobs.Remove(partition);
         var coveredStarts = !retainOtherCounts && Failures.TryGet(partition, out var failure)
             ? new Dictionary<Key, Guid?> { [partition] = failure.RetryStart?.Token }
             : null;
@@ -449,10 +453,6 @@ public partial class Observer
         {
             _partitionReplayJobs[partition] = jobId;
             if (coveredStarts is not null) _retryStartsCoveredByReplay[jobId] = coveredStarts;
-        }
-        else
-        {
-            _partitionReplayJobs.Remove(partition);
         }
 
         await SettleReplayThatDidNotStart(partition, heldBackFrom, epochs[partition], result);
