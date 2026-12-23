@@ -11,6 +11,11 @@ public class and_a_conflicting_transaction_outlasts_the_retries(ReplicaSetMongoD
 {
     Exception _error;
 
+    /// <summary>
+    /// Gets a clock that stands still, so a slow machine cannot reach the retry deadline before the last attempt.
+    /// </summary>
+    protected override Func<long> BatchRetryTimestamp => () => 0;
+
     Task Establish() => _rawEvents.InsertOneAsync(_blocker, new BsonDocument("_id", 1L));
 
     async Task Because()
@@ -20,6 +25,6 @@ public class and_a_conflicting_transaction_outlasts_the_retries(ReplicaSetMongoD
     }
 
     [Fact] void should_report_that_nothing_was_committed() => _error.ShouldBeOfExactType<EventsNotCommitted>();
-    [Fact] void should_attempt_the_transaction_the_bounded_number_of_times() => _conflicts.ShouldEqual(EventSequenceStorage.EffectReceiptTransactionAttempts);
+    [Fact] void should_attempt_the_transaction_the_bounded_number_of_times() => _conflicts.ShouldEqual(5);
     [Fact] async Task should_append_no_events() => (await _storage.GetCount()).Value.ShouldEqual(0UL);
 }

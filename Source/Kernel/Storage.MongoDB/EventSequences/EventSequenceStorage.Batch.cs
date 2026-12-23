@@ -79,7 +79,9 @@ public partial class EventSequenceStorage
             eventsArray = events.Select(@event => @event with
             {
                 Occurred = StoredTimestamps.Normalize(@event.Occurred),
-                Causation = @event.Causation.Select(StoredTimestamps.Normalize).ToArray()
+                Causation = @event.Causation.Select(StoredTimestamps.Normalize).ToArray(),
+                CausedByChain = @event.CausedByChain.ToArray(),
+                Tags = @event.Tags.ToArray()
             }).ToArray();
         }
         catch (Exception error)
@@ -91,7 +93,7 @@ public partial class EventSequenceStorage
             return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success([]);
         }
 
-        var started = Stopwatch.GetTimestamp();
+        var started = BatchRetryTimestamp();
         for (var attempt = 1; ; attempt++)
         {
             forgetPreviousAttempt?.Invoke();
@@ -101,7 +103,7 @@ public partial class EventSequenceStorage
             }
             catch (EventsNotCommitted error) when (
                 error.InnerException is MongoException cause && IsRetryableTransient(cause) &&
-                attempt < EffectReceiptTransactionAttempts && Stopwatch.GetElapsedTime(started) < _receiptTransactionRetries.Deadline)
+                attempt < EffectReceiptTransactionAttempts && Stopwatch.GetElapsedTime(started, BatchRetryTimestamp()) < _receiptTransactionRetries.Deadline)
             {
                 // MongoDB aborted the whole transaction, and the attempt has released its session and admission.
                 logger.RetryingTransientBatchTransaction(eventStore, @namespace, eventSequenceId, attempt, EffectReceiptTransactionAttempts, cause);
@@ -131,13 +133,13 @@ public partial class EventSequenceStorage
         using var sessionLifetime = session;
         var writeIssued = false;
         var insertingEvents = false;
+        var appendedEvents = new List<AppendedEvent>();
 
         try
         {
             session.StartTransaction(EventDataConsistency.ResolveTransaction(database.Client.Settings));
             var collection = _collection;
             var eventsToInsert = new List<Event>();
-            var appendedEvents = new List<AppendedEvent>();
 
             foreach (var eventToAppend in eventsArray)
             {
@@ -227,8 +229,6 @@ public partial class EventSequenceStorage
             }
 
             await session.CommitTransactionAsync().ConfigureAwait(false);
-            logger.AppendingInserted(eventsToInsert.Count, appendedEvents.Count, eventSequenceId);
-            return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
         }
         catch (MongoException error) when (error.HasErrorLabel("UnknownTransactionCommitResult"))
         {
@@ -257,5 +257,9 @@ public partial class EventSequenceStorage
             await AbortReceiptTransaction(session).ConfigureAwait(false);
             throw persistIdentities ? ClassifyIdentityAppendFailure(error, writeIssued) : ClassifyAppendFailure(error, writeIssued);
         }
+
+        // The batch is durable here, so nothing that fails from now on may be classified as not committed and retried.
+        logger.AppendingInserted(eventsArray.Length, appendedEvents.Count, eventSequenceId);
+        return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
     }
 }
