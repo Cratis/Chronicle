@@ -157,7 +157,11 @@ public partial class Observer
         }
     }
 
-    // The watchdog tries again on every tick; only the first failure is a warning.
+    /// <summary>
+    /// Gets the level to report a failed repair at. The watchdog tries again on every tick; only the first failure is a warning.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <returns>The <see cref="LogLevel"/>.</returns>
     LogLevel ReplayRepairFailureLevel(Key partition) => _reportedReplayRepairFailures.Add(partition) ? LogLevel.Warning : LogLevel.Debug;
 
     void RepairOwnerlessReplayLater(Key partition, ulong? epoch)
