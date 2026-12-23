@@ -69,7 +69,7 @@ public partial class Observer
     {
         if (IsRetired || _removed) return;
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
-        if (!await ResolveFailedPartition(partition, (lastHandledEventSequenceNumber, episodeId, deferralId))) return;
+        if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.FailingPartitionRecovered(partition);
         await StartCatchupJobIfNeeded(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
@@ -604,15 +604,17 @@ public partial class Observer
         }
     }
 
-    async Task<bool> ResolveFailedPartition(Key partition, (EventSequenceNumber LastHandled, FailedPartitionId? EpisodeId, Guid? DeferralId)? retryCompletion = null)
+    async Task<bool> ResolveFailedPartition(Key partition, RetryCompletion? retryCompletion = null)
     {
         var episodeId = retryCompletion?.EpisodeId;
         var deferralId = retryCompletion?.DeferralId;
+        bool outdated;
         await _alertMutationLock.WaitAsync();
         try
         {
             if (IsRetired || _removed || !IsCurrentRecovery(partition, episodeId, deferralId)) return false;
-            if (retryCompletion is null || !State.ReplayingPartitions.Contains(partition))
+            outdated = retryCompletion is { } completion && IsOutdated(partition, completion);
+            if (retryCompletion is null || (!outdated && !State.ReplayingPartitions.Contains(partition)))
             {
                 await PersistResolvedPartition(partition, retryCompletion?.LastHandled);
                 return true;
@@ -623,7 +625,16 @@ public partial class Observer
             _alertMutationLock.Release();
         }
 
-        logger.RecoveryDeferredToPartitionReplay(partition);
+        // No other retry starts while an outdated one runs, so the one covering the current failure is scheduled here.
+        if (outdated)
+        {
+            logger.OutdatedRetryDidNotRecoverPartition(partition);
+        }
+        else
+        {
+            logger.RecoveryDeferredToPartitionReplay(partition);
+        }
+
         await FailedPartitionNotRecovered(partition, episodeId, deferralId);
         return false;
     }

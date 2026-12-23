@@ -54,6 +54,22 @@ public partial class Observer
             coveredStarts.TryGetValue(partition, out var coveredToken) && coveredToken == currentToken;
     }
 
+    /// <summary>
+    /// Gets whether a retry was started for what the failure records now.
+    /// </summary>
+    /// <param name="failure">The current failure.</param>
+    /// <param name="retryStart">The event sequence number the retry started from.</param>
+    /// <param name="recoveryToken">The token the retry holds, or null for a retry stored by an earlier version.</param>
+    /// <returns>True if the retry covers every event the failure still has to handle.</returns>
+    static bool CoversRetryStart(FailedPartition failure, EventSequenceNumber retryStart, Guid? recoveryToken) =>
+        recoveryToken == failure.RetryStart?.Token &&
+        (recoveryToken is not null || retryStart <= failure.EffectiveRetryStart);
+
+    bool IsOutdated(Key partition, RetryCompletion completion) =>
+        completion.RetryStart is { } retryStart &&
+        Failures.TryGet(partition, out var failure) &&
+        !CoversRetryStart(failure, retryStart, completion.RecoveryToken);
+
     void ForgetFullReplayRetryStarts()
     {
         _retryStartsCoveredByReplay.Remove(_retryStartsCoveringFullReplay);
@@ -81,4 +97,11 @@ public partial class Observer
             logger.LegacyRetryStartMayBeIncomplete(failure.Partition);
         }
     }
+
+    readonly record struct RetryCompletion(
+        EventSequenceNumber LastHandled,
+        FailedPartitionId? EpisodeId,
+        Guid? DeferralId,
+        EventSequenceNumber? RetryStart,
+        Guid? RecoveryToken);
 }

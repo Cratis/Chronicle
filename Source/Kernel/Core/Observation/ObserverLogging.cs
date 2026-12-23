@@ -172,6 +172,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Recovery of failing partition {Partition} deferred to partition replay")]
     internal static partial void RecoveryDeferredToPartitionReplay(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Information, "Keeping the failure of partition {Partition}; the retry that succeeded was started for an earlier failure and does not cover it")]
+    internal static partial void OutdatedRetryDidNotRecoverPartition(this ILogger<Observer> logger, Key partition);
+
     [LoggerMessage(LogLevel.Debug, "Failing partition {Partition} has partially recovered. Last successfully handled event was {LastEventSequenceNumber}")]
     internal static partial void FailingPartitionPartiallyRecovered(this ILogger<Observer> logger, Key partition, EventSequenceNumber lastEventSequenceNumber);
 

@@ -72,8 +72,7 @@ public partial class Observer
 
     bool IsObsoleteRetryStart(RetryFailedPartitionRequest request) =>
         Failures.TryGet(request.Key, out var failure)
-            ? request.RecoveryToken != failure.RetryStart?.Token ||
-                (request.RecoveryToken is null && request.FromSequenceNumber > failure.EffectiveRetryStart)
+            ? !CoversRetryStart(failure, request.FromSequenceNumber, request.RecoveryToken)
             : request.RecoveryToken is not null;
 
     /// <summary>
