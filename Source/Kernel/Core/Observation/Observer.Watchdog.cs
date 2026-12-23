@@ -72,6 +72,7 @@ public partial class Observer
         }
 
         if (await RelinquishOwnershipIfMoved()) return;
+        ArmOwedWake();
 
         if (_webhookProbe is not null || _armWebhookProbe) await ReconcileWebhookProbe();
         var wasHeldByClient = IsHeldByClient;

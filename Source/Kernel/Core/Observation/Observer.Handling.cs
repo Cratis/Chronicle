@@ -557,7 +557,8 @@ public partial class Observer
                     {
                         // The batch is not advanced, so whatever subscription takes over catches up from the same position.
                         if (handoff is not null) return;
-                        await PromoteSupersededRegistrationOrUnsubscribe();
+                        if (_resumingFromDormancy) LeaveDepartedClientWhileWaking();
+                        else await PromoteSupersededRegistrationOrUnsubscribe();
                         stateChanged = true;
                     }
 
