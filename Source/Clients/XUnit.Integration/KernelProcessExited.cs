@@ -13,18 +13,13 @@ namespace Cratis.Chronicle.XUnit.Integration;
 public sealed partial class KernelProcessExited : Exception
 {
     /// <summary>
-    /// The fixed start of the critical message SingleWriterLeaseKeeper logs in the kernel; the owner follows it.
-    /// </summary>
-    const string LeaseLostMessage = "Single-writer lease lost for ";
-
-    /// <summary>
     /// Initializes a new instance of the <see cref="KernelProcessExited"/> class.
     /// </summary>
     /// <param name="containerId">The exited container's identity.</param>
     /// <param name="exitCode">The confirmed process exit code.</param>
     /// <param name="tail">The captured diagnostic output, which is redacted and bounded before it is reported.</param>
     internal KernelProcessExited(string containerId, long exitCode, string tail)
-        : base($"Kernel container '{containerId}' exited with code {exitCode}{DescribeCause(tail)}: {Sanitize(tail)}")
+        : base($"Kernel container '{containerId}' exited with code {exitCode}{DescribeLeaseEvidence(tail)}: {Sanitize(tail)}")
     {
     }
 
@@ -34,12 +29,18 @@ public sealed partial class KernelProcessExited : Exception
     private static partial Regex CrashMarker { get; }
 
     /// <summary>
-    /// Names a recognized cause. Shutdown logging follows the message, so the whole captured output is searched, not only the reported lines.
+    /// Gets the pattern for the complete lease-keeper diagnostic, including its line ending.
     /// </summary>
-    /// <param name="tail">The captured diagnostic output.</param>
-    /// <returns>A fixed phrase naming the cause, or an empty string.</returns>
-    static string DescribeCause(string tail) =>
-        tail.Contains(LeaseLostMessage, StringComparison.Ordinal) ? " because it lost its single-writer lease" : string.Empty;
+    [GeneratedRegex(@"^[ \t]*Single-writer lease lost for [^\s;]+; stopping before storage can admit another writer\r?\n", RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.NonBacktracking)]
+    private static partial Regex LeaseLossDiagnostic { get; }
+
+    /// <summary>
+    /// Reports a fixed observation when lease loss was logged, even if shutdown output follows the diagnostic.
+    /// </summary>
+    /// <param name="tail">The entire captured log tail.</param>
+    /// <returns>A fixed observation or an empty string.</returns>
+    static string DescribeLeaseEvidence(string tail) =>
+        LeaseLossDiagnostic.IsMatch(tail) ? "; single-writer lease loss was logged" : string.Empty;
 
     static string Sanitize(string tail)
     {
