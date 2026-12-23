@@ -1018,7 +1018,12 @@ public partial class Observer(
             }
             else if (reason.ReasonCode != DeactivationReasonCode.ShuttingDown && !IsReleasedAsIdle && !keepsSubscription)
             {
-                ForgetDurableSubscription();
+                // An observer that still owes itself to a standby keeps the record that names it for the next activation.
+                if (!OwesPromotion || _subscription.IsSubscribed)
+                {
+                    ForgetDurableSubscription();
+                }
+
                 await TransitionTo<Disconnected>();
                 await PersistForgottenDurableSubscription();
                 await base.OnDeactivateAsync(reason, cancellationToken);
