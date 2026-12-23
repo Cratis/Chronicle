@@ -401,7 +401,7 @@ public partial class Observer
 
         var upTo = job?.Request.ToSequenceNumber;
         if (resumeAt == EventSequenceNumber.First || upTo == EventSequenceNumber.Max) upTo = null;
-        var attemptsBefore = AttemptsOn(partition);
+        var attemptBefore = LastAttemptOn(partition);
         try
         {
             await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, new PartitionFailureContext(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo));
@@ -409,11 +409,11 @@ public partial class Observer
         finally
         {
             // The attempt is counted before it is stored, so it can be counted even when storing it throws.
-            if (epoch is { } stamped && AttemptsOn(partition) > attemptsBefore) _failuresCountedForReplays[partition] = stamped;
+            if (epoch is { } stamped && HasNewAttemptSince(partition, attemptBefore)) _failuresCountedForReplays[partition] = stamped;
         }
 
         // The hold only goes once the failure that takes over from it is recorded. A deferred partition refuses it for now.
-        if (AttemptsOn(partition) <= attemptsBefore)
+        if (!HasNewAttemptSince(partition, attemptBefore))
         {
             KeepOwnerlessReplayHoldForNow(partition, epoch, "FailureNotRecorded");
             return;
@@ -422,7 +422,19 @@ public partial class Observer
         await RemoveOwnerlessReplayHold(partition);
     }
 
-    int AttemptsOn(Key partition) => Failures.TryGet(partition, out var failure) ? failure.Attempts.Count() : 0;
+    FailedPartitionAttempt? LastAttemptOn(Key partition) => Failures.TryGet(partition, out var failure) ? failure.Attempts.LastOrDefault() : null;
+
+    /// <summary>
+    /// Checks whether an attempt was recorded since an earlier look.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="before">The last attempt at the earlier look.</param>
+    /// <returns>True if there is a newer attempt, false if not.</returns>
+    /// <remarks>
+    /// The number of attempts does not tell: adding one can remove older ones.
+    /// </remarks>
+    bool HasNewAttemptSince(Key partition, FailedPartitionAttempt? before) =>
+        LastAttemptOn(partition) is { } last && !ReferenceEquals(last, before);
 
     /// <summary>
     /// Stores a failure an earlier repair already counted, and then removes the hold.
