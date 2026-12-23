@@ -425,6 +425,28 @@ class SparseIntegrationWorkflows(unittest.TestCase):
                             ("REQUESTED_ALL_PROVIDERS", "outputs.all_providers")):
             self.assertEqual("${{ needs.requested." + value + " }}", step["env"][name])
 
+    def test_each_pull_request_event_starts_requested_integration_exactly_once(self):
+        called = self.hot_core["jobs"]["requested"]["if"]
+        standalone = self.requested["jobs"]["requested-detect-hot-core"]["if"]
+        # Each case lists every event GitHub sends for it: opening with labels also sends one labeled event per label.
+        for case, events, starts in (
+                ("opened with the label", ("opened", "labeled"), ["labeled"]),
+                ("label added later", ("labeled",), ["labeled"]),
+                ("push", ("synchronize",), ["synchronize"]),
+                ("reopened", ("reopened",), ["reopened"])):
+            with self.subTest(case=case):
+                started = []
+                for action in events:
+                    bindings = {"github.event_name": "pull_request", "github.event.action": action,
+                                "github.event.label.name": "run-integration" if action == "labeled" else "",
+                                "contains(github.event.pull_request.labels.*.name, 'run-integration')": True,
+                                "github.event.pull_request.head.repo.full_name == github.repository": True}
+                    if action in self.requested["on"]["pull_request"]["types"]:
+                        started += [action] * evaluate_boolean_condition(standalone, bindings)
+                    if action in self.hot_core["on"]["pull_request"]["types"]:
+                        started += [action] * evaluate_boolean_condition(called, bindings)
+                self.assertEqual(starts, started)
+
     def test_gate_check_identity_and_event_contract_are_unchanged(self):
         job = self.hot_core["jobs"]["hot-core-gate"]
         self.assertEqual("hot-core-gate", job.get("name", "hot-core-gate"))
