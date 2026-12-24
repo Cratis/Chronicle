@@ -1430,6 +1430,7 @@ orleans Cratis.Chronicle.ScheduledAppends.ScheduleAppendResult
 enum Cratis.Chronicle.ScheduledAppends.ScheduleAppendStatus : int
   AlreadyScheduled = 1
   Delivering = 2
+  OutcomeUnknown = 4
   Rejected = 3
   Scheduled = 0
 orleans [Alias("Cratis.Chronicle.ScheduledAppends.ScheduledAppendRequest")] Cratis.Chronicle.ScheduledAppends.ScheduledAppendRequest
