@@ -113,7 +113,7 @@ public partial class Observer
             if (exists)
             {
                 WarnAboutLegacyRetryStart(failure);
-                var start = failure.EffectiveRetryStart;
+                var start = RetryStartOf(failure);
                 if (start.IsActualValue && (!deferral.ResumeFrom.IsActualValue || (!coversRetryStart && start < deferral.ResumeFrom)))
                 {
                     deferral = deferral with { ResumeFrom = start };

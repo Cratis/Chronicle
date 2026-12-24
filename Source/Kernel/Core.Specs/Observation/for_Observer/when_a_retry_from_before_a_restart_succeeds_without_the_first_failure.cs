@@ -58,7 +58,7 @@ public class when_a_retry_from_before_a_restart_succeeds_without_the_first_failu
         HasOutstandingJobs();
         await TickIfScheduled();
         _wakeupConsumed = await _observer.GetReminder(_reminderName) is null;
-        await _observer.FailedPartitionRecovered(Partition, 44UL, 44UL, retryStart: 42UL);
+        await _observer.FailedPartitionRecovered(Partition, 44UL, 44UL, retryStart: 42UL, recoveryToken: RetryStarts().LastOrDefault()?.RecoveryToken);
         await TickIfScheduled();
     }
 

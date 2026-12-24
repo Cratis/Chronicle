@@ -356,10 +356,15 @@ public partial class Observer
 
     sealed class RetryReminderTick(RetryWakeupIdentity identity, IGrainReminder? row)
     {
-        public RetryWakeupIdentity Identity { get; } = identity;
+        public RetryWakeupIdentity Identity { get; private set; } = identity;
         public IGrainReminder? Row { get; } = row;
         public bool Superseded { get; set; }
 
         public bool Owns(RetryWakeupIdentity identity) => !Superseded && Identity == identity;
+
+        public void Follow(RetryWakeupIdentity previous, RetryWakeupIdentity current)
+        {
+            if (Identity == previous) Identity = current;
+        }
     }
 }

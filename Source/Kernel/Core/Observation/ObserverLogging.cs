@@ -108,6 +108,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Older failed attempts may be missing for partition {Partition}. Retry starts at the earliest retained position; replay the partition if events were skipped")]
     internal static partial void LegacyRetryStartMayBeIncomplete(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} of observer {ObserverId} failed before the upgrade, and an earlier event may be missing from its read model. The retry starts at {SequenceNumber}, so events are not applied twice. Replay the whole observer to be sure that the read model is right")]
+    internal static partial void LegacyFailureMayMissEvents(this ILogger<Observer> logger, ObserverId observerId, Key partition, EventSequenceNumber sequenceNumber);
+
     [LoggerMessage(LogLevel.Warning, "Skipping recovery of partition {Partition} — already exceeded max retry attempts ({AttemptCount}/{MaxRetryAttempts}). Partition requires manual intervention or server restart to retry")]
     internal static partial void SkippingRecoveryMaxAttemptsExceeded(this ILogger<Observer> logger, Key partition, int attemptCount, int maxRetryAttempts);
 

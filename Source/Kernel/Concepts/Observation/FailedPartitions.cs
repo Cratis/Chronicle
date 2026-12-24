@@ -103,7 +103,8 @@ public class FailedPartitions
         IEnumerable<string> messages,
         string stackTrace,
         FailureKind kind = FailureKind.Unknown,
-        bool coversRetryStart = false)
+        bool coversRetryStart = false,
+        ObserverType observerType = ObserverType.Unknown)
     {
         if (!TryGet(partition, out var failure))
         {
@@ -115,7 +116,7 @@ public class FailedPartitions
             Add(failure);
         }
 
-        var oldStart = failure.EffectiveRetryStart;
+        var oldStart = failure.GetRetryStartFor(observerType);
         var retryFrom = sequenceNumber.IsActualValue && (coversRetryStart || !oldStart.IsActualValue || sequenceNumber < oldStart)
             ? sequenceNumber
             : oldStart;
