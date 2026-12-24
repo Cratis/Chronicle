@@ -75,7 +75,7 @@ public record ContributeToEventStoreSubscription(
             EventStoreSubscriptionGenerationValidation.ValidatePins(types);
 
             // Getting a store registers it, so a source that does not exist yet is refused before it is looked up.
-            if (!await storage.HasEventStore(EventStore))
+            if (!await storage.IsRegistered(EventStore))
             {
                 throw new EventTypeGenerationNotRegisteredForObserver(types[0]);
             }

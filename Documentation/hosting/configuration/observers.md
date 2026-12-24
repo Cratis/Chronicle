@@ -531,7 +531,7 @@ What can establish a fresh subscription depends on the observer:
 | Reactors and reducers of an application | When an instance of the application's client connects or reconnects, including after a Kernel restart, and when the client registers a changed definition |
 | Projections | When the Kernel starts, when a client registers a changed definition, and when a namespace is added |
 | Webhooks | When a client registers a new or changed webhook, when a webhook is added or edited (target URL, headers, authorization or event types), and when a namespace is added |
-| Event store subscriptions | When the Kernel starts, when a namespace is added, and by the check the Kernel runs every minute, which subscribes one again if it is no longer subscribed or its event types changed. None of these ends quarantine; clear it with `cratis chronicle observers clear-quarantine` or from the Workbench |
+| Event store subscriptions | When the Kernel starts, when a namespace is added, and by the check the Kernel runs every 15 minutes, which subscribes one again if it is no longer subscribed or its event types changed. None of these ends quarantine; clear it with `cratis chronicle observers clear-quarantine` or from the Workbench |
 | The Kernel's own reactors and pattern capture | When the Kernel starts, when an event store is added, and when a namespace that already holds events is added. Pattern capture is also subscribed again when a client registers new event types |
 
 These actions do **not** end quarantine:
@@ -541,7 +541,7 @@ These actions do **not** end quarantine:
 - Unsubscription or observer grain deactivation and reactivation.
 - Webhook startup reconciliation, which preserves quarantine and the durable recovery probe.
 - Automatic event-store-subscription reconciliation, whether triggered by startup, manager reactivation,
-  source availability, namespace notifications, definition reconciliation, or the minute check.
+  source availability, namespace notifications, definition reconciliation, or the 15-minute check.
 
 A Kernel restart ends quarantine only for observers that receive a fresh subscription as listed above;
 webhook startup reconciliation preserves quarantine, and event store subscriptions remain quarantined until an operator clears them.

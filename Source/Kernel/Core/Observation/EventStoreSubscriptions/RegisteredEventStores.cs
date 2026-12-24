@@ -18,7 +18,8 @@ internal static class RegisteredEventStores
     /// <param name="eventStore">The event store to look for.</param>
     /// <returns>Whether it is registered.</returns>
     /// <remarks>
-    /// Storage resolves event store names without regard to casing, while <see cref="IStorage.HasEventStore"/> compares them exactly.
+    /// An event store registered under another casing is not missing, while <see cref="IStorage.HasEventStore"/> compares names exactly.
+    /// This says only that the event store exists; grains and storage may still tell the two spellings apart.
     /// </remarks>
     internal static async Task<bool> IsRegistered(this IStorage storage, EventStoreName eventStore) =>
         (await storage.GetEventStores()).Contains(eventStore, CaseInsensitiveEventStoreNameComparer.Instance);

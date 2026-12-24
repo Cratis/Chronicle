@@ -63,11 +63,13 @@ Nothing needs configuring. A subscription observes the namespaces of the source 
 
 ### When the source event store does not exist yet
 
-A consumer can subscribe before the application that owns the source has started. A subscription never creates its source event store either. The registration is stored and reported as ready, but nothing is delivered, and the Kernel logs a warning that names the subscription and the missing source. When the source event store is created, the subscription attaches to it and delivers what is in its outbox.
+A consumer can subscribe before the application that owns the source has started. A subscription never creates its source event store. The registration is stored and reported as ready, but nothing is delivered, and the Kernel logs a warning that names the subscription and the missing source. The warning is not repeated at every check, but it can appear again after a Kernel restart or after the Kernel has unloaded the subscription manager for the target event store.
 
-If the warning stays after the source application has started, compare the source name in the subscription with the name of the event store. Names are compared case-insensitively. For a misspelled name, register the subscription again with the right one.
+When the source event store is created, the subscription attaches to it and delivers what is in its outbox. This normally happens at once. If the notification about the new event store does not arrive, it can take up to 15 minutes, until the Kernel's next check.
 
-Pinned generations are checked against the source when you register, so a subscription registered with `WithGenerationDelivery(EventGenerationDelivery.Pinned)` is refused until the source event store exists.
+If the warning stays after the source application has started, compare the source name in the subscription with the name of the event store. For a misspelled name, register the subscription again with the right one. Use the exact name, including upper and lower case: a source whose name differs only in case is not reported as missing, but events may not be delivered.
+
+Pinned generations are checked against the source when you register, so a subscription registered with `WithGenerationDelivery(EventGenerationDelivery.Pinned)` is refused until the source event store exists. The refusal reports an event type generation that is not registered; it does not say that the source is missing.
 
 ## Pin the Generation Your Application Understands
 
