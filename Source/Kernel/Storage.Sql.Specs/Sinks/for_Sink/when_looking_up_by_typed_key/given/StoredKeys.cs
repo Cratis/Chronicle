@@ -8,10 +8,12 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_looking_up_by_typed_k
 /// </summary>
 public static class StoredKeys
 {
-    public static string Literal(string keyType, bool booleansAreNumbers) => keyType switch
+    public static string Literal(string keyType, bool isPostgreSql) => keyType switch
     {
         "time" => "'23:59:00'",
-        "time-fraction" => "'23:59:30.1234567'",
+
+        // Npgsql cuts the seventh digit, where the server rounds it in a literal.
+        "time-fraction" => isPostgreSql ? "'23:59:30.123456'" : "'23:59:30.1234567'",
         "date-time-utc" or "date-time-unspecified" => "'2024-03-01 13:14:15.123456'",
         "date-time-offset" => "'2024-03-01 13:14:15.123456+00:00'",
         "date" => "'2024-03-01'",
@@ -19,7 +21,7 @@ public static class StoredKeys
         "int64" or "uint64" => "5000000000",
         "double" => "1.0",
         "decimal" => "'2'",
-        "boolean" => booleansAreNumbers ? "1" : "TRUE",
+        "boolean" => isPostgreSql ? "TRUE" : "1",
         "guid" => "'0f8fad5b-d9cb-469f-a165-70867728950e'",
         _ => throw new ArgumentOutOfRangeException(nameof(keyType), keyType, "Unknown key type")
     };

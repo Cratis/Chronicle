@@ -310,6 +310,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         var toRemove = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         if (toRemove is not null)
         {
+            KeepKeyAsWritten(scope.DbContext, toRemove);
             scope.DbContext.Entries.Remove(toRemove);
             await scope.DbContext.SaveChangesAsync();
         }
@@ -392,6 +393,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
                 throw;
             }
 
+            KeepKeyAsWritten(scope.DbContext, reloaded);
             var reloadedEntry = scope.DbContext.Entries.Entry(reloaded);
             ApplyChangesToEntity(reloadedEntry, write.Changes, write.ArrayIndexers);
             AdvanceLastHandledSequenceNumber(reloadedEntry, write.SequenceNumber);
@@ -918,6 +920,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         var existing = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         if (existing is not null)
         {
+            KeepKeyAsWritten(scope.DbContext, existing);
             return scope.DbContext.Entries.Entry(existing);
         }
 
@@ -1073,6 +1076,22 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         return JsonSerializer.Deserialize<ExpandoObject>(subjectsValue, ReadModelDbContext.JsonSerializerOptions);
+    }
+
+    /// <summary>
+    /// A tracked row is updated and deleted by the key it was read with. PostgreSQL reads a timestamp key back without a
+    /// kind, which Npgsql refuses to send, so give the tracked key the same conversion as a lookup.
+    /// </summary>
+    /// <param name="context">The context tracking the row.</param>
+    /// <param name="entity">The tracked row.</param>
+    void KeepKeyAsWritten(ReadModelDbContext context, DynamicReadModelEntity entity)
+    {
+        var keyColumn = _columns.FirstOrDefault(c => c.IsKey);
+        if (keyColumn is not null && entity[keyColumn.Name] is DateTime key)
+        {
+            context.Entries.Entry(entity).Property(keyColumn.Name).OriginalValue =
+                KeyColumnValues.For(keyColumn, key, context.Database.GetDatabaseType());
+        }
     }
 
     Expression<Func<DynamicReadModelEntity, bool>> BuildIdPredicate(ReadModelDbContext context, string id)

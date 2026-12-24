@@ -19,7 +19,7 @@ public abstract class and_the_row_exists_from_an_earlier_version<THarness> : a_s
         await Write(key.Second, 1);
         await using (var context = OpenInspectionContext())
         {
-            var insert = $"INSERT INTO typed_keys (id, count) VALUES ({StoredKeys.Literal(keyType, context.Database.GetDatabaseType() != DatabaseType.PostgreSql)}, 7)";
+            var insert = $"INSERT INTO typed_keys (id, count) VALUES ({StoredKeys.Literal(keyType, context.Database.GetDatabaseType() == DatabaseType.PostgreSql)}, 7)";
             await context.Database.ExecuteSqlRawAsync(insert);
         }
 
