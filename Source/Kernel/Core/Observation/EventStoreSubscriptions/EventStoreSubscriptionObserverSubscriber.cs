@@ -80,10 +80,19 @@ public class EventStoreSubscriptionObserverSubscriber(
         var inboxSequence = grainFactory.GetEventSequence(inboxSequenceId, targetEventStore, targetNamespace);
 
         var generation = new EventStoreSubscriptionTargetGeneration(storage.GetEventStore(_key.EventStore).EventTypes, storage.GetEventStore(targetEventStore).EventTypes, generationRelease, _key.EventStore, targetEventStore, storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).GetEventSequence(_key.EventSequenceId));
-        var state = new ForwardingState(inboxSequence, targetEventStore, targetNamespace, generation) { ReplayEpoch = context.ReplayEpoch };
+        var state = new ForwardingState(_key, inboxSequence, targetEventStore, targetNamespace, generation) { ReplayEpoch = context.ReplayEpoch };
         try
         {
             var definition = await ResolveDefinition(targetEventStore);
+            if (definition is not null && definition.SourceEventStore != _key.EventStore)
+            {
+                // The subscription writes the source in another casing. Its inbox and keys follow the written name, as they do for an
+                // observer subscribed under it, so an event delivered by both is still one event in the inbox.
+                state.DeliveryKey = _key with { EventStore = definition.SourceEventStore };
+                inboxSequenceId = new EventSequenceId($"{EventSequenceId.InboxPrefix}{definition.SourceEventStore}");
+                state.InboxSequence = grainFactory.GetEventSequence(inboxSequenceId, targetEventStore, targetNamespace);
+            }
+
             (var subscribedTypes, state.Pins) = BuildDeliveryPolicy(definition);
             var group = new ForwardGroup();
             foreach (var incoming in events)
@@ -244,7 +253,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         {
             var result = await state.InboxSequence.AppendForwardedBatchFromSubscription(
                 forwarded.Select(entry => ToAppend(entry.Prepared!.Event, entry.Prepared.Content)).ToArray(),
-                forwarded.Select(entry => ForwardKey(_key, entry.Incoming, state.ReplayEpoch)).ToArray(),
+                forwarded.Select(entry => ForwardKey(state.DeliveryKey, entry.Incoming, state.ReplayEpoch)).ToArray(),
                 first.CorrelationId,
                 first.Causation,
                 first.CausedBy);
@@ -268,7 +277,7 @@ public class EventStoreSubscriptionObserverSubscriber(
 
         return await state.InboxSequence.AppendForwardedFromSubscription(
             toAppend,
-            ForwardKey(_key, incoming, state.ReplayEpoch),
+            ForwardKey(state.DeliveryKey, incoming, state.ReplayEpoch),
             @event.Context.CorrelationId,
             @event.Context.Causation,
             @event.Context.CausedBy,
@@ -284,6 +293,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         EventStoreSubscriptionId legacyId = _key.ObserverId;
         EventStoreSubscriptionId[] ids = subscriptionId is null ? [legacyId] : [subscriptionId, legacyId];
         EventStoreSubscriptionDefinition? definition = null;
+        EventStoreSubscriptionDefinition? inOtherCasing = null;
         foreach (var id in ids)
         {
             var published = await target.EventStoreSubscriptions.Get(id);
@@ -292,12 +302,21 @@ public class EventStoreSubscriptionObserverSubscriber(
                 definition = published;
                 break;
             }
+
+            if (IsDefinitionInOtherCasing(published, id))
+            {
+                inOtherCasing ??= published;
+            }
         }
 
         // The published definition is a copy of the committed registration. It can be missing, or still name an earlier source,
         // while the registration is live for this one. Skipping would then acknowledge the events without forwarding them, so
         // the registration decides.
-        definition ??= await ResolveRegisteredDefinition(target, targetEventStore, ids);
+        if (definition is null)
+        {
+            (definition, var registeredInOtherCasing) = await ResolveRegisteredDefinition(target, targetEventStore, ids);
+            definition ??= await UnlessSourceIsAnotherStore(registeredInOtherCasing ?? inOtherCasing);
+        }
 
         if (definition?.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
@@ -307,10 +326,29 @@ public class EventStoreSubscriptionObserverSubscriber(
         return definition;
     }
 
-    async Task<EventStoreSubscriptionDefinition?> ResolveRegisteredDefinition(IEventStoreStorage target, EventStoreName targetEventStore, IEnumerable<EventStoreSubscriptionId> ids)
+    async Task<EventStoreSubscriptionDefinition?> UnlessSourceIsAnotherStore(EventStoreSubscriptionDefinition? inOtherCasing)
+    {
+        if (inOtherCasing is null)
+        {
+            return null;
+        }
+
+        // With one of the names registered there is one event store. With both, the events may come from the wrong one.
+        // Asking for the storage of the written name would register it, so only the registered names are read.
+        var registered = (await storage.GetEventStores()).ToArray();
+        if (registered.Contains(inOtherCasing.SourceEventStore) && registered.Contains(_key.EventStore))
+        {
+            throw new EventStoreSubscriptionSourceIsAmbiguous(inOtherCasing.Identifier, inOtherCasing.SourceEventStore, _key.EventStore);
+        }
+
+        return inOtherCasing;
+    }
+
+    async Task<(EventStoreSubscriptionDefinition? Definition, EventStoreSubscriptionDefinition? InOtherCasing)> ResolveRegisteredDefinition(IEventStoreStorage target, EventStoreName targetEventStore, IEnumerable<EventStoreSubscriptionId> ids)
     {
         // The proof only decides who is recorded as the creator, which forwarding does not use.
         var history = new EventStoreSubscriptionHistory(target, ServiceProvider.GetService<IEventSerializer>(), null);
+        EventStoreSubscriptionDefinition? inOtherCasing = null;
         foreach (var id in ids)
         {
             var key = (targetEventStore, id);
@@ -323,17 +361,28 @@ public class EventStoreSubscriptionObserverSubscriber(
             if (IsDefinitionOf(committed.Definition, id))
             {
                 _notRegisteredThrough.Remove(key);
-                return committed.Definition;
+                return (committed.Definition, null);
+            }
+
+            if (IsDefinitionInOtherCasing(committed.Definition, id))
+            {
+                // Live, so never remembered as not registered.
+                inOtherCasing ??= committed.Definition;
+                continue;
             }
 
             _notRegisteredThrough[key] = committed.Tail;
         }
 
-        return null;
+        return (null, inOtherCasing);
     }
 
     bool IsDefinitionOf(EventStoreSubscriptionDefinition? definition, EventStoreSubscriptionId id) =>
         definition is not null && definition.Identifier.Value == id.Value && definition.SourceEventStore == _key.EventStore;
+
+    bool IsDefinitionInOtherCasing(EventStoreSubscriptionDefinition? definition, EventStoreSubscriptionId id) =>
+        definition is not null && definition.Identifier.Value == id.Value && definition.SourceEventStore != _key.EventStore
+            && CaseInsensitiveEventStoreNameComparer.Instance.Equals(definition.SourceEventStore, _key.EventStore);
 
     bool IsForSubscription(EventStoreSubscriptionDefinition? definition, HashSet<EventTypeId> subscribedTypes, AppendedEvent incoming)
     {
@@ -474,9 +523,11 @@ public class EventStoreSubscriptionObserverSubscriber(
         }
     }
 
-    sealed class ForwardingState(IEventSequence inboxSequence, EventStoreName targetEventStore, EventStoreNamespaceName targetNamespace, EventStoreSubscriptionTargetGeneration generation)
+    sealed class ForwardingState(ObserverKey deliveryKey, IEventSequence inboxSequence, EventStoreName targetEventStore, EventStoreNamespaceName targetNamespace, EventStoreSubscriptionTargetGeneration generation)
     {
-        public IEventSequence InboxSequence { get; } = inboxSequence;
+        public ObserverKey DeliveryKey { get; set; } = deliveryKey;
+
+        public IEventSequence InboxSequence { get; set; } = inboxSequence;
 
         public EventStoreName TargetEventStore { get; } = targetEventStore;
 
