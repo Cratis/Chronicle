@@ -93,10 +93,7 @@ public sealed class ProjectionFuturesTracker(TimeProvider? timeProvider = null)
         var view = new ProjectionFuturesView(stamp, list, converted);
         foreach (var future in list)
         {
-            if (previousView.AttemptFor(future) is { } attempt)
-            {
-                view.Hold(future, attempt);
-            }
+            view.CarryOver(previousView, future);
         }
 
         Volatile.Write(ref _view, view);
