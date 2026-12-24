@@ -5,6 +5,7 @@ using System.Dynamic;
 using System.Globalization;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
@@ -89,6 +90,7 @@ static class BulkStateValueMatch
     /// <summary>
     /// Compares composite dictionaries structurally and other values by equality or text.
     /// A composite dictionary never matches a non-dictionary value, including JSON text.
+    /// Times match to the millisecond, the precision a BSON date keeps.
     /// </summary>
     /// <param name="value">The cached value.</param>
     /// <param name="targetValue">The value to look for.</param>
@@ -101,8 +103,22 @@ static class BulkStateValueMatch
         }
 
         return targetValue is not IDictionary<string, object?> &&
-            (value.Equals(targetValue) || value.ToString() == targetValue.ToString());
+            (value.Equals(targetValue) ||
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, KeptMilliseconds)));
     }
+
+    /// <summary>
+    /// Gets the milliseconds a BSON date keeps for a time, cut the way <see cref="BsonValueExtensions"/> writes it.
+    /// Before 1970 an instant is cut to the earlier millisecond and a <see cref="DateTime"/> to the later one.
+    /// </summary>
+    /// <param name="time">The time.</param>
+    /// <returns>The number of milliseconds.</returns>
+    static long KeptMilliseconds(object time) => time switch
+    {
+        DateTimeOffset instant => instant.ToUnixTimeMilliseconds(),
+        DateTime dateTime => (dateTime.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerMillisecond,
+        _ => TimeValues.Ticks(time) / TimeSpan.TicksPerMillisecond
+    };
 
     static IEnumerable<object> ExtractLeafValues(ExpandoObject document, IPropertyPathSegment[] pathSegments, int segmentIndex)
     {
