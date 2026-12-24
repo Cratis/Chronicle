@@ -15,4 +15,5 @@ namespace Cratis.Chronicle.Observation.Reactors.Clients;
 /// <param name="taskCompletionSource"><see cref="TaskCompletionSource{T}"/> to return <see cref="ObserverSubscriberResult"/> to.</param>
 /// <param name="deliverWithin">How long the kernel waits for the result, or null when it waits without a deadline.</param>
 /// <param name="origin">The <see cref="ObservationOrigin"/> the events came from.</param>
-public delegate void ReactorEventsObserver(Key partition, IEnumerable<AppendedEvent> events, TaskCompletionSource<ObserverSubscriberResult> taskCompletionSource, TimeSpan? deliverWithin = null, ObservationOrigin origin = ObservationOrigin.Unknown);
+/// <param name="traceParent">The W3C trace parent for the delivery, if available.</param>
+public delegate void ReactorEventsObserver(Key partition, IEnumerable<AppendedEvent> events, TaskCompletionSource<ObserverSubscriberResult> taskCompletionSource, TimeSpan? deliverWithin = null, ObservationOrigin origin = ObservationOrigin.Unknown, string? traceParent = null);

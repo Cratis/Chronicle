@@ -8,7 +8,9 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation;
@@ -19,6 +21,30 @@ namespace Cratis.Chronicle.Observation;
 
 internal static partial class ObserverLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Replay of partition {Partition} did not run; releasing the partition so catch-up takes over")]
+    internal static partial void OwnerlessReplayDidNotRun(this ILogger<Observer> logger, Key partition);
+
+    [LoggerMessage("The replay start answer for observer {ObserverKey}, partition {Partition}, epoch {Epoch} was lost; no stored job is known to belong to it yet and the partition stays held")]
+    internal static partial void ReplayStartAnswerLost(this ILogger<Observer> logger, LogLevel level, ObserverKey observerKey, Key partition, ulong? epoch);
+
+    [LoggerMessage("Partition {Partition} stays held for a replay no job owns ({Reason})")]
+    internal static partial void KeepingOwnerlessReplayHold(this ILogger<Observer> logger, LogLevel level, Key partition, string reason);
+
+    [LoggerMessage("Partition {Partition} stays held for a replay no job owns, because a definition can not be read")]
+    internal static partial void KeepingReplayHoldWithUnreadableDefinition(this ILogger<Observer> logger, LogLevel level, Key partition);
+
+    [LoggerMessage("Partition {Partition} stays held for a replay no job owns, because the jobs can not be listed")]
+    internal static partial void KeepingReplayHoldWithoutJobListing(this ILogger<Observer> logger, LogLevel level, Key partition);
+
+    [LoggerMessage("Could not settle the replay of partition {Partition}; it stays held")]
+    internal static partial void OwnerlessReplayRepairFailed(this ILogger<Observer> logger, LogLevel level, Exception exception, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Releasing partition {Partition} although read model {ReadModel} is also built by {Other}; held events may be missing. A read model should have one projection or one reducer")]
+    internal static partial void ReleasingOwnerlessReplayOfSharedReadModel(this ILogger<Observer> logger, Key partition, ReadModelIdentifier readModel, string other);
+
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} stays held: the read model position of its reducer can not be read. Replay the observer to release it")]
+    internal static partial void KeepingReplayHoldWithoutReadablePosition(this ILogger<Observer> logger, Key partition);
+
     [LoggerMessage(LogLevel.Warning, "Could not backfill the live handoff after catch-up")]
     internal static partial void LiveHandoffFailed(this ILogger<Observer> logger, Exception exception);
 
@@ -34,7 +60,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Stored webhook target rejected by current policy; observer remains quarantined: {Reason}")]
     internal static partial void StoredWebhookTargetRejected(this ILogger<Observer> logger, string reason);
 
-    [LoggerMessage(LogLevel.Warning, "Observer may have skipped {Count} event(s) of partition {Partition}, first at sequence number {EventSequenceNumber} ({Reason}); its position is {NextEventSequenceNumber}. This is a suspicion, not proof: investigate and consider replaying the partition")]
+    [LoggerMessage(LogLevel.Warning, "Observer may have skipped {Count} event(s) of partition {Partition}, first at sequence number {EventSequenceNumber} ({Reason}); its position is {NextEventSequenceNumber}. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it")]
     internal static partial void SuspectedSkippedEvents(this ILogger<Observer> logger, int count, Key partition, EventSequenceNumber eventSequenceNumber, SuspectedSkipReason reason, EventSequenceNumber nextEventSequenceNumber);
 
     [LoggerMessage(LogLevel.Warning, "{Count} further suspected-skip warnings were not logged in the last {Seconds} seconds")]
@@ -42,6 +68,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Debug, "Retrying routing after a failed next-event lookup from {NextEventSequenceNumber}")]
     internal static partial void WatchdogRetryingEventLookup(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "Watchdog could not look up the events to route by. Trying again on the next tick")]
+    internal static partial void WatchdogRetryingEventLookupFailed(this ILogger<Observer> logger, Exception exception);
 
     [LoggerMessage(LogLevel.Debug, "Subscribing observer")]
     internal static partial void Subscribing(this ILogger<Observer> logger);
@@ -78,6 +107,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Older failed attempts may be missing for partition {Partition}. Retry starts at the earliest retained position; replay the partition if events were skipped")]
     internal static partial void LegacyRetryStartMayBeIncomplete(this ILogger<Observer> logger, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} of observer {ObserverId} failed before the upgrade, and an earlier event may be missing from its read model. The retry starts at {SequenceNumber}, so events are not applied twice. Replay the whole observer to be sure that the read model is right")]
+    internal static partial void LegacyFailureMayMissEvents(this ILogger<Observer> logger, ObserverId observerId, Key partition, EventSequenceNumber sequenceNumber);
 
     [LoggerMessage(LogLevel.Warning, "Skipping recovery of partition {Partition} — already exceeded max retry attempts ({AttemptCount}/{MaxRetryAttempts}). Partition requires manual intervention or server restart to retry")]
     internal static partial void SkippingRecoveryMaxAttemptsExceeded(this ILogger<Observer> logger, Key partition, int attemptCount, int maxRetryAttempts);
@@ -226,11 +258,17 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "The replay did not prove coverage of the current failure for partition {Partition}. The partition stays failed and needs another full replay")]
     internal static partial void PartitionNeedsAnotherFullReplay(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} was replayed but stays failed, because events it missed earlier can be absent from its read model and replaying one partition does not rebuild it. Replay the whole observer to clear the failure")]
+    internal static partial void PartitionNeedsReplayOfTheWholeObserver(this ILogger<Observer> logger, Key partition);
+
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is not starting catch up job because it is a failing partition")]
     internal static partial void PartitionToCatchUpIsFailing(this ILogger<Observer> logger, Key partition);
 
     [LoggerMessage(LogLevel.Warning, "While evaluating whether Partition {Partition} needs catchup the last handled event was unavailable. This could indicate that the event sequence is in a broken state")]
     internal static partial void LastHandledEventForPartitionUnavailable(this ILogger<Observer> logger, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Could not look up the events of the registered event types while evaluating whether Partition {Partition} needs catchup")]
+    internal static partial void CouldNotLookUpRegisteredEventsForPartitionCatchUp(this ILogger<Observer> logger, Exception exception, Key partition);
 
     [LoggerMessage(LogLevel.Debug, "Last handled event reported is not an actual value")]
     internal static partial void LastHandledEventIsNotActualValue(this ILogger<Observer> logger);
@@ -257,6 +295,12 @@ internal static partial class ObserverLogMessages
     internal static partial void AdoptingPendingCatchUpJob(this ILogger<Observer> logger, JobId jobId);
     [LoggerMessage(LogLevel.Trace, "Registering partitions that are catching up")]
     internal static partial void RegisteringCatchingUpPartitions(this ILogger<Observer> logger);
+
+    [LoggerMessage(LogLevel.Warning, "Refused the delivery scope of catch-up job {JobId} started under claim epoch {JobEpoch}. The observer-wide claim is held by {Holder} under epoch {ClaimEpoch}, attached to job {AttachedJob}.")]
+    internal static partial void CatchUpRegistrationRefused(this ILogger<Observer> logger, JobId jobId, ulong? jobEpoch, ClaimHolderKind? holder, ulong? claimEpoch, JobId? attachedJob);
+
+    [LoggerMessage(LogLevel.Warning, "Waiting for running catch-up job {JobId} to end, although what it reports is ignored. The observer-wide claim is held under epoch {ClaimEpoch}, attached to job {AttachedJob}, and no running catch-up job that can own it was found.")]
+    internal static partial void WaitingForSupersededCatchUpJob(this ILogger<Observer> logger, JobId jobId, ulong? claimEpoch, JobId? attachedJob);
 
     [LoggerMessage(LogLevel.Critical, "Observer failed for unknown reasons after handling events")]
     internal static partial void ObserverFailedForUnknownReasonsAfterHandlingEvents(this ILogger<Observer> logger, Exception exception);
@@ -320,6 +364,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Watchdog could not look up the next relevant event from {NextEventSequenceNumber}: {Error}. Keeping the observer position unchanged until the next check.")]
     internal static partial void WatchdogNextEventLookupFailed(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber, GetSequenceNumberError error);
+
+    [LoggerMessage(LogLevel.Warning, "Watchdog could not check whether events were missed. Checking again on the next tick.")]
+    internal static partial void WatchdogMissedEventsCheckFailed(this ILogger<Observer> logger, Exception exception);
 
     [LoggerMessage(LogLevel.Debug, "Watchdog fast-forwarding NextEventSequenceNumber from {NextEventSequenceNumber} to tail {TailEventSequenceNumber} because there are no relevant events in that range.")]
     internal static partial void WatchdogFastForwardingNextEventSequenceNumber(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber, EventSequenceNumber tailEventSequenceNumber);
@@ -389,6 +436,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Looking up events of the observer's types from {Next} after a catch-up that moved nothing failed with {Error}. Using the zero-work backoff")]
     internal static partial void CatchUpEventLookupErrored(this ILogger<Observer> logger, EventSequenceNumber next, GetSequenceNumberError error);
+
+    [LoggerMessage(LogLevel.Information, "The appended events queue no longer holds the subscription, and catch-up already retried from {Next} without moving. The subscription is restored when the catch-up is retried")]
+    internal static partial void KeepingCatchUpBackoffWithoutQueueSubscription(this ILogger<Observer> logger, EventSequenceNumber next);
 
     [LoggerMessage(LogLevel.Warning, "A catch-up job concluded without moving the observer forward ({ConsecutiveLaps} in a row)")]
     internal static partial void CatchUpProducedNoWork(this ILogger<Observer> logger, int consecutiveLaps);

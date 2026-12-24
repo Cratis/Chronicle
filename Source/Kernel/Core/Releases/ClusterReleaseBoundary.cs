@@ -55,6 +55,11 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion HeldBackDeliveries = new(19, 254, 0);
 
     /// <summary>
+    /// Gets the first release that reconciles event store subscriptions from committed history and serves withdrawal (#6948, #6982).
+    /// </summary>
+    public static readonly SemanticVersion CommittedSubscriptions = new(19, 263, 0);
+
+    /// <summary>
     /// Gets the first release that folds and writes event store subscription contributions (#6973).
     /// </summary>
     /// <remarks>
@@ -63,6 +68,25 @@ public static class ClusterReleaseBoundary
     /// prerelease images continuous integration builds before the release also reach it.
     /// </remarks>
     public static readonly SemanticVersion SubscriptionContributions = new(19, 268, 0, "0");
+
+    /// <summary>
+    /// Gets the first release that can resolve projection futures stored as event references (#7068).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo reads a reference as an event without content, so references are stored only while every silo runs a
+    /// release at or after this one; the releases can differ. The lowest prerelease of 19.274.0 is used, so that the prerelease images
+    /// continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion ProjectionFutureReferences = new(19, 274, 0, "0");
+
+    /// <summary>
+    /// The first release whose observer grain service can settle the writes it holds back for a read model key.
+    /// </summary>
+    /// <remarks>
+    /// A floor that is too low would count silos that cannot settle writes. The lowest prerelease of 19.275.0 is used, so that the
+    /// prerelease images continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.

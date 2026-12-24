@@ -12,7 +12,11 @@ namespace Cratis.Chronicle.Projections;
 /// <summary>
 /// Defines projection futures management.
 /// </summary>
-[Version(2)]
+/// <remarks>
+/// Methods that do not name references never return one and refuse to add one, because a silo from before version 3 would read a
+/// reference as an event without content. Calls to the methods that do name them are routed to silos that can resolve references.
+/// </remarks>
+[Version(3)]
 public interface IProjectionFutures : IGrainWithStringKey
 {
     /// <summary>
@@ -38,6 +42,19 @@ public interface IProjectionFutures : IGrainWithStringKey
     Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known);
 
     /// <summary>
+    /// Get all pending futures that need resolution, including those stored as event references.
+    /// </summary>
+    /// <returns>Collection of <see cref="ProjectionFuture"/> instances.</returns>
+    Task<IEnumerable<ProjectionFuture>> GetFuturesWithReferences();
+
+    /// <summary>
+    /// Get the pending futures, including those stored as event references, only when they changed since the caller last saw them.
+    /// </summary>
+    /// <param name="known">The <see cref="ProjectionFuturesStamp"/> the caller last received from this method, if any.</param>
+    /// <returns>A <see cref="ProjectionFuturesSnapshot"/> carrying the futures only when <paramref name="known"/> is not the current stamp.</returns>
+    Task<ProjectionFuturesSnapshot> GetFuturesWithReferencesIfChanged(ProjectionFuturesStamp? known);
+
+    /// <summary>
     /// Add a future that needs resolution.
     /// </summary>
     /// <param name="future">The <see cref="ProjectionFuture"/> to add.</param>
@@ -50,6 +67,15 @@ public interface IProjectionFutures : IGrainWithStringKey
     /// <param name="future">The released future to add.</param>
     /// <returns>The number of pending futures.</returns>
     Task<int> AddPinnedFuture(ProjectionFuture future) => Task.FromException<int>(new EventGenerationDeliveryNotSupported());
+
+    /// <summary>
+    /// Adds a future that is stored as a reference to its event.
+    /// </summary>
+    /// <param name="future">The <see cref="ProjectionFuture"/> to add.</param>
+    /// <param name="pinned">Whether different generations of one physical event are retained.</param>
+    /// <returns>The number of futures pending resolution after the add.</returns>
+    /// <exception cref="ProjectionFutureReferencesNotSupportedByCluster">Thrown when a silo in the cluster cannot resolve references.</exception>
+    Task<int> AddFutureReference(ProjectionFuture future, bool pinned);
 
     /// <summary>
     /// Resolve a future that has been successfully resolved.

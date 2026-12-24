@@ -36,11 +36,20 @@ internal static partial class EventStoreSubscriptionsManagerLogging
     [LoggerMessage(LogLevel.Information, "Event store subscription '{SubscriptionId}' in namespace '{Namespace}' is active but its event types have changed - re-subscribing")]
     internal static partial void SubscriptionEventTypesChanged(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
 
+    [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{TargetEventStore}' receives nothing because its source event store '{SourceEventStore}' does not exist. It attaches when the source is created; if the name is misspelled, register the subscription again with the right one")]
+    internal static partial void SourceEventStoreMissing(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreName targetEventStore, EventStoreName sourceEventStore);
+
     [LoggerMessage(LogLevel.Warning, "Could not reconcile event store subscription '{SubscriptionId}'")]
     internal static partial void SubscriptionReconcileFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId);
 
     [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' could not be refreshed on activation; the subscription reminder retries it")]
     internal static partial void ActivationRefreshFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId);
+
+    [LoggerMessage(LogLevel.Information, "Reconciling subscriptions targeting event store '{TargetEventStore}' from committed history")]
+    internal static partial void UsingCommittedSubscriptions(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreName targetEventStore);
+
+    [LoggerMessage(LogLevel.Information, "Using published definitions for subscriptions targeting event store '{TargetEventStore}' because the release floor is no longer reached")]
+    internal static partial void UsingPublishedSubscriptions(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreName targetEventStore);
 
     [LoggerMessage(LogLevel.Error, "Could not discover subscriptions targeting event store '{TargetEventStore}'; the discovery reminder retries it")]
     internal static partial void DiscoveryFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreName targetEventStore);
@@ -80,4 +89,10 @@ internal static partial class EventStoreSubscriptionsManagerLogging
 
     [LoggerMessage(LogLevel.Error, "Error unsubscribing the observer of namespace '{Namespace}' that subscription '{SubscriptionId}' does not observe; it is retried by the next reminder")]
     internal static partial void ErrorRevokingNamespace(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
+
+    [LoggerMessage(LogLevel.Warning, "Removed event store subscription '{SubscriptionId}' because committed history has no live registration for it. Register it again if it is still needed")]
+    internal static partial void RemovedSubscriptionWithoutRegistration(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId);
+
+    [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{TargetEventStore}' went back to its committed registration because committed history does not hold the change that was published. Subscribe again if the change is still needed")]
+    internal static partial void RevertedUncommittedSubscriptionChange(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreName targetEventStore);
 }

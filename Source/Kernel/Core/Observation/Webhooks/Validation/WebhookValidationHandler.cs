@@ -37,8 +37,10 @@ public class WebhookValidationHandler(IWebhookTargetPolicy policy, ILogger<Webho
         // primary handler selects a connection; doing it inside ConnectCallback is too late for pooling.
         var dedicated = policy.RequiresDedicatedConnection(request.RequestUri!, eventStore);
         request.Options.Set(WebhookRequestOptions.DedicatedConnection, dedicated);
-        if (dedicated)
+        if (dedicated && request.Version < HttpVersion.Version20)
         {
+            // HTTP/1.1 with the connection closed after it keeps an approved destination's connection its own. A request that asks
+            // for HTTP/2 stays so: gRPC cannot be spoken over HTTP/1.1, and the dedicated handler keeps no connection alive anyway.
             request.Version = HttpVersion.Version11;
             request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
             request.Headers.ConnectionClose = true;

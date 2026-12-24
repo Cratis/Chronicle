@@ -40,7 +40,11 @@ public class and_the_partition_replay_stopped_during_preparation : given.an_obse
         HasOutstandingJobs(job);
     }
 
-    Task Because() => _observer.ReconcileSubscription<NullObserverSubscriber>(ObserverType.Projection, [_newType], SiloAddress.Zero, false);
+    async Task Because()
+    {
+        await _observer.ReconcileSubscription<NullObserverSubscriber>(ObserverType.Projection, [_newType], SiloAddress.Zero, false);
+        await _silo.TimerRegistry.FireAllAsync();
+    }
 
     [Fact] async Task should_replace_the_subscription() => (await _observer.GetSubscription()).EventTypes.ShouldContainOnly(_newType);
     [Fact] async Task should_release_the_orphaned_partition() => (await _observer.GetState()).ReplayingPartitions.ShouldNotContain(_partition);

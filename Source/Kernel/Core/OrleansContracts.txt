@@ -242,7 +242,13 @@ class [GrainType("eventtypescachegrainservice")] Cratis.Chronicle.EventTypes.Eve
 interface [GrainInterfaceType("Cratis.Chronicle.EventTypes.IEventTypesCacheGrainService")] Cratis.Chronicle.EventTypes.IEventTypesCacheGrainService [Version(0)]
   99EF1690: Invalidate(Cratis.Chronicle.Concepts.EventStoreName, Cratis.Chronicle.Concepts.Events.EventTypeId) -> Task
 
+class [GrainType("constraintreindexadmission")] Cratis.Chronicle.Events.Constraints.ConstraintReindexAdmission
+
 class [GrainType("constraints")] Cratis.Chronicle.Events.Constraints.Constraints
+
+interface [GrainInterfaceType("Cratis.Chronicle.Events.Constraints.IConstraintReindexAdmission")] Cratis.Chronicle.Events.Constraints.IConstraintReindexAdmission [Version(0)]
+  0613CBF9: JobEnded(Cratis.Choreography.Jobs.JobId, Cratis.Chronicle.Events.Constraints.ReindexConstraintsRequest) -> Task
+  909CE415: Request(Cratis.Chronicle.Events.Constraints.ReindexConstraintsRequest) -> Task<Cratis.Monads.Result<Cratis.Choreography.Jobs.JobId, string>>
 
 interface [GrainInterfaceType("Cratis.Chronicle.Events.Constraints.IConstraints")] Cratis.Chronicle.Events.Constraints.IConstraints [Version(0)]
   6D68F12F: GetDefinitions() -> Task<System.Collections.Generic.IReadOnlyCollection<Cratis.Chronicle.Concepts.Events.Constraints.IConstraintDefinition>>
@@ -389,7 +395,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.
   B0A6B8E4: FailedPartitionNotRecovered(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?) -> Task
   0C9C963C: FailedPartitionPartiallyRecovered(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?) -> Task
   EA64C5E5: FailedPartitionRecovered(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
-  E1FBBBE9: FailedPartitionRecovered(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?) -> Task
+  3C33CEDD: FailedPartitionRecovered(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?, Cratis.Chronicle.Concepts.Events.EventSequenceNumber?, System.Guid?) -> Task
   0B146F40: FastForward() -> Task<FastForwardResult>
   5A1F1523: GetDeliveryFences() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Observation.DeliveryFence>>
   8F9CF48F: GetEventTypes() -> Task<Cratis.Chronicle.Concepts.Events.EventTypeSet>
@@ -415,6 +421,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.
   957B55C5: PartitionDeferred(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.PartitionDeferral, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?) -> Task
   42CD159D: PartitionDeferred(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.PartitionDeferral, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?, Cratis.Chronicle.Concepts.Observation.ReplayEpoch?) -> Task
   1B800FBF: PartitionDeferred(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.PartitionDeferral, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?, Cratis.Chronicle.Concepts.Observation.ReplayEpoch?, Cratis.Chronicle.Concepts.Events.EventSequenceNumber?) -> Task
+  5EF20851: PartitionDeferred(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.PartitionDeferral, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?, Cratis.Chronicle.Observation.PartitionFailureContext) -> Task
   AF3F856D: PartitionFailed(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, System.Collections.Generic.IEnumerable<string>, string, Cratis.Chronicle.Concepts.Observation.FailureKind, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?, Cratis.Chronicle.Observation.PartitionFailureContext) -> Task
   25E3BC5A: PartitionFailed(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, System.Collections.Generic.IEnumerable<string>, string, Cratis.Chronicle.Concepts.Observation.FailureKind, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?, Cratis.Chronicle.Observation.WebhookDeliveryFailurePolicy) -> Task
   520F1A05: PartitionFailedWithDeliveryFence(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, System.Collections.Generic.IEnumerable<string>, string, Cratis.Chronicle.Concepts.Observation.FailureKind, Cratis.Chronicle.Observation.PartitionFailureContext) -> Task
@@ -478,7 +485,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserverPageSubscri
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserverPartitionPageSubscriber")] Cratis.Chronicle.Observation.IObserverPartitionPageSubscriber [Version(1)]
   85360CA0: OnNextPartitions(System.Collections.Generic.IReadOnlyList<Cratis.Chronicle.Observation.ObserverPartitionBatch>, Cratis.Chronicle.Observation.ObserverSubscriberContext) -> Task<Cratis.Chronicle.Observation.ObserverPageResult>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserverService")] Cratis.Chronicle.Observation.IObserverService [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserverService")] Cratis.Chronicle.Observation.IObserverService [Version(1)]
   6CB341E4: AbandonReplayFor(Cratis.Chronicle.Observation.ObserverDetails) -> Task
   481C0382: BeginCatchupFor(Cratis.Chronicle.Observation.ObserverDetails) -> Task
   0BC5DA66: BeginReplayFor(Cratis.Chronicle.Observation.ObserverDetails) -> Task
@@ -490,6 +497,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserverService")] 
   FBA27A89: FlushReplayFor(Cratis.Chronicle.Observation.ObserverDetails) -> Task<bool>
   49255851: ResumeCatchupFor(Cratis.Chronicle.Observation.ObserverDetails) -> Task
   935D6780: ResumeReplayFor(Cratis.Chronicle.Observation.ObserverDetails) -> Task
+  7D11CFBC: SettleWritesFor(Cratis.Chronicle.Observation.ObserverDetails, Cratis.Chronicle.Concepts.Keys.Key) -> Task
   EF2A3D8A: TryFinalizeReplayFor(Cratis.Chronicle.Observation.ObserverDetails) -> Task<bool>
 
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserverServiceClient")] Cratis.Chronicle.Observation.IObserverServiceClient [Version(0)]
@@ -703,12 +711,15 @@ interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionChangeset
   14CDE012: Subscribe(Cratis.Chronicle.Projections.IReadModelChangesetSubscriber) -> Task
   BA47903A: Unsubscribe(Cratis.Chronicle.Projections.IReadModelChangesetSubscriber) -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")] Cratis.Chronicle.Projections.IProjectionFutures [Version(2)]
+interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")] Cratis.Chronicle.Projections.IProjectionFutures [Version(3)]
   2A32EA4F: AddFuture(ProjectionFuture) -> Task<int>
+  14FA5C13: AddFutureReference(ProjectionFuture, bool) -> Task<int>
   BD10B303: AddPinnedFuture(ProjectionFuture) -> Task<int>
   FD8C8E35: GetFutures() -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   52B8ACD7: GetFuturesAwaiting(Cratis.Chronicle.Properties.PropertyPath, Cratis.Chronicle.Concepts.Keys.Key, string?) -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   50FB19DB: GetFuturesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
+  E6642FEC: GetFuturesWithReferences() -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
+  0AC0B941: GetFuturesWithReferencesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
   74D908B1: ResolveFuture(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId) -> Task
 
 interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionObserverSubscriber")] Cratis.Chronicle.Projections.IProjectionObserverSubscriber [Version(1)]

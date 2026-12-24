@@ -20,6 +20,7 @@ public class a_context_with_migrations_from_three_releases : Specification
         var options = Database.BuildOptions<ReleasesDbContext>(new ServiceCollection().BuildServiceProvider(), $"Data Source={_path};Pooling=False");
         _context = new ReleasesDbContext(new DbContextOptionsBuilder<ReleasesDbContext>(options)
             .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning))
+            .IgnoringManyServiceProviders()
             .Options);
     }
 

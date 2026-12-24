@@ -39,10 +39,16 @@ public record ObserverSubscriberContext([Id(0)] object? Metadata)
     public ReplayEpoch? ReplayEpoch { get; init; }
 
     /// <summary>
+    /// Gets the W3C trace parent captured for a live delivery, if available.
+    /// </summary>
+    [Id(5)]
+    public string? TraceParent { get; init; }
+
+    /// <summary>
     /// Gets the duration after which a page subscriber may stop and answer Ok with the last event it handled.
     /// Null means handle the whole page. Reducers, reactors and webhooks ignore the budget.
     /// </summary>
-    [Id(5)]
+    [Id(6)]
     public TimeSpan? HandlingBudget { get; init; }
 
     /// <summary>

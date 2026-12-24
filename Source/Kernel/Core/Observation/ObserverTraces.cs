@@ -14,4 +14,7 @@ internal static partial class ObserverTraces
 {
     [Span("cratis.chronicle.observer.handle", ActivityKind.Internal)]
     internal static partial IActivityScope<Observer> Handle(this IActivitySource<Observer> source);
+
+    [Span("cratis.chronicle.observer.deliver_page", ActivityKind.Internal)]
+    internal static partial IActivityScope<Observer> DeliverPage(this IActivitySource<Observer> source);
 }

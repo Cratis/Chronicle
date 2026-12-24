@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Observation;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_watchdog_runs;
 
@@ -21,14 +22,18 @@ public class and_a_catch_up_job_failed_to_start_after_registering_its_partitions
 {
     static readonly Key _registeredPartition = new("registered-by-failed-job", ArrayIndexers.NoIndexers);
 
-    void Establish()
+    protected override void ConfigureProbes(TestKitSilo silo)
+    {
+        if (_connectedClientsGrain is not null) silo.AddProbe(_ => _connectedClientsGrain);
+    }
+
+    async Task Establish()
     {
         _connectedClientsGrain.IsConnected(_connectedClient.ConnectionId).Returns(Task.FromResult(true));
         _stateStorage.State = _stateStorage.State with
         {
             ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, null, new(1), EventSequenceNumber.First, [])
         };
-        _stateStorage.State.CatchingUpPartitions.Add(_registeredPartition);
 
         IImmutableList<JobState> jobs = ImmutableList.Create(new JobState
         {
@@ -37,6 +42,13 @@ public class and_a_catch_up_job_failed_to_start_after_registering_its_partitions
             Request = new CatchUpObserverRequest(_observerKey, ObserverType.Reactor, EventSequenceNumber.First, [event_type])
         });
         _jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(Task.FromResult(jobs));
+
+        // The claims are restored on activation, so the claim is stored before it. The failed job registers its partition
+        // after it: a partition held at activation would be released by routing instead of by the watchdog.
+        var clientSubscription = await _observer.GetSubscription();
+        await Crash();
+        _observer.SetSubscription(clientSubscription);
+        _stateStorage.State.CatchingUpPartitions.Add(_registeredPartition);
     }
 
     async Task Because() => await _observer.RunWatchdogAsync();

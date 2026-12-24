@@ -133,11 +133,19 @@ public partial class Observer
     /// <summary>
     /// Stops recording a subscription and drops the one in the state, to be persisted by the next state write.
     /// </summary>
+    /// <remarks>
+    /// A stale record that storage must keep for now loses its standbys: they are given up with the subscription.
+    /// </remarks>
     void ForgetDurableSubscription()
     {
         _durableSubscriptionStance = DurableSubscriptionStance.Clear;
         _durableSubscriptionSource = null;
         _durableSubscriptionRecorded = null;
+        if (_staleRecord?.Standbys is not null)
+        {
+            _staleRecord = _staleRecord with { Standbys = null };
+        }
+
         if (State.DurableSubscription is null)
         {
             return;

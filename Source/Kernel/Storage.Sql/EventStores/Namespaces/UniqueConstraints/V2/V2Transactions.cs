@@ -15,12 +15,39 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.UniqueConstraints.
 static class V2Transactions
 {
     /// <summary>
+    /// Runs one transaction inside the execution strategy, each attempt on a context of its own.
+    /// </summary>
+    /// <typeparam name="T">The type of the result.</typeparam>
+    /// <param name="open">Opens a new operation context.</param>
+    /// <param name="work">Does the whole transaction and commits it through the given function; returning without it rolls back. It can run more than once.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The result of the attempt that completed.</returns>
+    internal static async Task<T> Run<T>(Func<V2DbContext> open, Func<V2DbContext, Func<Task>, CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    {
+        await using var owner = open();
+        return await SingleCommit.Execute(owner.Database.CreateExecutionStrategy(), Attempt, cancellationToken);
+
+        async Task<T> Attempt(SingleCommit commit, CancellationToken token)
+        {
+            await using var context = open();
+            await using var transaction = await Begin(context, token);
+            return await work(context, Commit, token);
+
+            async Task Commit()
+            {
+                token.ThrowIfCancellationRequested();
+                await commit.Send(transaction);
+            }
+        }
+    }
+
+    /// <summary>
     /// Starts an operation-owned transaction with SQLite's immediate writer reservation.
     /// </summary>
     /// <param name="context">The operation context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The transaction owned by the caller.</returns>
-    internal static async Task<IDbContextTransaction> Begin(V2DbContext context, CancellationToken cancellationToken)
+    static async Task<IDbContextTransaction> Begin(V2DbContext context, CancellationToken cancellationToken)
     {
         await context.Database.OpenConnectionAsync(cancellationToken);
         if (context.Database.GetDbConnection() is not SqliteConnection sqlite)

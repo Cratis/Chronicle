@@ -154,7 +154,7 @@ public partial class Observer
                 return new(ClearPartitionQuarantineOutcome.NotQuarantined, PartitionRecoveryOutcome.Started);
             }
 
-            if (HasLostItsCatchUp(failure)) throw new PartitionHasToBeReplayed(partition, _observerKey, Definition.IsReplayable);
+            if (HasLostItsCatchUp(failure)) throw new PartitionHasToBeReplayed(partition, _observerKey, Definition.Type, Definition.IsReplayable);
 
             logger.ClearingPartitionQuarantine(partition);
             failures.State.ClearQuarantine(partition);
@@ -274,7 +274,10 @@ public partial class Observer
             if (failure.Deferral is { } deferral)
             {
                 WarnAboutLegacyRetryStart(failure);
-                failure.RecoveryCursor = new(failure.EffectiveRetryStart, FailedPartitionRecoveryMode.Live, null);
+                failure.RecoveryCursor = new(RetryStartOf(failure), FailedPartitionRecoveryMode.Live, null);
+
+                // The deferral holds the position until here, and no stored job matches the failure once it is gone.
+                StampLegacyRetryStart(failure);
                 failure.Deferral = null;
                 await WriteFailedPartitions();
                 logger.PartitionDeferralOverridden(partition, deferral.Reason, deferral.Until);
@@ -352,7 +355,7 @@ public partial class Observer
                 WarnAboutLegacyRetryStart(previousFailure);
                 coversRetryStart = CoversRetryStart(partition, context, previousFailure);
             }
-            var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart);
+            var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart, Definition.Type);
 
             // The epoch is an identity tag: a failure from a non-replay delivery never clears it.
             if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
@@ -745,7 +748,7 @@ public partial class Observer
     }
 
     RetryFailedPartitionRequest CreateRetryFailedPartitionRequest(FailedPartition failedPartition, bool usesDeferrals) =>
-        new(_observerKey, Definition.Type, failedPartition.Partition, failedPartition.EffectiveRetryStart, Definition.EventTypes)
+        new(_observerKey, Definition.Type, failedPartition.Partition, RetryStartOf(failedPartition), Definition.EventTypes)
         {
             ReaderScope = ReaderScope,
             EpisodeId = usesDeferrals ? failedPartition.Id : null,
@@ -779,6 +782,7 @@ public partial class Observer
             concludedJobs: null,
             maxJobsToDrop: RetryJobDropsAvailable,
             onJobsDropped: ConsumeRetryJobDrops,
+            stampBeforeStart: StoreLegacyRetryStart,
             isObsolete: IsObsolete,
             restoreRunningJob: job =>
             {
@@ -814,6 +818,26 @@ public partial class Observer
             var obsolete = candidate is RetryFailedPartitionRequest retry && IsObsoleteRetryStart(retry);
             excludedObsoleteJob |= obsolete;
             return obsolete;
+        }
+
+        // The first job then covers what an earlier version stored, so a later failure continues from there.
+        async Task<RetryFailedPartitionRequest> StoreLegacyRetryStart(RetryFailedPartitionRequest toStart)
+        {
+            await _alertMutationLock.WaitAsync();
+            try
+            {
+                if (!IsStillFailing(failedPartition) || RetryWakeupIdentity.For(failedPartition) != identity || !StampLegacyRetryStart(failedPartition)) return toStart;
+                var previous = identity;
+                identity = RetryWakeupIdentity.For(failedPartition);
+                tick?.Follow(previous, identity);
+                acquiredRequest = toStart with { RecoveryToken = failedPartition.RetryStart!.Token };
+                await WriteFailedPartitions();
+                return acquiredRequest;
+            }
+            finally
+            {
+                _alertMutationLock.Release();
+            }
         }
 
         Task RecordStartAttempt()

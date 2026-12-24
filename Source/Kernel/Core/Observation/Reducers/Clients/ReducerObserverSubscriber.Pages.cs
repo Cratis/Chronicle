@@ -117,7 +117,12 @@ public partial class ReducerObserverSubscriber
 
             var deliverWithin = context.RemainingDeliveryTime(_clock);
             var operations = partitions
-                .Select(_ => new ReduceOperation(_.Key, _.Events, _.InitialState) { DeliverWithin = deliverWithin, Origin = context.Origin })
+                .Select(_ => new ReduceOperation(_.Key, _.Events, _.InitialState)
+                {
+                    DeliverWithin = deliverWithin,
+                    Origin = context.Origin,
+                    TraceParent = context.TraceParent
+                })
                 .ToArray();
             var completions = operations.ToDictionary(_ => _.Partition, _ => new TaskCompletionSource<ReducerSubscriberResult>(TaskCreationOptions.RunContinuationsAsynchronously));
             try

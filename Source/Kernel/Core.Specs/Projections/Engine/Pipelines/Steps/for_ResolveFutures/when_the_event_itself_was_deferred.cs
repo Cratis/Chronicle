@@ -11,6 +11,6 @@ public class when_the_event_itself_was_deferred : given.a_resolve_futures_step
 
     async Task Because() => _result = await _step.Perform(_projection, _context);
 
-    [Fact] void should_not_call_the_futures_grain() => _projectionFutures.DidNotReceive().GetFutures();
+    [Fact] void should_not_call_the_futures_grain() => _projectionFutures.DidNotReceive().GetFuturesWithReferences();
     [Fact] void should_return_the_same_context() => _result.ShouldEqual(_context);
 }

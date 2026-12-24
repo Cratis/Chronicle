@@ -15,6 +15,12 @@ public class ProjectionFutureEntity
     /// </summary>
     public const int ParkedState = 1;
 
+    /// <summary>The <see cref="State"/> value of a pending reference.</summary>
+    internal const int PendingReferenceState = 2;
+
+    /// <summary>The <see cref="State"/> value of a parked reference.</summary>
+    internal const int ParkedReferenceState = 3;
+
     /// <summary>
     /// Gets or sets the unique identifier for the future.
     /// </summary>
@@ -25,6 +31,11 @@ public class ProjectionFutureEntity
     /// Gets or sets the projection identifier.
     /// </summary>
     public string ProjectionId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the event sequence a reference was read from. Null for futures that hold their event.
+    /// </summary>
+    public string? EventSequenceId { get; set; }
 
     /// <summary>
     /// Gets or sets the event sequence number.
@@ -106,4 +117,9 @@ public class ProjectionFutureEntity
     /// Gets or sets why the future was parked, when it is parked.
     /// </summary>
     public string? ParkReason { get; set; }
+
+    /// <summary>Gets whether a <see cref="State"/> value belongs to a future stored as a reference.</summary>
+    /// <param name="state">The stored state.</param>
+    /// <returns>True for a pending or parked reference.</returns>
+    internal static bool IsReference(int? state) => state is PendingReferenceState or ParkedReferenceState;
 }

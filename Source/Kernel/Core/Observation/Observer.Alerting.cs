@@ -95,6 +95,7 @@ public partial class Observer
         _ownerlessCatchUpTimer?.Dispose();
         _subscriptionRecoveryAfterLeaveTimer?.Dispose();
         _owedWakeTimer?.Dispose();
+        _ownerlessReplayTimer?.Dispose();
         GC.SuppressFinalize(this);
     }
 

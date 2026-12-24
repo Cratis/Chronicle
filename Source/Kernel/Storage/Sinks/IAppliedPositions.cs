@@ -3,12 +3,11 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.ReadModels;
 
 namespace Cratis.Chronicle.Storage.Sinks;
 
 /// <summary>
-/// Defines what a sink keeps to write a read model exactly once: the last event sequence number it applied for each partition.
+/// Defines what a sink keeps to write a read model exactly once: the last event sequence number it applied to one physical destination for each partition.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,25 +17,28 @@ namespace Cratis.Chronicle.Storage.Sinks;
 /// in, so a position it records is committed or rolled back together with the document.
 /// </para>
 /// <para>
+/// An implementation is also bound to the physical destination the document is written to, and holds only what was applied there.
+/// The same read model can have several destinations at a time, such as the live one, the one a replay builds and the one of a
+/// branch, and an event applied to one of them has not been applied to the others. The sink decides what identifies a destination.
+/// </para>
+/// <para>
 /// A sink that cannot make that guarantee must say so through <see cref="ISink.CanGuaranteeExactlyOnceWrites"/>.
 /// </para>
 /// </remarks>
 public interface IAppliedPositions
 {
     /// <summary>
-    /// Gets the last event sequence number applied for a partition of a read model.
+    /// Gets the last event sequence number applied for a partition.
     /// </summary>
-    /// <param name="readModel">The read model written.</param>
     /// <param name="partition">The partition (the event source) the events belong to.</param>
     /// <returns>The last applied <see cref="EventSequenceNumber"/>, or <see cref="EventSequenceNumber.Unavailable"/> when nothing was applied.</returns>
-    Task<EventSequenceNumber> Get(ReadModelIdentifier readModel, Key partition);
+    Task<EventSequenceNumber> Get(Key partition);
 
     /// <summary>
     /// Records that an event of a partition was applied. A position never moves backwards.
     /// </summary>
-    /// <param name="readModel">The read model written.</param>
     /// <param name="partition">The partition (the event source) the event belongs to.</param>
     /// <param name="eventSequenceNumber">The sequence number of the applied event.</param>
     /// <returns>Awaitable task.</returns>
-    Task Record(ReadModelIdentifier readModel, Key partition, EventSequenceNumber eventSequenceNumber);
+    Task Record(Key partition, EventSequenceNumber eventSequenceNumber);
 }

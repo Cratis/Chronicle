@@ -12,6 +12,8 @@ namespace Cratis.Chronicle.Storage.Sql.Cluster;
 /// <remarks>
 /// Goes through <see cref="IDatabase.Cluster"/>, so the cluster database is prepared exactly as on any other access:
 /// created only when storage may create it, in the configured schema, and as the resolved schema identity.
+/// Runs before the single-writer lease is taken, because it creates the lease table. Another kernel can hold the lease and
+/// be writing meanwhile, so migrations of the cluster database must stay additive.
 /// </remarks>
 /// <param name="database">The <see cref="IDatabase"/>.</param>
 public class ClusterDbContextMigrator(IDatabase database) : IStartupTask

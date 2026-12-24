@@ -28,7 +28,12 @@ public partial class Observer
     /// The failure text of a lost catch-up. It is stored with the failure and is what identifies it, so it must never change:
     /// failures stored with another text would become retryable, and a retry clears them without handling the missing events.
     /// </summary>
-    const string LostCatchUpReason = "The catch-up of this partition stopped and there is no reliable record of where it has to continue, so events may be missing. Replay the partition to handle all its events. Until then it can not be retried and its quarantine can not be cleared. If the observer can not be replayed, clearing all its failed partitions is the only way out, and the missing events are then never handled.";
+    internal const string LostCatchUpReason = "The catch-up of this partition stopped and there is no reliable record of where it has to continue, so events may be missing. For a reactor, replay the partition. For a projection or a reducer, replay the whole observer, because replaying one partition does not rebuild its read model. Until then it can not be retried and its quarantine can not be cleared. If the observer can not be replayed, clearing all its failed partitions is the only way out, and the missing events are then never handled.";
+
+    /// <summary>
+    /// The failure text of a replay that stopped partway. It identifies the failure like <see cref="LostCatchUpReason"/> and must never change either.
+    /// </summary>
+    internal const string InterruptedReplayReason = "The replay of this partition stopped before it was done and no job continues it, so events may be missing. For a reactor, replay the partition. For a projection or a reducer, replay the whole observer, because replaying one partition does not rebuild its read model. Until then it can not be retried and its quarantine can not be cleared. If the observer can not be replayed, clearing all its failed partitions is the only way out, and the missing events are then never handled.";
 
     /// <summary>
     /// The most holds settled in one go. Settling holds back live delivery, so the rest wait for the next pass.
@@ -104,7 +109,7 @@ public partial class Observer
     }
 
     /// <summary>
-    /// Checks whether a failure stands for a lost catch-up.
+    /// Checks whether a failure stands for a lost catch-up or an interrupted replay, which only a replay recovers.
     /// </summary>
     /// <param name="failure">The failure to check.</param>
     /// <returns>True when any attempt recorded it.</returns>
@@ -112,7 +117,7 @@ public partial class Observer
     /// A later attempt, such as one from a replay that failed, does not bring the missing events back.
     /// </remarks>
     static bool HasLostItsCatchUp(FailedPartition failure) =>
-        failure.Attempts.Any(_ => _.Messages.SequenceEqual([LostCatchUpReason]));
+        failure.Attempts.Any(_ => _.Messages.SequenceEqual([LostCatchUpReason]) || _.Messages.SequenceEqual([InterruptedReplayReason]));
 
     static PartitionClaim? PartitionCatchUpClaim(ObserverState state, Key partition) =>
         state.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionCatchUp);
@@ -418,6 +423,31 @@ public partial class Observer
         {
             logger.FailedReadingReplayJobForFailureWithoutPosition(exception, partition, jobId);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a failure that only a replay can recover, when a completed replay of the whole observer covered its partition.
+    /// </summary>
+    /// <param name="failure">The failure to resolve.</param>
+    /// <param name="replayedPartitions">The partitions the replay handled successfully, and how far.</param>
+    /// <param name="coversEveryEventType">Whether the replay read every event type the observer observes now.</param>
+    /// <param name="replayStartedAt">When the replay started.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The replay read the partition from its first event, so the failure needs no position. Events after what it handled
+    /// are caught up from the observer's own cursor, as for every other partition.
+    /// </remarks>
+    async Task ResolveFailureCoveredByFullReplay(FailedPartition failure, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, bool coversEveryEventType, DateTimeOffset replayStartedAt)
+    {
+        var lastAttempt = failure.LastAttempt;
+        var covered = coversEveryEventType &&
+            replayedPartitions.TryGetValue(failure.Partition, out var handledTo) && handledTo.IsActualValue &&
+            (!lastAttempt.SequenceNumber.IsActualValue || lastAttempt.SequenceNumber <= handledTo) &&
+            lastAttempt.Occurred <= replayStartedAt;
+        if (!covered || !await ResolveFailedPartition(failure.Partition, replayedFailure: (failure, lastAttempt)))
+        {
+            logger.PartitionNeedsAnotherFullReplay(failure.Partition);
         }
     }
 

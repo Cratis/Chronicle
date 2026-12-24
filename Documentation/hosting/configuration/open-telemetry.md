@@ -27,6 +27,8 @@ Telemetry is configured using standard OpenTelemetry environment variables:
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the receiver you want Chronicle to use. Chronicle adds the OTLP exporter for logs, traces and metrics only when an endpoint is configured for that signal: `OTEL_EXPORTER_OTLP_ENDPOINT`, the signal's own `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, or `OTEL_EXPORTER_OTLP:Endpoint` in configuration. With none of them set, the kernel exports nothing over OTLP.
 
+A signal's own endpoint takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`, and the configuration entry applies only when neither is set. With `http/protobuf`, a signal's own endpoint is used exactly as written, so include the path, for example `http://otel-collector:4318/v1/traces`. The other two are base addresses: the exporter adds `/v1/logs`, `/v1/traces` or `/v1/metrics`.
+
 ## Event source ids and log levels
 
 Before exporting traces, decide whether your backend should receive original event source ids. The kernel uses `Hashed` by default and .NET clients use `Raw`; choose `Raw` to keep the original id, `Hashed` for keyed correlation or `Omitted` to leave the id out. Apply the choice separately in the kernel and each client.
@@ -415,10 +417,14 @@ traces. Streaming calls can remain open for the lifetime of a client; tracing th
 long-running spans rather than useful delivery traces. Reactor and reducer registration is traced
 as a separate root operation, without the untraced stream request as its parent.
 
+For live reactor and reducer deliveries, the kernel passes the W3C trace parent of its own delivery span when that span is recorded. An instrumented .NET client uses it as the parent of its handling span, so the handler appears in the same trace without tracing the long-lived stream. Replay and catch-up jobs do not attach a delivery trace parent.
+
 Queue enqueue and dispatch operations do not create spans. Accepted, non-empty observer deliveries
 produce `cratis.chronicle.observer.handle` spans with `cratis.observer.id`, `cratis.eventstore.name`,
 `cratis.eventstore.namespace`, `cratis.eventsequence.id`, `cratis.observer.type`, and the numeric
-`cratis.event.count` tags.
+`cratis.event.count` tags. When one call delivers events for several partitions, that call has its own
+`cratis.chronicle.observer.deliver_page` span with the same tags, and the client's handling span is its
+child. Each partition still gets a `cratis.chronicle.observer.handle` span when its result is recorded.
 
 Kernel gRPC client instrumentation is disabled by default to reduce trace volume. To opt in, set
 `Cratis:Chronicle:Telemetry:GrpcClientTracing` to `true`. This example shows the full configuration

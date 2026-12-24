@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Logging;
 
@@ -21,6 +22,7 @@ namespace Cratis.Chronicle.Observation.States;
 /// <param name="eventSequenceId"><see cref="EventSequenceId"/> being observed.</param>
 /// <param name="definitionState">Persistent state <see cref="ObserverDefinition"/> for the observer.</param>
 /// <param name="eventSequence"><see cref="IEventSequence"/> for checking missed events.</param>
+/// <param name="storage"><see cref="IStorage"/> for finding out whose events were missed.</param>
 /// <param name="logger">Logger for logging.</param>
 public class Observing(
     IAppendedEventsQueues appendedEventsQueues,
@@ -29,12 +31,19 @@ public class Observing(
     EventSequenceId eventSequenceId,
     IPersistentState<ObserverDefinition> definitionState,
     IEventSequence eventSequence,
+    IStorage storage,
     ILogger<Observing> logger) : BaseObserverState
 {
     AppendedEventsQueueSubscription? _subscription;
 
     /// <inheritdoc/>
     public override ObserverRunningState RunningState => ObserverRunningState.Active;
+
+    /// <summary>
+    /// Gets a value indicating whether events were missed, or it could not be told, and routing has not taken over since. The
+    /// watchdog then has to check again.
+    /// </summary>
+    internal bool MissedEventsCheckOwed { get; private set; }
 
     /// <inheritdoc/>
     protected override IImmutableList<Type> AllowedTransitions => new[]
@@ -59,15 +68,18 @@ public class Observing(
     {
         using var scope = logger.BeginObservingScope(state, eventStore, @namespace, eventSequenceId);
         logger.Entering();
+        MissedEventsCheckOwed = false;
 
         logger.SubscribingToStream(state.NextEventSequenceNumber);
 
-        await SubscribeForLiveDelivery(state, await Observer.GetSubscription());
+        var subscription = await Observer.GetSubscription();
+        await SubscribeForLiveDelivery(state, subscription);
 
-        // Only check for missed events when there is no active catch-up in progress and no failed partitions.
+        // Only check for missed events when there is no active catch-up in progress.
         // When partitions are being caught up, the catch-up job handles historical events
         // while the queue subscription handles new events arriving in real time.
-        // When there are failed partitions, the retry-failed-partition job handles recovery.
+        // Events of failed partitions are left to their retry jobs, but one of another partition appended before the queue
+        // subscription has nobody else to tell about it (#7007).
         // An observer waking from a durable subscription reads and delivers what is waiting after its cursor itself, right after
         // it entered this state and with the queue subscription already taken, so it is not sent back to routing for it here.
         if (StateMachine is Observer observer)
@@ -80,21 +92,43 @@ public class Observing(
             }
         }
 
-        if (state.CatchingUpPartitions.Count == 0 && !await Observer.IsPreparingCatchup() && !await Observer.IsCatchUpBackedOff() && !await Observer.HasFailedPartitions())
+        if (state.CatchingUpPartitions.Count == 0 && !await Observer.IsPreparingCatchup() && !await Observer.IsCatchUpBackedOff() && await HasMissedEvents(state, subscription))
         {
-            var tailSequenceNumber = await eventSequence.GetTailSequenceNumber();
-            if (tailSequenceNumber.IsActualValue && state.NextEventSequenceNumber.IsActualValue && state.NextEventSequenceNumber <= tailSequenceNumber)
-            {
-                var nextUnhandled = await eventSequence.GetNextSequenceNumberGreaterOrEqualTo(state.NextEventSequenceNumber, definitionState.State.EventTypes);
-                if (nextUnhandled.Match(n => n.IsActualValue, _ => false))
-                {
-                    logger.EventsMissedAfterSubscription(state.NextEventSequenceNumber, tailSequenceNumber);
-                    await StateMachine.TransitionTo<Routing>();
-                }
-            }
+            await StateMachine.TransitionTo<Routing>();
         }
 
         return state;
+    }
+
+    /// <summary>
+    /// Finds out whether events a catch-up has to handle are waiting that the queue subscription does not deliver.
+    /// </summary>
+    /// <param name="state">The observer state.</param>
+    /// <param name="subscription">The active subscription.</param>
+    /// <returns>True if there are; false if there are none or if it cannot tell.</returns>
+    /// <remarks>
+    /// Only finding none settles the check. Otherwise <see cref="MissedEventsCheckOwed"/> stays set until the state is left, as
+    /// whatever was going to route the observer may fail before it does.
+    /// A lookup that finds nothing reports <see cref="GetSequenceNumberError.NotFound"/>. So does a sequence whose reserved name
+    /// keeps it from ever being written, which holds no events to miss. Any other error says nothing about the events.
+    /// </remarks>
+    internal async Task<bool> HasMissedEvents(ObserverState state, ObserverSubscription subscription)
+    {
+        bool? missed = false;
+        var tailSequenceNumber = await eventSequence.GetTailSequenceNumber();
+        if (tailSequenceNumber.IsActualValue && state.NextEventSequenceNumber.IsActualValue && state.NextEventSequenceNumber <= tailSequenceNumber)
+        {
+            var eventTypes = subscription.IsSubscribed ? subscription.EventTypes : EventTypeSet.From(definitionState.State.EventTypes);
+            var nextUnhandled = await eventSequence.GetNextSequenceNumberGreaterOrEqualTo(state.NextEventSequenceNumber, eventTypes.ToList());
+            missed = nextUnhandled.Match<bool?>(n => n.IsActualValue, error => error == GetSequenceNumberError.NotFound ? false : null);
+            if (missed is true) missed = await AreMissedEventsForCatchUp(state, eventTypes);
+        }
+
+        MissedEventsCheckOwed = missed is not false;
+        if (missed is not true) return false;
+
+        logger.EventsMissedAfterSubscription(state.NextEventSequenceNumber, tailSequenceNumber);
+        return true;
     }
 
     /// <summary>
@@ -137,7 +171,26 @@ public class Observing(
     /// <inheritdoc/>
     protected override async Task<ObserverState> Leave(ObserverState state)
     {
+        MissedEventsCheckOwed = false;
         await LeaveQueue();
         return state;
+    }
+
+    async Task<bool?> AreMissedEventsForCatchUp(ObserverState state, EventTypeSet eventTypes)
+    {
+        if (!await Observer.HasFailedPartitions()) return true;
+
+        try
+        {
+            var key = new ObserverKey(state.Identifier, eventStore, @namespace, eventSequenceId);
+            return await HealthyPartitions.HaveEventsFrom(state.NextEventSequenceNumber, Observer, storage, key, ObserverReaderScope.For(state.SubscribesToAllEvents, eventTypes));
+        }
+        catch (Exception exception)
+        {
+            // Routing assumes there is work when it cannot tell. Doing so here would route back and forth, so the check stays
+            // owed and the watchdog repeats it.
+            logger.CouldNotDetermineMissedEvents(exception);
+            return null;
+        }
     }
 }

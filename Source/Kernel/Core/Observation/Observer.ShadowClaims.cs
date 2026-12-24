@@ -37,10 +37,11 @@ public partial class Observer
 
     void ShadowRestoreFailed(Exception exception)
     {
-        // Acceptable while claims are a shadow; the enforcing increment must not start from an empty ledger (DR0018).
-        // A ledger started over issues epochs from the beginning again, which a stale job may carry: stamp none of them.
-        _shadowClaims = new();
+        // Keep every claim that can be read: it is what tells routing that a replay hold must be settled, and which job
+        // owned it. The record is still incomplete, so no epoch is stamped on new work until it is restored as a whole.
         _claimsTrusted = false;
+        _shadowClaims = new();
+        _shadowClaims = ShadowClaimLedger.RestoreReadable(State.PartitionClaims, State.ObserverWideClaim, State.OwnershipRevision);
         logger.ShadowClaimsRestoreFailed(_observerId, exception);
     }
 

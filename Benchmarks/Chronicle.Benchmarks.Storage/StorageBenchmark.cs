@@ -4,7 +4,9 @@
 using System.Diagnostics;
 using BenchmarkDotNet.Attributes;
 using Cratis.Chronicle.Benchmarks.Storage.Hosts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Benchmarks.Storage;
 
@@ -39,7 +41,8 @@ public abstract class StorageBenchmark
         {
             RunBudget.Current.ThrowIfExpired();
             var size = (int)Math.Min(batch, (ulong)count - first);
-            var result = await storage.AppendMany(Enumerable.Range(0, size).Select(offset => BenchmarkEvents.ToAppend(first + (ulong)offset, Profile.PayloadBytes)));
+            var events = Enumerable.Range(0, size).Select(offset => BenchmarkEvents.ToAppend(first + (ulong)offset, Profile.PayloadBytes)).ToArray();
+            var result = first == 0 ? await AppendFirstBatch(storage, events) : await storage.AppendMany(events);
             if (!result.IsSuccess) throw new InvalidOperationException($"Seeding failed at {first}.");
         }
     }
@@ -102,6 +105,31 @@ public abstract class StorageBenchmark
         {
             Measurements.Record(key, InvocationRecord.Failure);
             throw;
+        }
+    }
+
+    /// <summary>Appends the batch that brings a sequence into existence.</summary>
+    /// <param name="storage">The storage.</param>
+    /// <param name="events">The events.</param>
+    /// <returns>The append result.</returns>
+    /// <remarks>
+    /// MongoDB refuses a transaction whose snapshot is older than the collection it writes to, which happens right
+    /// after the collection is created. Nothing was committed, so the same batch is appended again.
+    /// </remarks>
+    static async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendFirstBatch(IEventSequenceStorage storage, EventToAppendToStorage[] events)
+    {
+        const int maxAttempts = 50;
+        for (var attempt = 1; ; attempt++)
+        {
+            RunBudget.Current.ThrowIfExpired();
+            try
+            {
+                return await storage.AppendMany(events);
+            }
+            catch (EventsNotCommitted) when (attempt < maxAttempts)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+            }
         }
     }
 }

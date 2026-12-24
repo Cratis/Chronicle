@@ -27,7 +27,7 @@ Rolling upgrades are supported from 19.111 onward, except that SQL Server storag
 
 While nodes are being replaced, nodes of the old version and of the new one form one Orleans cluster and call each other's grains. That only works when the new version still serves every grain call the old version makes. When it does not, the first new node stops during startup, and the rollout stalls with the old nodes still running.
 
-Check the release notes for your source and target versions before using this table. Compatibility exceptions require a stop-all upgrade even within one major version. The current compatibility waiver names `v19.123.0`: job and job-step identifiers moved from `Cratis.Orleans` to `Cratis.Choreography`, changing grain wire identities. Let running jobs settle before upgrading from that release, then stop all nodes before starting the new version. The waivers also name `v19.187.0`, `v19.188.0` and `v19.189.0`: kernel grain payloads moved to generated Orleans serializers, client reactors and reducers stopped being grains, and several observer, queue and projection-manager grain methods changed signature. Stop all nodes before upgrading from those releases to the next one.
+Check the release notes for your source and target versions before using this table. Compatibility exceptions require a stop-all upgrade even within one major version. The current compatibility waiver names `v19.123.0`: job and job-step identifiers moved from `Cratis.Orleans` to `Cratis.Choreography`, changing grain wire identities. Let running jobs settle before upgrading from that release, then stop all nodes before starting the new version. The waivers also name `v19.187.0`, `v19.188.0` and `v19.189.0`: kernel grain payloads moved to generated Orleans serializers, client reactors and reducers stopped being grains, and several observer, queue and projection-manager grain methods changed signature. Stop all nodes before upgrading from those releases to the next one. A release can also need a stop-all upgrade because of what it stores: see [read models written exactly once to SQL](#read-models-written-exactly-once-to-sql).
 
 For releases without a compatibility exception, use this table:
 
@@ -60,6 +60,27 @@ Startup step 'DiscoverAndRegisterKernelProjections' failed because a silo in thi
 ```
 
 The exception beneath it is a `TypeLoadException` such as `Unable to resolve type alias "("inv",[Orleans.Runtime.GrainReference],[Cratis.Chronicle.Projections.IProjectionsManager,Cratis.Chronicle.Core],"F436C56F")"`. Versions before 19.107.0 show only the exception. Either way, roll back the new node, then stop every node and start the new version.
+
+### Read models written exactly once to SQL
+
+This applies to read models in a SQL sink: PostgreSQL, SQL Server or SQLite. The sink decides, not the store the kernel uses. A SQL sink on a kernel that stores events in MongoDB is affected. A MongoDB sink is not, also when the kernel stores events in SQL.
+
+When events from several event sources update the same read model, Chronicle records which events it has applied, so that an event delivered again is not applied twice. The release that introduces this change records it for each SQL table instead of for each read model, and does not use the records of earlier releases. Stop every node for the upgrade, and for a rollback: an older node promotes a replay without moving the new records.
+
+- **Before the upgrade**, let open replays finish and stop every node cleanly. The upgrade does not make a read model skip an event. Any event from before the upgrade that is delivered again can be applied twice, so a value can be too high until you replay the projection. A clean stop makes this unlikely.
+- **Before a rollback**, let open replays finish. If one cannot finish, [delete its replay job](../jobs/index.mdx#stop-resume-and-delete) before you stop the nodes, and start the replay again on the older release. Otherwise the older release resumes it. The older release does not see the new records, so an event delivered again after the rollback can also be applied twice.
+- **After a rollback**, let every replay finish before upgrading again. Releases before 19.269.0 delete the read model before its records, so an interrupted replay can leave records behind without the read model. If a replay was resumed on the older release, or interrupted on a release before 19.269.0, replay that projection after the next upgrade. Otherwise its read model can miss events that are delivered again.
+
+#### Long container names on PostgreSQL
+
+PostgreSQL limits table names to 63 bytes. The same release gives names that do not fit a new form, described in [read models](configuration/read-models.md#what-a-revert-container-is). SQL Server and SQLite keep the full names.
+
+- **Replays on the older release.** Do not replay a read model whose container name is longer than 56 bytes on the older release, whether or not you have upgraded before. The replay never finishes, and the read model gets no new events from then on. Its table keeps the values from before the replay. Deleting the replay job or restarting the older release does not solve it. Upgrade instead: the newer release starts the replay again by itself, and the read model catches up. Then drop the empty `replay-` table that the older release left behind.
+- **Upgrade with an open replay.** A read model whose container name is longer than 56 bytes now rebuilds in a differently named table. A replay job of it that was still running before the upgrade is not resumed or promoted, and is held. Delete the job, then start the replay again. A leftover table with the old name is not used. Drop it only when no replay is open and it is not a read model's own table.
+- **Backups after a rollback.** When the container name is longer than 39 bytes, the older release does not find the backups that the newer release made. Its retention removes the occurrence record but leaves the table, and a later upgrade does not remove it either. Drop such a table yourself when you no longer need it.
+- **Container names of 63 bytes or more.** The older release shortens the backup name to the name of the live table. The newer release records a claim that makes the older release skip that table during retention, so you do not need to raise `replayedVersionsToKeep` for replays the newer release completed. The older release still cannot replay such a read model. It also refuses a replay whose backup name shortens to a claimed table of another read model. Replay these read models after the next upgrade.
+- **Tables without a claim.** A claim exists only when the newer release completed a replay that reaches the table. A read model added after that replay has none, so the older release can remove its table during retention if a shortened backup name matches it. If you have such a read model, raise `replayedVersionsToKeep` in the configuration of the older release before the rollback.
+- **Removing a claimed table after rollback.** The older release also skips claimed read model tables when removing a branch, and refuses to discard a rehearsal if that would remove a claimed table. A leftover table still holds its data. After confirming that nothing uses the table and you no longer need its data, drop it by hand.
 
 ## Roll out administrator authorization
 
@@ -102,6 +123,16 @@ updated neither host this grain nor call it, so a connection id opened on such a
 reservation. Until every node is updated, the cluster-wide reservation is therefore incomplete, and each
 node still applies its own local connection ownership. Once the last older node is replaced, the
 reservation covers every connection. No action is needed beyond completing the rollout.
+
+## Projection futures
+
+During a mixed-version upgrade, deferred projection events still use the old format, which can retain released `[PII]` and `[Encrypted]` values. New projection futures start using event references only after every active silo reports a release at or above the projection-future compatibility floor. The silos can run different releases, so later rolling upgrades keep using references. The release does not rewrite existing futures, and you can upgrade one node at a time.
+
+Once the cluster stores a reference, do not downgrade below the floor while references are pending or parked. An older release cannot resolve them. If a downgrade leaves references unresolved, upgrade the full cluster again or replay the affected projection on the older release to rebuild its state from the event sequence.
+
+Do not start a node with an older release after the whole cluster has been upgraded, because that is a downgrade too. While the older node is active, the other nodes store new projection futures in the old format again. They still resolve the references that are already stored, but the older node does not see them. If the older node handles the parent event, the waiting child is added at the next event for that read model on an upgraded node, or when the projection is replayed.
+
+Chronicle reads the referenced event again when it resolves a reference. If the event cannot be found, or the projection has moved to another event sequence since the reference was stored, the reference stays pending and Chronicle logs a warning with the future, its sequence number and the projection. After a failed read, Chronicle tries again when an event that can create the parent arrives, or when an event arrives a minute or more after the failed read. If the read failed while Chronicle handled an event that can create the parent, it tries again on the next event. A reference to a redacted event is removed.
 
 ## Know what a starting node does
 

@@ -12,6 +12,7 @@ public abstract partial class UniqueConstraintsStorageV2SqlContract : UniqueCons
 {
     protected string _connectionString;
     protected int _optionsCreated;
+    protected readonly given.V2TransientFailure _failure = new();
     readonly given.V2Interleaving _interleaving = new();
 
     protected abstract Task<string> CreateDatabase();
@@ -29,7 +30,7 @@ public abstract partial class UniqueConstraintsStorageV2SqlContract : UniqueCons
     protected IUniqueConstraintsStorageV2 Handle(string sequence = "log", string? connectionString = null) => new UniqueConstraintsStorageV2(sequence, () =>
     {
         Interlocked.Increment(ref _optionsCreated);
-        return Configure(new DbContextOptionsBuilder(), connectionString ?? _connectionString).WithoutServiceProviderCaching().AddInterceptors(_interleaving, _interleaving.Commands).Options;
+        return Configure(new DbContextOptionsBuilder(), connectionString ?? _connectionString).WithoutServiceProviderCaching().AddInterceptors(_interleaving, _interleaving.Commands, _failure).Options;
     });
 
     protected override Task<IUniqueConstraintsStorageV2> ReopenStorage() => Task.FromResult(Handle());

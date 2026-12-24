@@ -56,6 +56,7 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="clusterReleases">The <see cref="IClusterReleases"/> that tells whether every silo of the cluster supports dormant observers.</param>
 /// <param name="supervisor">The <see cref="ISiloSupervisor"/> running the watchdog and the checks after a silo departure for the observers resident on the silo.</param>
 /// <param name="catchUpAdmission">The <see cref="ICatchUpAdmission"/> limiting how many catch-up jobs run at once; without one they are not limited.</param>
+/// <param name="observerServiceClient">The <see cref="IObserverServiceClient"/> reaching every silo when an ownerless replay is settled; without one such a replay keeps its hold.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ObserverState)]
 [ObserverPlacement]
 public partial class Observer(
@@ -78,7 +79,8 @@ public partial class Observer(
     IObserverGauges? observerGauges = null,
     IClusterReleases? clusterReleases = null,
     ISiloSupervisor? supervisor = null,
-    ICatchUpAdmission? catchUpAdmission = null) : StateMachine<ObserverState>, IObserver, IObserverDevelopmentReset, IRemindable, IDisposable
+    ICatchUpAdmission? catchUpAdmission = null,
+    IObserverServiceClient? observerServiceClient = null) : StateMachine<ObserverState>, IObserver, IObserverDevelopmentReset, IRemindable, IDisposable
 {
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly HashSet<JobId> _concludedCatchUpJobs = [];
@@ -605,7 +607,11 @@ public partial class Observer(
             _eventSequence,
             storage,
             CurrentPartitionHoldsVersion,
-            loggerFactory.CreateLogger<Routing>()),
+            loggerFactory.CreateLogger<Routing>(),
+            ScheduleOwnerlessReplayRepair)
+        {
+            HasUnconfirmedReplayStart = HasUnconfirmedReplayStart
+        },
 
         new Replay(
             _observerKey,
@@ -633,6 +639,7 @@ public partial class Observer(
             _observerKey.EventSequenceId,
             observerDefinition,
             _eventSequence,
+            storage,
             loggerFactory.CreateLogger<Observing>())
     }.ToImmutableList();
 
@@ -653,7 +660,7 @@ public partial class Observer(
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
         await PauseJobs();
-        await TransitionTo<Disconnected>();
+        await DisconnectAfterStateLeave();
         await PersistForgottenDurableSubscription();
         if (wasHeldByClient) await RecordSeenByClient(force: true);
     }
@@ -719,6 +726,15 @@ public partial class Observer(
             // Served by something that is not a connected client instance (a webhook, for example), so a connection
             // identifier says nothing about it. Only the registration that connection superseded can go.
             LogClientDisconnected(connectionId, "not served by a connected client, dropping any superseded registration");
+            DropSupersededRegistration(connectionId);
+            return;
+        }
+
+        if (!_subscription.IsSubscribed && OwesPromotion)
+        {
+            // Nobody holds the observer until the owed promotion runs, and unsubscribing would forget every standby. The
+            // promotion unsubscribes the observer itself when no standby is left (#7151).
+            LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
             DropSupersededRegistration(connectionId);
             return;
         }
@@ -870,6 +886,8 @@ public partial class Observer(
     /// <inheritdoc/>
     protected override async Task OnBeforeEnteringState(IState<ObserverState> state)
     {
+        // Choreography clears its leaving flag after OnAfterLeavingState returns, not inside that hook.
+        CompleteStateLeave();
         ResetRecoveryFlagsForEntering(state);
         _isQuarantined = state is QuarantinedObserver;
         if (state is BaseObserverState { RunningState: not ObserverRunningState.Active }) InvalidateLagGauge();
@@ -1015,7 +1033,12 @@ public partial class Observer(
             }
             else if (reason.ReasonCode != DeactivationReasonCode.ShuttingDown && !IsReleasedAsIdle && !keepsSubscription)
             {
-                ForgetDurableSubscription();
+                // An observer that still owes itself to a standby keeps the record that names it for the next activation.
+                if (!OwesPromotion || _subscription.IsSubscribed)
+                {
+                    ForgetDurableSubscription();
+                }
+
                 await TransitionTo<Disconnected>();
                 await PersistForgottenDurableSubscription();
                 await base.OnDeactivateAsync(reason, cancellationToken);
@@ -1047,6 +1070,11 @@ public partial class Observer(
         {
             _retryRecoveryAfterQuarantine = false;
             _owedRecoveryAttempts = 0;
+        }
+
+        if (state is States.Replay)
+        {
+            _lastQueueRejoin = null;
         }
     }
 

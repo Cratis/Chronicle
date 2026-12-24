@@ -2,10 +2,10 @@
 # Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 # Detect hot-core changes on every PR push; fail the gate until requested integration passes
-# for the head commit. A pull request that already carries run-integration runs Requested Integration
-# in this same run (job `requested`), so the gate reads its verdict through `needs` without polling.
-# The refresh workflow still re-runs the gate when the evidence arrives from another run (a label added
-# after the push, or the ordinary build's specs) without another push.
+# for the head commit. A push to, or a reopening of, a pull request that carries run-integration runs
+# Requested Integration in this same run (job `requested`), so the gate reads its verdict through `needs`
+# without polling. The refresh workflow still re-runs the gate when the evidence arrives from another run
+# (a label set when or after the pull request was opened, or the ordinary build's specs) without another push.
 # This workflow has no paths filter so detection covers documentation-only PRs too.
 
 name: Hot Core Gate
@@ -259,8 +259,10 @@ jobs:
   # Same-run requested integration for pull requests that already carry the label. It runs in parallel
   # with detect and reports a proven verdict the gate reads below. Label-after-push and fork pull requests
   # do not reach it; the standalone Requested Integration workflow and the refresh keep covering them.
+  # Opening does not reach it either: GitHub also sends a labeled event for each label a pull request is
+  # opened with, so that event starts integration and a second start here would cancel it or be cancelled.
   requested:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'run-integration')
+    if: github.event_name == 'pull_request' && github.event.action != 'opened' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'run-integration')
     # Same permissions as the standalone caller: the called build pushes the image consumed by its shards.
     permissions:
       contents: read
@@ -282,7 +284,7 @@ jobs:
       actions: read
 
     steps:
-      # Re-run-failed-jobs reuses detect's outputs and re-evaluates evidence in this job.
+      # The refresh re-runs only this job: it reuses the outputs of detect and requested, and re-evaluates evidence.
       # needs.requested holds the same-run verdict until the called workflow finishes; skipped means not requested.
       # Exact-head ordinary specs keep only the existing bounded wait. Out-of-run Requested Integration
       # and exhausted specs waits return a notice and non-zero (never a pending success), without polling
