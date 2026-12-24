@@ -10,6 +10,7 @@ using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.Identities;
 using Cratis.Chronicle.Storage.ScheduledAppends;
 using Cratis.Chronicle.Storage.Sql.EventStores.ScheduledAppends;
+using Cratis.Monads;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -107,6 +108,27 @@ public abstract class a_server_storage_with_schedules(Func<Task<string>> createD
         DateTimeOffset.UtcNow,
         new ExpandoObject(),
         EventHash.NotSet);
+
+    protected Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> AppendOne(params NamedTag[] tags)
+    {
+        var @event = EventAt(0);
+        return _storage.Append(
+            @event.SequenceNumber,
+            @event.EventSourceType,
+            @event.EventSourceId,
+            @event.EventStreamType,
+            @event.EventStreamId,
+            @event.EventType,
+            @event.CorrelationId,
+            @event.Causation,
+            @event.CausedByChain,
+            @event.Tags,
+            @event.Occurred,
+            new Dictionary<EventTypeGeneration, ExpandoObject> { [EventTypeGeneration.First] = new() },
+            new Dictionary<EventTypeGeneration, EventHash>(),
+            null,
+            tags);
+    }
 
     Task<DbContextScope<EventSequenceDbContext>> OpenScope() =>
         Task.FromResult(new DbContextScope<EventSequenceDbContext>(CreateContext(), () => { }));

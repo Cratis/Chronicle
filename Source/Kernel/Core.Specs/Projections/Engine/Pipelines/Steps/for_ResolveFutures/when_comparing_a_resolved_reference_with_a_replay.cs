@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Projections.for_ProjectionFutures.given;
 using Cratis.Chronicle.Releases;
-using Cratis.Chronicle.Storage.EventSequences;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;
 
@@ -65,14 +64,4 @@ public class when_comparing_a_resolved_reference_with_a_replay : given.deferred_
         name = _erased == "name" ? string.Empty : "Child",
         email = "child@example.com"
     }) with { ErasedProperties = _erased is null ? [] : [_erased] };
-
-    static async Task Append(DeferredChildRun run, AppendedEvent @event)
-    {
-        var context = @event.Context;
-        var result = await run.EventLog.AppendMany(
-        [
-            new EventToAppendToStorage(context.SequenceNumber, EventSourceType.Default, context.EventSourceId, EventStreamType.All, EventStreamId.Default, context.EventType, CorrelationId.New(), [], [], [], DateTimeOffset.UnixEpoch, @event.Content, EventHash.NotSet)
-        ]);
-        result.TryGetResult(out _).ShouldBeTrue();
-    }
 }
