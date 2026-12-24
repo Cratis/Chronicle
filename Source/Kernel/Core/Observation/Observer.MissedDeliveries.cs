@@ -141,9 +141,11 @@ public partial class Observer
     async Task ForgetUndeliverableHeldBackRange(Key partition, EventSequenceNumber from, (EventSequenceNumber First, EventSequenceNumber Last)? heldBack)
     {
         if (heldBack is not { } range || !_heldBackDeliveries.TryGetValue(partition, out var current) || current.First != range.First) return;
-        var hasEarlier = _missedDeliveries.TryGetValue(partition, out var earlier) && earlier < from;
+        var queued = _missedDeliveries.GetValueOrDefault(partition, from);
         CompleteHeldBackDelivery(partition, range.Last);
-        if (hasEarlier) QueueMissedDelivery(partition, earlier);
+
+        // Storage was not asked about anything before the position it was asked from.
+        if (queued < from) QueueMissedDelivery(partition, queued);
         if (!CannotWriteState()) await WriteStateAsync();
     }
 
