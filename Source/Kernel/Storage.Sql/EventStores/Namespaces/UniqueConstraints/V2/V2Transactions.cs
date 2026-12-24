@@ -33,10 +33,10 @@ static class V2Transactions
             await using var transaction = await Begin(context, token);
             return await work(context, Commit, token);
 
-            Task Commit()
+            async Task Commit()
             {
                 token.ThrowIfCancellationRequested();
-                return commit.Send(transaction);
+                await commit.Send(transaction);
             }
         }
     }
