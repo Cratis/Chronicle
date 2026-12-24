@@ -16,14 +16,19 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 public static class SubscriptionsManagerContext
 {
     /// <summary>
-    /// Adds the storage the manager uses to find the event stores that subscribe to its own.
+    /// The event stores the managers under specification subscribe to. A source must be registered to be observed.
+    /// </summary>
+    static readonly EventStoreName[] _sources = ["Source", "Admin", "FormerSource", "Lobby", "Other", "Studio", "StudioAdmin", "producer"];
+
+    /// <summary>
+    /// Adds storage in which the event stores used as sources are registered.
     /// </summary>
     /// <param name="silo">The <see cref="TestKitSilo"/>.</param>
     /// <returns>The <see cref="IStorage"/> that was added.</returns>
     public static IStorage AddEventStoreStorage(this TestKitSilo silo)
     {
         var storage = Substitute.For<IStorage>();
-        storage.GetEventStores().Returns(_ => Task.FromResult<IEnumerable<EventStoreName>>([]));
+        storage.GetEventStores().Returns(_ => Task.FromResult<IEnumerable<EventStoreName>>(_sources));
         silo.AddService(storage);
         return storage;
     }
