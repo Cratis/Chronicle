@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_getting_the_last_handled_position;
