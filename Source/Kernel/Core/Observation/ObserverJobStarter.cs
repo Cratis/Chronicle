@@ -209,6 +209,9 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         if (StampBeforeStart is not null)
         {
             request = await StampBeforeStart(request);
+
+            // Storing the stamp was awaited, so the observer may have moved on since the last check.
+            if (CanStart?.Invoke() == false) return JobId.NotSet;
         }
 
         var startResult = await JobsManager.Start<TJob, TRequest>(request);

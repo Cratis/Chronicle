@@ -20,6 +20,7 @@ public class a_coordinator : Specification
     protected List<ReindexConstraintsRequest> _started;
     protected JobId _startedJob;
     protected bool _jobsCannotBeRead;
+    protected int _definitionReads;
 
     void Establish()
     {
@@ -37,7 +38,11 @@ public class a_coordinator : Specification
             () => Task.FromResult<Catch<IImmutableList<JobState>>>(_jobsCannotBeRead
                 ? new InvalidOperationException("The jobs cannot be read")
                 : _jobs.ToImmutableList()),
-            () => Task.FromResult<IEnumerable<IConstraintDefinition>>(_definitions),
+            () =>
+            {
+                _definitionReads++;
+                return Task.FromResult<IEnumerable<IConstraintDefinition>>(_definitions);
+            },
             NullLogger.Instance);
     }
 

@@ -108,6 +108,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Older failed attempts may be missing for partition {Partition}. Retry starts at the earliest retained position; replay the partition if events were skipped")]
     internal static partial void LegacyRetryStartMayBeIncomplete(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} of observer {ObserverId} failed before the upgrade, and an earlier event may be missing from its read model. The retry starts at {SequenceNumber}, so events are not applied twice. Replay the whole observer to be sure that the read model is right")]
+    internal static partial void LegacyFailureMayMissEvents(this ILogger<Observer> logger, ObserverId observerId, Key partition, EventSequenceNumber sequenceNumber);
+
     [LoggerMessage(LogLevel.Warning, "Skipping recovery of partition {Partition} — already exceeded max retry attempts ({AttemptCount}/{MaxRetryAttempts}). Partition requires manual intervention or server restart to retry")]
     internal static partial void SkippingRecoveryMaxAttemptsExceeded(this ILogger<Observer> logger, Key partition, int attemptCount, int maxRetryAttempts);
 
@@ -252,11 +255,17 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "The replay did not prove coverage of the current failure for partition {Partition}. The partition stays failed and needs another full replay")]
     internal static partial void PartitionNeedsAnotherFullReplay(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} was replayed but stays failed, because events it missed earlier can be absent from its read model and replaying one partition does not rebuild it. Replay the whole observer to clear the failure")]
+    internal static partial void PartitionNeedsReplayOfTheWholeObserver(this ILogger<Observer> logger, Key partition);
+
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is not starting catch up job because it is a failing partition")]
     internal static partial void PartitionToCatchUpIsFailing(this ILogger<Observer> logger, Key partition);
 
     [LoggerMessage(LogLevel.Warning, "While evaluating whether Partition {Partition} needs catchup the last handled event was unavailable. This could indicate that the event sequence is in a broken state")]
     internal static partial void LastHandledEventForPartitionUnavailable(this ILogger<Observer> logger, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "Could not look up the events of the registered event types while evaluating whether Partition {Partition} needs catchup")]
+    internal static partial void CouldNotLookUpRegisteredEventsForPartitionCatchUp(this ILogger<Observer> logger, Exception exception, Key partition);
 
     [LoggerMessage(LogLevel.Debug, "Last handled event reported is not an actual value")]
     internal static partial void LastHandledEventIsNotActualValue(this ILogger<Observer> logger);

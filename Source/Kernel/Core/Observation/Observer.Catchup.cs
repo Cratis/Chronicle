@@ -207,7 +207,9 @@ public partial class Observer
         if (!await DrainCatchUpPartitionReplay(partition, through.IsActualValue ? through.Next() : EventSequenceNumber.First))
         {
             await WriteStateAsync();
-            await StartCatchupJobIfNeeded(partition, through);
+
+            // A catch-up from the first event that read nothing has no position to report, but an event may have been held back while it ran.
+            await StartCatchupJobIfNeeded(partition, through, fromStartWhenNothingRead: true);
         }
         EvaluateSuspectedSkips();
     }
@@ -929,7 +931,10 @@ public partial class Observer
             return;
         }
         Skips.ProbedFrom(partition, fromSequenceNumber);
+        var heldBack = HeldBackRangeFrom(partition, fromSequenceNumber);
         var needCatchupResult = await NeedsCatchup(partition, fromSequenceNumber);
+        var foundNothing = needCatchupResult.Match(needCatchup => !needCatchup, error => error == GetSequenceNumberError.NotFound);
+        if (foundNothing) await ForgetUndeliverableHeldBackRange(partition, fromSequenceNumber, heldBack);
         await needCatchupResult.Match(
             needCatchup => needCatchup
                 ? StartCatchupJob(partition, fromSequenceNumber)
@@ -1048,11 +1053,44 @@ public partial class Observer
         }
     }
 
+    /// <summary>
+    /// Checks whether a partition has events from a position on that a catch-up job would deliver.
+    /// </summary>
+    /// <param name="partition">The partition to check.</param>
+    /// <param name="fromSequenceNumber">The position to look from.</param>
+    /// <returns>Whether there is anything to catch up, or the error from looking.</returns>
+    /// <remarks>
+    /// An observer of all events is subscribed without event types, which matches every stored event. Its jobs read the
+    /// registered event types, and a redacted event has none of them. Looking for more than the jobs read would start a
+    /// job that reads nothing, which looks again and starts the next one, without end.
+    /// </remarks>
     async Task<Result<bool, GetSequenceNumberError>> NeedsCatchup(Key partition, EventSequenceNumber fromSequenceNumber)
     {
-        var nextSequenceNumber = await _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(fromSequenceNumber, _subscription.EventTypes, partition);
-        return nextSequenceNumber.Match<Result<bool, GetSequenceNumberError>>(
-            number => number.IsActualValue,
-            error => error);
+        var next = await NextEventFrom(partition, fromSequenceNumber, _subscription.EventTypes);
+        if (!State.SubscribesToAllEvents || !next.TryGetResult(out var first) || !first.IsActualValue) return IsAnythingLeft(next);
+
+        try
+        {
+            next = await NextEventFrom(partition, fromSequenceNumber, await GetEventTypes());
+            if (next.TryGetError(out var error) && error != GetSequenceNumberError.NotFound) return error;
+            if (next.TryGetResult(out var firstOfKnownType) && firstOfKnownType == first) return true;
+
+            // The first event is redacted, or its type was registered on another silo a moment ago and the list held here is
+            // older. The job reads with the same list and would pass over that event, even when an event of a known type comes
+            // after it. Reloading affects the whole event store, so it is kept for this case.
+            storage.GetEventStore(_observerKey.EventStore).EventTypes.Invalidate(EventTypeId.Unknown);
+            return IsAnythingLeft(await NextEventFrom(partition, fromSequenceNumber, await GetEventTypes()));
+        }
+        catch (Exception exception)
+        {
+            logger.CouldNotLookUpRegisteredEventsForPartitionCatchUp(exception, partition);
+            return GetSequenceNumberError.StorageError;
+        }
+
+        static Result<bool, GetSequenceNumberError> IsAnythingLeft(Result<EventSequenceNumber, GetSequenceNumberError> lookup) =>
+            lookup.Match<Result<bool, GetSequenceNumberError>>(number => number.IsActualValue, error => error);
     }
+
+    Task<Result<EventSequenceNumber, GetSequenceNumberError>> NextEventFrom(Key partition, EventSequenceNumber fromSequenceNumber, IEnumerable<EventType> eventTypes) =>
+        _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(fromSequenceNumber, eventTypes, partition);
 }

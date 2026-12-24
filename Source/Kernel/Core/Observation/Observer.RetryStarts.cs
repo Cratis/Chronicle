@@ -52,9 +52,9 @@ public partial class Observer
     /// <param name="retryStart">The event sequence number the retry started from.</param>
     /// <param name="recoveryToken">The token the retry holds, or null for a retry stored by an earlier version.</param>
     /// <returns>True if the retry covers every event the failure still has to handle.</returns>
-    static bool CoversRetryStart(FailedPartition failure, EventSequenceNumber retryStart, Guid? recoveryToken) =>
+    bool CoversRetryStart(FailedPartition failure, EventSequenceNumber retryStart, Guid? recoveryToken) =>
         recoveryToken == failure.RetryStart?.Token &&
-        (recoveryToken is not null || retryStart <= failure.EffectiveRetryStart);
+        (recoveryToken is not null || retryStart <= RetryStartOf(failure));
 
     bool CoversRetryStart(Key partition, PartitionFailureContext context, FailedPartition failure)
     {
@@ -83,18 +83,67 @@ public partial class Observer
 
     bool ReplayCanClearRetryStart(FailedPartition failure, EventSequenceNumber handledTo, HashSet<EventTypeId> replayedEventTypes, bool replayedWildcard)
     {
-        var retryStart = failure.EffectiveRetryStart;
+        var retryStart = RetryStartOf(failure);
         return retryStart <= handledTo &&
             (replayedWildcard || retryStart == failure.LastAttempt.SequenceNumber ||
                 (!ReaderScope.IsWildcard && Definition.EventTypes.All(type => replayedEventTypes.Contains(type.Id))));
     }
 
+    EventSequenceNumber RetryStartOf(FailedPartition failure) => failure.GetRetryStartFor(Definition.Type);
+
+    /// <summary>
+    /// Gives a failure stored by an earlier version the start and token its next retry covers.
+    /// </summary>
+    /// <param name="failure">The failure to stamp.</param>
+    /// <returns>True if it was stamped, false if it already had a start or has no known position.</returns>
+    /// <remarks>
+    /// Only call this when no stored retry job can still be resumed for the failure. Such a job has no token and would be
+    /// dropped as outdated.
+    /// </remarks>
+    bool StampLegacyRetryStart(FailedPartition failure)
+    {
+        if (failure.RetryStart is not null) return false;
+        var position = RetryStartOf(failure);
+        if (!position.IsActualValue) return false;
+
+        var token = Guid.NewGuid();
+        failure.RetryStart = new(position, token);
+
+        // The position is the same, so whatever covered the failure without a token still covers it.
+        if (_recoveryStarts.TryGetValue(failure.Partition, out var start) && start.Token is null) start.Token = token;
+        foreach (var (job, covered) in _retryStartsCoveredByReplay.ToArray())
+        {
+            if (covered.TryGetValue(failure.Partition, out var coveredToken) && coveredToken is null)
+            {
+                _retryStartsCoveredByReplay[job] = new Dictionary<Key, Guid?>(covered) { [failure.Partition] = token };
+            }
+        }
+        return true;
+    }
+
     void WarnAboutLegacyRetryStart(FailedPartition failure)
     {
+        if (Definition.Type is ObserverType.Projection or ObserverType.Reducer)
+        {
+            WarnAboutPossiblyMissingEvents(failure);
+            return;
+        }
+
         if (failure.RetryStart is null && failure.Attempts.Count() >= FailedPartition.MaxRetainedHistoricalAttempts &&
             failure.EffectiveRetryStart.IsActualValue && _warnedAboutLegacyRetryStarts.Add(failure.Id))
         {
             logger.LegacyRetryStartMayBeIncomplete(failure.Partition);
+        }
+    }
+
+    void WarnAboutPossiblyMissingEvents(FailedPartition failure)
+    {
+        if (failure.RetryStart is not null) return;
+        var start = RetryStartOf(failure);
+        var mayMissEvents = failure.EffectiveRetryStart < start || failure.Attempts.Count() >= FailedPartition.MaxRetainedHistoricalAttempts;
+        if (start.IsActualValue && mayMissEvents && _warnedAboutLegacyRetryStarts.Add(failure.Id))
+        {
+            logger.LegacyFailureMayMissEvents(_observerId, failure.Partition, start);
         }
     }
 

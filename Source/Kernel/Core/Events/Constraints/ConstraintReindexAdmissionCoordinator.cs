@@ -134,14 +134,15 @@ internal class ConstraintReindexAdmissionCoordinator(
             return;
         }
 
-        var definitions = await getDefinitions();
-        foreach (var job in jobs)
+        var held = jobs
+            .Where(job => job.Request is ReindexConstraintsRequest request && request.EventSequenceId == eventSequenceId)
+            .ToDictionary(job => job.Id, job => (ReindexConstraintsRequest)job.Request);
+        if (held.Count > 0)
         {
-            if (job.Request is ReindexConstraintsRequest held &&
-                held.EventSequenceId == eventSequenceId &&
-                ConstraintReindexAdmissionDecision.FollowUpFor(eventSequenceId, held, definitions, []).Count > 0)
+            var definitions = await getDefinitions();
+            foreach (var (jobId, request) in held.Where(job => ConstraintReindexAdmissionDecision.FollowUpFor(eventSequenceId, job.Value, definitions, []).Count > 0))
             {
-                _awaited[job.Id] = held;
+                _awaited[jobId] = request;
             }
         }
 

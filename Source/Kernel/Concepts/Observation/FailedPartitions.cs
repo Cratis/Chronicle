@@ -91,6 +91,7 @@ public class FailedPartitions
     /// <param name="stackTrace">The stack trace associated with the error.</param>
     /// <param name="kind">What kind of thing went wrong on the attempt.</param>
     /// <param name="coversRetryStart">Whether the run that failed covered the current retry start.</param>
+    /// <param name="observerType">The <see cref="ObserverType"/> of the observer that failed.</param>
     /// <returns>A <see cref="FailedPartition"/> instance.</returns>
     /// <remarks>
     /// An attempt that fails at a later event than the previous attempt did made progress, and starts a new retry
@@ -103,7 +104,8 @@ public class FailedPartitions
         IEnumerable<string> messages,
         string stackTrace,
         FailureKind kind = FailureKind.Unknown,
-        bool coversRetryStart = false)
+        bool coversRetryStart = false,
+        ObserverType observerType = ObserverType.Unknown)
     {
         if (!TryGet(partition, out var failure))
         {
@@ -115,7 +117,7 @@ public class FailedPartitions
             Add(failure);
         }
 
-        var oldStart = failure.EffectiveRetryStart;
+        var oldStart = failure.GetRetryStartFor(observerType);
         var retryFrom = sequenceNumber.IsActualValue && (coversRetryStart || !oldStart.IsActualValue || sequenceNumber < oldStart)
             ? sequenceNumber
             : oldStart;
