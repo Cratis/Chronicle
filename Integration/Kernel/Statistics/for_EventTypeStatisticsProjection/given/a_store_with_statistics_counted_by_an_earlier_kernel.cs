@@ -39,6 +39,9 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
 
     static readonly TimeSpan _timeout = TimeSpan.FromSeconds(60);
 
+    // Two of the default watchdog intervals, to tell a slow observer from one that never handles the events.
+    static readonly TimeSpan _timeForTheWatchdog = TimeSpan.FromSeconds(120);
+
     readonly string _storeName = $"statistics-{Guid.NewGuid():N}";
     readonly Lazy<string> _sqliteDirectory = new(fixture.CreateSqliteDirectory);
     readonly TaskCompletionSource _replayReachedEvents = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -175,7 +178,21 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
 
     async Task WaitUntilHandled(int events)
     {
-        using var deadline = new CancellationTokenSource(_timeout, TimeProvider.System);
+        if (await AreHandledWithin(events, _timeout))
+        {
+            return;
+        }
+
+        var atTimeout = await Describe();
+        var arrivedLate = await AreHandledWithin(events, _timeForTheWatchdog);
+        throw new TimeoutException(
+            $"The statistics did not handle {events} events within {_timeout}. {atTimeout} " +
+            $"{(arrivedLate ? "They were handled" : "They were still not handled")} within another {_timeForTheWatchdog}. {await Describe()}");
+    }
+
+    async Task<bool> AreHandledWithin(int events, TimeSpan time)
+    {
+        using var deadline = new CancellationTokenSource(time, TimeProvider.System);
         using var observations = new PeriodicTimer(TimeSpan.FromMilliseconds(100), TimeProvider.System);
         while (true)
         {
@@ -184,7 +201,7 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
                 state.LastHandledEventSequenceNumber.IsActualValue &&
                 state.LastHandledEventSequenceNumber.Value >= (ulong)(events - 1))
             {
-                return;
+                return true;
             }
 
             try
@@ -193,7 +210,7 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested)
             {
-                throw new TimeoutException($"The statistics did not handle {events} events. {await Describe()}");
+                return false;
             }
         }
     }
