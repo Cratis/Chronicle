@@ -18,7 +18,7 @@ public class and_an_earlier_catch_up_finished_handing_over_meanwhile : given.an_
         _heldWrite.SetResult();
         _turns.Complete(handover, acquiring);
         _accepted = RegisterWithoutItsClaim(1);
-        _nextJobRegistered = RegisterWithItsClaim(_started.Count - 1);
+        _nextJobRegistered = RegisterAndConcludeLatestJob();
     }
 
     [Fact] void should_be_asked_for_during_the_handover() => _handingOverWhenAskedFor.ShouldBeTrue();
@@ -27,4 +27,6 @@ public class and_an_earlier_catch_up_finished_handing_over_meanwhile : given.an_
     [Fact] void should_start_one_new_catch_up() => _started.Count.ShouldEqual(3);
     [Fact] void should_start_the_new_catch_up_from_the_waiting_event() => StartOf(2).ShouldEqual(_waitingEvent);
     [Fact] void should_let_the_new_job_register_its_scope() => _nextJobRegistered.ShouldBeTrue();
+    [Fact] void should_have_handled_the_waiting_event() => _writes.State.LastHandledEventSequenceNumber.ShouldEqual(_waitingEvent);
+    [Fact] void should_move_past_the_waiting_event() => _writes.State.NextEventSequenceNumber.ShouldEqual(_waitingEvent.Next());
 }

@@ -53,5 +53,17 @@ public class an_observer_with_a_concluding_catch_up : an_observer_behind_with_re
         return handover;
     }
 
+    /// <summary>
+    /// Registers the latest started job and, when it is accepted, reports the waiting event as handled by it.
+    /// </summary>
+    /// <returns>Whether the registration was accepted.</returns>
+    protected bool RegisterAndConcludeLatestJob()
+    {
+        var latest = _started.Count - 1;
+        if (!RegisterWithItsClaim(latest)) return false;
+        _turns.Complete(_turns.Call(() => _observer.CaughtUp(_started[latest].Job, _waitingEvent, _waitingEvent)));
+        return true;
+    }
+
     protected EventSequenceNumber StartOf(int index) => _started[index].Request.FromEventSequenceNumber;
 }
