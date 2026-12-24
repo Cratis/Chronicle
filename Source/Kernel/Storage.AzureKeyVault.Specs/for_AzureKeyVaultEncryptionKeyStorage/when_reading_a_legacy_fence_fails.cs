@@ -47,6 +47,15 @@ public class when_reading_a_legacy_fence_fails : Specification
         await ShouldBeTemporary(false);
     }
 
+    [Theory]
+    [InlineData(503, true)]
+    [InlineData(403, false)]
+    public async Task should_be_temporary_only_when_the_vault_did_not_answer_the_listing(int status, bool temporary)
+    {
+        _client.GetPropertiesOfSecretsAsync(Arg.Any<CancellationToken>()).Returns(_ => throw new RequestFailedException(status, "failed"));
+        await ShouldBeTemporary(temporary, "Subject_1");
+    }
+
     async Task ShouldReport(Exception cause, bool temporary)
     {
         _client.GetSecretAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<SecretContentType?>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<Response<KeyVaultSecret>>(cause));
@@ -55,7 +64,15 @@ public class when_reading_a_legacy_fence_fails : Specification
 
     async Task ShouldBeTemporary(bool temporary)
     {
-        var failure = await Catch.Exception(() => _storage.TryGetLatestFor(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, "subject"));
+        await ShouldBeTemporary(temporary, "subject");
+
+        // Not a canonical earlier name, so the names are resolved against the vault before the fence is read.
+        await ShouldBeTemporary(temporary, "Subject_1");
+    }
+
+    async Task ShouldBeTemporary(bool temporary, EncryptionKeyIdentifier identifier)
+    {
+        var failure = await Catch.Exception(() => _storage.TryGetLatestFor("store", "default", identifier));
         failure.ShouldBeOfExactType<EncryptionKeyFenceUnavailable>();
         ((EncryptionKeyFenceUnavailable)failure).IsTemporary.ShouldEqual(temporary);
     }

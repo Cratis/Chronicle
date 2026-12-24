@@ -5,6 +5,8 @@ using System.Globalization;
 using System.Text.Json;
 using Azure;
 using Azure.Security.KeyVault.Secrets;
+using Cratis.Chronicle.Compliance;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage.Compliance;
 
 namespace Cratis.Chronicle.Storage.AzureKeyVault;
@@ -29,6 +31,30 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage
         AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(IsTemporary),
         _ => false
     };
+
+    /// <summary>
+    /// Resolve the secret names. Names that can collide with earlier ones make the vault list its secrets and read the fence first.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="identifier">The key identifier.</param>
+    /// <returns>The resolved locations.</returns>
+    /// <exception cref="EncryptionKeyFenceUnavailable">The vault did not answer, refused, or holds a damaged fence.</exception>
+    async Task<SecretLocations> ResolveLocations(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        try
+        {
+            return await legacy.Resolve(eventStore, eventStoreNamespace, identifier);
+        }
+        catch (Exception exception) when (IsTemporary(exception))
+        {
+            throw EncryptionKeyFenceUnavailable.Temporarily(identifier, exception);
+        }
+        catch (Exception exception) when (exception is RequestFailedException or AggregateException or JsonException or FormatException or OverflowException)
+        {
+            throw new EncryptionKeyFenceUnavailable(exception);
+        }
+    }
 
     async Task<EncryptionKeyFenceState> ReadState(Address address)
     {
