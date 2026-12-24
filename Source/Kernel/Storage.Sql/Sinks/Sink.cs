@@ -202,6 +202,10 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     };
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The number counts microseconds on every database, as the sink compares stored times everywhere. PostgreSQL stores
+    /// no more than that; SQL Server and SQLite store finer digits, which are left out here too.
+    /// </remarks>
     public long KeptTime(object time) => JsonColumnSearch.KeptMicroseconds(time);
 
     /// <inheritdoc/>

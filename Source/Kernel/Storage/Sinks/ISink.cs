@@ -75,8 +75,10 @@ public interface ISink
     /// Gets a number for what the sink keeps of a time, so that a time and what is read back after storing it give the same number.
     /// </summary>
     /// <param name="time">The <see cref="TimeOnly"/>, <see cref="DateTime"/> or <see cref="DateTimeOffset"/>.</param>
-    /// <returns>The number. Two times of the same type have the same number exactly when the sink stores them as the same value.</returns>
+    /// <returns>The number. Two times of the same type that the sink stores as the same value always have the same number.</returns>
     /// <remarks>
+    /// Times with the same number are treated as one time, so a sink must not give the same number to times that are further apart than
+    /// the precision it compares times by. That precision may be coarser than what it stores, when it compares stored times as coarsely.
     /// The default is for a sink that keeps every digit. A sink that stores fewer digits, or converts a time when storing it,
     /// must answer with what it stores, and a sink that wraps another must pass on the answer of the one it wraps.
     /// </remarks>

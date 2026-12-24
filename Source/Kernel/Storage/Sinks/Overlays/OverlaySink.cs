@@ -261,13 +261,22 @@ public class OverlaySink(
     /// <inheritdoc/>
     public async Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark)
     {
+        var isCreatedAgain = state is not null && await IsCreatedAgain(key);
         var result = await own.ReplaceIsolated(key, state, watermark);
         if (result == IsolatedReplaceResult.Superseded)
         {
             return result;
         }
 
-        await (state is null ? _tombstones.MarkRemoved(key) : _tombstones.Restore(key));
+        if (state is null)
+        {
+            await _tombstones.MarkRemoved(key);
+        }
+        else if (isCreatedAgain)
+        {
+            await _tombstones.Restore(key);
+        }
+
         return result;
     }
 
@@ -722,6 +731,18 @@ public class OverlaySink(
     async Task<bool> IsShadowedOrRemoved(Key key) =>
         await own.FindOrDefault(key) is not null || await _tombstones.IsRemoved(key);
 
+    /// <summary>
+    /// Check whether writing an instance creates it again after it was removed, so that its tombstone goes.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance about to be written.</param>
+    /// <returns>True if it was removed and the rehearsal or branch does not hold it.</returns>
+    /// <remarks>
+    /// A tombstone does nothing for an instance the rehearsal or branch holds. It can be there for another instance
+    /// whose key has the same recorded text, which must stay removed.
+    /// </remarks>
+    async Task<bool> IsCreatedAgain(Key key) =>
+        await _tombstones.IsRemoved(key) && await own.FindOrDefault(key) is null;
+
     async Task EnsureReplayable(ReplayContext context)
     {
         if (isReplayable is not null && !await isReplayable())
@@ -749,7 +770,7 @@ public class OverlaySink(
     /// </summary>
     /// <remarks>
     /// An instance created again after it was removed keeps its tombstone: the rehearsal or branch reads its own version
-    /// first, so the tombstone hides nothing, and the next change made to it outside a replay forgets it.
+    /// first, so the tombstone hides nothing.
     /// </remarks>
     /// <param name="key">The <see cref="Key"/> of the instance.</param>
     /// <param name="changeset">The changes.</param>
@@ -795,6 +816,7 @@ public class OverlaySink(
         var removed = changeset.HasBeenRemoved();
         var touchesKey = changes.Any(TouchesItsOwnInstance);
         var wasRemoved = await _tombstones.IsRemoved(key);
+        var isCreatedAgain = wasRemoved && touchesKey && await own.FindOrDefault(key) is null;
         if (live && touchesKey && !wasRemoved && await own.FindOrDefault(key) is null)
         {
             await RecordTakeOver(key, changeset.Incoming, await origin.FindInPrimaryOrDefault(key));
@@ -812,7 +834,7 @@ public class OverlaySink(
         {
             await _tombstones.MarkRemoved(key);
         }
-        else if (wasRemoved && touchesKey)
+        else if (isCreatedAgain)
         {
             await _tombstones.Restore(key);
         }
@@ -861,13 +883,13 @@ public class OverlaySink(
             return failures;
         }
 
-        var wasRemoved = touchesKey && await _tombstones.IsRemoved(key);
+        var isCreatedAgain = touchesKey && await IsCreatedAgain(key);
         var failed = await write(key, changeset, mode);
         if (changeset.HasBeenRemoved())
         {
             await _tombstones.MarkRemoved(key);
         }
-        else if (wasRemoved)
+        else if (isCreatedAgain)
         {
             await _tombstones.Restore(key);
         }
