@@ -35,6 +35,27 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
         return released;
     }
 
+    /// <summary>Reads the event as it is stored, without releasing it.</summary>
+    /// <param name="sequenceNumber">The sequence number of the event.</param>
+    /// <returns>The stored event, or null when there is none at the sequence number.</returns>
+    internal async Task<AppendedEvent?> ReadStoredEvent(EventSequenceNumber sequenceNumber)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var cursor = await eventSequence.GetRange(sequenceNumber, sequenceNumber, cancellationToken: cancellationToken);
+        while (await cursor.MoveNext())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (cursor.Current.FirstOrDefault() is { } @event)
+            {
+                return @event;
+            }
+        }
+
+        // Some providers stop enumeration rather than throwing on cancellation.
+        cancellationToken.ThrowIfCancellationRequested();
+        return null;
+    }
+
     async Task<AppendedEvent?> Release(IProjection projection, EventContext reference)
     {
         if (!_reads.TryGetValue(reference.SequenceNumber, out var read))
@@ -64,23 +85,5 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
         return projection is Projection { ReleaseCompatibilityFutureEvent: { } release }
             ? await release(stored)
             : throw new InvalidOperationException("No compatibility release is available for the projection future.");
-    }
-
-    async Task<AppendedEvent?> ReadStoredEvent(EventSequenceNumber sequenceNumber)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        using var cursor = await eventSequence.GetRange(sequenceNumber, sequenceNumber, cancellationToken: cancellationToken);
-        while (await cursor.MoveNext())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (cursor.Current.FirstOrDefault() is { } @event)
-            {
-                return @event;
-            }
-        }
-
-        // Some providers stop enumeration rather than throwing on cancellation.
-        cancellationToken.ThrowIfCancellationRequested();
-        return null;
     }
 }

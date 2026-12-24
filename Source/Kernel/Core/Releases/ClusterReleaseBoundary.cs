@@ -80,6 +80,16 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion ProjectionFutureReferences = new(19, 274, 0, "0");
 
     /// <summary>
+    /// Gets the first release that can park and re-admit projection futures (#6353).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo cannot serve the parking calls and does not check parked futures for duplicates, so futures are parked only
+    /// while every silo runs a release at or after this one. The lowest prerelease of 19.275.0 is used, so that the prerelease images
+    /// continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion ProjectionFutureParking = new(19, 275, 0, "0");
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>

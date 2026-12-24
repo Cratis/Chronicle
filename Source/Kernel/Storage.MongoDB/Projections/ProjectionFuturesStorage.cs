@@ -306,7 +306,11 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
 
         var documents = await _collection.Find(filter).ToListAsync();
         return documents
-            .Select(document => new ParkedFutureReference(document.Id, new Concepts.Events.EventType(document.Event.EventType.Id, document.Event.EventType.Generation)))
+            .Select(document => new ParkedFutureReference(
+                document.Id,
+                new Concepts.Events.EventType(document.Event.EventType.Id, document.Event.EventType.Generation),
+                document.EventSequence is { } eventSequence ? new(eventSequence) : null,
+                ProjectionFutureMongo.IsReference(document.State)))
             .ToArray();
     }
 

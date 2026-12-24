@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Projections;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines;
@@ -43,4 +44,11 @@ public interface IProjectionFuturesStore
     /// <param name="futureId">The future identifier.</param>
     /// <returns>The awaitable task.</returns>
     Task ResolveFuture(ProjectionFutureId futureId);
+
+    /// <summary>
+    /// Parks the oldest futures above the pending cap, at most one batch per call. Isolated futures are never parked.
+    /// </summary>
+    /// <param name="current">The event sequence the projection reads now.</param>
+    /// <returns>The pending futures count.</returns>
+    Task<int> EnforcePendingCap(EventSequenceId current);
 }

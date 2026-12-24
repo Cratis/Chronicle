@@ -56,7 +56,7 @@ public sealed class FuturesTelemetry : IDisposable
 
     public sealed record Reading(string Name, double Value, IReadOnlyDictionary<string, object?> Tags);
 
-    sealed class Clock : TimeProvider
+    internal sealed class Clock : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => Now;
     }

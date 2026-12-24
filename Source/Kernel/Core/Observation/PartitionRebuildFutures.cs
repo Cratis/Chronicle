@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 
@@ -44,6 +45,9 @@ internal sealed class PartitionRebuildFutures : IProjectionFuturesStore
         }
         return Task.CompletedTask;
     }
+
+    /// <inheritdoc/>
+    public Task<int> EnforcePendingCap(EventSequenceId current) => Task.FromResult(_futures.Count);
 
     static bool IsDuplicate(ProjectionFuture existing, ProjectionFuture incoming, bool pinned)
     {

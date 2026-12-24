@@ -44,6 +44,11 @@ public class ReadModels
     public int MaxFollowingRetiredGenerations { get; init; } = 1;
 
     /// <summary>
+    /// Gets the parking and re-admission settings for projection futures.
+    /// </summary>
+    public ProjectionFutures Futures { get; init; } = new();
+
+    /// <summary>
     /// Gets a value indicating whether a read model write is made conditional on the incoming event advancing the
     /// read model's last handled event sequence number.
     /// </summary>

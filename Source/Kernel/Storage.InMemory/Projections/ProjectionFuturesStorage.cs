@@ -164,7 +164,11 @@ public sealed class ProjectionFuturesStorage : IProjectionFuturesStorage
         Task.FromResult<IEnumerable<ParkedFutureReference>>(
             ParkedFutures(projectionId)
                 .Where(parked => parked.Future.Event.Context.SequenceNumber == sequenceNumber)
-                .Select(parked => new ParkedFutureReference(parked.Future.Id, parked.Future.Event.Context.EventType))
+                .Select(parked => new ParkedFutureReference(
+                    parked.Future.Id,
+                    parked.Future.Event.Context.EventType,
+                    parked.Future.EventSequenceId,
+                    parked.Future.IsReference))
                 .ToArray());
 
     /// <inheritdoc/>

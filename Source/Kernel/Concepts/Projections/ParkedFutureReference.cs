@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 
 namespace Cratis.Chronicle.Concepts.Projections;
 
@@ -10,4 +11,6 @@ namespace Cratis.Chronicle.Concepts.Projections;
 /// </summary>
 /// <param name="Id">The identifier of the parked future.</param>
 /// <param name="EventType">The type of the event the future was created from.</param>
-public record ParkedFutureReference(ProjectionFutureId Id, EventType EventType);
+/// <param name="EventSequenceId">The event sequence the event was read from, or null when it is not stored.</param>
+/// <param name="IsReference">Whether the future is stored as a reference to its event.</param>
+public record ParkedFutureReference(ProjectionFutureId Id, EventType EventType, EventSequenceId? EventSequenceId = null, bool IsReference = false);

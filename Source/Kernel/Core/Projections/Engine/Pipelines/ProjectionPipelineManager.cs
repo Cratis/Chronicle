@@ -423,7 +423,8 @@ public partial class ProjectionPipelineManager(
             encryptChangeset,
             new StoreFutures(futuresTracker, projectionFutures, loggerFactory.CreateLogger<StoreFutures>())
             {
-                ClusterReleases = futuresKey is null ? null : clusterReleases
+                ClusterReleases = futuresKey is null ? null : clusterReleases,
+                Parking = futuresKey is null ? null : options.Value.ReadModels.Futures
             },
             resolveFuturesStep,
             new SaveChanges(projectionFutures, sink, changesetStorage, options.Value.ReadModels.GuardSinkWritesOnWatermark, loggerFactory.CreateLogger<SaveChanges>(), generation?.Destination)

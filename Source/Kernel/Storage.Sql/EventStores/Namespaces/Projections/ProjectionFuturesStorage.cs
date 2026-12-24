@@ -237,11 +237,15 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
         var entities = await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
             .Where(f => (f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState) && f.EventSequenceNumber == sequence)
-            .Select(f => new { f.Id, f.EventTypeId, f.EventTypeGeneration })
+            .Select(f => new { f.Id, f.EventTypeId, f.EventTypeGeneration, f.EventSequenceId, f.State })
             .ToListAsync();
 
         return entities
-            .Select(entity => new ParkedFutureReference(new ProjectionFutureId(Guid.Parse(entity.Id)), new EventType(entity.EventTypeId, entity.EventTypeGeneration)))
+            .Select(entity => new ParkedFutureReference(
+                new ProjectionFutureId(Guid.Parse(entity.Id)),
+                new EventType(entity.EventTypeId, entity.EventTypeGeneration),
+                entity.EventSequenceId is { Length: > 0 } eventSequenceId ? new(eventSequenceId) : null,
+                ProjectionFutureEntity.IsReference(entity.State)))
             .ToArray();
     }
 

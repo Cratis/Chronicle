@@ -703,15 +703,22 @@ interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionChangeset
   14CDE012: Subscribe(Cratis.Chronicle.Projections.IReadModelChangesetSubscriber) -> Task
   BA47903A: Unsubscribe(Cratis.Chronicle.Projections.IReadModelChangesetSubscriber) -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")] Cratis.Chronicle.Projections.IProjectionFutures [Version(3)]
+interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")] Cratis.Chronicle.Projections.IProjectionFutures [Version(4)]
   2A32EA4F: AddFuture(ProjectionFuture) -> Task<int>
   14FA5C13: AddFutureReference(ProjectionFuture, bool) -> Task<int>
   BD10B303: AddPinnedFuture(ProjectionFuture) -> Task<int>
+  96F1720E: EnforcePendingCap(Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<int>
   FD8C8E35: GetFutures() -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   52B8ACD7: GetFuturesAwaiting(Cratis.Chronicle.Properties.PropertyPath, Cratis.Chronicle.Concepts.Keys.Key, string?) -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   50FB19DB: GetFuturesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
   E6642FEC: GetFuturesWithReferences() -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   0AC0B941: GetFuturesWithReferencesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
+  746C19EC: GetParked(int, int) -> Task<System.Collections.Generic.IEnumerable<ParkedFutureListing>>
+  0FBB313B: GetParkedCount() -> Task<int>
+  9BC870BC: Readmit(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Projections.ProjectionFutureId>, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<ReadmitResult>
+  292885AF: ReadmitNext(int, Cratis.Chronicle.Concepts.Projections.ReadmitSource, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<ReadmitResult>
+  BB095908: ReportNotApplicable(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId, Cratis.Chronicle.Concepts.Projections.ParkReason, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<bool>
+  4F47FEAE: ReportRetryFailed(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<bool>
   74D908B1: ResolveFuture(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId) -> Task
 
 interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionObserverSubscriber")] Cratis.Chronicle.Projections.IProjectionObserverSubscriber [Version(1)]

@@ -10,4 +10,7 @@ internal static partial class StoreFuturesLogging
 {
     [LoggerMessage(LogLevel.Debug, "Stored future {FutureId} for projection {ProjectionId}")]
     internal static partial void StoredFuture(this ILogger<StoreFutures> logger, ProjectionFutureId futureId, ProjectionId projectionId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not enforce the pending cap for projection {ProjectionId} ({FailureType}). The next deferred event tries again")]
+    internal static partial void FailedEnforcingPendingCap(this ILogger<StoreFutures> logger, ProjectionId projectionId, string failureType);
 }

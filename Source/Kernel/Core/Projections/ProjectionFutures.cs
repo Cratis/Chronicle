@@ -2,8 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
@@ -11,6 +13,9 @@ using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Orleans.Providers;
 
 namespace Cratis.Chronicle.Projections;
@@ -19,9 +24,19 @@ namespace Cratis.Chronicle.Projections;
 /// Represents an implementation of <see cref="IProjectionFutures"/>.
 /// </summary>
 /// <param name="metrics">The futures metrics recorder.</param>
+/// <param name="options">The Chronicle configuration.</param>
+/// <param name="timeProvider">The clock used for parking and re-admission.</param>
+/// <param name="logger">The logger for parking and re-admission.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ProjectionFutures)]
-public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain<ProjectionFuturesState>, IProjectionFutures
+public partial class ProjectionFutures(
+    ProjectionFuturesMetrics? metrics = null,
+    IOptions<ChronicleOptions>? options = null,
+    TimeProvider? timeProvider = null,
+    ILogger<ProjectionFutures>? logger = null) : Grain<ProjectionFuturesState>, IProjectionFutures
 {
+    readonly Configuration.ProjectionFutures _options = options?.Value?.ReadModels.Futures ?? new();
+    readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+    readonly ILogger<ProjectionFutures> _logger = logger ?? NullLogger<ProjectionFutures>.Instance;
     readonly Guid _activation = Guid.NewGuid();
     readonly Dictionary<ProjectionFutureId, ProjectionFuture> _byId = [];
     readonly Dictionary<EventSequenceNumber, List<ProjectionFuture>> _bySequenceNumber = [];
@@ -132,6 +147,11 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         {
             Record(static (recorder, key, futures) => recorder.Resolved(key, futures));
         }
+        else
+        {
+            // It can have been parked while the caller resolved it.
+            await RemoveParked(futureId);
+        }
     }
 
     static ProjectionFuture WithKeyContext(ProjectionFuture future, ProjectionFuturesKey key) => future with
@@ -154,9 +174,12 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
     /// <param name="right">The second future.</param>
     /// <returns>True when the sequences are equal or one of them is not known; otherwise false.</returns>
     static bool CanBeFromSameSequence(ProjectionFuture left, ProjectionFuture right) =>
-        (left.EventSequenceId is null && !left.IsReference) ||
-        (right.EventSequenceId is null && !right.IsReference) ||
-        left.EventSequenceId == right.EventSequenceId;
+        CanBeFromSameSequence((left.EventSequenceId, left.IsReference), (right.EventSequenceId, right.IsReference));
+
+    static bool CanBeFromSameSequence((EventSequenceId? Id, bool IsReference) left, (EventSequenceId? Id, bool IsReference) right) =>
+        (left.Id is null && !left.IsReference) ||
+        (right.Id is null && !right.IsReference) ||
+        left.Id == right.Id;
 
     async Task<int> AddFutureWithEvent(ProjectionFuture future, bool pinned)
     {
@@ -172,7 +195,7 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
     async Task<int> Add(ProjectionFuture future, bool pinned)
     {
         EnsureIndexes();
-        if (IsDuplicate(future, pinned))
+        if (IsDuplicate(future, pinned) || await IsParkedDuplicate(future, pinned))
         {
             return State.Futures.Count;
         }
