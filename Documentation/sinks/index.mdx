@@ -172,6 +172,30 @@ the new mapping. SQL Server values are rounded to scale 18 with midpoints rounde
 only integer parts exceeding 20 digits are refused. Existing DECIMAL(18,2) columns round further;
 see [Exact decimal values](../events/schema-representation#exact-decimal-values) for limits and upgrade requirements.
 
+### DateTime keys and daylight saving on PostgreSQL
+
+PostgreSQL stores a `DateTime` key as the local time of the session's time zone. When clocks go back, one
+hour repeats, so two different instants are stored as the same value. Chronicle therefore refuses a
+`DateTime` key that falls in the repeated hour: the row cannot be written, looked up by its key or removed,
+and a join or child removal that reaches such a row is refused too. The partition fails with an error that
+names the read model and the session time zone. Listing and querying rows keeps working.
+
+UTC and other zones without daylight saving are not affected, and neither are SQL Server or SQLite.
+
+Earlier versions could store such a key once, but a second write to it failed. Now every keyed use of it is
+refused, including the first write.
+
+A pending future save can be refused after the event's own change has already been saved
+([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
+
+To use these keys, the session needs a time zone without daylight saving, for example by adding
+`Timezone=UTC` to the sink's PostgreSQL connection string. Do not change only the zone: rows already stored
+hold the local time of the old zone and are not found under the new one. Replay every read model in that
+database that has a `DateTime` key so that its rows are stored again.
+
+If Chronicle cannot resolve the name of the session time zone, it logs a warning and does not refuse any
+key. A second write to the same `DateTime` key then fails with a duplicate key error.
+
 ### Enabling the SQL Sink
 
 After configuring SQL storage as described under [Prerequisites](#prerequisites), set `DefaultSinkTypeId` in the .NET client host's `ChronicleOptions`:
