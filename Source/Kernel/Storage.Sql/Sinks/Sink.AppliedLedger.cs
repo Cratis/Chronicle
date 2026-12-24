@@ -6,7 +6,6 @@ using System.Globalization;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Microsoft.EntityFrameworkCore;
@@ -107,19 +106,24 @@ public partial class Sink
         return ((Key)incoming.Context.EventSourceId, original.IsActualValue ? original : sequenceNumber);
     }
 
+    /// <summary>
+    /// Root-join ledger for the live or replay table bound to the write context.
+    /// </summary>
+    /// <param name="context">The context bound to the live or replay table.</param>
+    /// <param name="writer">The projection and sequence owning the applied positions.</param>
     sealed class RootJoinPositions(ReadModelDbContext context, ProjectionSinkWriter writer) : IAppliedPositions
     {
-        public async Task<EventSequenceNumber> Get(ReadModelIdentifier readModel, Key partition)
+        public async Task<EventSequenceNumber> Get(Key partition)
         {
-            var stored = await For(readModel, partition).Select(position => (long?)position.EventSequenceNumber).SingleOrDefaultAsync();
+            var stored = await For(partition).Select(position => (long?)position.EventSequenceNumber).SingleOrDefaultAsync();
             return stored is { } value ? (EventSequenceNumber)(unchecked((ulong)value) ^ (1UL << 63)) : EventSequenceNumber.Unavailable;
         }
 
-        public async Task Record(ReadModelIdentifier readModel, Key partition, EventSequenceNumber eventSequenceNumber)
+        public async Task Record(Key partition, EventSequenceNumber eventSequenceNumber)
         {
             // Bias the bits so SQL signed comparisons preserve the unsigned event order. Document positions are unchanged.
             var stored = unchecked((long)(eventSequenceNumber.Value ^ (1UL << 63)));
-            var positions = For(readModel, partition);
+            var positions = For(partition);
             if (await positions.Where(position => position.EventSequenceNumber < stored)
                 .ExecuteUpdateAsync(set => set.SetProperty(position => position.EventSequenceNumber, stored)) > 0)
             {
@@ -132,15 +136,15 @@ public partial class Sink
                 throw new CycleRerun();
             }
 
-            var table = readModel.Value;
+            var table = context.TableName;
             context.SinkAppliedPositions.Add(new(RootJoinContainerKey(table), RootJoinPartitionKey(partition, writer), table, $"{partition}", stored));
             await context.SaveChangesAsync();
         }
 
-        IQueryable<SinkAppliedPosition> For(ReadModelIdentifier readModel, Key partition)
+        IQueryable<SinkAppliedPosition> For(Key partition)
         {
             var key = RootJoinPartitionKey(partition, writer);
-            return RootJoinPositionsFor(context, readModel.Value).Where(position => position.PartitionKey == key);
+            return RootJoinPositionsFor(context, context.TableName).Where(position => position.PartitionKey == key);
         }
     }
 }

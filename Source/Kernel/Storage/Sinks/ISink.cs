@@ -51,6 +51,10 @@ public interface ISink
     /// with the document. A sink that answers <see langword="false"/> is reported by the kernel for every projection that needs the guarantee.
     /// </para>
     /// <para>
+    /// What was applied belongs to the physical destination it was written to, not to the read model: a replay, a branch and the live
+    /// read model each keep their own positions, and promoting a replay promotes its positions with it.
+    /// </para>
+    /// <para>
     /// A sink that holds nothing durable, such as a preview or a rebuild of one partition, returns <see langword="true"/> because it
     /// is written once per run.
     /// </para>
