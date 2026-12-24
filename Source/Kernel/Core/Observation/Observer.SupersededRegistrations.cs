@@ -102,7 +102,7 @@ public partial class Observer
     {
         foreach (var standby in record.Standbys ?? [])
         {
-            RestoreSupersededRegistration(record.Kind, standby);
+            RestoreSupersededRegistration(record.Kind, standby, heldObserver: false);
         }
     }
 
@@ -113,8 +113,8 @@ public partial class Observer
     /// <remarks>
     /// They held the observer when it was recorded, so one that is connected again when the observer is handed over goes before
     /// the standbys. Promotion takes from the end, so they are added last. When there are several, one of them takes over and the
-    /// others stay standbys. A client that has not come back is skipped like any other. Without standbys nobody is owed the
-    /// observer, and a client that returns registers again by itself.
+    /// others join it again through their own restoration, as they do when there are no standbys. A client that has not come back
+    /// is skipped like any other. Without standbys nobody is owed the observer, so nothing is added.
     /// </remarks>
     void OfferToRecordedTargetsFirst(ObserverDurableSubscription record)
     {
@@ -134,11 +134,12 @@ public partial class Observer
                     Definition.IsReplayable,
                     record.Filters,
                     Definition.GenerationDelivery == EventGenerationDelivery.Pinned,
-                    record.DeliversPages));
+                    record.DeliversPages),
+                heldObserver: true);
         }
     }
 
-    void RestoreSupersededRegistration(ObserverSubscriptionKind kind, ObserverDurableSubscriptionStandby standby)
+    void RestoreSupersededRegistration(ObserverSubscriptionKind kind, ObserverDurableSubscriptionStandby standby, bool heldObserver)
     {
         var registration = kind switch
         {
@@ -151,7 +152,7 @@ public partial class Observer
 
         if (registration is not null && !IsKnownClient(registration.ConnectionId))
         {
-            _supersededRegistrations.Add(registration);
+            _supersededRegistrations.Add(registration with { HeldObserver = heldObserver });
             _supersededRegistrationsVersion++;
         }
     }
@@ -233,6 +234,11 @@ public partial class Observer
             }
 
             logger.PromotingSupersededClient(candidate.ConnectionId);
+            if (candidate.HeldObserver)
+            {
+                // The others held the same subscription. Left here they would count as known, and never be restored next to this one.
+                _supersededRegistrations.RemoveAll(registration => registration.HeldObserver);
+            }
 
             // The active client has left, so it must not take part in the subscription that replaces its own.
             _subscription = _subscription with { Targets = [] };
@@ -257,7 +263,7 @@ public partial class Observer
         await Unsubscribe();
     }
 
-    sealed record SupersededRegistration(ConnectionId ConnectionId, SiloAddress SiloAddress, Func<Task> Resubscribe, ObserverDurableSubscriptionStandby Standby);
+    sealed record SupersededRegistration(ConnectionId ConnectionId, SiloAddress SiloAddress, Func<Task> Resubscribe, ObserverDurableSubscriptionStandby Standby, bool HeldObserver = false);
 
     sealed record ResubscribeDefinition(
         Func<ObserverSubscriberTarget, Task> Resubscribe,
