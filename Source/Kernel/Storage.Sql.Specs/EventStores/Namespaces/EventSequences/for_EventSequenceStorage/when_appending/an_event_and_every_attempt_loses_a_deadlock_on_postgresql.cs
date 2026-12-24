@@ -1,0 +1,27 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.Sql.Sinks;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+
+namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for_EventSequenceStorage.when_appending;
+
+[Collection(PostgreSqlCollection.Name)]
+public class an_event_and_every_attempt_loses_a_deadlock_on_postgresql(PostgreSqlFixture fixture) : given.a_server_storage_with_schedules(fixture.CreateDatabase, fixture.DropDatabase)
+{
+    /// <summary>
+    /// What the execution strategy throws when its last attempt loses a deadlock too.
+    /// </summary>
+    readonly given.FailingBatch _failing = new(new RetryLimitExceededException("Retries used up", new PostgresException("deadlock", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected)));
+    Exception _failure;
+
+    protected override IEnumerable<IInterceptor> Interceptors => [_failing];
+
+    async Task Because() => _failure = await Catch.Exception(async () => await AppendOne());
+
+    [Fact] void should_report_that_the_events_are_not_committed() => _failure.ShouldBeOfExactType<EventsNotCommitted>();
+    [Fact] async Task should_not_store_any_events() => (await CountEvents()).ShouldEqual(0);
+}

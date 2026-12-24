@@ -26,6 +26,6 @@ public class and_a_stopped_retry_resumed_over_only_excluded_events : given.a_ret
 
     async Task Because() => await _job.Start(_request);
 
-    [Fact] void should_report_the_partition_as_recovered() => _observer.Received(1).FailedPartitionRecovered((Key)"some-partition", (EventSequenceNumber)3UL, (EventSequenceNumber)7UL);
+    [Fact] void should_report_the_partition_as_recovered() => _observer.Received(1).FailedPartitionRecovered((Key)"some-partition", (EventSequenceNumber)3UL, (EventSequenceNumber)7UL, retryStart: _request.FromSequenceNumber);
     [Fact] void should_not_report_a_partial_recovery() => _observer.DidNotReceive().FailedPartitionPartiallyRecovered(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>());
 }

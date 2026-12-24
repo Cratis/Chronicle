@@ -20,7 +20,7 @@ public class when_a_future_fails_repeatedly : given.a_resolve_futures_step
 
     void Establish()
     {
-        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("id");
         child.Parent.Returns(_projection);
         child.Path.Returns(new ProjectionPath("children"));
         child.ChildrenPropertyPath.Returns(new PropertyPath("children"));

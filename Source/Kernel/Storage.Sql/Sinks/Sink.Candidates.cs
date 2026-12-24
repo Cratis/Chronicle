@@ -152,8 +152,8 @@ public partial class Sink
         if (unwrapped is null) return query;
         var type = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
 
-        // Loose comparison can match temporal ToString values with differing fractional
-        // seconds. Other numeric representations of a SQLite decimal also remain advisory;
+        // Loose comparison can match a temporal value that lost its finest digits in the
+        // column. Other numeric representations of a SQLite decimal also remain advisory;
         // only an actual decimal (including an unwrapped concept) uses exact canonical narrowing.
         if (type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeOnly) ||
             type == typeof(TimeSpan) || (type == typeof(decimal) && databaseType == DatabaseType.Sqlite))

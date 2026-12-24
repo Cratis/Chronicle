@@ -56,6 +56,7 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="clusterReleases">The <see cref="IClusterReleases"/> that tells whether every silo of the cluster supports dormant observers.</param>
 /// <param name="supervisor">The <see cref="ISiloSupervisor"/> running the watchdog and the checks after a silo departure for the observers resident on the silo.</param>
 /// <param name="catchUpAdmission">The <see cref="ICatchUpAdmission"/> limiting how many catch-up jobs run at once; without one they are not limited.</param>
+/// <param name="observerServiceClient">The <see cref="IObserverServiceClient"/> reaching every silo when an ownerless replay is settled; without one such a replay keeps its hold.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ObserverState)]
 [ObserverPlacement]
 public partial class Observer(
@@ -78,7 +79,8 @@ public partial class Observer(
     IObserverGauges? observerGauges = null,
     IClusterReleases? clusterReleases = null,
     ISiloSupervisor? supervisor = null,
-    ICatchUpAdmission? catchUpAdmission = null) : StateMachine<ObserverState>, IObserver, IObserverDevelopmentReset, IRemindable, IDisposable
+    ICatchUpAdmission? catchUpAdmission = null,
+    IObserverServiceClient? observerServiceClient = null) : StateMachine<ObserverState>, IObserver, IObserverDevelopmentReset, IRemindable, IDisposable
 {
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly HashSet<JobId> _concludedCatchUpJobs = [];
@@ -409,7 +411,8 @@ public partial class Observer(
     public Task<bool> IsObserverQuarantined() => Task.FromResult(IsQuarantined);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<Key>> GetFailedPartitionKeys() => Task.FromResult(Failures.Partitions.Select(p => p.Partition));
+    public Task<IEnumerable<Key>> GetFailedPartitionKeys() =>
+        Task.FromResult<IEnumerable<Key>>([.. Failures.Partitions.Select(p => p.Partition).Union(UnsettledCatchUps())]);
 
     /// <inheritdoc/>
     public async Task ClearObserverQuarantine()
@@ -604,7 +607,11 @@ public partial class Observer(
             _eventSequence,
             storage,
             CurrentPartitionHoldsVersion,
-            loggerFactory.CreateLogger<Routing>()),
+            loggerFactory.CreateLogger<Routing>(),
+            ScheduleOwnerlessReplayRepair)
+        {
+            HasUnconfirmedReplayStart = HasUnconfirmedReplayStart
+        },
 
         new Replay(
             _observerKey,
@@ -632,6 +639,7 @@ public partial class Observer(
             _observerKey.EventSequenceId,
             observerDefinition,
             _eventSequence,
+            storage,
             loggerFactory.CreateLogger<Observing>())
     }.ToImmutableList();
 
@@ -722,6 +730,15 @@ public partial class Observer(
             return;
         }
 
+        if (!_subscription.IsSubscribed && OwesPromotion)
+        {
+            // Nobody holds the observer until the owed promotion runs, and unsubscribing would forget every standby. The
+            // promotion unsubscribes the observer itself when no standby is left (#7151).
+            LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
+            DropSupersededRegistration(connectionId);
+            return;
+        }
+
         LogClientDisconnected(connectionId, "unsubscribing");
         await Unsubscribe();
     }
@@ -732,9 +749,20 @@ public partial class Observer(
         // What storage holds is unknown until the next activation reads it, so no reminder is released or acted on.
         if (_retirementClearingFailed) return;
 
-        if (!KeyOwnsDefinition || !_observerExists)
+        if (!HasReminderOwner())
         {
-            await UnregisterReminderNamed(reminderName);
+            await _alertMutationLock.WaitAsync();
+            try
+            {
+                if (!_retirementClearingFailed && !HasReminderOwner())
+                {
+                    await UnregisterReminderNamed(reminderName);
+                }
+            }
+            finally
+            {
+                _alertMutationLock.Release();
+            }
             return;
         }
 
@@ -764,21 +792,7 @@ public partial class Observer(
             return;
         }
 
-        if (!Failures.Partitions.Any(_ => IsRetryReminderFor(_, reminderName) && _.Deferral is not null))
-        {
-            await UnregisterReminderNamed(reminderName);
-        }
-
-        if (CannotRecoverFromReminder())
-        {
-            return;
-        }
-
-        // Accept raw names registered by main as well as bounded episode-specific retry names.
-        foreach (var partition in Failures.Partitions.Where(partition => IsRetryReminderFor(partition, reminderName)))
-        {
-            await StartRecoverJobForFailedPartition(partition);
-        }
+        await ReceivePartitionRetryReminder(reminderName);
     }
 
     /// <summary>
@@ -931,9 +945,8 @@ public partial class Observer(
         }
     }
 
-    static bool IsRetryReminderFor(FailedPartition partition, string reminderName) =>
-        !partition.IsQuarantined &&
-        (PartitionReminderName(partition.Id) == reminderName || partition.Partition.ToString() == reminderName);
+    static bool IsNamedByRetryReminder(FailedPartition partition, string reminderName) =>
+        PartitionReminderName(partition.Id) == reminderName || partition.Partition.ToString() == reminderName;
 
     static void ThrowIfPinsMultipleGenerations(IEnumerable<EventType> eventTypes)
     {
@@ -1020,7 +1033,12 @@ public partial class Observer(
             }
             else if (reason.ReasonCode != DeactivationReasonCode.ShuttingDown && !IsReleasedAsIdle && !keepsSubscription)
             {
-                ForgetDurableSubscription();
+                // An observer that still owes itself to a standby keeps the record that names it for the next activation.
+                if (!OwesPromotion || _subscription.IsSubscribed)
+                {
+                    ForgetDurableSubscription();
+                }
+
                 await TransitionTo<Disconnected>();
                 await PersistForgottenDurableSubscription();
                 await base.OnDeactivateAsync(reason, cancellationToken);
@@ -1035,8 +1053,6 @@ public partial class Observer(
     }
 
     bool CannotWriteState() => _disposed || _stateWritingSuspended || !HasWritableSnapshot || !KeyOwnsDefinition;
-
-    bool CannotRecoverFromReminder() => IsRetired || _removed || IsQuarantined || !_subscription.IsSubscribed;
 
     void ResetRecoveryFlagsForEntering(IState<ObserverState> state)
     {
@@ -1054,6 +1070,11 @@ public partial class Observer(
         {
             _retryRecoveryAfterQuarantine = false;
             _owedRecoveryAttempts = 0;
+        }
+
+        if (state is States.Replay)
+        {
+            _lastQueueRejoin = null;
         }
     }
 
@@ -1635,6 +1656,7 @@ public partial class Observer(
 
     async Task UnregisterReminderNamed(string reminderName)
     {
+        if (reminderName == FailedPartitionWakeupReminderName) _failedPartitionWakeup = null;
         var reminder = await this.GetReminder(reminderName);
         if (reminder is not null)
         {

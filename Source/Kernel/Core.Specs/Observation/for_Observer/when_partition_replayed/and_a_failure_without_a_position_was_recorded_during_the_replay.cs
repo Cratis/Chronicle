@@ -1,0 +1,14 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+namespace Cratis.Chronicle.Observation.for_Observer.when_partition_replayed;
+
+public class and_a_failure_without_a_position_was_recorded_during_the_replay : given.a_failure_without_a_position
+{
+    void Establish() => _job.Created = DateTimeOffset.UtcNow.AddMinutes(-1);
+
+    Task Because() => CompleteReplay();
+
+    [Fact] void should_keep_the_partition_failed() => PartitionIsFailed.ShouldBeTrue();
+    [Fact] void should_stop_marking_the_partition_as_replaying() => _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
+}

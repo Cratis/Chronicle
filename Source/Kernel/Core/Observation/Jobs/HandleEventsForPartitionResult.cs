@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -27,6 +28,22 @@ public record HandleEventsForPartitionResult(EventSequenceNumber LastHandledEven
     /// without claiming they were handled.
     /// </remarks>
     public EventSequenceNumber LastScannedEventSequenceNumber { get; init; } = EventSequenceNumber.Unavailable;
+
+    /// <summary>
+    /// Gets whether the step read its range without resuming from a checkpoint and every delivery was acknowledged.
+    /// </summary>
+    public bool AllReadEventsAcknowledged { get; init; }
+
+    /// <summary>
+    /// Gets the event types the step read.
+    /// </summary>
+    public IEnumerable<EventType> EventTypesRead { get; init; } = [];
+
+    /// <summary>
+    /// Gets the observer filters the step applied to the events it read. A step without filters records empty ones; null
+    /// means it was not recorded, which proves nothing.
+    /// </summary>
+    public ObserverDurableSubscriptionFilters? FiltersApplied { get; init; }
 
     /// <summary>
     /// Gets the timeout that ended the step, when that is why it failed.

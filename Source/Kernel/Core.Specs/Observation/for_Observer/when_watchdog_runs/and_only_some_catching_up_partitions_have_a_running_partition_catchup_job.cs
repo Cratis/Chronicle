@@ -32,8 +32,14 @@ public class and_only_some_catching_up_partitions_have_a_running_partition_catch
         _jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(Task.FromResult(jobs));
     }
 
-    async Task Because() => await _observer.RunWatchdogAsync();
+    async Task Because()
+    {
+        await _observer.RunWatchdogAsync();
+        await _observer.Handle(_unownedPartition, [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 10UL)]);
+        await _silo.TimerRegistry.FireAllAsync();
+    }
 
     [Fact] void should_rescue_the_catching_up_partitions() => _stateStorage.State.CatchingUpPartitions.ShouldBeEmpty();
     [Fact] void should_be_in_active_state() => _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
+    [Fact] void should_not_deliver_past_what_the_partition_still_waits_for() => _subscriber.DidNotReceive().OnNext(_unownedPartition, Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>());
 }

@@ -9,18 +9,20 @@ using Microsoft.Extensions.Logging;
 namespace Cratis.Chronicle.Events.Constraints.for_ConstraintIndexes.when_rebuilding_stale_indexes;
 
 /// <summary>
-/// A registration asks for these rebuilds only once, so a sequence that is skipped here keeps a stale index.
+/// Admission only remembers and retries what it was asked for, and a registration asks only once. A sequence that is
+/// never requested because an earlier one threw keeps a stale index.
 /// </summary>
 public class and_starting_the_reindex_of_one_event_sequence_throws : given.an_event_store_with_a_log_and_an_outbox
 {
-    InvalidOperationException _failure;
+    TimeoutException _failure;
 
     void Establish()
     {
-        _failure = new InvalidOperationException();
-        _jobsManager
-            .Start<IReindexConstraints, ReindexConstraintsRequest>(Arg.Is<ReindexConstraintsRequest>(request => request.EventSequenceId == EventSequenceId.Log))
-            .Returns(Task.FromException<Result<JobId, StartJobError>>(_failure));
+        _failure = new TimeoutException();
+        var admission = Substitute.For<IConstraintReindexAdmission>();
+        admission.Request(Arg.Any<ReindexConstraintsRequest>()).Returns(Task.FromException<Result<JobId, string>>(_failure));
+        string key = new EventSequenceKey(EventSequenceId.Log, _eventStore, _namespace);
+        _grainFactory.GetGrain<IConstraintReindexAdmission>(key, Arg.Any<string?>()).Returns(admission);
     }
 
     async Task Because() => await _constraintIndexes.RebuildStaleIndexes(_eventStore, [], [UniqueEmail()]);

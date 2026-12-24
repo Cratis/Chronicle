@@ -125,7 +125,8 @@ A renewal rejected because ownership was lost fences the process immediately. Se
 of it comfortably exceeds the host's shutdown timeout. Your restart policy must restart failed processes.
 
 During normal shutdown, renewal continues until the silo has stopped its grains and runtime services;
-then the lease is released. After SIGKILL, a crash or a lost release, a successor waits at most the
+then the lease is released. A node that fails to start, or is stopped while starting, also releases a lease
+it has already taken. After SIGKILL, a crash or a lost release, a successor waits at most the
 remaining TTL rather than requiring manual cleanup. The lease row/document remains for diagnostics;
 expiry is not driven by a MongoDB TTL index.
 

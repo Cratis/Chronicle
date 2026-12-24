@@ -25,6 +25,7 @@ using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Changes;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Identities;
 using Cratis.Chronicle.Storage.InMemory.EventSequences;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
@@ -36,6 +37,7 @@ public class deferred_child_events : Specification
 {
     protected static readonly EventType _childAdded = "ChildAddedToRoot";
     protected static readonly EventType _emailChanged = "ChildEmailChanged";
+    protected static readonly EventType _childRemoved = "ChildRemovedFromRoot";
     protected static readonly EventType _rootCreated = "RootCreated";
     protected IProjection _projection;
     protected InMemorySink _sink;
@@ -124,7 +126,7 @@ public class deferred_child_events : Specification
         if (eventRelease is not null)
         {
             definition = definition with { GenerationDelivery = EventGenerationDelivery.Pinned };
-            eventTypeSchemas = [.. new[] { _childAdded, _emailChanged, _rootCreated }.Select(type => new EventTypeSchema(type, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()))];
+            eventTypeSchemas = [.. new[] { _childAdded, _emailChanged, _childRemoved, _rootCreated }.Select(type => new EventTypeSchema(type, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()))];
         }
 
         var projection = await factory.Create(eventStore, @namespace, definition, readModel, eventTypeSchemas);
@@ -156,6 +158,16 @@ public class deferred_child_events : Specification
         EventContext.EmptyWithEventSourceId("root") with { EventType = type, SequenceNumber = sequence },
         content.AsExpandoObject());
 
+    protected static async Task Append(DeferredChildRun run, AppendedEvent @event)
+    {
+        var context = @event.Context;
+        var result = await run.EventLog.AppendMany(
+        [
+            new EventToAppendToStorage(context.SequenceNumber, EventSourceType.Default, context.EventSourceId, EventStreamType.All, EventStreamId.Default, context.EventType, CorrelationId.New(), [], [], [], DateTimeOffset.UnixEpoch, @event.Content, EventHash.NotSet)
+        ]);
+        result.TryGetResult(out _).ShouldBeTrue();
+    }
+
     protected Task<ProjectionEventContext> Process(AppendedEvent incoming, bool save = true) => _run.Process(incoming, save);
 
     protected Task<IDictionary<string, object?>[]> StoredChildren(Key key) => _run.StoredChildren(key, ChildrenPath);
@@ -172,7 +184,7 @@ public class deferred_child_events : Specification
             new Dictionary<EventType, JoinDefinition>(),
             new Dictionary<PropertyPath, ChildrenDefinition>(),
             new FromEveryDefinition(new Dictionary<PropertyPath, string>(), false),
-            new Dictionary<EventType, RemovedWithDefinition>(),
+            new Dictionary<EventType, RemovedWithDefinition> { [_childRemoved] = new(ChildKey, WellKnownExpressions.EventSourceId) },
             new Dictionary<EventType, RemovedWithJoinDefinition>(),
             AutoMap: AutoMap.Disabled);
         return new ProjectionDefinition(

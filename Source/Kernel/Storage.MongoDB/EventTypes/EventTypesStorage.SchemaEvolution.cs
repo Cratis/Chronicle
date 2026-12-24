@@ -14,12 +14,13 @@ public partial class EventTypesStorage
     /// <inheritdoc/>
     public async Task<bool> TryReplaceSchema(EventTypeId eventTypeId, EventTypeGeneration generation, JsonSchema expected, JsonSchema schema)
     {
+        EnsureNumbersAreKept(eventTypeId, generation, schema);
         var path = $"{nameof(EventType.Schemas).ToCamelCase()}.{generation}";
 
         // Filter.Eq leaves $eq out, and MongoDB then reads a leading $schema in the stored schema as an operator.
         var filter = Builders<EventType>.Filter.Eq(_ => _.Id, eventTypeId) &
-            new BsonDocument(path, new BsonDocument("$eq", BsonDocument.Parse(expected.ToJson())));
-        var update = Builders<EventType>.Update.Set(path, BsonDocument.Parse(schema.ToJson()));
+            new BsonDocument(path, new BsonDocument("$eq", expected.ToSchemaDocument()));
+        var update = Builders<EventType>.Update.Set(path, schema.ToSchemaDocument());
         var result = await GetCollection().UpdateOneAsync(filter, update).ConfigureAwait(false);
         return result.ModifiedCount > 0;
     }

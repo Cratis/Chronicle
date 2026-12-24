@@ -62,4 +62,10 @@ public record FailedPartition(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FailedPartitionHold? Hold { get; init; }
+
+    /// <summary>
+    /// Gets the retry start, absent on legacy rows.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FailedPartitionRetryStart? RetryStart { get; init; }
 }

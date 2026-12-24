@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Runtime.ExceptionServices;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
@@ -143,21 +142,20 @@ public partial class EventSequenceStorage
 
             if (commitSchedules is null)
             {
-                if (copyEntries is null)
+                if (copyEntries is not null)
                 {
-                    writeIssued = true;
-                    await scope.DbContext.SaveChangesAsync(cancellationToken);
+                    await PostgreSqlEventCopy.WriteBatch(scope.DbContext, copyEntries, () => writeIssued = true, cancellationToken);
                 }
                 else
                 {
-                    await PostgreSqlEventCopy.WriteBatch(scope.DbContext, copyEntries, () => writeIssued = true, cancellationToken);
+                    await CommitOnce(scope.DbContext, null, () => writeIssued = true, cancellationToken);
                 }
                 return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
             }
 
             // The schedules join the events' transaction, so they commit with the events or not at all; a key being delivered refuses both.
             // Everything before the commit rolls back, so only the commit itself can leave the outcome open.
-            return await CommitWithSchedules(scope.DbContext, commitSchedules, () => writeIssued = true, cancellationToken)
+            return await CommitOnce(scope.DbContext, commitSchedules, () => writeIssued = true, cancellationToken)
                 ? Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents)
                 : Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(_schedulesRefusedTheBatch);
         }
@@ -172,15 +170,15 @@ public partial class EventSequenceStorage
         }
         catch (DbUpdateException error) when (!persistIdentities && error.IsUniqueViolation())
         {
-            var collision = error.IsSequenceNumberUniqueViolation(eventSequenceId.Value);
-            if (collision == true || (collision is null && await HasOccupiedSequenceNumber(eventsArray)))
+            // The named tags of a competing event can collide before the event itself does, so an occupied slot decides.
+            if (error.IsSequenceNumberUniqueViolation(eventSequenceId.Value) == true || await HasOccupiedSequenceNumber(eventsArray))
             {
                 return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next()));
             }
             logger.FailedToAppendEvent(error, EventSequenceNumber.Unavailable, eventSequenceId);
             throw new EventsNotCommitted(error);
         }
-        catch (Exception error) when ((persistIdentities || commitSchedules is not null) && StorageWriteConflicts.IsTransactionConflict(error))
+        catch (Exception error) when (StorageWriteConflicts.IsTransactionConflict(error))
         {
             throw new EventsNotCommitted(error);
         }
@@ -192,48 +190,50 @@ public partial class EventSequenceStorage
         }
     }
 
-    /// <summary>Commits the tracked events and their schedules in one transaction, started inside the execution strategy because a retrying strategy refuses any other.</summary>
+    /// <summary>Commits the tracked events, and any schedules, so that a retrying execution strategy never writes them again after the commit was sent.</summary>
     /// <param name="context">The context tracking the events and named tags to insert.</param>
-    /// <param name="commitSchedules">Joins the schedules to the transaction; false refuses the batch.</param>
+    /// <param name="commitSchedules">Joins the schedules to the transaction, or null when there are none; false refuses the batch.</param>
     /// <param name="onCommitting">Called immediately before the commit is dispatched.</param>
     /// <param name="cancellationToken">Cancels the batch before the commit.</param>
     /// <returns>Whether the batch was committed; false when a schedule refused it.</returns>
-    static async Task<bool> CommitWithSchedules(
+    static async Task<bool> CommitOnce(
         EventSequenceDbContext context,
-        Func<EventSequenceDbContext, Task<bool>> commitSchedules,
+        Func<EventSequenceDbContext, Task<bool>>? commitSchedules,
         Action onCommitting,
         CancellationToken cancellationToken)
     {
-        var entries = context.ChangeTracker.Entries().Select(entry => entry.Entity).ToArray();
-        var (committed, failure) = await context.Database.CreateExecutionStrategy().ExecuteAsync(Attempt, cancellationToken);
-        failure?.Throw();
-        return committed;
+        var strategy = context.Database.CreateExecutionStrategy();
+        if (commitSchedules is null && !strategy.RetriesOnFailure)
+        {
+            // Without retries, as on SQLite, a lost commit is never written again, and the save is atomic by itself.
+            onCommitting();
+            await context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
 
-        async Task<(bool Committed, ExceptionDispatchInfo? Failure)> Attempt(CancellationToken token)
+        var entries = context.ChangeTracker.Entries().Select(entry => entry.Entity).ToArray();
+
+        // Any failure rolls the whole transaction back, so a savepoint per save would only add round trips.
+        if (commitSchedules is null) context.Database.AutoSavepointsEnabled = false;
+        return await SingleCommit.Execute(strategy, Attempt, cancellationToken);
+
+        async Task<bool> Attempt(SingleCommit commit, CancellationToken token)
         {
             // An earlier attempt may have added schedules or marked the events as saved.
             context.ChangeTracker.Clear();
             context.AddRange(entries);
             await using var transaction = await context.Database.BeginTransactionAsync(token);
-            if (!await commitSchedules(context))
+            if (commitSchedules is not null && !await commitSchedules(context))
             {
                 await transaction.RollbackAsync(CancellationToken.None);
-                return (false, null);
+                return false;
             }
 
             await context.SaveChangesAsync(token);
             token.ThrowIfCancellationRequested();
             onCommitting();
-            try
-            {
-                await transaction.CommitAsync(CancellationToken.None);
-                return (true, null);
-            }
-            catch (Exception error)
-            {
-                // The commit may have happened, so return the failure instead of letting the strategy run the batch again.
-                return (false, ExceptionDispatchInfo.Capture(error));
-            }
+            await commit.Send(transaction);
+            return true;
         }
     }
 
