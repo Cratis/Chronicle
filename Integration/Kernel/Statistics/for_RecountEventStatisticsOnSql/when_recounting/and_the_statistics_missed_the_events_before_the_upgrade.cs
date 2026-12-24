@@ -4,16 +4,21 @@
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.EventStores;
+using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Patches;
 using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Statistics;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Orleans.Storage;
 using Testcontainers.PostgreSql;
 using context = Cratis.Chronicle.Kernel.Integration.Statistics.for_RecountEventStatisticsOnSql.when_recounting.and_the_statistics_missed_the_events_before_the_upgrade.context;
 using CustomerNamed = Cratis.Chronicle.Kernel.Integration.EventSequences.for_EventSequence.given.CustomerNamed;
 using KernelChronicleBuilder = Cratis.Chronicle.Configuration.IChronicleBuilder;
+using KernelEventSequenceId = Cratis.Chronicle.Concepts.EventSequences.EventSequenceId;
+using KernelObserverKey = Cratis.Chronicle.Concepts.Observation.ObserverKey;
+using SignalingObserverStorage = Cratis.Chronicle.Kernel.Integration.EventSequences.for_EventSequence.given.PatternCaptureFixture.SignalingObserverStorage;
 
 namespace Cratis.Chronicle.Kernel.Integration.Statistics.for_RecountEventStatisticsOnSql.when_recounting;
 
@@ -23,6 +28,7 @@ public class and_the_statistics_missed_the_events_before_the_upgrade(context con
     public class context(for_StatisticsReader.given.StatisticsFixture fixture) : Specification<for_StatisticsReader.given.StatisticsFixture>(fixture)
     {
         const string Tenant = "tenant";
+
         // Disposed asynchronously in Destroy.
 #pragma warning disable CA2213
         readonly PostgreSqlContainer _database = new PostgreSqlBuilder("postgres:16")
@@ -34,12 +40,17 @@ public class and_the_statistics_missed_the_events_before_the_upgrade(context con
         IEventStore _store = default!;
         IStatisticsReader _statistics = default!;
         Configuration.ChronicleOptions _options = default!;
+        KernelObserverKey _observerKey = default!;
 
         public long CountAfterTheFix;
         public int RowsRemoved;
         public long CountWithTheCheckpointAhead;
         public long CountAfterTheRecount;
-        public long CountAfterTheRecountSettled;
+
+        /// <summary>
+        /// Gets the observer storage, which the silo's services own and dispose.
+        /// </summary>
+        SignalingObserverStorage ObserverStorage => (SignalingObserverStorage)Services.GetRequiredKeyedService<IGrainStorage>(WellKnownGrainStorageProviders.ObserverState);
 
         public override bool AutoDiscoverArtifacts => false;
         public override IEnumerable<Type> EventTypes => [typeof(CustomerNamed)];
@@ -52,7 +63,12 @@ public class and_the_statistics_missed_the_events_before_the_upgrade(context con
             return builder =>
             {
                 builder.WithSql(_options);
-                builder.SiloBuilder.ConfigureServices(services => services.AddSingleton(Options.Create(_options)));
+                builder.SiloBuilder.ConfigureServices(services =>
+                {
+                    services.AddSingleton(Options.Create(_options));
+                    services.AddKeyedSingleton<IGrainStorage>(WellKnownGrainStorageProviders.ObserverState, (provider, _) =>
+                        ActivatorUtilities.CreateInstance<SignalingObserverStorage>(provider));
+                });
             };
         }
 
@@ -62,12 +78,13 @@ public class and_the_statistics_missed_the_events_before_the_upgrade(context con
             _storeName = $"rc{Guid.NewGuid():N}"[..10];
             var services = (IChronicleServicesAccessor)Services.GetRequiredService<IChronicleConnection>();
             _statistics = new StatisticsReader(services.Services.ReadModels, Services.GetRequiredService<IGrainFactory>(), Services.GetRequiredService<IEventStoreInitialization>());
+            _observerKey = new KernelObserverKey("$system.statistics.event-types", _storeName, Tenant, KernelEventSequenceId.Log);
             _store = await ChronicleClient.GetEventStore(_storeName, Tenant);
             await _store.DiscoverAll();
             await _store.RegisterAll();
             (await _store.WaitForRegistration(TimeSpan.FromSeconds(30))).IsSuccess.ShouldBeTrue();
             await Append(3);
-            CountAfterTheFix = await WaitForCount(3);
+            CountAfterTheFix = await ReadCount();
 
             // What an upgraded store looks like: the observer is past these events and the rows never held their count.
             RowsRemoved = await RemoveTheStatisticsRows();
@@ -81,9 +98,8 @@ public class and_the_statistics_missed_the_events_before_the_upgrade(context con
 
             // Appended while the recount runs: counted once, whether before or after the swap.
             await Append(2);
-            CountAfterTheRecount = await WaitForCount(5);
-            await Task.Delay(TimeSpan.FromSeconds(5));
-            CountAfterTheRecountSettled = await ReadCount();
+            await _store.Jobs.WaitForJobsToDrainSuccessfully(TimeSpan.FromSeconds(60));
+            CountAfterTheRecount = await ReadCount();
         }
 
         async Task Destroy() => await _database.DisposeAsync();
@@ -92,7 +108,9 @@ public class and_the_statistics_missed_the_events_before_the_upgrade(context con
         {
             for (var index = 0; index < count; index++)
             {
-                (await _store.EventLog.Append("customer", new CustomerNamed($"Customer {index}"))).IsSuccess.ShouldBeTrue();
+                var append = await _store.EventLog.Append("customer", new CustomerNamed($"Customer {index}"));
+                append.IsSuccess.ShouldBeTrue();
+                await ObserverStorage.WaitForHandled(_observerKey, append.SequenceNumber.Value);
             }
         }
 
@@ -100,19 +118,6 @@ public class and_the_statistics_missed_the_events_before_the_upgrade(context con
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             return (await _statistics.GetEventTypeStatistics(_storeName, Tenant, timeout.Token)).Sum(row => (long)row.Count);
-        }
-
-        async Task<long> WaitForCount(long expected)
-        {
-            var deadline = DateTimeOffset.UtcNow.AddSeconds(90);
-            var count = await ReadCount();
-            while (count < expected && DateTimeOffset.UtcNow < deadline)
-            {
-                await Task.Delay(500);
-                count = await ReadCount();
-            }
-
-            return count;
         }
 
         async Task<int> RemoveTheStatisticsRows()
@@ -162,6 +167,5 @@ public class and_the_statistics_missed_the_events_before_the_upgrade(context con
     [Fact] void should_count_the_events_from_the_upgrade_onward_once_the_fix_is_in() => Context.CountAfterTheFix.ShouldEqual(3);
     [Fact] void should_start_from_statistics_that_miss_the_earlier_events() => Context.CountWithTheCheckpointAhead.ShouldEqual(0);
     [Fact] void should_have_found_the_statistics_rows_to_remove() => Context.RowsRemoved.ShouldBeGreaterThan(0);
-    [Fact] void should_count_every_event_once_after_the_recount() => Context.CountAfterTheRecount.ShouldEqual(5);
-    [Fact] void should_not_count_an_event_again_once_the_recount_has_settled() => Context.CountAfterTheRecountSettled.ShouldEqual(5);
+    [Fact] void should_count_every_event_exactly_once_after_the_recount() => Context.CountAfterTheRecount.ShouldEqual(5);
 }
