@@ -8,6 +8,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <ProjectReference Include="../Core/Core.csproj" />
         <ProjectReference Include="../Storage.AzureKeyVault/Storage.AzureKeyVault.csproj" />
         <ProjectReference Include="../Storage/Storage.csproj" />
         <ProjectReference Include="../Storage.Specs/Storage.Specs.csproj" />

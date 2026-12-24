@@ -138,6 +138,27 @@ internal static class SqlConnectionOpenRetry
         return result;
     }
 
+    /// <summary>
+    /// Decide whether a provider failure is transient, looking through the wrappers EF Core adds.
+    /// </summary>
+    /// <param name="error">The failure.</param>
+    /// <param name="databaseMayBeComingOnline">Whether a missing database may still be coming online.</param>
+    /// <returns>Whether the same operation can succeed later.</returns>
+    internal static bool IsTransient(Exception error, bool databaseMayBeComingOnline) => error switch
+    {
+        // Without a retrying execution strategy, EF Core wraps a failure its provider classifies as transient in an
+        // InvalidOperationException. Classify the provider failure itself, including its access-denial checks.
+        InvalidOperationException { InnerException: DbException or TimeoutException } => IsTransient(error.InnerException, databaseMayBeComingOnline),
+
+        // A context configured with a retrying execution strategy gives up after its own retry count, which can end
+        // before the outage does. Keep retrying within this budget when the last provider failure was transient.
+        RetryLimitExceededException { InnerException: { } inner } => IsTransient(inner, databaseMayBeComingOnline),
+        SqlException sql => IsTransientSqlServer(sql, databaseMayBeComingOnline),
+        NpgsqlException postgres => postgres.IsTransient,
+        TimeoutException => true,
+        _ => false
+    };
+
     static Task OpenWithCancellationCheck(Func<CancellationToken, Task> open, OpenPolicy policy, TimeProvider? timeProvider, CancellationToken cancellationToken) =>
         OpenCore(
             async token =>
@@ -188,21 +209,6 @@ internal static class SqlConnectionOpenRetry
             throw new TimeoutException("The SQL connection did not open within the retry budget.", error);
         }
     }
-
-    static bool IsTransient(Exception error, bool databaseMayBeComingOnline) => error switch
-    {
-        // Without a retrying execution strategy, EF Core wraps a failure its provider classifies as transient in an
-        // InvalidOperationException. Classify the provider failure itself, including its access-denial checks.
-        InvalidOperationException { InnerException: DbException provider } => IsTransient(provider, databaseMayBeComingOnline),
-
-        // A context configured with a retrying execution strategy gives up after its own retry count, which can end
-        // before the outage does. Keep retrying within this budget when the last provider failure was transient.
-        RetryLimitExceededException { InnerException: { } inner } => IsTransient(inner, databaseMayBeComingOnline),
-        SqlException sql => IsTransientSqlServer(sql, databaseMayBeComingOnline),
-        NpgsqlException postgres => postgres.IsTransient,
-        TimeoutException => true,
-        _ => false
-    };
 
     static bool IsTransientSqlServer(SqlException exception, bool databaseMayBeComingOnline)
     {

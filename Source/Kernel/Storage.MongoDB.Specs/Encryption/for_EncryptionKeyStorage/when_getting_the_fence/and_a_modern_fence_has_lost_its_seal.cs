@@ -20,4 +20,5 @@ public class and_a_modern_fence_has_lost_its_seal : racing_encryption_key_collec
     async Task Because() => _result = await Catch.Exception(() => _storage.GetFenceFor(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, "identifier"));
 
     [Fact] void should_refuse_to_attest_the_downgraded_fence() => _result.ShouldBeOfExactType<EncryptionKeyFenceUnavailable>();
+    [Fact] void should_not_report_the_damage_as_temporary() => ((EncryptionKeyFenceUnavailable)_result).IsTemporary.ShouldBeFalse();
 }

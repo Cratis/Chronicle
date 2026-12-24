@@ -45,6 +45,11 @@ public record AppendError(string Value) : ConceptAs<string>(Value)
     public static readonly AppendError ConstraintIndexUnavailable = nameof(ConstraintIndexUnavailable);
 
     /// <summary>
+    /// Nothing was written because the store holding encryption key erasure fences did not answer. Retry unchanged after a delay.
+    /// </summary>
+    public static readonly AppendError EncryptionKeyFenceUnavailable = nameof(EncryptionKeyFenceUnavailable);
+
+    /// <summary>
     /// The events may or may not be stored. Do not retry blindly: read the event source's events and look
     /// for the attempt's correlation id; append again only if absent. With keyed appends, retry with the same key.
     /// </summary>

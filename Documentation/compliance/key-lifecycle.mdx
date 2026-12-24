@@ -63,6 +63,15 @@ Reads have a different boundary. Individual stores' `TryGetFor`, `HasFor` and `G
 
 Sequence reads and observer deliveries release protected values in `GenerationalContent`, `OriginalContent` and revision content using each payload's generation schema and the event's subject. Erased values become empty values in history as well as current content. If a generation's schema is unavailable, its stored history content is returned unchanged. Client reactors, client reducers and webhooks differ for an erased event: they receive [no history at all](../events/redaction.mdx#history-withheld-from-client-observers).
 
+### When the fence cannot be read
+
+An append that needs a subject's key is refused when the fence cannot be read, and nothing is written. The append result depends on the cause:
+
+- The store is temporarily unavailable, for example because of a timeout: the result contains `EncryptionKeyFenceUnavailable` and is retryable. With composed stores, this applies only when every failing store is temporarily unavailable.
+- The stored fence is damaged, access is denied, or Chronicle cannot tell whether a fence write took effect: the result is not retryable. Read the error in the result and the kernel log before appending again.
+
+Chronicle does not recognize every temporary failure. A custom key store, or HashiCorp Vault, can report one as not retryable. See [Appending events](../events/appending) for how to handle a retryable refusal.
+
 ### What it does *not* refuse
 
 Erasure applies to the current key lifecycle, not to every future use of the subject identifier. If your application establishes a lawful basis to process new PII, it can explicitly authorize a fresh key. Chronicle provides the operation; deciding whether to use it remains your responsibility.

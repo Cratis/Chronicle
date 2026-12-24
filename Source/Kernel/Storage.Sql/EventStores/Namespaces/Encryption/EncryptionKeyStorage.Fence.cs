@@ -44,9 +44,14 @@ public partial class EncryptionKeyStorage
             if (row is null || decimal.Truncate(row.Version) != row.Version) throw new EncryptionKeyFenceUnavailable(identifier);
             return EncryptionKeyFenceState.Read(identifier, checked((ulong)row.Version), row.State, row.Seal);
         }
-        catch (Exception exception) when (exception is DbException or TimeoutException or OperationCanceledException or OverflowException)
+        catch (OverflowException)
         {
+            // The stored version is damaged; reading it again cannot help.
             throw new EncryptionKeyFenceUnavailable(identifier);
+        }
+        catch (Exception exception) when (EncryptionKeyFenceWrites.IsUnavailable(exception))
+        {
+            throw EncryptionKeyFenceWrites.Unavailable(identifier, exception);
         }
     }
 
