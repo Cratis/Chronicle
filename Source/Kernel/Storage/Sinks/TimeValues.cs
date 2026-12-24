@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Concepts;
-
 namespace Cratis.Chronicle.Storage.Sinks;
 
 /// <summary>
@@ -26,7 +24,12 @@ internal static class TimeValues
             _ => false
         };
 
-    // Counted from the Unix epoch, because BSON dates are cut towards it: earlier dates lose their finer digits upwards.
+    /// <summary>
+    /// Counts from the Unix epoch, because BSON dates are cut towards it: earlier dates lose their finer digits upwards.
+    /// </summary>
+    /// <param name="ticks">The ticks of the date.</param>
+    /// <param name="ticksKept">The smallest step the store keeps, in ticks.</param>
+    /// <returns>The number of whole steps from the Unix epoch.</returns>
     static long SinceEpoch(long ticks, long ticksKept) => (ticks - DateTime.UnixEpoch.Ticks) / ticksKept;
 
     static object? Unwrap(object value) => value.IsConcept() ? value.GetConceptValue() : value;
