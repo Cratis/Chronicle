@@ -40,6 +40,7 @@ public static class ProjectionSubstitutes
             resolvers.FromEventSourceId,
             identifiedByProperty);
         child.HasParent.Returns(true);
+        child.HasKeyResolverFor(Arg.Any<EventType>()).Returns(true);
         child.GetKeyResolverFor(Arg.Any<EventType>()).Returns(resolver);
         return child;
     }

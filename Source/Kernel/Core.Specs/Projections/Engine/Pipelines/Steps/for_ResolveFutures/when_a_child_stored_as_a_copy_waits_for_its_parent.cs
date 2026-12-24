@@ -61,6 +61,23 @@ public class when_a_child_stored_as_a_copy_waits_for_its_parent : given.deferred
         keys.ShouldEqual("order-1");
     }
 
+    [Fact]
+    public async Task should_remove_a_waiting_event_the_projection_no_longer_handles()
+    {
+        var waiting = new PartitionRebuildFutures();
+        await Handle(await CreateRun(ChildrenPath, waiting), ChildAdded(1, true));
+        var future = (await waiting.GetFutures()).Single();
+        EventType noLongerHandled = "ChildImportedToRoot";
+        var futures = new PartitionRebuildFutures();
+        await futures.AddFuture(future with { Event = future.Event with { Context = future.Event.Context with { EventType = noLongerHandled } } });
+        var run = await CreateRun(ChildrenPath, futures);
+
+        var root = await Handle(run, RootCreated(2));
+
+        (await futures.GetFutures()).ShouldBeEmpty();
+        (await run.StoredChildren(root.Key)).ShouldBeEmpty();
+    }
+
     async Task<string> KeysAfter(params AppendedEvent[] events)
     {
         var futures = new PartitionRebuildFutures();

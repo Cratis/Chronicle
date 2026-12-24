@@ -564,6 +564,13 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
     async Task<object?> ReadChildKey(FutureTarget target)
     {
+        if (!target.ChildProjection.HasKeyResolverFor(target.Future.Event.Context.EventType))
+        {
+            // The projection stopped handling the event type while the copy waited, so it declares no key for it. The copy
+            // must still be applied, or it would wait forever: this child has no mappings for it.
+            return GetChildKey(target.Future);
+        }
+
         // A stored copy does not hold its child key, so it is read the way the projection declares it.
         var (keys, erased) = await ReadRoutingInputs(target);
         if (keys is null && !erased)
