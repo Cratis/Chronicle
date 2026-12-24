@@ -14,7 +14,7 @@ public class with_a_pinned_source_that_does_not_exist : a_service_supporting_con
 
     void Establish()
     {
-        _storage.GetEventStores().Returns([new EventStoreName(Target)]);
+        _storage.HasEventStore(Arg.Any<EventStoreName>()).Returns(call => call.Arg<EventStoreName>().Value != MissingSource);
         _storage.ClearReceivedCalls();
     }
 
