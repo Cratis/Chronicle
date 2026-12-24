@@ -80,7 +80,7 @@ public static class ProjectionFuturesConverters
         {
             CanonicalParentKey = entity.CanonicalParentKey,
             IsReference = ProjectionFutureEntity.IsReference(entity.State),
-            EventSequenceId = entity.EventSequenceId is { } eventSequenceId ? new(eventSequenceId) : null
+            EventSequenceId = entity.EventSequenceId is { Length: > 0 } eventSequenceId ? new(eventSequenceId) : null
         };
     }
 }

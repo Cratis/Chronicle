@@ -67,6 +67,10 @@ public record ProjectionFuture(
     [BsonIgnoreIfNull]
     public string? ParkReason { get; init; }
 
+    /// <summary>Gets whether everything that can identify a person was removed from a parked future. Absent for every other future.</summary>
+    [BsonIgnoreIfNull]
+    public bool? Stripped { get; init; }
+
     /// <summary>Gets whether a <see cref="State"/> value belongs to a future stored as a reference.</summary>
     /// <param name="state">The stored state.</param>
     /// <returns>True for a pending or parked reference.</returns>

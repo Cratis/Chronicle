@@ -27,40 +27,27 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
     {
         await using var scope = await database.Namespace(eventStore, @namespace);
 
-        var entity = await scope.DbContext.ProjectionFutures
-            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .FirstOrDefaultAsync(f => f.Id == future.Id.Value.ToString());
-
-        if (entity is null)
+        var entity = ProjectionFuturesConverters.ToEntity(projectionId, future, jsonSerializerOptions);
+        if (await UpdateStored(scope.DbContext, projectionId, entity) > 0)
         {
-            entity = ProjectionFuturesConverters.ToEntity(projectionId, future, jsonSerializerOptions);
-            await scope.DbContext.ProjectionFutures.Upsert(entity);
+            return;
         }
-        else
-        {
-            var updated = ProjectionFuturesConverters.ToEntity(projectionId, future, jsonSerializerOptions);
-            entity.EventSequenceId = updated.EventSequenceId;
-            entity.EventSequenceNumber = updated.EventSequenceNumber;
-            entity.EventTypeId = updated.EventTypeId;
-            entity.EventTypeGeneration = updated.EventTypeGeneration;
-            entity.EventSourceId = updated.EventSourceId;
-            entity.EventContentJson = updated.EventContentJson;
-            entity.EventContextJson = updated.EventContextJson;
-            entity.ParentPath = updated.ParentPath;
-            entity.ChildPath = updated.ChildPath;
-            entity.IdentifiedByProperty = updated.IdentifiedByProperty;
-            entity.ParentIdentifiedByProperty = updated.ParentIdentifiedByProperty;
-            entity.ParentKeyJson = updated.ParentKeyJson;
-            entity.CanonicalParentKey = updated.CanonicalParentKey;
-            entity.ParentKeyHash = updated.ParentKeyHash;
-            entity.Created = updated.Created;
-            if (future.IsReference)
-            {
-                var isParked = entity.State is ProjectionFutureEntity.ParkedState or ProjectionFutureEntity.ParkedReferenceState;
-                entity.State = isParked ? ProjectionFutureEntity.ParkedReferenceState : ProjectionFutureEntity.PendingReferenceState;
-            }
 
+        // Insert only, never an upsert: a row parked or stripped since the update above must not be overwritten.
+        scope.DbContext.ProjectionFutures.Add(entity);
+        try
+        {
             await scope.DbContext.SaveChangesAsync();
+        }
+        catch (DbUpdateException error) when (error.IsUniqueViolation())
+        {
+            // The row is stripped and stays as it is, or another writer stored it after the update found nothing.
+            var isStripped = await Row(scope.DbContext, projectionId, future.Id)
+                .AnyAsync(f => f.State == ProjectionFutureEntity.ParkedState && f.EventSequenceId == ProjectionFutureEntity.StrippedEventSequenceId);
+            if (!isStripped && await UpdateStored(scope.DbContext, projectionId, entity) == 0)
+            {
+                throw;
+            }
         }
     }
 
@@ -78,17 +65,15 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
     }
 
     /// <inheritdoc/>
-    public async Task Park(ProjectionId projectionId, ProjectionFutureId futureId, ParkReason reason, DateTimeOffset at)
+    public async Task<int> Park(ProjectionId projectionId, ProjectionFutureId futureId, ParkReason reason, DateTimeOffset at)
     {
         await using var scope = await database.Namespace(eventStore, @namespace);
 
         // Update only, in one statement: a future that is gone (or removed concurrently) matches no row and stays gone.
-        var id = futureId.Value.ToString();
-        await scope.DbContext.ProjectionFutures
-            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .Where(f => f.Id == id)
+        return await Row(scope.DbContext, projectionId, futureId)
+            .Where(f => f.State == null || f.State == 0 || f.State == ProjectionFutureEntity.PendingReferenceState)
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.PendingReferenceState || f.State == ProjectionFutureEntity.ParkedReferenceState
+                .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.PendingReferenceState
                     ? ProjectionFutureEntity.ParkedReferenceState
                     : ProjectionFutureEntity.ParkedState)
                 .SetProperty(f => f.ParkedAt, at)
@@ -96,25 +81,90 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
     }
 
     /// <inheritdoc/>
-    public async Task Readmit(ProjectionId projectionId, IEnumerable<ProjectionFutureId> futureIds, DateTimeOffset at)
+    public async Task<int> Readmit(ProjectionId projectionId, IEnumerable<ProjectionFutureId> futureIds, DateTimeOffset at)
     {
         var ids = futureIds.Select(id => id.Value.ToString()).ToArray();
         if (ids.Length == 0)
         {
-            return;
+            return 0;
         }
 
         await using var scope = await database.Namespace(eventStore, @namespace);
 
         // One statement, only rows still parked: rows removed concurrently simply match nothing.
-        await scope.DbContext.ProjectionFutures
-            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+        return await NotStripped(scope.DbContext.ProjectionFutures.WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value))
             .Where(f => (f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState) && ids.Contains(f.Id))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.ParkedReferenceState ? ProjectionFutureEntity.PendingReferenceState : null)
                 .SetProperty(f => f.ParkedAt, (DateTimeOffset?)null)
                 .SetProperty(f => f.ParkReason, (string?)null)
                 .SetProperty(f => f.Created, at));
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> ConvertToReference(ProjectionId projectionId, ProjectionFuture reference)
+    {
+        ProjectionFutureReferenceHasNoEventSequence.ThrowIfMissing(projectionId, reference);
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        var entity = ProjectionFuturesConverters.ToEntity(projectionId, reference with { IsReference = true }, jsonSerializerOptions);
+
+        // The reference replaces every value that holds event content in the same statement that marks it as a reference.
+        return await Inline(Row(scope.DbContext, projectionId, reference.Id))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.ParkedState
+                    ? ProjectionFutureEntity.ParkedReferenceState
+                    : ProjectionFutureEntity.PendingReferenceState)
+                .SetProperty(f => f.EventSequenceId, entity.EventSequenceId)
+                .SetProperty(f => f.EventSequenceNumber, entity.EventSequenceNumber)
+                .SetProperty(f => f.EventTypeId, entity.EventTypeId)
+                .SetProperty(f => f.EventTypeGeneration, entity.EventTypeGeneration)
+                .SetProperty(f => f.EventSourceId, entity.EventSourceId)
+                .SetProperty(f => f.EventContentJson, entity.EventContentJson)
+                .SetProperty(f => f.EventContextJson, entity.EventContextJson)
+                .SetProperty(f => f.ParentPath, entity.ParentPath)
+                .SetProperty(f => f.ChildPath, entity.ChildPath)
+                .SetProperty(f => f.IdentifiedByProperty, entity.IdentifiedByProperty)
+                .SetProperty(f => f.ParentIdentifiedByProperty, entity.ParentIdentifiedByProperty)
+                .SetProperty(f => f.ParentKeyJson, entity.ParentKeyJson)
+                .SetProperty(f => f.CanonicalParentKey, entity.CanonicalParentKey)
+                .SetProperty(f => f.ParentKeyHash, entity.ParentKeyHash));
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> StripAndPark(ProjectionId projectionId, ProjectionFutureId futureId, ParkReason reason, DateTimeOffset at)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        return await Inline(Row(scope.DbContext, projectionId, futureId))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(f => f.State, ProjectionFutureEntity.ParkedState)
+                .SetProperty(f => f.ParkedAt, f => f.State == ProjectionFutureEntity.ParkedState ? f.ParkedAt : at)
+                .SetProperty(f => f.ParkReason, reason.Value)
+                .SetProperty(f => f.EventSequenceId, ProjectionFutureEntity.StrippedEventSequenceId)
+                .SetProperty(f => f.EventSourceId, string.Empty)
+                .SetProperty(f => f.EventContentJson, "{}")
+                .SetProperty(f => f.EventContextJson, (string?)null)
+                .SetProperty(f => f.ParentKeyJson, "null")
+                .SetProperty(f => f.CanonicalParentKey, (string?)null)
+                .SetProperty(f => f.ParentKeyHash, (string?)null));
+    }
+
+    /// <inheritdoc/>
+    public async Task<StoredFutureSubject?> GetStoredSubject(ProjectionId projectionId, ProjectionFutureId futureId)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        var row = await Row(scope.DbContext, projectionId, futureId)
+            .Select(f => new { f.EventSourceId, f.EventContextJson })
+            .FirstOrDefaultAsync();
+        if (row is null)
+        {
+            return null;
+        }
+
+        var context = row.EventContextJson is null ? null : JsonSerializer.Deserialize<EventContext>(row.EventContextJson, jsonSerializerOptions);
+        return StoredFutureSubject.From(context, new EventSourceId(row.EventSourceId));
     }
 
     /// <inheritdoc/>
@@ -130,12 +180,42 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             .Take(take)
             .ToListAsync();
 
-        return entities
-            .Select(entity => new ParkedProjectionFuture(
-                ProjectionFuturesConverters.ToProjectionFuture(entity, jsonSerializerOptions),
-                new ParkReason(entity.ParkReason ?? string.Empty),
-                entity.ParkedAt ?? entity.Created))
-            .ToArray();
+        return entities.Select(ToParkedFuture).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<ParkedProjectionFuture>> GetParkedByIds(ProjectionId projectionId, IEnumerable<ProjectionFutureId> futureIds)
+    {
+        var ids = futureIds.Select(id => id.Value.ToString()).ToArray();
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        var entities = await scope.DbContext.ProjectionFutures
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .Where(f => (f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState) && ids.Contains(f.Id))
+            .ToListAsync();
+
+        return entities.Select(ToParkedFuture).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<DateTimeOffset?> GetOldestParkedAt(ProjectionId projectionId)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        var timestamps = scope.DbContext.ProjectionFutures
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .Where(f => f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState)
+            .Select(f => f.ParkedAt);
+
+        // SQLite cannot compare DateTimeOffset values, so only the timestamps are read and compared here.
+        return scope.DbContext.Database.IsSqlite()
+            ? (await timestamps.ToListAsync()).Min()
+            : await timestamps.MinAsync();
     }
 
     /// <inheritdoc/>
@@ -220,4 +300,50 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             await scope.DbContext.SaveChangesAsync();
         }
     }
+
+    static IQueryable<ProjectionFutureEntity> Row(NamespaceDbContext context, ProjectionId projectionId, ProjectionFutureId futureId)
+    {
+        var id = futureId.Value.ToString();
+        return context.ProjectionFutures.WhereExact(context, f => f.ProjectionId, projectionId.Value).Where(f => f.Id == id);
+    }
+
+    static IQueryable<ProjectionFutureEntity> NotStripped(IQueryable<ProjectionFutureEntity> rows) =>
+        rows.Where(f => f.State == null || f.State != ProjectionFutureEntity.ParkedState ||
+            f.EventSequenceId == null || f.EventSequenceId != ProjectionFutureEntity.StrippedEventSequenceId);
+
+    static IQueryable<ProjectionFutureEntity> Inline(IQueryable<ProjectionFutureEntity> rows) =>
+        NotStripped(rows).Where(f => f.State == null || f.State == 0 || f.State == ProjectionFutureEntity.ParkedState);
+
+    static Task<int> UpdateStored(NamespaceDbContext context, ProjectionId projectionId, ProjectionFutureEntity entity)
+    {
+        var isReference = ProjectionFutureEntity.IsReference(entity.State);
+        int? pendingState = isReference ? ProjectionFutureEntity.PendingReferenceState : null;
+        int? parkedState = isReference ? ProjectionFutureEntity.ParkedReferenceState : ProjectionFutureEntity.ParkedState;
+
+        // One statement decides from the stored state whether the row stays parked, so saving cannot undo a concurrent parking.
+        return NotStripped(context.ProjectionFutures.WhereExact(context, f => f.ProjectionId, projectionId.Value))
+            .Where(f => f.Id == entity.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(f => f.State, f => f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState ? parkedState : pendingState)
+                .SetProperty(f => f.EventSequenceId, entity.EventSequenceId)
+                .SetProperty(f => f.EventSequenceNumber, entity.EventSequenceNumber)
+                .SetProperty(f => f.EventTypeId, entity.EventTypeId)
+                .SetProperty(f => f.EventTypeGeneration, entity.EventTypeGeneration)
+                .SetProperty(f => f.EventSourceId, entity.EventSourceId)
+                .SetProperty(f => f.EventContentJson, entity.EventContentJson)
+                .SetProperty(f => f.EventContextJson, entity.EventContextJson)
+                .SetProperty(f => f.ParentPath, entity.ParentPath)
+                .SetProperty(f => f.ChildPath, entity.ChildPath)
+                .SetProperty(f => f.IdentifiedByProperty, entity.IdentifiedByProperty)
+                .SetProperty(f => f.ParentIdentifiedByProperty, entity.ParentIdentifiedByProperty)
+                .SetProperty(f => f.ParentKeyJson, entity.ParentKeyJson)
+                .SetProperty(f => f.CanonicalParentKey, entity.CanonicalParentKey)
+                .SetProperty(f => f.ParentKeyHash, entity.ParentKeyHash)
+                .SetProperty(f => f.Created, entity.Created));
+    }
+
+    ParkedProjectionFuture ToParkedFuture(ProjectionFutureEntity entity) => new(
+        ProjectionFuturesConverters.ToProjectionFuture(entity, jsonSerializerOptions),
+        new ParkReason(entity.ParkReason ?? string.Empty),
+        entity.ParkedAt ?? entity.Created);
 }

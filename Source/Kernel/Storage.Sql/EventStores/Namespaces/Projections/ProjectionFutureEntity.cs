@@ -22,6 +22,12 @@ public class ProjectionFutureEntity
     internal const int ParkedReferenceState = 3;
 
     /// <summary>
+    /// The <see cref="EventSequenceId"/> value of a parked future whose personal content was removed. A future that holds its event has
+    /// no event sequence, so the empty value cannot be mistaken for one.
+    /// </summary>
+    internal const string StrippedEventSequenceId = "";
+
+    /// <summary>
     /// Gets or sets the unique identifier for the future.
     /// </summary>
     [Key]
@@ -33,7 +39,7 @@ public class ProjectionFutureEntity
     public string ProjectionId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the event sequence a reference was read from. Null for futures that hold their event.
+    /// Gets or sets the event sequence a reference was read from. Null for futures that hold their event, and <see cref="StrippedEventSequenceId"/> for stripped ones.
     /// </summary>
     public string? EventSequenceId { get; set; }
 
