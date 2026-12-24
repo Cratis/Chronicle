@@ -20,8 +20,8 @@ public abstract class and_the_roots_have_close_time_keys<THarness> : a_sink_with
         _foundWithinRoot = await _sink.TryFindRootKeyByChildValueInRoot(ChildPath, OnlyOnSecond, _second);
     }
 
-    [Fact] public void should_find_the_root_by_the_key_it_was_written_with() => TextOf(_found).ShouldEqual(TextOf(_second));
-    [Fact] public void should_find_it_within_the_root_by_the_key_it_was_written_with() => TextOf(_foundWithinRoot).ShouldEqual(TextOf(_second));
+    [Fact] public void should_find_the_root_by_the_key_it_was_written_with() => TextOfFound(_found).ShouldEqual(TextOf(_second));
+    [Fact] public void should_find_it_within_the_root_by_the_key_it_was_written_with() => TextOfFound(_foundWithinRoot).ShouldEqual(TextOf(_second));
 
-    string TextOf(Option<Key> found) => found.TryGetValue(out var key) ? TextOf(key) : "none";
+    string TextOfFound(Option<Key> found) => found.TryGetValue(out var key) ? TextOf(key) : "none";
 }
