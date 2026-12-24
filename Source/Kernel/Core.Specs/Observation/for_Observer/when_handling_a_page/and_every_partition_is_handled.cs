@@ -24,6 +24,8 @@ public class and_every_partition_is_handled : given.an_observer_with_a_page_subs
     ]);
 
     [Fact] void should_deliver_the_page_in_one_call() => _pageSubscriber.Received(1).OnNextPartitions(Arg.Any<IReadOnlyList<ObserverPartitionBatch>>(), Arg.Any<ObserverSubscriberContext>());
+    [Fact] void should_not_budget_a_partition_page() => _pageSubscriber.Received(1).OnNextPartitions(
+        Arg.Any<IReadOnlyList<ObserverPartitionBatch>>(), Arg.Is<ObserverSubscriberContext>(context => context.HandlingBudget == null));
     [Fact] void should_deliver_each_partition_once() => _pageSubscriber.Received().OnNextPartitions(Arg.Is<IReadOnlyList<ObserverPartitionBatch>>(_ => _.Count == 2 && _.Single(b => b.Partition.Equals((Key)"A")).Events.Count == 2), Arg.Any<ObserverSubscriberContext>());
     [Fact] void should_not_deliver_per_partition() => _pageSubscriber.DidNotReceive().OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>());
     [Fact] void should_move_the_cursor_past_the_whole_page() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)13UL);

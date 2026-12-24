@@ -12,6 +12,7 @@ public class when_retrying_failed_partitions_and_none_can_start : given.an_obser
 
     void Establish()
     {
+        _observer.HasFailedPartitions().Returns(true);
         _observer.GetFailedPartitionKeys().Returns(Task.FromResult<IEnumerable<Key>>([(Key)"one", (Key)"two"]));
         _observer.TryStartRecoverJobForFailedPartition(Arg.Any<Key>()).Returns(PartitionRecoveryOutcome.ObserverQuarantined);
     }

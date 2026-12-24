@@ -21,7 +21,7 @@ public abstract class and_deleting_the_positions_fails<THarness> : given.a_read_
     async Task Establish()
     {
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(1), 10UL, SinkWriteMode.ExactlyOnce);
-        FailAfterRebuildSave();
+        FailAfterDeletingAppliedPosition();
     }
 
     async Task Because()
@@ -30,7 +30,9 @@ public abstract class and_deleting_the_positions_fails<THarness> : given.a_read_
         _count = await StoredCount(ContainerName);
 
         var readModelKey = SinkAppliedPosition.Digest(CreateReadModelDefinition().Identifier.Value);
-        var partitionKey = SinkAppliedPosition.Digest($"{_key}");
+        var partitionKey = SinkAppliedPosition.PartitionKeyIn(
+            SinkAppliedPosition.DestinationPrefix("test-event-store", "test-namespace", ContainerName),
+            $"{_key}");
         await using var context = OpenInspectionContext();
         _position = await context.SinkAppliedPositions
             .Where(position => position.ReadModelKey == readModelKey && position.PartitionKey == partitionKey)

@@ -268,6 +268,22 @@ public class OverlaySink(
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// An instance only visible through the origin is unknown, since the origin can have moved past the fork.
+    /// </remarks>
+    public async Task<LastHandledPosition> GetLastHandledPosition(Key key)
+    {
+        var mine = await own.GetLastHandledPosition(key);
+        if (mine.Outcome != LastHandledPositionOutcome.NoRow || await tombstones.IsRemoved(key))
+        {
+            return mine;
+        }
+
+        var theirs = await origin.FindInPrimaryOrDefault(key);
+        return theirs is null || IsNewerThanFork(theirs) ? mine : LastHandledPosition.Unknown;
+    }
+
+    /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key) => FindOrDefault(key, SinkWriteMode.Always);
 
     /// <inheritdoc/>

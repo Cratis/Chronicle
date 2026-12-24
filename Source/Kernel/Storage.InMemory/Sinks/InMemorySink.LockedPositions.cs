@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.InMemory.Sinks;
@@ -15,16 +14,16 @@ public partial class InMemorySink
 {
     sealed class LockedPositions(Dictionary<string, ulong> positions) : IAppliedPositions
     {
-        public Task<EventSequenceNumber> Get(ReadModelIdentifier readModel, Key partition) =>
-            Task.FromResult(positions.TryGetValue(IdFor(readModel, partition), out var applied) ? (EventSequenceNumber)applied : EventSequenceNumber.Unavailable);
+        public Task<EventSequenceNumber> Get(Key partition) =>
+            Task.FromResult(positions.TryGetValue(IdFor(partition), out var applied) ? (EventSequenceNumber)applied : EventSequenceNumber.Unavailable);
 
-        public Task Record(ReadModelIdentifier readModel, Key partition, EventSequenceNumber eventSequenceNumber)
+        public Task Record(Key partition, EventSequenceNumber eventSequenceNumber)
         {
-            var id = IdFor(readModel, partition);
+            var id = IdFor(partition);
             positions[id] = positions.TryGetValue(id, out var applied) ? Math.Max(applied, eventSequenceNumber.Value) : eventSequenceNumber.Value;
             return Task.CompletedTask;
         }
 
-        static string IdFor(ReadModelIdentifier readModel, Key partition) => $"{readModel.Value}/{partition}";
+        static string IdFor(Key partition) => $"{partition}";
     }
 }

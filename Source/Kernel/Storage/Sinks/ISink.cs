@@ -51,6 +51,10 @@ public interface ISink
     /// with the document. A sink that answers <see langword="false"/> is reported by the kernel for every projection that needs the guarantee.
     /// </para>
     /// <para>
+    /// What was applied belongs to the physical destination it was written to, not to the read model: a replay, a branch and the live
+    /// read model each keep their own positions, and promoting a replay promotes its positions with it.
+    /// </para>
+    /// <para>
     /// A sink that holds nothing durable, such as a preview or a rebuild of one partition, returns <see langword="true"/> because it
     /// is written once per run.
     /// </para>
@@ -88,6 +92,30 @@ public interface ISink
     /// <exception cref="NotSupportedException">The sink does not support isolated replacement.</exception>
     Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark) =>
         throw new NotSupportedException();
+
+    /// <summary>
+    /// Get the position of the last event the read model instance for a key has handled.
+    /// </summary>
+    /// <param name="key">Key of the read model instance.</param>
+    /// <returns>
+    /// <see cref="LastHandledPosition.NoRow"/> when there is no instance, <see cref="LastHandledPosition.At"/> the position
+    /// the instance holds, or <see cref="LastHandledPosition.Unknown"/> when the sink cannot tell.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The answer comes from the live read model, never from a replay container.
+    /// </para>
+    /// <para>
+    /// The answer is a stored position, never one only held in memory. An implementation settles the writes this instance
+    /// holds back before it reads, and throws when a held-back write failed. It neither claims nor reports those failures;
+    /// they stay for the caller that owns the writes.
+    /// </para>
+    /// <para>
+    /// A read that fails throws. It is never answered as <see cref="LastHandledPosition.NoRow"/> or
+    /// <see cref="LastHandledPosition.Unknown"/>.
+    /// </para>
+    /// </remarks>
+    Task<LastHandledPosition> GetLastHandledPosition(Key key) => Task.FromResult(LastHandledPosition.Unknown);
 
     /// <summary>
     /// Find a read model by key, or return an empty object if not found.

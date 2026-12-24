@@ -109,19 +109,25 @@ internal static class TransientTimeouts
     /// <param name="logger">The <see cref="ILogger"/> to log a report the observer does not take with.</param>
     /// <param name="replayEpoch">The replay operation the step belongs to, or null, so the failed partition keeps it.</param>
     /// <param name="replayUpTo">The last event the replay was bounded to, or null when it was not bounded.</param>
+    /// <param name="recoveryToken">The retry start token held by the reporting retry.</param>
+    /// <param name="replayJobId">The job that replayed the partition.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// A report the observer does not take because it is too busy to answer (a <see cref="TimeoutException"/>) is logged
     /// as one fixed-wording warning without the exception text or the partition key, and the original exception is rethrown, so the step still fails as before.
     /// Cancellation and every other exception pass through untouched and unlogged.
     /// </remarks>
-    internal static async Task ReportPartitionFailedWhenAttemptsAreExhausted(IObserver observer, JobStepResult result, JsonSerializerOptions jsonSerializerOptions, ILogger logger, ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null)
+    internal static async Task ReportPartitionFailedWhenAttemptsAreExhausted(IObserver observer, JobStepResult result, JsonSerializerOptions jsonSerializerOptions, ILogger logger, ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null, Guid? recoveryToken = null, JobId? replayJobId = null)
     {
         if (TryGetTransientFailure(result, jsonSerializerOptions, out var failure))
         {
             try
             {
-                await observer.PartitionFailedWithDeliveryFence(failure.Partition, failure.FailedAt, failure.Messages, string.Empty, FailureKind.Timeout, context: new(DeliveryFence: failure.DeliveryFence, ReplayEpoch: replayEpoch, ReplayUpTo: replayEpoch is null ? null : replayUpTo));
+                await observer.PartitionFailedWithDeliveryFence(failure.Partition, failure.FailedAt, failure.Messages, string.Empty, FailureKind.Timeout, context: new(DeliveryFence: failure.DeliveryFence, ReplayEpoch: replayEpoch, ReplayUpTo: replayEpoch is null ? null : replayUpTo)
+                {
+                    RecoveryToken = recoveryToken,
+                    ReplayJobId = replayJobId
+                });
             }
             catch (Exception ex) when (ex is not OperationCanceledException && IsTimeout(ex))
             {
