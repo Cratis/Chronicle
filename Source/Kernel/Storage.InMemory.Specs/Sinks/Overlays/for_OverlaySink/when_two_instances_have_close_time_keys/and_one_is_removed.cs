@@ -10,6 +10,7 @@ public class and_one_is_removed : given.an_overlay_over_close_time_keys
     (TimeOnly Time, string? Status)[] _times;
     ExpandoObject? _removed;
     ExpandoObject? _other;
+    IReadOnlySet<string> _stored;
 
     Task Establish() => Remove(_first);
 
@@ -18,9 +19,11 @@ public class and_one_is_removed : given.an_overlay_over_close_time_keys
         _times = await TimesInTheOverlay();
         _removed = await _overlay.FindOrDefault(KeyOf(_first));
         _other = await _overlay.FindOrDefault(KeyOf(_second));
+        _stored = await _tombstones.All();
     }
 
-    [Fact] void should_list_only_the_other_instance() => _times.ShouldContainOnly((_second, "second"));
+    [Fact] void should_store_only_the_text_earlier_kernels_look_for() => _stored.ShouldContainOnly(DefaultText);
     [Fact] void should_not_find_the_removed_instance() => _removed.ShouldBeNull();
-    [Fact] void should_find_the_other_instance() => _other.ShouldNotBeNull();
+    [Fact] void should_not_find_the_other_instance_sharing_the_text() => _other.ShouldBeNull();
+    [Fact] void should_list_neither() => _times.ShouldBeEmpty();
 }

@@ -7,7 +7,7 @@ using Cratis.Chronicle.Concepts.Keys;
 namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 
 /// <summary>
-/// Gives read model keys the canonical text form tombstones are stored by.
+/// Gives read model keys the texts an overlay matches instances and records tombstones by.
 /// </summary>
 public static class OverlayKeys
 {
@@ -34,7 +34,7 @@ public static class OverlayKeys
         };
 
     /// <summary>
-    /// Get the default text form of a key, which tombstones of every key were stored by before times got their own form.
+    /// Get the default text form of a key, which tombstones and splice points are recorded by.
     /// </summary>
     /// <param name="key">The <see cref="Key"/>.</param>
     /// <returns>The composite key encoding for a composite key, otherwise the invariant text of the value.</returns>

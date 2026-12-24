@@ -15,25 +15,41 @@ public class when_keeping_splice_points_of_close_time_keys : Specification
 {
     static readonly BranchSuffix _suffix = BranchSuffix.For(new RehearsalName("Staging"));
     static readonly ReadModelContainerName _container = "orders";
-    static readonly Key _first = new(new TimeOnly(23, 59, 0), ArrayIndexers.NoIndexers);
-    static readonly Key _second = new(new TimeOnly(23, 59, 30), ArrayIndexers.NoIndexers);
-    static readonly Key _fromBefore = new(new TimeOnly(12, 30, 15), ArrayIndexers.NoIndexers);
+    static readonly TimeOnly _recorded = new(23, 59, 30);
+    static readonly TimeOnly _keptExactly = new(12, 30, 15);
+    static readonly TimeOnly _sharingItsText = new(12, 30, 45);
+    BranchTombstoneStorage _storage;
     OverlayTombstones _tombstones;
+    EventSequenceNumber? _exactBefore;
+    EventSequenceNumber? _sharedBefore;
 
     async Task Establish()
     {
-        var storage = new BranchTombstoneStorage();
-        _tombstones = new(storage, _suffix, _container);
-        await storage.SetSplicePoint(_suffix, _container, "12:30", 7UL);
+        _storage = new();
+        _tombstones = new(_storage, _suffix, _container);
+        await _storage.SetSplicePoint(_suffix, _container, "12:30", 7UL);
+        await _storage.SetSplicePoint(_suffix, _container, Exact(_keptExactly), 9UL);
     }
 
     async Task Because()
     {
-        await _tombstones.RecordSplicePoint(_first, 5UL);
-        await _tombstones.RecordSplicePoint(_second, 6UL);
+        _exactBefore = await _tombstones.SplicePointOf(KeyOf(_keptExactly));
+        _sharedBefore = await _tombstones.SplicePointOf(KeyOf(_sharingItsText));
+        await _tombstones.RecordSplicePoint(KeyOf(_recorded), 5UL);
+        await _tombstones.RecordSplicePoint(KeyOf(_keptExactly), 11UL);
     }
 
-    [Fact] async Task should_keep_the_splice_point_of_the_first() => (await _tombstones.SplicePointOf(_first)).ShouldEqual((EventSequenceNumber)5UL);
-    [Fact] async Task should_keep_the_splice_point_of_the_second() => (await _tombstones.SplicePointOf(_second)).ShouldEqual((EventSequenceNumber)6UL);
-    [Fact] async Task should_find_one_recorded_before_under_the_default_text() => (await _tombstones.SplicePointOf(_fromBefore)).ShouldEqual((EventSequenceNumber)7UL);
+    [Fact] void should_prefer_the_exact_one_a_later_kernel_recorded() => _exactBefore.ShouldEqual((EventSequenceNumber)9UL);
+    [Fact] void should_find_one_recorded_under_the_default_text() => _sharedBefore.ShouldEqual((EventSequenceNumber)7UL);
+    [Fact] async Task should_record_under_the_text_earlier_kernels_look_for() => (await Stored("23:59")).ShouldEqual((EventSequenceNumber)5UL);
+    [Fact] async Task should_not_add_an_exact_one() => (await Stored(Exact(_recorded))).ShouldBeNull();
+    [Fact] async Task should_find_the_recorded_one() => (await _tombstones.SplicePointOf(KeyOf(_recorded))).ShouldEqual((EventSequenceNumber)5UL);
+    [Fact] async Task should_keep_an_exact_one_already_there_up_to_date() => (await Stored(Exact(_keptExactly))).ShouldEqual((EventSequenceNumber)11UL);
+    [Fact] async Task should_keep_the_default_one_beside_it_up_to_date() => (await Stored("12:30")).ShouldEqual((EventSequenceNumber)11UL);
+
+    static Key KeyOf(TimeOnly time) => new(time, ArrayIndexers.NoIndexers);
+
+    static string Exact(TimeOnly time) => $"~t1:{time.Ticks}";
+
+    Task<EventSequenceNumber?> Stored(string text) => _storage.GetSplicePoint(_suffix, _container, text);
 }

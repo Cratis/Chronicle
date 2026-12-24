@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
-using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Storage.ReadModels;
 
 namespace Cratis.Chronicle.Storage.InMemory.Sinks.Overlays.for_OverlaySink.when_two_instances_have_close_time_keys;
@@ -15,7 +14,7 @@ public class and_a_tombstone_from_before_kept_only_the_default_text : given.an_o
     IDictionary<string, object?>? _createdAgain;
     ExpandoObject? _other;
 
-    Task Establish() => _tombstoneStorage.Add(BranchSuffix.For(new RehearsalName("Staging")), _container, DefaultText);
+    Task Establish() => _tombstoneStorage.Add(_tombstones.Suffix, _container, DefaultText);
 
     async Task Because()
     {
@@ -32,10 +31,10 @@ public class and_a_tombstone_from_before_kept_only_the_default_text : given.an_o
         _other = await _overlay.FindOrDefault(KeyOf(_second));
     }
 
-    [Fact] void should_keep_hiding_every_instance_it_can_stand_for() => _before.ShouldBeEmpty();
-    [Fact] void should_list_the_instance_created_again_once() => TimesIn(_all).ShouldContainOnly((_first, "again"));
-    [Fact] void should_count_the_instance_created_again_once() => _all.TotalCount.ShouldEqual(3L);
-    [Fact] void should_have_the_instance_created_again_on_one_page() => _paged.ShouldContainOnly((_first, "again"));
+    [Fact] void should_hide_every_instance_it_can_stand_for() => _before.ShouldBeEmpty();
+    [Fact] void should_list_both_once_when_one_is_created_again() => TimesIn(_all).ShouldContainOnly((_first, "again"), (_second, "second"));
+    [Fact] void should_count_both_once() => _all.TotalCount.ShouldEqual(4L);
+    [Fact] void should_have_both_on_one_page_each() => _paged.ShouldContainOnly((_first, "again"), (_second, "second"));
     [Fact] void should_find_the_instance_created_again() => _createdAgain!["status"].ShouldEqual("again");
-    [Fact] void should_not_find_the_other_instance() => _other.ShouldBeNull();
+    [Fact] void should_find_the_other_instance() => _other.ShouldNotBeNull();
 }
