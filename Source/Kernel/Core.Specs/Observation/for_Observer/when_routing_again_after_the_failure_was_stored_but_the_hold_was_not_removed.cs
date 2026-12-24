@@ -17,10 +17,17 @@ public class when_routing_again_after_the_failure_was_stored_but_the_hold_was_no
 
     async Task Because()
     {
+        var held = _stateStorage.State;
+        var (claims, revision) = (held.PartitionClaims, held.OwnershipRevision);
         await RouteAndRepair();
 
-        // As the records stand when the silo stops between the two writes.
-        _stateStorage.State = _stateStorage.State with { ReplayingPartitions = new HashSet<Key> { _partition } };
+        // As the records stand when the silo stops between the two writes: the hold and its claim are removed together.
+        _stateStorage.State = _stateStorage.State with
+        {
+            ReplayingPartitions = new HashSet<Key> { _partition },
+            PartitionClaims = claims,
+            OwnershipRevision = revision
+        };
         await Crash();
         _observer.SetSubscription(subscription);
         await RouteAndRepair();
