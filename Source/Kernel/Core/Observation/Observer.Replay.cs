@@ -417,6 +417,7 @@ public partial class Observer
         State = WithSubtractedPartitionHandledEventCounts(State, replayedPartitionCounts);
         RecordedHandlingState();
         await handledCountsStorage.RemoveFor(_observerId, partition);
+        TakePendingCountsForReplay(partition, retainOtherCounts ? eventTypeIdsToReplay : null, replayedPartitionCounts);
         _countsRemovedForReplay[partition] = replayedPartitionCounts;
         var retainedPartitionCounts = retainOtherCounts
             ? partitionCounts.Where(_ => !eventTypeIdsToReplay.Contains(_.Key)).ToDictionary()

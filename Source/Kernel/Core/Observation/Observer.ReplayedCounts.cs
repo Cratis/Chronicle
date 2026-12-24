@@ -21,6 +21,43 @@ public partial class Observer
     [LoggerMessage(LogLevel.Warning, "Could not restore the handled-event counts of partition {Partition} after its replay did not run; counts remain pending")]
     static partial void FailedRestoringHandledCounts(ILogger logger, Exception exception, Key partition);
 
+    static Dictionary<EventTypeId, EventCount> TakePending(
+        Dictionary<Key, Dictionary<EventTypeId, EventCount>> pendingCounts,
+        Key partition,
+        HashSet<EventTypeId>? eventTypes)
+    {
+        if (!pendingCounts.TryGetValue(partition, out var pending)) return [];
+
+        var taken = pending.Where(_ => eventTypes?.Contains(_.Key) != false).ToDictionary();
+        foreach (var eventType in taken.Keys)
+        {
+            pending.Remove(eventType);
+        }
+
+        if (pending.Count == 0) pendingCounts.Remove(partition);
+        return taken;
+    }
+
+    /// <summary>
+    /// Moves the partition's counts that are not yet stored to the counts its replay replaces, so a later flush does not
+    /// add them on top of what the replay counts.
+    /// </summary>
+    /// <param name="partition">The partition about to be replayed.</param>
+    /// <param name="eventTypes">The event types being replayed, or null for all of them.</param>
+    /// <param name="removed">The counts the replay replaces, which the pending ones are added to.</param>
+    void TakePendingCountsForReplay(Key partition, HashSet<EventTypeId>? eventTypes, Dictionary<EventTypeId, EventCount> removed)
+    {
+        // Live counts are in the running totals from the moment they are handled; reported counts first when flushed.
+        var live = TakePending(_pendingLivePartitionCounts, partition, eventTypes);
+        State = WithSubtractedPartitionHandledEventCounts(State, live);
+        RecordedHandlingState();
+
+        foreach (var (eventType, count) in live.Concat(TakePending(_pendingHandledCounts, partition, eventTypes)))
+        {
+            removed[eventType] = removed.GetValueOrDefault(eventType, EventCount.Zero) + count.Value;
+        }
+    }
+
     /// <summary>
     /// Counts the events again that a replay which never ran was about to replace.
     /// </summary>
