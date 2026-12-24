@@ -189,6 +189,8 @@ public partial class Observer
     {
         if (countsPerEventType.Count > 0)
         {
+            // A replay that reports handled events has run, so what it is replacing must not be counted again.
+            _countsRemovedForReplay.Remove(partition);
             if (!_pendingHandledCounts.TryGetValue(partition, out var pending))
             {
                 pending = [];
