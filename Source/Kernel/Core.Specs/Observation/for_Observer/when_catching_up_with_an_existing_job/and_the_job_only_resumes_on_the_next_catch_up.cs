@@ -12,8 +12,8 @@ using Cratis.Chronicle.Storage.Observation;
 namespace Cratis.Chronicle.Observation.for_Observer.when_catching_up_with_an_existing_job;
 
 /// <summary>
-/// The first catch-up gets no job, because the stopped job refuses to resume. The job has no epoch, so only its id can tie
-/// it to a claim.
+/// The first catch-up gets no job, because the stopped job refuses to resume. It had reached its
+/// steps, so it is kept. It has no epoch, so only its id can tie it to a claim.
 /// </summary>
 public class and_the_job_only_resumes_on_the_next_catch_up : for_Observer.given.an_observer_with_subscription
 {
@@ -29,7 +29,9 @@ public class and_the_job_only_resumes_on_the_next_catch_up : for_Observer.given.
             {
                 Id = _stoppedJob,
                 Status = JobStatus.Stopped,
-                Request = new CatchUpObserverRequest(_observerKey, ObserverType.Reactor, EventSequenceNumber.First, [])
+                Request = new CatchUpObserverRequest(_observerKey, ObserverType.Reactor, EventSequenceNumber.First, []),
+                Progress = new JobProgress { TotalSteps = 1 },
+                StatusChanges = [new JobStatusChanged { Status = JobStatus.StartingSteps, Occurred = DateTimeOffset.UtcNow }]
             })));
         _jobsManager.Resume(_stoppedJob).Returns(false, true);
     }
