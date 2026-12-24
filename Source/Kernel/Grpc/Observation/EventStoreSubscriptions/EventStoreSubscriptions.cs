@@ -24,6 +24,7 @@ using ProtoBuf.Grpc;
 using ConceptsEventStoreSubscriptionDefinition = Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractEventStoreSubscriptionDefinition = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractIEventStoreSubscriptions = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.IEventStoreSubscriptions;
+using EventTypeGenerationNotRegisteredForObserver = Cratis.Chronicle.Observation.EventTypeGenerationNotRegisteredForObserver;
 using WithdrawalDecision = Cratis.Chronicle.Observation.EventStoreSubscriptions.EventStoreSubscriptionWithdrawal;
 
 namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
@@ -231,6 +232,13 @@ internal sealed partial class EventStoreSubscriptions(
         {
             var pins = subscription.EventTypes.Select(et => new EventType(et.Id, et.Generation)).ToArray();
             EventStoreSubscriptionGenerationValidation.ValidatePins(pins);
+
+            // Getting a store registers it, so a source that does not exist yet is refused before it is looked up.
+            if (!await storage.IsRegistered(subscription.SourceEventStore))
+            {
+                throw new EventTypeGenerationNotRegisteredForObserver(pins[0]);
+            }
+
             foreach (var pin in pins.Distinct())
             {
                 await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(subscription.SourceEventStore).EventTypes, pin);
@@ -345,7 +353,7 @@ internal sealed partial class EventStoreSubscriptions(
         new(target, serializer, options.Value.Authentication.EnforceStoreEntitlements ? proof : null);
 
     EventStoreSubscriptionReadiness ReadinessFor(EventStoreName targetName, IEventStoreStorage target, EventStoreSubscriptionHistory history) =>
-        new(target, history, new EventStoreSubscriptionObservers(grainFactory, targetName), EventStoreSubscriptionsFloor.IsReached(clusterReleases));
+        new(target, history, new EventStoreSubscriptionObservers(grainFactory, storage, targetName), EventStoreSubscriptionsFloor.IsReached(clusterReleases));
 
     async Task<EventSequenceNumber> AppendRegistration(
         string targetEventStore,
