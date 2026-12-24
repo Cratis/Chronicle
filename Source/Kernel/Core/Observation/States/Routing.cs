@@ -23,13 +23,15 @@ namespace Cratis.Chronicle.Observation.States;
 /// <param name="storage"><see cref="IStorage"/> used to find out whether catching up would have any work to do.</param>
 /// <param name="holdsVersion">Provides the observer's partition holds version, which changes whenever a catch-up or replay hold is gained or lost.</param>
 /// <param name="logger">Logger for logging.</param>
+/// <param name="handOverOwnerlessReplays">Takes over the claimed replay holds no job owns; without it they are released.</param>
 public class Routing(
     ObserverKey observerKey,
     IPersistentState<ObserverDefinition> definitionState,
     IEventSequence eventSequence,
     IStorage storage,
     Func<int> holdsVersion,
-    ILogger<Routing> logger) : BaseObserverState
+    ILogger<Routing> logger,
+    Action<Key[]>? handOverOwnerlessReplays = null) : BaseObserverState
 {
     const int MaxHoldLookupAttempts = 3;
 
@@ -44,6 +46,16 @@ public class Routing(
     /// Gets whether routing is waiting for the watchdog to retry a failed event lookup.
     /// </summary>
     internal bool NextEventLookupFailed { get; private set; }
+
+    /// <summary>
+    /// Gets an optional check for a partition replay start awaiting confirmation from the job store.
+    /// </summary>
+    internal Func<Key, bool>? HasUnconfirmedReplayStart { get; init; }
+
+    /// <summary>
+    /// Gets whether the last routing pass ended because looking up the events threw.
+    /// </summary>
+    internal bool EventLookupThrew { get; private set; }
 
     /// <inheritdoc/>
     protected override IImmutableList<Type> AllowedTransitions => new[]
@@ -65,6 +77,7 @@ public class Routing(
 
         // An in-flight routing pass owns its lookup; only a completed failure owes a watchdog retry.
         NextEventLookupFailed = false;
+        EventLookupThrew = false;
         _subscription = await Observer.GetSubscription();
 
         logger.Entering();
@@ -75,7 +88,7 @@ public class Routing(
             return state;
         }
 
-        _tailEventSequenceNumber = await eventSequence.GetTailSequenceNumber();
+        _tailEventSequenceNumber = await LookUp(eventSequence.GetTailSequenceNumber);
         if (_tailEventSequenceNumber.IsActualValue && (!state.TailEventSequenceNumber.IsActualValue || state.TailEventSequenceNumber < _tailEventSequenceNumber))
         {
             state = state with { TailEventSequenceNumber = _tailEventSequenceNumber };
@@ -95,7 +108,7 @@ public class Routing(
         logger.TailEventSequenceNumbers(_tailEventSequenceNumber, _nextUnhandledEventSequenceNumber);
 
         // A partition's own outstanding job keeps its hold, including while draining (#5379).
-        // Ownerless holds are released; re-issuing them needs a claim resume position (DR0018 increment 4).
+        // The observer settles ownerless catch-up holds outside this turn (#7054); other ownerless holds are released.
         state = await KeepOwnedPartitionHolds(state);
 
         return await EvaluateState(state);
@@ -131,6 +144,7 @@ public class Routing(
                 if (!result.TryGetResult(out var jobs))
                 {
                     logger.KeepingPartitionHoldsJobLookupFailed(heldCount);
+                    (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
                     return state;
                 }
 
@@ -143,11 +157,13 @@ public class Routing(
             catch (Exception)
             {
                 logger.KeepingPartitionHoldsJobLookupFailed(heldCount);
+                (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
                 return state;
             }
         }
 
         logger.KeepingPartitionHoldsChangedDuringLookup(state.CatchingUpPartitions.Count + state.ReplayingPartitions.Count);
+        (StateMachine as Observer)?.RememberUnresolvedCatchUps(state);
         return state;
     }
 
@@ -162,9 +178,21 @@ public class Routing(
         ownedCatchUp.UnionWith(jobs.PartitionsHeldByObserverCatchUp(observerKey, now, state));
         var ownedReplay = jobs.PartitionsHeldBy<ReplayObserverPartitionRequest>(observerKey, now, state);
         var ownerlessCatchUp = catchingUp.Where(partition => !ownedCatchUp.Contains(partition)).ToArray();
-        var ownerlessReplay = replaying.Where(partition => !ownedReplay.Contains(partition)).ToArray();
-        var released = ownerlessCatchUp.Count(state.CatchingUpPartitions.Remove) +
-            ownerlessReplay.Count(state.ReplayingPartitions.Remove);
+
+        // Routing's outstanding-only listing cannot settle a lost start answer, even for an unstamped replay.
+        var ownerlessReplay = replaying.Where(partition =>
+            !ownedReplay.Contains(partition) && HasUnconfirmedReplayStart?.Invoke(partition) != true).ToArray();
+
+        // A replay whose claim says from where it holds the partition is not released blindly: it keeps its marker
+        // and the observer settles it outside this turn.
+        var claimed = ownerlessReplay.Where(partition =>
+            handOverOwnerlessReplays is not null &&
+            (state.PartitionClaims ?? []).Any(claim => claim.Partition == partition && claim.Holder == ClaimHolderKind.PartitionReplay)).ToArray();
+        var takenOver = (StateMachine as Observer)?.TakeOverOwnerlessCatchUps(state, ownerlessCatchUp) ?? [];
+        var releasedCatchUp = ownerlessCatchUp.Except(takenOver).Count(state.CatchingUpPartitions.Remove);
+        var released = releasedCatchUp + ownerlessReplay.Except(claimed).Count(state.ReplayingPartitions.Remove);
+        if (claimed.Length > 0) handOverOwnerlessReplays!(claimed);
+        if (releasedCatchUp > 0) (StateMachine as Observer)?.QueueRecoveriesReleasedByCatchUp();
 
         if (released > 0) logger.ReleasedPartitionHolds(released);
         if (heldCount > released) logger.KeptOwnedPartitionHolds(heldCount - released);
@@ -173,12 +201,26 @@ public class Routing(
     async Task<ObserverState> FindNextUnhandledEvent(ObserverState state)
     {
         var nextEventSequenceNumber = FirstPositionToLookFrom(state);
-        var getNextToHandleResult = await eventSequence.GetNextSequenceNumberGreaterOrEqualTo(nextEventSequenceNumber, _subscription.EventTypes.ToList());
+        var getNextToHandleResult = await LookUp(() => eventSequence.GetNextSequenceNumberGreaterOrEqualTo(nextEventSequenceNumber, _subscription.EventTypes.ToList()));
         _nextUnhandledEventSequenceNumber = getNextToHandleResult.Match(
             eventSequenceNumber => eventSequenceNumber,
             error => OnNextEventLookupError(nextEventSequenceNumber, error));
 
         return NextEventLookupFailed ? state : state with { NextEventSequenceNumber = nextEventSequenceNumber };
+    }
+
+    async Task<TResult> LookUp<TResult>(Func<Task<TResult>> lookup)
+    {
+        try
+        {
+            return await lookup();
+        }
+        catch
+        {
+            // The caller sees the failure, and the observer stays in routing until the watchdog routes it again.
+            EventLookupThrew = true;
+            throw;
+        }
     }
 
     EventSequenceNumber FirstPositionToLookFrom(ObserverState state) =>
@@ -278,29 +320,19 @@ public class Routing(
     {
         try
         {
-            if (!await Observer.HasFailedPartitions())
+            var failedPartitions = (await Observer.GetFailedPartitionKeys()).ToHashSet();
+            if (failedPartitions.Count == 0)
             {
                 return true;
             }
-
-            var failedPartitions = (await Observer.GetFailedPartitionKeys()).ToHashSet();
 
             // Subscribed, the events delivered are of the subscription's types, so the lookup uses those, as the catch-up does.
             var readerScope = _subscription.IsSubscribed
                 ? ObserverReaderScope.For(state.SubscribesToAllEvents, _subscription.EventTypes)
                 : ObserverReaderScope.For(state.SubscribesToAllEvents, definitionState.State.EventTypes);
-            var index = await storage
-                .GetEventStore(observerKey.EventStore)
-                .GetNamespace(observerKey.Namespace)
-                .ObserverKeyIndexes
-                .GetFor(observerKey, readerScope);
-
-            await foreach (var key in index.GetKeys(state.NextEventSequenceNumber))
+            if (await HealthyPartitions.HaveEventsFrom(state.NextEventSequenceNumber, Observer, storage, observerKey, readerScope))
             {
-                if (!failedPartitions.Contains(key))
-                {
-                    return true;
-                }
+                return true;
             }
 
             logger.OnlyFailedPartitionsBehind();

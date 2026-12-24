@@ -28,7 +28,7 @@ public static class EventTypeConverters
             schema.Type.Tombstone,
             new Dictionary<string, BsonDocument>
             {
-                { schema.Type.Generation.ToString(), BsonDocument.Parse(schema.Schema.ToJson()) }
+                { schema.Type.Generation.ToString(), schema.Schema.ToSchemaDocument() }
             },
             null,
             schema.Visibility,
@@ -53,7 +53,7 @@ public static class EventTypeConverters
     {
         var schemas = definition.Generations.ToDictionary(
             g => g.Generation.ToString(),
-            g => BsonDocument.Parse(g.Schema.ToJson()));
+            g => g.Schema.ToSchemaDocument());
 
         var migrations = definition.Migrations.Select(m => new EventTypeMigration(
             m.FromGeneration,

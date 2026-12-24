@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.ReadModels;
-using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Projections;
@@ -69,7 +68,7 @@ public class ReadModelDefinitionsStorage(
             definition.ObserverType,
             definition.ObserverIdentifier,
             definition.Sink,
-            definition.Schemas.ToDictionary(_ => _.Key.ToString(), _ => BsonDocument.Parse(_.Value.ToJson())),
+            definition.Schemas.ToDictionary(_ => _.Key.ToString(), _ => _.Value.ToSchemaDocument()),
             definition.Indexes.Select(index => index.Properties[0].Path.Path).ToArray())
         {
             IndexDefinitions = ReadModelIndexesBson.Serialize(definition.Indexes)

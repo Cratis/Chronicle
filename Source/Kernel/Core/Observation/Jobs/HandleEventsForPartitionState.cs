@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -59,6 +60,11 @@ public class HandleEventsForPartitionState : JobStepState
     public EventObservationState EventObservationState { get; set; } = EventObservationState.None;
 
     /// <summary>
+    /// Gets or sets the identity of the replay job that prepared the step, absent for legacy steps.
+    /// </summary>
+    public JobId? ReplayJobId { get; set; }
+
+    /// <summary>
     /// Gets or sets the collection of <see cref="EventType"/> to process.
     /// </summary>
     public IEnumerable<EventType> EventTypes { get; set; } = [];
@@ -67,4 +73,7 @@ public class HandleEventsForPartitionState : JobStepState
     /// Gets or sets the <see cref="ObserverReaderScope"/> the step reads with. Null for a step persisted before steps carried a scope.
     /// </summary>
     public ObserverReaderScope? ReaderScope { get; set; }
+
+    /// <summary>Gets or sets the token for the retry start this run covers.</summary>
+    public Guid? RecoveryToken { get; set; }
 }

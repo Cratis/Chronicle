@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
 
@@ -19,7 +20,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// </remarks>
 public class ReplayingTables
 {
-    readonly ConcurrentDictionary<TableKey, ReplayState> _tables = new();
+    readonly ConcurrentDictionary<TableKey, Routing> _tables = new();
 
     /// <summary>
     /// The replay routing decision for a table.
@@ -40,7 +41,7 @@ public class ReplayingTables
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the table belongs to.</param>
     /// <param name="table">The name of the read model table.</param>
     public void Begin(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
-        _tables[KeyFor(eventStore, @namespace, table)] = ReplayState.Replaying;
+        Begin(eventStore, @namespace, table, ReplayContainerNames.ReplayFor(table));
 
     /// <summary>
     /// Refuses replay routing for a table whose replay name is owned by another read model.
@@ -49,7 +50,7 @@ public class ReplayingTables
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the table belongs to.</param>
     /// <param name="table">The name of the read model table.</param>
     public void Refuse(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
-        _tables[KeyFor(eventStore, @namespace, table)] = ReplayState.Refused;
+        _tables[KeyFor(eventStore, @namespace, table)] = new(ReplayState.Refused, null);
 
     /// <summary>
     /// Marks a table as no longer being rebuilt by a replay.
@@ -81,6 +82,26 @@ public class ReplayingTables
         StateFor(eventStore, @namespace, table) is ReplayState.Refused;
 
     /// <summary>
+    /// Marks a table as being rebuilt by a replay into a given table.
+    /// </summary>
+    /// <param name="eventStore">The event store the table belongs to.</param>
+    /// <param name="namespace">The namespace the table belongs to.</param>
+    /// <param name="table">The name of the read model table.</param>
+    /// <param name="replayTable">The name of the table the replay writes to.</param>
+    internal void Begin(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table, string replayTable) =>
+        _tables[KeyFor(eventStore, @namespace, table)] = new(ReplayState.Replaying, replayTable);
+
+    /// <summary>
+    /// Gets the replay routing decision and the replay table together, so a replay that ends meanwhile cannot separate them.
+    /// </summary>
+    /// <param name="eventStore">The event store the table belongs to.</param>
+    /// <param name="namespace">The namespace the table belongs to.</param>
+    /// <param name="table">The name of the read model table.</param>
+    /// <returns>The routing, or null if the table is not in replay.</returns>
+    internal Routing? RoutingFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
+        _tables.TryGetValue(KeyFor(eventStore, @namespace, table), out var routing) ? routing : null;
+
+    /// <summary>
     /// Gets the replay routing decision in one lookup.
     /// </summary>
     /// <param name="eventStore">The event store the table belongs to.</param>
@@ -88,10 +109,17 @@ public class ReplayingTables
     /// <param name="table">The name of the read model table.</param>
     /// <returns>The decision, or null if the table is not in replay.</returns>
     internal ReplayState? StateFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
-        _tables.TryGetValue(KeyFor(eventStore, @namespace, table), out var state) ? state : null;
+        RoutingFor(eventStore, @namespace, table)?.State;
 
     static TableKey KeyFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
         new(eventStore.Value, @namespace.Value, table);
+
+    /// <summary>
+    /// Where the pipeline of a table in replay is routed.
+    /// </summary>
+    /// <param name="State">The replay routing decision.</param>
+    /// <param name="ReplayTable">The table the replay writes to, or null when routing is refused.</param>
+    internal sealed record Routing(ReplayState State, string? ReplayTable);
 
     sealed record TableKey(string EventStore, string Namespace, string Table);
 }

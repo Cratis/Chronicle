@@ -91,6 +91,16 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     internal Func<IObserverJobRequest, bool>? IsObsolete { get; init; }
 
     /// <summary>
+    /// Gets the optional check for whether a job may still be resumed or started once the existing jobs have been looked up.
+    /// </summary>
+    internal Func<bool>? CanStart { get; init; }
+
+    /// <summary>
+    /// Gets the optional check for a job whose claim belongs to other work. Such a job is only taken when no other job is running.
+    /// </summary>
+    internal Func<JobState, bool>? IsSuperseded { get; init; }
+
+    /// <summary>
     /// Starts or resumes the job.
     /// </summary>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
@@ -107,7 +117,8 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         var now = DateTimeOffset.UtcNow;
         jobs = await DeleteAbandonedJobs(jobs, now, observerKey);
 
-        var alreadyRunningJob = jobs.FirstOrDefault(job => job.IsLive(now));
+        var liveJobs = jobs.Where(job => job.IsLive(now)).ToArray();
+        var alreadyRunningJob = liveJobs.FirstOrDefault(job => !(IsSuperseded?.Invoke(job) ?? false)) ?? liveJobs.FirstOrDefault();
         if (alreadyRunningJob is not null)
         {
             return await ReportRunningJob(alreadyRunningJob, observerKey);
@@ -117,6 +128,12 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         if (MaxJobsToDrop > 0 && !await TryDropJobsThatCanNeverResume(pausedJobs, observerKey))
         {
             // A job that can never resume blocks the work, or may still do so after a failed delete, so nothing is started until a later lookup lists none. The caller re-arms its own retry.
+            return JobId.NotSet;
+        }
+
+        // The observer may have moved on while the jobs were looked up. Nothing is awaited between this and the resume or start.
+        if (CanStart?.Invoke() == false)
+        {
             return JobId.NotSet;
         }
 
@@ -192,6 +209,9 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         if (StampBeforeStart is not null)
         {
             request = await StampBeforeStart(request);
+
+            // Storing the stamp was awaited, so the observer may have moved on since the last check.
+            if (CanStart?.Invoke() == false) return JobId.NotSet;
         }
 
         var startResult = await JobsManager.Start<TJob, TRequest>(request);

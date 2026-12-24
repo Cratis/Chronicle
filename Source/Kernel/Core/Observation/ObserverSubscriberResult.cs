@@ -19,13 +19,13 @@ namespace Cratis.Chronicle.Observation;
 public record ObserverSubscriberResult([Id(0)] ObserverSubscriberState State, [Id(1)] EventSequenceNumber LastSuccessfulObservation, [Id(2)] IEnumerable<string> ExceptionMessages, [Id(3)] string ExceptionStackTrace)
 {
     /// <summary>
-    /// Gets the partition containing the first failing event in a page.
+    /// Gets the partition of the event at <see cref="FailedAt"/>, when the subscriber knows it.
     /// </summary>
     [Id(4)]
     public Key? FailedPartition { get; init; }
 
     /// <summary>
-    /// Gets the sequence number of the first failing event in a page.
+    /// Gets the sequence number of the first failing event. It can be earlier than the delivered events when a buffered write failed.
     /// </summary>
     [Id(5)]
     public EventSequenceNumber FailedAt { get; init; } = EventSequenceNumber.Unavailable;

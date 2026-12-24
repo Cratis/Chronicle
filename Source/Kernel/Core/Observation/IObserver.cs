@@ -731,6 +731,18 @@ public interface IObserver : IGrainWithStringKey
     Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, ReplayEpoch? replayEpoch, EventSequenceNumber? replayUpTo);
 
     /// <summary>
+    /// Persist a delivery deadline reported by a retry or replay, with evidence of the start it covered.
+    /// </summary>
+    /// <param name="partition">The partition to defer.</param>
+    /// <param name="deferral">The deadline and first unhandled event.</param>
+    /// <param name="episodeId">The recovery episode, or null for live delivery.</param>
+    /// <param name="expectedDeferralId">The deferral that owned the delivery.</param>
+    /// <param name="context">The retry token or replay job, and any replay epoch and bound.</param>
+    /// <returns>Awaitable task.</returns>
+    [AlwaysInterleave]
+    Task PartitionDeferred(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, PartitionFailureContext context);
+
+    /// <summary>
     /// Check recovery ownership and the persisted deadline before delivering.
     /// </summary>
     /// <param name="partition">The partition to deliver.</param>
@@ -764,9 +776,11 @@ public interface IObserver : IGrainWithStringKey
     /// <param name="lastScannedEventSequenceNumber">The event sequence number of the last event the recovery read for the partition, handled or excluded by the observer's filters, or <see cref="EventSequenceNumber.Unavailable"/> when it read nothing.</param>
     /// <param name="episodeId">The recovery episode, or null for a legacy callback.</param>
     /// <param name="deferralId">The deferral that owned the recovery.</param>
+    /// <param name="retryStart">The event sequence number the reporting retry started from, or null when the caller does not know it.</param>
+    /// <param name="recoveryToken">The retry start token the reporting retry holds, or null for a retry stored by an earlier version.</param>
     /// <returns>Awaitable task.</returns>
     [AlwaysInterleave]
-    Task FailedPartitionRecovered(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, FailedPartitionId? episodeId = null, Guid? deferralId = null);
+    Task FailedPartitionRecovered(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, FailedPartitionId? episodeId = null, Guid? deferralId = null, EventSequenceNumber? retryStart = null, Guid? recoveryToken = null);
 
     /// <summary>
     /// Notify that a recovery attempt ended without recovering the partition and without recording a new failure.
@@ -820,9 +834,9 @@ public interface IObserver : IGrainWithStringKey
     Task<bool> IsObserverQuarantined();
 
     /// <summary>
-    /// Get the keys of all currently failed partitions.
+    /// Get the keys of all partitions an observer-wide job must leave alone: the failed ones, and those whose stopped catch-up is not settled yet.
     /// </summary>
-    /// <returns>Collection of <see cref="Key"/> for failed partitions.</returns>
+    /// <returns>Collection of <see cref="Key"/> for the partitions.</returns>
     [AlwaysInterleave]
     Task<IEnumerable<Key>> GetFailedPartitionKeys();
 

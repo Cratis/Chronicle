@@ -81,6 +81,8 @@ public partial class Observer
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
 
+        ForgetPartitionReplayRetryStarts(partition);
+
         // Keep ownership until the catch-up decision, but claim no replay coverage or successful delivery.
         Skips.JobStarted(partition);
         var ownership = Skips.OwnershipTicket(partition);
@@ -115,6 +117,9 @@ public partial class Observer
     {
         Skips.Reset();
         _pendingPartitionReplays.Clear();
+        ForgetFullReplayRetryStarts();
+        _retryStartsCoveredByReplay.Clear();
+        _ownerlessCatchUps.Clear();
         State = State with
         {
             IsReplaying = false,
@@ -139,13 +144,16 @@ public partial class Observer
         logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
     }
 
-    async Task QuarantineRefusedPartitionWithoutPosition(Key partition)
+    Task QuarantineRefusedPartitionWithoutPosition(Key partition) =>
+        QuarantinePartitionWithoutPosition(partition, "Refused legacy partition replay has no persisted held-back position. The unchanged sink cannot be caught up safely; reconcile the sink and select a recovery position before clearing partition quarantine.");
+
+    async Task QuarantinePartitionWithoutPosition(Key partition, string reason)
     {
-        const string reason = "Refused legacy partition replay has no persisted held-back position. The unchanged sink cannot be caught up safely; reconcile the sink and select a recovery position before clearing partition quarantine.";
         await _alertMutationLock.WaitAsync();
         try
         {
             var alreadyFailed = Failures.TryGet(partition, out var existing);
+            if (alreadyFailed) WarnAboutLegacyRetryStart(existing!);
             var position = alreadyFailed ? existing!.LastAttempt.SequenceNumber : EventSequenceNumber.Unavailable;
             var failure = failures.State.RegisterAttempt(partition, position, [reason], string.Empty);
             if (alreadyFailed)
@@ -164,8 +172,17 @@ public partial class Observer
             }
 
             ChangeAlertState();
-            await WriteStateAsync();
-            await WriteFailedPartitions();
+            if (_lostCatchUpsNotStored.Contains(partition))
+            {
+                // The partition claim remains authoritative until the quarantine is durable.
+                await PersistLostCatchUpFailure(partition);
+                await WriteStateAsync();
+            }
+            else
+            {
+                await WriteStateAsync();
+                await WriteFailedPartitions();
+            }
         }
         finally
         {

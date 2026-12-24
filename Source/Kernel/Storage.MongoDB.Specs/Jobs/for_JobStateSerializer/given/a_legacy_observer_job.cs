@@ -18,7 +18,7 @@ public class a_legacy_observer_job : Specification
     protected ObserverKey _observerKey = new("observer", "event-store", "namespace", EventSequenceId.Log);
     protected BsonDocument _storedRequest;
 
-    protected TRequest RoundTrip<TRequest>(TRequest request)
+    protected TRequest RoundTrip<TRequest>(TRequest request, params string[] missing)
         where TRequest : IJobRequest
     {
         var jobTypes = Substitute.For<IJobTypes>();
@@ -35,6 +35,10 @@ public class a_legacy_observer_job : Specification
         _storedRequest = document["request"].AsBsonDocument;
         _storedRequest.Remove("readerScope");
         _storedRequest.Remove("revision");
+        foreach (var name in missing)
+        {
+            _storedRequest.Remove(name);
+        }
 
         // Encode and decode actual BSON bytes, as the Mongo job storage does.
         var persisted = BsonSerializer.Deserialize<BsonDocument>(document.ToBson());

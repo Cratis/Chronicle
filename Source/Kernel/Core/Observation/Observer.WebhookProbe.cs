@@ -184,14 +184,9 @@ public partial class Observer
 
     async Task RunWebhookProbe(WebhookProbeState control)
     {
-        if (control.ResumePending)
-        {
-            await CompleteWebhookProbeRecovery(control);
-            return;
-        }
-        var drained = await DrainPendingWebhookProbe(control);
-        if (drained is null) return;
-        control = drained;
+        var ready = await PrepareWebhookProbe(control);
+        if (ready is null) return;
+        control = ready;
         var failure = WebhookProbeEligibility.Select(Failures.Partitions, control);
         if (failure is null)
         {
@@ -206,6 +201,36 @@ public partial class Observer
         }
 
         await ClaimWebhookProbe(control, failure);
+    }
+
+    async Task<WebhookProbeState?> PrepareWebhookProbe(WebhookProbeState control)
+    {
+        if (!control.ResumePending) return await DrainPendingWebhookProbe(control);
+        if (!HasRewoundLegacyProbeStart(control))
+        {
+            await CompleteWebhookProbeRecovery(control);
+            return null;
+        }
+        if (control.Cancelled) return null;
+
+        // The checkpoint only covers the higher position. Keep any outstanding subscriber drain,
+        // but require a fresh delivery from the rewound cursor before resuming recovery.
+        control = control with { ResumePending = false, ResumePosition = null, PartitionCounts = [] };
+        _webhookProbe = control;
+        await WriteStateAsync();
+        if (!ReferenceEquals(_webhookProbe, control)) return null;
+        if (WebhookProbeUnavailable || !CanRunWebhookProbe(control)) return null;
+        return await DrainPendingWebhookProbe(control);
+    }
+
+    bool HasRewoundLegacyProbeStart(WebhookProbeState control)
+    {
+        var failure = Failures.Partitions.FirstOrDefault(_ => _.Id == control.EpisodeId);
+        if (failure is not { RetryStart: null, RecoveryCursor.Position: { } storedPosition }) return false;
+        var start = failure.EffectiveRetryStart;
+        return start.IsActualValue && start < storedPosition &&
+            (control.Position == storedPosition || control.ResumePosition == storedPosition) &&
+            !WebhookProbeEligibility.MatchesPosition(control, failure);
     }
 
     async Task<bool> DeferWebhookProbeUntilDeliveryDeadline(WebhookProbeState control, FailedPartition failure)
@@ -475,7 +500,9 @@ public partial class Observer
         {
             if (!CurrentWebhookProbe(control, failure)) return false;
             var cursor = failure.EffectiveRecoveryCursor;
+            WarnAboutLegacyRetryStart(failure);
             failure.RecoveryCursor = new(next, cursor.Mode, cursor.ReplayBoundary);
+            if (failure.RetryStart?.Position != next) failure.RetryStart = new(next, Guid.NewGuid());
 
             // Only the delivered episode consumed its deferral. Other partitions retain their deadlines and resume positions.
             failure.Deferral = null;
@@ -543,10 +570,12 @@ public partial class Observer
         try
         {
             var failure = Failures.Partitions.FirstOrDefault(_ => _.Id == control.EpisodeId);
-            if (failure is null || failure.EffectiveRecoveryCursor.Position > next) return;
+            if (failure is null || !WebhookProbeEligibility.MatchesPosition(control, failure) || failure.EffectiveRecoveryCursor.Position > next) return;
             await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).ObserverHandledCounts.SetForRecovery(_observerId, failure.Partition, control.PartitionCounts.ToDictionary(_ => _.EventTypeId, _ => _.Count));
             var cursor = failure.EffectiveRecoveryCursor;
+            WarnAboutLegacyRetryStart(failure);
             failure.RecoveryCursor = new(next, cursor.Mode, cursor.ReplayBoundary);
+            if (failure.RetryStart?.Position != next) failure.RetryStart = new(next, Guid.NewGuid());
             failure.RecoveryOwner = null;
             await WriteFailedPartitions();
         }

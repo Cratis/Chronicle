@@ -124,6 +124,31 @@ public partial class Observer
         return true;
     }
 
+    (EventSequenceNumber First, EventSequenceNumber Last)? HeldBackRangeFrom(Key partition, EventSequenceNumber from) =>
+        _heldBackDeliveries.TryGetValue(partition, out var range) && range.First >= from ? range : null;
+
+    /// <summary>
+    /// Stops holding back a range that storage says has nothing left to deliver, as when its events were redacted meanwhile.
+    /// </summary>
+    /// <param name="partition">The partition the range is held back for.</param>
+    /// <param name="from">The position storage was asked from.</param>
+    /// <param name="heldBack">The range as it was before storage was asked; null when none was held back.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Kept, the range would be repaired by a catch-up that reads nothing and leaves it in place, without end. Storage only
+    /// answered for the range it was asked about: an event held back while it was looking stays held back.
+    /// </remarks>
+    async Task ForgetUndeliverableHeldBackRange(Key partition, EventSequenceNumber from, (EventSequenceNumber First, EventSequenceNumber Last)? heldBack)
+    {
+        if (heldBack is not { } range || !_heldBackDeliveries.TryGetValue(partition, out var current) || current.First != range.First) return;
+        var queued = _missedDeliveries.GetValueOrDefault(partition, from);
+        CompleteHeldBackDelivery(partition, range.Last);
+
+        // Storage was not asked about anything before the position it was asked from.
+        if (queued < from) QueueMissedDelivery(partition, queued);
+        if (!CannotWriteState()) await WriteStateAsync();
+    }
+
     void QueueMissedDelivery(Key partition, EventSequenceNumber first)
     {
         if (!_missedDeliveries.TryGetValue(partition, out var pending) || first < pending)

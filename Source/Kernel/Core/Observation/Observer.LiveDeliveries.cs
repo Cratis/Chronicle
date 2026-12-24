@@ -59,7 +59,9 @@ public partial class Observer
     /// </remarks>
     internal void ResumeLiveDeliveryAfterWalk()
     {
-        if (_catchUpWalkConcluded) _walkingEveryPartition = false;
+        if (!_catchUpWalkConcluded) return;
+        _walkingEveryPartition = false;
+        QueueRecoveriesReleasedByCatchUp();
     }
 
     async Task<bool> ClaimStillOwnsCatchUpWalk(ObserverWideClaim? claim)

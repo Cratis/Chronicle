@@ -63,6 +63,24 @@ internal static class PrimaryKeyNames
     public static string TableIdentifier(DatabaseType databaseType, string table) =>
         databaseType == DatabaseType.PostgreSql ? Truncate(databaseType, table, PostgreSqlMaxIdentifierBytes) : table;
 
+    /// <summary>
+    /// Truncates a name to a length the database measures, without splitting a character.
+    /// </summary>
+    /// <param name="databaseType">The <see cref="DatabaseType"/> the name is for.</param>
+    /// <param name="name">The name to truncate.</param>
+    /// <param name="limit">The longest length to keep.</param>
+    /// <returns>The truncated name.</returns>
+    internal static string Truncate(DatabaseType databaseType, string name, int limit)
+    {
+        var length = name.Length;
+        while (length > 0 && (LengthOf(databaseType, name.AsSpan(0, length)) > limit || char.IsHighSurrogate(name[length - 1])))
+        {
+            length--;
+        }
+
+        return name[..length];
+    }
+
     static int Limit(DatabaseType databaseType) => databaseType switch
     {
         DatabaseType.PostgreSql => PostgreSqlMaxIdentifierBytes,
@@ -74,15 +92,4 @@ internal static class PrimaryKeyNames
         databaseType == DatabaseType.PostgreSql ? Encoding.UTF8.GetByteCount(name) : name.Length;
 
     static bool Fits(DatabaseType databaseType, string name) => LengthOf(databaseType, name) <= Limit(databaseType);
-
-    static string Truncate(DatabaseType databaseType, string name, int limit)
-    {
-        var length = name.Length;
-        while (length > 0 && (LengthOf(databaseType, name.AsSpan(0, length)) > limit || char.IsHighSurrogate(name[length - 1])))
-        {
-            length--;
-        }
-
-        return name[..length];
-    }
 }

@@ -104,6 +104,7 @@ public partial class Observer
     void ApplyFastForwardState(EventSequenceNumber next, EventSequenceNumber tail)
     {
         State.CatchingUpPartitions.Clear();
+        _ownerlessCatchUps.Clear();
         _partitionHoldsVersion++;
         _registeredCatchUpJob = JobId.NotSet;
         _catchUpWalkConcluded = true;

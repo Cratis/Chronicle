@@ -19,6 +19,7 @@ public class a_reindex_job : Specification
     protected readonly TestKitSilo _silo = new();
     protected readonly JobId _jobId = Guid.Parse("4f50ee31-9048-4da2-a066-ffb42771fc17");
     protected ReindexConstraints _job;
+    protected IConstraintReindexAdmission _admission;
     protected provider_backed_storage<JobState> _state;
 
     protected async Task<JobSummary?> ReadJobById() =>
@@ -40,6 +41,8 @@ public class a_reindex_job : Specification
         var jobs = Substitute.For<IJobsManager>();
         jobs.GetAllJobs().Returns(async _ => (await storage.GetFor(EventStore, Namespace).Jobs.GetJobs()).Match(result => result, error => throw error));
         _silo.AddProbe(_ => jobs);
+        _admission = Substitute.For<IConstraintReindexAdmission>();
+        _silo.AddProbe(_ => _admission);
         _job = await _silo.CreateGrainAsync<ReindexConstraints>(_jobId, jobKey);
     }
 }
