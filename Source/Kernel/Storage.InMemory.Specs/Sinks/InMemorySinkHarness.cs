@@ -12,11 +12,16 @@ namespace Cratis.Chronicle.Storage.InMemory.Sinks;
 /// </summary>
 public class InMemorySinkHarness : ISinkHarness
 {
-    InMemorySink? _sink;
+    readonly List<InMemorySink> _sinks = [];
 
     /// <inheritdoc/>
-    public ISink CreateSink(ReadModelDefinition definition) => _sink = new InMemorySink(definition, new TypeFormats());
+    public ISink CreateSink(ReadModelDefinition definition)
+    {
+        var sink = new InMemorySink(definition, new TypeFormats());
+        _sinks.Add(sink);
+        return sink;
+    }
 
     /// <inheritdoc/>
-    public void Dispose() => _sink?.Dispose();
+    public void Dispose() => _sinks.ForEach(sink => sink.Dispose());
 }

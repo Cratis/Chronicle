@@ -34,6 +34,7 @@ using NSubstitute.Extensions;
 using Orleans.Core;
 using Orleans.TestKit;
 using Orleans.TestKit.Storage;
+using Orleans.Timers;
 using AppendedEventsQueueSubscription = Cratis.Chronicle.EventSequences.AppendedEventsQueueSubscription;
 using IAppendedEventsQueues = Cratis.Chronicle.EventSequences.IAppendedEventsQueues;
 using IChronicleEventStoreStorage = Cratis.Chronicle.Storage.IEventStoreStorage;
@@ -393,8 +394,9 @@ public class an_observer : Specification
     /// Discards activation memory without running OnDeactivateAsync or its flushes.
     /// </summary>
     /// <param name="resetStorageStatistics">Whether to reset the write counts after activation.</param>
+    /// <param name="keepReminders">Whether the new activation uses the same durable reminder store.</param>
     /// <returns>The fresh activation backed by copies of the stored records.</returns>
-    protected async Task<Observer> Crash(bool resetStorageStatistics = true)
+    protected async Task<Observer> Crash(bool resetStorageStatistics = true, bool keepReminders = false)
     {
         var stored = PersistedObserverState;
         var persistedState = stored with
@@ -420,11 +422,14 @@ public class an_observer : Specification
                 Deferral = partition.Deferral,
                 RecoveryCursor = partition.RecoveryCursor,
                 ReplayEpoch = partition.ReplayEpoch,
-                ReplayUpTo = partition.ReplayUpTo
+                ReplayUpTo = partition.ReplayUpTo,
+                RetryStart = partition.RetryStart
             }).ToArray()
         };
 
+        var reminders = _silo.ReminderRegistry;
         _silo = new();
+        if (keepReminders) _silo.AddService<IReminderRegistry>(reminders);
         AddServices(_silo);
         ConfigureStorage(_silo, persistedState);
         _stateStorage = _silo.StorageManager.GetStorage<ObserverState>(typeof(Observer).FullName);

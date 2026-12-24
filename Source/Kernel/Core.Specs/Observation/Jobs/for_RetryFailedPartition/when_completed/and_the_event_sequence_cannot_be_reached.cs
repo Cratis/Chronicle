@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Keys;
 using NSubstitute.ExceptionExtensions;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_RetryFailedPartition.when_completed;
@@ -25,6 +24,6 @@ public class and_the_event_sequence_cannot_be_reached : given.a_retry_failed_par
 
     async Task Because() => await _job.Start(_request);
 
-    [Fact] void should_not_call_failed_partition_recovered() => _observer.DidNotReceive().FailedPartitionRecovered(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>());
+    [Fact] void should_not_call_failed_partition_recovered() => _observer.DidNotReceiveWithAnyArgs().FailedPartitionRecovered(default!, default!, default!);
     [Fact] void should_have_the_observer_schedule_another_retry() => _observer.Received(1).FailedPartitionNotRecovered(_request.Key);
 }

@@ -44,8 +44,9 @@ public sealed class AppliedLedger(IMongoDatabase database)
     /// Gets the positions bound to a transaction, so that a recorded position commits with the document written in it.
     /// </summary>
     /// <param name="session">The session whose transaction also writes the document.</param>
+    /// <param name="readModel">The read model the positions belong to.</param>
     /// <returns>The <see cref="IAppliedPositions"/>.</returns>
-    public IAppliedPositions In(IClientSessionHandle session) => new Positions(Rows, session);
+    public IAppliedPositions In(IClientSessionHandle session, ReadModelIdentifier readModel) => new Positions(Rows, session, readModel);
 
     /// <summary>
     /// Forgets everything applied to a read model, because its documents are being rebuilt or removed.
@@ -55,25 +56,25 @@ public sealed class AppliedLedger(IMongoDatabase database)
     public async Task Clear(ReadModelIdentifier readModel) =>
         await Rows.DeleteManyAsync(Builders<BsonDocument>.Filter.Eq(ReadModelField, readModel.Value));
 
-    static string IdFor(ReadModelIdentifier readModel, Key partition) => $"{readModel.Value}/{partition}";
-
-    sealed class Positions(IMongoCollection<BsonDocument> rows, IClientSessionHandle session) : IAppliedPositions
+    sealed class Positions(IMongoCollection<BsonDocument> rows, IClientSessionHandle session, ReadModelIdentifier readModel) : IAppliedPositions
     {
-        public async Task<EventSequenceNumber> Get(ReadModelIdentifier readModel, Key partition)
+        public async Task<EventSequenceNumber> Get(Key partition)
         {
-            var row = await rows.Find(session, Builders<BsonDocument>.Filter.Eq("_id", IdFor(readModel, partition))).FirstOrDefaultAsync();
+            var row = await rows.Find(session, Builders<BsonDocument>.Filter.Eq("_id", IdFor(partition))).FirstOrDefaultAsync();
             return row is not null && row.TryGetValue(SequenceNumberField, out var applied)
                 ? (ulong)applied.ToInt64()
                 : EventSequenceNumber.Unavailable;
         }
 
-        public async Task Record(ReadModelIdentifier readModel, Key partition, EventSequenceNumber eventSequenceNumber) =>
+        public async Task Record(Key partition, EventSequenceNumber eventSequenceNumber) =>
             await rows.UpdateOneAsync(
                 session,
-                Builders<BsonDocument>.Filter.Eq("_id", IdFor(readModel, partition)),
+                Builders<BsonDocument>.Filter.Eq("_id", IdFor(partition)),
                 Builders<BsonDocument>.Update
                     .Set(ReadModelField, readModel.Value)
                     .Max(SequenceNumberField, (long)eventSequenceNumber.Value),
                 new UpdateOptions { IsUpsert = true });
+
+        string IdFor(Key partition) => $"{readModel.Value}/{partition}";
     }
 }

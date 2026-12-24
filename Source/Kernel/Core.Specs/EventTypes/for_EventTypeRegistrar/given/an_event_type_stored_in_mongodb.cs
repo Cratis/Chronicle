@@ -4,8 +4,8 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Contracts.Events;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.MongoDB;
 using Cratis.Chronicle.Storage.MongoDB.Events.EventTypes;
-using MongoDB.Bson;
 using StoredEventType = Cratis.Chronicle.Storage.MongoDB.Events.EventTypes.EventType;
 
 namespace Cratis.Chronicle.EventTypes.for_EventTypeRegistrar.given;
@@ -26,12 +26,12 @@ public class an_event_type_stored_in_mongodb : additive_evolution_enabled
         _eventTypesStorage.TryReplaceSchema(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration>(), Arg.Any<JsonSchema>(), Arg.Any<JsonSchema>())
             .Returns(call =>
             {
-                if (_stored.Schemas["1"] != BsonDocument.Parse(call.ArgAt<JsonSchema>(2).ToJson()))
+                if (_stored.Schemas["1"] != call.ArgAt<JsonSchema>(2).ToSchemaDocument())
                 {
                     return false;
                 }
 
-                _stored.Schemas["1"] = BsonDocument.Parse(call.ArgAt<JsonSchema>(3).ToJson());
+                _stored.Schemas["1"] = call.ArgAt<JsonSchema>(3).ToSchemaDocument();
                 return true;
             });
     }

@@ -23,6 +23,7 @@ public partial class EventTypesStorage
                 return result;
             }
 
+            EnsureNewNumbersAreKept(existing, eventType.Definition);
             var incoming = eventType.Definition.ToMongoDB(
                 eventType.Definition.Owner, eventType.Source, EffectiveVisibility(existing, eventType.Visibility), eventType.Origin);
             var effective = Merge(existing, incoming);
