@@ -43,7 +43,7 @@ Changed constraint registrations and upgrade patches are kept instead, because n
 - A constraint held by a stopped job, or by a job that is being removed, waits until that job no longer holds it. Resume or delete a stopped job to let the rebuild continue. An upgrade patch reports this as a failure and runs again at the next start.
 - Other constraints start at once, in their own job.
 
-If a rebuild can't be started, or the running jobs can't be read, the Kernel keeps the work and tries again every few seconds.
+If a rebuild can't be started, or the running jobs can't be read, the Kernel keeps the work and tries again every few seconds. While only stopped jobs, or jobs being removed, hold the constraint, it checks every three minutes instead. After you delete such a job, the waiting rebuild can therefore take up to three minutes to start.
 
 The Kernel holds waiting work in memory. When a registration or patch next asks for a rebuild on the sequence after a restart, the Kernel compares the running jobs with the registered definitions and queues what they miss. It makes the same comparison when such a job ends. A restart can still lose a rebuild that had not started, or a follow-up whose running job ended or was removed in the meantime. After a restart during a constraint change, check that the constraint has a completed job for the new definition, and use `ReindexConstraints` if it doesn't.
 

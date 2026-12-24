@@ -995,6 +995,14 @@ public partial class HandleEventsForObserver(
 
                 // A page can take several calls, so HandlePage counts it once when all of it is handled.
                 if (!page) RecordSuccessfulObservation(currentState.ObserverKey);
+
+                // An accepted batch can hold nothing the subscriber handled. The progress already made still stands, including what
+                // is not durable yet, and there is nothing to count.
+                if (!eventObserverResult.LastSuccessfulObservation.IsActualValue)
+                {
+                    return (null, lastSuccessfullyHandledEventSequenceNumber);
+                }
+
                 if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
                 {
                     // This batch is neither checkpointed nor counted here. The next run resumes from the last durable

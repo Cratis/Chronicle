@@ -97,6 +97,9 @@ public sealed class FederationConsumer(
     }
 
     /// <inheritdoc/>
+    public Task<FederationDialStatus> GetDialStatus() => Task.FromResult(status.GetDial());
+
+    /// <inheritdoc/>
     public Task Stop()
     {
         _active = false;

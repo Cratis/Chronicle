@@ -522,7 +522,7 @@ public class ProjectionFactory(
         var keyPropertyName = currentReadModelSchema.HasKeyProperty() ? currentReadModelSchema.GetKeyProperty().Name : currentReadModelSchema.GetLikelyKeyPropertyName();
         if (keyPropertyName is not null)
         {
-            joinExpressions = [.. joinExpressions, .. joins.Where(join => join.Value.On == keyPropertyName)];
+            joinExpressions = [.. joinExpressions, .. joins.Where(join => join.Value.On == keyPropertyName).ExceptBy(joinExpressions.Select(join => join.Key), join => join.Key)];
         }
 
         return joinExpressions;
