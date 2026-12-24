@@ -8,9 +8,10 @@ using Cratis.Chronicle.EventStores;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Kernel;
+using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Statistics;
-using Orleans.Hosting;
+using Cratis.Chronicle.Storage;
 
 using Client = global::Cratis.Chronicle;
 using CustomerNamed = Cratis.Chronicle.Kernel.Integration.EventSequences.for_EventSequence.given.CustomerNamed;
@@ -192,9 +193,20 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested)
             {
-                throw new TimeoutException($"The statistics did not handle {events} events: {state.RunningState}, last handled {state.LastHandledEventSequenceNumber}.");
+                throw new TimeoutException($"The statistics did not handle {events} events. {await Describe()}");
             }
         }
+    }
+
+    async Task<string> Describe()
+    {
+        var state = await _observer.GetState();
+        var failed = await Services.GetRequiredService<IStorage>().GetEventStore(_storeName).GetNamespace(Tenant).FailedPartitions.GetFor(StatisticsObserver);
+        var failures = failed.Partitions.Select(partition =>
+            $"{partition.Partition} at {partition.LastAttempt.SequenceNumber} after {partition.Attempts.Count()} attempts: {string.Join(" | ", partition.LastAttempt.Messages)}");
+        return $"State {state.RunningState} (while appending: {StateWhileAppending}), last handled {state.LastHandledEventSequenceNumber}, " +
+            $"next {state.NextEventSequenceNumber}, tail {state.TailEventSequenceNumber}, counted {await Count()}, before {CountBeforeUpgrade}. " +
+            $"Failed partitions: [{string.Join("; ", failures)}]";
     }
 
     async Task<int> Count()
