@@ -113,6 +113,8 @@ Do not start a node with an older release after the whole cluster has been upgra
 
 Chronicle reads the referenced event again when it resolves a reference. If the event cannot be found, or the projection has moved to another event sequence since the reference was stored, the reference stays pending and Chronicle logs a warning with the future, its sequence number and the projection. After a failed read, Chronicle tries again when an event that can create the parent arrives, or when an event arrives a minute or more after the failed read. If the read failed while Chronicle handled an event that can create the parent, it tries again on the next event. A reference to a redacted event is removed.
 
+A projection future in the old format does not record which event sequence it came from. When its parent arrives, Chronicle reads the event with the same sequence number from the projection's current event sequence, and adds the child only if that event has the same event type and event source. The event type generation is not compared, so a future stored before an event type changed is still added. If that event has been redacted, the future is removed. If the event is a different one, or cannot be found, the future stays pending and Chronicle logs a warning. A failed read is tried again in the same way as for a reference.
+
 ## Know what a starting node does
 
 Every node runs the same startup sequence. In the default `SchemaMode=Migrate` mode, `ClusterDbContextMigrator` prepares the cluster database before the node joins, including the membership table used by SQL clustering.
