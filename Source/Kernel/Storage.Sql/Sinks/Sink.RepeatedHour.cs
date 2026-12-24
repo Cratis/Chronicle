@@ -13,6 +13,38 @@ public partial class Sink
     int _reportedUnknownTimeZone;
 
     /// <summary>
+    /// Get the time zone of a PostgreSQL session.
+    /// </summary>
+    /// <param name="context">The context using the session.</param>
+    /// <returns>The time zone, or null when it cannot be resolved, which is logged once.</returns>
+    TimeZoneInfo? SessionTimeZone(ReadModelDbContext context)
+    {
+        // Npgsql keeps the session's time zone up to date from what the server reports, so no query is needed.
+        context.Database.OpenConnection();
+        string name;
+        try
+        {
+            name = ((NpgsqlConnection)context.Database.GetDbConnection()).PostgresParameters["TimeZone"];
+        }
+        finally
+        {
+            context.Database.CloseConnection();
+        }
+
+        if (TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone))
+        {
+            return zone;
+        }
+
+        if (Interlocked.Exchange(ref _reportedUnknownTimeZone, 1) == 0)
+        {
+            _logger.UnknownSessionTimeZone(_readModelIdentifier.Value, name);
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// PostgreSQL stores a date and time key as the local time of the session, so refuse a key whose local time occurs twice.
     /// </summary>
     /// <param name="context">The context the key is used on.</param>
@@ -26,31 +58,14 @@ public partial class Sink
             return true;
         }
 
-        // Npgsql keeps the session's time zone up to date from what the server reports, so no query is needed.
-        context.Database.OpenConnection();
-        string name;
-        try
+        if (SessionTimeZone(context) is not { } zone)
         {
-            name = ((NpgsqlConnection)context.Database.GetDbConnection()).PostgresParameters["TimeZone"];
-        }
-        finally
-        {
-            context.Database.CloseConnection();
-        }
-
-        if (!TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone))
-        {
-            if (Interlocked.Exchange(ref _reportedUnknownTimeZone, 1) == 0)
-            {
-                _logger.UnknownSessionTimeZone(_readModelIdentifier.Value, name);
-            }
-
             return false;
         }
 
         if (zone.IsAmbiguousTime(TimeZoneInfo.ConvertTimeFromUtc(key, zone)))
         {
-            throw new DateTimeKeyInRepeatedHour(_readModelIdentifier, name);
+            throw new DateTimeKeyInRepeatedHour(_readModelIdentifier, zone.Id);
         }
 
         return true;

@@ -27,6 +27,6 @@ public partial class Sink
         await using var scope = await OpenActiveScope();
         var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         if (entity is null || !ContainsChildValue(entity, rootColumn, segments, childValue)) return Option<Key>.None();
-        return new Option<Key>(new Key(entity[keyColumn.Name]!, ArrayIndexers.NoIndexers));
+        return new Option<Key>(new Key(KeyFromStored(scope.DbContext, entity[keyColumn.Name]!), ArrayIndexers.NoIndexers));
     }
 }

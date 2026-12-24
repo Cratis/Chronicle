@@ -308,10 +308,9 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
     async Task RemoveEntry(DbContextScope<ReadModelDbContext> scope, string id)
     {
-        var toRemove = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
+        var toRemove = await FindForWrite(scope.DbContext, id);
         if (toRemove is not null)
         {
-            KeepKeyAsWritten(scope.DbContext, toRemove);
             scope.DbContext.Entries.Remove(toRemove);
             await scope.DbContext.SaveChangesAsync();
         }
@@ -388,13 +387,12 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // to the freshly-loaded entity, and try the save again. This matches MongoDB's
             // upsert semantics — the second write becomes an UPDATE atop the first.
             entry.State = EntityState.Detached;
-            var reloaded = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, write.Id));
+            var reloaded = await FindForWrite(scope.DbContext, write.Id);
             if (reloaded is null)
             {
                 throw;
             }
 
-            KeepKeyAsWritten(scope.DbContext, reloaded);
             var reloadedEntry = scope.DbContext.Entries.Entry(reloaded);
             ApplyChangesToEntity(reloadedEntry, write.Changes, write.ArrayIndexers);
             AdvanceLastHandledSequenceNumber(reloadedEntry, write.SequenceNumber);
@@ -512,8 +510,16 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
                 await DeleteAppliedPositions(context, _readModelIdentifier);
             }
 
-            context.Entries.RemoveRange(context.Entries);
-            await context.SaveChangesAsync();
+            if (ReadsKeyAsLocalTime(context))
+            {
+                // Deleting row by row would send each key as read, so delete them in the database.
+                await context.Entries.ExecuteDeleteAsync();
+            }
+            else
+            {
+                context.Entries.RemoveRange(context.Entries);
+                await context.SaveChangesAsync();
+            }
             await transaction.CommitAsync();
         });
     }
@@ -643,7 +649,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             var keyValue = ContainsChildValue(candidate.Json, pathSegments, childValue) ? candidate.Key : null;
             if (keyValue is not null)
             {
-                return new Option<Key>(new Key(keyValue, ArrayIndexers.NoIndexers));
+                return new Option<Key>(new Key(KeyFromStored(scope.DbContext, keyValue), ArrayIndexers.NoIndexers));
             }
         }
 
@@ -691,7 +697,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         var candidates = await CandidateDocuments(scope.DbContext, column, keyColumn, childRemoved.Key, RemovalIdentityPath(removal));
         return [.. candidates
             .Where(candidate => HoldsChild(candidate.Json, removal) && candidate.Key is not null)
-            .Select(candidate => new Key(candidate.Key!, ArrayIndexers.NoIndexers))];
+            .Select(candidate => new Key(KeyFromStored(scope.DbContext, candidate.Key!), ArrayIndexers.NoIndexers))];
     }
 
     static bool ContainsChildValue(DynamicReadModelEntity entry, ProjectedColumn rootColumn, IPropertyPathSegment[] pathSegments, object childValue) =>
@@ -848,9 +854,16 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var identityPath = rootColumn.IsJson ? segments.Skip(1).Select(segment => segment.Value).ToArray() : null;
-        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath);
+        var zone = ReadsKeyAsLocalTime(scope.DbContext) ? SessionTimeZone(scope.DbContext) : null;
+        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath, tracking: zone is null);
+        var matching = entries.Where(entry => EntryMatchesJoin(entry, rootColumn, segments, joinValue));
+        if (zone is not null)
+        {
+            matching = TrackByStoredKey(scope.DbContext, matching, zone).AsEnumerable();
+        }
+
         var modified = false;
-        foreach (var entry in entries.Where(entry => EntryMatchesJoin(entry, rootColumn, segments, joinValue)))
+        foreach (var entry in matching)
         {
             ApplyChangesToEntity(scope.DbContext.Entries.Entry(entry), joined.Changes, ambientIndexers);
             AdvanceLastHandledSequenceNumber(scope.DbContext.Entries.Entry(entry), eventSequenceNumber);
@@ -872,7 +885,13 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var removal = new ChildRemoval(childRemoved.ChildrenProperty.Segments.ToArray(), childRemoved.IdentifiedByProperty, childRemoved.Key);
-        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key, RemovalIdentityPath(removal));
+        var zone = ReadsKeyAsLocalTime(scope.DbContext) ? SessionTimeZone(scope.DbContext) : null;
+        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key, RemovalIdentityPath(removal), tracking: zone is null);
+        if (zone is not null)
+        {
+            entries = TrackByStoredKey(scope.DbContext, entries.Where(entry => HoldsChild(entry[column.Name] as string, removal)), zone);
+        }
+
         var modified = false;
         foreach (var entry in entries)
         {
@@ -918,10 +937,9 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
     async Task<EntityEntry<DynamicReadModelEntity>> GetOrAttachEntity(DbContextScope<ReadModelDbContext> scope, string id, Key key)
     {
-        var existing = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
+        var existing = await FindForWrite(scope.DbContext, id);
         if (existing is not null)
         {
-            KeepKeyAsWritten(scope.DbContext, existing);
             return scope.DbContext.Entries.Entry(existing);
         }
 
@@ -1079,28 +1097,15 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         return JsonSerializer.Deserialize<ExpandoObject>(subjectsValue, ReadModelDbContext.JsonSerializerOptions);
     }
 
-    /// <summary>
-    /// A tracked row is updated and deleted by the key it was read with. PostgreSQL reads a timestamp key back without a
-    /// kind, which Npgsql refuses to send, so give the tracked key the same conversion as a lookup.
-    /// </summary>
-    /// <param name="context">The context tracking the row.</param>
-    /// <param name="entity">The tracked row.</param>
-    void KeepKeyAsWritten(ReadModelDbContext context, DynamicReadModelEntity entity)
-    {
-        var keyColumn = _columns.FirstOrDefault(c => c.IsKey);
-        if (keyColumn is not null && entity[keyColumn.Name] is DateTime key)
-        {
-            context.Entries.Entry(entity).Property(keyColumn.Name).OriginalValue =
-                KeyColumnValues.For(keyColumn, key, context.Database.GetDatabaseType());
-        }
-    }
+    Expression<Func<DynamicReadModelEntity, bool>> BuildIdPredicate(ReadModelDbContext context, string id) =>
+        LookupById(context, id).Predicate;
 
-    Expression<Func<DynamicReadModelEntity, bool>> BuildIdPredicate(ReadModelDbContext context, string id)
+    (Expression<Func<DynamicReadModelEntity, bool>> Predicate, object? Key) LookupById(ReadModelDbContext context, string id)
     {
         var keyColumn = _columns.FirstOrDefault(c => c.IsKey);
         if (keyColumn is null)
         {
-            return _ => false;
+            return (_ => false, null);
         }
 
         var name = keyColumn.Name;
@@ -1111,14 +1116,14 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         {
             if (value is not DateTime dateTime || CheckRepeatedHour(context, dateTime))
             {
-                return KeyEquals(keyColumn, value);
+                return (KeyEquals(keyColumn, value), value);
             }
 
             // Without the time zone, compare as text with what the key itself writes, as before keys were typed.
             id = DateTime.TryParseExact(id, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var typed) ? typed.ToString() : id;
         }
 
-        return e => (string)e[name]! == id;
+        return (e => (string)e[name]! == id, null);
     }
 
     static Expression<Func<DynamicReadModelEntity, bool>> KeyEquals(ProjectedColumn keyColumn, object value)
