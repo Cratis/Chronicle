@@ -23,7 +23,7 @@ public class ProtectedContentUnavailable(EventTypeId eventType, EventSequenceNum
     internal static bool IsCausedByKeyStore(Exception? exception) => exception switch
     {
         null => false,
-        EncryptionKeyFenceUnavailable or EncryptionKeyStorageUnavailable => true,
+        EncryptionKeyFenceUnavailable or EncryptionKeyStorageUnavailable or EncryptionKeyStoreNotResponding => true,
         AggregateException aggregate => aggregate.InnerExceptions.Any(IsCausedByKeyStore),
         _ => IsCausedByKeyStore(exception.InnerException)
     };
