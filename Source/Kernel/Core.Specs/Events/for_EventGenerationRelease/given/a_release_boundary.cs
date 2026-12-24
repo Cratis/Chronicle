@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.EventSequences.Migrations;
+using Cratis.Chronicle.Federation.given;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
@@ -17,6 +18,7 @@ namespace Cratis.Chronicle.Events.for_EventGenerationRelease.given;
 public class a_release_boundary : Specification
 {
     protected EventGenerationRelease _release;
+    protected CapturingLogger<EventGenerationRelease> _logger = new();
     protected IStorage _storage;
     protected IEventTypesStorage _eventTypes;
     protected IEventTypeMigrations _migrations;
@@ -70,7 +72,7 @@ public class a_release_boundary : Specification
             GenerationalContent = new Dictionary<int, string> { [1] = "{\"name\":\"ciphertext\"}", [2] = "{\"fullName\":\"ciphertext\"}" },
             GenerationalHashes = new Dictionary<int, EventHash> { [1] = "first-hash", [2] = "second-hash" }
         };
-        _release = new(_storage, new EventCompliance(_metadata, _converter, new OwnGenerationSchemaCache()), _migrations, _metadata, _converter, new OwnGenerationSchemaCache());
+        _release = new(_storage, new EventCompliance(_metadata, _converter, new OwnGenerationSchemaCache()), _migrations, _metadata, _converter, new OwnGenerationSchemaCache(), logger: _logger);
     }
 
     protected static JsonSchema CreateSchema(string property)

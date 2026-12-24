@@ -107,6 +107,7 @@ An unreachable key store is not an erasure. When Chronicle cannot read the key f
 
 - The partition is listed as a failed partition with the failure kind **Key store unavailable**, and a warning in the server log names the key store.
 - Chronicle retries with growing delays and resumes by itself once the key store answers. These attempts do not count toward the retry limit, the webhook retry budget or quarantine.
+- A key or fence that cannot be read because it is damaged holds the delivery in the same way, until you repair it. The server log warning lists the types of the underlying errors, never the subject or the content.
 - Reading a client reducer's read model on demand fails with an error, because it has to release the events first.
 
 Projections are not held. They continue with empty values during an outage, as described in [issue 7038](https://github.com/Cratis/Chronicle/issues/7038). Holding deliveries also says nothing about read models that are already saved: do not treat them as safe from an outage, see [issue 7035](https://github.com/Cratis/Chronicle/issues/7035).

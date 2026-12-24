@@ -11,6 +11,8 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Events;
 
@@ -24,6 +26,7 @@ namespace Cratis.Chronicle.Events;
 /// <param name="converter">The schema-guided content converter.</param>
 /// <param name="schemaCache">The effective protection schema cache.</param>
 /// <param name="contentDefaults">The <see cref="IEventContentDefaults"/> that fills what a migration into the pinned generation left absent.</param>
+/// <param name="logger">The logger for deliveries held by the encryption key store.</param>
 public class EventGenerationRelease(
     IStorage storage,
     IEventCompliance eventCompliance,
@@ -31,8 +34,10 @@ public class EventGenerationRelease(
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
     IEventTypeSchemaCache schemaCache,
-    IEventContentDefaults? contentDefaults = null) : IEventGenerationRelease
+    IEventContentDefaults? contentDefaults = null,
+    ILogger<EventGenerationRelease>? logger = null) : IEventGenerationRelease
 {
+    readonly ILogger<EventGenerationRelease> _logger = logger ?? NullLogger<EventGenerationRelease>.Instance;
     readonly IEventContentDefaults _contentDefaults = contentDefaults ?? new EventContentDefaults(new TypeFormats());
 
     enum Audience
@@ -111,6 +116,7 @@ public class EventGenerationRelease(
             }
             catch (Exception exception) when (outsideKernel && ProtectedContentUnavailable.IsCausedByKeyStore(exception))
             {
+                _logger.DeliveryHeldByKeyStore(@event.Context.EventType.Id, @event.Context.SequenceNumber, EventCompliance.DescribeCauses(exception));
                 throw new ProtectedContentUnavailable(@event.Context.EventType.Id, @event.Context.SequenceNumber);
             }
         }

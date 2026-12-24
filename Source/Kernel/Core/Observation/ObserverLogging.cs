@@ -55,7 +55,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Partition {Partition} failed at {SequenceNumber} ({ErrorType})")]
     internal static partial void PartitionFailed(this ILogger<Observer> logger, Key partition, EventSequenceNumber sequenceNumber, string errorType);
 
-    [LoggerMessage(LogLevel.Warning, "Delivery is held because the encryption key store could not answer. It resumes automatically.")]
+    [LoggerMessage(LogLevel.Warning, "Delivery is held because the encryption key store could not answer. It resumes when the key can be read again.")]
     internal static partial void WaitingForEncryptionKeyStore(this ILogger<Observer> logger);
 
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} failed again at {SequenceNumber}, attempt {Attempt}")]

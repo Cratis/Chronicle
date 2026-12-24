@@ -8,6 +8,7 @@ using Cratis.Chronicle.Compliance.GDPR;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.Federation.given;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
@@ -20,6 +21,7 @@ public class an_event_for_delivery : Specification
 {
     protected IEncryptionKeyStorage _keys;
     protected EventCompliance _compliance;
+    protected CapturingLogger<EventCompliance> _logger = new();
     protected AppendedEvent _event;
     protected Dictionary<EventType, EventTypeSchema> _schemas;
     protected AppendedEvent[] _result;
@@ -40,7 +42,7 @@ public class an_event_for_delivery : Specification
                 new EncryptedSubjectValueHandler(provisioner, _keys, encryption)),
             NullLogger<JsonSchemaMetadataManager>.Instance);
         var converter = new ExpandoObjectConverter(new TypeFormats());
-        _compliance = new(manager, converter, new OwnGenerationSchemaCache());
+        _compliance = new(manager, converter, new OwnGenerationSchemaCache(), logger: _logger);
 
         var eventType = new EventType("person-registered", EventTypeGeneration.First);
         var schema = JsonSchema.FromJson(

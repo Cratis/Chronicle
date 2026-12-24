@@ -13,7 +13,7 @@ namespace Cratis.Chronicle.Events;
 /// <param name="eventType">The <see cref="EventTypeId"/> of the held event.</param>
 /// <param name="sequenceNumber">The <see cref="EventSequenceNumber"/> of the held event.</param>
 public class ProtectedContentUnavailable(EventTypeId eventType, EventSequenceNumber sequenceNumber)
-    : Exception($"Protected content of event type '{eventType}' at sequence number '{sequenceNumber}' is unavailable because the encryption key store could not answer. Delivery resumes automatically.")
+    : Exception($"Protected content of event type '{eventType}' at sequence number '{sequenceNumber}' is unavailable because the encryption key store could not answer. Delivery resumes when the key can be read again.")
 {
     /// <summary>
     /// Decide whether a failure was caused by the encryption key store not being able to answer.

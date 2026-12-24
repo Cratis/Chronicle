@@ -12,6 +12,8 @@ using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Compliance;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Events;
 
@@ -22,12 +24,15 @@ namespace Cratis.Chronicle.Events;
 /// <param name="expandoObjectConverter">The <see cref="IExpandoObjectConverter"/> for converting event content.</param>
 /// <param name="schemaCache">The effective protection schema cache.</param>
 /// <param name="contentDefaults">The <see cref="IEventContentDefaults"/> that fills absent properties from the defaults their generation records.</param>
+/// <param name="logger">The logger for deliveries held by the encryption key store.</param>
 public class EventCompliance(
     IJsonSchemaMetadataManager complianceManager,
     IExpandoObjectConverter expandoObjectConverter,
     IEventTypeSchemaCache schemaCache,
-    IEventContentDefaults? contentDefaults = null) : IEventCompliance
+    IEventContentDefaults? contentDefaults = null,
+    ILogger<EventCompliance>? logger = null) : IEventCompliance
 {
+    readonly ILogger<EventCompliance> _logger = logger ?? NullLogger<EventCompliance>.Instance;
     readonly IEventContentDefaults _contentDefaults = contentDefaults ?? new EventContentDefaults(new TypeFormats());
 
     enum ReleaseMode
@@ -147,7 +152,7 @@ public class EventCompliance(
     /// </summary>
     /// <param name="exception">The exception to describe.</param>
     /// <returns>The cause types, outermost first; every cause of an <see cref="AggregateException"/> is listed in brackets.</returns>
-    static string DescribeCauses(Exception exception)
+    internal static string DescribeCauses(Exception exception)
     {
         var name = exception.GetType().Name;
         if (exception is AggregateException aggregate)
@@ -327,6 +332,7 @@ public class EventCompliance(
         }
         catch (Exception exception) when (mode == ReleaseMode.Delivery && current is not null && ProtectedContentUnavailable.IsCausedByKeyStore(exception))
         {
+            _logger.DeliveryHeldByKeyStore(current.Context.EventType.Id, current.Context.SequenceNumber, DescribeCauses(exception));
             throw new ProtectedContentUnavailable(current.Context.EventType.Id, current.Context.SequenceNumber);
         }
     }
