@@ -143,10 +143,6 @@ public class EventCompliance(
         }
     }
 
-    /// <inheritdoc cref="IEventCompliance.ReleaseJoinHistory"/>
-    protected Task<AppendedEvent> ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
-        ReleaseHistory(@event, eventTypeSchemas, ReleaseMode.Lenient, fillRecordedDefaults: true);
-
     /// <summary>
     /// Describes an exception and its causes by type only, so no message reaches diagnostics.
     /// </summary>
@@ -162,6 +158,10 @@ public class EventCompliance(
 
         return exception.InnerException is { } inner ? $"{name} -> {DescribeCauses(inner)}" : name;
     }
+
+    /// <inheritdoc cref="IEventCompliance.ReleaseJoinHistory"/>
+    protected Task<AppendedEvent> ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
+        ReleaseHistory(@event, eventTypeSchemas, ReleaseMode.Lenient, fillRecordedDefaults: true);
 
     static bool TryReadObject(string content, out JsonObject? json)
     {
