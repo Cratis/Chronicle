@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Reflection;
+using Cratis.Arc;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Server.Authentication;
 using Cratis.Chronicle.Server.Authentication.OpenIddict;
@@ -69,7 +70,7 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
-        builder.Host.AddCratisArc(KernelHostComposition.ConfigureArc);
+        builder.Host.AddCratisArc(ConfigureArc);
         builder.Services
             .AddGrpcServices()
             .AddSingleton(BinderConfiguration.Default)
@@ -121,6 +122,12 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
             await _app.DisposeAsync();
         }
     }
+
+    /// <summary>
+    /// Configures Arc the way the Kernel's host does; override to add to it.
+    /// </summary>
+    /// <param name="options">The host's Arc options.</param>
+    protected virtual void ConfigureArc(ArcOptions options) => KernelHostComposition.ConfigureArc(options);
 
     /// <summary>
     /// Gets the authorization declarations on the given members; an undeclared operation has none.
