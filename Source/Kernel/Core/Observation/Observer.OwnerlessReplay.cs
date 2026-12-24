@@ -508,6 +508,7 @@ public partial class Observer
     async Task RemoveOwnerlessReplayHold(Key partition)
     {
         _failuresCountedForReplays.Remove(partition);
+        _countsRemovedForReplay.Remove(partition);
         if (!State.ReplayingPartitions.Remove(partition)) return;
         _partitionHoldsVersion++;
         RecordedHandlingState();
