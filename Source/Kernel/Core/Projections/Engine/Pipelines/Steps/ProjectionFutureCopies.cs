@@ -29,10 +29,11 @@ internal sealed class ProjectionFutureCopies(IEventSequenceStorage eventSequence
     /// <returns>True when the copy must be compared with the event sequence; otherwise false.</returns>
     internal static bool HasUnknownSequence(ProjectionFuture future) => !future.IsReference && future.EventSequenceId is null;
 
-    /// <summary>Checks whether the event of a copy was read, or an attempt was made to read it, in this pass.</summary>
+    /// <summary>Checks whether the event of a copy was read, alone or together with others, or an attempt was made to read it, in this pass.</summary>
     /// <param name="future">The copy to check.</param>
     /// <returns>True when a read was made; otherwise false.</returns>
-    internal bool HasRead(ProjectionFuture future) => HasUnknownSequence(future) && _attempted.Contains(future.Event.Context.SequenceNumber);
+    internal bool HasRead(ProjectionFuture future) => HasUnknownSequence(future) &&
+        (_attempted.Contains(future.Event.Context.SequenceNumber) || _events.ContainsKey(future.Event.Context.SequenceNumber));
 
     /// <summary>Compares a copy with the event at its sequence number.</summary>
     /// <param name="future">The copy to compare.</param>

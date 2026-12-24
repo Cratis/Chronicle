@@ -119,6 +119,21 @@ public class when_reading_the_events_of_waiting_copies : given.a_resolve_futures
         (await _grain.GetFuturesWithReferences()).Single().Event.Context.SequenceNumber.ShouldEqual((EventSequenceNumber)1UL);
     }
 
+    [Fact]
+    public async Task should_not_read_again_for_each_event_when_the_events_of_several_copies_are_missing()
+    {
+        await CopiesWaitAt(1, 2, 3);
+        _stored.Clear();
+
+        await HandleEvent();
+        await HandleEvent();
+        await HandleEvent();
+
+        _reads.ShouldEqual(1);
+        _applied.ShouldEqual(0);
+        (await _grain.GetFuturesWithReferences()).Count().ShouldEqual(3);
+    }
+
     async Task CopiesWaitAt(params ulong[] numbers)
     {
         foreach (var number in numbers)

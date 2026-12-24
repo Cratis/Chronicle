@@ -614,6 +614,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     /// <param name="pass">The current <see cref="FuturesPass"/>.</param>
     /// <param name="target">The future to check.</param>
     /// <returns>True when the future can be applied; otherwise false.</returns>
+    /// <exception cref="InvalidOperationException">The comparison gave an origin that is not known.</exception>
     /// <remarks>
     /// Only a copy without a known event sequence is looked up. This runs when its parent is found, so a copy that only waits costs no read.
     /// </remarks>
@@ -634,10 +635,13 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
                 await RemoveGoneFuture(pass, future);
                 return false;
 
-            default:
+            case ProjectionFutureCopyOrigin.AnotherEvent:
                 pass.View.RememberAnotherSequence(future, projection.EventSequenceId);
                 LogFailure(new ProjectionFutureFromAnotherEventSequence(future.Id), future);
                 return false;
+
+            default:
+                throw new InvalidOperationException("Unknown origin of a copied projection future.");
         }
     }
 
