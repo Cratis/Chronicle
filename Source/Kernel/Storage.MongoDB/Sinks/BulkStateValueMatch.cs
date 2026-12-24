@@ -104,8 +104,21 @@ static class BulkStateValueMatch
 
         return targetValue is not IDictionary<string, object?> &&
             (value.Equals(targetValue) ||
-             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, TimeSpan.TicksPerMillisecond)));
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, KeptMilliseconds)));
     }
+
+    /// <summary>
+    /// Gets the milliseconds a BSON date keeps for a time, cut the way <see cref="BsonValueExtensions"/> writes it.
+    /// Before 1970 an instant is cut to the earlier millisecond and a <see cref="DateTime"/> to the later one.
+    /// </summary>
+    /// <param name="time">The time.</param>
+    /// <returns>The number of milliseconds.</returns>
+    static long KeptMilliseconds(object time) => time switch
+    {
+        DateTimeOffset instant => instant.ToUnixTimeMilliseconds(),
+        DateTime dateTime => (dateTime.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerMillisecond,
+        _ => TimeValues.Ticks(time) / TimeSpan.TicksPerMillisecond
+    };
 
     static IEnumerable<object> ExtractLeafValues(ExpandoObject document, IPropertyPathSegment[] pathSegments, int segmentIndex)
     {

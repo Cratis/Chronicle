@@ -621,6 +621,6 @@ public partial class InMemorySink(
 
         return targetValue is not IDictionary<string, object?> &&
             (value.Equals(targetValue) ||
-             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, 1)));
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, TimeValues.Ticks)));
     }
 }

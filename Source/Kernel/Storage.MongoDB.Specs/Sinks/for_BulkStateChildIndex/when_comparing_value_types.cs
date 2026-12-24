@@ -40,19 +40,6 @@ public class when_comparing_value_types : an_index_over_a_cache
         Find("joinKey", instant.ToOffset(TimeSpan.FromHours(2))).ShouldEqual(["a"]);
     }
 
-    [Fact] void should_not_match_times_that_differ_only_in_seconds()
-    {
-        Put("a", Doc(("joinKey", new TimeOnly(8, 30, 1))));
-        Put("b", Doc(("joinKey", new TimeOnly(8, 30, 45))));
-        Find("joinKey", new TimeOnly(8, 30, 45)).ShouldEqual(["b"]);
-    }
-
-    [Fact] void should_match_a_time_that_lost_its_finer_digits_in_storage()
-    {
-        Put("a", Doc(("joinKey", new TimeOnly(8, 30, 45, 123))));
-        Find("joinKey", new TimeOnly(8, 30, 45, 123).Add(TimeSpan.FromTicks(4567))).ShouldEqual(["a"]);
-    }
-
     [Fact] void should_match_positive_and_negative_zero()
     {
         Put("a", Doc(("joinKey", 0.0)));

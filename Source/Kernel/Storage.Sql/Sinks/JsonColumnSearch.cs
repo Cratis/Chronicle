@@ -11,6 +11,8 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// </summary>
 internal static class JsonColumnSearch
 {
+    static readonly DateTime _postgreSqlEpoch = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
     /// <summary>
     /// Find a value at a path in a deserialized document, looking through every element of a list met on the way.
     /// </summary>
@@ -36,7 +38,7 @@ internal static class JsonColumnSearch
 
     /// <summary>
     /// Compare two values as equal when they are equal, equal as concepts, or equal as text.
-    /// Times match to the microsecond, the precision a PostgreSQL column keeps.
+    /// Times match to the microsecond, the coarsest precision among the supported databases, which is that of PostgreSQL.
     /// </summary>
     /// <param name="value">The stored value.</param>
     /// <param name="target">The value to compare with.</param>
@@ -59,8 +61,16 @@ internal static class JsonColumnSearch
         }
 
         return string.Equals(value.ToString(), target.ToString(), StringComparison.Ordinal) &&
-            !TimeValues.Differ(value, target, TimeSpan.TicksPerMicrosecond);
+            !TimeValues.Differ(value, target, KeptMicroseconds);
     }
+
+    /// <summary>
+    /// Gets the microseconds a PostgreSQL column keeps for a time. Dates are counted from the year 2000 and cut towards it, as Npgsql writes them.
+    /// </summary>
+    /// <param name="time">The time.</param>
+    /// <returns>The number of microseconds.</returns>
+    static long KeptMicroseconds(object time) =>
+        (TimeValues.Ticks(time) - (time is TimeOnly ? 0 : _postgreSqlEpoch.Ticks)) / TimeSpan.TicksPerMicrosecond;
 
     static bool TryFindValueInDictionary(IDictionary<string, object?> dict, IPropertyPathSegment[] segments, int index, object target)
     {

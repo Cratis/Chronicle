@@ -9,28 +9,33 @@ namespace Cratis.Chronicle.Storage.Sinks;
 internal static class TimeValues
 {
     /// <summary>
-    /// Gets whether two values are of the same time type and differ at the precision the store keeps.
+    /// Gets whether two values are of the same time type and are kept as different values by the store.
     /// </summary>
     /// <param name="value">The stored value.</param>
-    /// <param name="target">The value to compare with.</param>
-    /// <param name="ticksKept">The smallest step the store keeps, in ticks. A stored value has lost anything finer, while the value to compare with may still hold it.</param>
+    /// <param name="target">The value to compare with, which may hold finer digits than the store keeps.</param>
+    /// <param name="kept">Gets the number the store keeps for a <see cref="TimeOnly"/>, a <see cref="DateTime"/> or a <see cref="DateTimeOffset"/>. It must cut finer digits in the same direction as the store does.</param>
     /// <returns>True if both are times that differ, false if they are the same time or are not both of the same time type.</returns>
-    internal static bool Differ(object value, object target, long ticksKept) =>
+    internal static bool Differ(object value, object target, Func<object, long> kept) =>
         (Unwrap(value), Unwrap(target)) switch
         {
-            (TimeOnly left, TimeOnly right) => left.Ticks / ticksKept != right.Ticks / ticksKept,
-            (DateTime left, DateTime right) => SinceEpoch(left.Ticks, ticksKept) != SinceEpoch(right.Ticks, ticksKept),
-            (DateTimeOffset left, DateTimeOffset right) => SinceEpoch(left.UtcTicks, ticksKept) != SinceEpoch(right.UtcTicks, ticksKept),
+            (TimeOnly left, TimeOnly right) => kept(left) != kept(right),
+            (DateTime left, DateTime right) => kept(left) != kept(right),
+            (DateTimeOffset left, DateTimeOffset right) => kept(left) != kept(right),
             _ => false
         };
 
     /// <summary>
-    /// Counts from the Unix epoch, because BSON dates are cut towards it: earlier dates lose their finer digits upwards.
+    /// Gets every digit of a time, for a store that keeps all of them.
     /// </summary>
-    /// <param name="ticks">The ticks of the date.</param>
-    /// <param name="ticksKept">The smallest step the store keeps, in ticks.</param>
-    /// <returns>The number of whole steps from the Unix epoch.</returns>
-    static long SinceEpoch(long ticks, long ticksKept) => (ticks - DateTime.UnixEpoch.Ticks) / ticksKept;
+    /// <param name="time">The time.</param>
+    /// <returns>The number of ticks, in UTC for a <see cref="DateTimeOffset"/>.</returns>
+    internal static long Ticks(object time) => time switch
+    {
+        TimeOnly timeOnly => timeOnly.Ticks,
+        DateTime dateTime => dateTime.Ticks,
+        DateTimeOffset instant => instant.UtcTicks,
+        _ => throw new ArgumentOutOfRangeException(nameof(time), time.GetType(), "The value is not a time")
+    };
 
     static object? Unwrap(object value) => value.IsConcept() ? value.GetConceptValue() : value;
 }
