@@ -840,9 +840,9 @@ internal sealed class ReadModels(
         return await ReleaseForReducer(eventStoreName, subscription, events);
     }
 
-    // The same release as live delivery to a client reducer: values in the clear, erased and redacted history withheld.
     async Task<List<AppendedEvent>> ReleaseForReducer(string eventStoreName, ObserverSubscription subscription, List<AppendedEvent> events)
     {
+        // The same release as live delivery to a client reducer: values in the clear, erased and redacted history withheld.
         var eventTypes = storage.GetEventStore(eventStoreName).EventTypes;
         if (subscription.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
