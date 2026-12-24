@@ -207,7 +207,9 @@ public partial class Observer
         if (!await DrainCatchUpPartitionReplay(partition, through.IsActualValue ? through.Next() : EventSequenceNumber.First))
         {
             await WriteStateAsync();
-            await StartCatchupJobIfNeeded(partition, through);
+
+            // A catch-up from the first event that read nothing has no position to report, but an event may have been held back while it ran.
+            await StartCatchupJobIfNeeded(partition, through, fromStartWhenNothingRead: true);
         }
         EvaluateSuspectedSkips();
     }

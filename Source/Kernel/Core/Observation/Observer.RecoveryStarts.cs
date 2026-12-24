@@ -85,7 +85,11 @@ public partial class Observer
         return doubled > _minimumRetryReminderPeriod ? doubled : _minimumRetryReminderPeriod;
     }
 
-    sealed record RecoveryStart(FailedPartitionId Episode, Guid? Deferral, DateTimeOffset StartedAt, EventSequenceNumber Position, Guid? Token);
+    sealed record RecoveryStart(FailedPartitionId Episode, Guid? Deferral, DateTimeOffset StartedAt, EventSequenceNumber Position, Guid? Token)
+    {
+        // Changed in place: the caller that recorded the start recognizes it by reference.
+        public Guid? Token { get; set; } = Token;
+    }
 }
 
 #pragma warning disable SA1600 // Elements should be documented

@@ -200,7 +200,7 @@ public static class JobsManagerExtensions
     /// <typeparam name="TJob">The type of the job.</typeparam>
     /// <typeparam name="TRequest">The type of the observer request.</typeparam>
     /// <param name="restoreRunningJob">Optional callback restoring the delivery scope of the running job.</param>
-    /// <param name="canStart">The optional check, made after the existing jobs have been looked up, for whether a job may still be resumed or started.</param>
+    /// <param name="canStart">The optional check, made after the existing jobs have been looked up and again after <paramref name="stampBeforeStart"/>, for whether a job may still be resumed or started.</param>
     /// <param name="isSuperseded">The optional check for a job whose claim belongs to other work. Such a job is only taken when no other job is running.</param>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
     internal static async Task<JobId> StartOrResumeObserverJobReportingDrops<TJob, TRequest>(

@@ -54,7 +54,8 @@ public partial class Observer
     internal Key[] TakeOverOwnerlessCatchUps(ObserverState state, Key[] ownerless)
     {
         // Recovery owns a failed partition and a replay reads the whole partition. A partition registered by the
-        // observer-wide catch-up has no claim of its own; that catch-up starts again from the shared cursor.
+        // observer-wide catch-up has no claim of its own; that catch-up starts again from the shared cursor, so events the
+        // partition was missing before that cursor are not found here.
         var registeredByObserverCatchUp = state.ObserverWideClaim is { Holder: ClaimHolderKind.ObserverCatchUp };
         var taken = ownerless.Where(partition =>
             !HasStoredFailure(partition) &&
