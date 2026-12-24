@@ -39,7 +39,7 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage
     /// <param name="eventStoreNamespace">The namespace.</param>
     /// <param name="identifier">The key identifier.</param>
     /// <returns>The resolved locations.</returns>
-    /// <exception cref="EncryptionKeyFenceUnavailable">The vault did not answer, refused, or holds a damaged fence.</exception>
+    /// <exception cref="EncryptionKeyStoreNotResponding">The vault did not answer. Any other failure passes through unchanged.</exception>
     async Task<SecretLocations> ResolveLocations(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
     {
         try
@@ -48,11 +48,7 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage
         }
         catch (Exception exception) when (IsTemporary(exception))
         {
-            throw EncryptionKeyFenceUnavailable.Temporarily(identifier, exception);
-        }
-        catch (Exception exception) when (exception is RequestFailedException or AggregateException or JsonException or FormatException or OverflowException)
-        {
-            throw new EncryptionKeyFenceUnavailable(exception);
+            throw new EncryptionKeyStoreNotResponding(identifier, exception);
         }
     }
 
@@ -85,9 +81,14 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage
             if (secret?.Properties.Enabled == false) throw new EncryptionKeyFenceUnavailable(address.Identifier);
             return secret;
         }
-        catch (Exception exception) when (IsTemporary(exception))
+        catch (RequestFailedException exception) when (IsTemporary(exception))
         {
             throw EncryptionKeyFenceUnavailable.Temporarily(address.Identifier, exception);
+        }
+        catch (Exception exception) when (IsTemporary(exception))
+        {
+            // Not an unavailable fence: a release that is not strict would return an empty value for it.
+            throw new EncryptionKeyStoreNotResponding(address.Identifier, exception);
         }
         catch (RequestFailedException)
         {

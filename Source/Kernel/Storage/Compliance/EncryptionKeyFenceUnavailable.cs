@@ -62,12 +62,12 @@ public class EncryptionKeyFenceUnavailable : Exception
         new(new AggregateException(failures)) { IsTemporary = AreTemporary(failures) };
 
     /// <summary>
-    /// Decide whether every failure is a fence that is only temporarily unavailable.
+    /// Decide whether every failure is a store that is only temporarily unavailable.
     /// </summary>
     /// <param name="failures">The failures.</param>
     /// <returns><see langword="true"/> if there are failures and all of them are temporary.</returns>
     internal static bool AreTemporary(IReadOnlyCollection<Exception> failures) =>
-        failures.Count > 0 && failures.All(_ => _ is EncryptionKeyFenceUnavailable { IsTemporary: true });
+        failures.Count > 0 && failures.All(_ => _ is EncryptionKeyFenceUnavailable { IsTemporary: true } or EncryptionKeyStoreNotResponding);
 
     static string MessageFor(EncryptionKeyIdentifier identifier) =>
         $"A linearizable encryption key fence for identifier '{identifier}' is unavailable.";

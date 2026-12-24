@@ -5,6 +5,7 @@ using Azure;
 using Azure.Security.KeyVault.Secrets;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage.Compliance;
 
 namespace Cratis.Chronicle.Storage.AzureKeyVault.for_AzureKeyVaultEncryptionKeyStorage;
@@ -56,9 +57,50 @@ public class when_reading_a_legacy_fence_fails : Specification
         await ShouldBeTemporary(temporary, "Subject_1");
     }
 
+    [Fact]
+    async Task should_not_release_an_empty_value_when_the_listing_fails_after_the_fence_was_read()
+    {
+        HasNoSecrets();
+        await ShouldFailTheRelease("Subject_1", () => _client.GetPropertiesOfSecretsAsync(Arg.Any<CancellationToken>()).Returns(_ => throw new RequestFailedException(503, "failed")));
+    }
+
+    [Fact]
+    async Task should_not_release_an_empty_value_when_the_key_read_times_out_after_the_fence_was_read()
+    {
+        HasNoSecrets();
+        await ShouldFailTheRelease("subject", () => SecretReadsFailWith(new TaskCanceledException()));
+    }
+
+    void HasNoSecrets()
+    {
+        SecretReadsFailWith(new RequestFailedException(404, "absent"));
+        _client.GetPropertiesOfSecretsAsync(Arg.Any<CancellationToken>()).Returns(AsyncPageable<SecretProperties>.FromPages([]));
+    }
+
+    async Task ShouldFailTheRelease(EncryptionKeyIdentifier identifier, Action goOffline)
+    {
+        var fenceWasRead = false;
+        var storage = Substitute.For<IEncryptionKeyStorage>();
+        storage.GetErasureForRelease("store", "default", identifier).Returns(async _ =>
+        {
+            var fence = await _storage.GetErasureForRelease("store", "default", identifier);
+            fenceWasRead = true;
+            goOffline();
+            return fence;
+        });
+        storage.TryGetLatestFor("store", "default", identifier).Returns(_ => _storage.TryGetLatestFor("store", "default", identifier));
+
+        var failure = await Catch.Exception(() => ReleaseKeys.TryGetForReleaseOrEmpty(storage, "store", "default", identifier));
+        fenceWasRead.ShouldBeTrue();
+        failure.ShouldBeOfExactType<EncryptionKeyStoreNotResponding>();
+    }
+
+    void SecretReadsFailWith(Exception cause) =>
+        _client.GetSecretAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<SecretContentType?>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<Response<KeyVaultSecret>>(cause));
+
     async Task ShouldReport(Exception cause, bool temporary)
     {
-        _client.GetSecretAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<SecretContentType?>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<Response<KeyVaultSecret>>(cause));
+        SecretReadsFailWith(cause);
         await ShouldBeTemporary(temporary);
     }
 
@@ -73,7 +115,7 @@ public class when_reading_a_legacy_fence_fails : Specification
     async Task ShouldBeTemporary(bool temporary, EncryptionKeyIdentifier identifier)
     {
         var failure = await Catch.Exception(() => _storage.TryGetLatestFor("store", "default", identifier));
-        failure.ShouldBeOfExactType<EncryptionKeyFenceUnavailable>();
-        ((EncryptionKeyFenceUnavailable)failure).IsTemporary.ShouldEqual(temporary);
+        failure.ShouldNotBeNull();
+        (failure is EncryptionKeyFenceUnavailable { IsTemporary: true } or EncryptionKeyStoreNotResponding).ShouldEqual(temporary);
     }
 }

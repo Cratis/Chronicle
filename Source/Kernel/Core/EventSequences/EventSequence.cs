@@ -730,7 +730,7 @@ public partial class EventSequence(
     static bool IsTemporaryKeyFenceFailure(Exception exception) => exception switch
     {
         SchemaMetadataActionFailed { InnerException: { } cause } => IsTemporaryKeyFenceFailure(cause),
-        EncryptionKeyFenceUnavailable { IsTemporary: true } or EncryptionKeyStorageUnavailable { IsTemporary: true } => true,
+        EncryptionKeyFenceUnavailable { IsTemporary: true } or EncryptionKeyStorageUnavailable { IsTemporary: true } or EncryptionKeyStoreNotResponding => true,
         _ => false
     };
 

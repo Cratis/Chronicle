@@ -11,6 +11,7 @@ public class when_every_store_is_unavailable : Specification
     static readonly Exception _temporary = EncryptionKeyFenceUnavailable.Temporarily("subject", new TimeoutException());
 
     [Fact] Task should_be_temporary_when_every_store_is() => ShouldReport(_temporary, true);
+    [Fact] Task should_be_temporary_when_one_store_does_not_respond() => ShouldReport(new EncryptionKeyStoreNotResponding("subject", new TimeoutException()), true);
     [Fact] Task should_not_be_temporary_when_one_fence_is_damaged() => ShouldReport(new EncryptionKeyFenceUnavailable("subject"), false);
     [Fact] Task should_not_be_temporary_when_one_write_outcome_is_unknown() => ShouldReport(new EncryptionKeyFenceWriteOutcomeUnknown("subject", new TimeoutException()), false);
     [Fact] Task should_not_be_temporary_when_one_store_fails_in_another_way() => ShouldReport(new StoreUnreachable(), false);

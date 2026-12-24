@@ -2,7 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Data.Common;
+using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage.Compliance;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -33,6 +35,27 @@ public class when_reading_fails() : for_EncryptionKeyStorage.given.a_key_store(S
         TemporaryIn(await Catch.Exception(ReadExternalFence)).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task should_not_release_an_empty_value_when_the_key_read_fails_after_the_fence_was_read()
+    {
+        var fenceWasRead = false;
+        EncryptionKeyIdentifier identifier = "subject";
+        var storage = Substitute.For<IEncryptionKeyStorage>();
+        storage.GetErasureForRelease(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, identifier).Returns(async _ =>
+        {
+            var fence = await _harness.Storage.GetErasureForRelease(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, identifier);
+            fenceWasRead = true;
+            _harness.Interceptor = new FailingReads(new InvalidOperationException("wrapped", new TimeoutException()));
+            return fence;
+        });
+        storage.TryGetLatestFor(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, identifier)
+            .Returns(_ => _harness.Storage.TryGetLatestFor(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, identifier));
+
+        var failure = await Catch.Exception(() => ReleaseKeys.TryGetForReleaseOrEmpty(storage, EventStoreName.NotSet, EventStoreNamespaceName.NotSet, identifier));
+        fenceWasRead.ShouldBeTrue();
+        failure.ShouldBeOfExactType<EncryptionKeyStoreNotResponding>();
+    }
+
     async Task ShouldReport(Exception cause, bool temporary)
     {
         _harness.Interceptor = new FailingReads(cause);
@@ -42,6 +65,7 @@ public class when_reading_fails() : for_EncryptionKeyStorage.given.a_key_store(S
 
     static bool TemporaryIn(Exception failure)
     {
+        if (failure is EncryptionKeyStoreNotResponding) return true;
         failure.ShouldBeOfExactType<EncryptionKeyFenceUnavailable>();
         return failure is EncryptionKeyFenceUnavailable { IsTemporary: true };
     }
