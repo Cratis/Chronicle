@@ -27,6 +27,9 @@ public sealed class FederationSession : Grain, IFederationSession
     }
 
     /// <inheritdoc/>
+    public Task<bool> IsOpen() => Task.FromResult(_current is not null);
+
+    /// <inheritdoc/>
     public Task Close(string connectionId)
     {
         if (string.Equals(_current, connectionId, StringComparison.Ordinal))

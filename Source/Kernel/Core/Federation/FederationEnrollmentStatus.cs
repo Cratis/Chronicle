@@ -45,9 +45,9 @@ public record FederationEnrollmentStatus(
     /// </summary>
     /// <param name="registry">The <see cref="IFederationCertificateRegistry"/> holding the installed identity.</param>
     /// <param name="timeProvider">The <see cref="TimeProvider"/> to decide expiry with.</param>
-    /// <param name="status">The <see cref="IFederationStatus"/> holding the state of the dialer session.</param>
+    /// <param name="dials">Where the state of the dialer session is read from.</param>
     /// <returns>The status.</returns>
-    public static async Task<FederationEnrollmentStatus> CurrentEnrollmentStatus(IFederationCertificateRegistry registry, TimeProvider timeProvider, IFederationStatus status)
+    public static async Task<FederationEnrollmentStatus> CurrentEnrollmentStatus(IFederationCertificateRegistry registry, TimeProvider timeProvider, IFederationDialStatusSource dials)
     {
         var installed = await registry.GetInstalledIdentity();
         if (installed is null)
@@ -56,7 +56,7 @@ public record FederationEnrollmentStatus(
         }
 
         var expired = timeProvider.GetUtcNow() >= installed.NotAfter;
-        var dial = status.GetDial();
+        var dial = await dials.Get();
 
         return new(
             true,
