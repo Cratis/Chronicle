@@ -144,23 +144,6 @@ public class FailedPartition
             .MinBy(attempt => attempt.SequenceNumber.Value)?.SequenceNumber ?? EventSequenceNumber.Unavailable);
 
     /// <summary>
-    /// Gets the position a retry starts from for a type of observer.
-    /// </summary>
-    /// <param name="observerType">The <see cref="ObserverType"/> of the observer that failed.</param>
-    /// <returns>The <see cref="EventSequenceNumber"/> to retry from.</returns>
-    /// <remarks>
-    /// An entry without a <see cref="RetryStart"/> does not tell whether the events after the earliest attempt were handled.
-    /// A projection or reducer that handles them again can count them twice, so it starts where the version that stored
-    /// the entry would have started: at the deferral, or else at the last attempt.
-    /// </remarks>
-    public EventSequenceNumber GetRetryStartFor(ObserverType observerType)
-    {
-        if (RetryStart is not null || observerType is not (ObserverType.Projection or ObserverType.Reducer)) return EffectiveRetryStart;
-        if (Deferral?.ResumeFrom is { IsActualValue: true } resumeFrom) return resumeFrom;
-        return _attempts.LastOrDefault(attempt => attempt.SequenceNumber.IsActualValue)?.SequenceNumber ?? EffectiveRetryStart;
-    }
-
-    /// <summary>
     /// Gets the retry position and the recovery cursor's mode and boundary, defaulting to live.
     /// </summary>
     [JsonIgnore]
@@ -178,6 +161,23 @@ public class FailedPartition
     /// Gets the last attempt for the failed partition.
     /// </summary>
     public FailedPartitionAttempt LastAttempt => _attempts.LastOrDefault() ?? FailedPartitionAttempt.NoAttempt;
+
+    /// <summary>
+    /// Gets the position a retry starts from for a type of observer.
+    /// </summary>
+    /// <param name="observerType">The <see cref="ObserverType"/> of the observer that failed.</param>
+    /// <returns>The <see cref="EventSequenceNumber"/> to retry from.</returns>
+    /// <remarks>
+    /// An entry without a <see cref="RetryStart"/> does not tell whether the events after the earliest attempt were handled.
+    /// A projection or reducer that handles them again can count them twice, so it starts where the version that stored
+    /// the entry would have started: at the deferral, or else at the last attempt.
+    /// </remarks>
+    public EventSequenceNumber GetRetryStartFor(ObserverType observerType)
+    {
+        if (RetryStart is not null || observerType is not (ObserverType.Projection or ObserverType.Reducer)) return EffectiveRetryStart;
+        if (Deferral?.ResumeFrom is { IsActualValue: true } resumeFrom) return resumeFrom;
+        return _attempts.LastOrDefault(attempt => attempt.SequenceNumber.IsActualValue)?.SequenceNumber ?? EffectiveRetryStart;
+    }
 
     /// <summary>
     /// Add an attempt to the failed partition.

@@ -91,6 +91,7 @@ public class FailedPartitions
     /// <param name="stackTrace">The stack trace associated with the error.</param>
     /// <param name="kind">What kind of thing went wrong on the attempt.</param>
     /// <param name="coversRetryStart">Whether the run that failed covered the current retry start.</param>
+    /// <param name="observerType">The <see cref="ObserverType"/> of the observer that failed.</param>
     /// <returns>A <see cref="FailedPartition"/> instance.</returns>
     /// <remarks>
     /// An attempt that fails at a later event than the previous attempt did made progress, and starts a new retry
