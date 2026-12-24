@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Reactive.Linq;
 using System.Reflection;
@@ -1108,7 +1109,13 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             KeyColumnValues.For(keyColumn, id, context.Database.GetDatabaseType()) is { } value &&
             type.IsInstanceOfType(value))
         {
-            return KeyEquals(keyColumn, value);
+            if (value is not DateTime dateTime || CheckRepeatedHour(context, dateTime))
+            {
+                return KeyEquals(keyColumn, value);
+            }
+
+            // Without the time zone, compare as text with what the key itself writes, as before keys were typed.
+            id = DateTime.TryParseExact(id, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var typed) ? typed.ToString() : id;
         }
 
         return e => (string)e[name]! == id;

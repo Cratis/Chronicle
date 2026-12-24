@@ -62,6 +62,11 @@ public partial class Sink
     async Task<IEnumerable<FailedPartition>> ApplyGuardedCycle(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, PendingWrite write)
     {
         await using var cycleScope = await OpenActiveScope();
+        if (changeset.HasBeenRemoved() || write.Changes.Length > 0)
+        {
+            EnsureKeyCanBeUsed(cycleScope.DbContext, write.Id);
+        }
+
         await RunInCycleTransaction(cycleScope, write.SequenceNumber, write.Changes.Length > 0, async () =>
         {
             var order = OrderWrites(changeset.Changes);

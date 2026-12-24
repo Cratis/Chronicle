@@ -114,6 +114,7 @@ public partial class Sink
         var partition = changeset.Incoming is { } incoming ? (Key)incoming.Context.EventSourceId : key;
         await using var scope = await OpenActiveScope();
         var context = scope.DbContext;
+        EnsureKeyCanBeUsed(context, id);
         context.Database.AutoSavepointsEnabled = false;
         var strategy = context.Database.CreateExecutionStrategy();
         var applied = false;
