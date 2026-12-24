@@ -106,7 +106,7 @@ Key Vault replicates within the region and, [asynchronously](https://learn.micro
 An unreachable key store is not an erasure. When Chronicle cannot read the key for a protected event it has to deliver to a client reactor, a client reducer or a webhook, it holds the delivery instead of sending empty values. The whole batch that contains the event may wait with it.
 
 - The partition is listed as a failed partition with the failure kind **Key store unavailable**, and a warning in the server log names the key store.
-- Chronicle retries with growing delays and resumes by itself once the key store answers. These attempts do not count toward the retry limit, the webhook retry budget or quarantine.
+- Chronicle retries with growing delays and resumes by itself once the key store answers. These attempts do not count toward the retry limit, the webhook retry budget or quarantine. An outage also resets the attempts that other failures of the partition had already used.
 - A key or fence that cannot be read because it is damaged holds the delivery in the same way, until you repair it. The server log warning lists the types of the underlying errors, never the subject or the content.
 - Reading a client reducer's read model on demand fails with an error, because it has to release the events first.
 
