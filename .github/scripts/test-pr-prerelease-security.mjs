@@ -501,3 +501,23 @@ test('PR cache cleanup runs only for same-repository pull requests', () => {
     assert.match(cleanup, /^  cleanup:\n    if: github\.event\.pull_request\.head\.repo\.full_name == github\.repository\n/m);
     assert.match(cleanup, /^permissions:\n  actions: write\n/m);
 });
+
+test('releases start only from main, never from a pull request event, with no broader authority', () => {
+    const publish = readFileSync(join(root, '.github/workflows/publish.yml'), 'utf8').replace(/^\s*#.*\n/gm, '');
+    const triggers = publish.match(/^on:\n((?:(?: .*)?\n)+)/m)[1];
+    assert.deepEqual([...triggers.matchAll(/^  (\S+):/gm)].map(match => match[1]), ['workflow_dispatch', 'push']);
+    assert.match(triggers, /^  push:\n    branches:\n      - main\n    paths:\n/m);
+    assert.doesNotMatch(publish, /github\.event\.pull_request/);
+    assert.match(publish, /^concurrency:\n  group: .+\n  queue: max\n/m);
+    assert.deepEqual(map(publish, 'permissions', 0), {
+        issues: 'write', contents: 'write', deployments: 'write', 'id-token': 'write', 'pull-requests': 'read'
+    });
+    const elevated = [...jobs(publish)].filter(([, job]) => /^    permissions:/m.test(job))
+        .map(([name, job]) => [name, map(job, 'permissions', 4)]);
+    assert.deepEqual(Object.fromEntries(elevated), {
+        'coverage-statistics': { contents: 'read', actions: 'read' },
+        'dotnet-pack': { contents: 'read' },
+        'dotnet-pack-and-publish': { 'id-token': 'write' },
+        'verify-published-docker-tags': { contents: 'read' }
+    });
+});
