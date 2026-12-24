@@ -327,7 +327,12 @@ public partial class Observer
             (failedWithoutPosition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedWithoutPosition)))
         {
             var lastAttempt = failedWithoutPosition.LastAttempt;
-            if (!await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred) ||
+            if (HasLostItsCatchUp(failedWithoutPosition) && Definition.Type is ObserverType.Projection or ObserverType.Reducer)
+            {
+                // Replaying one partition does not rebuild its read model, so the failure is the only sign that it can be wrong.
+                logger.PartitionNeedsReplayOfTheWholeObserver(partition);
+            }
+            else if (!await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred) ||
                 !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
             {
                 logger.PartitionNeedsAnotherFullReplay(partition);

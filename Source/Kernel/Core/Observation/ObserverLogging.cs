@@ -252,6 +252,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "The replay did not prove coverage of the current failure for partition {Partition}. The partition stays failed and needs another full replay")]
     internal static partial void PartitionNeedsAnotherFullReplay(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} was replayed but stays failed, because events it missed earlier can be absent from its read model and replaying one partition does not rebuild it. Replay the whole observer to clear the failure")]
+    internal static partial void PartitionNeedsReplayOfTheWholeObserver(this ILogger<Observer> logger, Key partition);
+
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is not starting catch up job because it is a failing partition")]
     internal static partial void PartitionToCatchUpIsFailing(this ILogger<Observer> logger, Key partition);
 
