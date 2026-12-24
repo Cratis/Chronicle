@@ -28,10 +28,11 @@ public class an_overlay_over_close_time_keys : an_overlay_over_an_origin
     protected static Key KeyOf(TimeOnly time) => new(time, ArrayIndexers.NoIndexers);
 
     protected static (TimeOnly Time, string? Status)[] TimesIn(ReadModelInstances instances) =>
-        [.. instances.Instances
+        instances.Instances
             .Cast<IDictionary<string, object?>>()
             .Where(row => row["id"] is TimeOnly)
-            .Select(row => ((TimeOnly)row["id"]!, row["status"] as string))];
+            .Select(row => ((TimeOnly)row["id"]!, row["status"] as string))
+            .ToArray();
 
     protected Task<ReadModelInstances> Page(int skip, int take) =>
         _overlay.GetInstances(null, skip, take, ReadModelInstanceVisibility.IncludeUninitialized);
