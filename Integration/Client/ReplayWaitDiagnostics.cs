@@ -168,21 +168,40 @@ internal static class ReplayWaitDiagnostics
     {
         const int maxMessages = 4;
 
-        // Failure data can contain event content. Only exact matches from this bounded prefix produce a classification.
+        // Failure data can contain event content. Only fixed labels leave this method, never any part of a message.
+        var hasMessage = false;
         foreach (var message in (failure.ExceptionMessages ?? []).Take(maxMessages))
         {
-            var description = message switch
-            {
-                "Subscriber is disconnected" => "failure: subscriber disconnected",
-                "The prepared job step state was missing its observer key" => "failure: missing observer key",
-                "One or more partitions failed and are parked for recovery" => "failure: partitions parked for recovery",
-                _ => null
-            };
-            if (description is not null) return description;
+            hasMessage |= !string.IsNullOrWhiteSpace(message);
+            if (Classify(message) is { } description) return $"failure: {description}";
         }
 
-        return "failure details unavailable";
+        return $"failure details unavailable ({(hasMessage ? "unrecognized message" : "no message")})";
     }
+
+    static string? Classify(string message) => message switch
+    {
+        "Subscriber is disconnected" => "subscriber disconnected",
+        "The prepared job step state was missing its observer key" => "missing observer key",
+        "One or more partitions failed and are parked for recovery" => "partitions parked for recovery",
+        "Delivery expired before dispatch" => "delivery expired before dispatch",
+        "Abandoned delivery result discarded" => "abandoned delivery discarded",
+        "Task was cancelled" => "delivery cancelled",
+        "The reducer pipeline is not available" => "reducer pipeline not available",
+        "The client did not answer for the partition" => "client did not answer",
+        "The subscriber did not answer for the partition" => "subscriber did not answer",
+        _ when message?.StartsWith("Sink write failed for ", StringComparison.Ordinal) == true => ClassifySinkWrite(message),
+        _ => null
+    };
+
+    static string ClassifySinkWrite(string message) => message switch
+    {
+        _ when message.Contains("MongoDB write error 11000 ", StringComparison.Ordinal) => "sink write failed, duplicate key",
+        _ when message.Contains("MongoDB write error 112 ", StringComparison.Ordinal) => "sink write failed, write conflict",
+        _ when message.Contains("MongoDB write error ", StringComparison.Ordinal) => "sink write failed, other MongoDB write error",
+        _ when message.Contains("MongoDB bulk write outcome unknown", StringComparison.Ordinal) => "sink write failed, outcome unknown",
+        _ => "sink write failed"
+    };
 
     static bool IsFailedStep(JobStepStatus status) => status is JobStepStatus.Failed or JobStepStatus.CompletedWithFailure;
 
