@@ -18,6 +18,8 @@ internal sealed class Federation(
     global::Cratis.Chronicle.Federation.IFederationStatus federationStatus,
     global::Cratis.Chronicle.Federation.IFederationCertificateRegistry federationCertificateRegistry,
     global::System.TimeProvider timeProvider,
+    global::Cratis.Chronicle.Federation.IFederationDialStatusSource federationDialStatusSource,
+    global::Orleans.IGrainFactory grainFactory,
     global::Microsoft.Extensions.Logging.ILogger<global::Cratis.Chronicle.Services.Federation.Federation> logger) : global::Cratis.Chronicle.Contracts.Federation.IFederation
 {
     /// <inheritdoc/>
@@ -128,7 +130,7 @@ internal sealed class Federation(
         QueryExecutor.Execute<global::Cratis.Chronicle.Contracts.Federation.FederationEnrollmentStatusResponse>(
             async () =>
             {
-                var result = await global::Cratis.Chronicle.Federation.FederationEnrollmentStatus.CurrentEnrollmentStatus(federationCertificateRegistry, timeProvider, federationStatus);
+                var result = await global::Cratis.Chronicle.Federation.FederationEnrollmentStatus.CurrentEnrollmentStatus(federationCertificateRegistry, timeProvider, federationDialStatusSource);
                 return ToFederationEnrollmentStatusResponse(result);
             },
             exception => logger.QueryFailed(exception, "Federation", "CurrentEnrollmentStatus"));
@@ -172,7 +174,7 @@ internal sealed class Federation(
         QueryExecutor.Execute<IEnumerable<global::Cratis.Chronicle.Contracts.Federation.FederationSubjectLinkResponse>>(
             async () =>
             {
-                var result = await global::Cratis.Chronicle.Federation.FederationSubjectLink.AllSubjectLinks(federationCertificateRegistry, federationStatus);
+                var result = await global::Cratis.Chronicle.Federation.FederationSubjectLink.AllSubjectLinks(federationCertificateRegistry, federationStatus, grainFactory);
                 return result.Select(ToFederationSubjectLinkResponse).ToList();
             },
             exception => logger.QueryFailed(exception, "Federation", "AllSubjectLinks"));
