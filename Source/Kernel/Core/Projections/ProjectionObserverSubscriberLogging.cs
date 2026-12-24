@@ -21,6 +21,12 @@ internal static partial class ProjectionObserverSubscriberLogging
     [LoggerMessage(LogLevel.Warning, "An error occurred while handling to projection pipeline for key {Key}. Last successfully observed event was {LastObservedEventSequenceNumber}")]
     internal static partial void ErrorHandling(this ILogger<ProjectionObserverSubscriber> logger, Exception ex, ObserverSubscriberKey key, ulong lastObservedEventSequenceNumber);
 
+    [LoggerMessage(LogLevel.Error, "Failed to notify watchers of committed changes for projection {Key}")]
+    internal static partial void NotificationFailed(this ILogger<ProjectionObserverSubscriber> logger, Exception ex, ObserverSubscriberKey key);
+
+    [LoggerMessage(LogLevel.Error, "Could not confirm the writes made before a failure for projection {Key} — the events are delivered again from the first event of the run")]
+    internal static partial void ConfirmingHandledWritesFailed(this ILogger<ProjectionObserverSubscriber> logger, Exception ex, ObserverSubscriberKey key);
+
     [LoggerMessage(LogLevel.Trace, "Successfully handled event {EventSequenceNumber} for projection pipeline for key {Key}")]
     internal static partial void SuccessfullyHandledEvent(this ILogger<ProjectionObserverSubscriber> logger, ulong eventSequenceNumber, ObserverSubscriberKey key);
 
