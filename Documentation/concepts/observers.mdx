@@ -87,6 +87,13 @@ all namespaces is not currently supported.
 Namespace-scoped projections are unaffected. These scope checks do not restrict reactors or reducers,
 which have no global projection scope.
 
+### When a recommended replay does not start
+
+Performing a replay recommendation removes it only when the replay has started, was already running or
+is pending. Otherwise Chronicle keeps the recommendation and shows the reason. This happens, for
+example, when the observer's client is not connected in that namespace, or when the observer is
+quarantined. Connect the client or clear the quarantine, and perform the recommendation again.
+
 ### Check progress after a replay refusal
 
 A persisted global replay job can encounter the restriction during preparation, recovery, resume or
