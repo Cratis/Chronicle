@@ -19,7 +19,7 @@ Resolve the cause before restarting processing. A transient dependency failure m
 
 | Situation | Action | Consequence |
 |---|---|---|
-| The cause is resolved and the existing state is correct | [Retry partition](/cli/chronicle/observers/#retry-partition) | Resumes at the failed event without resetting accumulated state. The handler can repeat an external effect that completed before the failure. |
+| The cause is resolved and the existing state is correct | [Retry partition](/cli/chronicle/observers/#retry-partition) | Resumes at the earliest event not known to have been handled, without resetting accumulated state. Events from there can be delivered again, and after a failure during live delivery the last handled event can be delivered once more, so a handler can repeat an external effect that completed before the failure. |
 | A reactor must handle all of one partition's events again | [Replay partition](/cli/chronicle/observers/#replay-partition) | Processes that partition's history from its first event. It does not reset a stored read model: wrong values can remain, and events can be applied twice. |
 | A read model is wrong, even for one partition, or a logic change requires a rebuild | [Full observer replay](/cli/chronicle/observers/#replay) | Processes history across the observer. The wider scope can repeat work that was already correct. |
 | A partition has exhausted its retry budget | [Clear partition quarantine](/cli/chronicle/observers/#clear-partition-quarantine) | Resets its retry budget, keeps attempt history and, by default, starts a retry. It does not repair state. |
