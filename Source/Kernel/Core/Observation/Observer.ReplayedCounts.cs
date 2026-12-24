@@ -18,6 +18,20 @@ public partial class Observer
     /// </summary>
     readonly Dictionary<Key, IReadOnlyDictionary<EventTypeId, EventCount>> _countsRemovedForReplay = [];
 
+    /// <summary>
+    /// Drops the counts that are not stored when the whole observer replays: those a partition replay removed and those
+    /// pending a flush. The replay counts all of them again, so neither a late refusal nor a flush may add them on top.
+    /// </summary>
+    /// <param name="keepPending">Whether the pending counts come from the same replay, which does not report them again.</param>
+    internal void ForgetCountsNotStored(bool keepPending)
+    {
+        _countsRemovedForReplay.Clear();
+        if (keepPending) return;
+
+        _pendingLivePartitionCounts.Clear();
+        _pendingHandledCounts.Clear();
+    }
+
     [LoggerMessage(LogLevel.Warning, "Could not restore the handled-event counts of partition {Partition} after its replay did not run; counts remain pending")]
     static partial void FailedRestoringHandledCounts(ILogger logger, Exception exception, Key partition);
 

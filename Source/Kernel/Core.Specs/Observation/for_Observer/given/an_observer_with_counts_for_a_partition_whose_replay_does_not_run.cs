@@ -2,8 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 
 namespace Cratis.Chronicle.Observation.for_Observer.given;
@@ -13,6 +15,7 @@ public class an_observer_with_counts_for_a_partition_whose_replay_does_not_run :
     protected static readonly EventType _replayed = new("replayed", EventTypeGeneration.First);
     protected static readonly EventTypeId _other = "other";
     protected Dictionary<EventTypeId, EventCount> _stored;
+    static readonly JobId _fullReplayJob = JobId.New();
 
     protected EventCount Total => _stateStorage.State.HandledEventCount;
 
@@ -26,6 +29,11 @@ public class an_observer_with_counts_for_a_partition_whose_replay_does_not_run :
         };
         _observerHandledCountsStorage.GetFor(_observerId, _partition).Returns(_ => new Dictionary<EventTypeId, EventCount>(_stored));
         _observerHandledCountsStorage.RemoveFor(_observerId, _partition).Returns(_ =>
+        {
+            _stored.Clear();
+            return Task.CompletedTask;
+        });
+        _observerHandledCountsStorage.RemoveAllFor(_observerId).Returns(_ =>
         {
             _stored.Clear();
             return Task.CompletedTask;
@@ -46,6 +54,17 @@ public class an_observer_with_counts_for_a_partition_whose_replay_does_not_run :
     protected void ReplayJobStarts(JobId jobId) => _jobsManager
         .Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(Arg.Any<ReplayObserverPartitionRequest>())
         .Returns(Task.FromResult(Cratis.Monads.Result<JobId, StartJobError>.Success(jobId)));
+
+    protected void FullReplayJobStarts() => _jobsManager
+        .Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>())
+        .Returns(Task.FromResult(Cratis.Monads.Result<JobId, StartJobError>.Success(_fullReplayJob)));
+
+    protected void FullReplayJobIsRunning() => HasOutstandingJobs(new JobState
+    {
+        Id = _fullReplayJob,
+        Status = JobStatus.Running,
+        Request = new ReplayObserverRequest(_observerKey, ObserverType.Reactor, [])
+    });
 
     void Store(IReadOnlyDictionary<EventTypeId, EventCount> counts)
     {

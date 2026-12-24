@@ -28,6 +28,8 @@ public class Replay(
     IStorage storage,
     ILogger<Replay> logger) : BaseObserverState
 {
+    bool _startedReplayJob;
+
     /// <inheritdoc/>
     public override ObserverRunningState RunningState => ObserverRunningState.Replaying;
 
@@ -78,6 +80,7 @@ public class Replay(
         LastStartedJobId = JobId.NotSet;
         StartRefusal = null;
         FoundReplayForDefinitionChange = false;
+        _startedReplayJob = false;
 
         using var scope = logger.BeginReplayScope(state.Identifier, observerKey);
         logger.Entering();
@@ -94,6 +97,10 @@ public class Replay(
         }
 
         await RemoveHandledCounts(state.Identifier);
+
+        // A job already replaying the observer goes on from where it is, so what it reported and is not stored yet still counts.
+        var continuesReplay = state.IsReplaying && !_startedReplayJob;
+        (StateMachine as Observer)?.ForgetCountsNotStored(keepPending: continuesReplay);
 
         return state with
         {
@@ -162,6 +169,7 @@ public class Replay(
                 await GenerationInitializationReplay.EnsureStartAllowed(storage, observerKey, definitionState.State.Type);
                 coveredStarts = observer?.CaptureRetryStartsForReplay();
                 logger.StartReplayJob();
+                _startedReplayJob = true;
             },
             null,
             null,
