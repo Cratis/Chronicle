@@ -103,9 +103,6 @@ public class OverlaySink(
     /// <inheritdoc/>
     public bool IsInBulkMode => own.IsInBulkMode;
 
-    /// <inheritdoc/>
-    public long KeptTime(object time) => own.KeptTime(time);
-
     /// <summary>
     /// Gets whether this is the overlay of a live rehearsal, whose event log holds copies of production's events.
     /// </summary>
@@ -115,6 +112,9 @@ public class OverlaySink(
     /// Gets whether the read model is being replayed, rebuilt from the whole event log without reading through.
     /// </summary>
     public bool IsReplaying => _replay.IsActive;
+
+    /// <inheritdoc/>
+    public long KeptTime(object time) => own.KeptTime(time);
 
     /// <inheritdoc/>
     public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) =>
