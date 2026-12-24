@@ -83,7 +83,7 @@ public partial class Sink
     }
 
     Task<int> DeleteRowsNotNewerThan(DbContextScope<ReadModelDbContext> scope, string id, long incoming) =>
-        scope.DbContext.Entries.Where(BuildIdPredicate(id))
+        scope.DbContext.Entries.Where(BuildIdPredicate(scope.DbContext, id))
             .Where(row => EF.Property<long?>(row, WellKnownProperties.LastHandledEventSequenceNumber) == null || EF.Property<long?>(row, WellKnownProperties.LastHandledEventSequenceNumber) < incoming)
             .ExecuteDeleteAsync();
 
@@ -106,7 +106,7 @@ public partial class Sink
         // incorporated by recomputing the changes, rather than overwritten with stale state.
         var desired = entry.Entity;
         ClearReadModelTracking(scope.DbContext);
-        var updated = await scope.DbContext.Entries.Where(BuildIdPredicate(write.Id))
+        var updated = await scope.DbContext.Entries.Where(BuildIdPredicate(scope.DbContext, write.Id))
             .Where(row => EF.Property<long?>(row, WellKnownProperties.LastHandledEventSequenceNumber) == original)
             .ExecuteUpdateAsync(setters => SetReplacementValues(setters, desired));
         return updated > 0 ? GuardedOutcome.Applied : GuardedOutcome.Retry;

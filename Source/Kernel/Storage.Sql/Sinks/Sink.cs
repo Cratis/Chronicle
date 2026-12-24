@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
 using System.Linq.Expressions;
 using System.Reactive.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Arc.Connections;
@@ -30,7 +31,6 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using static Cratis.Chronicle.Storage.Sql.Sinks.ChildCollectionRemovals;
-using static Cratis.Chronicle.Storage.Sql.Sinks.JsonColumnCoercion;
 using static Cratis.Chronicle.Storage.Sql.Sinks.JsonColumnDocuments;
 using static Cratis.Chronicle.Storage.Sql.Sinks.JsonColumnSearch;
 
@@ -206,7 +206,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     {
         var id = GetIdString(key);
         await using var scope = await OpenActiveScope();
-        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(id));
+        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         return entity is null ? null : MaterializeExpando(entity);
     }
 
@@ -215,7 +215,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     {
         var id = GetIdString(key);
         await using var scope = await OpenScope(_tableName);
-        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(id));
+        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         return entity is null ? null : MaterializeInstance(entity);
     }
 
@@ -307,7 +307,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
     async Task RemoveEntry(DbContextScope<ReadModelDbContext> scope, string id)
     {
-        var toRemove = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(id));
+        var toRemove = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         if (toRemove is not null)
         {
             scope.DbContext.Entries.Remove(toRemove);
@@ -360,7 +360,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         // FromEvery-style PropertiesChanged, we must not upsert a phantom row keyed on the
         // joined value (e.g. a User's GroupId becoming a fake Group). Only update if the row
         // already exists.
-        return await scope.DbContext.Entries.AnyAsync(BuildIdPredicate(id));
+        return await scope.DbContext.Entries.AnyAsync(BuildIdPredicate(scope.DbContext, id));
     }
 
     bool IsSkippedByWatermark(EntityEntry<DynamicReadModelEntity> entry, SinkWriteMode mode, EventSequenceNumber eventSequenceNumber)
@@ -386,7 +386,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // to the freshly-loaded entity, and try the save again. This matches MongoDB's
             // upsert semantics — the second write becomes an UPDATE atop the first.
             entry.State = EntityState.Detached;
-            var reloaded = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(write.Id));
+            var reloaded = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, write.Id));
             if (reloaded is null)
             {
                 throw;
@@ -915,7 +915,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
     async Task<EntityEntry<DynamicReadModelEntity>> GetOrAttachEntity(DbContextScope<ReadModelDbContext> scope, string id, Key key)
     {
-        var existing = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(id));
+        var existing = await scope.DbContext.Entries.FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         if (existing is not null)
         {
             return scope.DbContext.Entries.Entry(existing);
@@ -931,7 +931,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             // raw ExpandoObject can't be coerced and EF would fail with InvalidCastException at
             // INSERT.
             var keyValue = key.Value is ExpandoObject ? id : key.Value;
-            fresh[keyColumn.Name] = CoerceForColumn(keyColumn, keyValue);
+            fresh[keyColumn.Name] = KeyColumnValues.For(keyColumn, keyValue, scope.DbContext.Database.GetDatabaseType());
         }
 
         scope.DbContext.Entries.Add(fresh);
@@ -1075,7 +1075,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         return JsonSerializer.Deserialize<ExpandoObject>(subjectsValue, ReadModelDbContext.JsonSerializerOptions);
     }
 
-    System.Linq.Expressions.Expression<Func<DynamicReadModelEntity, bool>> BuildIdPredicate(string id)
+    Expression<Func<DynamicReadModelEntity, bool>> BuildIdPredicate(ReadModelDbContext context, string id)
     {
         var keyColumn = _columns.FirstOrDefault(c => c.IsKey);
         if (keyColumn is null)
@@ -1084,12 +1084,37 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var name = keyColumn.Name;
-        if (keyColumn.ClrType == typeof(Guid) && Guid.TryParse(id, out var guid))
+        var type = Nullable.GetUnderlyingType(keyColumn.ClrType) ?? keyColumn.ClrType;
+        if (type != typeof(string) &&
+            KeyColumnValues.For(keyColumn, id, context.Database.GetDatabaseType()) is { } value &&
+            type.IsInstanceOfType(value))
         {
-            return e => (Guid)e[name]! == guid;
+            return KeyEquals(keyColumn, value);
         }
 
         return e => (string)e[name]! == id;
+    }
+
+    static Expression<Func<DynamicReadModelEntity, bool>> KeyEquals(ProjectedColumn keyColumn, object value)
+    {
+        var entry = Expression.Parameter(typeof(DynamicReadModelEntity), "entry");
+        var property = Expression.Call(typeof(EF), nameof(EF.Property), [keyColumn.ClrType], entry, Expression.Constant(keyColumn.Name));
+        var parameter = (Expression)typeof(Sink).GetMethod(nameof(Captured), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(keyColumn.ClrType)
+            .Invoke(null, [value])!;
+        return Expression.Lambda<Func<DynamicReadModelEntity, bool>>(Expression.Equal(property, parameter), entry);
+    }
+
+    /// <summary>
+    /// Get a value as a captured variable, which EF Core, unlike a constant, sends as a parameter with the column's type mapping.
+    /// </summary>
+    /// <param name="value">The value to capture.</param>
+    /// <typeparam name="T">The type of the column.</typeparam>
+    /// <returns>The expression reading the captured variable.</returns>
+    static Expression Captured<T>(T value)
+    {
+        Expression<Func<T>> capture = () => value;
+        return capture.Body;
     }
 
     bool EntryMatchesJoin(DynamicReadModelEntity entity, ProjectedColumn rootColumn, IPropertyPathSegment[] segments, object joinValue)
@@ -1145,7 +1170,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             return string.Join('_', parts);
         }
 
-        return key.Value.ToString() ?? string.Empty;
+        return KeyColumnValues.ToText(_columns.FirstOrDefault(c => c.IsKey), key.Value);
     }
 
     sealed record PendingWrite(string Id, Change[] Changes, EventSequenceNumber SequenceNumber, ArrayIndexers ArrayIndexers);
