@@ -508,6 +508,12 @@ test('releases start only from main, never from a pull request event, with no br
     assert.deepEqual([...triggers.matchAll(/^  (\S+):/gm)].map(match => match[1]), ['workflow_dispatch', 'push']);
     assert.match(triggers, /^  push:\n    branches:\n      - main\n    paths:\n/m);
     assert.doesNotMatch(publish, /github\.event\.pull_request/);
+    // Commit messages and branch names are written by contributors. Only the condition of verify-published may read one.
+    const check = jobs(publish).get('verify-published');
+    assert.ok(check.includes("outputs.reason != 'no-release'") && check.includes("outputs.publish != 'true'"));
+    const untrusted = "startsWith(github.event.head_commit.message, 'Merge pull request #')";
+    assert.ok(check.includes(untrusted));
+    assert.doesNotMatch(publish.replace(untrusted, ''), /github\.event\.(?:head_commit|commits|pusher|compare)|toJSON\(github/i);
     assert.match(publish, /^concurrency:\n  group: .+\n  queue: max\n/m);
     assert.deepEqual(map(publish, 'permissions', 0), {
         issues: 'write', contents: 'write', deployments: 'write', 'id-token': 'write', 'pull-requests': 'read'

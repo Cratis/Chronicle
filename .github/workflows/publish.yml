@@ -850,10 +850,14 @@ jobs:
     # instead, so a release that did not happen cannot be mistaken for one that did. workflow_dispatch is excluded
     # because a manual run may legitimately resolve to no publish.
     #
-    # Only the reasons that cost a release fail: a missing label (no-label), and conflicting labels or a failure
-    # while deciding (error). Publishing nothing on purpose stays green, such as no-release or a commit pushed to
-    # main without a pull request (no-pull-request).
-    if: always() && github.event_name == 'push' && needs.release.result == 'success' && contains(fromJSON('["no-label", "error"]'), needs.release.outputs.reason)
+    # Publishing nothing is green for two reasons only: the no-release label, and a commit pushed to main without a
+    # pull request (no-pull-request). The latter still fails for a merge commit, because then the pull request exists and
+    # looking it up failed. Every other reason fails, including one this workflow does not know. That covers a full
+    # re-run after the tag was made (already-released), which skips every publish job.
+    if: >-
+      always() && github.event_name == 'push' && needs.release.result == 'success' &&
+      needs.release.outputs.publish != 'true' && needs.release.outputs.reason != 'no-release' &&
+      (needs.release.outputs.reason != 'no-pull-request' || startsWith(github.event.head_commit.message, 'Merge pull request #'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: [release]
@@ -863,5 +867,5 @@ jobs:
         env:
           RELEASE_REASON: ${{ needs.release.outputs.reason }}
         run: |
-          echo "::error::The release action published nothing for a merged pull request (reason: $RELEASE_REASON), so no packages were published and no release was cut. The usual cause is a missing major, minor or patch label - see verify-semver-label."
+          echo "::error::The release action published nothing for this push to main (reason: $RELEASE_REASON), so no packages were published. no-label: the pull request has no major, minor or patch label - see verify-semver-label. already-released: the tag exists, so re-run only the failed jobs of the run that made it."
           exit 1
