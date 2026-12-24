@@ -40,7 +40,7 @@ Everything the append refuses refuses the schedules too, and everything a schedu
 | a schedule is refused: invalid key, unregistered event type, personal or protected data | nothing is appended or scheduled, with `SchedulesRefused` and the reasons |
 | a key is being delivered right now | nothing is appended or scheduled, with `SchedulesDelivering`; retry the append |
 | everything is accepted | the events are appended and each schedule is `Scheduled` or `AlreadyScheduled`, in the order you gave them |
-| everything is accepted, but the connection to storage is lost while committing | the events are appended, and a schedule is `OutcomeUnknown` when Chronicle cannot prove what happened to it; [read the schedule](#reading-schedules) to see what is stored for its key now |
+| everything is accepted and the acknowledgment from storage is lost, but Chronicle confirms the commit by reading the events back | the events are appended, and a schedule is `OutcomeUnknown` when Chronicle cannot prove what happened to it; [read the schedule](#reading-schedules) to see what is stored for its key now |
 
 A unit of work does the same for the events it commits: `AddScheduledEvents` enrolls events to append when they are due, and `Commit` sends them with the unit's events in one `AppendManyWithSchedules`, so enrolled events and schedules exist together or not at all. Enrolling the same key twice keeps the last. A unit of work that also carries an effect receipt or protected reads cannot commit schedules, and one with schedules but no events is refused with `UnitOfWorkSchedulesNotSupported`: those commit in a different transaction or have nothing to commit the schedule with.
 

@@ -79,7 +79,8 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
             return new(CancelOutcome.Cancelled, ScheduledAppendState.Cancelled);
         }
 
-        var existing = await Get(eventSequenceId, key);
+        // Not read as Get does: a majority read can lag the state this cancel was just refused by.
+        var existing = await Read(_schedules, eventSequenceId, key);
         return existing is null ? new(CancelOutcome.NotFound, null) : new(CancelOutcome.NotPending, existing.State);
     }
 
@@ -88,12 +89,7 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
     {
         // Read as events are: an append whose acknowledgment was lost derives its outcome from this, which a stale read would falsify.
         var consistency = EventDataConsistency.ResolveCollection(database.GetNativeClient().Settings);
-        var document = await _schedules
-            .WithReadPreference(consistency.ReadPreference)
-            .WithReadConcern(consistency.ReadConcern)
-            .Find(_filters.Eq("_id", ScheduledAppendDocuments.Id(eventSequenceId, key)))
-            .FirstOrDefaultAsync();
-        return document is null ? null : ScheduledAppendDocuments.To(document);
+        return await Read(_schedules.WithReadPreference(consistency.ReadPreference).WithReadConcern(consistency.ReadConcern), eventSequenceId, key);
     }
 
     /// <inheritdoc/>
@@ -234,6 +230,12 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
     /// </summary>
     /// <returns>An awaitable task.</returns>
     internal Task EnsureIndexesCreated() => EnsureIndexes();
+
+    static async Task<ScheduledAppend?> Read(IMongoCollection<BsonDocument> schedules, string eventSequenceId, string key)
+    {
+        var document = await schedules.Find(_filters.Eq("_id", ScheduledAppendDocuments.Id(eventSequenceId, key))).FirstOrDefaultAsync();
+        return document is null ? null : ScheduledAppendDocuments.To(document);
+    }
 
     static FilterDefinition<BsonDocument> Claimed(string eventSequenceId, string key, long revision) =>
         _filters.Eq("_id", ScheduledAppendDocuments.Id(eventSequenceId, key))

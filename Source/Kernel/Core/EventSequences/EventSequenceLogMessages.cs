@@ -126,4 +126,7 @@ internal static partial class EventSequenceLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Could not wake the scheduled appends of namespace {Namespace} in event store '{EventStore}' after an append committed schedules; they are stored and the next reminder delivers them")]
     internal static partial void ScheduledAppendsCouldNotBeArmed(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read back a schedule of event sequence '{EventSequenceId}' in namespace {Namespace} of event store '{EventStore}' after its append was confirmed; the outcome of the schedule is reported as unknown")]
+    internal static partial void ScheduleCouldNotBeReadBack(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, string eventSequenceId, Exception exception);
 }

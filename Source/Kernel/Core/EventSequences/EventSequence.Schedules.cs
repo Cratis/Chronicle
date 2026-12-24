@@ -139,20 +139,24 @@ public partial class EventSequence
         }
         catch (Exception error)
         {
-            LogScheduledAppendsCouldNotBeArmed(error);
+            LogWithoutThrowing(() => logger.ScheduledAppendsCouldNotBeArmed(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, error));
         }
     }
 
-    void LogScheduledAppendsCouldNotBeArmed(Exception error)
+    /// <summary>
+    /// Logs without letting a failing logger escape, for work that follows a durable commit and must not throw.
+    /// </summary>
+    /// <param name="log">Writes the log message.</param>
+    static void LogWithoutThrowing(Action log)
     {
         try
         {
-            logger.ScheduledAppendsCouldNotBeArmed(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, error);
+            log();
         }
-#pragma warning disable RCS1075 // Nothing awaits the arming, so a failing logger must not fault it.
+#pragma warning disable RCS1075 // The events and schedules are durable, so a failing logger must not fault what follows the commit.
         catch (Exception)
         {
-            // The schedules are durable and recovery re-arms them.
+            // There is nowhere left to report it.
         }
 #pragma warning restore RCS1075
     }
@@ -185,9 +189,10 @@ public partial class EventSequence
             var schedules = storage.GetEventStore(_eventSequenceKey.EventStore).GetNamespace(_eventSequenceKey.Namespace).ScheduledAppends;
             return await schedules.Get(attempted.EventSequenceId, attempted.Key).WaitAsync(cancellationToken);
         }
-        catch (Exception)
+        catch (Exception error)
         {
             // A failed or timed-out read says nothing about the schedule, and the events are confirmed already.
+            LogWithoutThrowing(() => logger.ScheduleCouldNotBeReadBack(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, attempted.EventSequenceId, error));
             return null;
         }
     }
