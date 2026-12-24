@@ -5,6 +5,7 @@ using System.Dynamic;
 using System.Globalization;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
@@ -89,6 +90,7 @@ static class BulkStateValueMatch
     /// <summary>
     /// Compares composite dictionaries structurally and other values by equality or text.
     /// A composite dictionary never matches a non-dictionary value, including JSON text.
+    /// Times match to the millisecond, the precision a BSON date keeps.
     /// </summary>
     /// <param name="value">The cached value.</param>
     /// <param name="targetValue">The value to look for.</param>
@@ -101,7 +103,8 @@ static class BulkStateValueMatch
         }
 
         return targetValue is not IDictionary<string, object?> &&
-            (value.Equals(targetValue) || value.ToString() == targetValue.ToString());
+            (value.Equals(targetValue) ||
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, TimeSpan.TicksPerMillisecond)));
     }
 
     static IEnumerable<object> ExtractLeafValues(ExpandoObject document, IPropertyPathSegment[] pathSegments, int segmentIndex)

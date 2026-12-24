@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
 
@@ -35,6 +36,7 @@ internal static class JsonColumnSearch
 
     /// <summary>
     /// Compare two values as equal when they are equal, equal as concepts, or equal as text.
+    /// Times match to the microsecond, the precision a PostgreSQL column keeps.
     /// </summary>
     /// <param name="value">The stored value.</param>
     /// <param name="target">The value to compare with.</param>
@@ -56,7 +58,8 @@ internal static class JsonColumnSearch
             return true;
         }
 
-        return string.Equals(value.ToString(), target.ToString(), StringComparison.Ordinal);
+        return string.Equals(value.ToString(), target.ToString(), StringComparison.Ordinal) &&
+            !TimeValues.Differ(value, target, TimeSpan.TicksPerMicrosecond);
     }
 
     static bool TryFindValueInDictionary(IDictionary<string, object?> dict, IPropertyPathSegment[] segments, int index, object target)
