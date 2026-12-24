@@ -229,9 +229,6 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
     };
 
-    static object? ChildKeyFor(ProjectionFuture future, ResolvedKey? retriedKey) =>
-        retriedKey?.Key.ArrayIndexers.All.Last().Identifier ?? GetChildKey(future);
-
     static ProjectionEventContext WithFreshKeyMemo(ProjectionEventContext futureContext, ProjectionEventContext context, FutureTarget target, ResolvedParent resolvedParent)
     {
         var future = target.Future;
@@ -511,24 +508,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         HashSet<ProjectionFutureId> queuedFutures,
         DateTimeOffset readAt)
     {
-        var (projection, childProjection, future) = target;
-        var @event = WithClonedContent(future).Event;
-        (Key Parent, Key Child)? keys;
-        var erased = false;
-        using (var keyScope = new StoredFutureKeyScope(@event))
-        {
-            try
-            {
-                await childProjection.GetKeyResolverFor(@event.Context.EventType)(_eventSequenceStorage, _sink, @event);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException && keyScope.ReadErasedKey)
-            {
-                erased = true;
-            }
-
-            keys = keyScope.Keys;
-        }
-
+        var future = target.Future;
+        var (keys, erased) = await ReadRoutingInputs(target);
         if (erased)
         {
             await RemoveGoneFuture(view, future, queuedFutures);
@@ -552,6 +533,52 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
 
         return applied;
+    }
+
+    async Task<((Key Parent, Key Child)? Keys, bool Erased)> ReadRoutingInputs(FutureTarget target)
+    {
+        var (_, childProjection, future) = target;
+        var @event = WithClonedContent(future).Event;
+        using var keyScope = new StoredFutureKeyScope(@event);
+        try
+        {
+            await childProjection.GetKeyResolverFor(@event.Context.EventType)(_eventSequenceStorage, _sink, @event);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && keyScope.ReadErasedKey)
+        {
+            return (keyScope.Keys, true);
+        }
+
+        return (keyScope.Keys, false);
+    }
+
+    async Task<object?> ReadChildValue(FutureTarget target, ResolvedKey? retriedKey, Key? hydratedChild)
+    {
+        if (retriedKey is not null)
+        {
+            return retriedKey.Key.ArrayIndexers.All.Last().Identifier ?? GetChildKey(target.Future);
+        }
+
+        return hydratedChild is null ? await ReadChildKey(target) : hydratedChild.Value;
+    }
+
+    async Task<object?> ReadChildKey(FutureTarget target)
+    {
+        if (!target.ChildProjection.HasKeyResolverFor(target.Future.Event.Context.EventType))
+        {
+            // The projection stopped handling the event type while the copy waited, so it declares no key for it. The copy
+            // must still be applied, or it would wait forever: this child has no mappings for it.
+            return GetChildKey(target.Future);
+        }
+
+        // A stored copy does not hold its child key, so it is read the way the projection declares it.
+        var (keys, erased) = await ReadRoutingInputs(target);
+        if (keys is null && !erased)
+        {
+            throw new MissingRoutingInputsForProjectionFuture(target.Future.Id);
+        }
+
+        return keys?.Child.Value ?? GetChildKey(target.Future);
     }
 
     async Task RemoveGoneFuture(ProjectionFuturesView view, ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
@@ -582,7 +609,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
         _logger.ParentExistsInCurrentState(future.Id);
         _logger.ResolvedKeyCallingOnNext(future.Id);
-        var childValue = retriedKey is null && hydratedChild is not null ? hydratedChild.Value : ChildKeyFor(future, retriedKey);
+        var childValue = await ReadChildValue(target, retriedKey, hydratedChild);
         var childKey = ConvertChildKey(projection, future, childValue);
         await ApplyResolvedFuture(context, target, new ResolvedParent(parentIndexers, retriedKey, childKey), queuedFutures);
         return future.Event;

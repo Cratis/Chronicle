@@ -26,7 +26,7 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="metrics">The futures metrics recorder.</param>
 /// <param name="options">The Chronicle configuration.</param>
 /// <param name="timeProvider">The clock used for parking and re-admission.</param>
-/// <param name="logger">The logger for parking and re-admission.</param>
+/// <param name="logger">The logger.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ProjectionFutures)]
 public partial class ProjectionFutures(
     ProjectionFuturesMetrics? metrics = null,
@@ -181,6 +181,23 @@ public partial class ProjectionFutures(
         (right.Id is null && !right.IsReference) ||
         left.Id == right.Id;
 
+    /// <summary>
+    /// Checks whether a held future without a known sequence is for another event than one with the same sequence number and a known
+    /// sequence. A sequence number is one event within a sequence, so the held future is then from a sequence the projection has left.
+    /// </summary>
+    /// <remarks>
+    /// The time the event occurred is not compared: a reference does not carry it, and storage can change its precision.
+    /// </remarks>
+    /// <param name="held">The future that is held.</param>
+    /// <param name="incoming">The future to add.</param>
+    /// <returns>True when the event type or the event source shows that the events differ; otherwise false.</returns>
+    static bool IsFromPreviousSequence(ProjectionFuture held, ProjectionFuture incoming) =>
+        held.EventSequenceId is null &&
+        !held.IsReference &&
+        incoming.EventSequenceId is not null &&
+        (held.Event.Context.EventType.Id != incoming.Event.Context.EventType.Id ||
+         held.Event.Context.EventSourceId != incoming.Event.Context.EventSourceId);
+
     async Task<int> AddFutureWithEvent(ProjectionFuture future, bool pinned)
     {
         if (future.IsReference)
@@ -195,11 +212,19 @@ public partial class ProjectionFutures(
     async Task<int> Add(ProjectionFuture future, bool pinned)
     {
         EnsureIndexes();
-        if (IsDuplicate(future, pinned) || await IsParkedDuplicate(future, pinned))
+        var fromPreviousSequence = HeldFromPreviousSequence(future);
+        if (!IsDuplicate(future, pinned) && !await IsParkedDuplicate(future, pinned))
         {
-            return State.Futures.Count;
+            await Store(future);
         }
 
+        // Only after the new future is stored, so that a failure in between leaves both.
+        await RemoveFromPreviousSequence(fromPreviousSequence);
+        return State.Futures.Count;
+    }
+
+    async Task Store(ProjectionFuture future)
+    {
         var previousState = State;
         State.AddedFutures.Add(future);
         try
@@ -220,13 +245,35 @@ public partial class ProjectionFutures(
         }
 
         Record(static (recorder, key, futures) => recorder.Stored(key, futures));
-        return State.Futures.Count;
     }
+
+    async Task RemoveFromPreviousSequence(IEnumerable<ProjectionFuture> futures)
+    {
+        foreach (var future in futures)
+        {
+            try
+            {
+                await ResolveFuture(future.Id);
+            }
+            catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+            {
+                // It no longer hides the new future, and it is removed when the event is deferred again.
+                _logger.FailedToRemoveFutureFromPreviousSequence(exception.GetType().Name, future.Id, future.Event.Context.SequenceNumber, future.ProjectionId);
+            }
+        }
+    }
+
+    ProjectionFuture[] HeldFromPreviousSequence(ProjectionFuture future) =>
+        _bySequenceNumber.TryGetValue(future.Event.Context.SequenceNumber, out var existing)
+            ? existing.Where(held => IsFromPreviousSequence(held, future)).ToArray()
+            : [];
 
     bool IsDuplicate(ProjectionFuture future, bool pinned) =>
         _bySequenceNumber.TryGetValue(future.Event.Context.SequenceNumber, out var existing) &&
         existing.Exists(other =>
-            (!pinned || other.Event.Context.EventType == future.Event.Context.EventType) && CanBeFromSameSequence(other, future));
+            (!pinned || other.Event.Context.EventType == future.Event.Context.EventType) &&
+            CanBeFromSameSequence(other, future) &&
+            !IsFromPreviousSequence(other, future));
 
     ProjectionFuture[] FuturesWithoutReferences() => State.Futures.Where(future => !future.IsReference).ToArray();
 

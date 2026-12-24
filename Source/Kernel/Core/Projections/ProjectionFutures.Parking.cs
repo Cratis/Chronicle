@@ -147,9 +147,10 @@ public partial class ProjectionFutures
             return false;
         }
 
-        // The same number in another sequence is another event, and only the event source can tell them apart when a sequence is not known.
+        // The same number in another sequence is another event, and only its type and event source can tell them apart when a sequence is not known.
         var isEitherSequenceUnknown = parked.EventSequenceId is null || future.EventSequenceId is null;
-        return !isEitherSequenceUnknown || parked.EventSourceId == future.Event.Context.EventSourceId;
+        var context = future.Event.Context;
+        return !isEitherSequenceUnknown || (parked.EventType.Id == context.EventType.Id && parked.EventSourceId == context.EventSourceId);
     }
 
     async Task<bool> ParkReported(ProjectionFuture future, ParkReason reason, EventSequenceId current)

@@ -62,15 +62,17 @@ public class when_a_parked_event_is_delivered_again : given.a_parking_futures_gr
     }
 
     [Theory]
-    [InlineData(true, Source, 0)]
-    [InlineData(true, "another-source", 1)]
-    [InlineData(false, Source, 0)]
-    [InlineData(false, "another-source", 1)]
-    public async Task should_compare_the_event_source_when_a_sequence_is_not_known(bool isParkedReference, string source, int expected)
+    [InlineData(true, Source, "child", 0)]
+    [InlineData(true, "another-source", "child", 1)]
+    [InlineData(true, Source, "another-type", 1)]
+    [InlineData(false, Source, "child", 0)]
+    [InlineData(false, "another-source", "child", 1)]
+    [InlineData(false, Source, "another-type", 1)]
+    public async Task should_compare_the_event_source_and_type_when_a_sequence_is_not_known(bool isParkedReference, string source, string eventType, int expected)
     {
         await Park(isParkedReference ? Reference(1) : Future(1));
         var grain = await Activate();
-        var delivered = WithContext(isParkedReference ? Future(1) : Reference(1), context => context with { EventSourceId = source });
+        var delivered = WithContext(isParkedReference ? Future(1) : Reference(1), context => context with { EventSourceId = source, EventType = new EventType(eventType, 1) });
 
         var pending = isParkedReference
             ? await grain.AddFuture(delivered)
@@ -78,6 +80,20 @@ public class when_a_parked_event_is_delivered_again : given.a_parking_futures_gr
 
         pending.ShouldEqual(expected);
         (await Pending()).Count(future => future.Id == delivered.Id).ShouldEqual(expected);
+        (await Parked()).Length.ShouldEqual(1);
+    }
+
+    [Fact]
+    public async Task should_remove_a_pending_future_from_a_previous_sequence_without_storing_it_again()
+    {
+        await Park(Reference(1));
+        var grain = await Activate();
+        await grain.AddFuture(WithContext(Future(1), context => context with { EventSourceId = "another-source" }));
+
+        var pending = await grain.AddFutureReference(Reference(1), pinned: false);
+
+        pending.ShouldEqual(0);
+        (await Pending()).ShouldBeEmpty();
         (await Parked()).Length.ShouldEqual(1);
     }
 

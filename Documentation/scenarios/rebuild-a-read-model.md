@@ -14,7 +14,7 @@ A projection describes how recorded events become a view that the application ca
 This procedure is for a namespace-local projection. Projections with `Global` or `Both` scope reject namespace-local replay because their read-model storage is shared across namespaces. Those views need a coordinated rebuild.
 
 1. Update the projection and register the changed definition. Inspect its observer state before requesting another replay: definition changes can trigger replay automatically, depending on the kernel's definition-evolution policy.
-2. Choose the rebuild scope. Replay the full observer when the mapping change affects the whole view. If only one partition's state needs repair, use [replay-partition](/cli/chronicle/observers/#replay-partition) instead. If existing state is correct and processing only needs to resume after a failure, use [failed-partition recovery](../operations/recover-a-failed-partition) rather than rebuilding it.
+2. Confirm that you need a rebuild. Replay the full observer, even if only one partition's state is wrong. [Replaying one partition](/cli/chronicle/observers/#replay-partition) does not reset the stored read model: wrong values can remain, and events can be applied twice. If existing state is correct and processing only needs to resume after a failure, use [failed-partition recovery](../operations/recover-a-failed-partition) rather than rebuilding it.
 3. Find the observer id and confirm the target event store and namespace. The CLI's [Replay a projection](/cli/scenarios/replay-a-projection/) walks through finding and replaying it. Use the [Cratis CLI](/cli/) to request the full replay:
 
    ```bash

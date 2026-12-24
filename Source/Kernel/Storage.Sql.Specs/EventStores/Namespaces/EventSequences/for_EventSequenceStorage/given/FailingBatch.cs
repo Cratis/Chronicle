@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for_EventSequenceStorage.given;
 
 /// <summary>
-/// Fails the first batch that saves events, either after its rows are written or after its transaction is committed.
+/// Fails the first batch that saves events, either after its rows are written or after it is committed.
 /// </summary>
 /// <param name="failure">The failure to throw.</param>
 /// <param name="afterCommit">Whether to fail after the commit instead of before it.</param>
-public sealed class FailingBatch(Exception failure, bool afterCommit = false) : SaveChangesInterceptor, IDbTransactionInterceptor
+public sealed class FailingBatch(Exception failure, bool afterCommit = false) : SaveChangesInterceptor, IDbTransactionInterceptor, IDbCommandInterceptor
 {
     bool _savedEvents;
     bool _failed;
@@ -46,6 +46,24 @@ public sealed class FailingBatch(Exception failure, bool afterCommit = false) : 
         FailOnce(afterCommit && _savedEvents);
         return Task.CompletedTask;
     }
+
+    /// <inheritdoc/>
+    public ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+    {
+        FailAfterImplicitCommit(command);
+        return ValueTask.FromResult(result);
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+    {
+        FailAfterImplicitCommit(command);
+        return ValueTask.FromResult(result);
+    }
+
+    /// <summary>A save that is a single statement runs without a transaction, so the statement itself is the commit.</summary>
+    /// <param name="command">The executed command.</param>
+    void FailAfterImplicitCommit(DbCommand command) => FailOnce(afterCommit && _savedEvents && command.Transaction is null);
 
     void FailOnce(bool due)
     {

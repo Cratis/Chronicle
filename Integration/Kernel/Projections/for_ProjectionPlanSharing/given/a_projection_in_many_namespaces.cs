@@ -77,9 +77,10 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
     /// <param name="namespace">The namespace to read in.</param>
     /// <param name="condition">The condition the read model must satisfy.</param>
     /// <param name="orderId">The order to read.</param>
+    /// <param name="appendedSequenceNumber">The sequence number of the append the wait follows; leave it out when the wait follows no single append, such as after a replay.</param>
     /// <returns>The read model satisfying the condition.</returns>
     /// <exception cref="ReadModelDidNotSatisfyCondition">The condition did not hold within the deadline.</exception>
-    protected async Task<SharedOrder> WaitForOrder(string @namespace, Func<SharedOrder, bool> condition, string orderId = OrderId)
+    protected async Task<SharedOrder> WaitForOrder(string @namespace, Func<SharedOrder, bool> condition, string orderId = OrderId, Cratis.Chronicle.Events.EventSequenceNumber? appendedSequenceNumber = null)
     {
         var pollInterval = TimeSpan.FromMilliseconds(250);
         var timeout = TimeSpan.FromSeconds(60);
@@ -131,7 +132,7 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
             }
         }
 
-        throw new ReadModelDidNotSatisfyCondition(@namespace, orderId, last, projection, notProjectedYet);
+        throw new ReadModelDidNotSatisfyCondition(@namespace, orderId, appendedSequenceNumber, last, projection, notProjectedYet);
 
         bool WithinDeadline() => elapsed.Elapsed < timeout && !deadline.IsCancellationRequested;
     }
@@ -155,7 +156,8 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
         try
         {
             var state = await WaitForRead(_stores[@namespace].Projections.GetStateFor<SharedOrderProjection>(), deadline);
-            return $"state={state.RunningState} next={state.NextEventSequenceNumber.Value} lastHandled={state.LastHandledEventSequenceNumber.Value}";
+            var replaying = state.RunningState == Cratis.Chronicle.Observation.ObserverRunningState.Replaying ? "true" : "false";
+            return $"state={state.RunningState} replaying={replaying} next={state.NextEventSequenceNumber.Value} lastHandled={state.LastHandledEventSequenceNumber.Value}";
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)
         {

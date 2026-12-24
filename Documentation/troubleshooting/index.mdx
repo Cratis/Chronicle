@@ -86,7 +86,7 @@ Chronicle counts and logs a **suspected** skip when an observer's position moves
 The observer writes this warning, inside the scope of the observer it concerns:
 
 ```text
-Observer may have skipped 1 event(s) of partition <partition>, first at sequence number <number> (<reason>); its position is <position>. This is a suspicion, not proof: investigate and consider replaying the partition
+Observer may have skipped 1 event(s) of partition <partition>, first at sequence number <number> (<reason>); its position is <position>. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it
 ```
 
 The reason says how the position moved past the event:
@@ -104,7 +104,7 @@ Warnings are rate-limited to 10 per observer, or per queue, per minute. When mor
 
 A warning can also describe an event that was already handled. If the appended-events queue lags behind an entire catch-up round, the live copy can reach the observer after the round delivered it. Check the resulting state before deciding to replay.
 
-Investigate whether the partition's read model or side effects reflect the event. If they do not, consider replaying the partition with [`cratis chronicle observers replay-partition`](/cli/chronicle/observers/#replay-partition). For a reactor, remember that a replay skips handlers marked [`[OnceOnly]`](/chronicle/reactors/once-only/). To retry a partition that failed, see [My reactor throws and the stream seems stuck](#my-reactor-throws-and-the-stream-seems-stuck).
+Investigate whether the partition's read model or side effects reflect the event. If a read model does not, [replay the whole observer](/chronicle/scenarios/rebuild-a-read-model/) to rebuild it: replaying only the partition does not reset the stored read model. If a reactor's side effects are missing, consider replaying the partition with [`cratis chronicle observers replay-partition`](/cli/chronicle/observers/#replay-partition). Remember that a replay skips handlers marked [`[OnceOnly]`](/chronicle/reactors/once-only/). To retry a partition that failed, see [My reactor throws and the stream seems stuck](#my-reactor-throws-and-the-stream-seems-stuck).
 
 ## A constraint is rejecting an append I expected to succeed
 
