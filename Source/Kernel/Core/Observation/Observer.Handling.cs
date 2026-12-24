@@ -549,7 +549,9 @@ public partial class Observer
                         webhookGone = result.WebhookGone;
                         exceptionMessages = result.ExceptionMessages;
                         exceptionStackTrace = result.ExceptionStackTrace;
-                        tailEventSequenceNumber = result.HandledAnyEvents ? result.LastSuccessfulObservation : firstEvent.Context.SequenceNumber;
+                        tailEventSequenceNumber = result.HandledAnyEvents
+                            ? eventsToHandle.FirstOrDefault(_ => _.Context.SequenceNumber > result.LastSuccessfulObservation)?.Context.SequenceNumber ?? result.LastSuccessfulObservation.Next()
+                            : firstEvent.Context.SequenceNumber;
 
                         // A buffered projection write can fail for an event before this delivery. The retry has to start at that event.
                         if (result.FailedAt.IsActualValue && (webhookGone is not null || result.FailedPartition == partition))
