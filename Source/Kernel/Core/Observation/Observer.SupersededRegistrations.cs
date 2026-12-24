@@ -34,6 +34,9 @@ public partial class Observer
     /// </summary>
     ResubscribeDefinition? _resubscribe;
 
+    static string[] ToStandbyEventTypes(IEnumerable<EventType> eventTypes) =>
+        [.. eventTypes.Select(eventType => $"{eventType.Id.Value}+{eventType.Generation.Value}+{eventType.Tombstone}")];
+
     /// <summary>
     /// Gets the standbys of the observer as the durable subscription records them.
     /// </summary>
@@ -99,20 +102,57 @@ public partial class Observer
     {
         foreach (var standby in record.Standbys ?? [])
         {
-            var registration = record.Kind switch
-            {
-                ObserverSubscriptionKind.ClientReactor when standby.DeliversPages => RegistrationOf<IReactorPageObserverSubscriber>(standby),
-                ObserverSubscriptionKind.ClientReactor => RegistrationOf<IReactorObserverSubscriber>(standby),
-                ObserverSubscriptionKind.ClientReducer when standby.DeliversPages => RegistrationOf<IReducerPageObserverSubscriber>(standby),
-                ObserverSubscriptionKind.ClientReducer => RegistrationOf<IReducerObserverSubscriber>(standby),
-                _ => null
-            };
+            RestoreSupersededRegistration(record.Kind, standby);
+        }
+    }
 
-            if (registration is not null && !IsKnownClient(registration.ConnectionId))
-            {
-                _supersededRegistrations.Add(registration);
-                _supersededRegistrationsVersion++;
-            }
+    /// <summary>
+    /// Takes the clients a durable subscription names as its targets back as the first to be offered the observer.
+    /// </summary>
+    /// <param name="record">The durable subscription the observer wakes from.</param>
+    /// <remarks>
+    /// They held the observer when it was recorded, so one that is connected again when the observer is handed over goes before
+    /// the standbys. Promotion takes from the end, so they are added last. When there are several, one of them takes over and the
+    /// others stay standbys. A client that has not come back is skipped like any other. Without standbys nobody is owed the
+    /// observer, and a client that returns registers again by itself.
+    /// </remarks>
+    void OfferToRecordedTargetsFirst(ObserverDurableSubscription record)
+    {
+        if (_supersededRegistrations.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var target in record.Targets)
+        {
+            RestoreSupersededRegistration(
+                record.Kind,
+                new(
+                    target.ConnectionId,
+                    target.Silo,
+                    ToStandbyEventTypes(Definition.EventTypes),
+                    Definition.IsReplayable,
+                    record.Filters,
+                    Definition.GenerationDelivery == EventGenerationDelivery.Pinned,
+                    record.DeliversPages));
+        }
+    }
+
+    void RestoreSupersededRegistration(ObserverSubscriptionKind kind, ObserverDurableSubscriptionStandby standby)
+    {
+        var registration = kind switch
+        {
+            ObserverSubscriptionKind.ClientReactor when standby.DeliversPages => RegistrationOf<IReactorPageObserverSubscriber>(standby),
+            ObserverSubscriptionKind.ClientReactor => RegistrationOf<IReactorObserverSubscriber>(standby),
+            ObserverSubscriptionKind.ClientReducer when standby.DeliversPages => RegistrationOf<IReducerPageObserverSubscriber>(standby),
+            ObserverSubscriptionKind.ClientReducer => RegistrationOf<IReducerObserverSubscriber>(standby),
+            _ => null
+        };
+
+        if (registration is not null && !IsKnownClient(registration.ConnectionId))
+        {
+            _supersededRegistrations.Add(registration);
+            _supersededRegistrationsVersion++;
         }
     }
 
@@ -163,7 +203,7 @@ public partial class Observer
                 reactivateRetired: false,
                 automatic: true,
                 generationDelivery: generationDelivery),
-            [.. types.Select(eventType => $"{eventType.Id.Value}+{eventType.Generation.Value}+{eventType.Tombstone}")],
+            ToStandbyEventTypes(types),
             isReplayable,
             ObserverDurableSubscriptionFilters.From(filters),
             generationDelivery == EventGenerationDelivery.Pinned,
