@@ -53,11 +53,17 @@ public class a_validation_handler : for_WebhookTargetPolicy.given.a_target_polic
         }
 
         public int Calls { get; private set; }
+        public Version? Version { get; private set; }
+        public HttpVersionPolicy VersionPolicy { get; private set; }
+        public bool? ConnectionClose { get; private set; }
         public HttpStatusCode StatusCode { get; set; } = HttpStatusCode.OK;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
+            Version = request.Version;
+            VersionPolicy = request.VersionPolicy;
+            ConnectionClose = request.Headers.ConnectionClose;
             var response = new HttpResponseMessage(StatusCode);
             _responses.Add(response);
             return Task.FromResult(response);
