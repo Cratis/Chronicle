@@ -9,6 +9,11 @@ public class and_its_name_has_another_casing : given.a_manager_over_several_name
     {
         _eventStores.Remove("Source");
         await _manager.Add(DefinitionFor());
+        foreach (var observer in _observers.Values)
+        {
+            observer.ClearReceivedCalls();
+        }
+
         _eventStores.Add("SOURCE");
     }
 
