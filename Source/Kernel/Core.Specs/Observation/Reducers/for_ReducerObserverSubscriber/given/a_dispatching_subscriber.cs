@@ -22,7 +22,7 @@ public class a_dispatching_subscriber : a_subscriber_with_a_cached_pipeline
             .Do(call => _completion = call.Arg<TaskCompletionSource<ReducerSubscriberResult>>());
         _firstPipeline.Reduce(Arg.Any<ReducerContext>(), Arg.Any<ReducerDelegate>(), Arg.Any<bool>()).Returns(async call =>
         {
-            await call.Arg<ReducerDelegate>()([], null);
+            await call.Arg<ReducerDelegate>()(call.Arg<ReducerContext>().Events, null);
             _sinkReached = true;
             return null;
         });
