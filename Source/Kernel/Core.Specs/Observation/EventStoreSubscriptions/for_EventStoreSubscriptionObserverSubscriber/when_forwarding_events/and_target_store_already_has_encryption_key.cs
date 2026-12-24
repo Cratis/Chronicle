@@ -33,7 +33,10 @@ public class and_target_store_already_has_encryption_key : Specification
     {
         _silo = new TestKitSilo();
         _silo.AddNamespaceCasing();
-        _silo.AddService(Substitute.For<IStorage>());
+        var storage = Substitute.For<IStorage>();
+        await given.registered_target_event_types.Register(storage, "event-type-id");
+        storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition("subscription", "Admin", [new("event-type-id", EventTypeGeneration.First)]));
+        _silo.AddService(storage);
         _silo.AddService(Substitute.For<IEventGenerationRelease>());
         _silo.AddService(new JsonSerializerOptions());
         _silo.AddService(Substitute.For<ILogger<EventStoreSubscriptionObserverSubscriber>>());
@@ -92,4 +95,14 @@ public class and_target_store_already_has_encryption_key : Specification
             Arg.Any<EventStoreNamespaceName>(),
             Arg.Any<EncryptionKeyIdentifier>(),
             Arg.Any<EncryptionKey>());
+
+    [Fact]
+    Task should_append_the_event_to_the_inbox() =>
+        _inboxSequence.Received(1).AppendForwardedFromSubscription(
+            Arg.Any<EventToAppend>(),
+            Arg.Any<IdempotencyKey>(),
+            Arg.Any<CorrelationId>(),
+            Arg.Any<IEnumerable<Causation>>(),
+            Arg.Any<Concepts.Identities.Identity>(),
+            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>());
 }

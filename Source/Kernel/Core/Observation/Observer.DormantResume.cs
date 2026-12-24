@@ -48,9 +48,23 @@ public partial class Observer
     /// <summary>
     /// Gets whether the stored state is one an observer can resume from without anybody else owning part of it.
     /// </summary>
-    bool IsResumableState =>
+    bool IsResumableState => State.RunningState == ObserverRunningState.Active && NobodyOwnsPartOfTheState;
+
+    /// <summary>
+    /// Gets whether the previous activation ended while it still owed the observer to a standby.
+    /// </summary>
+    /// <remarks>
+    /// Every subscription that ends gives up the standbys of its record in the write that disconnects the observer (see
+    /// <see cref="ForgetDurableSubscription"/>), so a disconnected observer whose record names standbys is one that woke without
+    /// the client that held it and stopped before a standby had taken over (#7099).
+    /// </remarks>
+    bool IsLeftWaitingForStandby =>
+        State.RunningState == ObserverRunningState.Disconnected &&
+        State.DurableSubscription?.Standbys?.Count > 0 &&
+        NobodyOwnsPartOfTheState;
+
+    bool NobodyOwnsPartOfTheState =>
         !HoldsCursorAheadOfTail &&
-        State.RunningState == ObserverRunningState.Active &&
         !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&
         State.CatchingUpPartitions.Count == 0 &&
@@ -67,7 +81,8 @@ public partial class Observer
     /// Runs before the state machine enters its state, so the machine finds the subscription it would have had. The record is
     /// advisory: each client it names is validated against the clients connected now, and a record that cannot be
     /// restored (no client left, a state that is not clean) is dropped, so a stale one costs this one activation and repairs
-    /// itself. Nothing is restored while the cluster is mixed, which is how the observer behaved before it could be released.
+    /// itself. A record whose standbys are still to be asked is kept until one of them has taken over or none can, so an
+    /// activation that ends before that leaves them for the next one. Nothing is restored while the cluster is mixed, which is how the observer behaved before it could be released.
     /// </remarks>
     async Task RestoreFromDurableSubscription()
     {
@@ -96,9 +111,21 @@ public partial class Observer
             return;
         }
 
+        if (IsLeftWaitingForStandby)
+        {
+            RestoreSupersededRegistrations(record);
+            _promoteStandbyAfterWake = _supersededRegistrations.Count > 0;
+        }
+
         if (!IsResumableState || !await TryApplyDurableSubscription(record))
         {
-            ForgetDurableSubscription();
+            // A retired observer is not handed over, so nothing would ever give its record up.
+            var keepsStandbys = _promoteStandbyAfterWake && !IsRetired;
+            if (!keepsStandbys)
+            {
+                ForgetDurableSubscription();
+            }
+
             _repairDurableSubscriptionPending = true;
             _metrics?.DormantResumed(DormantResumeOutcomes.Stale);
 
@@ -108,7 +135,7 @@ public partial class Observer
             {
                 if (fromStorage)
                 {
-                    await HoldStaleRecordUntilSeen(record);
+                    await HoldStaleRecordUntilSeen(keepsStandbys ? record : record with { Standbys = null });
                 }
                 else
                 {

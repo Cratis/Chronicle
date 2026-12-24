@@ -3,12 +3,11 @@
 
 using Cratis.Chronicle.Storage.Events.Constraints.V2;
 using Cratis.Chronicle.Storage.Sql.Sinks;
-using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.UniqueConstraints.for_UniqueConstraintsStorageV2;
 
 [Collection(SqlServerCollection.Name)]
-public class when_running_the_sql_server_contract(SqlServerFixture fixture) : UniqueConstraintsStorageV2SqlContract
+public class when_running_the_sql_server_contract(SqlServerFixture fixture) : UniqueConstraintsStorageV2ServerContract
 {
     [Fact]
     public async Task should_refuse_a_padding_colliding_owner_key_without_replacing_the_original_claim()
@@ -20,8 +19,6 @@ public class when_running_the_sql_server_contract(SqlServerFixture fixture) : Un
     }
 
     protected override Task<string> CreateDatabase() => fixture.CreateDatabase();
-
-    protected override DbContextOptionsBuilder Configure(DbContextOptionsBuilder builder, string connectionString) => builder.UseSqlServer(connectionString);
 
     protected override Task ReleaseDatabase() => fixture.DropDatabase(_connectionString);
 }
