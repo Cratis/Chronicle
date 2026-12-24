@@ -318,7 +318,8 @@ public class SingleWriterLeaseKeeper : ISingleWriterLease, ILifecycleParticipant
         }
         finally
         {
-            // This lifecycle stage stops after grains and runtime services, so no writer remains.
+            // No writer remains: this lifecycle stage stops after grains and runtime services, and a failed start
+            // releases here only when the silo never became active.
             lock (_gate)
             {
                 _stopped = true;

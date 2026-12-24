@@ -21,6 +21,8 @@ public class a_kernel_with_a_single_writer_lease : Specification
     protected CancellationTokenSource _stopRequest;
     protected IHost _host;
     protected bool _servicesWereAvailable;
+    protected bool _siloWorkHadStoppedAtRelease;
+    bool _siloWorkStopped;
 
     void Establish()
     {
@@ -30,6 +32,7 @@ public class a_kernel_with_a_single_writer_lease : Specification
         _leaseStorage.Renew(Arg.Any<SingleWriterLeaseOwner>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
         _leaseStorage.Release(Arg.Any<SingleWriterLeaseOwner>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
+            _siloWorkHadStoppedAtRelease = _siloWorkStopped;
             _servicesWereAvailable = Catch.Exception(() => _host.Services.GetRequiredService<IHostEnvironment>()) is null;
             return Task.CompletedTask;
         });
@@ -49,7 +52,7 @@ public class a_kernel_with_a_single_writer_lease : Specification
         builder.Services.AddSingleton(_leaseStorage);
         builder.Services.AddSingleton(Substitute.For<IShutdownDrainBudget>());
         builder.Services.AddSingleton(Substitute.For<ISingleWriterLeaseFailFast>());
-        builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(new a_silo_that_ends_starting(stage, end));
+        builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(new a_silo_that_ends_starting(stage, end, () => _siloWorkStopped = true));
         _host = builder.Build();
     }
 

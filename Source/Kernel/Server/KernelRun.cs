@@ -120,7 +120,7 @@ internal static class KernelRun
         try
         {
             // Before the services are released, because the lease storage needs them.
-            if (host.Services.GetService<SingleWriterLeaseKeeper>() is { } lease)
+            if (ResolveLease(host) is { } lease)
             {
                 await lease.ReleaseAfterFailedStart();
             }
@@ -128,6 +128,20 @@ internal static class KernelRun
         finally
         {
             await Release(host);
+        }
+    }
+
+    static SingleWriterLeaseKeeper? ResolveLease(IHost host)
+    {
+        try
+        {
+            return host.Services.GetService<SingleWriterLeaseKeeper>();
+        }
+        catch (Exception)
+        {
+            // It is a singleton, so one that cannot be created now never existed and never took the lease.
+            // What prevents it usually failed the start too, and that failure is the one to report.
+            return null;
         }
     }
 
