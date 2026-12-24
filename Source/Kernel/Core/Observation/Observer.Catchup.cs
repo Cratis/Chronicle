@@ -660,13 +660,16 @@ public partial class Observer
     /// claims were enforced, unless a catch-up claim is already held - granting over it would leave a resumed or adopted
     /// job carrying an epoch no longer held - or a replay holds the observer, which catch-up never takes over.
     /// An adopted or resumed job can report back before the catch-up taking it over gets here. Nothing would ever release a
-    /// claim naming it, and the claim could refuse the job that comes after it (#7139).
+    /// claim naming it, and the claim could refuse the job that comes after it (#7139). The same goes for a claim naming no
+    /// job, so a catch-up that got none claims nothing.
     /// </remarks>
     void ClaimCatchUpJob(JobId jobId, ulong? stampedEpoch)
     {
+        if (jobId == JobId.NotSet) return;
+
         if (stampedEpoch is ulong epoch)
         {
-            if (jobId != JobId.NotSet) AttachObserverWideJob(epoch, jobId);
+            AttachObserverWideJob(epoch, jobId);
             return;
         }
 
