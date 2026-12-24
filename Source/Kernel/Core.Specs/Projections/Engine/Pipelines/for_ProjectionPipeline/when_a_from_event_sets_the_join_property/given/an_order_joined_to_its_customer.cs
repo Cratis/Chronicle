@@ -31,7 +31,8 @@ public class an_order_joined_to_its_customer : for_ProjectionFactory.when_creati
     protected const string FirstCustomer = "c1";
     protected const string SecondCustomer = "c2";
 
-    static readonly EventType _customerRegistered = new("CustomerRegistered", EventTypeGeneration.First);
+    protected static readonly EventType _customerRegistered = new("CustomerRegistered", EventTypeGeneration.First);
+    protected static readonly EventType _customerRenamed = new("CustomerRenamed", EventTypeGeneration.First);
     static readonly EventType _orderPlaced = new("OrderPlaced", EventTypeGeneration.First);
     static readonly EventType _orderChanged = new("OrderChanged", EventTypeGeneration.First);
 
@@ -51,6 +52,13 @@ public class an_order_joined_to_its_customer : for_ProjectionFactory.when_creati
         ["registrations"] = WellKnownExpressions.Count
     };
 
+    protected virtual IReadOnlyDictionary<PropertyPath, string> OrderProperties => new Dictionary<PropertyPath, string> { [JoinProperty] = "customerId" };
+
+    protected virtual IReadOnlyDictionary<EventType, JoinDefinition> Joins => new Dictionary<EventType, JoinDefinition>
+    {
+        [_customerRegistered] = new(JoinProperty, JoinedProperties, PropertyExpression.NotSet)
+    };
+
     async Task Establish()
     {
         _readModel.Schemas[ReadModelGeneration.First] = await JsonSchema.FromJsonAsync("""
@@ -61,11 +69,11 @@ public class an_order_joined_to_its_customer : for_ProjectionFactory.when_creati
               "registrations":{"type":"integer","format":"int32"}
             }}
             """);
-        var setsJoinProperty = new FromDefinition(new Dictionary<PropertyPath, string> { [JoinProperty] = "customerId" }, OrderKey, null);
+        var setsJoinProperty = new FromDefinition(OrderProperties, OrderKey, null);
         _definition = _definition with
         {
             From = new Dictionary<EventType, FromDefinition> { [_orderPlaced] = setsJoinProperty, [_orderChanged] = setsJoinProperty },
-            Join = new Dictionary<EventType, JoinDefinition> { [_customerRegistered] = new(JoinProperty, JoinedProperties, PropertyExpression.NotSet) },
+            Join = Joins,
             Children = new Dictionary<PropertyPath, ChildrenDefinition>()
         };
 
@@ -101,6 +109,8 @@ public class an_order_joined_to_its_customer : for_ProjectionFactory.when_creati
     }
 
     protected Task CustomerRegistered(string customer, string name) => Project(customer, _customerRegistered, new { name });
+
+    protected Task CustomerRenamed(string customer, string name) => Project(customer, _customerRenamed, new { name });
 
     protected Task OrderPlaced(string customer) => Project(OrderId, _orderPlaced, new { customerId = customer });
 
