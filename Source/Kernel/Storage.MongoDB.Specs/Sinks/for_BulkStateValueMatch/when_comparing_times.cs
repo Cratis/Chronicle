@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using MongoDB.Bson;
-
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_BulkStateValueMatch;
 
 public class when_comparing_times : Specification
