@@ -24,6 +24,7 @@ using ProtoBuf.Grpc;
 using ConceptsEventStoreSubscriptionDefinition = Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractEventStoreSubscriptionDefinition = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractIEventStoreSubscriptions = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.IEventStoreSubscriptions;
+using EventTypeGenerationNotRegisteredForObserver = Cratis.Chronicle.Observation.EventTypeGenerationNotRegisteredForObserver;
 using WithdrawalDecision = Cratis.Chronicle.Observation.EventStoreSubscriptions.EventStoreSubscriptionWithdrawal;
 
 namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;

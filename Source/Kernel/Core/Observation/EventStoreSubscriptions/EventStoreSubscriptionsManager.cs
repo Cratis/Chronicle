@@ -511,12 +511,7 @@ public partial class EventStoreSubscriptionsManager(
     async Task<HashSet<EventStoreNamespaceName>> FindFailedRevocations(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
     {
         HashSet<EventStoreNamespaceName> failed = [];
-        var unobserved = namespaces.Where(name => !SubscriptionObservation.Observes(name)).ToArray();
-
-        // A source that does not exist has no observer to revoke, and asking for its namespaces would create it.
-        if (unobserved.Length == 0 || !await Observers.SourceIsRegistered(definition)) return failed;
-
-        foreach (var name in unobserved)
+        foreach (var name in namespaces.Where(name => !SubscriptionObservation.Observes(name)))
         {
             if (!await TryRevoke(definition, name))
             {

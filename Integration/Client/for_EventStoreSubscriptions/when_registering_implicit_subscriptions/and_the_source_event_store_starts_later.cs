@@ -21,6 +21,7 @@ public class and_the_source_event_store_starts_later(context context) : Given<co
         public const string SourceEventStoreName = "late-shipping";
         public const string ConsumerEventStoreName = "early-ordering";
         readonly TaskCompletionSource<string> _received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IEnumerable<string> EventStoresBeforeTheSourceStarted { get; private set; } = [];
         public ulong AnnouncementsBeforeTheSourceStarted { get; private set; }
         public ulong AnnouncementsAfterTheSourceStarted { get; private set; }
         public string ReceivedShipment { get; private set; } = string.Empty;
@@ -37,6 +38,7 @@ public class and_the_source_event_store_starts_later(context context) : Given<co
             await consumer.RegisterAll();
             await ReadinessWait.Until(() => consumer.Subscriptions.GetAll(), stored => stored.Any(), timeout);
             AnnouncementsBeforeTheSourceStarted = await CountAnnouncements();
+            EventStoresBeforeTheSourceStarted = (await Services.GetRequiredService<IStorage>().GetEventStores()).Select(_ => _.Value).ToArray();
 
             var source = await ChronicleClient.GetEventStore(SourceEventStoreName);
             await source.RegisterAll();
@@ -61,6 +63,7 @@ public class and_the_source_event_store_starts_later(context context) : Given<co
         }
     }
 
+    [Fact] void should_not_register_the_source_before_it_starts() => Context.EventStoresBeforeTheSourceStarted.ShouldNotContain(context.SourceEventStoreName);
     [Fact] void should_not_announce_the_source_before_it_starts() => Context.AnnouncementsBeforeTheSourceStarted.ShouldEqual(0UL);
     [Fact] void should_announce_the_source_once_it_starts() => Context.AnnouncementsAfterTheSourceStarted.ShouldEqual(1UL);
     [Fact] void should_deliver_an_event_from_the_outbox_of_the_source() => Context.ReceivedShipment.ShouldEqual("first-shipment");
