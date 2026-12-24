@@ -29,6 +29,7 @@ internal static class TimeValues
     /// </summary>
     /// <param name="time">The time.</param>
     /// <returns>The number of ticks, in UTC for a <see cref="DateTimeOffset"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a time.</exception>
     internal static long Ticks(object time) => time switch
     {
         TimeOnly timeOnly => timeOnly.Ticks,
