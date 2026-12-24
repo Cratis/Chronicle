@@ -303,9 +303,34 @@ public partial class Observer
         }
         else
         {
-            // Starting the replay again is not done from here.
-            logger.KeepingOwnerlessReplayHold(LogLevel.Warning, partition, "ReplayMustBeStartedAgain");
+            await FailInterruptedReplay(partition);
         }
+    }
+
+    /// <summary>
+    /// Records that a partition has to be replayed again, and then removes the hold of the replay that stopped.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Starting the replay again is not decided here: for a reactor it repeats side effects. The hold can not stay either,
+    /// because a replay asked for by an operator waits behind it. The quarantined failure keeps live delivery out instead.
+    /// </remarks>
+    async Task FailInterruptedReplay(Key partition)
+    {
+        if (Failures.TryGet(partition, out var counted) && counted.LastAttempt.Messages.SequenceEqual([InterruptedReplayReason]))
+        {
+            // Counted before, but the hold was not removed after it.
+            await failures.WriteStateAsync();
+        }
+        else
+        {
+            await QuarantinePartitionWithoutPosition(partition, InterruptedReplayReason);
+        }
+
+        // A replay asked for while the partition was held takes the hold over.
+        if (await StartPendingPartitionReplay(partition, EventSequenceNumber.Unavailable)) return;
+        await RemoveOwnerlessReplayHold(partition);
     }
 
     async Task RepairUnfinishedReducerReplay(Key partition, ulong? epoch, StoredReplay? job)
@@ -487,6 +512,9 @@ public partial class Observer
         _partitionHoldsVersion++;
         RecordedHandlingState();
         await WriteStateAsync();
+
+        // A replay asked for while the partition was held keeps live events out until it runs, so it starts now.
+        await DrainCatchUpPartitionReplay(partition);
     }
 
     async Task RecommendReplayForHeldPartition() =>
