@@ -52,6 +52,10 @@ Do not use arrival order to decide whether a `From` mapping or a join owns a pro
 
 If a field must reflect which fact happened most recently, store each fact separately, such as two timestamps, and compare them. The [CHR0042](../../code-analysis/CHR0042) analyzer warns when a `From` mapping and a join write the same property.
 
+### Accumulating joined values
+
+A joined mapping can accumulate instead of copy, for example count or add. Every event that sets the join key accumulates the joined event of that source again, even when the key already has that value.
+
 ### Multiple joins
 
 Use a separate join key for each relationship when the read model needs data from several streams. Map each source into its intended fields, such as `GroupName`, `DepartmentName`, and `LocationAddress`; differently named fields need explicit mappings:

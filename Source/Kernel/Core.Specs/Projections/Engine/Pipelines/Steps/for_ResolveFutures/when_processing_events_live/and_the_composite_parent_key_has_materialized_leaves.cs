@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
@@ -57,7 +58,7 @@ public class and_the_composite_parent_key_has_materialized_leaves : given.a_reso
         ((IDictionary<string, object?>)state)["children"] = siblings.Append(Parent(_storedKey)).ToList();
         _context = _context with { Changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), _event, state) };
         ((IDictionary<string, object?>)_event.Content)["grandchildId"] = "grandchild-key";
-        _future = new(ProjectionFutureId.New(), _projection.Identifier, _event, _parentPath, _childPath, new PropertyPath("grandchildId"), new PropertyPath("id"), new Key(lookup, ArrayIndexers.NoIndexers), DateTimeOffset.UtcNow);
+        _future = new(ProjectionFutureId.New(), _projection.Identifier, _event, _parentPath, _childPath, new PropertyPath("grandchildId"), new PropertyPath("id"), new Key(lookup, ArrayIndexers.NoIndexers), DateTimeOffset.UtcNow) { EventSequenceId = EventSequenceId.Log };
         _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         _tracker.HasPending = true;
     }
