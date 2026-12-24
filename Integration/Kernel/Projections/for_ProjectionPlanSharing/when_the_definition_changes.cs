@@ -52,11 +52,11 @@ public class when_the_definition_changes(context context) : Given<context>(conte
         public int Plans { get; private set; }
         public bool AppliedInEveryNamespace => Namespaces.All(@namespace => Changed[@namespace].Summary == LabelIn(@namespace));
         public bool ReplayedEveryNamespace => Namespaces.All(@namespace => Replayed[@namespace].Summary == LabelIn(@namespace));
-        public string[] NamespacesWithoutExactlyOneMoreLine => [.. Namespaces
+        public IEnumerable<string> NamespacesWithoutExactlyOneMoreLine => [.. Namespaces
             .Where(@namespace => Live[@namespace].Lines.Count() != LinesIn(@namespace) + 1)
             .Select(@namespace => $"{@namespace}: {Live[@namespace].Lines.Count()} lines, expected {LinesIn(@namespace) + 1}")];
 
-        public string[] NamespacesHoldingLinesOfAnother => [.. Namespaces
+        public IEnumerable<string> NamespacesHoldingLinesOfAnother => [.. Namespaces
             .Select(@namespace => (Namespace: @namespace, Foreign: Live[@namespace].Lines.Select(line => line.Sku).Where(sku => !sku.StartsWith(@namespace, StringComparison.Ordinal)).ToArray()))
             .Where(seen => seen.Foreign.Length > 0)
             .Select(seen => $"{seen.Namespace}: {string.Join(", ", seen.Foreign)}")];
