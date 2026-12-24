@@ -4,14 +4,11 @@
 using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_ObserverDefinitionChangeRows;
 
 public class when_persisting_rows : DefinitionChangeRowsContract, IDisposable
 {
-    static readonly ServiceProvider _services = new ServiceCollection().BuildServiceProvider();
-
     SqliteConnection _connection;
     string _connectionString;
 
@@ -37,5 +34,5 @@ public class when_persisting_rows : DefinitionChangeRowsContract, IDisposable
     /// many contexts, so an uncached provider would rebuild the model for every context, and building the options the
     /// way the kernel does reuses its cached provider instead of adding one more towards EF's limit of twenty.
     /// </summary>
-    NamespaceDbContext CreateContext() => new(Database.BuildOptions<NamespaceDbContext>(_services, _connectionString));
+    NamespaceDbContext CreateContext() => new(SpecDbContextOptions.Kernel<NamespaceDbContext>(_connectionString));
 }

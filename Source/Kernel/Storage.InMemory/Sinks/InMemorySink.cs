@@ -448,7 +448,6 @@ public partial class InMemorySink(
                 var wrote = false;
                 var applied = ExactlyOnceApplication.ApplyOnce(
                     new LockedPositions(AppliedPositions),
-                    readModel.Identifier,
                     PartitionOf(key, changeset),
                     eventSequenceNumber,
                     () =>
@@ -605,6 +604,7 @@ public partial class InMemorySink(
     /// <summary>
     /// Compares composite dictionaries structurally and other values by equality or text.
     /// A composite dictionary never matches a non-dictionary value, including JSON text.
+    /// Times match only when they are equal, because their text leaves out seconds or fractions.
     /// </summary>
     /// <param name="value">The stored value.</param>
     /// <param name="targetValue">The value to look for.</param>
@@ -619,6 +619,7 @@ public partial class InMemorySink(
         }
 
         return targetValue is not IDictionary<string, object?> &&
-            (value.Equals(targetValue) || value.ToString() == targetValue.ToString());
+            (value.Equals(targetValue) ||
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, TimeValues.Ticks)));
     }
 }

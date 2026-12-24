@@ -730,6 +730,15 @@ public partial class Observer(
             return;
         }
 
+        if (!_subscription.IsSubscribed && OwesPromotion)
+        {
+            // Nobody holds the observer until the owed promotion runs, and unsubscribing would forget every standby. The
+            // promotion unsubscribes the observer itself when no standby is left (#7151).
+            LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
+            DropSupersededRegistration(connectionId);
+            return;
+        }
+
         LogClientDisconnected(connectionId, "unsubscribing");
         await Unsubscribe();
     }
@@ -1024,7 +1033,12 @@ public partial class Observer(
             }
             else if (reason.ReasonCode != DeactivationReasonCode.ShuttingDown && !IsReleasedAsIdle && !keepsSubscription)
             {
-                ForgetDurableSubscription();
+                // An observer that still owes itself to a standby keeps the record that names it for the next activation.
+                if (!OwesPromotion || _subscription.IsSubscribed)
+                {
+                    ForgetDurableSubscription();
+                }
+
                 await TransitionTo<Disconnected>();
                 await PersistForgottenDurableSubscription();
                 await base.OnDeactivateAsync(reason, cancellationToken);

@@ -37,7 +37,11 @@ public interface IEventPublicationStorage
     /// <param name="events">The validated and protected events to append.</param>
     /// <returns>The appended events, a slot collision, or existing identity receipts. A failure writes none of the batch.</returns>
     /// <exception cref="EventsNotCommitted">The provider proved nothing from the attempt was committed.</exception>
-    /// <remarks>Other exceptions may have an unknown commit outcome and must not be treated as proof of absence.</remarks>
+    /// <remarks>
+    /// A provider must look up the idempotency keys before it reports a taken sequence number: when both apply,
+    /// it returns the existing identity receipts. The kernel relies on that order to recognize its own events.
+    /// Other exceptions may have an unknown commit outcome and must not be treated as proof of absence.
+    /// </remarks>
     Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendManyWithIdentities(IEnumerable<EventToAppendToStorage> events);
 
     /// <summary>

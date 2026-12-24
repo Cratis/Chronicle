@@ -112,14 +112,15 @@ public sealed partial class UniqueConstraintsStorageV2
         var failure = await CheckAuthority(definition.Name, expected, cancellationToken);
         if (failure is not null) return Outcome(failure);
         var table = await _schema.Resolve(Binding(definition), create, cancellationToken);
-        await using var context = _schema.Context(table, definition.Mode);
-        await using var transaction = await V2Transactions.Begin(context, cancellationToken);
-        failure = await Fence(context, definition.Name, expected, cancellationToken);
-        if (failure is not null) return Outcome(failure);
-        if (table is not null) failure = await write(context);
-        if (failure is not null) return Outcome(failure);
-        cancellationToken.ThrowIfCancellationRequested();
-        await transaction.CommitAsync(CancellationToken.None);
-        return Outcome(null);
+        return await V2Transactions.Run(() => _schema.Context(table, definition.Mode), Write, cancellationToken);
+
+        async Task<Result<bool, UniqueConstraintWriteFailure>> Write(V2DbContext context, Func<Task> commit, CancellationToken token)
+        {
+            // Every attempt compares the proof again, because the authority can have changed since the previous one.
+            var refusal = await Fence(context, definition.Name, expected, token);
+            if (refusal is null && table is not null) refusal = await write(context);
+            if (refusal is null) await commit();
+            return Outcome(refusal);
+        }
     }
 }
