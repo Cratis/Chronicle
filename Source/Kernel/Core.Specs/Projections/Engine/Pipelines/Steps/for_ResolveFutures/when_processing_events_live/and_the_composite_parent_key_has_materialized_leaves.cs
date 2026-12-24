@@ -25,7 +25,7 @@ public class and_the_composite_parent_key_has_materialized_leaves : given.a_reso
         child.Parent.Returns(_projection);
         child.ChildrenPropertyPath.Returns(_parentPath);
         child.IdentifiedByProperty.Returns(new PropertyPath("id"));
-        var grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored();
+        var grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("grandchildId");
         grandchild.Parent.Returns(child);
         grandchild.Path.Returns(new ProjectionPath("children.grandchildren"));
         grandchild.ChildrenPropertyPath.Returns(_childPath);
@@ -58,7 +58,7 @@ public class and_the_composite_parent_key_has_materialized_leaves : given.a_reso
         _context = _context with { Changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), _event, state) };
         ((IDictionary<string, object?>)_event.Content)["grandchildId"] = "grandchild-key";
         _future = new(ProjectionFutureId.New(), _projection.Identifier, _event, _parentPath, _childPath, new PropertyPath("grandchildId"), new PropertyPath("id"), new Key(lookup, ArrayIndexers.NoIndexers), DateTimeOffset.UtcNow);
-        _projectionFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
+        _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         _tracker.HasPending = true;
     }
 

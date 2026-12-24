@@ -311,6 +311,7 @@ public partial class Observer(
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
     {
         CancelLiveHandoff();
+        DisposeOwedWakeTimer();
         try
         {
             await Deactivate(reason, cancellationToken);
@@ -642,6 +643,7 @@ public partial class Observer(
             logger.Unsubscribed();
         }
 
+        ReleaseOwedWake();
         await CancelWebhookProbe();
         SupersedeRecoveryAfterQuarantine();
         var wasHeldByClient = IsHeldByClient;
@@ -650,7 +652,7 @@ public partial class Observer(
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
         await PauseJobs();
-        await TransitionTo<Disconnected>();
+        await DisconnectAfterStateLeave();
         await PersistForgottenDurableSubscription();
         if (wasHeldByClient) await RecordSeenByClient(force: true);
     }
@@ -716,6 +718,15 @@ public partial class Observer(
             // Served by something that is not a connected client instance (a webhook, for example), so a connection
             // identifier says nothing about it. Only the registration that connection superseded can go.
             LogClientDisconnected(connectionId, "not served by a connected client, dropping any superseded registration");
+            DropSupersededRegistration(connectionId);
+            return;
+        }
+
+        if (!_subscription.IsSubscribed && OwesPromotion)
+        {
+            // Nobody holds the observer until the owed promotion runs, and unsubscribing would forget every standby. The
+            // promotion unsubscribes the observer itself when no standby is left (#7151).
+            LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
             DropSupersededRegistration(connectionId);
             return;
         }
@@ -870,6 +881,8 @@ public partial class Observer(
     /// <inheritdoc/>
     protected override async Task OnBeforeEnteringState(IState<ObserverState> state)
     {
+        // Choreography clears its leaving flag after OnAfterLeavingState returns, not inside that hook.
+        CompleteStateLeave();
         ResetRecoveryFlagsForEntering(state);
         _isQuarantined = state is QuarantinedObserver;
         if (state is BaseObserverState { RunningState: not ObserverRunningState.Active }) InvalidateLagGauge();
@@ -1016,7 +1029,12 @@ public partial class Observer(
             }
             else if (reason.ReasonCode != DeactivationReasonCode.ShuttingDown && !IsReleasedAsIdle && !keepsSubscription)
             {
-                ForgetDurableSubscription();
+                // An observer that still owes itself to a standby keeps the record that names it for the next activation.
+                if (!OwesPromotion || _subscription.IsSubscribed)
+                {
+                    ForgetDurableSubscription();
+                }
+
                 await TransitionTo<Disconnected>();
                 await PersistForgottenDurableSubscription();
                 await base.OnDeactivateAsync(reason, cancellationToken);
@@ -1244,6 +1262,7 @@ public partial class Observer(
         _webhookProbe = null;
         _armWebhookProbe = false;
         _recoverSubscriptionAfterQuarantine = false;
+        ReleaseOwedWake();
         _isPreparingCatchup = false;
         NotePreparationEnded();
         _catchupRecoveryAttempts = 0;

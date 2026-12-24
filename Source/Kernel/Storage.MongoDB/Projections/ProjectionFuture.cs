@@ -33,11 +33,21 @@ public record ProjectionFuture(
     /// <summary>The <see cref="State"/> value of a parked future.</summary>
     public const int ParkedState = 1;
 
+    /// <summary>The <see cref="State"/> value of a pending reference.</summary>
+    internal const int PendingReferenceState = 2;
+
+    /// <summary>The <see cref="State"/> value of a parked reference.</summary>
+    internal const int ParkedReferenceState = 3;
+
     /// <summary>
     /// Gets the full event context. Absent in documents stored before context was preserved.
     /// </summary>
     [BsonIgnoreIfNull]
     public BsonDocument? Context { get; init; }
+
+    /// <summary>Gets the event sequence a reference was read from. Absent for futures that hold their event.</summary>
+    [BsonIgnoreIfNull]
+    public string? EventSequence { get; init; }
 
     /// <summary>Gets the schema-typed key of the awaited parent, when known.</summary>
     [BsonIgnoreIfNull]
@@ -56,4 +66,9 @@ public record ProjectionFuture(
     /// <summary>Gets why the future was parked, when it is parked.</summary>
     [BsonIgnoreIfNull]
     public string? ParkReason { get; init; }
+
+    /// <summary>Gets whether a <see cref="State"/> value belongs to a future stored as a reference.</summary>
+    /// <param name="state">The stored state.</param>
+    /// <returns>True for a pending or parked reference.</returns>
+    internal static bool IsReference(int? state) => state is PendingReferenceState or ParkedReferenceState;
 }

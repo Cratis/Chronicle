@@ -168,12 +168,20 @@ public class EventGenerationRelease(
             ? filled
             : established with { Content = filled.Content, Context = established.Context with { EventType = pin, Hash = EventHash.NotSet } };
 
-        async Task<AppendedEvent> ReleaseContent(AppendedEvent selected) => contentDelivery.Audience switch
+        async Task<AppendedEvent> ReleaseContent(AppendedEvent selected)
         {
-            Audience.Forwarding => await eventCompliance.ReleaseStrict(selected, schema),
-            Audience.OutsideKernel => (await eventCompliance.ReleaseForDelivery([selected], contentDelivery.Schemas)).Single(),
-            _ => await eventCompliance.Release(selected, schema)
-        };
+            if (StoredFutureReleaseScope.IsActive)
+            {
+                return await eventCompliance.ReleaseReportingErasure(selected, schema);
+            }
+
+            return contentDelivery.Audience switch
+            {
+                Audience.Forwarding => await eventCompliance.ReleaseStrict(selected, schema),
+                Audience.OutsideKernel => (await eventCompliance.ReleaseForDelivery([selected], contentDelivery.Schemas)).Single(),
+                _ => await eventCompliance.Release(selected, schema)
+            };
+        }
     }
 
     async Task<AppendedEvent> ReleaseMigrated(AppendedEvent @event, AppendedEvent deliverySource, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, ProtectedEventTypeMigrations protectedMigrations)

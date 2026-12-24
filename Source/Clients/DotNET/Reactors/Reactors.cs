@@ -1100,7 +1100,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 {
                     if (!IsEnded(cancellationToken))
                     {
-                        _logger.ReactorDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
+                        _logger.ReactorDeliveryRejected(handler.Id, partition ?? events.Partition ?? string.Empty, rejection);
                         _dispatcher.Reject(events, rejection, result => messages.Publish(new(new(result))));
                     }
                     return Task.CompletedTask;

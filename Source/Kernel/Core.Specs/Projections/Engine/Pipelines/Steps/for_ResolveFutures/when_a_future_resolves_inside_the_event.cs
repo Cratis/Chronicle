@@ -16,5 +16,5 @@ public class when_a_future_resolves_inside_the_event : given.a_resolve_futures_s
     [Fact] void should_not_keep_a_stale_list() => _tracker.Futures.ShouldBeEmpty();
     [Fact] void should_not_keep_converted_events_for_the_resolved_future() => _tracker.Converted.ShouldBeEmpty();
     [Fact] void should_no_longer_be_pending() => _tracker.HasPending.ShouldBeFalse();
-    [Fact] async Task should_have_resolved_it_in_the_grain() => (await _grain.GetFutures()).ShouldBeEmpty();
+    [Fact] async Task should_have_resolved_it_in_the_grain() => (await _grain.GetFuturesWithReferences()).ShouldBeEmpty();
 }

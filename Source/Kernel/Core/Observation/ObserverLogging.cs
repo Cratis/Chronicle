@@ -34,7 +34,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Stored webhook target rejected by current policy; observer remains quarantined: {Reason}")]
     internal static partial void StoredWebhookTargetRejected(this ILogger<Observer> logger, string reason);
 
-    [LoggerMessage(LogLevel.Warning, "Observer may have skipped {Count} event(s) of partition {Partition}, first at sequence number {EventSequenceNumber} ({Reason}); its position is {NextEventSequenceNumber}. This is a suspicion, not proof: investigate and consider replaying the partition")]
+    [LoggerMessage(LogLevel.Warning, "Observer may have skipped {Count} event(s) of partition {Partition}, first at sequence number {EventSequenceNumber} ({Reason}); its position is {NextEventSequenceNumber}. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it")]
     internal static partial void SuspectedSkippedEvents(this ILogger<Observer> logger, int count, Key partition, EventSequenceNumber eventSequenceNumber, SuspectedSkipReason reason, EventSequenceNumber nextEventSequenceNumber);
 
     [LoggerMessage(LogLevel.Warning, "{Count} further suspected-skip warnings were not logged in the last {Seconds} seconds")]

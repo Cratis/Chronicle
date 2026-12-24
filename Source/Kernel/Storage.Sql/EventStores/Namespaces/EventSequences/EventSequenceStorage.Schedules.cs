@@ -19,6 +19,9 @@ public partial class EventSequenceStorage
         var delivering = new List<string>();
         var appended = await AppendBatch(events, false, async context =>
         {
+            // The execution strategy can run this again after a transient failure.
+            results.Clear();
+            delivering.Clear();
             foreach (var schedule in schedules)
             {
                 var result = await ScheduledAppendsStorage<EventSequenceDbContext>.ScheduleWithin(context, schedule);

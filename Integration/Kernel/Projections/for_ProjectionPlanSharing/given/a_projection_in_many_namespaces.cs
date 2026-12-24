@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -76,30 +77,96 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
     /// <param name="namespace">The namespace to read in.</param>
     /// <param name="condition">The condition the read model must satisfy.</param>
     /// <param name="orderId">The order to read.</param>
-    /// <returns>The read model, or the last one seen when the condition never held.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when no read model was ever read.</exception>
-    protected async Task<SharedOrder> WaitForOrder(string @namespace, Func<SharedOrder, bool> condition, string orderId = OrderId)
+    /// <param name="appendedSequenceNumber">The sequence number of the append the wait follows; leave it out when the wait follows no single append, such as after a replay.</param>
+    /// <returns>The read model satisfying the condition.</returns>
+    /// <exception cref="ReadModelDidNotSatisfyCondition">The condition did not hold within the deadline.</exception>
+    protected async Task<SharedOrder> WaitForOrder(string @namespace, Func<SharedOrder, bool> condition, string orderId = OrderId, Cratis.Chronicle.Events.EventSequenceNumber? appendedSequenceNumber = null)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+        var pollInterval = TimeSpan.FromMilliseconds(250);
+        var timeout = TimeSpan.FromSeconds(60);
+        var elapsed = Stopwatch.StartNew();
+        using var deadline = new CancellationTokenSource(timeout);
         SharedOrder? last = null;
         Exception? notProjectedYet = null;
-        while (DateTime.UtcNow < deadline)
+        var projection = "unavailable before deadline";
+        while (WithinDeadline())
         {
+            SharedOrder? candidate = null;
             try
             {
-                last = await _stores[@namespace].ReadModels.GetInstanceById<SharedOrder>(orderId);
-                if (last is not null && condition(last)) return last;
+                candidate = await WaitForRead(_stores[@namespace].ReadModels.GetInstanceById<SharedOrder>(orderId), deadline.Token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                break;
             }
             catch (Exception exception)
             {
                 notProjectedYet = exception;
             }
 
-            // Task.Delay: poll interval while waiting for the projection to catch up, bounded by the deadline.
-            await Task.Delay(250);
+            if (!WithinDeadline()) break;
+            if (candidate is not null)
+            {
+                last = candidate;
+                if (condition(candidate) && WithinDeadline()) return candidate;
+            }
+
+            if (!WithinDeadline()) break;
+            if (timeout - elapsed.Elapsed <= pollInterval)
+            {
+                // No further poll is due before the deadline. Use only what remains for diagnostics.
+                var description = await DescribeProjectionIn(@namespace, deadline.Token);
+                if (WithinDeadline()) projection = description;
+                break;
+            }
+
+            try
+            {
+                // Task.Delay: poll interval while waiting for the projection to catch up, bounded by the deadline.
+                await Task.Delay(pollInterval, deadline.Token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                break;
+            }
         }
 
-        return last ?? throw new InvalidOperationException("The read model was never projected.", notProjectedYet);
+        throw new ReadModelDidNotSatisfyCondition(@namespace, orderId, appendedSequenceNumber, last, projection, notProjectedYet);
+
+        bool WithinDeadline() => elapsed.Elapsed < timeout && !deadline.IsCancellationRequested;
+    }
+
+    static async Task<T> WaitForRead<T>(Task<T> read, CancellationToken deadline)
+    {
+        try
+        {
+            return await read.WaitAsync(deadline);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            // WaitAsync ends the wait, not the client read. Observe any eventual fault from the abandoned read.
+            _ = read.ContinueWith(static task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    async Task<string> DescribeProjectionIn(string @namespace, CancellationToken deadline)
+    {
+        try
+        {
+            var state = await WaitForRead(_stores[@namespace].Projections.GetStateFor<SharedOrderProjection>(), deadline);
+            var replaying = state.RunningState == Cratis.Chronicle.Observation.ObserverRunningState.Replaying ? "true" : "false";
+            return $"state={state.RunningState} replaying={replaying} next={state.NextEventSequenceNumber.Value} lastHandled={state.LastHandledEventSequenceNumber.Value}";
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            return "unavailable before deadline";
+        }
+        catch (Exception exception)
+        {
+            return $"unavailable ({exception.GetType().Name})";
+        }
     }
 
     protected static bool IsComplete(SharedOrder order, string @namespace) =>
@@ -165,7 +232,7 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
         await first.RegisterAll();
         (await first.WaitForRegistration(TimeSpan.FromSeconds(30))).IsSuccess.ShouldBeTrue();
 
-        // Each namespace comes into existence through its first append, before the projection is registered.
+        // The projection is already registered when each namespace gets its first events.
         foreach (var @namespace in Namespaces)
         {
             (await _stores[@namespace].EventLog.Append(CustomerId, new SharedCustomerRegistered(CustomerNameIn(@namespace)))).IsSuccess.ShouldBeTrue();
@@ -181,12 +248,7 @@ public class a_projection_in_many_namespaces(ProjectionPlanSharingFixture fixtur
 
         foreach (var @namespace in Namespaces)
         {
-            var order = await WaitForOrder(@namespace, candidate => IsComplete(candidate, @namespace));
-            order.ShouldNotBeNull();
-            if (!IsComplete(order, @namespace))
-            {
-                throw new InvalidOperationException($"Namespace {@namespace} did not project completely: {System.Text.Json.JsonSerializer.Serialize(order)}");
-            }
+            await WaitForOrder(@namespace, candidate => IsComplete(candidate, @namespace));
         }
     }
 }

@@ -26,7 +26,7 @@ public class and_a_grandchild_arrives_before_its_parent : given.a_resolve_future
         _child.Parent.Returns(_projection);
         _child.ChildrenPropertyPath.Returns(new PropertyPath("children"));
         _child.IdentifiedByProperty.Returns(new PropertyPath("childId"));
-        _grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored();
+        _grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("grandchildId");
         _grandchild.Parent.Returns(_child);
         _grandchild.Path.Returns(new ProjectionPath("children.grandchildren"));
         _grandchild.ChildrenPropertyPath.Returns(new PropertyPath("children.grandchildren"));
@@ -50,7 +50,7 @@ public class and_a_grandchild_arrives_before_its_parent : given.a_resolve_future
             new PropertyPath("childId"),
             new Key("parent-key", ArrayIndexers.NoIndexers),
             DateTimeOffset.UtcNow);
-        _projectionFutures.GetFutures().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
+        _projectionFutures.GetFuturesWithReferences().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
         _projectionFutures.ResolveFuture(_future.Id).Returns(_ =>
         {
             _resolved = true;

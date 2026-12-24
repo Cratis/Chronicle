@@ -103,6 +103,16 @@ reservation. Until every node is updated, the cluster-wide reservation is theref
 node still applies its own local connection ownership. Once the last older node is replaced, the
 reservation covers every connection. No action is needed beyond completing the rollout.
 
+## Projection futures
+
+During a mixed-version upgrade, deferred projection events still use the old format, which can retain released `[PII]` and `[Encrypted]` values. New projection futures start using event references only after every active silo reports a release at or above the projection-future compatibility floor. The silos can run different releases, so later rolling upgrades keep using references. The release does not rewrite existing futures, and you can upgrade one node at a time.
+
+Once the cluster stores a reference, do not downgrade below the floor while references are pending or parked. An older release cannot resolve them. If a downgrade leaves references unresolved, upgrade the full cluster again or replay the affected projection on the older release to rebuild its state from the event sequence.
+
+Do not start a node with an older release after the whole cluster has been upgraded, because that is a downgrade too. While the older node is active, the other nodes store new projection futures in the old format again. They still resolve the references that are already stored, but the older node does not see them. If the older node handles the parent event, the waiting child is added at the next event for that read model on an upgraded node, or when the projection is replayed.
+
+Chronicle reads the referenced event again when it resolves a reference. If the event cannot be found, or the projection has moved to another event sequence since the reference was stored, the reference stays pending and Chronicle logs a warning with the future, its sequence number and the projection. After a failed read, Chronicle tries again when an event that can create the parent arrives, or when an event arrives a minute or more after the failed read. If the read failed while Chronicle handled an event that can create the parent, it tries again on the next event. A reference to a redacted event is removed.
+
 ## Know what a starting node does
 
 Every node runs the same startup sequence. In the default `SchemaMode=Migrate` mode, `ClusterDbContextMigrator` prepares the cluster database before the node joins, including the membership table used by SQL clustering.

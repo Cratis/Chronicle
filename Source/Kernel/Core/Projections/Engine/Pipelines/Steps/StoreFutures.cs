@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Releases;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
@@ -39,6 +41,9 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
         _logger = logger;
     }
 
+    /// <summary>Gets the release observations used to gate references.</summary>
+    internal IClusterReleases? ClusterReleases { get; init; }
+
     /// <inheritdoc/>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
     {
@@ -50,11 +55,25 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
         using var logScope = _logger.BeginFuturesScope(context.Event.Context, projection.Identifier);
 
         // Store any deferred futures that were created during processing
-        foreach (var future in context.DeferredFutures)
+        var useReferences = ProjectionFutureReferenceFloor.IsReached(ClusterReleases);
+        foreach (var deferred in context.DeferredFutures)
         {
-            var pending = projection.GenerationDelivery == EventGenerationDelivery.Pinned
-                ? await _projectionFutures.AddPinnedFuture(future)
-                : await _projectionFutures.AddFuture(future);
+            // A replay after a revision defers the same event again under the future already stored for it.
+            _futuresTracker.View.DropAttempts(deferred.Event.Context.SequenceNumber);
+            var payload = deferred with { EventSequenceId = projection.EventSequenceId };
+            var future = useReferences ? ProjectionFutureReference.From(deferred, projection.EventSequenceId) : payload;
+            int pending;
+            try
+            {
+                pending = await Add(projection, future);
+            }
+            catch (ProjectionFutureReferencesNotSupportedByCluster)
+            {
+                // The grain's silo has seen a membership change this one has not. Use the form of a mixed cluster.
+                useReferences = false;
+                pending = await Add(projection, payload);
+            }
+
             if (pending > 0)
             {
                 _futuresTracker.HasPending = true;
@@ -64,4 +83,9 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
 
         return context;
     }
+
+    Task<int> Add(IProjection projection, ProjectionFuture future) =>
+        projection.GenerationDelivery == EventGenerationDelivery.Pinned
+            ? _projectionFutures.AddPinnedFuture(future)
+            : _projectionFutures.AddFuture(future);
 }

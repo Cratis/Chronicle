@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.StateMachines;
+using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
@@ -31,6 +32,8 @@ public partial class Observer
     /// </remarks>
     bool _stateTransitionInProgress;
     bool _leavingState;
+    TaskCompletionSource? _stateLeaveCompletion;
+    TaskCompletionSource? _failedStateLeave;
     bool _recoverSubscriptionAfterLeaving;
     IGrainTimer? _subscriptionRecoveryAfterLeaveTimer;
 
@@ -40,6 +43,8 @@ public partial class Observer
     internal void StateLeaveFailed()
     {
         _leavingState = false;
+        _failedStateLeave = _stateLeaveCompletion;
+        CompleteStateLeave();
         if (!_recoverSubscriptionAfterLeaving) return;
 
         _subscriptionRecoveryAfterLeaveTimer?.Dispose();
@@ -53,6 +58,11 @@ public partial class Observer
     {
         _stateTransitionInProgress = true;
         _leavingState = true;
+        _failedStateLeave = null;
+
+        // Release waiters of a leave that never reached entering; they wait again for this one.
+        CompleteStateLeave();
+        _stateLeaveCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         BeginTransitionHook();
         return Task.CompletedTask;
     }
@@ -63,6 +73,39 @@ public partial class Observer
         _leavingState = false;
         KeepWhatWasRecordedDuringTransitionHook();
         return Task.CompletedTask;
+    }
+
+    void CompleteStateLeave()
+    {
+        var completion = _stateLeaveCompletion;
+        _stateLeaveCompletion = null;
+        completion?.SetResult();
+    }
+
+    async Task DisconnectAfterStateLeave()
+    {
+        const int maxFailedLeaveRetries = 3;
+        for (var retries = 0; ; retries++)
+        {
+            // A catch-up report can interleave with PauseJobs and start leaving. Choreography refuses transitions
+            // during a leave, so wait for each outstanding leave before asking to disconnect.
+            while (_stateLeaveCompletion is { } leave)
+            {
+                await leave.Task;
+            }
+
+            var failedLeave = _failedStateLeave;
+            try
+            {
+                await TransitionTo<Disconnected>();
+                return;
+            }
+            catch (TransitioningDuringOnLeaveIsNotSupported) when (failedLeave is not null && failedLeave == _failedStateLeave && retries < maxFailedLeaveRetries)
+            {
+                // The failed hook signalled its waiter before Choreography unwound the transition.
+                await Task.Yield();
+            }
+        }
     }
 
     Task RecoverSubscriptionAfterFailedLeave(CancellationToken cancellationToken)

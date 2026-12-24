@@ -12,6 +12,7 @@ internal struct ObserverRunAccumulator
     readonly ObserverRunPreparationContext _context;
     ObserverRunBuffer _retained;
     AppendedEvent? _last;
+    AppendedEvent? _lastRetained;
     bool _subscribed;
     bool _sourceMatched;
     bool _streamMatched;
@@ -32,7 +33,7 @@ internal struct ObserverRunAccumulator
         _applicable = AllDimensionsMatch();
     }
 
-    /// <summary>Updates the tail and applicability flags and retains a cursor-eligible event.</summary>
+    /// <summary>Updates the tail and applicability flags and retains a cursor-eligible event once.</summary>
     /// <param name="appendedEvent">The next original event in input order.</param>
     internal void Observe(AppendedEvent appendedEvent)
     {
@@ -42,9 +43,12 @@ internal struct ObserverRunAccumulator
             ObserveApplicability(appendedEvent);
         }
 
-        if (appendedEvent.Context.SequenceNumber >= _context.NextEventSequenceNumber)
+        // The same event can be queued twice before a delivery. The run is in sequence order, so copies are next to each other.
+        var sequenceNumber = appendedEvent.Context.SequenceNumber;
+        if (sequenceNumber >= _context.NextEventSequenceNumber && _lastRetained?.Context.SequenceNumber != sequenceNumber)
         {
             _retained.Add(appendedEvent);
+            _lastRetained = appendedEvent;
         }
     }
 

@@ -8,8 +8,10 @@ using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Orleans.Providers;
 
 namespace Cratis.Chronicle.Projections;
@@ -18,13 +20,13 @@ namespace Cratis.Chronicle.Projections;
 /// Represents an implementation of <see cref="IProjectionFutures"/>.
 /// </summary>
 /// <param name="metrics">The futures metrics recorder.</param>
+/// <param name="logger">The logger.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ProjectionFutures)]
-public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain<ProjectionFuturesState>, IProjectionFutures
+public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null, ILogger<ProjectionFutures>? logger = null) : Grain<ProjectionFuturesState>, IProjectionFutures
 {
     readonly Guid _activation = Guid.NewGuid();
     readonly Dictionary<ProjectionFutureId, ProjectionFuture> _byId = [];
-    readonly Dictionary<EventSequenceNumber, int> _bySequence = [];
-    readonly Dictionary<(EventSequenceNumber SequenceNumber, EventType EventType), int> _bySequenceAndType = [];
+    readonly Dictionary<EventSequenceNumber, List<ProjectionFuture>> _bySequenceNumber = [];
     ProjectionFuturesKey? _metricsKey;
     IList<ProjectionFuture>? _indexed;
     int _indexedCount;
@@ -34,6 +36,10 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetFutures() =>
+        Task.FromResult<IEnumerable<ProjectionFuture>>(FuturesWithoutReferences());
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<ProjectionFuture>> GetFuturesWithReferences() =>
         Task.FromResult<IEnumerable<ProjectionFuture>>(State.Futures);
 
     /// <inheritdoc/>
@@ -62,25 +68,36 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
             _version++;
         }
 
-        return State.Futures
-            .Where(future => future.ParentPath.Path == parentPath.Path &&
-                KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value))
+        return FuturesWithoutReferences()
+            .Where(future => future.ParentPath.Path == parentPath.Path && KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value))
             .ToArray();
     }
 
     /// <inheritdoc/>
-    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known)
+    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known) =>
+        Task.FromResult(SnapshotIfChanged(known, FuturesWithoutReferences()));
+
+    /// <inheritdoc/>
+    public Task<ProjectionFuturesSnapshot> GetFuturesWithReferencesIfChanged(ProjectionFuturesStamp? known) =>
+        Task.FromResult(SnapshotIfChanged(known, State.Futures));
+
+    /// <inheritdoc/>
+    public Task<int> AddFuture(ProjectionFuture future) => AddFutureWithEvent(future, pinned: false);
+
+    /// <inheritdoc/>
+    public Task<int> AddPinnedFuture(ProjectionFuture future) => AddFutureWithEvent(future, pinned: true);
+
+    /// <inheritdoc/>
+    public async Task<int> AddFutureReference(ProjectionFuture future, bool pinned)
     {
-        var stamp = new ProjectionFuturesStamp(_activation, _version);
-        var futures = stamp == known ? null : (IEnumerable<ProjectionFuture>)State.Futures;
-        return Task.FromResult(new ProjectionFuturesSnapshot(stamp, futures, State.Futures.Count));
+        if (!ProjectionFutureReferenceFloor.IsReached(ServiceProvider.GetService<IClusterReleases>()))
+        {
+            // A membership change between the writer and this grain must not persist a reference below the floor.
+            throw new ProjectionFutureReferencesNotSupportedByCluster();
+        }
+
+        return await Add(future, pinned);
     }
-
-    /// <inheritdoc/>
-    public Task<int> AddFuture(ProjectionFuture future) => AddFuture(future, pinned: false);
-
-    /// <inheritdoc/>
-    public Task<int> AddPinnedFuture(ProjectionFuture future) => AddFuture(future, pinned: true);
 
     /// <inheritdoc/>
     public async Task ResolveFuture(ProjectionFutureId futureId)
@@ -131,35 +148,62 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         }
     };
 
-    static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
-        where TKey : notnull
+    /// <summary>
+    /// Checks whether two futures with the same sequence number can be for the same event. The form that holds its event does not
+    /// persist its sequence, so such a future without one counts as the same event, as it did before references existed.
+    /// </summary>
+    /// <param name="left">The first future.</param>
+    /// <param name="right">The second future.</param>
+    /// <returns>True when the sequences are equal or one of them is not known; otherwise false.</returns>
+    static bool CanBeFromSameSequence(ProjectionFuture left, ProjectionFuture right) =>
+        (left.EventSequenceId is null && !left.IsReference) ||
+        (right.EventSequenceId is null && !right.IsReference) ||
+        left.EventSequenceId == right.EventSequenceId;
+
+    /// <summary>
+    /// Checks whether a held future without a known sequence is for another event than one with the same sequence number and a known
+    /// sequence. A sequence number is one event within a sequence, so the held future is then from a sequence the projection has left.
+    /// </summary>
+    /// <remarks>
+    /// The time the event occurred is not compared: a reference does not carry it, and storage can change its precision.
+    /// </remarks>
+    /// <param name="held">The future that is held.</param>
+    /// <param name="incoming">The future to add.</param>
+    /// <returns>True when the event type or the event source shows that the events differ; otherwise false.</returns>
+    static bool IsFromPreviousSequence(ProjectionFuture held, ProjectionFuture incoming) =>
+        held.EventSequenceId is null &&
+        !held.IsReference &&
+        incoming.EventSequenceId is not null &&
+        (held.Event.Context.EventType.Id != incoming.Event.Context.EventType.Id ||
+         held.Event.Context.EventSourceId != incoming.Event.Context.EventSourceId);
+
+    async Task<int> AddFutureWithEvent(ProjectionFuture future, bool pinned)
     {
-        if (!counts.TryGetValue(key, out var count))
+        if (future.IsReference)
         {
-            return;
+            // A caller of these methods can be a silo that would not get the reference back.
+            throw new ProjectionFutureReferencesNotSupportedByCluster();
         }
 
-        if (count <= 1)
-        {
-            counts.Remove(key);
-            return;
-        }
-
-        counts[key] = count - 1;
+        return await Add(future, pinned);
     }
 
-    async Task<int> AddFuture(ProjectionFuture future, bool pinned)
+    async Task<int> Add(ProjectionFuture future, bool pinned)
     {
         EnsureIndexes();
-        var sequenceNumber = future.Event.Context.SequenceNumber;
-        var isDuplicate = pinned
-            ? _bySequenceAndType.ContainsKey((sequenceNumber, future.Event.Context.EventType))
-            : _bySequence.ContainsKey(sequenceNumber);
-        if (isDuplicate)
+        var fromPreviousSequence = HeldFromPreviousSequence(future);
+        if (!IsDuplicate(future, pinned))
         {
-            return State.Futures.Count;
+            await Store(future);
         }
 
+        // Only after the new future is stored, so that a failure in between leaves both.
+        await RemoveFromPreviousSequence(fromPreviousSequence);
+        return State.Futures.Count;
+    }
+
+    async Task Store(ProjectionFuture future)
+    {
         var previousState = State;
         State.AddedFutures.Add(future);
         try
@@ -180,7 +224,42 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         }
 
         Record(static (recorder, key, futures) => recorder.Stored(key, futures));
-        return State.Futures.Count;
+    }
+
+    async Task RemoveFromPreviousSequence(IEnumerable<ProjectionFuture> futures)
+    {
+        foreach (var future in futures)
+        {
+            try
+            {
+                await ResolveFuture(future.Id);
+            }
+            catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+            {
+                // It no longer hides the new future, and it is removed when the event is deferred again.
+                logger?.FailedToRemoveFutureFromPreviousSequence(exception.GetType().Name, future.Id, future.Event.Context.SequenceNumber, future.ProjectionId);
+            }
+        }
+    }
+
+    ProjectionFuture[] HeldFromPreviousSequence(ProjectionFuture future) =>
+        _bySequenceNumber.TryGetValue(future.Event.Context.SequenceNumber, out var existing)
+            ? existing.Where(held => IsFromPreviousSequence(held, future)).ToArray()
+            : [];
+
+    bool IsDuplicate(ProjectionFuture future, bool pinned) =>
+        _bySequenceNumber.TryGetValue(future.Event.Context.SequenceNumber, out var existing) &&
+        existing.Exists(other =>
+            (!pinned || other.Event.Context.EventType == future.Event.Context.EventType) &&
+            CanBeFromSameSequence(other, future) &&
+            !IsFromPreviousSequence(other, future));
+
+    ProjectionFuture[] FuturesWithoutReferences() => State.Futures.Where(future => !future.IsReference).ToArray();
+
+    ProjectionFuturesSnapshot SnapshotIfChanged(ProjectionFuturesStamp? known, IEnumerable<ProjectionFuture> futures)
+    {
+        var stamp = new ProjectionFuturesStamp(_activation, _version);
+        return new(stamp, stamp == known ? null : futures, futures.Count());
     }
 
     void EnsureIndexes()
@@ -191,8 +270,7 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         }
 
         _byId.Clear();
-        _bySequence.Clear();
-        _bySequenceAndType.Clear();
+        _bySequenceNumber.Clear();
         foreach (var future in State.Futures)
         {
             AddToIndexes(future);
@@ -211,18 +289,30 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
     void Unindex(ProjectionFuture future)
     {
         _byId.Remove(future.Id);
-        Decrement(_bySequence, future.Event.Context.SequenceNumber);
-        Decrement(_bySequenceAndType, (future.Event.Context.SequenceNumber, future.Event.Context.EventType));
+        var sequenceNumber = future.Event.Context.SequenceNumber;
+        if (_bySequenceNumber.TryGetValue(sequenceNumber, out var futures))
+        {
+            futures.Remove(future);
+            if (futures.Count == 0)
+            {
+                _bySequenceNumber.Remove(sequenceNumber);
+            }
+        }
+
         _indexedCount = State.Futures.Count;
     }
 
     void AddToIndexes(ProjectionFuture future)
     {
         _byId.TryAdd(future.Id, future);
-        var context = future.Event.Context;
-        _bySequence[context.SequenceNumber] = _bySequence.GetValueOrDefault(context.SequenceNumber) + 1;
-        var pair = (context.SequenceNumber, context.EventType);
-        _bySequenceAndType[pair] = _bySequenceAndType.GetValueOrDefault(pair) + 1;
+        var sequenceNumber = future.Event.Context.SequenceNumber;
+        if (!_bySequenceNumber.TryGetValue(sequenceNumber, out var futures))
+        {
+            futures = [];
+            _bySequenceNumber[sequenceNumber] = futures;
+        }
+
+        futures.Add(future);
     }
 
     void Record(Action<ProjectionFuturesMetrics, ProjectionFuturesKey, IEnumerable<ProjectionFuture>> record)

@@ -4,6 +4,7 @@
 using System.Runtime.ExceptionServices;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Compliance;
@@ -137,7 +138,9 @@ public class PIICompliancePropertyValueHandler(
 
     /// <inheritdoc/>
     public Task<(JsonNode Value, bool IsErased)> ReleaseReportingErasure(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
-        ReleaseValue(value, encrypted => ReleaseEncrypted((eventStore, eventStoreNamespace, identifier), encrypted, false), async () => await ReleaseKeys.GetErasureForRelease(encryptionKeyStore, eventStore, eventStoreNamespace, identifier) is not null);
+        StoredFutureReleaseScope.IsActive
+            ? ReleaseReportingVerifiedErasure(eventStore, eventStoreNamespace, identifier, value)
+            : ReleaseValue(value, encrypted => ReleaseEncrypted((eventStore, eventStoreNamespace, identifier), encrypted, false), async () => await ReleaseKeys.GetErasureForRelease(encryptionKeyStore, eventStore, eventStoreNamespace, identifier) is not null);
 
     /// <inheritdoc/>
     public async Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
@@ -156,6 +159,14 @@ public class PIICompliancePropertyValueHandler(
             ExceptionDispatchInfo.Throw(original);
             throw;
         }
+    }
+
+    async Task<(JsonNode Value, bool IsErased)> ReleaseReportingVerifiedErasure(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value)
+    {
+        var released = await ReleaseWithStatus(eventStore, eventStoreNamespace, identifier, value);
+        return released.Status == ProtectedValueReleaseStatus.Erased
+            ? (JsonValue.Create(string.Empty), true)
+            : (released.Value, false);
     }
 
     Task<JsonNode?> ReleaseEncrypted((EventStoreName Store, EventStoreNamespaceName Namespace, EncryptionKeyIdentifier Identifier) address, byte[] encrypted, bool emptyOnUnavailable)

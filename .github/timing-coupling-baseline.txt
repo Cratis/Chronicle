@@ -67,6 +67,7 @@
 3 Integration/Kernel/for_DormantObserver/when_an_event_is_appended_while_dormant/and_the_observer_has_been_released.cs  # waits that a dormant observer stays dormant and a woken one handles nothing more; there is no event that says nothing happened
 2 Integration/Kernel/for_DormantObserver/when_an_event_store_subscription_is_dormant/and_an_event_is_appended_to_the_source.cs  # polling intervals while waiting for the subscription observer to be released and the event to be forwarded, bounded by a deadline
 2 Integration/Kernel/for_DormantObserver/when_the_safety_net_runs/and_one_observer_is_behind.cs  # polling interval while waiting for the safety net to wake the observer, and a wait over a periodic pass that has no completion signal
+1 Integration/Kernel/for_DormantObserver/when_waking_to_a_stopped_catch_up/and_the_gap_is_too_large_to_resume_from_the_cursor.cs  # waits that a woken observer handles no event twice; there is no event to await for an absence
 1 Integration/Kernel/for_JobsManager/given/TheJobStep.cs  # knob
 1 Integration/Kernel/for_Observer/given/a_namespace_with_observers_behind_a_cap.cs  # polling interval while waiting for the observers to reach a condition, bounded by a deadline
 2 Integration/Kernel/for_Observer/given/a_quarantined_reactor.cs  # polling intervals while waiting for jobs and observer state, bounded by a deadline
@@ -130,7 +131,7 @@
 1 Source/Kernel/Storage.MongoDB.Specs/Sinks/for_Sink/when_replay_names_belong_to_another_read_model.cs  # interleave: Task.Yield keeps the ownership read pending so a concurrent flush runs inside it
 1 Source/Kernel/Storage.Specs/EventTypes/for_EventTypeRegistry/when_reading/the_same_unloaded_event_store_from_many_readers.cs  # interleave: lets every reader start before the load completes
 1 Source/Kernel/Storage.Sql.Specs/EventStores/Namespaces/EventSequences/for_EventCursor/given/a_cursor_over_a_context_whose_async_disposal_suspends.cs  # interleave
-1 Source/Kernel/Storage.Sql.Specs/Sinks/SqlServerFixture.cs  # readiness: backoff before retrying a drop while killed sessions roll back
+1 Source/Kernel/Storage.Sql.Specs/Sinks/DatabaseDrop.cs  # readiness: backoff before retrying a drop while killed sessions roll back
 1 Source/Kernel/Storage.Sql.Specs/for_DatabaseSchemaLock/given/two_concurrent_changes.cs  # interleave
 1 Source/Kernel/Storage.Sql.Specs/for_ReadCommittedSnapshotNotEnabled/when_diagnostic_work_is_canceled.cs  # knob: diagnostic double parked until cancellation (infinite delay)
 1 Source/Kernel/Storage.Sql.Specs/for_TableMigrator/when_ensuring_a_table/and_two_kernels_create_it_together.cs  # interleave

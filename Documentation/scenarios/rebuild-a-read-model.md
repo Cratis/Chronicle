@@ -14,7 +14,7 @@ A projection describes how recorded events become a view that the application ca
 This procedure is for a namespace-local projection. Projections with `Global` or `Both` scope reject namespace-local replay because their read-model storage is shared across namespaces. Those views need a coordinated rebuild.
 
 1. Update the projection and register the changed definition. Inspect its observer state before requesting another replay: definition changes can trigger replay automatically, depending on the kernel's definition-evolution policy.
-2. Choose the rebuild scope. Replay the full observer when the mapping change affects the whole view. If only one partition's state needs repair, use [replay-partition](/cli/chronicle/observers/#replay-partition) instead. If existing state is correct and processing only needs to resume after a failure, use [failed-partition recovery](../operations/recover-a-failed-partition) rather than rebuilding it.
+2. Confirm that you need a rebuild. Replay the full observer, even if only one partition's state is wrong. [Replaying one partition](/cli/chronicle/observers/#replay-partition) does not reset the stored read model: wrong values can remain, and events can be applied twice. If existing state is correct and processing only needs to resume after a failure, use [failed-partition recovery](../operations/recover-a-failed-partition) rather than rebuilding it.
 3. Find the observer id and confirm the target event store and namespace. The CLI's [Replay a projection](/cli/scenarios/replay-a-projection/) walks through finding and replaying it. Use the [Cratis CLI](/cli/) to request the full replay:
 
    ```bash
@@ -29,6 +29,8 @@ This procedure is for a namespace-local projection. Projections with `Global` or
 ## Notes
 
 A replay runs asynchronously. Plan what readers should see while the view is being rebuilt. The work includes processing history, so a small current read model can still have a large rebuild behind it.
+
+While Chronicle replaces a MongoDB read model with the rebuilt copy, a read can fail with gRPC `Unavailable` and a `retry-after` trailer in whole seconds. If your client does not retry automatically, wait for the interval before retrying the read, and limit both attempts and total wait time. Do not treat the error as an empty result. An open page observation skips the affected update and waits for the next change.
 
 If a reducer builds the view instead of a projection, identify its observer rather than a projection observer before choosing replay. The same distinction between replaying history and retrying a failed event still applies.
 

@@ -7,7 +7,7 @@ A Cratis Chronicle sink receives the state produced by a projection or reducer a
 
 MongoDB is the default read-model sink; SQL is another storage option. [Graph projections](../projections/graph-projections.mdx) write to graph sinks, described [below](#graph-sinks). Publishing events is a separate target choice, with its own destination rules and replay behavior.
 
-The SQL registration examples are specific to .NET hosting. The Kernel host registers the storage implementation; the client host selects the default read-model sink. These examples do not establish equivalent configuration APIs in other clients.
+The Chronicle Server's storage configuration makes the SQL sink available; the client selects the default read-model sink. The client examples are for .NET and do not establish equivalent configuration APIs in other clients.
 
 ## Target schemas and event publication
 
@@ -174,7 +174,7 @@ see [Exact decimal values](../events/schema-representation#exact-decimal-values)
 
 ### Enabling the SQL Sink
 
-After registering SQL storage in the Kernel host as described under [Prerequisites](#prerequisites), set `DefaultSinkTypeId` in the .NET client host's `ChronicleOptions`:
+After configuring SQL storage as described under [Prerequisites](#prerequisites), set `DefaultSinkTypeId` in the .NET client host's `ChronicleOptions`:
 
 <ChronicleClientTabs snippet="sinks/index/enable-sql-sink" />
 
@@ -192,11 +192,7 @@ Or in `appsettings.json`:
 
 ### Prerequisites
 
-The SQL sink is provided by the `Cratis.Chronicle.Storage.Sql` NuGet package. Add it to your Kernel host project and register it in the `IChronicleBuilder`:
-
-<ChronicleClientTabs snippet="sinks/index/register-sql-storage" />
-
-Continue with the [hosting configuration](../hosting/configuration/index.md) for the full Kernel setup.
+The SQL sink is built into the Chronicle Server and needs no extra package. The setting above uses the server's own storage, so the server must store its data in PostgreSQL, SQL Server or SQLite. Set `storage.type` and `storage.connectionDetails` as described in [Storage](../hosting/configuration/storage.mdx). To keep only read models in SQL, use a [named sink](#named-sinks).
 
 ## Graph sinks
 

@@ -27,7 +27,7 @@ public class when_measuring_reads_and_retries : given.a_resolve_futures_step
         var (grain, _) = await a_persisted_futures_store.CreateStore(telemetry, FuturesTelemetry.Key);
         var future = a_persisted_futures_store.Future(2, 12);
         await grain.AddFuture(future);
-        _projectionFutures.Configure().GetFutures().Returns(_ => grain.GetFutures());
+        _projectionFutures.Configure().GetFuturesWithReferences().Returns(_ => grain.GetFuturesWithReferences());
         _projectionFutures.Configure().ResolveFuture(future.Id).Returns(_ => grain.ResolveFuture(future.Id));
         _tracker.HasPending = true;
         _projection.OwnEventTypes.Returns(outcome is null ? [] : [_context.EventType]);
@@ -38,7 +38,7 @@ public class when_measuring_reads_and_retries : given.a_resolve_futures_step
 
         await step.Perform(_projection, _context);
 
-        await _projectionFutures.Received(reads).GetFutures();
+        await _projectionFutures.Received(reads).GetFuturesWithReferences();
         AssertListReadings(telemetry, reads, outcome == "resolved");
         AssertRetries(telemetry, outcome);
     }

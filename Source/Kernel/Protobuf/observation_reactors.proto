@@ -76,6 +76,7 @@ message EventsToObserve {
    uint64 DeliverWithinMilliseconds = 5;
    repeated PartitionEvents Partitions = 6;
    ObservationOrigin Origin = 7;
+   string TraceParent = 8;
 }
 message HasReactorRequest {
    string EventStore = 1;

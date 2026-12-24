@@ -76,6 +76,7 @@ message EventsToObserve {
    uint64 DeliverWithinMilliseconds = 5;
    repeated PartitionEvents Partitions = 6;
    ObservationOrigin Origin = 7;
+   string TraceParent = 8;
 }
 message Identity {
    string Subject = 1;
@@ -192,6 +193,7 @@ message ReduceOperationMessage {
    repeated ReducerPartition Partitions = 7;
    ObservationOrigin Origin = 8;
    bool InitialStateUnchanged = 9;
+   string TraceParent = 10;
 }
 message ReducerDefinition {
    string ReducerId = 1;

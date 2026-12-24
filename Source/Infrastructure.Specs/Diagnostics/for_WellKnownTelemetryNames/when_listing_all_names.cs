@@ -180,6 +180,7 @@ public partial class when_listing_all_names : given.all_telemetry_names
         ["Spans.EventSequenceAppend"] = "cratis.chronicle.event_sequence.append",
         ["Spans.EventSequenceAppendMany"] = "cratis.chronicle.event_sequence.append_many",
         ["Spans.ObserverHandle"] = "cratis.chronicle.observer.handle",
+        ["Spans.ObserverDeliverPage"] = "cratis.chronicle.observer.deliver_page",
         ["Spans.AppendedEventsQueueEnqueue"] = "cratis.chronicle.appended_events_queue.enqueue",
         ["Spans.AppendedEventsQueueDispatch"] = "cratis.chronicle.appended_events_queue.dispatch",
         ["ClientSpans.EventSequenceAppend"] = "cratis.chronicle.client.event_sequence.append",

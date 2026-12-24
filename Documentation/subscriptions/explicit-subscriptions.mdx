@@ -30,7 +30,9 @@ The three arguments are:
 
 Choose a stable subscription ID that is unique within the target event store. The kernel stores the definition under this ID. Repeating an identical registration does not create another subscription; changing the definition under the same ID updates that subscription.
 
-Subscriptions converge on their latest committed registration once every Chronicle kernel silo runs this release; a mixed or downgraded cluster keeps the previous behaviour.
+Once every Chronicle kernel silo runs 19.263.0 or later, subscriptions converge on their committed definition without a restart. If discovery fails, convergence can take until the next 15-minute discovery reminder retries it. While any silo is older than 19.263.0, including after a downgrade, silos on this release apply the latest delivered registration, even one that names no event types, and do not advertise subscription withdrawal. A legacy registration wait can apply that subscription's committed definition when the wait itself prevents delivery.
+
+When rolling forward from 19.262.0 or earlier, upgrade directly to this release. Do not roll through 19.263.0: silos running 19.263.0 do not hold back committed-history reconciliation.
 
 A name that describes the consuming relationship is easier to recognize later:
 
@@ -58,6 +60,16 @@ Nothing needs configuring. A subscription observes the namespaces of the source 
 - When the source event store later gets a namespace of that name, the subscription attaches to it without a restart.
 - A namespace added to the target event store is observed at once when the source already has it.
 - A name containing a comma is refused. A name like `a,a` usually means the tenant header was sent twice. Such a namespace is never observed.
+
+### When the source event store does not exist yet
+
+A consumer can subscribe before the application that owns the source has started. A subscription never creates its source event store. The registration is stored and reported as ready, but nothing is delivered, and the Kernel logs a warning that names the subscription and the missing source. The warning is not repeated at every check, but it can appear again after a Kernel restart or after the Kernel has unloaded the subscription manager for the target event store.
+
+When the source event store is created, the subscription attaches to it and delivers what is in its outbox. This normally happens at once. If the notification about the new event store does not arrive, it can take up to 15 minutes, until the Kernel's next check.
+
+If the warning stays after the source application has started, compare the source name in the subscription with the name of the event store. For a misspelled name, register the subscription again with the right one. Use the exact name, including upper and lower case: a source whose name differs only in case is not reported as missing, but events may not be delivered.
+
+Pinned generations are checked against the source when you register, so a subscription registered with `WithGenerationDelivery(EventGenerationDelivery.Pinned)` is refused until the source event store exists. The refusal reports an event type generation that is not registered; it does not say that the source is missing.
 
 ## Pin the Generation Your Application Understands
 

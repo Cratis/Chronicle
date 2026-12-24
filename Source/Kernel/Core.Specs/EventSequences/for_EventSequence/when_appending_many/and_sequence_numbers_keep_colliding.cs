@@ -13,5 +13,5 @@ public class and_sequence_numbers_keep_colliding : given.a_batch_append_retry
     [Fact] void should_fail_with_sequence_number_collisions_persisted() => _result.Errors.ShouldContainOnly(AppendError.SequenceNumberCollisionsPersisted);
     [Fact] void should_be_retryable() => _result.IsRetryable.ShouldBeTrue();
     [Fact] void should_attempt_exactly_the_cap() => _attempts.ShouldEqual(EventSequence.MaxSequenceNumberCollisionAttempts);
-    [Fact] async Task should_not_probe_for_settlement() => await _eventSequenceStorage.DidNotReceive().ReadBackAppend(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<CancellationToken>());
+    [Fact] async Task should_look_up_the_owner_once_per_collision() => await _eventSequenceStorage.Received(EventSequence.MaxSequenceNumberCollisionAttempts).ReadBackAppend(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<CancellationToken>());
 }

@@ -205,6 +205,9 @@ public class Projection : IProjection, IDisposable
     /// </remarks>
     internal IObservable<ProjectionEventContext> EventIncludingDescendantEvents { get; }
 
+    /// <summary>Gets the release callback for a future read with latest delivery.</summary>
+    internal Func<AppendedEvent, Task<AppendedEvent>>? ReleaseCompatibilityFutureEvent { get; init; }
+
     /// <inheritdoc/>
     public IObservable<ProjectionEventContext> FilterEventTypes(IObservable<ProjectionEventContext> observable) => observable.Where(_ => Accepts(_.Event.Context.EventType));
 

@@ -24,18 +24,26 @@ public sealed partial class UniqueConstraintsStorageV2
         cancellationToken.ThrowIfCancellationRequested();
         ValidateAuthority(authority);
         await _schema.EnsureMetadata(cancellationToken);
-        await using var context = _schema.Context();
-        context.Authorities.Add(new(AuthorityId(constraint), eventSequenceId.Value, constraint.Value, authority.Epoch.Value, authority.Phase.RunId is null, authority.Phase.RunId?.Value, authority.Revision.Value));
-        try
+        if (await V2Transactions.Run(() => _schema.Context(), Insert, cancellationToken)) return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Success(authority);
+
+        // Verify the full logical tuple before classifying a digest collision as a lost initializer race.
+        await ReadAuthority(constraint, cancellationToken);
+        return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(UniqueConstraintWriteFailure.AuthorityMismatch);
+
+        async Task<bool> Insert(V2DbContext context, Func<Task> commit, CancellationToken token)
         {
-            await context.SaveChangesAsync(cancellationToken);
-            return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Success(authority);
-        }
-        catch (DbUpdateException exception) when (exception.IsUniqueViolation())
-        {
-            // Verify the full logical tuple before classifying a digest collision as a lost initializer race.
-            await ReadAuthority(constraint, cancellationToken);
-            return Result<UniqueConstraintWriteAuthority, UniqueConstraintWriteFailure>.Failed(UniqueConstraintWriteFailure.AuthorityMismatch);
+            context.Authorities.Add(new(AuthorityId(constraint), eventSequenceId.Value, constraint.Value, authority.Epoch.Value, authority.Phase.RunId is null, authority.Phase.RunId?.Value, authority.Revision.Value));
+            try
+            {
+                await context.SaveChangesAsync(token);
+            }
+            catch (DbUpdateException exception) when (exception.IsUniqueViolation())
+            {
+                return false;
+            }
+
+            await commit();
+            return true;
         }
     }
 

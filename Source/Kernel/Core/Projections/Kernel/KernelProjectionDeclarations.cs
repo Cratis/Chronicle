@@ -2,10 +2,14 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.Projections.Kernel;
@@ -70,7 +74,63 @@ public static class KernelProjectionDeclarations
             .GetMethod(nameof(KernelProjectionBuilder<object>.Build))!
             .Invoke(builder, [])!;
 
-        return (ReadModelDefinitionFor(readModelType, readModelIdentifier, identifier, sinkType ?? WellKnownSinkTypes.MongoDB), definitions);
+        var readModel = ReadModelDefinitionFor(readModelType, readModelIdentifier, identifier, sinkType ?? WellKnownSinkTypes.MongoDB);
+        if (sinkType == WellKnownSinkTypes.SQL)
+        {
+            definitions = definitions.Select(definition => BindColumns(definition, readModelType, readModel.GetSchemaForLatestGeneration())).ToArray();
+        }
+
+        return (readModel, definitions);
+    }
+
+    /// <summary>Bind SQL columns to serialized names and preserve the key and source expressions.</summary>
+    /// <param name="definition">The kernel projection.</param>
+    /// <param name="readModel">The declared read model type.</param>
+    /// <param name="schema">The serialized schema of the read model.</param>
+    /// <returns>The definition with SQL destination names.</returns>
+    /// <exception cref="InvalidKernelProjectionPropertyAccessor">A path lacks a CLR property.</exception>
+    /// <exception cref="InvalidOperationException">The schema omits a destination.</exception>
+    static ProjectionDefinition BindColumns(ProjectionDefinition definition, Type readModel, JsonSchema schema)
+    {
+        string Column(string path)
+        {
+            var type = readModel;
+            var current = schema;
+            var names = new List<string>();
+            foreach (var segment in path.Split('.'))
+            {
+                var property = type.GetProperty(segment) ?? throw new InvalidKernelProjectionPropertyAccessor(readModel, path);
+                var name = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(segment);
+                if (!current.ActualProperties.TryGetValue(name, out var field))
+                {
+                    throw new InvalidOperationException($"Projection '{definition.Identifier}' cannot write '{path}'. The schema for '{readModel.Name}' lacks '{name}'.");
+                }
+
+                names.Add(name);
+                current = field.ActualSchema;
+                type = property.PropertyType;
+            }
+
+            return string.Join('.', names);
+        }
+
+        // KernelProjectionBuilder.BuildFor only writes destinations in initial state, From and FromEvery.
+        // If the builder adds joins, children or other destinations, bind their paths here too.
+        Dictionary<PropertyPath, string> Bind(IReadOnlyDictionary<PropertyPath, string> properties) =>
+            properties.ToDictionary(pair => new PropertyPath(Column(pair.Key.Path)), pair => pair.Value);
+
+        var initial = new JsonObject();
+        foreach (var (path, value) in definition.InitialModelState.ToJsonObject())
+        {
+            initial.Add(Column(path), value?.DeepClone());
+        }
+
+        return definition with
+        {
+            InitialModelState = initial,
+            From = definition.From.ToDictionary(pair => pair.Key, pair => pair.Value with { Properties = Bind(pair.Value.Properties) }),
+            FromEvery = definition.FromEvery with { Properties = Bind(definition.FromEvery.Properties) }
+        };
     }
 
     /// <summary>

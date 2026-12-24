@@ -18,6 +18,8 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 public sealed class PostgreSqlFixture : IAsyncLifetime
 {
     const int Port = 5432;
+    static readonly TimeSpan _dropTimeout = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan _queryTimeout = TimeSpan.FromSeconds(10);
     readonly ConcurrentDictionary<Type, Lazy<Task<string>>> _templates = new();
 #pragma warning disable CA2213 // DisposeAsync disposes the container through Timings.Run, which the analyzer cannot follow.
     IContainer _container;
@@ -74,15 +76,25 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
     /// </summary>
     /// <param name="connectionString">The connection string returned when the database was created.</param>
     /// <returns>Awaitable task.</returns>
-    public async Task DropDatabase(string connectionString)
+    public Task DropDatabase(string connectionString) => DropDatabase(connectionString, _dropTimeout);
+
+    /// <summary>
+    /// Drops a specification database with a specific limit for each attempt.
+    /// </summary>
+    /// <param name="connectionString">The connection string returned when the database was created.</param>
+    /// <param name="attemptTimeout">How long one attempt may take.</param>
+    /// <returns>Awaitable task.</returns>
+    internal async Task DropDatabase(string connectionString, TimeSpan attemptTimeout)
     {
         await using (var connection = new NpgsqlConnection(connectionString))
         {
             NpgsqlConnection.ClearPool(connection);
         }
 
-        var name = new NpgsqlConnectionStringBuilder(connectionString).Database;
-        await Timings.Run("sql-database-drop", () => Execute($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"));
+        var name = new NpgsqlConnectionStringBuilder(connectionString).Database!;
+        Task Force() => Execute($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", attemptTimeout);
+        var drop = new DatabaseDrop(Classify, () => Exists(name), () => DescribeSessionsUsing(name));
+        await Timings.Run("sql-database-drop", () => drop.Run(name, [Force, Force, Force]));
     }
 
     /// <inheritdoc/>
@@ -128,6 +140,13 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
         }
     }
 
+    static DatabaseDropFailure Classify(Exception exception) => exception switch
+    {
+        PostgresException { SqlState: PostgresErrorCodes.ObjectInUse } => DatabaseDropFailure.InUse,
+        NpgsqlException { InnerException: TimeoutException } => DatabaseDropFailure.TimedOut,
+        _ => DatabaseDropFailure.Permanent
+    };
+
     async Task<string> MigrateTemplate<TContext>()
         where TContext : DbContext
     {
@@ -147,9 +166,37 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
         return new NpgsqlConnectionStringBuilder(connectionString).Database!;
     }
 
-    async Task Execute(string sql)
+    async Task<bool> Exists(string name) =>
+        await Query("SELECT 1 FROM pg_database WHERE datname = @name", name) is not null;
+
+    async Task<string> DescribeSessionsUsing(string name) =>
+        await Query(
+            """
+            SELECT string_agg(format('session %s (%s, waiting for %s, last statement %s)', a.pid, a.state, coalesce(a.wait_event, 'nothing'), left(a.query, 100)), '; ')
+            FROM pg_stat_activity a
+            WHERE a.pid <> pg_backend_pid()
+              AND (a.datname = @name OR a.pid IN (
+                SELECT l.pid FROM pg_locks l
+                JOIN pg_database d ON d.oid = l.objid
+                WHERE l.locktype = 'object' AND l.classid = 'pg_database'::regclass AND l.granted AND d.datname = @name))
+            """,
+            name) as string ?? string.Empty;
+
+    async Task<object?> Query(string sql, string name)
     {
         await using var command = _adminDataSource.CreateCommand(sql);
+        command.CommandTimeout = (int)_queryTimeout.TotalSeconds;
+        command.Parameters.AddWithValue(nameof(name), name);
+        return await command.ExecuteScalarAsync();
+    }
+
+    async Task Execute(string sql, TimeSpan? timeout = null)
+    {
+        await using var command = _adminDataSource.CreateCommand(sql);
+        if (timeout is not null)
+        {
+            command.CommandTimeout = (int)timeout.Value.TotalSeconds;
+        }
         await command.ExecuteNonQueryAsync();
     }
 }

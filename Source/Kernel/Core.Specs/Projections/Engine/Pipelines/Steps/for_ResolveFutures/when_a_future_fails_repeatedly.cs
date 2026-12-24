@@ -20,8 +20,7 @@ public class when_a_future_fails_repeatedly : given.a_resolve_futures_step
 
     void Establish()
     {
-        _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("id");
         child.Parent.Returns(_projection);
         child.Path.Returns(new ProjectionPath("children"));
         child.ChildrenPropertyPath.Returns(new PropertyPath("children"));
@@ -41,7 +40,7 @@ public class when_a_future_fails_repeatedly : given.a_resolve_futures_step
             new PropertyPath("id"),
             new Key("parent-key", ArrayIndexers.NoIndexers),
             DateTimeOffset.UtcNow);
-        _projectionFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
+        _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         _tracker.HasPending = true;
         var state = new ExpandoObject();
         ((IDictionary<string, object?>)state)[WellKnownProperties.ReadModelInstanceInitialized] = true;
@@ -61,11 +60,9 @@ public class when_a_future_fails_repeatedly : given.a_resolve_futures_step
 
     [Fact] void should_warn_only_for_the_first_failure() => FailureLogs(LogLevel.Warning).ShouldEqual(1);
     [Fact] void should_report_subsequent_failures_at_debug() => FailureLogs(LogLevel.Debug).ShouldEqual(1);
+    [Fact] void should_not_log_the_exception_message() => _logger.Contains(_failure.Message).ShouldBeFalse();
     [Fact] void should_allow_the_future_to_recover() => _context.PendingFutureSaves.Single().FutureId.ShouldEqual(_future.Id);
     [Fact] void should_not_discard_the_deferred_event() => _projectionFutures.DidNotReceive().ResolveFuture(_future.Id);
 
-    int FailureLogs(LogLevel level) => _logger.ReceivedCalls().Count(call =>
-        call.GetMethodInfo().Name == nameof(ILogger.Log) &&
-        call.GetArguments()[0] is LogLevel actualLevel && actualLevel == level &&
-        ReferenceEquals(call.GetArguments()[3], _failure));
+    int FailureLogs(LogLevel level) => _logger.Count(level, $"({_failure.GetType().Name})");
 }

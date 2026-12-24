@@ -1,9 +1,9 @@
 ---
 title: Choose a Chronicle observer recovery
-description: Chronicle retry preserves partition state; replay rebuilds from history. Clear quarantine after fixing the cause and check for repeated side effects.
+description: Chronicle retry preserves partition state; replaying the whole observer rebuilds a read model. Clear quarantine after fixing the cause and check for repeated side effects.
 ---
 
-Cratis Chronicle recovers a failed observer partition by retrying from the failure or replaying history to rebuild state. Retry keeps the state already accumulated; replay processes earlier events again. Choose between them based on whether that state is still correct, and check which handlers and external effects will run again.
+Cratis Chronicle recovers a failed observer partition by retrying from the failure or replaying history. Retry keeps the state already accumulated; replay processes earlier events again. Choose between them based on whether that state is still correct, and check which handlers and external effects will run again. Only a replay of the whole observer rebuilds a read model.
 
 ## Failed and quarantined partitions
 
@@ -20,8 +20,8 @@ Resolve the cause before restarting processing. A transient dependency failure m
 | Situation | Action | Consequence |
 |---|---|---|
 | The cause is resolved and the existing state is correct | [Retry partition](/cli/chronicle/observers/#retry-partition) | Resumes at the failed event without resetting accumulated state. The handler can repeat an external effect that completed before the failure. |
-| One partition's state needs rebuilding | [Replay partition](/cli/chronicle/observers/#replay-partition) | Processes that partition's history from its first event. Other partitions are not rebuilt. |
-| A logic change requires rebuilding all partitions | [Full observer replay](/cli/chronicle/observers/#replay) | Processes history across the observer. The wider scope can repeat work that was already correct. |
+| A reactor must handle all of one partition's events again | [Replay partition](/cli/chronicle/observers/#replay-partition) | Processes that partition's history from its first event. It does not reset a stored read model: wrong values can remain, and events can be applied twice. |
+| A read model is wrong, even for one partition, or a logic change requires a rebuild | [Full observer replay](/cli/chronicle/observers/#replay) | Processes history across the observer. The wider scope can repeat work that was already correct. |
 | A partition has exhausted its retry budget | [Clear partition quarantine](/cli/chronicle/observers/#clear-partition-quarantine) | Resets its retry budget, keeps attempt history and, by default, starts a retry. It does not repair state. |
 | The observer itself is quarantined | [Clear observer quarantine](/cli/chronicle/observers/#clear-quarantine) | Lets the observer resume, but leaves individually quarantined partitions quarantined. |
 
@@ -38,6 +38,14 @@ Both retry and replay can deliver an event that a handler has seen before. Make 
 Replay has an additional boundary: only replayable observers can replay, and reactor replay rules determine which handler runs. In the .NET client, `[OnceOnly]` on a reactor class makes the whole reactor non-replayable; on a method it excludes that handler during replay. A `[Replay]` handler can provide different behavior for replayed events. Neither attribute prevents duplicate work during an ordinary failed-partition retry. See [Once only](/chronicle/reactors/once-only/) and [Replay](/chronicle/reactors/replay/).
 
 For a projection, a full replay rebuilds the read model. Projections with `Global` or `Both` scope reject namespace-local replay because their read-model storage is shared across namespaces and needs a coordinated rebuild. For supported replays, follow [Rebuild a read model](/chronicle/scenarios/rebuild-a-read-model/), then check the job result and the resulting data. Request acceptance is not evidence that the rebuild has completed.
+
+### Interrupted full replays
+
+A projection or reducer replay does not start over in the same job. If Chronicle can establish from the complete saved plan that none of the steps started, and a replacement is allowed to start, it marks the interrupted job `Failed`. The observer can then start a fresh job. If a step may have started, the existing job can resume only with its replay context. Missing or unreadable context leaves the job held rather than starting a second rebuild. Starting a replacement can also be blocked while projection-generation initialization is in progress.
+
+Chronicle warns when it first holds the job and then at most once an hour while the job stays active. Inspect the warning and the recorded job and step states with [`jobs get`](/cli/chronicle/jobs/). A `Stopped` status does not establish that all earlier work has finished. Before removing a held job, stop or restart every silo that ran it. Removing the job alone does not drain its work.
+
+The stored step check is not a dispatch barrier. A start call already in flight can reach a step after the check. Generation initialization can also begin between the replacement check and the new job's admission check. Neither window is bounded by the observer watchdog interval.
 
 ## From application code
 

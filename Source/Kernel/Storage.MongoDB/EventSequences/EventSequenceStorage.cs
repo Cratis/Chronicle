@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Dynamic;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
@@ -83,6 +84,11 @@ public partial class EventSequenceStorage(
     [
         new(Builders<Event>.IndexKeys.Ascending(e => e.PublicationId), new CreateIndexOptions { Unique = true, Sparse = true, Name = "publication_identity" })
     ];
+
+    /// <summary>
+    /// Gets the source of the <see cref="Stopwatch"/> timestamps that measure how long a batch has been retried.
+    /// </summary>
+    internal Func<long> BatchRetryTimestamp { get; init; } = Stopwatch.GetTimestamp;
 
     /// <summary>
     /// Gets the estimated stored-content byte budget for each converted cursor batch.

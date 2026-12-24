@@ -8,10 +8,10 @@ namespace Cratis.Chronicle.Storage.Sql;
 /// </summary>
 public static class SqlCommandText
 {
-    const string NoCountPrefix = "SET NOCOUNT ";
+    const string SetPrefix = "SET ";
 
     /// <summary>
-    /// Checks whether the command text starts with the given statement verb, skipping leading whitespace and any SQL Server SET NOCOUNT preamble.
+    /// Checks whether the command text starts with the given statement verb, skipping leading whitespace and any SQL Server SET preamble, such as SET NOCOUNT.
     /// </summary>
     /// <param name="commandText">The command text to inspect.</param>
     /// <param name="verb">The statement verb, such as DELETE or UPDATE.</param>
@@ -19,7 +19,7 @@ public static class SqlCommandText
     public static bool StartsWithStatement(string commandText, string verb)
     {
         var text = commandText.AsSpan().TrimStart();
-        while (text.StartsWith(NoCountPrefix, StringComparison.OrdinalIgnoreCase))
+        while (text.StartsWith(SetPrefix, StringComparison.OrdinalIgnoreCase))
         {
             var end = text.IndexOf(';');
             if (end < 0) return false;

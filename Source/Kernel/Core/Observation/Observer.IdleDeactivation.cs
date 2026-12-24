@@ -48,6 +48,7 @@ public partial class Observer
     /// </remarks>
     bool NothingIsOwed =>
         !IsQuarantined &&
+        _owedWake is null &&
         !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&
         _pendingPartitionReplays.Count == 0 &&

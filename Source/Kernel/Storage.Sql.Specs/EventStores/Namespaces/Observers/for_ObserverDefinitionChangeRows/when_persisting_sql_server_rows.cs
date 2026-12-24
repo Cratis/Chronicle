@@ -4,15 +4,12 @@
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.Sql.Sinks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_ObserverDefinitionChangeRows;
 
 [Collection(SqlServerCollection.Name)]
 public class when_persisting_sql_server_rows(SqlServerFixture fixture) : DefinitionChangeRowsContract
 {
-    static readonly ServiceProvider _services = new ServiceCollection().BuildServiceProvider();
-
     string _connectionString;
 
     async Task Establish()
@@ -31,5 +28,5 @@ public class when_persisting_sql_server_rows(SqlServerFixture fixture) : Definit
     /// many contexts, so an uncached provider would rebuild the model for every context, and building the options the
     /// way the kernel does reuses its cached provider instead of adding one more towards EF's limit of twenty.
     /// </summary>
-    NamespaceDbContext CreateContext() => new(Database.BuildOptions<NamespaceDbContext>(_services, _connectionString));
+    NamespaceDbContext CreateContext() => new(SpecDbContextOptions.Kernel<NamespaceDbContext>(_connectionString));
 }
