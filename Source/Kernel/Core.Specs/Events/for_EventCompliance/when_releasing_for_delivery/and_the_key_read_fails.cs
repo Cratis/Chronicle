@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Events.for_EventCompliance.when_releasing_for_deliver
 
 public class and_the_key_read_fails : given.an_event_for_delivery
 {
-    void Establish() => _keys.TryGetAtRevisionFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>(), Arg.Any<EncryptionKeyRevision>())
+    void Establish() => _keys.TryGetLatestFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
         .ThrowsAsync(new IOException("unreachable"));
 
     async Task Because() => _error = await Catch.Exception(ReleaseForDelivery);

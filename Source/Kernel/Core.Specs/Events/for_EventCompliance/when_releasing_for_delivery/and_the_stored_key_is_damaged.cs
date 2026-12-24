@@ -12,7 +12,7 @@ public class and_the_stored_key_is_damaged : given.an_event_for_delivery
 {
     const string StoreMessage = "Damaged key for subject-42";
 
-    void Establish() => _keys.TryGetAtRevisionFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>(), Arg.Any<EncryptionKeyRevision>())
+    void Establish() => _keys.TryGetLatestFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
         .ThrowsAsync(new FormatException(StoreMessage));
 
     async Task Because() => _error = await Catch.Exception(ReleaseForDelivery);

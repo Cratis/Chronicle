@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
@@ -11,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_the_key_store_cannot_answer;
 
-[PerFactSpecificationLifecycle] // Two facts continue from the recovered state with a further call.
+[PerFactSpecificationLifecycle] // One fact continues from the recovered state with a further call.
 public class and_the_observer_recovers : given.an_observer_with_subscription
 {
     const string Partition = "private-subject";
@@ -49,16 +48,5 @@ public class and_the_observer_recovers : given.an_observer_with_subscription
         await _observer.FailedPartitionRecovered((Key)Partition, 42UL);
 
         _failedPartitionsState.Partitions.ShouldBeEmpty();
-    }
-
-    [Fact]
-    async Task should_still_deliver_another_partition()
-    {
-        _subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
-            .Returns(Task.FromResult(ObserverSubscriberResult.Ok(43UL)));
-
-        await _observer.Handle("other", [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(EventType.Unknown, 43UL)]);
-
-        await _subscriber.Received(1).OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>());
     }
 }

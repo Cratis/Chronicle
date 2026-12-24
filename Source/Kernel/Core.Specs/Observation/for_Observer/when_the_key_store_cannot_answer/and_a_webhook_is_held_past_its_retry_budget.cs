@@ -24,7 +24,7 @@ public class and_a_webhook_is_held_past_its_retry_budget : given.a_webhook_obser
 
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            await _observer.PartitionFailed("partition", 42UL, ["held"], string.Empty, FailureKind.ProtectedContentUnavailable);
+            await _observer.PartitionFailed("partition", 42UL, ["held"], string.Empty, FailureKind.ProtectedContentUnavailable, _failure?.Id, _failure?.Deferral?.Id);
             _failure = _failedPartitionsState.Partitions.Single();
             _delays.Add(_failure.Deferral!.Until - DateTimeOffset.UtcNow);
             _failure.LastAttempt.Occurred = DateTimeOffset.UtcNow.AddHours(-25);

@@ -21,7 +21,8 @@ public class and_the_key_store_cannot_answer_outside_the_kernel : given.a_releas
     async Task Because() => _failure = await Catch.Exception(() => _release.ReleaseForDelivery(_event.Context.EventStore, [_pin], _schemas, [_event]));
 
     [Fact] void should_hold_the_delivery() => _failure.ShouldBeOfExactType<ProtectedContentUnavailable>();
-    [Fact] void should_warn_with_the_types_of_the_causes() => _logger.Count(LogLevel.Warning, $"{nameof(EncryptionKeyStoreNotResponding)} -> {nameof(TimeoutException)}").ShouldEqual(1);
-    [Fact] void should_keep_the_subject_out_of_the_log() => _logger.Contains("subject-42").ShouldBeFalse();
+    [Fact] void should_warn_with_the_types_of_the_causes() => _complianceLogger.Count(LogLevel.Warning, $"{nameof(EncryptionKeyStoreNotResponding)} -> {nameof(TimeoutException)}").ShouldEqual(1);
+    [Fact] void should_warn_only_once() => (_complianceLogger.Warnings + _logger.Warnings).ShouldEqual(1);
+    [Fact] void should_keep_the_subject_out_of_the_log() => (_complianceLogger.Contains("subject-42") || _logger.Contains("subject-42")).ShouldBeFalse();
     [Fact] void should_keep_the_subject_out_of_the_failure() => _failure.ToString().Contains("subject-42", StringComparison.Ordinal).ShouldBeFalse();
 }

@@ -31,6 +31,12 @@ public class with_ciphertext_shaped_plaintext_after_compatibility_release : give
             .Returns(call => ReleaseOnce(call.Arg<JsonObject>()));
         _metadata.ReleaseStrict(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
             .Returns(call => ReleaseOnce(call.Arg<JsonObject>()));
+        _metadata.ReleaseReportingErasedPropertiesForDelivery(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
+            .Returns(call =>
+            {
+                IReadOnlyList<string> erased = [];
+                return (ReleaseOnce(call.Arg<JsonObject>()), erased);
+            });
         _events = await new EventCompliance(_metadata, _converter, new OwnGenerationSchemaCache()).Release(_events, _schemas);
         _events = _events.Select(@event => @event with { Context = @event.Context with { ObservationState = EventObservationState.Replay } }).ToArray();
         _storage.GetEventStore("store").GetNamespace("namespace").GetEventSequence("log").ClearReceivedCalls();

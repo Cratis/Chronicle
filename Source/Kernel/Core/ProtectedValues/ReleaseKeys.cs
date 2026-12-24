@@ -188,7 +188,7 @@ public static class ReleaseKeys
 
     static bool IsStorageFailure(Exception error, CancellationToken cancellationToken) => error switch
     {
-        EncryptionKeyFenceUnavailable or EncryptionKeyStorageUnavailable or EncryptionKeyErased => false,
+        EncryptionKeyFenceUnavailable or EncryptionKeyStorageUnavailable or EncryptionKeyStoreNotResponding or EncryptionKeyErased => false,
         OperationCanceledException => !cancellationToken.IsCancellationRequested,
         _ => true
     };
