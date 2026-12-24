@@ -659,6 +659,8 @@ public partial class Observer
     /// A job started under a granted claim is attached to it. Any other job is recorded in a claim of its own, as before
     /// claims were enforced, unless a catch-up claim is already held - granting over it would leave a resumed or adopted
     /// job carrying an epoch no longer held - or a replay holds the observer, which catch-up never takes over.
+    /// An adopted or resumed job can report back before the catch-up taking it over gets here. Nothing would ever release a
+    /// claim naming it, and the claim could refuse the job that comes after it (#7139).
     /// </remarks>
     void ClaimCatchUpJob(JobId jobId, ulong? stampedEpoch)
     {
@@ -667,6 +669,8 @@ public partial class Observer
             if (jobId != JobId.NotSet) AttachObserverWideJob(epoch, jobId);
             return;
         }
+
+        if (_concludedCatchUpJobs.Contains(jobId)) return;
 
         var holder = _shadowClaims.ObserverWide?.Holder;
         if (holder is not ClaimHolderKind.ObserverCatchUp and not ClaimHolderKind.ObserverReplay)
