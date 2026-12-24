@@ -3,7 +3,9 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Schemas;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_partition_caught_up.having_read_nothing;
 
@@ -27,7 +29,7 @@ public class and_an_event_of_a_type_registered_elsewhere_follows_for_an_observer
         GivenNextEventOfARegisteredType(43UL);
         _eventSequence
             .GetNextSequenceNumberGreaterOrEqualTo(_lastHandledEventSequenceNumber.Next(), Arg.Is<IEnumerable<EventType>>(types => types.SequenceEqual(new[] { _typeKnownHere })), Arg.Any<EventSourceId>())
-            .Returns(EventSequenceNumber.Unavailable);
+            .Returns(Result<EventSequenceNumber, GetSequenceNumberError>.Failed(GetSequenceNumberError.NotFound));
     }
 
     async Task Because() => await _observer.PartitionCaughtUp(_partition, EventSequenceNumber.Unavailable, _lastHandledEventSequenceNumber);

@@ -782,14 +782,14 @@ public partial class Observer
             concludedJobs: null,
             maxJobsToDrop: RetryJobDropsAvailable,
             onJobsDropped: ConsumeRetryJobDrops,
+            stampBeforeStart: StoreLegacyRetryStart,
             isObsolete: IsObsolete,
             restoreRunningJob: job =>
             {
                 acquiredRequest = (RetryFailedPartitionRequest)job.Request;
                 return Task.CompletedTask;
             },
-            canStart: () => CanStillStartRecovery(failedPartition),
-            stampBeforeStart: StoreLegacyRetryStart);
+            canStart: () => CanStillStartRecovery(failedPartition));
 
         if (excludedObsoleteJob)
         {

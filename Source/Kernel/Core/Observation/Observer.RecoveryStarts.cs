@@ -87,7 +87,9 @@ public partial class Observer
 
     sealed record RecoveryStart(FailedPartitionId Episode, Guid? Deferral, DateTimeOffset StartedAt, EventSequenceNumber Position, Guid? Token)
     {
-        // Changed in place: the caller that recorded the start recognizes it by reference.
+        /// <summary>
+        /// Gets or sets the token of the start. Changed in place: the caller that recorded the start recognizes it by reference.
+        /// </summary>
         public Guid? Token { get; set; } = Token;
     }
 }

@@ -10,7 +10,7 @@ public class and_a_registered_event_follows_for_an_observer_of_all_events : give
     void Establish()
     {
         GivenNextEventOfAnyType(43UL);
-        GivenNextEventOfARegisteredType(44UL);
+        GivenNextEventOfARegisteredType(43UL);
     }
 
     async Task Because() => await _observer.PartitionCaughtUp(_partition, EventSequenceNumber.Unavailable, _lastHandledEventSequenceNumber);
