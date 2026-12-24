@@ -70,6 +70,9 @@ public class SnapshotSink(
     public Task ClearAppliedPartition(Key partition, ProjectionSinkWriter writer) => inner.ClearAppliedPartition(partition, writer);
 
     /// <inheritdoc/>
+    public long KeptTime(object time) => inner.KeptTime(time);
+
+    /// <inheritdoc/>
     public Task EnsureProvenance() => inner.EnsureProvenance();
 
     /// <inheritdoc/>
@@ -237,14 +240,14 @@ public class SnapshotSink(
         if (touchesKey)
         {
             touched.Add((key, await inner.FindOrDefault(key)));
-            known.Add(OverlayKeys.Canonical(key));
+            known.Add(OverlayKeys.Canonical(key, inner.KeptTime));
         }
 
         foreach (var change in changes)
         {
             foreach (var (other, version) in await OverlaySink.InstancesTouchedBy(inner, change))
             {
-                if (known.Add(OverlayKeys.Canonical(other)))
+                if (known.Add(OverlayKeys.Canonical(other, inner.KeptTime)))
                 {
                     touched.Add((other, version));
                 }

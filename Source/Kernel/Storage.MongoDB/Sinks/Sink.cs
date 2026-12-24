@@ -202,6 +202,14 @@ public partial class Sink(
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Writing a <see cref="DateTime"/> converts it to UTC, taking one without a kind as local time, and it is read back as UTC.
+    /// </remarks>
+    public long KeptTime(object time) => time is DateTime dateTime
+        ? new BsonDateTime(dateTime).MillisecondsSinceEpoch
+        : BulkStateValueMatch.KeptMilliseconds(time);
+
+    /// <inheritdoc/>
     public Task EnsureProvenance() => collections.EnsureProvenance();
 
     /// <inheritdoc/>

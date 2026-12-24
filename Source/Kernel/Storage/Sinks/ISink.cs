@@ -72,6 +72,17 @@ public interface ISink
     Task EnsureProvenance() => Task.CompletedTask;
 
     /// <summary>
+    /// Gets a number for what the sink keeps of a time, so that a time and what is read back after storing it give the same number.
+    /// </summary>
+    /// <param name="time">The <see cref="TimeOnly"/>, <see cref="DateTime"/> or <see cref="DateTimeOffset"/>.</param>
+    /// <returns>The number. Two times of the same type have the same number exactly when the sink stores them as the same value.</returns>
+    /// <remarks>
+    /// The default is for a sink that keeps every digit. A sink that stores fewer digits, or converts a time when storing it,
+    /// must answer with what it stores, and a sink that wraps another must pass on the answer of the one it wraps.
+    /// </remarks>
+    long KeptTime(object time) => TimeValues.Ticks(time);
+
+    /// <summary>
     /// Replaces an isolated instance unless its stored watermark is beyond the supplied watermark.
     /// </summary>
     /// <param name="key">The instance to replace.</param>

@@ -69,7 +69,7 @@ internal static class JsonColumnSearch
     /// </summary>
     /// <param name="time">The time.</param>
     /// <returns>The number of microseconds.</returns>
-    static long KeptMicroseconds(object time) =>
+    internal static long KeptMicroseconds(object time) =>
         (TimeValues.Ticks(time) - (time is TimeOnly ? 0 : _postgreSqlEpoch.Ticks)) / TimeSpan.TicksPerMicrosecond;
 
     static bool TryFindValueInDictionary(IDictionary<string, object?> dict, IPropertyPathSegment[] segments, int index, object target)
