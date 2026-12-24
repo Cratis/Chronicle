@@ -723,7 +723,7 @@ public partial class EventSequence(
             CorrelationId = correlationId,
             SequenceNumbers = appendedEventsList.Select(@event => @event.Context.SequenceNumber).ToImmutableList(),
             EffectReceipt = recordedReceipt is null ? null : Occurrences.EffectReceiptConverters.ToDetails(recordedReceipt),
-            Schedules = schedules?.ToResults() ?? []
+            Schedules = schedules is null ? [] : await ResultsOfConfirmed(schedules)
         };
     }
 

@@ -22,6 +22,7 @@ public class an_event_sequence_with_schedules : an_event_sequence
     protected AppendManyResult _result;
     protected bool _eventTypeRegistered = true;
     protected IScheduledAppends _scheduler;
+    protected IScheduledAppendsStorage _scheduleReads;
 
     protected EventToAppend AnEvent => new(EventSourceType.Default, _eventSourceId, EventStreamType.All, EventStreamId.Default, _eventType, [], new JsonObject());
 
@@ -37,6 +38,9 @@ public class an_event_sequence_with_schedules : an_event_sequence
         _eventTypesStorage.HasFor(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration>()).Returns(_ => _eventTypeRegistered);
         ((IAppendWithSchedulesStorage)_eventSequenceStorage).AppendManyWithSchedules(Arg.Any<IEnumerable<EventToAppendToStorage>>(), Arg.Any<IReadOnlyList<ScheduledAppend>>())
             .Returns(call => _durableStorage.AppendManyWithSchedules(call.Arg<IEnumerable<EventToAppendToStorage>>(), call.Arg<IReadOnlyList<ScheduledAppend>>()));
+        _scheduleReads = Substitute.For<IScheduledAppendsStorage>();
+        _scheduleReads.Get(Arg.Any<string>(), Arg.Any<string>()).Returns(call => _schedules.Get(call.ArgAt<string>(0), call.ArgAt<string>(1)));
+        _namespaceStorage.ScheduledAppends.Returns(_scheduleReads);
         _scheduler = Substitute.For<IScheduledAppends>();
         _silo.AddProbe(_ => _scheduler);
         _silo.AddService<IServiceProvider>(new ServiceCollection().AddSingleton(new JsonSerializerOptions(JsonSerializerDefaults.Web)).BuildServiceProvider());

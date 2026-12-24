@@ -82,6 +82,35 @@ public partial class EventSequence
     }
 
     /// <summary>
+    /// Derives what the commit did with a schedule from what is stored for its key now.
+    /// </summary>
+    /// <param name="stored">The stored schedule, or null when none could be read.</param>
+    /// <param name="attempted">The schedule as it was submitted.</param>
+    /// <returns>The result, which says the outcome is unknown unless the stored schedule proves it.</returns>
+    /// <remarks>
+    /// Only the state of a schedule changes after it is stored; when it was scheduled, its payload and its revision stay. So a
+    /// schedule that has ours was stored by this append. The correlation in the payload is not enough, because a caller can reuse it.
+    /// An equal schedule from another append was there before this one only when it is the first revision: a later one can also have
+    /// been scheduled after the schedule of this append ended.
+    /// </remarks>
+    static ScheduleAppendResult ResultOf(Storage.ScheduledAppends.ScheduledAppend? stored, Storage.ScheduledAppends.ScheduledAppend attempted)
+    {
+        if (stored is null || !string.Equals(stored.Fingerprint, attempted.Fingerprint, StringComparison.Ordinal))
+        {
+            return ScheduleAppendResult.Of(ScheduleAppendStatus.OutcomeUnknown, 0);
+        }
+
+        if (stored.ScheduledAt == attempted.ScheduledAt && string.Equals(stored.Payload, attempted.Payload, StringComparison.Ordinal))
+        {
+            return ScheduleAppendResult.Of(ScheduleAppendStatus.Scheduled, stored.Revision);
+        }
+
+        return stored.Revision == 1
+            ? ScheduleAppendResult.Of(ScheduleAppendStatus.AlreadyScheduled, stored.Revision)
+            : ScheduleAppendResult.Of(ScheduleAppendStatus.OutcomeUnknown, 0);
+    }
+
+    /// <summary>
     /// Wakes the scheduled appends of the namespace so its reminder and timer cover the schedules that were just committed. They are
     /// durable already; a failure here is retried briefly, then logged rather than failing an append that committed. It never throws,
     /// because nothing awaits it. The grain is resolved before the first await, so a retry still reaches it after this activation
@@ -126,6 +155,41 @@ public partial class EventSequence
             // The schedules are durable and recovery re-arms them.
         }
 #pragma warning restore RCS1075
+    }
+
+    /// <summary>
+    /// Gets what a confirmed append did with its schedules. Storage says so when it acknowledges the commit; when the commit was
+    /// confirmed by reading the events back, the schedules are read back too. It never throws, because the append is durable.
+    /// </summary>
+    /// <param name="schedules">The schedules of the append.</param>
+    /// <returns>One result per schedule, in the order they were given.</returns>
+    async Task<IReadOnlyList<ScheduleAppendResult>> ResultsOfConfirmed(ScheduledAppendBatch schedules)
+    {
+        if (schedules.Results is not null) return schedules.ToResults();
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var results = new List<ScheduleAppendResult>();
+        foreach (var attempted in schedules.Schedules)
+        {
+            results.Add(ResultOf(await ReadBackSchedule(attempted, deadline.Token), attempted));
+        }
+
+        return results;
+    }
+
+    async Task<Storage.ScheduledAppends.ScheduledAppend?> ReadBackSchedule(Storage.ScheduledAppends.ScheduledAppend attempted, CancellationToken cancellationToken)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var schedules = storage.GetEventStore(_eventSequenceKey.EventStore).GetNamespace(_eventSequenceKey.Namespace).ScheduledAppends;
+            return await schedules.Get(attempted.EventSequenceId, attempted.Key).WaitAsync(cancellationToken);
+        }
+        catch (Exception)
+        {
+            // A failed or timed-out read says nothing about the schedule, and the events are confirmed already.
+            return null;
+        }
     }
 
     async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendWithSchedulesToStorage(List<EventToAppendToStorage> events, ScheduledAppendBatch schedules)
