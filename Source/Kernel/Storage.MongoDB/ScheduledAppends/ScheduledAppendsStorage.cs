@@ -86,7 +86,13 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
     /// <inheritdoc/>
     public async Task<ScheduledAppend?> Get(string eventSequenceId, string key)
     {
-        var document = await _schedules.Find(_filters.Eq("_id", ScheduledAppendDocuments.Id(eventSequenceId, key))).FirstOrDefaultAsync();
+        // Read as events are: an append whose acknowledgment was lost derives its outcome from this, which a stale read would falsify.
+        var consistency = EventDataConsistency.ResolveCollection(database.GetNativeClient().Settings);
+        var document = await _schedules
+            .WithReadPreference(consistency.ReadPreference)
+            .WithReadConcern(consistency.ReadConcern)
+            .Find(_filters.Eq("_id", ScheduledAppendDocuments.Id(eventSequenceId, key)))
+            .FirstOrDefaultAsync();
         return document is null ? null : ScheduledAppendDocuments.To(document);
     }
 
