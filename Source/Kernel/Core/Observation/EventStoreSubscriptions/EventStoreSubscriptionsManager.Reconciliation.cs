@@ -397,6 +397,8 @@ public partial class EventStoreSubscriptionsManager
     async Task CheckHealthAndRefresh(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
     {
         var canonical = await CanonicalNamespaces(definition, namespaces);
+        if (!canonical.Any()) return;
+
         var hasCurrentEventTypes = await HasCurrentEventTypesWithoutFailing(definition);
         var results = await Task.WhenAll(canonical.Select(async ns => (Namespace: ns, Healthy: hasCurrentEventTypes && await IsKnownToBeSubscribed(definition, ns))));
         var unhealthy = results.Where(result => !result.Healthy).Select(result => result.Namespace).ToArray();
