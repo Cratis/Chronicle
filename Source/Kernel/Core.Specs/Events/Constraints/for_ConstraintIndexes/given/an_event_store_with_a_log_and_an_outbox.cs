@@ -9,11 +9,11 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.given;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Monads;
-using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Events.Constraints.for_ConstraintIndexes.given;
 
@@ -39,6 +39,7 @@ public class an_event_store_with_a_log_and_an_outbox : Specification
     protected IEventSequenceStorage _logStorage;
     protected IEventSequenceStorage _outboxStorage;
     protected List<string> _calls;
+    protected CapturingLogger<ConstraintIndexes> _logger;
 
     void Establish()
     {
@@ -46,6 +47,7 @@ public class an_event_store_with_a_log_and_an_outbox : Specification
         _namespace = "some-namespace";
         _startedReindexes = [];
         _calls = [];
+        _logger = new CapturingLogger<ConstraintIndexes>();
 
         _grainFactory = Substitute.For<IGrainFactory>();
         _storage = Substitute.For<IStorage>();
@@ -80,7 +82,7 @@ public class an_event_store_with_a_log_and_an_outbox : Specification
         _log = EventSequenceFor(EventSequenceId.Log);
         _outbox = EventSequenceFor(EventSequenceId.Outbox);
 
-        _constraintIndexes = new ConstraintIndexes(_grainFactory, _storage, Substitute.For<ILogger<ConstraintIndexes>>());
+        _constraintIndexes = new ConstraintIndexes(_grainFactory, _storage, _logger);
     }
 
     IEventSequenceStorage StorageFor(EventSequenceId eventSequenceId)

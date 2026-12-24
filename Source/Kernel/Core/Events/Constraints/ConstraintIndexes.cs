@@ -85,27 +85,46 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
             var jobsManager = grainFactory.GetJobsManager(eventStore, @namespace);
             foreach (var eventSequenceId in eventSequences)
             {
-                var changes = ConstraintDefinitionComparison.GetReindexChanges(previous, current, eventSequenceId);
-                if (changes.Count == 0)
-                {
-                    continue;
-                }
-
-                // A successful refresh drains earlier appends; later appends maintain the new index themselves.
-                // Only a tail read after that barrier can prove there is no history to rebuild.
-                var refreshed = await RefreshConstraints(eventStore, @namespace, eventSequenceId);
-                if (refreshed && !await HasEvents(eventStore, @namespace, eventSequenceId))
-                {
-                    logger.SkippingReindexForEmptySequence(eventStore, @namespace, eventSequenceId);
-                    continue;
-                }
-
-                await StartReindex(eventStore, @namespace, eventSequenceId, changes, jobsManager);
+                await RebuildStaleIndexes(eventStore, @namespace, eventSequenceId, previous, current, jobsManager);
             }
         }
         catch (Exception ex)
         {
             logger.FailedRebuildingStaleIndexes(eventStore, @namespace, ex);
+        }
+    }
+
+    async Task RebuildStaleIndexes(
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        IReadOnlyCollection<IConstraintDefinition> previous,
+        IReadOnlyCollection<IConstraintDefinition> current,
+        IJobsManager jobsManager)
+    {
+        // A rebuild is only asked for once, so a failure for one event sequence must not keep the others from being rebuilt.
+        try
+        {
+            var changes = ConstraintDefinitionComparison.GetReindexChanges(previous, current, eventSequenceId);
+            if (changes.Count == 0)
+            {
+                return;
+            }
+
+            // A successful refresh drains earlier appends; later appends maintain the new index themselves.
+            // Only a tail read after that barrier can prove there is no history to rebuild.
+            var refreshed = await RefreshConstraints(eventStore, @namespace, eventSequenceId);
+            if (refreshed && !await HasEvents(eventStore, @namespace, eventSequenceId))
+            {
+                logger.SkippingReindexForEmptySequence(eventStore, @namespace, eventSequenceId);
+                return;
+            }
+
+            await StartReindex(eventStore, @namespace, eventSequenceId, changes, jobsManager);
+        }
+        catch (Exception ex)
+        {
+            logger.FailedRebuildingStaleIndexesForEventSequence(eventStore, @namespace, eventSequenceId, ex);
         }
     }
 
