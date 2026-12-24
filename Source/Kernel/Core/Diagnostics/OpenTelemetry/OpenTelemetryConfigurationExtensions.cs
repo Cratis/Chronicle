@@ -21,6 +21,9 @@ namespace Cratis.Chronicle.Diagnostics.OpenTelemetry;
 /// </summary>
 public static class OpenTelemetryConfigurationExtensions
 {
+    const string GeneralOtlpEndpointKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
+    const string OtlpSectionEndpointKey = "OTEL_EXPORTER_OTLP:Endpoint";
+
     /// <summary>
     /// Add Chronicle instrumentation to the <see cref="MeterProviderBuilder"/>.
     /// </summary>
@@ -82,7 +85,7 @@ public static class OpenTelemetryConfigurationExtensions
         otelBuilder.ConfigureResource(resources => resources.AddService(serviceName, serviceVersion: KernelVersion.ParseVersion(KernelVersion.InformationalVersion)))
             .WithLogging(logger =>
             {
-                if (HasOtlpEndpoint(configuration, "LOGS")) logger.AddOtlpExporter();
+                if (HasOtlpEndpoint(configuration, "LOGS")) logger.AddOtlpExporter(options => UseConfiguredOtlpEndpoint(options, configuration, "LOGS"));
             })
             .WithTracing(tracing =>
             {
@@ -98,7 +101,7 @@ public static class OpenTelemetryConfigurationExtensions
                     tracingBuilder.AddGrpcClientInstrumentation();
                 }
 
-                if (HasOtlpEndpoint(configuration, "TRACES")) tracingBuilder.AddOtlpExporter();
+                if (HasOtlpEndpoint(configuration, "TRACES")) tracingBuilder.AddOtlpExporter(options => UseConfiguredOtlpEndpoint(options, configuration, "TRACES"));
             })
                 .WithMetrics(metrics =>
             {
@@ -121,7 +124,7 @@ public static class OpenTelemetryConfigurationExtensions
                     .AddAspNetCoreInstrumentation()
                     .AddRuntimeInstrumentation();
 
-                if (HasOtlpEndpoint(configuration, "METRICS")) metrics.AddOtlpExporter();
+                if (HasOtlpEndpoint(configuration, "METRICS")) metrics.AddOtlpExporter(options => UseConfiguredOtlpEndpoint(options, configuration, "METRICS"));
             });
         return services;
     }
@@ -135,9 +138,44 @@ public static class OpenTelemetryConfigurationExtensions
     /// <returns>True when the general or the signal specific OTLP endpoint is set to a non-blank value.</returns>
     internal static bool HasOtlpEndpoint(IConfiguration configuration, string signal, Func<string, string?>? environment = default)
     {
+        string[] keys = [GeneralOtlpEndpointKey, SignalOtlpEndpointKey(signal), OtlpSectionEndpointKey];
+        return keys.Any(_ => GetSetting(configuration, _, environment) is not null);
+    }
+
+    /// <summary>
+    /// Points an exporter at the endpoint configured for its signal, when the exporter does not read that setting itself.
+    /// </summary>
+    /// <param name="options">The <see cref="OtlpExporterOptions"/> of the exporter for the signal.</param>
+    /// <param name="configuration">The <see cref="IConfiguration"/> to read the OTLP settings from.</param>
+    /// <param name="signal">The signal, one of TRACES, METRICS or LOGS.</param>
+    /// <remarks>
+    /// An exporter added for one signal reads only the general endpoint. The signal's own endpoint wins over it and is used
+    /// exactly as given; the section endpoint is a base address used only when neither is set, like the general one.
+    /// </remarks>
+    static void UseConfiguredOtlpEndpoint(OtlpExporterOptions options, IConfiguration configuration, string signal)
+    {
+        if (GetSetting(configuration, SignalOtlpEndpointKey(signal)) is { } signalEndpoint)
+        {
+            if (Uri.TryCreate(signalEndpoint, UriKind.Absolute, out var endpoint)) options.Endpoint = endpoint;
+            return;
+        }
+
+        if (GetSetting(configuration, GeneralOtlpEndpointKey) is null &&
+            Uri.TryCreate(GetSetting(configuration, OtlpSectionEndpointKey), UriKind.Absolute, out var baseEndpoint))
+        {
+            options.Endpoint = options.Protocol == OtlpExportProtocol.HttpProtobuf
+                ? new($"{baseEndpoint.AbsoluteUri.TrimEnd('/')}/v1/{signal.ToLowerInvariant()}")
+                : baseEndpoint;
+        }
+    }
+
+    static string SignalOtlpEndpointKey(string signal) => $"OTEL_EXPORTER_OTLP_{signal}_ENDPOINT";
+
+    static string? GetSetting(IConfiguration configuration, string key, Func<string, string?>? environment = default)
+    {
         environment ??= Environment.GetEnvironmentVariable;
-        string[] keys = ["OTEL_EXPORTER_OTLP_ENDPOINT", $"OTEL_EXPORTER_OTLP_{signal}_ENDPOINT", "OTEL_EXPORTER_OTLP:Endpoint"];
-        return keys.Any(_ => !string.IsNullOrWhiteSpace(configuration[_]) || !string.IsNullOrWhiteSpace(environment(_.Replace(":", "__"))));
+        string?[] values = [configuration[key], environment(key.Replace(":", "__"))];
+        return Array.Find(values, _ => !string.IsNullOrWhiteSpace(_));
     }
 
     static void MaybeSetHttp2Unencrypted(OtlpExporterOptions? options)
