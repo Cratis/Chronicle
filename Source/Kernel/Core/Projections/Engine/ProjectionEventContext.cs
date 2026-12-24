@@ -34,6 +34,7 @@ public record ProjectionEventContext(
     readonly Dictionary<KeyResolver, KeyResolverResult> _resolvedKeys = [];
     List<Key>? _affectedParentKeys;
     bool _isKeyUnresolvable;
+    bool _hasNoEveryEventKeyValue;
 
     /// <summary>
     /// Gets the outcome of matching a root join event against existing read models.
@@ -78,6 +79,11 @@ public record ProjectionEventContext(
     /// The event is silently skipped for this projection when true.
     /// </summary>
     public bool IsUnresolvable => _isKeyUnresolvable;
+
+    /// <summary>
+    /// Gets whether the root key is unresolvable because the event has no value for the key declared for every event.
+    /// </summary>
+    internal bool HasNoEveryEventKeyValue => _hasNoEveryEventKeyValue;
 
     /// <summary>
     /// Gets the collection of failed partitions from bulk operations.
@@ -194,6 +200,15 @@ public record ProjectionEventContext(
     /// Marks the root key as permanently unresolvable. Subsequent pipeline steps skip all processing.
     /// </summary>
     public void MarkKeyUnresolvable() => _isKeyUnresolvable = true;
+
+    /// <summary>
+    /// Marks the root key as unresolvable because the event has no value for the key declared for every event.
+    /// </summary>
+    internal void MarkEveryEventKeyHasNoValue()
+    {
+        _isKeyUnresolvable = true;
+        _hasNoEveryEventKeyValue = true;
+    }
 
     /// <summary>
     /// Tries to get the <see cref="KeyResolverResult"/> already resolved by a <see cref="KeyResolver"/> within this context.

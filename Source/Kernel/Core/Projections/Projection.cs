@@ -362,13 +362,13 @@ public class Projection(
             var keyResolver = projection!.GetKeyResolverFor(@event.Context.EventType);
             var keyResult = await keyResolver(eventSequenceStorage!, NullSink.Instance, @event);
 
-            // Skip deferred keys in immediate projections - they need parent data that's not yet available
-            if (keyResult is DeferredKey)
+            // Skip events without a key, and deferred keys: they need parent data that's not yet available
+            if (keyResult is not ResolvedKey resolved)
             {
                 continue;
             }
 
-            var key = (keyResult as ResolvedKey)!.Key;
+            var key = resolved.Key;
             var operationType = projection.GetOperationTypeFor(@event.Context.EventType);
             var context = new ProjectionEventContext(
                 key,

@@ -24,6 +24,19 @@ public partial class AddExpressionResolver(IEventValueProviderExpressionResolver
     [GeneratedRegex($"^\\{WellKnownExpressions.Add}\\((?<expression>{ArithmeticOperand.Pattern})\\)$", RegexOptions.Compiled | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     static partial Regex AddRegEx { get; }
 
+    /// <summary>
+    /// Tries to get the operand of the expression.
+    /// </summary>
+    /// <param name="expression">The expression.</param>
+    /// <param name="operand">The scalar or product operand.</param>
+    /// <returns>True when the expression is supported; otherwise false.</returns>
+    internal static bool TryGetOperand(string expression, out string operand)
+    {
+        var match = AddRegEx.Match(expression);
+        operand = match.Groups["expression"].Value;
+        return match.Success;
+    }
+
     /// <inheritdoc/>
     public bool CanResolve(PropertyPath targetProperty, string expression) => AddRegEx.Match(expression).Success;
 
