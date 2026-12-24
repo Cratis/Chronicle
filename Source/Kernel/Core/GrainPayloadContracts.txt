@@ -704,6 +704,14 @@ orleans [Alias("Cratis.Chronicle.Concepts.Projections.Graphs.GraphProjectionDefi
   [Id(0)] Nodes: System.Collections.Generic.IReadOnlyDictionary<string,Cratis.Chronicle.Concepts.Projections.Graphs.GraphNodeProjectionDefinition>
   [Id(1)] Edges: System.Collections.Generic.IReadOnlyDictionary<string,Cratis.Chronicle.Concepts.Projections.Graphs.GraphEdgeProjectionDefinition>
 concept Cratis.Chronicle.Concepts.Projections.ParkReason : string
+orleans [Alias("Cratis.Chronicle.Concepts.Projections.ParkedFutureListing")] Cratis.Chronicle.Concepts.Projections.ParkedFutureListing
+  [Id(0)] Id: Cratis.Chronicle.Concepts.Projections.ProjectionFutureId
+  [Id(1)] SequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+  [Id(2)] EventType: Cratis.Chronicle.Concepts.Events.EventType
+  [Id(3)] EventSequenceId: Cratis.Chronicle.Concepts.EventSequences.EventSequenceId
+  [Id(4)] Reason: Cratis.Chronicle.Concepts.Projections.ParkReason
+  [Id(5)] ParkedAt: System.DateTimeOffset
+  [Id(6)] Created: System.DateTimeOffset
 concept Cratis.Chronicle.Concepts.Projections.ProjectionDeclaration : string
 concept Cratis.Chronicle.Concepts.Projections.ProjectionFutureId : System.Guid
 concept Cratis.Chronicle.Concepts.Projections.ProjectionId : string
@@ -718,6 +726,10 @@ enum Cratis.Chronicle.Concepts.Projections.ProjectionScope : int
   Global = 1
   Namespaced = 0
 concept Cratis.Chronicle.Concepts.Projections.PropertyExpression : string
+orleans [Alias("Cratis.Chronicle.Concepts.Projections.ReadmitResult")] Cratis.Chronicle.Concepts.Projections.ReadmitResult
+  [Id(0)] Readmitted: int
+  [Id(1)] Skipped: int
+  [Id(2)] Parked: int
 enum Cratis.Chronicle.Concepts.Projections.ReadmitSource : int
   Automatic = 1
   Operator = 0
@@ -1857,14 +1869,6 @@ orleans [Alias("IndexDefinition")] Cratis.Chronicle.Concepts.ReadModels.IndexDef
 orleans [Alias("IndexedProperty")] Cratis.Chronicle.Concepts.ReadModels.IndexedProperty
   [Id(0)] Path: Cratis.Chronicle.Properties.PropertyPath
   [Id(1)] Descending: bool
-orleans [Alias("ParkedFutureListing")] Cratis.Chronicle.Concepts.Projections.ParkedFutureListing
-  [Id(0)] Id: Cratis.Chronicle.Concepts.Projections.ProjectionFutureId
-  [Id(1)] SequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
-  [Id(2)] EventType: Cratis.Chronicle.Concepts.Events.EventType
-  [Id(3)] EventSequenceId: Cratis.Chronicle.Concepts.EventSequences.EventSequenceId
-  [Id(4)] Reason: Cratis.Chronicle.Concepts.Projections.ParkReason
-  [Id(5)] ParkedAt: System.DateTimeOffset
-  [Id(6)] Created: System.DateTimeOffset
 orleans [Alias("ProjectionFuture")] Cratis.Chronicle.Concepts.Projections.ProjectionFuture
   [Id(9)] CanonicalParentKey: string
   [Id(10)] IsReference: bool
@@ -1907,7 +1911,3 @@ orleans [Alias("ReadModelDefinition")] Cratis.Chronicle.Concepts.ReadModels.Read
   [Id(7,Level=0,Constructor=true)] Sink: Cratis.Chronicle.Concepts.Sinks.SinkDefinition
   [Id(8,Level=0,Constructor=true)] Schemas: System.Collections.Generic.IDictionary<Cratis.Chronicle.Concepts.ReadModels.ReadModelGeneration,Cratis.Chronicle.Schemas.JsonSchema>
   [Id(9,Level=0,Constructor=true)] Indexes: System.Collections.Generic.IReadOnlyCollection<Cratis.Chronicle.Concepts.ReadModels.IndexDefinition>
-orleans [Alias("ReadmitResult")] Cratis.Chronicle.Concepts.Projections.ReadmitResult
-  [Id(0)] Readmitted: int
-  [Id(1)] Skipped: int
-  [Id(2)] Parked: int

@@ -15,7 +15,7 @@ public class that_are_references : given.a_parking_futures_grain
         await Park(requested, Reference(2, 90_000));
         var grain = await Activate();
 
-        (await grain.Readmit([requested.Id, requested.Id, ProjectionFutureId.New()], _currentSequence)).ShouldEqual(new ReadmitResult(1, 0, 1));
+        (await grain.Readmit([requested.Id, requested.Id, ProjectionFutureId.New()], _currentSequence)).ShouldEqual(new ReadmitResult(1, 1, 1));
 
         (await grain.GetFuturesWithReferences()).Single().Id.ShouldEqual(requested.Id);
         (await Pending()).Single().Created.ShouldEqual(given.FuturesTelemetry.Now);
@@ -40,15 +40,20 @@ public class that_are_references : given.a_parking_futures_grain
     }
 
     [Theory]
-    [InlineData(1, 1)]
-    [InlineData(10, 3)]
-    public async Task should_apply_the_same_limits_to_requested_futures(int batchSize, int expected)
+    [InlineData(1, 10, 1)]
+    [InlineData(10, 10, 3)]
+    [InlineData(10, 2, 2)]
+    [InlineData(10, 0, 0)]
+    public async Task should_apply_the_same_limits_to_requested_futures_and_count_the_rest_as_skipped(int batchSize, int cap, int expected)
     {
         var futures = new[] { Reference(1), Reference(2), Reference(3) };
         await Park(futures);
-        var grain = await Activate(batchSize: batchSize);
+        var grain = await Activate(cap: cap, batchSize: batchSize);
 
-        (await grain.Readmit(futures.Select(future => future.Id).ToArray(), _currentSequence)).Readmitted.ShouldEqual(expected);
+        (await grain.Readmit([.. futures.Select(future => future.Id), ProjectionFutureId.New()], _currentSequence))
+            .ShouldEqual(new ReadmitResult(expected, 4 - expected, 3 - expected));
+
+        (await Pending()).Length.ShouldEqual(expected);
     }
 
     [Theory]

@@ -61,6 +61,41 @@ public class when_a_parked_event_is_delivered_again : given.a_parking_futures_gr
         (await Pending()).Select(pending => pending.Id).ShouldEqual([future.Id]);
     }
 
+    [Theory]
+    [InlineData(true, Source, 0)]
+    [InlineData(true, "another-source", 1)]
+    [InlineData(false, Source, 0)]
+    [InlineData(false, "another-source", 1)]
+    public async Task should_compare_the_event_source_when_a_sequence_is_not_known(bool isParkedReference, string source, int expected)
+    {
+        await Park(isParkedReference ? Reference(1) : Future(1));
+        var grain = await Activate();
+        var delivered = WithContext(isParkedReference ? Future(1) : Reference(1), context => context with { EventSourceId = source });
+
+        var pending = isParkedReference
+            ? await grain.AddFuture(delivered)
+            : await grain.AddFutureReference(delivered, pinned: false);
+
+        pending.ShouldEqual(expected);
+        (await Pending()).Count(future => future.Id == delivered.Id).ShouldEqual(expected);
+        (await Parked()).Length.ShouldEqual(1);
+    }
+
+    [Fact]
+    public async Task should_store_it_when_the_parked_one_is_stripped()
+    {
+        var stripped = Future(1);
+        await Park(stripped);
+        await _persisted.StripAndPark(_projectionId, stripped.Id, ParkReason.SubjectErased, given.FuturesTelemetry.Now);
+        var grain = await Activate();
+        var delivered = Future(1);
+
+        (await grain.AddFuture(delivered)).ShouldEqual(1);
+
+        (await Pending()).Single().Id.ShouldEqual(delivered.Id);
+        (await Parked()).Single().Future.Id.ShouldEqual(stripped.Id);
+    }
+
     static Task<int> AddWithContent(ProjectionFutures grain, ProjectionFuture future, bool pinned) =>
         pinned ? grain.AddPinnedFuture(future) : grain.AddFuture(future);
 }

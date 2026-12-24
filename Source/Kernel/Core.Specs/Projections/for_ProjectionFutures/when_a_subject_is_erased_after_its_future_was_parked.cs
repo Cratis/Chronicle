@@ -1,13 +1,26 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Compliance;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Storage.Compliance;
+using Cratis.Chronicle.Storage.Projections;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionFutures;
 
 [PerFactSpecificationLifecycle]
 public class when_a_subject_is_erased_after_its_future_was_parked : given.a_parking_futures_grain
 {
+    const string UnavailablePerson = "fictional-unavailable-person";
+
+    public enum Departure
+    {
+        Resolved = 0,
+        Readmitted = 1,
+        RemovedByAnotherActivation = 2
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -63,9 +76,123 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
         (await Parked()).Single().Reason.ShouldEqual(ParkReason.RetryFailedAfterAge);
     }
 
+    [Theory]
+    [InlineData(Departure.Resolved)]
+    [InlineData(Departure.Readmitted)]
+    [InlineData(Departure.RemovedByAnotherActivation)]
+    public async Task should_not_pass_over_a_future_when_an_earlier_one_leaves_during_the_check(Departure departure)
+    {
+        var futures = new[] { Reference(1), Future(2), Future(3), Future(4) }.Select(WithIdInOrder).ToArray();
+        await Park(futures);
+        Erase(Person);
+        var grain = await Activate(batchSize: 2);
+        await _silo.TimerRegistry.FireAllAsync();
+        (await StrippedSequenceNumbers()).ShouldEqual([2UL]);
+
+        switch (departure)
+        {
+            case Departure.Resolved:
+                await grain.ResolveFuture(futures[0].Id);
+                break;
+            case Departure.Readmitted:
+                (await grain.Readmit([futures[0].Id], _currentSequence)).ShouldEqual(new ReadmitResult(1, 0, 3));
+                break;
+            default:
+                await _persisted.Remove(_projectionId, futures[0].Id);
+                (await grain.GetParkedCount()).ShouldEqual(3);
+                break;
+        }
+
+        await CheckUntilDone();
+
+        (await StrippedSequenceNumbers()).ShouldEqual([2UL, 3UL, 4UL]);
+    }
+
+    [Fact]
+    public async Task should_retry_a_failed_lookup_and_continue_with_the_next_future_after_three()
+    {
+        var unavailable = WithContext(Future(1), context => context with { Subject = UnavailablePerson });
+        await Park(new[] { unavailable, Future(2) }.Select(WithIdInOrder).ToArray());
+        Erase(Person);
+        FailErasureLookups(UnavailablePerson, new InvalidOperationException());
+        await Activate(batchSize: 1);
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await _silo.TimerRegistry.FireAllAsync();
+            NextCheckIsDueIn().ShouldEqual(_reprobeInterval);
+            (await StrippedSequenceNumbers()).ShouldBeEmpty();
+        }
+
+        await _silo.TimerRegistry.FireAllAsync();
+
+        (await StrippedSequenceNumbers()).ShouldEqual([2UL]);
+        NextCheckIsDueIn().ShouldEqual(TimeSpan.FromSeconds(1));
+    }
+
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(3, 0)]
+    public async Task should_retry_a_failed_read_of_the_parked_futures_and_stop_after_three(int failures, int expectedStripped)
+    {
+        await Park(Future(1));
+        Erase(Person);
+        await Activate(persisted: FailingToReadParked(failures));
+
+        await _silo.TimerRegistry.FireAllAsync();
+        NextCheckIsDueIn().ShouldEqual(_reprobeInterval);
+        await CheckUntilDone();
+
+        (await StrippedSequenceNumbers()).Count().ShouldEqual(expectedStripped);
+    }
+
+    [Fact]
+    public async Task should_continue_in_the_next_turn_after_five_seconds()
+    {
+        await Park(new[] { Future(1), Future(2), Future(3) }.Select(WithIdInOrder).ToArray());
+        _keys.GetErasureForRelease(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
+            .Returns(_ =>
+            {
+                _clock.Advance(TimeSpan.FromSeconds(3));
+                return Task.FromResult<EncryptionKeyErasure?>(new(1u, ["fingerprint"], false));
+            });
+        await Activate();
+
+        await _silo.TimerRegistry.FireAllAsync();
+        (await StrippedSequenceNumbers()).ShouldEqual([1UL, 2UL]);
+
+        await _silo.TimerRegistry.FireAllAsync();
+        (await StrippedSequenceNumbers()).ShouldEqual([1UL, 2UL, 3UL]);
+    }
+
+    TimeSpan NextCheckIsDueIn()
+    {
+        var registrations = _silo.TimerRegistry.Mock.Invocations;
+        return ((GrainTimerCreationOptions)registrations[registrations.Count - 1].Arguments[3]).DueTime;
+    }
+
+    async Task<IEnumerable<ulong>> StrippedSequenceNumbers() =>
+        (await Parked()).Where(parked => parked.Reason == ParkReason.SubjectErased).Select(parked => parked.Future.Event.Context.SequenceNumber.Value).Order();
+
+    IProjectionFuturesStorage FailingToReadParked(int failures)
+    {
+        var persisted = Substitute.For<IProjectionFuturesStorage>();
+        persisted.GetForProjection(_projectionId).Returns(_ => _persisted.GetForProjection(_projectionId));
+        persisted.CountParked(_projectionId).Returns(_ => _persisted.CountParked(_projectionId));
+        persisted.GetStoredSubject(_projectionId, Arg.Any<ProjectionFutureId>())
+            .Returns(call => _persisted.GetStoredSubject(_projectionId, call.ArgAt<ProjectionFutureId>(1)));
+        persisted.StripAndPark(_projectionId, Arg.Any<ProjectionFutureId>(), Arg.Any<ParkReason>(), Arg.Any<DateTimeOffset>())
+            .Returns(call => _persisted.StripAndPark(_projectionId, call.ArgAt<ProjectionFutureId>(1), call.ArgAt<ParkReason>(2), call.ArgAt<DateTimeOffset>(3)));
+        persisted.GetParked(_projectionId, Arg.Any<int>(), Arg.Any<int>())
+            .Returns(call => failures-- > 0
+                ? Task.FromException<IEnumerable<ParkedProjectionFuture>>(new InvalidOperationException())
+                : _persisted.GetParked(_projectionId, call.ArgAt<int>(1), call.ArgAt<int>(2)));
+        return persisted;
+    }
+
     async Task CheckUntilDone()
     {
-        for (var tick = 0; tick < 5 && _silo.TimerRegistry.NumberOfActiveTimers > 0; tick++)
+        for (var tick = 0; tick < 20 && _silo.TimerRegistry.NumberOfActiveTimers > 0; tick++)
         {
             await _silo.TimerRegistry.FireAllAsync();
         }

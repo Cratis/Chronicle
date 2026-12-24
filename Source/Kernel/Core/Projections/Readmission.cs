@@ -11,13 +11,17 @@ namespace Cratis.Chronicle.Projections;
 /// </summary>
 /// <param name="current">The event sequence the projection reads now.</param>
 /// <param name="limit">The number of futures that may become pending.</param>
-/// <param name="examinations">The number of futures whose event may be read.</param>
-internal sealed class Readmission(EventSequenceId current, int limit, int examinations)
+/// <param name="maxExaminations">The number of futures whose event may be read.</param>
+/// <param name="examinations">The examinations of the call.</param>
+internal sealed class Readmission(EventSequenceId current, int limit, int maxExaminations, InlineFutureExaminations examinations)
 {
-    int _examinations = examinations;
+    int _remainingExaminations = maxExaminations;
 
     /// <summary>Gets the event sequence the projection reads now.</summary>
     internal EventSequenceId Current { get; } = current;
+
+    /// <summary>Gets the examinations of the call.</summary>
+    internal InlineFutureExaminations Examinations { get; } = examinations;
 
     /// <summary>Gets the futures that can become pending and are not written yet.</summary>
     internal List<ProjectionFuture> Admitted { get; } = [];
@@ -35,8 +39,8 @@ internal sealed class Readmission(EventSequenceId current, int limit, int examin
     internal bool IsFull => Readmitted + Admitted.Count >= limit;
 
     /// <summary>Takes one of the event reads the call may do.</summary>
-    /// <returns>True when there was one left; otherwise false.</returns>
-    internal bool TryTakeExamination() => _examinations-- > 0;
+    /// <returns>True when there was one left and the call may still examine futures; otherwise false.</returns>
+    internal bool TryTakeExamination() => Examinations.CanContinue && _remainingExaminations-- > 0;
 
     /// <summary>Records how many of the admitted futures became pending.</summary>
     /// <param name="moved">The number of futures that became pending.</param>

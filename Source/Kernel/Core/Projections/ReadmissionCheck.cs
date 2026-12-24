@@ -24,7 +24,7 @@ internal enum ReadmissionCheck
     Removed = 2,
 
     /// <summary>
-    /// The future was not checked, because the call already read as many events as it may.
+    /// The future was not checked, because the call may not read more events.
     /// </summary>
     Postponed = 3
 }

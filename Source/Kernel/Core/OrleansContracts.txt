@@ -713,10 +713,10 @@ interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")
   50FB19DB: GetFuturesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
   E6642FEC: GetFuturesWithReferences() -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
   0AC0B941: GetFuturesWithReferencesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
-  746C19EC: GetParked(int, int) -> Task<System.Collections.Generic.IEnumerable<ParkedFutureListing>>
+  746C19EC: GetParked(int, int) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Projections.ParkedFutureListing>>
   0FBB313B: GetParkedCount() -> Task<int>
-  9BC870BC: Readmit(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Projections.ProjectionFutureId>, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<ReadmitResult>
-  292885AF: ReadmitNext(int, Cratis.Chronicle.Concepts.Projections.ReadmitSource, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<ReadmitResult>
+  9BC870BC: Readmit(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Projections.ProjectionFutureId>, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<Cratis.Chronicle.Concepts.Projections.ReadmitResult>
+  292885AF: ReadmitNext(int, Cratis.Chronicle.Concepts.Projections.ReadmitSource, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<Cratis.Chronicle.Concepts.Projections.ReadmitResult>
   BB095908: ReportNotApplicable(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId, Cratis.Chronicle.Concepts.Projections.ParkReason, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<bool>
   4F47FEAE: ReportRetryFailed(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId, Cratis.Chronicle.Concepts.EventSequences.EventSequenceId) -> Task<bool>
   74D908B1: ResolveFuture(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId) -> Task

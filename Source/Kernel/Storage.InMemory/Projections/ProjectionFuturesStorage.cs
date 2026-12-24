@@ -160,16 +160,27 @@ public sealed class ProjectionFuturesStorage : IProjectionFuturesStorage
     public Task<int> CountParked(ProjectionId projectionId) => Task.FromResult(ParkedFutures(projectionId).Length);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<ParkedFutureReference>> GetParkedIdsForEvent(ProjectionId projectionId, EventSequenceNumber sequenceNumber) =>
-        Task.FromResult<IEnumerable<ParkedFutureReference>>(
-            ParkedFutures(projectionId)
-                .Where(parked => parked.Future.Event.Context.SequenceNumber == sequenceNumber)
-                .Select(parked => new ParkedFutureReference(
-                    parked.Future.Id,
-                    parked.Future.Event.Context.EventType,
-                    parked.Future.EventSequenceId,
-                    parked.Future.IsReference))
-                .ToArray());
+    public Task<IEnumerable<ParkedFutureReference>> GetParkedIdsForEvent(ProjectionId projectionId, EventSequenceNumber sequenceNumber)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<IEnumerable<ParkedFutureReference>>(
+                ParkedFutures(projectionId)
+                    .Where(parked => parked.Future.Event.Context.SequenceNumber == sequenceNumber)
+                    .Select(parked =>
+                    {
+                        var isStripped = IsStripped(projectionId, parked.Future.Id);
+                        return new ParkedFutureReference(
+                            parked.Future.Id,
+                            parked.Future.Event.Context.EventType,
+                            parked.Future.EventSequenceId,
+                            parked.Future.IsReference,
+                            isStripped ? null : parked.Future.Event.Context.EventSourceId,
+                            isStripped);
+                    })
+                    .ToArray());
+        }
+    }
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetAwaiting(ProjectionId projectionId, PropertyPath parentPath, string canonicalKey)

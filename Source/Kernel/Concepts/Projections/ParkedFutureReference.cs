@@ -13,4 +13,12 @@ namespace Cratis.Chronicle.Concepts.Projections;
 /// <param name="EventType">The type of the event the future was created from.</param>
 /// <param name="EventSequenceId">The event sequence the event was read from, or null when it is not stored.</param>
 /// <param name="IsReference">Whether the future is stored as a reference to its event.</param>
-public record ParkedFutureReference(ProjectionFutureId Id, EventType EventType, EventSequenceId? EventSequenceId = null, bool IsReference = false);
+/// <param name="EventSourceId">The event source of the event, or null when it was removed together with the content.</param>
+/// <param name="IsStripped">Whether everything that can identify a person was removed from the future.</param>
+public record ParkedFutureReference(
+    ProjectionFutureId Id,
+    EventType EventType,
+    EventSequenceId? EventSequenceId = null,
+    bool IsReference = false,
+    EventSourceId? EventSourceId = null,
+    bool IsStripped = false);

@@ -35,15 +35,20 @@ public class a_parking_futures_grain : Specification
     protected static readonly EventSequenceId _otherSequence = "other-sequence";
     protected static readonly ProjectionId _projectionId = FuturesTelemetry.Key.ProjectionId;
     protected static readonly SemanticVersion _belowTheFloor = ClusterReleaseBoundary.ProjectionFutureReferences;
+    protected static readonly TimeSpan _reprobeInterval = TimeSpan.FromSeconds(30);
     protected readonly ProjectionFuturesStorage _persisted = new();
     protected readonly CapturingLogger<ProjectionFutures> _logger = new();
     protected readonly IEncryptionKeyStorage _keys = Substitute.For<IEncryptionKeyStorage>();
+    protected readonly AdjustableClock _clock = new();
     protected Exception? _readFailure;
     protected EventSequenceNumber? _unreadable;
     protected Action? _onRead;
     protected TestKitSilo _silo;
     readonly FuturesTelemetry _telemetry = new();
     readonly Dictionary<(EventSequenceId, EventSequenceNumber), AppendedEvent> _events = [];
+    readonly List<ulong> _reads = [];
+
+    protected IEnumerable<ulong> SequenceNumbersRead => _reads;
 
     protected static ProjectionFuture Future(ulong sequenceNumber, double age = 0)
     {
@@ -77,6 +82,9 @@ public class a_parking_futures_grain : Specification
     protected static ProjectionFuture Reference(ulong sequenceNumber, double age = 0, EventSequenceId? eventSequenceId = null) =>
         ProjectionFutureReference.From(Future(sequenceNumber, age), eventSequenceId ?? _currentSequence);
 
+    protected static ProjectionFuture WithIdInOrder(ProjectionFuture future, int position) =>
+        future with { Id = new Guid(position + 1, 0, 0, new byte[8]) };
+
     protected void Append(ProjectionFuture future, EventSequenceId? eventSequenceId = null) =>
         _events[(eventSequenceId ?? _currentSequence, future.Event.Context.SequenceNumber)] = future.Event;
 
@@ -93,6 +101,10 @@ public class a_parking_futures_grain : Specification
 
     protected void FailErasureLookups(Exception failure) =>
         _keys.GetErasureForRelease(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
+            .Returns(Task.FromException<EncryptionKeyErasure?>(failure));
+
+    protected void FailErasureLookups(EncryptionKeyIdentifier identifier, Exception failure) =>
+        _keys.GetErasureForRelease(FuturesTelemetry.Key.EventStore, FuturesTelemetry.Key.Namespace, identifier)
             .Returns(Task.FromException<EncryptionKeyErasure?>(failure));
 
     protected async Task<ProjectionFutures> Activate(
@@ -130,12 +142,12 @@ public class a_parking_futures_grain : Specification
         silo.AddService(releases);
         silo.AddService(_keys);
         silo.AddService<ILogger<ProjectionFutures>>(_logger);
-        silo.AddService<TimeProvider>(new FuturesTelemetry.Clock());
+        silo.AddService<TimeProvider>(_clock);
         silo.AddService(Options.Create(enabled is null
             ? new ChronicleOptions()
             : new ChronicleOptions
             {
-                ReadModels = new() { Futures = new() { ParkingEnabled = enabled.Value, PendingCap = cap, ReadmitBatchSize = batchSize } }
+                ReadModels = new() { Futures = new() { ParkingEnabled = enabled.Value, PendingCap = cap, ReadmitBatchSize = batchSize, ReprobeInterval = _reprobeInterval } }
             }));
         return await silo.CreateGrainAsync<ProjectionFutures>(key.ToString());
     }
@@ -179,6 +191,7 @@ public class a_parking_futures_grain : Specification
 
     Task<IEventCursor> Read(EventSequenceId eventSequenceId, EventSequenceNumber sequenceNumber)
     {
+        _reads.Add(sequenceNumber.Value);
         _onRead?.Invoke();
         if (_readFailure is not null && (_unreadable is null || _unreadable == sequenceNumber))
         {

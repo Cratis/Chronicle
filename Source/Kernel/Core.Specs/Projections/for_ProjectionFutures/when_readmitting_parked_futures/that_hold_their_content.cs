@@ -106,6 +106,62 @@ public class that_hold_their_content : given.a_parking_futures_grain
         (await Pending()).Single().Id.ShouldEqual(futures[6].Id);
     }
 
+    [Fact]
+    public async Task should_stop_reading_after_a_failed_read_and_go_past_that_future_in_the_next_call()
+    {
+        var futures = new[] { Future(1), Future(2), Future(3), Reference(4) }.Select(WithIdInOrder).ToArray();
+        await Park(futures);
+        Append(futures[1]);
+        Append(futures[2]);
+        _unreadable = 1;
+        _readFailure = new InvalidOperationException();
+        var grain = await Activate();
+
+        (await grain.ReadmitNext(10, ReadmitSource.Automatic, _currentSequence)).ShouldEqual(new ReadmitResult(1, 1, 3));
+        SequenceNumbersRead.ShouldEqual([1UL]);
+
+        (await grain.ReadmitNext(1, ReadmitSource.Automatic, _currentSequence)).ShouldEqual(new ReadmitResult(1, 0, 2));
+        SequenceNumbersRead.ShouldEqual([1UL, 2UL]);
+        (await Pending()).Select(future => future.Id).ShouldContainOnly(futures[1].Id, futures[3].Id);
+    }
+
+    [Fact]
+    public async Task should_read_only_one_requested_future_when_the_reads_fail()
+    {
+        var futures = new[] { Future(1), Future(2), Future(3), Reference(4) };
+        await Park(futures);
+        _readFailure = new InvalidOperationException();
+        var grain = await Activate();
+
+        (await grain.Readmit(futures.Select(future => future.Id).ToArray(), _currentSequence)).ShouldEqual(new ReadmitResult(1, 3, 3));
+
+        SequenceNumbersRead.Count().ShouldEqual(1);
+        (await Pending()).Single().Id.ShouldEqual(futures[3].Id);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task should_stop_reading_after_five_seconds(bool byId, int skipped)
+    {
+        var futures = new[] { Future(1), Future(2), Future(3) };
+        await Park(futures);
+        foreach (var future in futures)
+        {
+            Append(future);
+        }
+
+        _onRead = () => _clock.Advance(TimeSpan.FromSeconds(3));
+        var grain = await Activate();
+
+        var result = byId
+            ? await grain.Readmit(futures.Select(future => future.Id).ToArray(), _currentSequence)
+            : await grain.ReadmitNext(10, ReadmitSource.Operator, _currentSequence);
+
+        result.ShouldEqual(new ReadmitResult(2, skipped, 1));
+        SequenceNumbersRead.Count().ShouldEqual(2);
+    }
+
     static Task<ReadmitResult> Readmit(ProjectionFutures grain, ProjectionFuture future, bool byId) => byId
         ? grain.Readmit([future.Id], _currentSequence)
         : grain.ReadmitNext(10, ReadmitSource.Operator, _currentSequence);

@@ -21,11 +21,12 @@ public partial class ProjectionFutures
     /// <inheritdoc/>
     public async Task<ReadmitResult> Readmit(IEnumerable<ProjectionFutureId> futureIds, EventSequenceId current)
     {
+        var requested = futureIds.Distinct().ToArray();
         var readmission = await StartReadmission(int.MaxValue, current);
         if (Persisted is { } persisted && !readmission.IsFull)
         {
             using var scope = _logger.BeginParkingScope(MetricsKey);
-            foreach (var parked in await persisted.GetParkedByIds(MetricsKey.ProjectionId, futureIds.Distinct().ToArray()))
+            foreach (var parked in await persisted.GetParkedByIds(MetricsKey.ProjectionId, requested))
             {
                 if (readmission.IsFull)
                 {
@@ -38,7 +39,10 @@ public partial class ProjectionFutures
             await MoveToPending(readmission, ReadmitSource.Operator);
         }
 
-        return await CompleteReadmission(readmission);
+        var result = await CompleteReadmission(readmission);
+
+        // The caller asked for these futures, so those the call did not reach count as well.
+        return result with { Skipped = requested.Length - readmission.Readmitted };
     }
 
     /// <inheritdoc/>
@@ -58,7 +62,7 @@ public partial class ProjectionFutures
     {
         await RefreshParkedCount();
         var room = IsParkingActive ? _options.PendingCap - State.Futures.Count : int.MaxValue;
-        return new(current, Math.Min(Math.Min(max, _options.ReadmitBatchSize), room), _options.ReadmitBatchSize);
+        return new(current, Math.Min(Math.Min(max, _options.ReadmitBatchSize), room), _options.ReadmitBatchSize, new(_clock));
     }
 
     async Task<ReadmitResult> CompleteReadmission(Readmission readmission)
@@ -156,7 +160,7 @@ public partial class ProjectionFutures
         InlineFutureExamination? examination;
         try
         {
-            examination = await Examine(future, readmission.Current);
+            examination = await Examine(future, readmission.Current, readmission.Examinations);
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
@@ -172,7 +176,7 @@ public partial class ProjectionFutures
             {
                 case InlineFutureOutcome.Redacted:
                     await persisted.Remove(projectionId, future.Id);
-                    _parkedCount--;
+                    LeaveParked(1);
                     _logger.RemovedRedactedFuture(future.Id, sequenceNumber);
                     return (null, true);
 
@@ -233,7 +237,7 @@ public partial class ProjectionFutures
                 Index(pending);
             }
 
-            _parkedCount -= affected;
+            LeaveParked(affected);
             _version++;
         }
         else

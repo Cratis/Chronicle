@@ -11,82 +11,147 @@ namespace Cratis.Chronicle.Projections;
 /// </content>
 public partial class ProjectionFutures
 {
-    const int MaxFailedErasureLookupsInRow = 3;
+    const int MaxFailedErasureAttempts = 3;
 
     static readonly TimeSpan _erasureCheckInterval = TimeSpan.FromSeconds(1);
 
     IGrainTimer? _erasureCheck;
+    TimeSpan _erasureCheckPeriod;
     int _erasureCheckPosition;
-    int _failedErasureLookupsInRow;
+    ProjectionFutureId? _failedErasureFuture;
+    int _failedErasureLookups;
+    int _failedErasurePageReads;
 
     void StartErasureCheck()
     {
-        if (_parkedCount == 0)
+        if (_parkedCount > 0)
         {
-            return;
+            RegisterErasureCheck(TimeSpan.Zero, _erasureCheckInterval);
         }
+    }
 
+    void RegisterErasureCheck(TimeSpan dueTime, TimeSpan period)
+    {
         // One batch at a time, so an activation with many parked futures still answers its callers in between.
+        _erasureCheckPeriod = period;
         _erasureCheck = this.RegisterGrainTimer(
             StripErasedBatch,
             new GrainTimerCreationOptions
             {
-                DueTime = TimeSpan.Zero,
-                Period = _erasureCheckInterval,
+                DueTime = dueTime,
+                Period = period,
                 Interleave = false,
                 KeepAlive = true
             });
     }
 
-    async Task StripErasedBatch()
+    void ContinueErasureCheckAfter(TimeSpan period)
     {
-        using var scope = _logger.BeginParkingScope(MetricsKey);
-        try
+        if (_erasureCheckPeriod != period)
         {
-            var page = (await Persisted!.GetParked(MetricsKey.ProjectionId, _erasureCheckPosition, _options.ReadmitBatchSize)).ToArray();
-            foreach (var parked in page.Where(parked => !parked.Future.IsReference && parked.Reason != ParkReason.SubjectErased))
-            {
-                await StripWhenErased(parked.Future);
-                if (_failedErasureLookupsInRow == MaxFailedErasureLookupsInRow)
-                {
-                    StopErasureCheck();
-                    return;
-                }
-            }
-
-            _erasureCheckPosition += page.Length;
-            if (page.Length < _options.ReadmitBatchSize)
-            {
-                StopErasureCheck();
-            }
-        }
-        catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
-        {
-            // The next activation or re-admission checks again.
-            _logger.FailedCheckingErasure(exception.GetType().Name);
             StopErasureCheck();
+            RegisterErasureCheck(period, period);
         }
     }
 
-    async Task StripWhenErased(ProjectionFuture future)
+    async Task StripErasedBatch()
+    {
+        using var scope = _logger.BeginParkingScope(MetricsKey);
+        if (await ReadErasurePage() is not { } page)
+        {
+            return;
+        }
+
+        var examinations = new InlineFutureExaminations(_clock);
+        foreach (var parked in page)
+        {
+            var holdsContent = !parked.Future.IsReference && parked.Reason != ParkReason.SubjectErased;
+            if (holdsContent && !examinations.CanContinue)
+            {
+                ContinueErasureCheckAfter(_erasureCheckInterval);
+                return;
+            }
+
+            if (holdsContent && !await TryStripWhenErased(parked.Future, examinations))
+            {
+                // One future that cannot be checked must not keep the content of the others.
+                if (HasNoErasureAttemptsLeft(parked.Future.Id))
+                {
+                    _erasureCheckPosition++;
+                }
+
+                ContinueErasureCheckAfter(_options.ReprobeInterval);
+                return;
+            }
+
+            _erasureCheckPosition++;
+        }
+
+        if (page.Length < _options.ReadmitBatchSize)
+        {
+            StopErasureCheck();
+            return;
+        }
+
+        ContinueErasureCheckAfter(_erasureCheckInterval);
+    }
+
+    async Task<ParkedProjectionFuture[]?> ReadErasurePage()
+    {
+        try
+        {
+            var page = (await Persisted!.GetParked(MetricsKey.ProjectionId, _erasureCheckPosition, _options.ReadmitBatchSize)).ToArray();
+            _failedErasurePageReads = 0;
+            return page;
+        }
+        catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+        {
+            _failedErasurePageReads++;
+            if (_failedErasurePageReads < MaxFailedErasureAttempts)
+            {
+                ContinueErasureCheckAfter(_options.ReprobeInterval);
+                return null;
+            }
+
+            // The next activation or re-admission checks again.
+            _logger.FailedCheckingErasure(exception.GetType().Name);
+            StopErasureCheck();
+            return null;
+        }
+    }
+
+    async Task<bool> TryStripWhenErased(ProjectionFuture future, InlineFutureExaminations examinations)
     {
         var sequenceNumber = future.Event.Context.SequenceNumber;
         try
         {
-            var examination = await CreateExaminer().ExamineSubject(future.Id);
-            _failedErasureLookupsInRow = 0;
+            var examination = await examinations.Run(() => CreateExaminer().ExamineSubject(future.Id));
             if (examination?.Outcome == InlineFutureOutcome.Erased &&
                 await Persisted!.StripAndPark(MetricsKey.ProjectionId, future.Id, ParkReason.SubjectErased, _clock.GetUtcNow()) > 0)
             {
                 _logger.StrippedErasedFuture(future.Id, sequenceNumber);
             }
+
+            return true;
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
-            // One future that cannot be checked must not keep the content of the others.
-            _failedErasureLookupsInRow++;
             _logger.FailedExaminingFuture(future.Id, sequenceNumber, exception.GetType().Name);
+            return false;
         }
+    }
+
+    bool HasNoErasureAttemptsLeft(ProjectionFutureId futureId)
+    {
+        _failedErasureLookups = _failedErasureFuture == futureId ? _failedErasureLookups + 1 : 1;
+        _failedErasureFuture = futureId;
+        if (_failedErasureLookups < MaxFailedErasureAttempts)
+        {
+            return false;
+        }
+
+        _failedErasureFuture = null;
+        return true;
     }
 
     void StopErasureCheck()

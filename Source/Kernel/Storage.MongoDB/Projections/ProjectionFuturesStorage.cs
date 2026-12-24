@@ -310,7 +310,9 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
                 document.Id,
                 new Concepts.Events.EventType(document.Event.EventType.Id, document.Event.EventType.Generation),
                 document.EventSequence is { } eventSequence ? new(eventSequence) : null,
-                ProjectionFutureMongo.IsReference(document.State)))
+                ProjectionFutureMongo.IsReference(document.State),
+                document.Stripped == true ? null : document.Event.EventSourceId,
+                document.Stripped == true))
             .ToArray();
     }
 

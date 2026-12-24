@@ -250,6 +250,7 @@ public partial class ProjectionFutures(
             AddToIndexes(future);
         }
 
+        _failedExaminations.IntersectWith(_byId.Keys);
         _indexed = State.Futures;
         _indexedCount = State.Futures.Count;
     }
@@ -263,6 +264,7 @@ public partial class ProjectionFutures(
     void Unindex(ProjectionFuture future)
     {
         _byId.Remove(future.Id);
+        _failedExaminations.Remove(future.Id);
         var sequenceNumber = future.Event.Context.SequenceNumber;
         if (_bySequenceNumber.TryGetValue(sequenceNumber, out var futures))
         {

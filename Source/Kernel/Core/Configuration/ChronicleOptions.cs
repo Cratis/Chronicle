@@ -460,6 +460,34 @@ public class ChronicleOptions : IValidatableObject
                 "ReadModels.MaxSnapshotsPerPage must be greater than zero.",
                 [$"{nameof(ReadModels)}.{nameof(ReadModels.MaxSnapshotsPerPage)}"]);
         }
+
+        if (ReadModels.Futures.ReadmitBatchSize <= 0)
+        {
+            yield return new ValidationResult(
+                "ReadModels.Futures.ReadmitBatchSize must be greater than zero.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.ReadmitBatchSize)}"]);
+        }
+
+        if (ReadModels.Futures.PendingCap < 0)
+        {
+            yield return new ValidationResult(
+                "ReadModels.Futures.PendingCap must be non-negative.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.PendingCap)}"]);
+        }
+
+        if (ReadModels.Futures.ParkAge < TimeSpan.Zero)
+        {
+            yield return new ValidationResult(
+                "ReadModels.Futures.ParkAge must be non-negative.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.ParkAge)}"]);
+        }
+
+        if (ReadModels.Futures.ReprobeInterval <= TimeSpan.Zero)
+        {
+            yield return new ValidationResult(
+                "ReadModels.Futures.ReprobeInterval must be greater than zero.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.ReprobeInterval)}"]);
+        }
     }
 
     IEnumerable<ValidationResult> ValidatePatternDetection()

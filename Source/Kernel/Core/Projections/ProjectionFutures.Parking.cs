@@ -17,8 +17,11 @@ namespace Cratis.Chronicle.Projections;
 /// </content>
 public partial class ProjectionFutures
 {
+    /// <summary>The pending futures whose last examination failed. The others are tried before them.</summary>
+    readonly HashSet<ProjectionFutureId> _failedExaminations = [];
     IEventStoreNamespaceStorage? _namespaceStorage;
     int _parkedCount;
+    long? _capExaminationFailedAt;
 
     IProjectionFuturesStorage? Persisted => _namespaceStorage?.ProjectionFutures;
 
@@ -61,17 +64,42 @@ public partial class ProjectionFutures
         }
 
         EnsureIndexes();
-        var oldest = State.Futures
-            .OrderBy(future => future.Created)
+        var canExamine = _capExaminationFailedAt is not { } failedAt || _clock.GetElapsedTime(failedAt) >= _options.ReprobeInterval;
+        var candidates = State.Futures
+            .Where(future => future.IsReference || canExamine)
+            .OrderBy(future => _failedExaminations.Contains(future.Id))
+            .ThenBy(future => future.Created)
             .ThenBy(future => future.Event.Context.SequenceNumber.Value)
-            .Take(excess)
             .ToArray();
 
         using var scope = _logger.BeginParkingScope(MetricsKey);
+        var examinations = new InlineFutureExaminations(_clock);
         var isUncertain = false;
-        foreach (var future in oldest)
+        foreach (var future in candidates)
         {
-            isUncertain |= await Park(future, ParkReason.PendingCapExceeded, current) == ParkOutcome.Uncertain;
+            if (excess == 0)
+            {
+                break;
+            }
+
+            if (!future.IsReference && !examinations.CanContinue)
+            {
+                continue;
+            }
+
+            var outcome = await Park(future, ParkReason.PendingCapExceeded, current, examinations);
+            isUncertain |= outcome == ParkOutcome.Uncertain;
+
+            // An unconfirmed write can have parked the future, and counting it limits how often a call writes to storage that fails.
+            if (outcome != ParkOutcome.Unchanged)
+            {
+                excess--;
+            }
+        }
+
+        if (examinations.HasFailed)
+        {
+            _capExaminationFailedAt = _clock.GetTimestamp();
         }
 
         if (isUncertain)
@@ -108,6 +136,18 @@ public partial class ProjectionFutures
             row.Future.Created)).ToArray();
     }
 
+    static bool IsParkedEvent(ParkedFutureReference parked, ProjectionFuture future)
+    {
+        if (!CanBeFromSameSequence((parked.EventSequenceId, parked.IsReference), (future.EventSequenceId, future.IsReference)))
+        {
+            return false;
+        }
+
+        // The same number in another sequence is another event, and only the event source can tell them apart when a sequence is not known.
+        var isEitherSequenceUnknown = parked.EventSequenceId is null || future.EventSequenceId is null;
+        return !isEitherSequenceUnknown || parked.EventSourceId == future.Event.Context.EventSourceId;
+    }
+
     async Task<bool> ParkReported(ProjectionFuture future, ParkReason reason, EventSequenceId current)
     {
         if (!IsParkingActive)
@@ -116,7 +156,7 @@ public partial class ProjectionFutures
         }
 
         using var scope = _logger.BeginParkingScope(MetricsKey);
-        if (await Park(future, reason, current) == ParkOutcome.Uncertain)
+        if (await Park(future, reason, current, new(_clock)) == ParkOutcome.Uncertain)
         {
             await TryReconcileFutures();
         }
@@ -124,18 +164,20 @@ public partial class ProjectionFutures
         return !_byId.ContainsKey(future.Id);
     }
 
-    async Task<ParkOutcome> Park(ProjectionFuture future, ParkReason reason, EventSequenceId current)
+    async Task<ParkOutcome> Park(ProjectionFuture future, ParkReason reason, EventSequenceId current, InlineFutureExaminations examinations)
     {
         InlineFutureExamination? examination = null;
         if (!future.IsReference)
         {
             try
             {
-                examination = await Examine(future, current);
+                examination = await Examine(future, current, examinations);
+                _failedExaminations.Remove(future.Id);
             }
             catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
             {
                 // Content that cannot be read again must never be lost to a read that failed or was cancelled.
+                _failedExaminations.Add(future.Id);
                 _logger.FailedExaminingFuture(future.Id, future.Event.Context.SequenceNumber, exception.GetType().Name);
                 return ParkOutcome.Unchanged;
             }
@@ -190,7 +232,8 @@ public partial class ProjectionFutures
         return ParkOutcome.Settled;
     }
 
-    Task<InlineFutureExamination?> Examine(ProjectionFuture future, EventSequenceId current) => CreateExaminer().Examine(future, current);
+    Task<InlineFutureExamination?> Examine(ProjectionFuture future, EventSequenceId current, InlineFutureExaminations examinations) =>
+        examinations.Run(() => CreateExaminer().Examine(future, current));
 
     InlineFutureExaminer CreateExaminer() =>
         new(_namespaceStorage!, ServiceProvider.GetRequiredService<IEncryptionKeyStorage>, MetricsKey);
@@ -212,8 +255,9 @@ public partial class ProjectionFutures
         var context = future.Event.Context;
         var parked = await persisted.GetParkedIdsForEvent(MetricsKey.ProjectionId, context.SequenceNumber);
         return parked.Any(other =>
+            !other.IsStripped &&
             (!pinned || (other.EventType.Id == context.EventType.Id && other.EventType.Generation == context.EventType.Generation)) &&
-            CanBeFromSameSequence((other.EventSequenceId, other.IsReference), (future.EventSequenceId, future.IsReference)));
+            IsParkedEvent(other, future));
     }
 
     async Task RemoveParked(ProjectionFutureId futureId)
@@ -221,12 +265,43 @@ public partial class ProjectionFutures
         if (Persisted is { } persisted)
         {
             await persisted.Remove(MetricsKey.ProjectionId, futureId);
-            await RefreshParkedCount();
+
+            // The future can have been neither pending nor parked, so storage tells whether one left.
+            var count = await persisted.CountParked(MetricsKey.ProjectionId);
+            if (count < _parkedCount)
+            {
+                LeaveParked(_parkedCount - count);
+            }
+            else
+            {
+                HoldParkedCount(count);
+            }
         }
     }
 
+    /// <summary>
+    /// Records that futures are no longer parked. The later ones move forward, so the erasure check moves back to not pass over any.
+    /// </summary>
+    /// <param name="count">The number of futures that left.</param>
+    void LeaveParked(int count)
+    {
+        _parkedCount -= count;
+        _erasureCheckPosition = Math.Max(0, _erasureCheckPosition - count);
+    }
+
     async Task RefreshParkedCount() =>
-        _parkedCount = Persisted is { } persisted ? await persisted.CountParked(MetricsKey.ProjectionId) : 0;
+        HoldParkedCount(Persisted is { } persisted ? await persisted.CountParked(MetricsKey.ProjectionId) : 0);
+
+    void HoldParkedCount(int count)
+    {
+        if (count != _parkedCount)
+        {
+            // Something else changed the parked futures. Starting over at every refresh instead could keep the check from ever finishing.
+            _erasureCheckPosition = 0;
+        }
+
+        _parkedCount = count;
+    }
 
     async Task TryReconcileFutures()
     {
@@ -235,6 +310,7 @@ public partial class ProjectionFutures
         {
             var pending = await Persisted!.GetForProjection(key.ProjectionId);
             await RefreshParkedCount();
+            _erasureCheckPosition = 0;
             State = new() { Futures = pending.Select(future => WithKeyContext(future, key)).ToList() };
             EnsureIndexes();
             _version++;

@@ -17,7 +17,7 @@ namespace Cratis.Chronicle.Concepts.Projections;
 /// <param name="ParkedAt">When the future was parked.</param>
 /// <param name="Created">When the future was created or last re-admitted.</param>
 [GenerateSerializer]
-[Alias(nameof(ParkedFutureListing))]
+[Alias("Cratis.Chronicle.Concepts.Projections.ParkedFutureListing")]
 public record ParkedFutureListing(
     [property: Id(0)] ProjectionFutureId Id,
     [property: Id(1)] EventSequenceNumber SequenceNumber,
