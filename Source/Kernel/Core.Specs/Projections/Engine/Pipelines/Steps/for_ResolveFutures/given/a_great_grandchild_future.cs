@@ -28,7 +28,7 @@ public class a_great_grandchild_future : a_resolve_futures_step
         grandchild.ChildrenPropertyPath.Returns(new PropertyPath("[children].[grandchildren]"));
         grandchild.IdentifiedByProperty.Returns(new PropertyPath("grandchildId"));
 
-        var greatGrandchild = Substitute.For<IProjection>().ReleasingEventsAsStored();
+        var greatGrandchild = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("itemId");
         greatGrandchild.Parent.Returns(grandchild);
         greatGrandchild.Path.Returns(new ProjectionPath("children.grandchildren.items"));
         greatGrandchild.ChildrenPropertyPath.Returns(new PropertyPath("[children].[grandchildren].[items]"));
