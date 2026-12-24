@@ -501,3 +501,29 @@ test('PR cache cleanup runs only for same-repository pull requests', () => {
     assert.match(cleanup, /^  cleanup:\n    if: github\.event\.pull_request\.head\.repo\.full_name == github\.repository\n/m);
     assert.match(cleanup, /^permissions:\n  actions: write\n/m);
 });
+
+test('releases start only from main, never from a pull request event, with no broader authority', () => {
+    const publish = readFileSync(join(root, '.github/workflows/publish.yml'), 'utf8').replace(/^\s*#.*\n/gm, '');
+    const triggers = publish.match(/^on:\n((?:(?: .*)?\n)+)/m)[1];
+    assert.deepEqual([...triggers.matchAll(/^  (\S+):/gm)].map(match => match[1]), ['workflow_dispatch', 'push']);
+    assert.match(triggers, /^  push:\n    branches:\n      - main\n    paths:\n/m);
+    assert.doesNotMatch(publish, /github\.event\.pull_request/);
+    // Commit messages and branch names are written by contributors. Only the condition of verify-published may read one.
+    const check = jobs(publish).get('verify-published');
+    assert.ok(check.includes("outputs.reason != 'no-release'") && check.includes("outputs.publish != 'true'"));
+    const untrusted = "startsWith(github.event.head_commit.message, 'Merge pull request #')";
+    assert.ok(check.includes(untrusted));
+    assert.doesNotMatch(publish.replace(untrusted, ''), /github\.event\.(?:head_commit|commits|pusher|compare)|toJSON\(github/i);
+    assert.match(publish, /^concurrency:\n  group: .+\n  queue: max\n/m);
+    assert.deepEqual(map(publish, 'permissions', 0), {
+        issues: 'write', contents: 'write', deployments: 'write', 'id-token': 'write', 'pull-requests': 'read'
+    });
+    const elevated = [...jobs(publish)].filter(([, job]) => /^    permissions:/m.test(job))
+        .map(([name, job]) => [name, map(job, 'permissions', 4)]);
+    assert.deepEqual(Object.fromEntries(elevated), {
+        'coverage-statistics': { contents: 'read', actions: 'read' },
+        'dotnet-pack': { contents: 'read' },
+        'dotnet-pack-and-publish': { 'id-token': 'write' },
+        'verify-published-docker-tags': { contents: 'read' }
+    });
+});

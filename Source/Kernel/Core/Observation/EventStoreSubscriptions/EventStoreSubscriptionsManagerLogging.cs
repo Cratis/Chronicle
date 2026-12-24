@@ -36,6 +36,9 @@ internal static partial class EventStoreSubscriptionsManagerLogging
     [LoggerMessage(LogLevel.Information, "Event store subscription '{SubscriptionId}' in namespace '{Namespace}' is active but its event types have changed - re-subscribing")]
     internal static partial void SubscriptionEventTypesChanged(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
 
+    [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{TargetEventStore}' receives nothing because its source event store '{SourceEventStore}' does not exist. It attaches when the source is created; if the name is misspelled, register the subscription again with the right one")]
+    internal static partial void SourceEventStoreMissing(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreName targetEventStore, EventStoreName sourceEventStore);
+
     [LoggerMessage(LogLevel.Warning, "Could not reconcile event store subscription '{SubscriptionId}'")]
     internal static partial void SubscriptionReconcileFailed(this ILogger<EventStoreSubscriptionsManager> logger, Exception exception, EventStoreSubscriptionId subscriptionId);
 
