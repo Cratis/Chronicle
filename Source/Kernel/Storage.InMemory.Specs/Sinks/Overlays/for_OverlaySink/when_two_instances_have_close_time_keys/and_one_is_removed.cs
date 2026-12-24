@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Storage.InMemory.Sinks.Overlays.for_OverlaySink.when_
 
 public class and_one_is_removed : given.an_overlay_over_close_time_keys
 {
-    IDictionary<TimeOnly, object?> _statuses;
+    (TimeOnly Time, string? Status)[] _times;
     ExpandoObject? _removed;
     ExpandoObject? _other;
 
@@ -15,12 +15,12 @@ public class and_one_is_removed : given.an_overlay_over_close_time_keys
 
     async Task Because()
     {
-        _statuses = await StatusesInTheOverlay();
+        _times = await TimesInTheOverlay();
         _removed = await _overlay.FindOrDefault(KeyOf(_first));
         _other = await _overlay.FindOrDefault(KeyOf(_second));
     }
 
-    [Fact] void should_list_only_the_other_instance() => _statuses.Keys.ShouldContainOnly(_second);
+    [Fact] void should_list_only_the_other_instance() => _times.ShouldContainOnly((_second, "second"));
     [Fact] void should_not_find_the_removed_instance() => _removed.ShouldBeNull();
     [Fact] void should_find_the_other_instance() => _other.ShouldNotBeNull();
 }

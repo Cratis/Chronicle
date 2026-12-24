@@ -5,12 +5,11 @@ namespace Cratis.Chronicle.Storage.InMemory.Sinks.Overlays.for_OverlaySink.when_
 
 public class and_one_is_changed : given.an_overlay_over_close_time_keys
 {
-    IDictionary<TimeOnly, object?> _statuses;
+    (TimeOnly Time, string? Status)[] _times;
 
     Task Establish() => Change(_first, "shipped");
 
-    async Task Because() => _statuses = await StatusesInTheOverlay();
+    async Task Because() => _times = await TimesInTheOverlay();
 
-    [Fact] void should_show_the_changed_instance() => _statuses[_first].ShouldEqual("shipped");
-    [Fact] void should_still_show_the_other_instance() => _statuses[_second].ShouldEqual("second");
+    [Fact] void should_show_the_changed_instance_and_the_other_once_each() => _times.ShouldContainOnly((_first, "shipped"), (_second, "second"));
 }
