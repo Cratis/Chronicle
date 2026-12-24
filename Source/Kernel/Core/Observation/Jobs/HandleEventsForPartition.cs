@@ -173,6 +173,8 @@ public partial class HandleEventsForPartition(
         State.DeferralId = request.DeferralId;
         State.ReplayEpoch = request.ReplayEpoch;
         State.RecoveryToken = request.RecoveryToken;
+        State.RebuildsReadModel = request.RebuildsReadModel;
+        State.OwnershipEpoch = request.OwnershipEpoch;
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
         State.ReplayJobId = request.EventObservationState == EventObservationState.Replay ? State.Id.JobId : null;
