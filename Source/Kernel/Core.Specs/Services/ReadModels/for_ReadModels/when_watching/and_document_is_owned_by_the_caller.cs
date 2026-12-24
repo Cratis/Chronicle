@@ -81,8 +81,8 @@ public class and_document_is_owned_by_the_caller : given.all_dependencies
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
             Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
-        _eventCompliance,
-        _eventGenerationRelease);
+            _eventCompliance,
+            _eventGenerationRelease);
     }
 
     async Task Because()

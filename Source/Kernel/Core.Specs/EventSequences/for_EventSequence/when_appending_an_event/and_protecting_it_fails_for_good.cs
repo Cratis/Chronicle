@@ -29,6 +29,6 @@ public class and_protecting_it_fails_for_good : an_event_sequence
     }
 
     [Fact] void should_fail_every_append() => _results.ShouldEachConformTo(_ => _.HasErrors);
-    [Fact] void should_not_make_any_failure_retryable() => _results.Any(_ => _.IsRetryable).ShouldBeFalse();
+    [Fact] void should_not_make_any_failure_retryable() => _results.Exists(_ => _.IsRetryable).ShouldBeFalse();
     [Fact] void should_not_report_any_as_an_unavailable_fence() => _results.SelectMany(_ => _.Errors).ShouldNotContain(AppendError.EncryptionKeyFenceUnavailable);
 }

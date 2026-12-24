@@ -83,8 +83,8 @@ public class and_document_carries_kernel_bookkeeping : given.all_dependencies
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
             Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
-        _eventCompliance,
-        _eventGenerationRelease);
+            _eventCompliance,
+            _eventGenerationRelease);
     }
 
     async Task Because()

@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Reactors.Clients;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 

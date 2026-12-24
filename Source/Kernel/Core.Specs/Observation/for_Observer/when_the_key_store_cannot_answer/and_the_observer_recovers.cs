@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_the_key_store_cannot_answer;
 
+[PerFactSpecificationLifecycle] // Two facts continue from the recovered state with a further call.
 public class and_the_observer_recovers : given.an_observer_with_subscription
 {
     const string Partition = "private-subject";
@@ -39,7 +40,7 @@ public class and_the_observer_recovers : given.an_observer_with_subscription
     [Fact] void should_spend_no_budget() => _failure.AttemptsInCurrentBudget.ShouldEqual(0);
     [Fact] void should_name_the_key_store_as_reason() => _failure.LastAttempt.Messages.Single().ShouldContain("key store");
     [Fact] void should_warn_without_the_subject() => _recorded.Warnings.Where(_ => _.Contains("key store")).ShouldNotBeEmpty();
-    [Fact] void should_keep_the_subject_out_of_that_warning() => _recorded.Warnings.Where(_ => _.Contains("key store")).Any(_ => _.Contains(Partition)).ShouldBeFalse();
+    [Fact] void should_keep_the_subject_out_of_that_warning() => _recorded.Warnings.Any(_ => _.Contains("key store") && _.Contains(Partition)).ShouldBeFalse();
     [Fact] void should_retry_without_a_manual_step() => _jobsManager.Received(1).Start<IRetryFailedPartition, RetryFailedPartitionRequest>(Arg.Any<RetryFailedPartitionRequest>());
 
     [Fact]

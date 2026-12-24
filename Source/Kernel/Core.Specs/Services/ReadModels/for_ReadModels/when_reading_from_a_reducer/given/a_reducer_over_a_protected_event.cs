@@ -184,5 +184,7 @@ public class a_reducer_over_a_protected_event : for_ReadModels.given.all_depende
     }
 
     protected bool KeyWasCreated() => _keys.ReceivedCalls().Any(call =>
-        call.GetMethodInfo().Name is nameof(IEncryptionKeyStorage.SaveFor) or nameof(IEncryptionKeyStorage.GetOrAddFor) or nameof(IEncryptionKeyStorage.GetOrAddWithRevisionFor));
+        string.Equals(call.GetMethodInfo().Name, nameof(IEncryptionKeyStorage.SaveFor), StringComparison.Ordinal) ||
+        string.Equals(call.GetMethodInfo().Name, nameof(IEncryptionKeyStorage.GetOrAddFor), StringComparison.Ordinal) ||
+        string.Equals(call.GetMethodInfo().Name, nameof(IEncryptionKeyStorage.GetOrAddWithRevisionFor), StringComparison.Ordinal));
 }

@@ -4,7 +4,6 @@
 using System.Dynamic;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
-using Cratis.Chronicle.Storage.Compliance;
 using NSubstitute.ExceptionExtensions;
 
 namespace Cratis.Chronicle.Events.for_EventCompliance.when_releasing_for_delivery;

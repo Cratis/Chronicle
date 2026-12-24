@@ -69,8 +69,8 @@ public class a_never_created_projection : an_immediate_projection
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
             Substitute.For<IReadModelSinkProvenance>(),
-        Substitute.For<Cratis.Chronicle.Events.IEventCompliance>(),
-        Substitute.For<Cratis.Chronicle.Events.IEventGenerationRelease>());
+            Substitute.For<Cratis.Chronicle.Events.IEventCompliance>(),
+            Substitute.For<Cratis.Chronicle.Events.IEventGenerationRelease>());
     }
 
     protected async Task Read()
