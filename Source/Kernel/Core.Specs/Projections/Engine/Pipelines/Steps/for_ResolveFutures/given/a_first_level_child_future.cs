@@ -27,7 +27,7 @@ public class a_first_level_child_future : a_resolve_futures_step
         child.OnNext(Arg.Do<ProjectionEventContext>(context =>
             context.Changeset.AddChild<ExpandoObject>(new PropertyPath("children"), new PropertyPath("childId"), "child-key", [], context.Key.ArrayIndexers)));
         _projection.ChildProjections.Returns([child]);
-        _projectionFutures.GetFutures().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
+        _projectionFutures.GetFuturesWithReferences().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
         _tracker.HasPending = true;
     }
 

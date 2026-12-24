@@ -16,8 +16,10 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <see cref="Steps.ResolveFutures"/> steps of one pipeline. <see cref="HasPending"/>
 /// is only touched under the pipeline's handle lock; the futures cache is shared by concurrent striped handlers and is swapped as an immutable snapshot.
 /// </remarks>
-public sealed class ProjectionFuturesTracker
+/// <param name="timeProvider">The <see cref="TimeProvider"/> that decides how long attempts are held, or null for the system time.</param>
+public sealed class ProjectionFuturesTracker(TimeProvider? timeProvider = null)
 {
+    readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     ProjectionFuturesView _view = new(null, [], new());
 
     /// <summary>
@@ -65,8 +67,11 @@ public sealed class ProjectionFuturesTracker
     /// </summary>
     public bool StampUnsupported { get; set; }
 
+    /// <summary>Gets the current time, as used for held attempts.</summary>
+    internal DateTimeOffset Now => _time.GetUtcNow();
+
     /// <summary>
-    /// Replaces the cached futures with a newly received list and carries over conversions of futures still in it.
+    /// Replaces the cached futures with a newly received list and carries over conversions and held attempts of futures still in it.
     /// </summary>
     /// <param name="stamp">The <see cref="ProjectionFuturesStamp"/> the list belongs to, or <see langword="null"/> when it cannot be reused.</param>
     /// <param name="futures">The futures received.</param>
@@ -74,7 +79,8 @@ public sealed class ProjectionFuturesTracker
     public ProjectionFuturesView Update(ProjectionFuturesStamp? stamp, IEnumerable<ProjectionFuture> futures)
     {
         var list = futures.ToArray();
-        var previous = View.Converted;
+        var previousView = View;
+        var previous = previousView.Converted;
         var converted = new ConcurrentDictionary<ProjectionFutureId, AppendedEvent>();
         foreach (var future in list)
         {
@@ -85,6 +91,14 @@ public sealed class ProjectionFuturesTracker
         }
 
         var view = new ProjectionFuturesView(stamp, list, converted);
+        foreach (var future in list)
+        {
+            if (previousView.AttemptFor(future) is { } attempt)
+            {
+                view.Hold(future, attempt);
+            }
+        }
+
         Volatile.Write(ref _view, view);
         return view;
     }

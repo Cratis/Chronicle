@@ -4,13 +4,14 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Federation.given;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Sinks;
-using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures.given;
 
@@ -22,7 +23,7 @@ public class a_resolve_futures_step : Specification
     protected ProjectionFuturesTracker _tracker;
     protected ITypeFormats _typeFormats;
     protected IObjectComparer _objectComparer;
-    protected ILogger<ResolveFutures> _logger;
+    protected CapturingLogger<ResolveFutures> _logger;
     protected IEventSequenceStorage _eventSequenceStorage;
     protected ISink _sink;
     protected IProjection _projection;
@@ -32,18 +33,19 @@ public class a_resolve_futures_step : Specification
     void Establish()
     {
         _projectionFutures = Substitute.For<IProjectionFutures>();
-        _projectionFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
+        _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
         _projectionFutures.ServeFuturesFromTheFullList();
         _tracker = new ProjectionFuturesTracker();
         _typeFormats = Substitute.For<ITypeFormats>();
         _objectComparer = Substitute.For<IObjectComparer>();
-        _logger = Substitute.For<ILogger<ResolveFutures>>();
+        _logger = new();
         _eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
         _sink = Substitute.For<ISink>();
         _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink);
 
         _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("test-projection"));
+        _projection.EventSequenceId.Returns(EventSequenceId.Log);
         _projection.TargetReadModelSchema.Returns(new JsonSchema());
         _projection.ChildProjections.Returns([]);
         _projection.ChildrenPropertyPath.Returns(PropertyPath.Root);

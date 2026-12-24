@@ -70,6 +70,16 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion SubscriptionContributions = new(19, 268, 0, "0");
 
     /// <summary>
+    /// Gets the first release that can resolve projection futures stored as event references (#7068).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo reads a reference as an event without content, so references are stored only while every silo runs a
+    /// release at or after this one; the releases can differ. The lowest prerelease of 19.274.0 is used, so that the prerelease images
+    /// continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion ProjectionFutureReferences = new(19, 274, 0, "0");
+
+    /// <summary>
     /// The first release whose observer grain service can settle the writes it holds back for a read model key.
     /// </summary>
     /// <remarks>

@@ -23,8 +23,8 @@ public static class registration_race
         var options = (DbContextOptions<EventStoreDbContext>)scope.DbContext.GetService<IDbContextOptions>();
         var firstGate = new command_gate();
         var secondGate = new command_gate();
-        await using var first = new EventStoreDbContext(new DbContextOptionsBuilder<EventStoreDbContext>(options).AddInterceptors(firstGate).Options);
-        await using var second = new EventStoreDbContext(new DbContextOptionsBuilder<EventStoreDbContext>(options).AddInterceptors(secondGate).Options);
+        await using var first = new EventStoreDbContext(new DbContextOptionsBuilder<EventStoreDbContext>(options).AddInterceptors(firstGate).IgnoringManyServiceProviders().Options);
+        await using var second = new EventStoreDbContext(new DbContextOptionsBuilder<EventStoreDbContext>(options).AddInterceptors(secondGate).IgnoringManyServiceProviders().Options);
         var connections = Substitute.For<IDatabase>();
         connections.EventStore("registration-race").Returns(
             Task.FromResult(new DbContextScope<EventStoreDbContext>(first, () => { })),

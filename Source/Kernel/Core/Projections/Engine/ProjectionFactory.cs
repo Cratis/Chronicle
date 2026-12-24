@@ -794,7 +794,8 @@ public class ProjectionFactory(
             target,
             path,
             target.Definition.GenerationDelivery,
-            target.Definition.GenerationDelivery == EventGenerationDelivery.Pinned ? ReleaseStoredEvent : (_, storedEvent) => FillStoredEvent(storedEvent));
+            target.Definition.GenerationDelivery == EventGenerationDelivery.Pinned ? ReleaseStoredEvent : (_, storedEvent) => FillStoredEvent(storedEvent),
+            storedEvent => ReleaseCompatibilityJoinEvent(context, storedEvent));
 
         // Phase 2: Resolve events for all projections now that parent relationships are established
         ResolveEventsRecursively(projection, childProjections, target.Definition, actualIdentifiedByProperty, isChild);
@@ -1032,7 +1033,8 @@ public class ProjectionFactory(
         ProjectionTarget target,
         ProjectionPath path,
         EventGenerationDelivery generationDelivery,
-        Func<EventType, AppendedEvent, Task<AppendedEvent>>? releaseStoredEvent)
+        Func<EventType, AppendedEvent, Task<AppendedEvent>>? releaseStoredEvent,
+        Func<AppendedEvent, Task<AppendedEvent>> releaseCompatibilityEvent)
     {
         var (projectionDefinition, currentReadModelSchema, childrenAccessorProperty, identifiedByProperty) = target;
         var rootReadModel = context.RootReadModel;
@@ -1051,7 +1053,8 @@ public class ProjectionFactory(
                 new(kvp.Value, childrenProperty.Item?.ActualSchema ?? currentReadModelSchema, childrenAccessorProperty.AddArrayIndex(kvp.Key), kvp.Value.IdentifiedBy),
                 $"{path} -> ChildrenAt({kvp.Key.Path})",
                 generationDelivery,
-                releaseStoredEvent);
+                releaseStoredEvent,
+                releaseCompatibilityEvent);
         });
 
         var childResults = await Task.WhenAll(childProjectionTasks.ToArray());
@@ -1081,6 +1084,7 @@ public class ProjectionFactory(
         {
             GenerationDelivery = generationDelivery,
             ReleaseStoredEvent = releaseStoredEvent,
+            ReleaseCompatibilityFutureEvent = releaseCompatibilityEvent,
             DateTimes = context.Plan.DateTimes,
             FencedGlobalDefinitionIneligibility = FencedGlobalEligibility.ReasonFor(projectionDefinition)
         };
@@ -1333,8 +1337,12 @@ public class ProjectionFactory(
         var eventTypes = context.EventTypesStorage ?? storage.GetEventStore(eventStore).EventTypes;
         var schemas = new Dictionary<EventType, EventTypeSchema>();
         await eventTypes.EnsureSchemasFor(schemas, [storedEvent]);
+        if (StoredFutureReleaseScope.IsActive && (!schemas.ContainsKey(storedEvent.Context.EventType) || eventCompliance is null))
+        {
+            throw new InvalidOperationException("The projection future event cannot be released.");
+        }
 
-        if (eventCompliance is not null && storedEvent.Context.Subject?.IsSet == true)
+        if (eventCompliance is not null && (StoredFutureReleaseScope.IsActive || storedEvent.Context.Subject?.IsSet == true))
         {
             return await ProjectionEventContextExtensions.ReleaseJoinEventWithHistory(storedEvent, eventCompliance, schemas);
         }

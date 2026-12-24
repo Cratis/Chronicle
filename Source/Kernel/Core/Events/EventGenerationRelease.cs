@@ -140,9 +140,15 @@ public class EventGenerationRelease(
         var migrated = await ReleaseMigrated(@event, deliverySource, eventStore, pin, definition, protectedMigrations);
         return _contentDefaults.Fill(migrated, GenerationProtectionSchemas.For(definition, pin.Generation));
 
-        Task<AppendedEvent> ReleaseContent(AppendedEvent selected) => strict
-            ? eventCompliance.ReleaseStrict(selected, schema)
-            : eventCompliance.Release(selected, schema);
+        Task<AppendedEvent> ReleaseContent(AppendedEvent selected)
+        {
+            if (StoredFutureReleaseScope.IsActive)
+            {
+                return eventCompliance.ReleaseReportingErasure(selected, schema);
+            }
+
+            return strict ? eventCompliance.ReleaseStrict(selected, schema) : eventCompliance.Release(selected, schema);
+        }
     }
 
     async Task<AppendedEvent> ReleaseMigrated(AppendedEvent @event, AppendedEvent deliverySource, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, ProtectedEventTypeMigrations protectedMigrations)
