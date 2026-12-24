@@ -931,7 +931,10 @@ public partial class Observer
             return;
         }
         Skips.ProbedFrom(partition, fromSequenceNumber);
+        var heldBack = HeldBackRangeFrom(partition, fromSequenceNumber);
         var needCatchupResult = await NeedsCatchup(partition, fromSequenceNumber);
+        var foundNothing = needCatchupResult.Match(needCatchup => !needCatchup, error => error == GetSequenceNumberError.NotFound);
+        if (foundNothing) await ForgetUndeliverableHeldBackRange(partition, fromSequenceNumber, heldBack);
         await needCatchupResult.Match(
             needCatchup => needCatchup
                 ? StartCatchupJob(partition, fromSequenceNumber)
@@ -1050,9 +1053,42 @@ public partial class Observer
         }
     }
 
+    /// <summary>
+    /// Checks whether a partition has events from a position on that a catch-up job would deliver.
+    /// </summary>
+    /// <param name="partition">The partition to check.</param>
+    /// <param name="fromSequenceNumber">The position to look from.</param>
+    /// <returns>Whether there is anything to catch up, or the error from looking.</returns>
+    /// <remarks>
+    /// An observer of all events is subscribed without event types, which matches every stored event. Its jobs read the
+    /// registered event types, and a redacted event has none of them. Looking for more than the jobs read would start a
+    /// job that reads nothing, which looks again and starts the next one, without end.
+    /// </remarks>
     async Task<Result<bool, GetSequenceNumberError>> NeedsCatchup(Key partition, EventSequenceNumber fromSequenceNumber)
     {
-        var nextSequenceNumber = await _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(fromSequenceNumber, _subscription.EventTypes, partition);
+        var needed = await HasEventsFrom(partition, fromSequenceNumber, _subscription.EventTypes);
+        if (!State.SubscribesToAllEvents || !needed.TryGetResult(out var hasEvents) || !hasEvents) return needed;
+
+        try
+        {
+            needed = await HasEventsFrom(partition, fromSequenceNumber, await GetEventTypes());
+            if (needed.Match(found => found, error => error != GetSequenceNumberError.NotFound)) return needed;
+
+            // The type of the event may have been registered on another silo a moment ago, and the list held here can be older.
+            // Only a fresh list can tell that nothing is left. Reloading affects the whole event store, so it is kept for this case.
+            storage.GetEventStore(_observerKey.EventStore).EventTypes.Invalidate(EventTypeId.Unknown);
+            return await HasEventsFrom(partition, fromSequenceNumber, await GetEventTypes());
+        }
+        catch (Exception exception)
+        {
+            logger.CouldNotReadEventTypesForPartitionCatchUp(exception, partition);
+            return GetSequenceNumberError.StorageError;
+        }
+    }
+
+    async Task<Result<bool, GetSequenceNumberError>> HasEventsFrom(Key partition, EventSequenceNumber fromSequenceNumber, IEnumerable<EventType> eventTypes)
+    {
+        var nextSequenceNumber = await _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(fromSequenceNumber, eventTypes, partition);
         return nextSequenceNumber.Match<Result<bool, GetSequenceNumberError>>(
             number => number.IsActualValue,
             error => error);
