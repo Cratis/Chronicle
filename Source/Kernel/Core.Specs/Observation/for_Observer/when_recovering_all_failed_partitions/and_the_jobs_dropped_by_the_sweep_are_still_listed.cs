@@ -23,11 +23,11 @@ public class and_the_jobs_dropped_by_the_sweep_are_still_listed : given.an_obser
     void Establish()
     {
         var failedPartitions = new FailedPartitions();
-        failedPartitions.AddFailedPartition(Partition);
+        var recoveryToken = failedPartitions.AddFailedPartition(Partition).RetryStart!.Token;
         _failedPartitionsStorage.State = failedPartitions;
         _stateStorage.State = _stateStorage.State with { FailedPartitionCount = 1 };
 
-        HasOutstandingJobs([.. Enumerable.Range(0, JobCount).Select(_ => given.stopped_retry_jobs.NeverPrepared(_observerKey, Partition))]);
+        HasOutstandingJobs([.. Enumerable.Range(0, JobCount).Select(_ => given.stopped_retry_jobs.NeverPrepared(_observerKey, Partition, recoveryToken: recoveryToken))]);
 
         // Deleting is reported as done, but the jobs stay listed.
         _jobsManager.Delete(Arg.Any<JobId>()).Returns(_ =>

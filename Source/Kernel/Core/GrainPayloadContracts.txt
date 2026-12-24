@@ -273,6 +273,7 @@ enum Cratis.Chronicle.Concepts.Events.Constraints.ConstraintChangeType : int
   EventSequencesChanged = 4
   IndexedPropertiesChanged = 3
   None = 0
+concept Cratis.Chronicle.Concepts.Events.Constraints.ConstraintDefinitionRevision : string
 concept Cratis.Chronicle.Concepts.Events.Constraints.ConstraintName : string
 enum Cratis.Chronicle.Concepts.Events.Constraints.ConstraintType : int
   ClosesStream = 5
@@ -397,6 +398,7 @@ orleans [Alias("Cratis.Chronicle.Concepts.Observation.FailedPartition")] Cratis.
   [Id(12)] Deferral: Cratis.Chronicle.Concepts.Observation.PartitionDeferral
   [Id(13)] _attempts: System.Collections.Generic.List<Cratis.Chronicle.Concepts.Observation.FailedPartitionAttempt>
   [Id(14)] ReplayUpTo: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+  [Id(15)] RetryStart: Cratis.Chronicle.Concepts.Observation.FailedPartitionRetryStart
 orleans [Alias("Cratis.Chronicle.Concepts.Observation.FailedPartitionAttempt")] Cratis.Chronicle.Concepts.Observation.FailedPartitionAttempt
   [Id(0)] Occurred: System.DateTimeOffset
   [Id(1)] SequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
@@ -429,6 +431,9 @@ enum Cratis.Chronicle.Concepts.Observation.FailedPartitionRecoveryState : int
   Resuming = 2
   Retrying = 1
   Waiting = 0
+orleans [Alias("Cratis.Chronicle.Concepts.Observation.FailedPartitionRetryStart")] Cratis.Chronicle.Concepts.Observation.FailedPartitionRetryStart
+  [Id(0,Level=0,Constructor=true)] Position: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+  [Id(1,Level=0,Constructor=true)] Token: System.Guid
 enum Cratis.Chronicle.Concepts.Observation.FailureKind : int
   Disconnected = 3
   Handling = 1
@@ -946,6 +951,7 @@ orleans [Alias("Cratis.Chronicle.Events.Constraints.ConstraintDefinitionChange")
   [Id(0,Level=0,Constructor=true)] Name: Cratis.Chronicle.Concepts.Events.Constraints.ConstraintName
   [Id(1,Level=0,Constructor=true)] RequiresReindex: bool
   [Id(2,Level=0,Constructor=true)] ChangeTypes: System.Collections.Generic.IReadOnlyCollection<Cratis.Chronicle.Concepts.Events.Constraints.ConstraintChangeType>
+  [Id(3,Level=0,Constructor=true)] Revision: Cratis.Chronicle.Concepts.Events.Constraints.ConstraintDefinitionRevision
 orleans [Alias("Cratis.Chronicle.Events.Constraints.ConstraintViolation")] Cratis.Chronicle.Events.Constraints.ConstraintViolation
   [Id(0,Level=0,Constructor=true)] EventTypeId: Cratis.Chronicle.Concepts.Events.EventTypeId
   [Id(1,Level=0,Constructor=true)] SequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
@@ -1136,6 +1142,7 @@ json Cratis.Chronicle.Observation.Jobs.HandleEventsForObserverState
   observerKey: Cratis.Chronicle.Concepts.Observation.ObserverKey
   progress: Cratis.Choreography.Jobs.JobStepProgress
   readerScope: Cratis.Chronicle.Concepts.Observation.ObserverReaderScope
+  replayJobId: Cratis.Choreography.Jobs.JobId
   skipFailedPartitions: bool
   stage: Cratis.Choreography.Jobs.Stages.JobStepStage
   startEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
@@ -1146,6 +1153,7 @@ orleans [Alias("Cratis.Chronicle.Observation.Jobs.HandleEventsForPartitionArgume
   [Id(7)] EpisodeId: Cratis.Chronicle.Concepts.Observation.FailedPartitionId
   [Id(8)] DeferralId: System.Guid?
   [Id(9)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
+  [Id(10)] RecoveryToken: System.Guid?
   [Id(2,Level=0,Constructor=true)] Partition: Cratis.Chronicle.Concepts.Keys.Key
   [Id(3,Level=0,Constructor=true)] StartEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(4,Level=0,Constructor=true)] EndEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
@@ -1173,7 +1181,9 @@ json Cratis.Chronicle.Observation.Jobs.HandleEventsForPartitionState
   partition: Cratis.Chronicle.Concepts.Keys.Key
   progress: Cratis.Choreography.Jobs.JobStepProgress
   readerScope: Cratis.Chronicle.Concepts.Observation.ObserverReaderScope
+  recoveryToken: System.Guid?
   replayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
+  replayJobId: Cratis.Choreography.Jobs.JobId
   stage: Cratis.Choreography.Jobs.Stages.JobStepStage
   startEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   status: Cratis.Choreography.Jobs.JobStepStatus
@@ -1240,6 +1250,7 @@ orleans [Alias("Cratis.Chronicle.Observation.Jobs.RetryFailedPartitionRequest")]
   [Id(6)] DeferralId: System.Guid?
   [Id(7)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
   [Id(8)] ReplayUpTo: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+  [Id(9)] RecoveryToken: System.Guid?
   [Id(3,Level=0,Constructor=true)] FromSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(4,Level=0,Constructor=true)] EventTypes: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>
   [Id(3,Level=1,Constructor=false)] ReaderScope: Cratis.Chronicle.Concepts.Observation.ObserverReaderScope
@@ -1295,6 +1306,7 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberContext")] Cratis
   [Id(3)] Origin: Cratis.Chronicle.Concepts.Observation.ObservationOrigin
   [Id(4)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
   [Id(5)] TraceParent: string
+  [Id(6)] HandlingBudget: System.TimeSpan?
   [Id(0,Level=0,Constructor=true)] Metadata: object
 orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberResult")] Cratis.Chronicle.Observation.ObserverSubscriberResult
   [Id(4)] FailedPartition: Cratis.Chronicle.Concepts.Keys.Key
@@ -1329,6 +1341,8 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscription")] Cratis.Chro
   [Id(7,Level=0,Constructor=true)] Filters: Cratis.Chronicle.Concepts.Observation.ObserverFilters
 orleans [Alias("Cratis.Chronicle.Observation.PartitionFailureContext")] Cratis.Chronicle.Observation.PartitionFailureContext
   [Id(4)] WebhookGone: Cratis.Chronicle.Observation.WebhookGoneDelivery
+  [Id(5)] RecoveryToken: System.Guid?
+  [Id(6)] ReplayJobId: Cratis.Choreography.Jobs.JobId
   [Id(0,Level=0,Constructor=true)] Policy: Cratis.Chronicle.Observation.WebhookDeliveryFailurePolicy
   [Id(1,Level=0,Constructor=true)] DeliveryFence: Cratis.Chronicle.Concepts.Observation.DeliveryFenceContext
   [Id(2,Level=0,Constructor=true)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
@@ -1777,6 +1791,9 @@ concept Cratis.Execution.CorrelationId : System.Guid
 oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobError>
   case0: OneOf.Types.None
   case1: Cratis.Choreography.Jobs.JobError
+oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobId,string>
+  case0: Cratis.Choreography.Jobs.JobId
+  case1: string
 oneof Cratis.Monads.Result<Cratis.Choreography.Jobs.JobStepError>
   case0: OneOf.Types.None
   case1: Cratis.Choreography.Jobs.JobStepError

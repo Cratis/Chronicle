@@ -11,7 +11,7 @@ using Contract = Cratis.Chronicle.Storage.Sinks.for_ISink.given;
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_ending_a_replay;
 
 [Collection(PostgreSqlCollection.Name)]
-public class and_two_revert_names_are_truncated_to_the_same_table_on_postgresql(PostgreSqlFixture fixture) : Contract.an_accumulating_read_model<PostgreSqlSinkHarness>
+public class and_two_revert_names_would_truncate_to_the_same_table_on_postgresql(PostgreSqlFixture fixture) : Contract.an_accumulating_read_model<PostgreSqlSinkHarness>
 {
     static readonly string _longName = new('x', 54);
     readonly ReplayContext _first = ReplayContext() with { ContainerName = _longName, RevertContainerName = $"{_longName}-20260607123456-11111111" };
@@ -48,8 +48,10 @@ public class and_two_revert_names_are_truncated_to_the_same_table_on_postgresql(
         await using var connection = new NpgsqlConnection(_sqlHarness.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
-#pragma warning disable CA2100 // Specification-owned identifier containing only x, digits, and a hyphen.
-        command.CommandText = $"SELECT count FROM \"{_first.RevertContainerName.Value[..63]}\"";
+#pragma warning disable CA2100 // Specification-owned names containing only x, digits, hyphens, and underscores.
+        command.CommandText = $"SELECT \"BackupTableName\" FROM chronicle_replay_promotions WHERE \"RevertContainerName\" = '{_second.RevertContainerName.Value}'";
+        var currentBackup = (string?)await command.ExecuteScalarAsync();
+        command.CommandText = $"SELECT count FROM \"{currentBackup}\"";
 #pragma warning restore CA2100
         _backupReadError = await Catch.Exception(async () =>
             _backup = Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture));

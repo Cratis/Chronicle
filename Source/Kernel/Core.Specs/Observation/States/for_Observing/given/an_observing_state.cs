@@ -20,6 +20,7 @@ public class an_observing_state : Specification
     protected IStateMachine<ObserverState> _stateMachine;
     protected IAppendedEventsQueues _appendedEventsQueues;
     protected IEventSequence _eventSequence;
+    protected Storage.IStorage _storage;
     protected Observing _state;
     protected ObserverState _storedState;
     protected ObserverState _resultingStoredState;
@@ -50,6 +51,7 @@ public class an_observing_state : Specification
         _appendedEventsQueues = Substitute.For<IAppendedEventsQueues>();
         _appendedEventsQueue = Substitute.For<IAppendedEventsQueue>();
         _eventSequence = Substitute.For<IEventSequence>();
+        _storage = Substitute.For<Storage.IStorage>();
         _eventSequence.GetTailSequenceNumber().Returns(EventSequenceNumber.Unavailable);
         _observerId = Guid.NewGuid().ToString();
         _observerKey = new ObserverKey(
@@ -75,6 +77,7 @@ public class an_observing_state : Specification
             _eventSequenceId,
             _definitionState,
             _eventSequence,
+            _storage,
             Substitute.For<ILogger<Observing>>());
         _state.SetStateMachine(_stateMachine);
         _storedState = new ObserverState

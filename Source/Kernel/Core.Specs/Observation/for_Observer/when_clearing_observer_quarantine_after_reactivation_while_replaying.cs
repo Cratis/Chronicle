@@ -37,5 +37,5 @@ public class when_clearing_observer_quarantine_after_reactivation_while_replayin
     [Fact] void should_preserve_the_defined_event_types() => _definitionStorage.State.EventTypes.ShouldEqual(_definedEventTypes);
     [Fact] void should_not_start_a_replay_job() => _jobsManager.DidNotReceive().Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>());
     [Fact] void should_still_be_marked_as_replaying() => _stateStorage.State.IsReplaying.ShouldBeTrue();
-    [Fact] void should_forget_partitions_catching_up_as_any_reactivation_of_an_unsubscribed_observer_does() => _stateStorage.State.CatchingUpPartitions.ShouldBeEmpty();
+    [Fact] void should_keep_partitions_catching_up_held_until_the_observer_is_subscribed() => _stateStorage.State.CatchingUpPartitions.ShouldContainOnly(_catchingUpPartition);
 }

@@ -145,7 +145,8 @@ public sealed class ObserverStateRowComparer : IEqualityComparer<ObserverState>,
         x.AttemptsBeforeBudgetReset == y.AttemptsBeforeBudgetReset &&
         Equals(x.RecoveryCursor, y.RecoveryCursor) &&
         Equals(x.RecoveryOwner, y.RecoveryOwner) &&
-        Equals(x.Hold, y.Hold);
+        Equals(x.Hold, y.Hold) &&
+        x.RetryStart == y.RetryStart;
 
     static bool SameAttempts(IEnumerable<FailedPartitionAttempt> left, IEnumerable<FailedPartitionAttempt> right)
     {
