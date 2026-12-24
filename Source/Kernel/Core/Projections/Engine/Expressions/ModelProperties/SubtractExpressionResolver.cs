@@ -24,6 +24,16 @@ public partial class SubtractExpressionResolver(IEventValueProviderExpressionRes
     [GeneratedRegex($"^\\{WellKnownExpressions.Subtract}\\((?<expression>{ArithmeticOperand.Pattern})\\)$", RegexOptions.Compiled | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     static partial Regex SubtractRegEx { get; }
 
+    /// <inheritdoc/>
+    public bool CanResolve(PropertyPath targetProperty, string expression) => SubtractRegEx.Match(expression).Success;
+
+    /// <inheritdoc/>
+    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression)
+    {
+        var match = SubtractRegEx.Match(expression);
+        return PropertyMappers.SubtractWithEventValueProvider(typeFormats, targetProperty, targetPropertySchema, ArithmeticOperand.Resolve(eventValueProviderExpressionResolvers, targetPropertySchema, match.Groups["expression"].Value));
+    }
+
     /// <summary>
     /// Tries to get the operand of the expression.
     /// </summary>
@@ -35,15 +45,5 @@ public partial class SubtractExpressionResolver(IEventValueProviderExpressionRes
         var match = SubtractRegEx.Match(expression);
         operand = match.Groups["expression"].Value;
         return match.Success;
-    }
-
-    /// <inheritdoc/>
-    public bool CanResolve(PropertyPath targetProperty, string expression) => SubtractRegEx.Match(expression).Success;
-
-    /// <inheritdoc/>
-    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression)
-    {
-        var match = SubtractRegEx.Match(expression);
-        return PropertyMappers.SubtractWithEventValueProvider(typeFormats, targetProperty, targetPropertySchema, ArithmeticOperand.Resolve(eventValueProviderExpressionResolvers, targetPropertySchema, match.Groups["expression"].Value));
     }
 }

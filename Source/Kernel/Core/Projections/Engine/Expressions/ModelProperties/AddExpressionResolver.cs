@@ -24,6 +24,16 @@ public partial class AddExpressionResolver(IEventValueProviderExpressionResolver
     [GeneratedRegex($"^\\{WellKnownExpressions.Add}\\((?<expression>{ArithmeticOperand.Pattern})\\)$", RegexOptions.Compiled | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     static partial Regex AddRegEx { get; }
 
+    /// <inheritdoc/>
+    public bool CanResolve(PropertyPath targetProperty, string expression) => AddRegEx.Match(expression).Success;
+
+    /// <inheritdoc/>
+    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression)
+    {
+        var match = AddRegEx.Match(expression);
+        return PropertyMappers.AddWithEventValueProvider(typeFormats, targetProperty, targetPropertySchema, ArithmeticOperand.Resolve(eventValueProviderExpressionResolvers, targetPropertySchema, match.Groups["expression"].Value));
+    }
+
     /// <summary>
     /// Tries to get the operand of the expression.
     /// </summary>
@@ -35,15 +45,5 @@ public partial class AddExpressionResolver(IEventValueProviderExpressionResolver
         var match = AddRegEx.Match(expression);
         operand = match.Groups["expression"].Value;
         return match.Success;
-    }
-
-    /// <inheritdoc/>
-    public bool CanResolve(PropertyPath targetProperty, string expression) => AddRegEx.Match(expression).Success;
-
-    /// <inheritdoc/>
-    public PropertyMapper<AppendedEvent, ExpandoObject> Resolve(PropertyPath targetProperty, JsonSchemaProperty targetPropertySchema, string expression)
-    {
-        var match = AddRegEx.Match(expression);
-        return PropertyMappers.AddWithEventValueProvider(typeFormats, targetProperty, targetPropertySchema, ArithmeticOperand.Resolve(eventValueProviderExpressionResolvers, targetPropertySchema, match.Groups["expression"].Value));
     }
 }

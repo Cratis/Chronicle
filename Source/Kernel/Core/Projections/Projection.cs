@@ -359,8 +359,8 @@ public class Projection(
         foreach (var @event in events)
         {
             var changeset = new Changeset<AppendedEvent, ExpandoObject>(objectComparer, @event, state);
-            var keyResolver = projection!.GetKeyResolverFor(@event.Context.EventType);
-            var keyResult = await keyResolver(eventSequenceStorage!, NullSink.Instance, @event);
+            var keyResolver = projection.GetKeyResolverFor(@event.Context.EventType);
+            var keyResult = await keyResolver(eventSequenceStorage, NullSink.Instance, @event);
 
             // Skip events without a key, and deferred keys: they need parent data that's not yet available
             if (keyResult is not ResolvedKey resolved)
@@ -379,9 +379,9 @@ public class Projection(
 
             SeedFlatCompositeKey(context, state);
 
-            await HandleEventFor(projection!, context, NullSink.Instance, eventSequenceStorage);
+            await HandleEventFor(projection, context, NullSink.Instance, eventSequenceStorage);
 
-            var shouldMaterialize = ShouldMaterializeReadModel(hasReadModel, key, [.. changeset.Changes], CreatesInstance(projection!, context));
+            var shouldMaterialize = ShouldMaterializeReadModel(hasReadModel, key, [.. changeset.Changes], CreatesInstance(projection, context));
             if (changeset.HasBeenRemoved())
             {
                 state = new ExpandoObject();
