@@ -934,7 +934,7 @@ public partial class Observer
         var heldBack = HeldBackRangeFrom(partition, fromSequenceNumber);
         var needCatchupResult = await NeedsCatchup(partition, fromSequenceNumber);
         var foundNothing = needCatchupResult.Match(needCatchup => !needCatchup, error => error == GetSequenceNumberError.NotFound);
-        if (foundNothing) await ForgetUndeliverableHeldBackRange(partition, heldBack);
+        if (foundNothing) await ForgetUndeliverableHeldBackRange(partition, fromSequenceNumber, heldBack);
         await needCatchupResult.Match(
             needCatchup => needCatchup
                 ? StartCatchupJob(partition, fromSequenceNumber)
@@ -1069,20 +1069,21 @@ public partial class Observer
         var needed = await HasEventsFrom(partition, fromSequenceNumber, _subscription.EventTypes);
         if (!State.SubscribesToAllEvents || !needed.TryGetResult(out var hasEvents) || !hasEvents) return needed;
 
-        EventTypeSet eventTypes;
         try
         {
-            // The type of the event may have been registered on another silo a moment ago; a stale list would miss it.
+            needed = await HasEventsFrom(partition, fromSequenceNumber, await GetEventTypes());
+            if (needed.Match(found => found, error => error != GetSequenceNumberError.NotFound)) return needed;
+
+            // The type of the event may have been registered on another silo a moment ago, and the list held here can be older.
+            // Only a fresh list can tell that nothing is left. Reloading affects the whole event store, so it is kept for this case.
             storage.GetEventStore(_observerKey.EventStore).EventTypes.Invalidate(EventTypeId.Unknown);
-            eventTypes = await GetEventTypes();
+            return await HasEventsFrom(partition, fromSequenceNumber, await GetEventTypes());
         }
         catch (Exception exception)
         {
             logger.CouldNotReadEventTypesForPartitionCatchUp(exception, partition);
             return GetSequenceNumberError.StorageError;
         }
-
-        return await HasEventsFrom(partition, fromSequenceNumber, eventTypes);
     }
 
     async Task<Result<bool, GetSequenceNumberError>> HasEventsFrom(Key partition, EventSequenceNumber fromSequenceNumber, IEnumerable<EventType> eventTypes)

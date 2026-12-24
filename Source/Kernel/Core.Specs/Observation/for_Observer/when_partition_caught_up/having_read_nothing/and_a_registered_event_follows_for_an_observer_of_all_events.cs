@@ -16,4 +16,5 @@ public class and_a_registered_event_follows_for_an_observer_of_all_events : give
     async Task Because() => await _observer.PartitionCaughtUp(_partition, EventSequenceNumber.Unavailable, _lastHandledEventSequenceNumber);
 
     [Fact] void should_start_another_catch_up() => CheckStartedCatchupJob(_lastHandledEventSequenceNumber);
+    [Fact] void should_not_reload_the_event_types() => _eventTypesStorage.DidNotReceive().Invalidate(Arg.Any<EventTypeId>());
 }

@@ -32,6 +32,7 @@ public class and_another_event_was_held_back_while_looking_for_the_redacted_one 
 
     async Task Because() => await _observer.PartitionCaughtUp(_partition, EventSequenceNumber.Unavailable, 9UL);
 
+    [Fact] void should_stop_holding_back_the_redacted_event() => _stateStorage.State.HeldBackDeliveries!.Single().First.ShouldBeGreaterThan((EventSequenceNumber)10UL);
     [Fact] void should_keep_the_event_that_arrived_held_back() => _stateStorage.State.HeldBackDeliveries!.Single().Last.ShouldEqual<EventSequenceNumber>(12UL);
 
     Task HoldBack(EventSequenceNumber sequenceNumber) =>
