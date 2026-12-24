@@ -100,8 +100,18 @@ public partial class ProjectionFutures
     {
         try
         {
+            var expectedCount = _parkedCount;
             var page = (await Persisted!.GetParked(MetricsKey.ProjectionId, _erasureCheckPosition, _options.ReadmitBatchSize)).ToArray();
+
+            // Counted after the read, so a future that left unnoticed before it cannot have moved another one out of the page.
+            await RefreshParkedCount();
             _failedErasurePageReads = 0;
+            if (_parkedCount != expectedCount)
+            {
+                ContinueErasureCheckAfter(_erasureCheckInterval);
+                return null;
+            }
+
             return page;
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))

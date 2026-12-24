@@ -482,10 +482,10 @@ public class ChronicleOptions : IValidatableObject
                 [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.ParkAge)}"]);
         }
 
-        if (ReadModels.Futures.ReprobeInterval <= TimeSpan.Zero)
+        if (ReadModels.Futures.ReprobeInterval <= TimeSpan.Zero || ReadModels.Futures.ReprobeInterval > TimeSpan.FromDays(1))
         {
             yield return new ValidationResult(
-                "ReadModels.Futures.ReprobeInterval must be greater than zero.",
+                "ReadModels.Futures.ReprobeInterval must be greater than zero and at most one day.",
                 [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.ReprobeInterval)}"]);
         }
     }

@@ -202,6 +202,7 @@ public partial class ProjectionFutures
         {
             _logger.FailedWritingParkingState(future.Id, sequenceNumber, exception.GetType().Name);
             readmission.IsUncertain = true;
+            readmission.Examinations.Stop();
             return (null, false);
         }
     }

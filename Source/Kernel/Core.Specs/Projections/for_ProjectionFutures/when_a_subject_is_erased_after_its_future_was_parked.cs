@@ -14,6 +14,8 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
 {
     const string UnavailablePerson = "fictional-unavailable-person";
 
+    Exception? _countFailure;
+
     public enum Departure
     {
         Resolved = 0,
@@ -99,10 +101,26 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
                 break;
             default:
                 await _persisted.Remove(_projectionId, futures[0].Id);
-                (await grain.GetParkedCount()).ShouldEqual(3);
                 break;
         }
 
+        await CheckUntilDone();
+
+        (await StrippedSequenceNumbers()).ShouldEqual([2UL, 3UL, 4UL]);
+    }
+
+    [Fact]
+    public async Task should_not_pass_over_any_when_one_is_removed_and_the_removal_is_not_confirmed()
+    {
+        var futures = new[] { Reference(1), Future(2), Future(3), Future(4) }.Select(WithIdInOrder).ToArray();
+        await Park(futures);
+        Erase(Person);
+        var grain = await Activate(batchSize: 2, persisted: FailingToReadParked(0));
+        await _silo.TimerRegistry.FireAllAsync();
+
+        _countFailure = new InvalidOperationException();
+        await Catch.Exception(() => grain.ResolveFuture(futures[0].Id));
+        _countFailure = null;
         await CheckUntilDone();
 
         (await StrippedSequenceNumbers()).ShouldEqual([2UL, 3UL, 4UL]);
@@ -178,7 +196,8 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
     {
         var persisted = Substitute.For<IProjectionFuturesStorage>();
         persisted.GetForProjection(_projectionId).Returns(_ => _persisted.GetForProjection(_projectionId));
-        persisted.CountParked(_projectionId).Returns(_ => _persisted.CountParked(_projectionId));
+        persisted.CountParked(_projectionId).Returns(_ => _countFailure is null ? _persisted.CountParked(_projectionId) : Task.FromException<int>(_countFailure));
+        persisted.Remove(_projectionId, Arg.Any<ProjectionFutureId>()).Returns(call => _persisted.Remove(_projectionId, call.ArgAt<ProjectionFutureId>(1)));
         persisted.GetStoredSubject(_projectionId, Arg.Any<ProjectionFutureId>())
             .Returns(call => _persisted.GetStoredSubject(_projectionId, call.ArgAt<ProjectionFutureId>(1)));
         persisted.StripAndPark(_projectionId, Arg.Any<ProjectionFutureId>(), Arg.Any<ParkReason>(), Arg.Any<DateTimeOffset>())

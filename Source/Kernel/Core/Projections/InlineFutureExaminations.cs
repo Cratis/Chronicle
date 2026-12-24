@@ -13,11 +13,16 @@ internal sealed class InlineFutureExaminations(TimeProvider clock)
 
     TimeSpan _duration;
 
+    bool _isStopped;
+
     /// <summary>Gets a value indicating whether an examination failed. The next one would most likely fail as well.</summary>
     internal bool HasFailed { get; private set; }
 
     /// <summary>Gets a value indicating whether the call may examine another future.</summary>
-    internal bool CanContinue => !HasFailed && _duration < _maxDuration;
+    internal bool CanContinue => !HasFailed && !_isStopped && _duration < _maxDuration;
+
+    /// <summary>Examines no more futures in this call, because the result of an examination could not be written.</summary>
+    internal void Stop() => _isStopped = true;
 
     /// <summary>Runs one examination and records its duration and whether it failed.</summary>
     /// <param name="examine">The examination to run.</param>

@@ -88,10 +88,14 @@ public partial class ProjectionFutures
             }
 
             var outcome = await Park(future, ParkReason.PendingCapExceeded, current, examinations);
-            isUncertain |= outcome == ParkOutcome.Uncertain;
+            if (outcome == ParkOutcome.Uncertain)
+            {
+                // The next write would most likely fail as well, and the grain answers nothing else while it waits for it.
+                isUncertain = true;
+                break;
+            }
 
-            // An unconfirmed write can have parked the future, and counting it limits how often a call writes to storage that fails.
-            if (outcome != ParkOutcome.Unchanged)
+            if (outcome == ParkOutcome.Settled)
             {
                 excess--;
             }
