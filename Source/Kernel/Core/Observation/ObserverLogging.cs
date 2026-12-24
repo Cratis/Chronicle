@@ -264,6 +264,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "While evaluating whether Partition {Partition} needs catchup the last handled event was unavailable. This could indicate that the event sequence is in a broken state")]
     internal static partial void LastHandledEventForPartitionUnavailable(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Warning, "Could not read the registered event types while evaluating whether Partition {Partition} needs catchup")]
+    internal static partial void CouldNotReadEventTypesForPartitionCatchUp(this ILogger<Observer> logger, Exception exception, Key partition);
+
     [LoggerMessage(LogLevel.Debug, "Last handled event reported is not an actual value")]
     internal static partial void LastHandledEventIsNotActualValue(this ILogger<Observer> logger);
 
