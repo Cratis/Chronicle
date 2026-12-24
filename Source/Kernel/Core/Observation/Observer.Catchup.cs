@@ -933,7 +933,8 @@ public partial class Observer
         Skips.ProbedFrom(partition, fromSequenceNumber);
         var heldBack = HeldBackRangeFrom(partition, fromSequenceNumber);
         var needCatchupResult = await NeedsCatchup(partition, fromSequenceNumber);
-        if (FoundNothing(needCatchupResult)) await ForgetUndeliverableHeldBackRange(partition, heldBack);
+        var foundNothing = needCatchupResult.Match(needCatchup => !needCatchup, error => error == GetSequenceNumberError.NotFound);
+        if (foundNothing) await ForgetUndeliverableHeldBackRange(partition, heldBack);
         await needCatchupResult.Match(
             needCatchup => needCatchup
                 ? StartCatchupJob(partition, fromSequenceNumber)
@@ -1051,9 +1052,6 @@ public partial class Observer
             }
         }
     }
-
-    static bool FoundNothing(Result<bool, GetSequenceNumberError> needsCatchup) =>
-        needsCatchup.Match(needed => !needed, error => error == GetSequenceNumberError.NotFound);
 
     /// <summary>
     /// Checks whether a partition has events from a position on that a catch-up job would deliver.
