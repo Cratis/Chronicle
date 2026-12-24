@@ -35,6 +35,13 @@ public class EventGenerationRelease(
 {
     readonly IEventContentDefaults _contentDefaults = contentDefaults ?? new EventContentDefaults(new TypeFormats());
 
+    enum Audience
+    {
+        Kernel = 0,
+        Forwarding = 1,
+        OutsideKernel = 2
+    }
+
     /// <inheritdoc/>
     public Task<AppendedEvent[]> Release(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
         Release(eventStore, new(pins, schemas), events, Audience.Kernel);
@@ -233,13 +240,6 @@ public class EventGenerationRelease(
             Content = converter.ToExpandoObject(JsonNode.Parse(content)!.AsObject(), revisionSchema),
             Context = @event.Context with { EventType = revisionType, Hash = hash }
         };
-    }
-
-    enum Audience
-    {
-        Kernel = 0,
-        Forwarding = 1,
-        OutsideKernel = 2
     }
 
     readonly record struct DeliverySchemas(IEnumerable<EventType> Pins, IDictionary<EventType, EventTypeSchema> Schemas);

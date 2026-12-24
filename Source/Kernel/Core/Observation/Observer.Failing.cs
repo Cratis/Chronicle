@@ -192,7 +192,11 @@ public partial class Observer
         failure.RecoveryCursor = new(sequenceNumber, failure.RecoveryCursor?.Mode ?? FailedPartitionRecoveryMode.Live, failure.RecoveryCursor?.ReplayBoundary);
     }
 
-    // Attempts made while the key store could not answer spend no budget, but the backoff still has to grow with them.
+    /// <summary>
+    /// Counts the attempts the backoff grows with. Attempts made while the key store could not answer spend no budget, but count here.
+    /// </summary>
+    /// <param name="failure">The failed partition.</param>
+    /// <returns>The number of attempts.</returns>
     static int AttemptsToBackOffFrom(FailedPartition failure) =>
         failure.AttemptsInCurrentBudget > 0
             ? failure.AttemptsInCurrentBudget
@@ -468,12 +472,17 @@ public partial class Observer
             ? Task.FromResult(optionsMonitor.CurrentValue.Webhooks.Retry)
             : configurationProvider.GetFor(_observerKey);
 
-    TimeSpan GetRemainingRetryBudget(FailedPartition failure, Observers config) =>
-        config.RetryBudget <= TimeSpan.Zero
-            ? TimeSpan.MaxValue
-            : failure.AttemptsInCurrentBudget == 0
+    TimeSpan GetRemainingRetryBudget(FailedPartition failure, Observers config)
+    {
+        if (config.RetryBudget <= TimeSpan.Zero)
+        {
+            return TimeSpan.MaxValue;
+        }
+
+        return failure.AttemptsInCurrentBudget == 0
             ? config.RetryBudget
             : config.RetryBudget - (DateTimeOffset.UtcNow - failure.Attempts.Skip(failure.AttemptsBeforeBudgetReset).First().Occurred);
+    }
 
     async Task<bool> ParkExpiredWebhookRetry(FailedPartition failure, Observers config)
     {

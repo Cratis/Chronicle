@@ -207,20 +207,6 @@ public partial class JsonSchemaMetadataManager(
     public Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseReportingErasedPropertiesForDelivery(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json) =>
         ReleaseCollectingErasedPaths(eventStore, eventStoreNamespace, schema, identifier, json, holdUnavailable: true);
 
-    async Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseCollectingErasedPaths(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json, bool holdUnavailable)
-    {
-        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
-        using var scope = ReleaseKeys.BeginScope();
-        var result = (JsonObject)json.DeepClone();
-        var erasure = new ErasedPathCollector(eventStore, keysNamespace);
-        if (schema.HasSchemaMetadata())
-        {
-            await WalkObject(new MetadataWalk { Identifier = identifier, ActionName = SchemaMetadataActionFailed.ReleaseAction, Action = static (_, _, value) => Task.FromResult(value), Erasure = erasure, HoldUnavailable = holdUnavailable, ReleaseAddress = (eventStore, keysNamespace), LegacyTypes = new() }, schema, result, string.Empty);
-        }
-
-        return await ReleaseKeys.Complete<(JsonObject, IReadOnlyList<string>)>(() => (result, erasure.Paths.Order(StringComparer.Ordinal).ToArray()));
-    }
-
     /// <inheritdoc/>
     public async Task<JsonObject?> TryRelease(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
@@ -458,6 +444,20 @@ public partial class JsonSchemaMetadataManager(
     IJsonSchemaMetadataValueHandler[] RegisteredHandlers((SchemaMetadataCategory Category, ComplianceSchemaMetadata Metadata)[] metadata) =>
         metadata.Where(_ => _propertyValueHandlers.ContainsKey((_.Category, _.Metadata.metadataType)))
             .Select(_ => _propertyValueHandlers[(_.Category, _.Metadata.metadataType)]).ToArray();
+
+    async Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseCollectingErasedPaths(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json, bool holdUnavailable)
+    {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
+        using var scope = ReleaseKeys.BeginScope();
+        var result = (JsonObject)json.DeepClone();
+        var erasure = new ErasedPathCollector(eventStore, keysNamespace);
+        if (schema.HasSchemaMetadata())
+        {
+            await WalkObject(new MetadataWalk { Identifier = identifier, ActionName = SchemaMetadataActionFailed.ReleaseAction, Action = static (_, _, value) => Task.FromResult(value), Erasure = erasure, HoldUnavailable = holdUnavailable, ReleaseAddress = (eventStore, keysNamespace), LegacyTypes = new() }, schema, result, string.Empty);
+        }
+
+        return await ReleaseKeys.Complete<(JsonObject, IReadOnlyList<string>)>(() => (result, erasure.Paths.Order(StringComparer.Ordinal).ToArray()));
+    }
 
     async Task<JsonObject?> TryTransformForComparison(JsonSchema schema, JsonObject json, Func<JsonSchema, IJsonSchemaMetadataValueHandler, JsonNode, Task<JsonNode?>> transform)
     {

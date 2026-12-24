@@ -47,8 +47,12 @@ public record AlertEvidence(
         string message) =>
         new(attemptCount, firstFailure, lastFailure, Recordable(failureKind), Truncate(message));
 
-    // Evidence is persisted in alert events, and an older kernel throws on a number it does not know. Keep that
-    // newer kind out of them; the message still says the key store could not answer.
+    /// <summary>
+    /// Keeps the newer kind out of alert events, because they are persisted and an older kernel throws on a number it does not know.
+    /// The message still says the key store could not answer.
+    /// </summary>
+    /// <param name="failureKind">The kind of the failure.</param>
+    /// <returns>The kind to record.</returns>
     static FailureKind Recordable(FailureKind failureKind) =>
         failureKind == FailureKind.ProtectedContentUnavailable ? FailureKind.Unknown : failureKind;
 
