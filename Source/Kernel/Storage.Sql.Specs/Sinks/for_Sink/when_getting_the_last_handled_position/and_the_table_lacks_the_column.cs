@@ -2,7 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_getting_the_last_handled_position;
 
@@ -21,6 +24,11 @@ public class and_the_table_lacks_the_column : Cratis.Chronicle.Storage.Sinks.for
         await using var command = connection.CreateCommand();
         command.CommandText = $"ALTER TABLE \"{ContainerName}\" DROP COLUMN \"{WellKnownProperties.LastHandledEventSequenceNumber}\"";
         await command.ExecuteNonQueryAsync();
+
+        // A table from an earlier release is met by a silo that has just started, so nothing is remembered about its shape.
+        new ReadModelMigrator(
+            new TableMigrator<ReadModelDbContext>(Substitute.For<ILogger<TableMigrator<ReadModelDbContext>>>()),
+            Substitute.For<ILogger<ReadModelMigrator>>()).ClearMigrationCache(_sql.ConnectionString);
     }
 
     async Task Because() => _result = await _sink.GetLastHandledPosition(_key);
