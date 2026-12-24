@@ -25,8 +25,9 @@ public class when_the_definition_changes(context context) : Given<context>(conte
             // The changed definition is used for the events that come after it...
             foreach (var @namespace in Namespaces)
             {
-                (await _stores[@namespace].EventLog.Append("order-2", new given.SharedOrderPlaced(CustomerId, LabelIn(@namespace)))).IsSuccess.ShouldBeTrue();
-                Changed[@namespace] = await WaitForOrder(@namespace, order => order.Summary == LabelIn(@namespace), "order-2");
+                var placed = await _stores[@namespace].EventLog.Append("order-2", new given.SharedOrderPlaced(CustomerId, LabelIn(@namespace)));
+                placed.IsSuccess.ShouldBeTrue();
+                Changed[@namespace] = await WaitForOrder(@namespace, order => order.Summary == LabelIn(@namespace), "order-2", placed.SequenceNumber);
             }
 
             // ...and reaches the events projected before it once the namespaces are replayed.
@@ -40,8 +41,9 @@ public class when_the_definition_changes(context context) : Given<context>(conte
             foreach (var @namespace in Namespaces)
             {
                 var sku = SkuIn(@namespace, 99);
-                (await _stores[@namespace].EventLog.Append(OrderId, new given.SharedLineAdded(OrderId, sku, 99))).IsSuccess.ShouldBeTrue();
-                Live[@namespace] = await WaitForOrder(@namespace, order => order.Lines.Any(line => line.Sku == sku));
+                var added = await _stores[@namespace].EventLog.Append(OrderId, new given.SharedLineAdded(OrderId, sku, 99));
+                added.IsSuccess.ShouldBeTrue();
+                Live[@namespace] = await WaitForOrder(@namespace, order => order.Lines.Any(line => line.Sku == sku), appendedSequenceNumber: added.SequenceNumber);
             }
 
             Plans = PlansHeld;
@@ -50,13 +52,19 @@ public class when_the_definition_changes(context context) : Given<context>(conte
         public int Plans { get; private set; }
         public bool AppliedInEveryNamespace => Namespaces.All(@namespace => Changed[@namespace].Summary == LabelIn(@namespace));
         public bool ReplayedEveryNamespace => Namespaces.All(@namespace => Replayed[@namespace].Summary == LabelIn(@namespace));
-        public bool UpdatedEveryNamespaceLive => Namespaces.All(@namespace =>
-            Live[@namespace].Lines.Count() == LinesIn(@namespace) + 1 &&
-            Live[@namespace].Lines.All(line => line.Sku.StartsWith(@namespace, StringComparison.Ordinal)));
+        public IEnumerable<string> NamespacesWithoutExactlyOneMoreLine => [.. Namespaces
+            .Where(@namespace => Live[@namespace].Lines.Count() != LinesIn(@namespace) + 1)
+            .Select(@namespace => $"{@namespace}: {Live[@namespace].Lines.Count()} lines, expected {LinesIn(@namespace) + 1}")];
+
+        public IEnumerable<string> NamespacesHoldingLinesOfAnother => [.. Namespaces
+            .Select(@namespace => (Namespace: @namespace, Foreign: Live[@namespace].Lines.Select(line => line.Sku).Where(sku => !sku.StartsWith(@namespace, StringComparison.Ordinal)).ToArray()))
+            .Where(seen => seen.Foreign.Length > 0)
+            .Select(seen => $"{seen.Namespace}: {string.Join(", ", seen.Foreign)}")];
     }
 
     [Fact] void should_apply_the_changed_definition_to_new_events_in_every_namespace() => Context.AppliedInEveryNamespace.ShouldBeTrue();
     [Fact] void should_apply_the_changed_definition_to_existing_events_in_every_namespace_when_replayed() => Context.ReplayedEveryNamespace.ShouldBeTrue();
     [Fact] void should_hold_only_the_current_and_the_previous_plan_for_all_namespaces() => Context.Plans.ShouldEqual(2);
-    [Fact] void should_keep_projecting_new_events_in_every_namespace_without_mixing_them() => Context.UpdatedEveryNamespaceLive.ShouldBeTrue();
+    [Fact] void should_keep_projecting_new_events_in_every_namespace() => Context.NamespacesWithoutExactlyOneMoreLine.ShouldBeEmpty();
+    [Fact] void should_not_mix_the_lines_of_the_namespaces() => Context.NamespacesHoldingLinesOfAnother.ShouldBeEmpty();
 }

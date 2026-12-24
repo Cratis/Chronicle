@@ -192,7 +192,7 @@ internal sealed class EventStoreSubscriptionContributionService(
             NamedTags = contribution.NamedTags.Select(tag => new NamedTag(new TagName(tag.Name), tag.Value)).ToArray()
         };
         var store = storage.GetEventStore(target);
-        var readiness = new EventStoreSubscriptionReadiness(store, history, new EventStoreSubscriptionObservers(grainFactory, target));
+        var readiness = new EventStoreSubscriptionReadiness(store, history, new EventStoreSubscriptionObservers(grainFactory, storage, target));
         var timeout = TimeSpan.FromSeconds(options.Value.Observers.SubscriptionReadyTimeout);
         return await readiness.Wait(id, timeout, position, requested) == EventStoreSubscriptionReadiness.Outcome.Ready;
     }

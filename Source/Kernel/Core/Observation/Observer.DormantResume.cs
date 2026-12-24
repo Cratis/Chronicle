@@ -56,7 +56,8 @@ public partial class Observer
     /// <remarks>
     /// Every subscription that ends gives up the standbys of its record in the write that disconnects the observer (see
     /// <see cref="ForgetDurableSubscription"/>), so a disconnected observer whose record names standbys is one that woke without
-    /// the client that held it and stopped before a standby had taken over (#7099).
+    /// finding the client that held it and stopped before anybody had taken over (#7099). That client can be connected again by
+    /// now, so it is offered the observer before the standbys (see <see cref="OfferToRecordedTargetsFirst"/>).
     /// </remarks>
     bool IsLeftWaitingForStandby =>
         State.RunningState == ObserverRunningState.Disconnected &&
@@ -114,6 +115,7 @@ public partial class Observer
         if (IsLeftWaitingForStandby)
         {
             RestoreSupersededRegistrations(record);
+            OfferToRecordedTargetsFirst(record);
             _promoteStandbyAfterWake = _supersededRegistrations.Count > 0;
         }
 
@@ -198,6 +200,11 @@ public partial class Observer
         // The clients the subscription replaced wait for the one that holds it to leave. When none of the targets is left
         // the observer promotes one of them as soon as it has woken, which the state machine needs to have entered its state for.
         RestoreSupersededRegistrations(record);
+        if (!restored)
+        {
+            OfferToRecordedTargetsFirst(record);
+        }
+
         _promoteStandbyAfterWake = !restored && _supersededRegistrations.Count > 0;
         return restored;
     }

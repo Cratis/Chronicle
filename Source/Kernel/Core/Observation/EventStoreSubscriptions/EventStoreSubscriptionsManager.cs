@@ -55,7 +55,7 @@ public partial class EventStoreSubscriptionsManager(
 
     IClusterReleases? Releases => ServiceProvider.GetService<IClusterReleases>();
     IEventStoreStorage TargetStorage => storage.GetEventStore(_targetEventStoreName);
-    EventStoreSubscriptionObservers Observers => new(GrainFactory, _targetEventStoreName);
+    EventStoreSubscriptionObservers Observers => new(GrainFactory, storage, _targetEventStoreName);
     EventStoreSubscriptionHistory History => new(
         TargetStorage,
         ServiceProvider.GetService<IEventSerializer>(),
@@ -141,7 +141,7 @@ public partial class EventStoreSubscriptionsManager(
     {
         await FollowReleaseFloor();
         var pendingDefinitions = State.Subscriptions
-            .Where(_ => _.SourceEventStore == sourceEventStore)
+            .Where(_ => CaseInsensitiveEventStoreNameComparer.Instance.Equals(_.SourceEventStore, sourceEventStore))
             .ToArray();
 
         if (pendingDefinitions.Length == 0)
@@ -536,8 +536,7 @@ public partial class EventStoreSubscriptionsManager(
     {
         try
         {
-            var sourceNamespaces = GrainFactory.GetGrain<INamespaces>(definition.SourceEventStore);
-            var canonical = await sourceNamespaces.GetCanonical(namespaceName);
+            var canonical = await Observers.FindInRegisteredSource(definition, namespaceName);
             return canonical is null || await UnsubscribeIfSubscribed(definition, ObserverFor(definition, canonical), canonical);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -551,7 +550,8 @@ public partial class EventStoreSubscriptionsManager(
     {
         // The single place an observer on the source event store is resolved from a target namespace, and activating one
         // creates the namespace there. A namespace the definition does not observe, or the source does not have, must never get this far.
-        var sourceNamespace = await GetSourceNamespace(definition, namespaceName)
+        // The names passed in were found in the source, so it is known to be registered.
+        var sourceNamespace = (SubscriptionObservation.Observes(namespaceName) ? await Observers.FindInRegisteredSource(definition, namespaceName) : null)
             ?? throw new InvalidOperationException($"Subscription '{definition.Identifier}' cannot observe namespace '{namespaceName}': it is not observed or the source event store '{definition.SourceEventStore}' does not have it.");
 
         return ObserverFor(definition, sourceNamespace);
