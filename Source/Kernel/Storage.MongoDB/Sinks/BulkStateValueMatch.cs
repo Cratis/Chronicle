@@ -113,7 +113,7 @@ static class BulkStateValueMatch
     /// </summary>
     /// <param name="time">The time.</param>
     /// <returns>The number of milliseconds.</returns>
-    static long KeptMilliseconds(object time) => time switch
+    internal static long KeptMilliseconds(object time) => time switch
     {
         DateTimeOffset instant => instant.ToUnixTimeMilliseconds(),
         DateTime dateTime => (dateTime.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerMillisecond,

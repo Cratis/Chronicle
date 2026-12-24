@@ -38,5 +38,10 @@ internal static class TimeValues
         _ => throw new ArgumentOutOfRangeException(nameof(time), time.GetType(), "The value is not a time")
     };
 
-    static object? Unwrap(object value) => value.IsConcept() ? value.GetConceptValue() : value;
+    /// <summary>
+    /// Gets the value a concept holds, or the value itself when it is not a concept.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The value held.</returns>
+    internal static object? Unwrap(object value) => value.IsConcept() ? value.GetConceptValue() : value;
 }
