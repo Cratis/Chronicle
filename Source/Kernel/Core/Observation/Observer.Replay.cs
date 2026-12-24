@@ -223,8 +223,15 @@ public partial class Observer
         if ((replayedWildcard || eventTypeIds.Count > 0) && replayedPartitions.Count > 0)
         {
             var eventSequenceStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).GetEventSequence(_observerKey.EventSequenceId);
+            var coversEveryEventType = ReaderScope.IsWildcard ? replayedWildcard : Definition.EventTypes.All(_ => eventTypeIds.Contains(_.Id));
             foreach (var failedPartition in Failures.Partitions.ToArray())
             {
+                if (failedPartition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedPartition))
+                {
+                    await ResolveFailureCoveredByFullReplay(failedPartition, replayedPartitions, coversEveryEventType, replayStartedAt);
+                    continue;
+                }
+
                 if (!replayedPartitions.TryGetValue(failedPartition.Partition, out var handledTo) ||
                     !handledTo.IsActualValue || failedPartition.LastAttempt.SequenceNumber > handledTo ||
                     failedPartition.LastAttempt.Occurred > replayStartedAt ||
@@ -485,10 +492,12 @@ public partial class Observer
     {
         foreach (var partition in _pendingPartitionReplays.Keys.ToArray())
         {
-            var heldBackFrom = _heldBackDeliveries.TryGetValue(partition, out var heldBack) ? heldBack.First : State.NextEventSequenceNumber;
-            await DrainCatchUpPartitionReplay(partition, heldBackFrom);
+            await DrainCatchUpPartitionReplay(partition);
         }
     }
+
+    Task<bool> DrainCatchUpPartitionReplay(Key partition) =>
+        DrainCatchUpPartitionReplay(partition, _heldBackDeliveries.TryGetValue(partition, out var heldBack) ? heldBack.First : State.NextEventSequenceNumber);
 
     async Task<bool> DrainCatchUpPartitionReplay(Key partition, EventSequenceNumber heldBackFrom)
     {

@@ -154,7 +154,7 @@ public partial class Observer
                 return new(ClearPartitionQuarantineOutcome.NotQuarantined, PartitionRecoveryOutcome.Started);
             }
 
-            if (HasLostItsCatchUp(failure)) throw new PartitionHasToBeReplayed(partition, _observerKey, Definition.IsReplayable);
+            if (HasLostItsCatchUp(failure)) throw new PartitionHasToBeReplayed(partition, _observerKey, Definition.Type, Definition.IsReplayable);
 
             logger.ClearingPartitionQuarantine(partition);
             failures.State.ClearQuarantine(partition);

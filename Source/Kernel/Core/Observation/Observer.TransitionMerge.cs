@@ -183,6 +183,8 @@ public partial class Observer
         // not in the snapshot the hook returned, and the job it was granted to would be started without it (#7007).
         GuardShadowClaims(() =>
         {
+            // Routing releases a replay hold without a claim at once. A hold whose claim was lost must be settled instead.
+            if (!_claimsTrusted) _shadowClaims.ClaimUnclaimedReplays(State.ReplayingPartitions, ShadowResumePosition());
             var (claims, wide, revision) = _shadowClaims.Snapshot();
             State = State with { PartitionClaims = claims, ObserverWideClaim = wide, OwnershipRevision = revision };
         });

@@ -11,11 +11,15 @@ namespace Cratis.Chronicle.Observation;
 /// </summary>
 /// <param name="partition">The partition that has to be replayed.</param>
 /// <param name="observer">The observer the partition belongs to.</param>
+/// <param name="type">The type of the observer.</param>
 /// <param name="isReplayable">Whether the observer can be replayed.</param>
-public class PartitionHasToBeReplayed(Key partition, ObserverKey observer, bool isReplayable)
-    : Exception($"The quarantine of partition '{partition}' on observer '{observer}' was not cleared, because its catch-up was lost and a retry would not handle the missing events. {WayOut(isReplayable)}")
+public class PartitionHasToBeReplayed(Key partition, ObserverKey observer, ObserverType type, bool isReplayable)
+    : Exception($"The quarantine of partition '{partition}' on observer '{observer}' was not cleared, because its catch-up or replay stopped partway and a retry would not handle the missing events. {WayOut(type, isReplayable)}")
 {
-    static string WayOut(bool isReplayable) => isReplayable
-        ? "Replay the partition instead."
-        : "This observer can not be replayed. The only way out is to clear all its failed partitions, which discards every failure recorded for the observer, in all partitions, and leaves the missing events unhandled.";
+    static string WayOut(ObserverType type, bool isReplayable) => (isReplayable, type) switch
+    {
+        (false, _) => "This observer can not be replayed. The only way out is to clear all its failed partitions, which discards every failure recorded for the observer, in all partitions, and leaves the missing events unhandled.",
+        (_, ObserverType.Projection or ObserverType.Reducer) => "Replay the whole observer instead, because replaying one partition does not rebuild its read model.",
+        _ => "Replay the partition instead."
+    };
 }

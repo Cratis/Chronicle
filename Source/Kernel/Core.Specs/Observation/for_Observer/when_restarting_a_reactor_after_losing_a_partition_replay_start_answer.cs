@@ -16,7 +16,7 @@ public class when_restarting_a_reactor_after_losing_a_partition_replay_start_ans
     Task Because() => LoseStartAnswerAndRestart();
 
     [Fact] void should_hold_the_partition_before_restart() => _heldBeforeRestart.ShouldBeTrue();
-    [Fact] void should_keep_the_partition_replaying_without_a_safe_restart_position() => _stateStorage.State.ReplayingPartitions.ShouldContain(_partition);
-    [Fact] void should_not_fail_the_partition() => _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
+    [Fact] void should_say_that_the_partition_has_to_be_replayed() => _failedPartitionsStorage.State.Partitions.Single().LastAttempt.Messages.ShouldContainOnly(Observer.InterruptedReplayReason);
+    [Fact] void should_no_longer_be_replaying_the_partition() => _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
     [Fact] void should_not_start_catch_up_at_the_advanced_shared_cursor() => CheckDidNotStartCatchupJob();
 }
