@@ -18,7 +18,7 @@ public class a_partition_waiting_for_the_observer_catch_up : for_Observer.given.
     protected static readonly EventSequenceNumber _laterEvent = 100UL;
     protected static readonly Key _waitingPartition = "waiting-partition";
     static readonly Key _otherPartition = "other-partition";
-    readonly JobId _catchUpJob = JobId.New();
+    protected readonly JobId _catchUpJob = JobId.New();
 
     protected IEnumerable<EventSequenceNumber> CatchUpsStartedFrom => _jobsManager.ReceivedCalls()
         .SelectMany(_ => _.GetArguments())

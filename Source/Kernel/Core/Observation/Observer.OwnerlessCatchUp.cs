@@ -243,7 +243,9 @@ public partial class Observer
                 return;
             }
 
-            foreach (var (partition, claim) in claims)
+            var delivered = await PartitionsLiveObserverCatchUpsDeliverTo(claims.Keys, jobs);
+            if (delivered.Count > 0) logger.WaitingForCatchUpThatDeliversToOwnerlessHolds(delivered.Count);
+            foreach (var (partition, claim) in claims.Where(_ => !delivered.Contains(_.Key)))
             {
                 await TrySettleOwnerlessCatchUp(partition, claim, jobs);
             }
@@ -256,6 +258,38 @@ public partial class Observer
         {
             logger.SettlingOwnerlessCatchUpsFailed(exception);
         }
+    }
+
+    /// <summary>
+    /// Finds the partitions an observer-wide catch-up that is still live can deliver to, also when it has lost its claim.
+    /// </summary>
+    /// <param name="partitions">The held partitions to consider.</param>
+    /// <param name="jobs">The stored jobs.</param>
+    /// <returns>The partitions that must keep their hold for now.</returns>
+    /// <remarks>
+    /// A catch-up of its own next to that job would deliver the events of the partition twice and out of order. The hold is
+    /// settled by the routing that follows when the job is gone: the watchdog routes an observer with a hold nobody owns.
+    /// A stopped job is not waited for. It delivers nothing, and nothing but routing, which has already run, resumes it.
+    /// </remarks>
+    async Task<HashSet<Key>> PartitionsLiveObserverCatchUpsDeliverTo(IReadOnlyCollection<Key> partitions, IEnumerable<JobState> jobs)
+    {
+        var delivered = new HashSet<Key>();
+        var now = DateTimeOffset.UtcNow;
+        var jobSteps = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).JobSteps;
+        foreach (var job in jobs.Where(_ =>
+            _.Request is CatchUpObserverRequest request && request.ObserverKey == _observerKey &&
+            _.IsLive(now) && !_concludedCatchUpJobs.Contains(_.Id)))
+        {
+            // Until its steps are started, their list is not complete.
+            if (job.Status is not (JobStatus.StartingSteps or JobStatus.Running or JobStatus.Removing)) return [.. partitions];
+
+            var scope = await CatchUpDeliveryScope.ReadFromList(jobSteps, job.Id);
+            if (scope.WalkingEveryPartition) return [.. partitions];
+            delivered.UnionWith(scope.Partitions);
+        }
+
+        delivered.IntersectWith(partitions);
+        return delivered;
     }
 
     List<Key> NextHoldsToSettle()

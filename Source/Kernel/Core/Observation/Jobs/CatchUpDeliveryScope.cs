@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Keys;
@@ -23,10 +24,8 @@ internal sealed record CatchUpDeliveryScope(IEnumerable<Key> Partitions, bool Wa
     /// <exception cref="InvalidOperationException">A persisted step does not identify a catch-up delivery scope.</exception>
     internal static async Task<CatchUpDeliveryScope> Read(IJobStepStorage storage, JobId job)
     {
-        var result = await storage.GetForJob(job, JobStepStatus.Unknown, JobStepStatus.Scheduled, JobStepStatus.Running, JobStepStatus.Stopped, JobStepStatus.Removing);
-        result.RethrowError();
         var partitions = new List<Key>();
-        foreach (var step in result.GetResult())
+        foreach (var step in await UnfinishedSteps(storage, job))
         {
             // SQL lists base states, but retains the grain interface and the concrete state for a typed read.
             var storedType = step.GetType() == typeof(JobStepState) ? Type.GetType(step.Type.Value) : null;
@@ -45,6 +44,29 @@ internal sealed record CatchUpDeliveryScope(IEnumerable<Key> Partitions, bool Wa
         }
 
         return new(partitions, false);
+    }
+
+    /// <summary>
+    /// Reads the delivery scope from the list of steps alone, with one read however many steps the job has.
+    /// </summary>
+    /// <param name="storage">The storage for the job's steps.</param>
+    /// <param name="job">The catch-up job.</param>
+    /// <returns>The delivery scope; every partition when the list does not say which partition a step delivers to.</returns>
+    /// <remarks>
+    /// SQL lists base states without the partition, and reading each of them is too much for a check that is repeated.
+    /// </remarks>
+    internal static async Task<CatchUpDeliveryScope> ReadFromList(IJobStepStorage storage, JobId job)
+    {
+        var steps = await UnfinishedSteps(storage, job);
+        var partitions = steps.Select(_ => (_ as HandleEventsForPartitionState)?.Partition).Where(_ => _?.Value is not null).Select(_ => _!).ToArray();
+        return partitions.Length == steps.Count ? new(partitions, false) : new([], true);
+    }
+
+    static async Task<IImmutableList<JobStepState>> UnfinishedSteps(IJobStepStorage storage, JobId job)
+    {
+        var result = await storage.GetForJob(job, JobStepStatus.Unknown, JobStepStatus.Scheduled, JobStepStatus.Running, JobStepStatus.Stopped, JobStepStatus.Removing);
+        result.RethrowError();
+        return result.GetResult();
     }
 
     static async Task<Key?> ReadPartition(IJobStepStorage storage, JobId job, JobStepState step, Type? storedType)

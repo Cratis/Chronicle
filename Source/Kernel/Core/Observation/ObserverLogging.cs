@@ -243,6 +243,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Keeping {Held} partitions held for a catch-up without an outstanding job, because what they have to continue from could not be read. The next routing tries again")]
     internal static partial void KeepingOwnerlessCatchUpHolds(this ILogger<Observer> logger, int held);
 
+    [LoggerMessage(LogLevel.Information, "Keeping {Held} partitions held for a catch-up without an outstanding job, because another catch-up of the observer that is still running can deliver to them. They continue when it is gone")]
+    internal static partial void WaitingForCatchUpThatDeliversToOwnerlessHolds(this ILogger<Observer> logger, int held);
+
     [LoggerMessage(LogLevel.Warning, "Settling partitions held for a catch-up without an outstanding job failed. They stay held and the next routing tries again")]
     internal static partial void SettlingOwnerlessCatchUpsFailed(this ILogger<Observer> logger, Exception exception);
 
