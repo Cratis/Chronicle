@@ -8,7 +8,6 @@ namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_rec
 
 public class and_the_report_of_another_partition_fails : given.a_failed_write_for_another_partition
 {
-    // Failed through the returned task, as a grain call does.
     void Establish() => _observer.PartitionFailed(default!, default!, default!, default!, default).ReturnsForAnyArgs(Task.FromException(_failure));
 
     async Task Because() => _result = await Deliver(ObservationOrigin.Live, 10UL);
