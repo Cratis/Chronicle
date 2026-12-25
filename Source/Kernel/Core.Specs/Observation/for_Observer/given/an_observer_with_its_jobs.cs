@@ -18,12 +18,17 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
     protected static readonly Key other_partition = "other-partition";
 
     protected an_in_memory_event_sequence _events;
+    protected List<EventSequenceNumber> _retryStarts = [];
     protected List<EventSequenceNumber> _receivedByBrokenClient = [];
     protected List<EventSequenceNumber> _receivedByHealthyClient = [];
     protected Func<EventSequenceNumber[], ObserverSubscriberResult>? _brokenAnswer;
 
     void Establish()
     {
+        // The observer asks the grain factory for the subscriber by type, and its silo only knows the probe's type.
+        subscription = subscription with { SubscriberType = typeof(IObserverSubscriber) };
+        _observer.SetSubscription(subscription);
+
         _events = new();
         _events.Serve(_eventSequenceStorage);
         _eventSequence.GetTailSequenceNumber().Returns(_ => Task.FromResult(_events.Tail));
@@ -97,9 +102,17 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
         _jobsManager.ClearReceivedCalls();
         await _observer.TryStartRecoverJobForFailedPartition(partition);
         var request = StartedRequests<RetryFailedPartitionRequest>().Single();
+        _retryStarts.Add(request.FromSequenceNumber);
         beforeReading?.Invoke();
         var step = await RunPartitionStep(
-            new(request.ObserverKey, request.ObserverType, request.Key, request.FromSequenceNumber, request.ReplayUpTo ?? EventSequenceNumber.Max, EventObservationState.None, request.EventTypes),
+            new(request.ObserverKey, request.ObserverType, request.Key, request.FromSequenceNumber, request.ReplayUpTo ?? EventSequenceNumber.Max, EventObservationState.None, request.EventTypes)
+            {
+                ReaderScope = request.ReaderScope,
+                EpisodeId = request.EpisodeId,
+                DeferralId = request.DeferralId,
+                ReplayEpoch = request.ReplayEpoch,
+                RecoveryToken = request.RecoveryToken
+            },
             failureAfterReading,
             attempts);
         var job = new a_retry_job_run();
@@ -122,7 +135,20 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
         _jobsManager.ClearReceivedCalls();
         var appended = _events.Append(sequenceNumber, key.Value.ToString()!);
         await _observer.Handle(key, [appended]);
+        FixtureMustNotFail(key);
         await RunStartedCatchUps();
+    }
+
+    /// <summary>
+    /// A healthy client answers every delivery, so a failure recorded while it is in place comes from the fixture and not from what is specified.
+    /// </summary>
+    void FixtureMustNotFail(Key key)
+    {
+        var attempt = _brokenAnswer is null ? _failedPartitionsState.Partitions.FirstOrDefault(_ => _.Partition == key)?.Attempts.LastOrDefault() : null;
+        if (attempt is not null)
+        {
+            throw new InvalidOperationException($"Delivery to the healthy client failed at {attempt.SequenceNumber}: {string.Join(' ', attempt.Messages)} {attempt.StackTrace}");
+        }
     }
 
     protected T[] StartedRequests<T>() => _jobsManager.ReceivedCalls()

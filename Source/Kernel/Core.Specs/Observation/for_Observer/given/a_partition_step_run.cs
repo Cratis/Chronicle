@@ -39,6 +39,11 @@ public class a_partition_step_run : Jobs.for_HandleEventsForPartition.given.a_pe
         _performState.EndEventSequenceNumber = arguments.EndEventSequenceNumber;
         _performState.EventObservationState = arguments.EventObservationState;
         _performState.EventTypes = arguments.EventTypes;
+        _performState.ReaderScope = arguments.ReaderScope;
+        _performState.EpisodeId = arguments.EpisodeId;
+        _performState.DeferralId = arguments.DeferralId;
+        _performState.ReplayEpoch = arguments.ReplayEpoch;
+        _performState.RecoveryToken = arguments.RecoveryToken;
 
         var result = await _jobStep.InvokePerformStep(_performState);
         for (var attempt = 1; attempt < attempts; attempt++)
