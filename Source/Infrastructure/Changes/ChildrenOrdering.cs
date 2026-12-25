@@ -24,15 +24,6 @@ public record ChildrenOrdering(ChildrenPlacement Placement, PropertyPath SortBy,
     public static readonly ChildrenOrdering Append = new(ChildrenPlacement.Append, PropertyPath.NotSet);
 
     /// <summary>
-    /// Check whether the ordering behaves as the default - new children are appended.
-    /// </summary>
-    /// <remarks>
-    /// A sorted ordering without a property to sort by has nothing to sort on, and appends.
-    /// </remarks>
-    /// <returns>True if new children are appended, false if not.</returns>
-    public bool IsAppend() => Placement == ChildrenPlacement.Append || (Placement == ChildrenPlacement.Sorted && !SortBy.IsSet);
-
-    /// <summary>
     /// Gets whether times of day are sorted as the text keeping every digit of them, for a store that holds them that way.
     /// </summary>
     /// <remarks>
@@ -42,4 +33,13 @@ public record ChildrenOrdering(ChildrenPlacement Placement, PropertyPath SortBy,
     /// </remarks>
     [JsonIgnore]
     public bool KeepsEveryTimeOfDayDigit { get; init; }
+
+    /// <summary>
+    /// Check whether the ordering behaves as the default - new children are appended.
+    /// </summary>
+    /// <remarks>
+    /// A sorted ordering without a property to sort by has nothing to sort on, and appends.
+    /// </remarks>
+    /// <returns>True if new children are appended, false if not.</returns>
+    public bool IsAppend() => Placement == ChildrenPlacement.Append || (Placement == ChildrenPlacement.Sorted && !SortBy.IsSet);
 }

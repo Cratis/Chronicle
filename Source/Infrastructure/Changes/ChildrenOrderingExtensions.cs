@@ -139,6 +139,7 @@ public static class ChildrenOrderingExtensions
 
     static IEnumerable<object?> Sort(IEnumerable<object?> items, ChildrenOrdering ordering, PropertyPath? identifiedBy, Func<object?, object?> valuesOf)
     {
+        // The round-trip format of a time of day is HH:mm:ss.fffffff, the text a store keeps.
         var comparer = Comparer<object?>.Create(ordering.KeepsEveryTimeOfDayDigit
             ? (left, right) => ChildrenSortValues.Compare(AsTimeText(left), AsTimeText(right))
             : ChildrenSortValues.Compare);
@@ -151,7 +152,6 @@ public static class ChildrenOrderingExtensions
             : ordered;
     }
 
-    // The round-trip format of a time of day is HH:mm:ss.fffffff.
     static object? AsTimeText(object? value) => value is TimeOnly time ? time.ToString("O", CultureInfo.InvariantCulture) : value;
 
     static object? GetValue(object? child, PropertyPath path)
