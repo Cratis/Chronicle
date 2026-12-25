@@ -3,10 +3,13 @@
 
 namespace Cratis.Chronicle.Storage.MongoDB.for_ExpandoObjectConverter.when_converting_times;
 
+/// <summary>
+/// Holds times in every shape a read model can. A concept is declared as the type it wraps, the way a client registers its schema.
+/// </summary>
 public record TypeWithNestedTimes(
     TimeOnly Time,
     TimeOnly? NullableTime,
     IEnumerable<TimeOnly> Times,
-    TimeConcept Concept,
+    TimeOnly Concept,
     TypeWithTimes Nested,
     IEnumerable<TypeWithTimes> Children);
