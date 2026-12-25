@@ -43,4 +43,16 @@ public class FederationPolicyEntry
     /// </summary>
     [ProtoMember(5)]
     public global::System.Collections.Generic.IReadOnlyList<string> EventTypes { get; set; } = new global::System.Collections.Generic.List<string>();
+
+    /// <summary>
+    /// Gets or sets the Audiences.
+    /// </summary>
+    [ProtoMember(6)]
+    public global::System.Collections.Generic.IReadOnlyList<string>? Audiences { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ProtectedEventTypes.
+    /// </summary>
+    [ProtoMember(7)]
+    public global::System.Collections.Generic.IReadOnlyList<string>? ProtectedEventTypes { get; set; }
 }

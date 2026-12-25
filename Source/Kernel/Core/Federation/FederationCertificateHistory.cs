@@ -9,9 +9,9 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 internal sealed class FederationCertificateHistory
 {
-    readonly Dictionary<string, FederationEnrollmentState> _enrollments = new(StringComparer.Ordinal);
-    readonly Dictionary<string, FederationIssuedCertificateState> _certificates = new(StringComparer.Ordinal);
-    readonly Dictionary<string, FederationPolicyState> _policies = new(StringComparer.Ordinal);
+    readonly Dictionary<string, FederationEnrollmentState> _enrollments = [with(StringComparer.Ordinal)];
+    readonly Dictionary<string, FederationIssuedCertificateState> _certificates = [with(StringComparer.Ordinal)];
+    readonly Dictionary<string, FederationPolicyState> _policies = [with(StringComparer.Ordinal)];
 
     /// <summary>
     /// Gets the authority creation event, or null when this kernel never created an authority.
@@ -151,7 +151,14 @@ internal sealed class FederationCertificateHistory
 
     void ApplyPolicySet(string subject, FederationPolicySet set)
     {
-        var entry = new FederationPolicyEntry(set.Direction, set.EventStore, set.Namespace, set.AllPublic, [.. set.EventTypes]);
+        var entry = new FederationPolicyEntry(
+            set.Direction,
+            set.EventStore,
+            set.Namespace,
+            set.AllPublic,
+            [.. set.EventTypes],
+            FederationLists.Normalize(set.Audiences),
+            FederationLists.Normalize(set.ProtectedEventTypes));
         if (!_policies.TryGetValue(subject, out var existing))
         {
             _policies[subject] = new(subject, FederationPolicyStatus.Active, [entry], set.SetBy);

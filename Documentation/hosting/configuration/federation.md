@@ -68,6 +68,28 @@ Write it as `sha256:<base64>`. In configuration:
 
 `Grants` is empty by default. Within a grant, `Namespaces` defaults to `["Default"]` and must contain at least one nonempty name; `AllPublic` defaults to `false`, and `EventTypes` to an empty list. Set `ClientPin` and `EventStore`; neither has a usable default. When `AllPublic` is `false`, at least one nonempty `EventTypes` entry is required; an empty selection is rejected.
 
+### Limit a grant to audiences
+
+Applications address an event to an audience with the `audience` named tag, and subscriptions filter on it with `ForAudience(...)`. The audience a subscription asks for is a routing hint chosen by the consumer. To make it an access rule, limit the grant on the producer:
+
+```json
+"billing": {
+  "ClientPin": "sha256:Q2XbWbpBEd7s7WeD0d9HzCPpwNZUtueSrvq7U97pFGQ=",
+  "EventStore": "orders",
+  "Namespaces": ["Default"],
+  "AllPublic": true,
+  "Audiences": ["billing"]
+}
+```
+
+With `Audiences` set, only events whose `audience` named tag equals one of the listed values cross; events for other audiences and events without an audience stay behind, and the cursor still moves past them. Without `Audiences` nothing changes. The same list exists on a hosted policy entry (`SetFederationPolicy`, `FederationPolicyEntry.Audiences`), so each direction of a link is restricted on its own. A change takes effect on the next pull and is recorded as a `FederationGrantSet` or `FederationPolicySet` event with the identity that acted.
+
+Named tags travel with every federated event, and the event in the consumer's inbox carries the same named tags it had in the producer's outbox, so `ForAudience(...)` subscriptions on a federated source match as they do inside one kernel. A peer that predates named tags sends none: a subscription that filters on named tags then receives nothing, and no event leaks.
+
+### Let event types carry personal data
+
+By default an event whose type carries protected properties is never forwarded. List the event types that may carry them in `ProtectedEventTypes` on the grant (or on a policy entry) to opt in. See [Personal data across a link](#personal-data-across-a-link).
+
 Grants are changed at runtime through the `SetFederationGrant` and `RevokeFederationLink` commands and the Federation page of the Workbench. Revoking a link stops its delivery at once and does not affect other links. Setting the grant again reinstates it. A consumer retries a denied link every 90 seconds, so a reinstated link resumes within that time.
 
 ## Set up a consumer binding
@@ -136,7 +158,9 @@ OpenTelemetry meters `Cratis.Chronicle.Federation` and the kernel meter carry ev
 
 ### Personal data across a link
 
-Public events should not carry personal data. As a safeguard, the producer never forwards an event whose event type schema carries protected properties (personal data or `[Encrypted]` values). Such events are skipped, counted by the `skipped-protected` metric, and the cursor moves past them. This keeps plaintext and key material from crossing an organization boundary. Erasure therefore never needs to propagate over a link, because protected values never travel. Cross-organization key sharing is not supported.
+Public events should not carry personal data. As a safeguard, the producer never forwards an event whose event type schema carries protected properties (personal data or `[Encrypted]` values) unless the grant or policy entry lists the event type in `ProtectedEventTypes`. Such events are skipped, counted by the `skipped-protected` metric, and the cursor moves past them. This keeps plaintext and key material from crossing an organization boundary by accident.
+
+When an event type is opted in, the producer releases the protected values with the key of the event's compliance subject and sends them over the mutually authenticated, encrypted link. Keys never cross. The consumer appends the event to its inbox through the normal path, which protects the values again under its own key for the same subject, so the two organizations hold separate copies and erase them independently. Events forwarded this way are counted by the `forwarded.protected` metric. Erasing a subject on one side is not propagated to the other yet; see [decision 0042](https://github.com/Cratis/Chronicle/blob/main/decisions/0042-personal-data-crosses-a-federation-link-only-by-explicit-opt-in.md). Opt in only event types whose consumer protects the same properties, because the consumer must register the event type with its compliance metadata for the values to be protected again.
 
 ## Hosted federation
 

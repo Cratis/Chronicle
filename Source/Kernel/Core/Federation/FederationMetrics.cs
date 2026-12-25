@@ -27,6 +27,7 @@ public class FederationMetrics
     readonly Counter<long> _throttled;
     readonly Counter<long> _denied;
     readonly Counter<long> _skippedProtected;
+    readonly Counter<long> _forwardedProtected;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FederationMetrics"/> class.
@@ -42,6 +43,7 @@ public class FederationMetrics
         _throttled = meter.CreateCounter<long>("chronicle.federation.pulls.throttled", "{pull}", "Federation pulls refused because the link exceeded its rate limit");
         _denied = meter.CreateCounter<long>("chronicle.federation.pulls.denied", "{pull}", "Federation pulls refused because the caller is not authenticated or not granted what it asked for");
         _skippedProtected = meter.CreateCounter<long>("chronicle.federation.events.skipped.protected", "{event}", "Events never forwarded because their event type carries protected personal data");
+        _forwardedProtected = meter.CreateCounter<long>("chronicle.federation.events.forwarded.protected", "{event}", "Events whose protected personal data was released to the peer because the grant opts the event type in");
     }
 
     /// <summary>
@@ -75,6 +77,13 @@ public class FederationMetrics
     /// <param name="linkId">The link id.</param>
     /// <param name="events">The number of events skipped.</param>
     public virtual void SkippedProtected(string linkId, int events) => _skippedProtected.Add(events, Link(linkId));
+
+    /// <summary>
+    /// Record events that were forwarded with their protected values released, because the grant opts their event type in.
+    /// </summary>
+    /// <param name="linkId">The link id.</param>
+    /// <param name="events">The number of events forwarded.</param>
+    public virtual void ForwardedProtected(string linkId, int events) => _forwardedProtected.Add(events, Link(linkId));
 
     static KeyValuePair<string, object?> Link(string linkId) => new("chronicle.federation.link", linkId);
 }
