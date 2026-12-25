@@ -256,6 +256,9 @@ public abstract class a_parity_scenario(MongoDBFixture fixture) : Specification
         public Task<ExpandoObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, ExpandoObject instance) =>
             Task.FromResult(instance);
 
+        public Task<ExpandoObject> ReleaseForUpdate(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, ExpandoObject instance) =>
+            Task.FromResult(instance);
+
         public Task<IEnumerable<ExpandoObject>> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, IEnumerable<ExpandoObject> instances) =>
             Task.FromResult(instances);
     }

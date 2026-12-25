@@ -79,6 +79,22 @@ public interface IReadModelsCompliance
         ExpandoObject instance);
 
     /// <summary>
+    /// Release (decrypt) compliance- and security-annotated properties in stored state that is written back afterwards.
+    /// It equals <see cref="Release(EventStoreName, EventStoreNamespaceName, JsonSchema, ExpandoObject)"/>, except that it fails
+    /// when the encryption key store cannot answer, rather than returning an empty value that would then be saved.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the read model belongs to.</param>
+    /// <param name="eventStoreNamespace">The <see cref="EventStoreNamespaceName"/> the read model belongs to.</param>
+    /// <param name="schema">The <see cref="JsonSchema"/> describing the read model's properties.</param>
+    /// <param name="instance">The read model instance to decrypt.</param>
+    /// <returns>The decrypted instance, or the original when release is not applicable.</returns>
+    Task<ExpandoObject> ReleaseForUpdate(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        ExpandoObject instance);
+
+    /// <summary>
     /// Release (decrypt) compliance- and security-annotated properties in a collection of read model instances.
     /// </summary>
     /// <param name="eventStore">The <see cref="EventStoreName"/> the read models belong to.</param>

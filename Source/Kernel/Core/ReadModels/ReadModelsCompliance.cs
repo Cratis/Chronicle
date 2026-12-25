@@ -148,37 +148,23 @@ public class ReadModelsCompliance(
     }
 
     /// <inheritdoc/>
-    public async Task<ExpandoObject> Release(
+    public Task<ExpandoObject> Release(
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,
         JsonSchema schema,
-        ExpandoObject instance)
-    {
-        if (!schema.HasSchemaMetadata())
-        {
-            return instance;
-        }
+        ExpandoObject instance) =>
+        ReleaseInstance(schema, instance, (subject, slice) => complianceManager.Release(eventStore, eventStoreNamespace, schema, subject, slice));
 
-        var dict = (IDictionary<string, object?>)instance;
-        var identifier = dict.TryGetValue(WellKnownProperties.Subject, out var subjectObj)
-            ? subjectObj?.ToString()
-            : null;
-        var subjects = dict.TryGetValue(WellKnownProperties.Subjects, out var subjectsObj)
-            ? ReadModelSubjects.From(subjectsObj)
-            : [];
-        if (string.IsNullOrEmpty(identifier) && subjects.Count == 0)
-        {
-            return instance;
-        }
-
-        var json = expandoObjectConverter.ToJsonObject(instance, schema);
-        var released = await HandleBySubject(
-            json,
-            identifier,
-            subjects,
-            (subject, slice) => complianceManager.Release(eventStore, eventStoreNamespace, schema, subject, slice));
-        return expandoObjectConverter.ToExpandoObject(released, schema);
-    }
+    /// <inheritdoc/>
+    public Task<ExpandoObject> ReleaseForUpdate(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        ExpandoObject instance) =>
+        ReleaseInstance(
+            schema,
+            instance,
+            async (subject, slice) => (await complianceManager.ReleaseReportingErasedPropertiesForDelivery(eventStore, eventStoreNamespace, schema, subject, slice)).Value);
 
     /// <inheritdoc/>
     public async Task<IEnumerable<ExpandoObject>> Release(
@@ -237,5 +223,29 @@ public class ReadModelsCompliance(
         }
 
         return await ReleaseKeys.Complete(() => result);
+    }
+
+    async Task<ExpandoObject> ReleaseInstance(JsonSchema schema, ExpandoObject instance, Func<string, JsonObject, Task<JsonObject>> release)
+    {
+        if (!schema.HasSchemaMetadata())
+        {
+            return instance;
+        }
+
+        var dict = (IDictionary<string, object?>)instance;
+        var identifier = dict.TryGetValue(WellKnownProperties.Subject, out var subjectObj)
+            ? subjectObj?.ToString()
+            : null;
+        var subjects = dict.TryGetValue(WellKnownProperties.Subjects, out var subjectsObj)
+            ? ReadModelSubjects.From(subjectsObj)
+            : [];
+        if (string.IsNullOrEmpty(identifier) && subjects.Count == 0)
+        {
+            return instance;
+        }
+
+        var json = expandoObjectConverter.ToJsonObject(instance, schema);
+        var released = await HandleBySubject(json, identifier, subjects, release);
+        return expandoObjectConverter.ToExpandoObject(released, schema);
     }
 }

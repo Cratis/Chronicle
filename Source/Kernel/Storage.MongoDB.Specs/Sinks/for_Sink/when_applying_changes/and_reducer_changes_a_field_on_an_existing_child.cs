@@ -188,6 +188,9 @@ public class and_reducer_changes_a_field_on_an_existing_child(context ctx) : ICl
             public Task<ExpandoObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, ExpandoObject instance) =>
                 Task.FromResult(instance);
 
+            public Task<ExpandoObject> ReleaseForUpdate(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, ExpandoObject instance) =>
+                Task.FromResult(instance);
+
             public Task<IEnumerable<ExpandoObject>> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, IEnumerable<ExpandoObject> instances) =>
                 Task.FromResult(instances);
         }

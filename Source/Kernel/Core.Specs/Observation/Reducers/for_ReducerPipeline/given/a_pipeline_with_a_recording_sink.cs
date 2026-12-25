@@ -46,6 +46,8 @@ public class a_pipeline_with_a_recording_sink : Specification
             .Returns(callInfo => Task.FromResult<ExpandoObject>((ExpandoObject)callInfo[4]));
         readModelsCompliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult<ExpandoObject>((ExpandoObject)callInfo[3]));
+        readModelsCompliance.ReleaseForUpdate(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
+            .Returns(callInfo => Task.FromResult<ExpandoObject>((ExpandoObject)callInfo[3]));
 
         _pipeline = new ReducerPipeline(
             CreateReadModelDefinition(),

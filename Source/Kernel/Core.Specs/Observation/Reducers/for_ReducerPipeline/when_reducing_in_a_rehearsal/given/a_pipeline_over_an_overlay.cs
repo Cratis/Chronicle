@@ -43,6 +43,8 @@ public class a_pipeline_over_an_overlay : Specification
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[4]));
         compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[3]));
+        compliance.ReleaseForUpdate(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
+            .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[3]));
         _pipeline = new ReducerPipeline(readModel, _overlay, new ObjectComparer(), compliance, "store", "tenant-a~staging", () => Task.CompletedTask);
 
         var counted = new ExpandoObject();

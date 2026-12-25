@@ -50,6 +50,8 @@ public class when_delivering_from_the_event_after_the_row : given.a_subscriber_w
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[4]));
         compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[3]));
+        compliance.ReleaseForUpdate(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
+            .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[3]));
         _sink = new InMemorySink(definition, new TypeFormats());
         var pipeline = new ReducerPipeline(definition, _sink, new ObjectComparer(), compliance, _eventStore, _namespace, () => Task.CompletedTask);
         _firstPipeline.Reduce(Arg.Any<ReducerContext>(), Arg.Any<ReducerDelegate>(), Arg.Any<bool>())

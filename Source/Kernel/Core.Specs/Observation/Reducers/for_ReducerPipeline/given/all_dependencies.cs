@@ -71,6 +71,9 @@ public class all_dependencies : Specification
         _complianceManager.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
             .Returns(ci => Task.FromResult(new JsonObject()));
 
+        _complianceManager.ReleaseReportingErasedPropertiesForDelivery(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
+            .Returns(ci => Task.FromResult<(JsonObject, IReadOnlyList<string>)>((new JsonObject(), [])));
+
         _sink.ApplyChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>())
             .Returns(Task.FromResult(Enumerable.Empty<FailedPartition>()));
 
