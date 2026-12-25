@@ -43,8 +43,9 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
     protected IIdentityStorage _identities;
     protected GrpcChannel _channel;
     protected string _token;
+    protected TestServer _server;
+    protected HttpClient _client;
     WebApplication _app;
-    HttpClient _client;
     string? _matched;
 
     async Task Establish()
@@ -86,6 +87,7 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
             context.Response.OnStarting(() =>
             {
                 _matched = context.GetEndpoint()?.DisplayName;
+                LastStatus = (HttpStatusCode)context.Response.StatusCode;
                 return Task.CompletedTask;
             });
             await next(context);
@@ -103,10 +105,10 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
         _app.MapGrpcServices();
         await _app.StartAsync(TestContext.Current.CancellationToken);
 
-        var server = _app.GetTestServer();
-        server.BaseAddress = new Uri("https://localhost:35000/");
-        _client = server.CreateClient();
-        _channel = GrpcChannel.ForAddress(server.BaseAddress, new GrpcChannelOptions { HttpHandler = server.CreateHandler() });
+        _server = _app.GetTestServer();
+        _server.BaseAddress = new Uri("https://localhost:35000/");
+        _client = _server.CreateClient();
+        _channel = GrpcChannel.ForAddress(_server.BaseAddress, new GrpcChannelOptions { HttpHandler = _server.CreateHandler() });
         _token = await CreateToken(WellKnownAudiences.Chronicle);
         _storage.ClearReceivedCalls();
     }
@@ -121,6 +123,11 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
             await _app.DisposeAsync();
         }
     }
+
+    /// <summary>
+    /// Gets the status of the last response that started; a refused WebSocket handshake surfaces it nowhere else.
+    /// </summary>
+    protected HttpStatusCode LastStatus { get; private set; }
 
     /// <summary>
     /// Configures Arc the way the Kernel's host does; override to add to it.
