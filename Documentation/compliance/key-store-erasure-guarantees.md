@@ -110,7 +110,25 @@ An unreachable key store is not an erasure. When Chronicle cannot read the key f
 - A key or fence that cannot be read because it is damaged holds the delivery in the same way, until you repair it. The server log warning lists the types of the underlying errors, never the subject or the content.
 - Reading a client reducer's read model on demand fails with an error, because it has to release the events first.
 
-Projections are not held. They continue with empty values during an outage, as described in [issue 7038](https://github.com/Cratis/Chronicle/issues/7038). Holding deliveries also says nothing about read models that are already saved: do not treat them as safe from an outage, see [issue 7035](https://github.com/Cratis/Chronicle/issues/7035).
+### Saved read models of reducers
+
+A reducer continues from its saved read model. When Chronicle cannot read the keys for the protected values in it, the reducer does not run, and the read model is neither read nor saved as empty. The partition waits and resumes by itself, as described above. Other partitions continue.
+
+If the key store stops answering while Chronicle protects the new state, nothing is saved either. That attempt can be recorded as an ordinary failure, which counts toward the retry limit.
+
+Values that an earlier version saved as empty during an outage are not repaired:
+
+- [Replay the whole reducer](../scenarios/rebuild-a-read-model.md) to rebuild them from its events. This works only if the key store answers throughout the replay.
+- Retrying a failed partition does not repair them, because it continues from the saved read model.
+- Values of erased subjects stay empty.
+
+During a rolling upgrade, servers that are not yet upgraded can still save empty values while the key store cannot answer.
+
+### Projections
+
+Projections are not held. They can still read and save empty values during an outage, as described in [issue 7038](https://github.com/Cratis/Chronicle/issues/7038).
+
+### What is not an outage
 
 A missing or erased key, and content that cannot be decrypted, are not outages and are handled as before.
 

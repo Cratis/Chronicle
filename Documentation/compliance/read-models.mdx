@@ -16,7 +16,7 @@ The `IReadModels` APIs described here are .NET APIs. Select your client in the e
 
 ## Observer decryption
 
-The kernel releases events before delivering them to observers, including reactors, webhooks, reducers and projections. `Observer.Handle()` calls the event compliance handler, so individual observers do not need their own event-decryption code. Client reactors, client reducers and webhooks are [held while the key store cannot answer](./key-store-erasure-guarantees.md#while-the-key-store-cannot-answer); projections continue with empty values. This event path is separate from releasing a stored read model for a query.
+The kernel releases events before delivering them to observers, including reactors, webhooks, reducers and projections. `Observer.Handle()` calls the event compliance handler, so individual observers do not need their own event-decryption code. Client reactors, client reducers and webhooks are [held while the key store cannot answer](./key-store-erasure-guarantees.md#while-the-key-store-cannot-answer); projections continue with empty values. A reducer is also held when its [saved read model](./key-store-erasure-guarantees.md#saved-read-models-of-reducers) cannot be released. This event path is separate from releasing a stored read model for a query.
 
 The compliance identifier used for key lookup follows this rule: if an explicit `Subject` was set on the event at append time, that value is used. Otherwise, the `EventSourceId` is used as the fallback identifier. This mirrors the encryption key that was used when the event was originally written to the event log.
 
