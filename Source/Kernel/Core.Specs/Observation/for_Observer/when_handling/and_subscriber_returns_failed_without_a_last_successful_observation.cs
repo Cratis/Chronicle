@@ -39,6 +39,7 @@ public class and_subscriber_returns_failed_without_a_last_successful_observation
     [Fact] void should_increment_failed_partition_count() => _stateStorage.State.FailedPartitionCount.ShouldEqual((FailedPartitionCount)1);
     [Fact] void should_write_failed_partitions_state_once() => _failedPartitionsStorageStats.Writes.ShouldEqual(1);
     [Fact] void should_add_failed_partition() => _failedPartitionsState.Partitions.Count().ShouldEqual(1);
+    [Fact] void should_record_a_handling_failure_when_the_subscriber_gives_no_kind() => _failedPartitionsState.Partitions.Single().LastAttempt.Kind.ShouldEqual(FailureKind.Handling);
     [Fact] void should_capture_partition() => _failedPartitionsState.Partitions.First().Partition.Value.ShouldEqual(EventSourceId);
     [Fact] void should_capture_exception_message() => _failedPartitionsState.Partitions.First().Attempts.First().Messages.First().ShouldEqual(ExceptionMessage);
     [Fact] void should_capture_exception_stack_Trace() => _failedPartitionsState.Partitions.First().Attempts.First().StackTrace.ShouldEqual(ExceptionStackTrace);
