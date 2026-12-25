@@ -44,9 +44,9 @@ public class when_calling_an_undeclared_kernel_command_over_grpc : given.an_auth
     [Fact] void should_accept_the_authenticated_caller() => _authenticated.ShouldEqual("Reply: IsAuthorized=True, IsSuccess=True, Reasons=[]");
     [Fact] void should_run_the_command_for_the_authenticated_caller() => _identities.Received(1).Rename(IdentitySubject, "Renamed");
 
-    // A refusal inside an ordinary reply is a different contract from a gRPC status, so the two never read the same.
     async Task<string> Rename(Metadata headers)
     {
+        // A refusal inside an ordinary reply is a different contract from a gRPC status, so the two never read the same.
         try
         {
             var reply = await _service.RenameIdentity(

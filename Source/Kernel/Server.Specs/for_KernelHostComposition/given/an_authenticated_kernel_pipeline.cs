@@ -3,7 +3,6 @@
 
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Reflection;
 using Cratis.Arc;
 using Cratis.Chronicle.Concepts;
@@ -28,7 +27,7 @@ namespace Cratis.Chronicle.Server.for_KernelHostComposition.given;
 
 /// <summary>
 /// Hosts the Kernel's own registrations with authentication on, in the middleware order Program.cs uses from
-/// <c>UseRouting</c> onwards. Arc is deliberately placed before authentication, as it is there. Keep the two in step.
+/// UseRouting onwards. Arc is deliberately placed before authentication, as it is there. Keep the two in step.
 /// </summary>
 /// <remarks>
 /// The base context supplies the shared key ring, a certificate generated in the temporary folder, and tokens from
