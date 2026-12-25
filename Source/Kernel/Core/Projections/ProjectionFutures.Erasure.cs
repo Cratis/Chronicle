@@ -84,26 +84,24 @@ public partial class ProjectionFutures
         foreach (var parked in page)
         {
             var futureId = parked.Future.Id;
-            if (HoldsContent(parked))
+            var holdsContent = HoldsContent(parked);
+            if (holdsContent && !examinations.CanContinue)
             {
-                if (!examinations.CanContinue)
+                ContinueErasureCheckAfter(_erasureCheckInterval);
+                return;
+            }
+
+            if (holdsContent && !await TryStripWhenErased(parked.Future, examinations))
+            {
+                // One future that cannot be checked must not keep the content of the others.
+                if (HasNoErasureAttemptsLeft(futureId))
                 {
-                    ContinueErasureCheckAfter(_erasureCheckInterval);
-                    return;
+                    _unansweredErasures.Enqueue(futureId);
+                    _lastSweptFuture = futureId;
                 }
 
-                if (!await TryStripWhenErased(parked.Future, examinations))
-                {
-                    // One future that cannot be checked must not keep the content of the others.
-                    if (HasNoErasureAttemptsLeft(futureId))
-                    {
-                        _unansweredErasures.Enqueue(futureId);
-                        _lastSweptFuture = futureId;
-                    }
-
-                    ContinueErasureCheckAfter(_options.ReprobeInterval);
-                    return;
-                }
+                ContinueErasureCheckAfter(_options.ReprobeInterval);
+                return;
             }
 
             _lastSweptFuture = futureId;
