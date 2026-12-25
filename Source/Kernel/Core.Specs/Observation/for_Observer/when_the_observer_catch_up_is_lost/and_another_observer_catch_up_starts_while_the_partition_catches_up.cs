@@ -10,7 +10,7 @@ using Cratis.Monads;
 namespace Cratis.Chronicle.Observation.for_Observer.when_the_observer_catch_up_is_lost;
 
 /// <summary>
-/// A known limit (#7210): the other catch-up does not leave the partition out, so it can deliver a later event first.
+/// The other catch-up leaves the partition out, so it can not deliver a later event of it first (#7210).
 /// </summary>
 /// <remarks>
 /// The jobs are substitutes, so no event is delivered here. The order is worked out from the start of each request and from the
@@ -37,8 +37,8 @@ public class and_another_observer_catch_up_starts_while_the_partition_catches_up
         Deliver(requests.OfType<CatchUpObserverPartitionRequest>().Single(_ => _.Key == _waitingPartition).FromSequenceNumber);
     }
 
-    [Fact] void should_not_leave_the_partition_out_of_the_other_catch_up() => _leftOut.ShouldNotContain(_waitingPartition);
-    [Fact] void should_let_the_latest_event_come_before_the_one_that_waits() => _delivered.ShouldEqual([_latestEvent, _waitingEvent, _latestEvent]);
+    [Fact] void should_leave_the_partition_out_of_the_other_catch_up() => _leftOut.ShouldContain(_waitingPartition);
+    [Fact] void should_deliver_the_events_once_and_in_order() => _delivered.ShouldEqual([_waitingEvent, _latestEvent]);
 
     void Deliver(EventSequenceNumber from) => _delivered.AddRange(new[] { _waitingEvent, _latestEvent }.Where(_ => _ >= from));
 }

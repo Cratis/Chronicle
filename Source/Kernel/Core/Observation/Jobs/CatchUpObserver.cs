@@ -175,7 +175,12 @@ public class CatchUpObserver(
         }
 
         var (keysToCatchUp, keysEnumerated, failedKeysSkipped, readerScope) = await KeysToCatchUp(observer, request);
-        var steps = CreateStepsFor(request, keysToCatchUp, false);
+        await RegisterScope(new(keysToCatchUp, false), preparingSteps: true);
+
+        // A partition can have started to catch up on its own since the keys were chosen. From the registration on, that
+        // catch-up can not be missed here, and a step beside it could deliver later events of the partition first (#7210).
+        var leftOut = (await observer.GetFailedPartitionKeys()).ToHashSet();
+        var steps = CreateStepsFor(request, keysToCatchUp.Where(_ => !leftOut.Contains(_)), false);
         if (steps.Count == 0)
         {
             // The job logs its own "no job steps to start" with no observer in its scope, so say which observer it was.
@@ -193,7 +198,6 @@ public class CatchUpObserver(
                 string.Join(", ", readerScope.EventTypes));
         }
 
-        await RegisterScope(new(keysToCatchUp, false), preparingSteps: true);
         return steps;
     }
 

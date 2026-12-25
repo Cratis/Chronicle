@@ -204,10 +204,16 @@ public partial class Observer
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.PartitionCaughtUp(partition, lastHandledEventSequenceNumber);
+        var through = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        if (await KeepHoldWhileObserverCatchesUp(partition, through))
+        {
+            EvaluateSuspectedSkips();
+            return;
+        }
+
         ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
         ReleaseCatchUpHold(partition);
         HandleNewLastHandledEventForPartition(partition, lastHandledEventSequenceNumber);
-        var through = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         CompleteHeldBackDelivery(partition, through);
         if (!await DrainCatchUpPartitionReplay(partition, through.IsActualValue ? through.Next() : EventSequenceNumber.First))
         {
@@ -479,6 +485,7 @@ public partial class Observer
 
         _isPreparingCatchup = false;
         var settleInObserving = await NoteCatchUpLap(madeProgress);
+        await SettleHoldsThatWaitedForObserverCatchUp();
 
         // Only a lap that reports a fully scanned position can hand over the cursor. An incomplete or
         // legacy conclusion still goes through the existing recovery path.

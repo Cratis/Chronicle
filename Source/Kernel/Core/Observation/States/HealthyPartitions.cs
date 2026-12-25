@@ -8,15 +8,15 @@ using Cratis.Chronicle.Storage;
 namespace Cratis.Chronicle.Observation.States;
 
 /// <summary>
-/// Looks up whether partitions that have not failed have events, as those of failed partitions belong to their retry jobs.
+/// Looks up whether partitions that have not failed and do not catch up on their own have events, as the others have jobs of their own.
 /// </summary>
 internal static class HealthyPartitions
 {
     /// <summary>
-    /// Finds out whether any partition that has not failed has events from a position on.
+    /// Finds out whether any partition an observer-wide catch-up would deliver to has events from a position on.
     /// </summary>
     /// <param name="from">The position to look from.</param>
-    /// <param name="observer">The observer that knows its failed partitions.</param>
+    /// <param name="observer">The observer that knows which partitions to leave out.</param>
     /// <param name="storage">The storage holding the key index.</param>
     /// <param name="observerKey">The key of the observer.</param>
     /// <param name="readerScope">The event types to look for.</param>

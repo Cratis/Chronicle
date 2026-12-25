@@ -412,7 +412,7 @@ public partial class Observer(
 
     /// <inheritdoc/>
     public Task<IEnumerable<Key>> GetFailedPartitionKeys() =>
-        Task.FromResult<IEnumerable<Key>>([.. Failures.Partitions.Select(p => p.Partition).Union(UnsettledCatchUps())]);
+        Task.FromResult<IEnumerable<Key>>([.. Failures.Partitions.Select(p => p.Partition).Union(UnsettledCatchUps()).Union(PartitionsCatchingUpOnTheirOwn())]);
 
     /// <inheritdoc/>
     public async Task ClearObserverQuarantine()

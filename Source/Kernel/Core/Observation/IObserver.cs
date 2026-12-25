@@ -834,7 +834,7 @@ public interface IObserver : IGrainWithStringKey
     Task<bool> IsObserverQuarantined();
 
     /// <summary>
-    /// Get the keys of all partitions an observer-wide job must leave alone: the failed ones, and those whose stopped catch-up is not settled yet.
+    /// Get the keys of all partitions an observer-wide job must leave alone: the failed ones, those that catch up on their own, and those whose stopped catch-up is not settled yet.
     /// </summary>
     /// <returns>Collection of <see cref="Key"/> for the partitions.</returns>
     [AlwaysInterleave]

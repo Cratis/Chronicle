@@ -61,11 +61,12 @@ public partial class Observer
     readonly HashSet<Key> _lostCatchUpsNotStored = [];
 
     /// <summary>
-    /// Where the partitions of a lost observer-wide catch-up have to continue, with the claim granted for each of them.
+    /// Where held partitions have to continue, with the claim of each of them: those of a lost observer-wide catch-up, and those
+    /// whose own catch-up has reported that it is done while an observer-wide one could still be running.
     /// A position counts only while the partition still has that claim. It is lost with the activation; the claim is stored,
     /// so the partition is then recorded as failed instead of being released.
     /// </summary>
-    readonly Dictionary<Key, (ClaimEpoch Epoch, EventSequenceNumber Position)> _lostObserverCatchUps = [];
+    readonly Dictionary<Key, (ClaimEpoch Epoch, EventSequenceNumber Position, bool Reported)> _lostObserverCatchUps = [];
 
     /// <summary>
     /// How many times the catch-up of a partition has been started since the observer took over its hold without it completing.
@@ -97,8 +98,10 @@ public partial class Observer
         });
 
         // Routing sees every hold, so what it did not take over is owned, failed or released.
+        // The exception is a partition whose own catch-up is done: its job can still be listed as running.
+        var toSettle = taken.Union(KeptCatchUps(state)).ToArray();
         _ownerlessCatchUps.Clear();
-        _ownerlessCatchUps.UnionWith(taken);
+        _ownerlessCatchUps.UnionWith(toSettle);
         foreach (var partition in _lostObserverCatchUps.Keys.Where(_ => !_ownerlessCatchUps.Contains(_)).ToArray())
         {
             _lostObserverCatchUps.Remove(partition);
@@ -107,9 +110,9 @@ public partial class Observer
         foreach (var partition in _startsWithoutJob.Keys.Where(_ => !_ownerlessCatchUps.Contains(_)).ToArray()) _startsWithoutJob.Remove(partition);
 
         _holdsToSettle.Clear();
-        if (taken.Length == 0) return taken;
+        if (toSettle.Length == 0) return taken;
 
-        foreach (var partition in taken) _holdsToSettle.Enqueue(partition);
+        foreach (var partition in toSettle) _holdsToSettle.Enqueue(partition);
         ScheduleSettlingOfOwnerlessCatchUps();
         return taken;
     }
@@ -181,7 +184,7 @@ public partial class Observer
             _shadowClaims.Grant(partition, ClaimHolderKind.PartitionCatchUp, null, position);
             if (position.IsActualValue && _shadowClaims.ClaimFor(partition) is { } claim)
             {
-                _lostObserverCatchUps[partition] = (claim.Epoch, position);
+                _lostObserverCatchUps[partition] = (claim.Epoch, position, Reported: false);
             }
         });
 
@@ -261,6 +264,11 @@ public partial class Observer
             return;
         }
 
+        await SettleNextHolds();
+    }
+
+    async Task SettleNextHolds()
+    {
         // Whatever can not be settled now keeps its hold, and the next routing hands it over again.
         var ownership = CurrentCatchUpOwnership();
         var claims = NextHoldsToSettle().ToDictionary(_ => _, _ => PartitionCatchUpClaim(State, _));
@@ -323,14 +331,14 @@ public partial class Observer
         return delivered;
     }
 
-    (int Epoch, int Registration) CurrentCatchUpOwnership() => (_catchUpOwnershipEpoch, _catchUpRegistrationVersion);
+    (int Epoch, int Registration, int Handovers) CurrentCatchUpOwnership() => (_catchUpOwnershipEpoch, _catchUpRegistrationVersion, _catchUpHandoversInFlight);
 
     /// <summary>
     /// Checks whether the observer-wide catch-up still has the owner it had when the jobs were read.
     /// </summary>
     /// <param name="ownership">The ownership before the jobs were read.</param>
     /// <returns>False when a catch-up concluded, started or registered since, so the jobs that were read say nothing about it.</returns>
-    bool IsCatchUpOwnershipUnchanged((int Epoch, int Registration) ownership) => !HasCatchupOwnershipInFlight() && ownership == CurrentCatchUpOwnership();
+    bool IsCatchUpOwnershipUnchanged((int Epoch, int Registration, int Handovers) ownership) => _pendingCatchUpAcquisition is null && ownership == CurrentCatchUpOwnership();
 
     List<Key> NextHoldsToSettle()
     {
@@ -343,7 +351,7 @@ public partial class Observer
         return next;
     }
 
-    async Task TrySettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration) ownership)
+    async Task TrySettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration, int Handovers) ownership)
     {
         try
         {
@@ -357,7 +365,7 @@ public partial class Observer
         }
     }
 
-    async Task SettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration) ownership)
+    async Task SettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration, int Handovers) ownership)
     {
         if (!CanSettleOwnerlessCatchUp(partition)) return;
         if (Failures.IsFailed(partition))
@@ -370,7 +378,9 @@ public partial class Observer
         // A claim that changed since the jobs were read belongs to a catch-up that is not among them. A claim that was
         // missing is filled in by any state write, so its appearance says nothing.
         if (claim is not null && PartitionCatchUpClaim(State, partition)?.Epoch != claim.Epoch) return;
-        if (jobs.PartitionsHeldBy<CatchUpObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition)) return;
+
+        // A job that has reported that it is done can still be listed as running, but it delivers nothing more.
+        if (!HasReportedItsCatchUp(partition) && jobs.PartitionsHeldBy<CatchUpObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State).Contains(partition)) return;
 
         if (_lostObserverCatchUps.TryGetValue(partition, out var lost) && _shadowClaims.ClaimFor(partition)?.Epoch == lost.Epoch)
         {
@@ -414,8 +424,10 @@ public partial class Observer
         _lostCatchUpsNotStored.Remove(partition);
     }
 
-    async Task RestartOwnerlessCatchUp(Key partition, EventSequenceNumber fromSequenceNumber, (int Epoch, int Registration) ownership)
+    async Task RestartOwnerlessCatchUp(Key partition, EventSequenceNumber fromSequenceNumber, (int Epoch, int Registration, int Handovers) ownership)
     {
+        Skips.ProbedFrom(partition, fromSequenceNumber);
+        var heldBack = HeldBackRangeFrom(partition, fromSequenceNumber);
         var needed = await NeedsCatchup(partition, fromSequenceNumber);
         if (!CanSettleOwnerlessCatchUp(partition)) return;
         if (!IsCatchUpOwnershipUnchanged(ownership))
@@ -449,7 +461,7 @@ public partial class Observer
                 // The start grants a new claim. If no job came of it, the next routing settles the partition from here again.
                 if (_shadowClaims.ClaimFor(partition) is { } granted && granted.Epoch != before)
                 {
-                    _lostObserverCatchUps[partition] = (granted.Epoch, fromSequenceNumber);
+                    _lostObserverCatchUps[partition] = (granted.Epoch, fromSequenceNumber, Reported: false);
                     _startsWithoutJob[partition] = _startsWithoutJob.GetValueOrDefault(partition) + 1;
                 }
             }
@@ -459,6 +471,16 @@ public partial class Observer
             return;
         }
 
+        await ForgetUndeliverableHeldBackRange(partition, fromSequenceNumber, heldBack);
+        if (!CanSettleOwnerlessCatchUp(partition)) return;
+        if (HeldBackRangeFrom(partition, fromSequenceNumber) is not null || !IsCatchUpOwnershipUnchanged(ownership))
+        {
+            // An event was held back after storage was asked, or a catch-up that left the partition out has started meanwhile.
+            _holdsToSettle.Enqueue(partition);
+            return;
+        }
+
+        Skips.Release(partition, Skips.OwnershipTicket(partition));
         await ReleaseOwnerlessCatchUpHold(partition);
     }
 
