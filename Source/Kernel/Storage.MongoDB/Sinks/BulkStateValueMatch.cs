@@ -107,7 +107,7 @@ static class BulkStateValueMatch
 
         return targetValue is not IDictionary<string, object?> &&
             (value.Equals(targetValue) ||
-             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, time => Kept(time, timeOfDayFormat))));
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, timeOfDayFormat == TimeOfDayFormat.Text ? KeptWithTimeOfDayAsText : KeptMilliseconds)));
     }
 
     /// <summary>
@@ -117,9 +117,7 @@ static class BulkStateValueMatch
     /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>The kept number.</returns>
     internal static long Kept(object time, TimeOfDayFormat timeOfDayFormat) =>
-        time is TimeOnly timeOfDay && timeOfDayFormat == TimeOfDayFormat.Text
-            ? timeOfDay.Ticks
-            : KeptMilliseconds(time);
+        timeOfDayFormat == TimeOfDayFormat.Text ? KeptWithTimeOfDayAsText(time) : KeptMilliseconds(time);
 
     /// <summary>
     /// Gets the milliseconds a BSON date keeps for a time, cut the way <see cref="BsonValueExtensions"/> writes it.
@@ -171,6 +169,8 @@ static class BulkStateValueMatch
                 break;
         }
     }
+
+    static long KeptWithTimeOfDayAsText(object time) => time is TimeOnly timeOfDay ? timeOfDay.Ticks : KeptMilliseconds(time);
 
     static bool TryFindValueInChildren(object value, IPropertyPathSegment[] pathSegments, int segmentIndex, object targetValue, TimeOfDayFormat timeOfDayFormat) =>
         value switch
