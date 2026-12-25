@@ -61,6 +61,9 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Error, "Could not notify observer that replay completed; replay or recovery must be retried")]
     internal static partial void ReplayCompletionNotificationFailed(this ILogger<ReplayObserver> logger, Exception exception);
 
+    [LoggerMessage(LogLevel.Warning, "Could not report to the observer that catch-up concluded (attempt {Attempt} of {MaxAttempts}). After the last attempt the observer's watchdog recovers it")]
+    internal static partial void CatchUpCompletionNotificationFailed(this ILogger<CatchUpObserver> logger, Exception exception, int attempt, int maxAttempts);
+
     [LoggerMessage(LogLevel.Information, "CatchUpObserver reader scope [{ScopeEventTypes}] is narrower than the request's event types; also enumerating keys for [{MissingEventTypes}]")]
     internal static partial void CatchUpScopeNarrowerThanRequest(this ILogger<IJob> logger, string scopeEventTypes, string missingEventTypes);
 

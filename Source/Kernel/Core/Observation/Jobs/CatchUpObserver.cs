@@ -9,6 +9,8 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -31,7 +33,22 @@ public class CatchUpObserver(
     ILogger<CatchUpObserver> logger,
     IObserverJobGauges? jobGauges = null) : Job<CatchUpObserverRequest, JobStateWithLastHandledEvent>, ICatchUpObserver
 {
+    /// <summary>
+    /// The number of times the observer is told that the catch-up concluded before it is left to the observer's watchdog.
+    /// </summary>
+    internal const int MaximumNotificationAttempts = 5;
+
     readonly ObserverJobGaugeReporter _gauge = new(jobGauges, ObserverJobGaugeType.CatchUp);
+
+    /// <summary>
+    /// Gets the ongoing report to the observer that the catch-up concluded.
+    /// </summary>
+    internal Task CompletionNotification { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// Gets or sets how long to wait before reporting to the observer again after it did not take the report.
+    /// </summary>
+    internal TimeSpan NotificationRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -97,10 +114,10 @@ public class CatchUpObserver(
         // grain become free to process CaughtUp().
         // Only a catch-up whose every step completed may move the observer past events it read but did not
         // handle; a step that stopped early can leave events behind the furthest point another step reached.
-        _ = observer.CaughtUp(
-            JobId,
-            State.LastHandledEventSequenceNumber,
-            AllStepsCompletedSuccessfully ? State.LastScannedEventSequenceNumber : EventSequenceNumber.Unavailable);
+        // The position is read once, so every attempt reports the same and the observer can recognize a repeat.
+        var lastHandled = State.LastHandledEventSequenceNumber;
+        var lastScanned = AllStepsCompletedSuccessfully ? State.LastScannedEventSequenceNumber : EventSequenceNumber.Unavailable;
+        CompletionNotification = ReportUntilTaken(() => observer.CaughtUp(JobId, lastHandled, lastScanned));
 
         if (!AllStepsCompletedSuccessfully)
         {
@@ -136,6 +153,44 @@ public class CatchUpObserver(
     {
         _gauge.Release();
         return base.OnStopped();
+    }
+
+    /// <summary>
+    /// Reports to the observer until it takes the report, the attempts are used up, or the job or the silo is going away.
+    /// </summary>
+    /// <param name="report">The call that reports.</param>
+    /// <returns>Awaitable task that never fails.</returns>
+    /// <remarks>
+    /// A completed job deactivates right away, so a deactivation does not end the attempts.
+    /// </remarks>
+    async Task ReportUntilTaken(Func<Task> report)
+    {
+        var stopping = ServiceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await report();
+                return;
+            }
+            catch (Exception exception)
+            {
+                logger.CatchUpCompletionNotificationFailed(exception, attempt, MaximumNotificationAttempts);
+            }
+
+            if (attempt >= MaximumNotificationAttempts || State.Status == JobStatus.Removing) return;
+
+            try
+            {
+                await Task.Delay(NotificationRetryDelay, stopping);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (State.Status == JobStatus.Removing) return;
+        }
     }
 
     /// <inheritdoc/>

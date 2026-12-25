@@ -89,6 +89,7 @@ public partial class Observer
             return false;
         }
 
+        ForgetCatchUpReportsFrom(jobId);
         using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
         logger.RegisteringCatchingUpPartitions();
         var added = partitions.Where(partition => !State.CatchingUpPartitions.Contains(partition)).ToArray();
@@ -156,6 +157,11 @@ public partial class Observer
     public async Task CaughtUp(JobId jobId, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber)
     {
         if (IsRetired || _removed) return;
+        await HandOverOnce(new(jobId, lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+    }
+
+    async Task HandOverReportedCatchUp(CatchUpReport report)
+    {
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
 
         // From the moment the reporting job stops counting as an owner until routing has asked for its successor, the
@@ -166,7 +172,7 @@ public partial class Observer
         _catchUpOwnershipEpoch++;
         try
         {
-            await HandOverCaughtUpJob(jobId, lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+            await HandOverCaughtUpJob(report.JobId, report.LastHandled, report.LastScanned);
         }
         finally
         {
@@ -496,6 +502,13 @@ public partial class Observer
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
         if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
+
+        // A replay of the whole observer started while the report was on its way. It owns the position and the holds now.
+        if (IsObserverReplaying())
+        {
+            EndCatchUpReplacedByReplay();
+            return null;
+        }
 
         // A job can disappear from the listing without settling its partition. Its claim keeps the hold even
         // if routing has not seen the loss yet. The wide job may only release its own registrations. Without a claim

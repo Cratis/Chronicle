@@ -287,6 +287,9 @@ public partial class Observer
         if (!IsQuarantined)
         {
             await TransitionTo<Routing>();
+
+            // Not before routing: until then the observer counts as replaying, and a released recovery is dropped.
+            QueueRecoveriesReleasedByCatchUp();
         }
     }
 

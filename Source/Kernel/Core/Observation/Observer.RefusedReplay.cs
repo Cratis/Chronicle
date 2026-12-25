@@ -129,12 +129,17 @@ public partial class Observer
             // outstanding work from the retained cursor; refusal must not fabricate any completed coverage.
             CatchingUpPartitions = new HashSet<Key>()
         };
+        ResetRegisteredCatchUp();
+        _partitionHoldsVersion++;
         SeedSuspectedSkipOwnership();
         RecordedHandlingState();
         await WriteStateAsync();
         if (!IsQuarantined)
         {
             await TransitionTo<Routing>();
+
+            // Not before routing: until then the observer counts as replaying, and a released recovery is dropped.
+            QueueRecoveriesReleasedByCatchUp();
         }
     }
 
