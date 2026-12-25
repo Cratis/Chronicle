@@ -588,6 +588,10 @@ public partial class Observer
                         };
 
                         CompleteHeldBackDelivery(partition, result.LastSuccessfulObservation);
+
+                        // The handoff read everything from its start, so it also delivered what was held back in that range.
+                        // An ordinary live delivery says nothing about an earlier event that was skipped.
+                        if (handoff is not null) Skips.HandedOver(partition, handoff.Start, result.LastSuccessfulObservation);
                         var handledEvents = decryptedEvents.Where(_ => _.Context.SequenceNumber <= result.LastSuccessfulObservation);
                         handledCountsPerEventType = handledEvents.CountByEventType();
                         State = WithIncrementedRunningTotals(State, handledCountsPerEventType);
