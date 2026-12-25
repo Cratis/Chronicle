@@ -270,6 +270,7 @@ public partial class Observer
         };
         State.CatchingUpPartitions.Clear();
         _ownerlessCatchUps.Clear();
+        _startsWithoutJob.Clear();
         ResetRegisteredCatchUp();
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
@@ -488,6 +489,7 @@ public partial class Observer
     void ReleaseCatchUpHold(Key partition)
     {
         _ownerlessCatchUps.Remove(partition);
+        _startsWithoutJob.Remove(partition);
         if (!State.CatchingUpPartitions.Remove(partition)) return;
         _partitionHoldsVersion++;
         QueueRecoveriesReleasedByCatchUp();

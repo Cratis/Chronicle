@@ -240,6 +240,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Error, "The catch-up of partition {Partition} has no outstanding job and no reliable position to continue from (its claim names {ClaimPosition}, which can be too late). The partition is recorded as failed; replay it to handle all its events")]
     internal static partial void OwnerlessCatchUpHasNoReliablePosition(this ILogger<Observer> logger, Key partition, EventSequenceNumber claimPosition);
 
+    [LoggerMessage(LogLevel.Error, "The catch-up of partition {Partition} was started {Attempts} times without completing. The partition is recorded as failed at {Position}, and is retried from there")]
+    internal static partial void OwnerlessCatchUpCanNotStart(this ILogger<Observer> logger, Key partition, int attempts, EventSequenceNumber position);
+
     [LoggerMessage(LogLevel.Warning, "Keeping {Held} partitions held for a catch-up without an outstanding job, because what they have to continue from could not be read. The next routing tries again")]
     internal static partial void KeepingOwnerlessCatchUpHolds(this ILogger<Observer> logger, int held);
 

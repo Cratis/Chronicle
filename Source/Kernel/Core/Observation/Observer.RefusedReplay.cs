@@ -120,6 +120,7 @@ public partial class Observer
         ForgetFullReplayRetryStarts();
         _retryStartsCoveredByReplay.Clear();
         _ownerlessCatchUps.Clear();
+        _startsWithoutJob.Clear();
         State = State with
         {
             IsReplaying = false,

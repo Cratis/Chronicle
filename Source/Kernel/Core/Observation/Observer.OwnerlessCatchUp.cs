@@ -41,6 +41,11 @@ public partial class Observer
     const int MaxHoldsSettledPerPass = 50;
 
     /// <summary>
+    /// How many times the catch-up of a partition may be started without completing, before the partition is recorded as failed.
+    /// </summary>
+    const int MaxStartsWithoutJob = 5;
+
+    /// <summary>
     /// How long settling waits before it looks again, when the owner of the observer-wide catch-up is changing.
     /// </summary>
     static readonly TimeSpan _settlingRetryDelay = TimeSpan.FromSeconds(1);
@@ -61,6 +66,11 @@ public partial class Observer
     /// so the partition is then recorded as failed instead of being released.
     /// </summary>
     readonly Dictionary<Key, (ClaimEpoch Epoch, EventSequenceNumber Position)> _lostObserverCatchUps = [];
+
+    /// <summary>
+    /// How many times the catch-up of a partition has been started since the observer took over its hold without it completing.
+    /// </summary>
+    readonly Dictionary<Key, int> _startsWithoutJob = [];
 
     readonly Queue<Key> _holdsToSettle = [];
 
@@ -93,6 +103,8 @@ public partial class Observer
         {
             _lostObserverCatchUps.Remove(partition);
         }
+
+        foreach (var partition in _startsWithoutJob.Keys.Where(_ => !_ownerlessCatchUps.Contains(_)).ToArray()) _startsWithoutJob.Remove(partition);
 
         _holdsToSettle.Clear();
         if (taken.Length == 0) return taken;
@@ -421,6 +433,12 @@ public partial class Observer
 
         if (needed.TryGetResult(out var hasEvents) && hasEvents)
         {
+            if (_startsWithoutJob.GetValueOrDefault(partition) >= MaxStartsWithoutJob)
+            {
+                await FailCatchUpThatCanNotStart(partition, fromSequenceNumber);
+                return;
+            }
+
             var before = PartitionCatchUpClaim(State, partition)?.Epoch;
             try
             {
@@ -432,6 +450,7 @@ public partial class Observer
                 if (_shadowClaims.ClaimFor(partition) is { } granted && granted.Epoch != before)
                 {
                     _lostObserverCatchUps[partition] = (granted.Epoch, fromSequenceNumber);
+                    _startsWithoutJob[partition] = _startsWithoutJob.GetValueOrDefault(partition) + 1;
                 }
             }
 
@@ -440,6 +459,25 @@ public partial class Observer
             return;
         }
 
+        await ReleaseOwnerlessCatchUpHold(partition);
+    }
+
+    /// <summary>
+    /// Records a partition as failed where its catch-up has to start, so the recovery of failed partitions takes it from there.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="fromSequenceNumber">Where the partition has to continue.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The hold is only released when the failure is stored, so later events can not get in front of the ones that wait.
+    /// </remarks>
+    async Task FailCatchUpThatCanNotStart(Key partition, EventSequenceNumber fromSequenceNumber)
+    {
+        logger.OwnerlessCatchUpCanNotStart(partition, MaxStartsWithoutJob, fromSequenceNumber);
+        _lostCatchUpsNotStored.Add(partition);
+        await PartitionFailed(partition, fromSequenceNumber, [$"The catch-up of this partition was started {MaxStartsWithoutJob} times without completing."], string.Empty);
+        if (!Failures.IsFailed(partition)) return;
+        _lostCatchUpsNotStored.Remove(partition);
         await ReleaseOwnerlessCatchUpHold(partition);
     }
 
@@ -458,6 +496,7 @@ public partial class Observer
     async Task ReleaseOwnerlessCatchUpHold(Key partition)
     {
         _ownerlessCatchUps.Remove(partition);
+        _startsWithoutJob.Remove(partition);
         if (!State.CatchingUpPartitions.Remove(partition)) return;
         _partitionHoldsVersion++;
         QueueRecoveriesReleasedByCatchUp();
