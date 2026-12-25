@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -43,7 +44,8 @@ public class a_first_level_child_future : a_resolve_futures_step
             new PropertyPath("childId"),
             new PropertyPath("childId"),
             new Key(key, ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log };
         _projectionFutures.ResolveFuture(_future.Id).Returns(_ =>
         {
             _resolved = true;

@@ -977,6 +977,14 @@ json Cratis.Chronicle.Events.Constraints.ReindexConstraintsStepState
   status: Cratis.Choreography.Jobs.JobStepStatus
   statusChanges: System.Collections.Generic.IList<Cratis.Choreography.Jobs.JobStepStatusChanged>
   type: Cratis.Choreography.Jobs.JobStepType
+orleans [Alias("Cratis.Chronicle.Federation.FederationDialStatus")] Cratis.Chronicle.Federation.FederationDialStatus
+  [Id(0)] Connected: bool
+  [Id(1)] LastExchange: System.DateTimeOffset?
+  [Id(2)] LastError: string
+  [Id(3)] PullDenied: bool
+  [Id(4)] ServeDenied: bool
+  [Id(5)] PullSeen: bool
+  [Id(6)] ServeSeen: bool
 orleans [Alias("Cratis.Chronicle.Federation.FederationEnrollmentCreatedResult")] Cratis.Chronicle.Federation.FederationEnrollmentCreatedResult
   [Id(0,Level=0,Constructor=true)] Id: string
   [Id(1,Level=0,Constructor=true)] Code: string

@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
@@ -50,7 +51,8 @@ public class and_a_grandchild_has_a_composite_parent_key : given.a_resolve_futur
             new PropertyPath("grandchildId"),
             new PropertyPath("id"),
             new Key(parentKey, ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log };
         _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         _tracker.HasPending = true;
         _storedKey = new { number = 42, tenant = "a" }.AsExpandoObject();

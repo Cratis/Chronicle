@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -75,5 +76,6 @@ public class when_the_child_key_of_a_stored_copy_cannot_be_read : given.a_resolv
         new PropertyPath("id"),
         new PropertyPath("id"),
         new Key("parent-key", ArrayIndexers.NoIndexers),
-        DateTimeOffset.UtcNow);
+        DateTimeOffset.UtcNow)
+    { EventSequenceId = EventSequenceId.Log };
 }

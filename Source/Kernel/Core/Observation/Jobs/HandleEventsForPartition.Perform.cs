@@ -319,6 +319,15 @@ public partial class HandleEventsForPartition
         RecordSuccessfulObservation(plan.State);
         progress.LastAttempted = EventSequenceNumber.Unavailable;
 
+        // An accepted batch can hold nothing the subscriber handled. The progress already made still stands, so it is confirmed
+        // again instead of being replaced, which also tells whether the run was closed in the meantime.
+        if (!batch.Result.LastSuccessfulObservation.IsActualValue)
+        {
+            return await ReportFromWork(progress.LastHandled)
+                ? BatchOutcome.Continue
+                : BatchOutcome.Stop(ClosedResult(progress.LastHandled));
+        }
+
         // Nothing was recorded for this batch when it is not committed, so it is neither checkpointed nor counted here: the next
         // run resumes from the last persisted checkpoint and counts it when it handles the batch again.
         return await CommitHandledEvents(plan, progress, batch, cancellationToken)

@@ -171,7 +171,7 @@ public partial class ReducerObserverSubscriber
             {
                 (false, _) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The client did not answer for the partition"),
                 (true, > 0) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, new ReducerSinkWriteFailed(writeFailures).Message),
-                _ => AsHandledByThePipeline(reduced!.ObserverResult, batch.Events)
+                _ => AsHandledByThePipeline(RefuseImpossibleObservation(batch.Partition, reduced!.ObserverResult, batch.Events), batch.Events)
             };
 
             if (results[batch.Partition].State == ObserverSubscriberState.Ok && outcome.Notifications.TryGetValue(batch.Partition, out var notification))

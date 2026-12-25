@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Clients;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.ReadModels;
 using NSubstitute.ClearExtensions;
@@ -27,7 +28,7 @@ public class a_subscriber_with_a_change : a_subscriber_with_a_cached_pipeline
             .Do(call => call.Arg<TaskCompletionSource<ReducerSubscriberResult>>().SetResult(new(new(ResultState, 42, [], string.Empty), null)));
         _firstPipeline.Reduce(Arg.Any<ReducerContext>(), Arg.Any<ReducerDelegate>(), Arg.Any<bool>()).Returns<Task<ReadModelChangeNotification?>>(async call =>
         {
-            await call.Arg<ReducerDelegate>()([], null);
+            await call.Arg<ReducerDelegate>()(call.Arg<ReducerContext>().Events, null);
             _sinkReached = true;
             return _change;
         });
@@ -35,5 +36,5 @@ public class a_subscriber_with_a_change : a_subscriber_with_a_cached_pipeline
             .Do(_ => _notifiedBeforeCommit = !_sinkReached);
     }
 
-    protected async Task ReceiveEvents() => _result = await _subscriber.OnNext("source", [], new ObserverSubscriberContext(new ConnectedClient()));
+    protected async Task ReceiveEvents() => _result = await _subscriber.OnNext("source", [AppendedEvent.EmptyWithEventSequenceNumber(42)], new ObserverSubscriberContext(new ConnectedClient()));
 }
