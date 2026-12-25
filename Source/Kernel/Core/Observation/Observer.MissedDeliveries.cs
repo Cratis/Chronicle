@@ -66,7 +66,12 @@ public partial class Observer
     {
         var before = previous ?? State.NextEventSequenceNumber;
         if (candidate <= before) return candidate;
-        var outstanding = _heldBackDeliveries.Where(_ => _.Key != partition).Select(_ => _.Value.First);
+
+        // The retry of a failed partition reads what is held back from its start, so it does not limit the other partitions. The range
+        // stays in the ledger for when the failure is cleared without a retry; unless the ledger is persisted, only the cursor remembers it.
+        var outstanding = _heldBackDeliveries
+            .Where(_ => _.Key != partition && !(HeldBackPersistenceAllowed && RetryReadsFrom(_.Key, _.Value.First)))
+            .Select(_ => _.Value.First);
         foreach (var pending in outstanding.Where(_ => _.IsActualValue && _ >= before))
         {
             if (pending < candidate) candidate = pending;
