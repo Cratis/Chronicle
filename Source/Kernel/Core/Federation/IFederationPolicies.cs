@@ -22,9 +22,11 @@ public interface IFederationPolicies
     /// <param name="allPublic">Whether the entry covers every public event type.</param>
     /// <param name="eventTypes">The specific event types allowed when <paramref name="allPublic"/> is false.</param>
     /// <param name="actedBy">The identity that acts.</param>
+    /// <param name="audiences">The audiences to limit the entry to. None means the entry is not limited by audience.</param>
+    /// <param name="protectedEventTypes">The event types that may carry protected values over the link. None means none.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="InvalidFederationPolicy">Thrown when the policy is not valid, or the subject's policy is revoked.</exception>
-    Task Set(string subject, FederationDirection direction, string eventStore, string @namespace, bool allPublic, IEnumerable<string> eventTypes, string actedBy);
+    Task Set(string subject, FederationDirection direction, string eventStore, string @namespace, bool allPublic, IEnumerable<string> eventTypes, string actedBy, IEnumerable<string>? audiences = null, IEnumerable<string>? protectedEventTypes = null);
 
     /// <summary>
     /// Suspend the policy of a subject. Suspending a suspended policy changes nothing.

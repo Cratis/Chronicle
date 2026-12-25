@@ -24,4 +24,7 @@ internal static partial class FederationPullServiceLogging
 
     [LoggerMessage(LogLevel.Warning, "Federation did not forward {Count} event(s) of event type {EventTypeId} on link {LinkId} because the event type carries protected personal data")]
     internal static partial void SkippedProtected(this ILogger<FederationPullService> logger, int count, string eventTypeId, string linkId);
+
+    [LoggerMessage(LogLevel.Information, "Federation released the protected values of {Count} event(s) of event type {EventTypeId} on link {LinkId} because the grant allows the event type to carry them")]
+    internal static partial void ForwardedProtected(this ILogger<FederationPullService> logger, int count, string eventTypeId, string linkId);
 }
