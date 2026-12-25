@@ -1,0 +1,16 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Choreography.Jobs;
+
+namespace Cratis.Chronicle.Observation.States.for_ReplayCandidateRecommendation.when_performing;
+
+public class and_the_replay_has_a_job : given.a_replay_candidate_recommendation
+{
+    void Establish() => _observer.Replay().Returns(JobId.New());
+
+    async Task Because() => _error = await Catch.Exception(_recommendation.Perform);
+
+    [Fact] void should_not_fail() => _error.ShouldBeNull();
+    [Fact] void should_remove_the_recommendation() => _storageStats.Clears.ShouldEqual(1);
+}

@@ -81,6 +81,14 @@ public partial class Observer
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
 
+        // A queued replay reads the partition's counts again, so they have to be back before it starts.
+        // Another release or a newer replay may have settled the partition while they were stored.
+        if (await RestoreCountsRemovedForReplay(partition))
+        {
+            if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
+            if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
+        }
+
         ForgetPartitionReplayRetryStarts(partition);
 
         // Keep ownership until the catch-up decision, but claim no replay coverage or successful delivery.
@@ -117,6 +125,7 @@ public partial class Observer
     {
         Skips.Reset();
         _pendingPartitionReplays.Clear();
+        _countsRemovedForReplay.Clear();
         ForgetFullReplayRetryStarts();
         _retryStartsCoveredByReplay.Clear();
         _ownerlessCatchUps.Clear();

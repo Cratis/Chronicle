@@ -274,6 +274,7 @@ public partial class Observer
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
         _partitionReplayJobs.Clear();
+        _countsRemovedForReplay.Clear();
         _ownerlessReplays.Clear();
         _unconfirmedReplayStarts.Clear();
         _reportedUnreadableDefinitions.Clear();
@@ -309,6 +310,7 @@ public partial class Observer
     async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false)
     {
         if (IsRetired || _removed) return;
+        _countsRemovedForReplay.Remove(partition);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         var replayReach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         Skips.Completing(partition, replayReach);
@@ -415,6 +417,8 @@ public partial class Observer
         State = WithSubtractedPartitionHandledEventCounts(State, replayedPartitionCounts);
         RecordedHandlingState();
         await handledCountsStorage.RemoveFor(_observerId, partition);
+        TakePendingCountsForReplay(partition, retainOtherCounts ? eventTypeIdsToReplay : null, replayedPartitionCounts);
+        _countsRemovedForReplay[partition] = replayedPartitionCounts;
         var retainedPartitionCounts = retainOtherCounts
             ? partitionCounts.Where(_ => !eventTypeIdsToReplay.Contains(_.Key)).ToDictionary()
             : new Dictionary<EventTypeId, EventCount>();

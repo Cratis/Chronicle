@@ -17,6 +17,9 @@ internal static partial class ResolveKeyLogging
     [LoggerMessage(LogLevel.Debug, "Key resolution deferred for event {SequenceNumber} - projection '{ProjectionId}' at path '{Path}' - creating future")]
     internal static partial void KeyResolutionDeferred(this ILogger<ResolveKey> logger, ulong sequenceNumber, string projectionId, string path);
 
+    [LoggerMessage(LogLevel.Debug, "Event {SequenceNumber} has no value for the key declared for every event - projection '{ProjectionId}' at path '{Path}' - event will be skipped")]
+    internal static partial void EveryEventKeyHasNoValue(this ILogger<ResolveKey> logger, ulong sequenceNumber, string projectionId, string path);
+
     [LoggerMessage(LogLevel.Warning, "Key is unresolvable for event {SequenceNumber} - projection '{ProjectionId}' at path '{Path}' - event will be skipped. This typically indicates a badly-defined projection.")]
     internal static partial void KeyUnresolvable(this ILogger<ResolveKey> logger, ulong sequenceNumber, string projectionId, string path);
 }
