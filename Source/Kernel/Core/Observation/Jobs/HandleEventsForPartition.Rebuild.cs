@@ -189,7 +189,7 @@ public partial class HandleEventsForPartition
         }
 
         logger.FailedHandlingEvents(plan.State.Partition, EventCount.Zero, plan.State.StartEventSequenceNumber, progress.LastHandled);
-        return BatchOutcome.Fail(new([.. result.ExceptionMessages], result.ExceptionStackTrace, FailureKind.Handling, result.FailurePolicy, result.WebhookGone));
+        return BatchOutcome.Fail(new([.. result.ExceptionMessages], result.ExceptionStackTrace, result.KindToRecord, result.FailurePolicy, result.WebhookGone));
     }
 
     BatchOutcome StartOverOrFail(PerformProgress progress, PartitionRebuild rebuild)
