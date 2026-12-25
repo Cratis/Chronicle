@@ -348,7 +348,9 @@ public partial class HandleEventsForPartition
 
     async Task<BatchOutcome> ApplyFailed(DeliveryPlan plan, PerformProgress progress, ObservedBatch batch, CancellationToken cancellationToken)
     {
-        var eventObserverResult = batch.Result;
+        var claimedHandledEvents = batch.Result.HandledAnyEvents;
+        var eventObserverResult = batch.Result with { LastSuccessfulObservation = FailedDelivery.LastHandled(batch.Result.LastSuccessfulObservation, batch.HandledEvents) };
+        batch = batch with { Result = eventObserverResult };
         var handledCount = EventCount.Zero;
         if (eventObserverResult.LastSuccessfulObservation.IsActualValue)
         {
@@ -361,21 +363,16 @@ public partial class HandleEventsForPartition
             FailureKind.Handling,
             eventObserverResult.FailurePolicy,
             eventObserverResult.WebhookGone);
-        if (eventObserverResult.HandledAnyEvents)
-        {
-            var failedEvent = batch.HandledEvents.FirstOrDefault(e => e.Context.SequenceNumber > eventObserverResult.LastSuccessfulObservation);
-            progress.LastAttempted = failedEvent is not null
-                ? failedEvent.Context.SequenceNumber
-                : eventObserverResult.LastSuccessfulObservation.Next();
+        progress.LastAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, batch.HandledEvents);
 
-            if (!await CommitHandledEvents(plan, progress, batch, cancellationToken))
-            {
-                return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
-            }
-        }
-        else
+        // Committing also tells whether the run was closed in the meantime, and a closed run must not report a failure. When the
+        // subscriber claimed events and none of them was handled, the progress already made is confirmed again to find that out.
+        var isOpen = eventObserverResult.HandledAnyEvents
+            ? await CommitHandledEvents(plan, progress, batch, cancellationToken)
+            : !claimedHandledEvents || await ReportFromWork(progress.LastHandled);
+        if (!isOpen)
         {
-            progress.LastAttempted = batch.HandledEvents[0].Context.SequenceNumber;
+            return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
         }
 
         // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.

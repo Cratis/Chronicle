@@ -71,6 +71,8 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
     /// <summary>
     /// An ordinary failure at the first event, leaving the partition waiting for a retry.
     /// </summary>
+    /// <param name="sequenceNumber">The event the partition failed at.</param>
+    /// <returns>Awaitable task.</returns>
     protected async Task PartitionHasFailedAt(ulong sequenceNumber)
     {
         ObserverHasMovedTo(_events.Tail.Value + 1);
@@ -80,10 +82,13 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
     /// <summary>
     /// A catch-up over all partitions in one walk, concluded the way the catch-up job concludes it.
     /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="InvalidOperationException">The sweep never reached the client.</exception>
     protected async Task CatchUpInOneSweep()
     {
         var sweep = new a_sweep_step_run();
-        await ((IAsyncLifetime)sweep).InitializeAsync();
+        await sweep.InitializeAsync();
+
         // The sweep asks the grain factory for the subscriber by type, and its silo only knows the probe's type.
         _observer.SetSubscription(subscription with { SubscriberType = typeof(Jobs.for_HandleEventsForObserver.given.ISomeObserverType) });
         var result = await sweep.Run(_observer, subscription, _events, _subscriber);
@@ -97,7 +102,7 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
         await _observer.CaughtUp(JobId.New(), job.LastHandledEventSequenceNumber, EventSequenceNumber.Unavailable);
     }
 
-    protected async Task Retry(Func<Exception>? failureAfterReading = null, int attempts = 1, Action? beforeReading = null)
+    protected async Task Retry(Func<Exception>? failureAfterReading = null, int attempts = 1, Action? beforeReading = null, Func<Task>? afterLastLookup = null)
     {
         _jobsManager.ClearReceivedCalls();
         await _observer.TryStartRecoverJobForFailedPartition(partition);
@@ -116,20 +121,23 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
             failureAfterReading,
             attempts);
         var job = new a_retry_job_run();
-        await ((IAsyncLifetime)job).InitializeAsync();
-        await job.Complete(_observer, _events, request, step);
+        await job.InitializeAsync();
+        await job.Complete(_observer, _events, request, step, afterLastLookup);
     }
 
     protected async Task<JobStepResult> RunPartitionStep(HandleEventsForPartitionArguments arguments, Func<Exception>? failureAfterReading = null, int attempts = 1)
     {
         var step = new a_partition_step_run();
-        await ((IAsyncLifetime)step).InitializeAsync();
+        await step.InitializeAsync();
         return await step.Run(_observer, subscription, _subscriber, _events, arguments, failureAfterReading, attempts);
     }
 
     /// <summary>
     /// Appends an event, offers it to the observer the way live delivery does and runs every job that makes it start.
     /// </summary>
+    /// <param name="sequenceNumber">The position of the event.</param>
+    /// <param name="key">The partition of the event.</param>
+    /// <returns>Awaitable task.</returns>
     protected async Task AppendAndDeliver(ulong sequenceNumber, Key key)
     {
         _jobsManager.ClearReceivedCalls();
@@ -142,6 +150,8 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
     /// <summary>
     /// A healthy client answers every delivery, so a failure recorded while it is in place comes from the fixture and not from what is specified.
     /// </summary>
+    /// <param name="key">The partition that must not have failed.</param>
+    /// <exception cref="InvalidOperationException">Delivery to the healthy client failed.</exception>
     void FixtureMustNotFail(Key key)
     {
         var attempt = _brokenAnswer is null ? _failedPartitionsState.Partitions.FirstOrDefault(_ => _.Partition == key)?.Attempts.LastOrDefault() : null;
@@ -156,7 +166,7 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
         .OfType<T>()
         .ToArray();
 
-    async Task RunStartedCatchUps()
+    protected async Task RunStartedCatchUps()
     {
         foreach (var request in StartedRequests<CatchUpObserverPartitionRequest>())
         {
@@ -165,8 +175,7 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
 
         foreach (var request in StartedRequests<CatchUpObserverRequest>())
         {
-            var partitions = _events.Between(request.FromEventSequenceNumber, EventSequenceNumber.Max, null).Select(_ => _.Context.EventSourceId).Distinct();
-            foreach (var key in partitions)
+            foreach (var key in _events.Between(request.FromEventSequenceNumber, EventSequenceNumber.Max, null).Select(_ => _.Context.EventSourceId).Distinct())
             {
                 await RunPartitionStep(new(request.ObserverKey, request.ObserverType, key.Value, request.FromEventSequenceNumber, EventSequenceNumber.Max, EventObservationState.None, request.EventTypes));
             }

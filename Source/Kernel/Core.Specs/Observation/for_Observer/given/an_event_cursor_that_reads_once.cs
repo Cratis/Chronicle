@@ -9,6 +9,8 @@ namespace Cratis.Chronicle.Observation.for_Observer.given;
 /// <summary>
 /// Returns the events as a single batch, and then either ends or fails the way the spec says.
 /// </summary>
+/// <param name="events">The events to return.</param>
+/// <param name="failure">Creates the exception to fail with after the events, or null to end normally.</param>
 public class an_event_cursor_that_reads_once(AppendedEvent[] events, Func<Exception>? failure) : IEventCursor
 {
     bool _read;

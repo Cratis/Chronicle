@@ -29,9 +29,10 @@ public class an_in_memory_event_sequence
     public AppendedEvent At(EventSequenceNumber sequenceNumber) => _events.Single(_ => _.Context.SequenceNumber == sequenceNumber);
 
     public AppendedEvent[] Between(EventSequenceNumber start, EventSequenceNumber end, EventSourceId? eventSourceId) => _events
-        .Where(_ => !_redacted.Contains(_.Context.SequenceNumber))
-        .Where(_ => _.Context.SequenceNumber >= start && _.Context.SequenceNumber <= end)
-        .Where(_ => eventSourceId is null || !eventSourceId.IsSpecified || _.Context.EventSourceId == eventSourceId)
+        .Where(_ => !_redacted.Contains(_.Context.SequenceNumber) &&
+            _.Context.SequenceNumber >= start &&
+            _.Context.SequenceNumber <= end &&
+            (eventSourceId?.IsSpecified != true || _.Context.EventSourceId == eventSourceId))
         .OrderBy(_ => _.Context.SequenceNumber.Value)
         .ToArray();
 

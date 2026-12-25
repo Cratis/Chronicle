@@ -15,12 +15,14 @@ public class and_the_observer_is_replayed : given.an_observer_that_missed_an_eve
         _jobsManager.ClearReceivedCalls();
         await _observer.Replay();
         var job = new given.a_replay_job_run();
-        await ((IAsyncLifetime)job).InitializeAsync();
+        await job.InitializeAsync();
         _step = await job.PrepareFor(StartedRequests<ReplayObserverRequest>().Single(), partition);
         await RunPartitionStep(_step);
     }
 
     [Fact] void should_read_from_the_start() => _step.StartEventSequenceNumber.ShouldEqual(EventSequenceNumber.First);
     [Fact] void should_read_to_the_end() => _step.EndEventSequenceNumber.ShouldEqual(EventSequenceNumber.Max);
-    [Fact] void should_deliver_the_missed_event() => _receivedByHealthyClient.ShouldContain(new EventSequenceNumber(43));
+    [Fact] void should_not_have_delivered_the_event_before_the_replay() => _deliveredBeforeTheReplay.ShouldBeFalse();
+    [Fact] void should_not_have_a_failed_partition_before_the_replay() => _failedBeforeTheReplay.ShouldBeFalse();
+    [Fact] void should_deliver_the_missed_event() => _receivedByHealthyClient.ShouldContain(new EventSequenceNumber(44));
 }

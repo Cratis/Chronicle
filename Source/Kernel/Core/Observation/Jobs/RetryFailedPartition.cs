@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation.Webhooks;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -75,6 +76,9 @@ public class RetryFailedPartition(
             // is no event left to handle — otherwise recovery silently discards the missed side effect and
             // reports the observer healthy. Confirm it against the event sequence before clearing. The retry
             // reminder was removed when this recovery started, so a partition kept failed gets another one.
+            // The tail is read first: an event stored after that is then either found by the check, or found by the observer
+            // once the failure is cleared. Read last, the tail could cover an event the check did not see.
+            var hasReachedStart = await HasSequenceReachedStart();
             if (await HasEventsLeftToHandle())
             {
                 logger.NotClearingFailedPartitionWithEventsLeftToHandle(Request.Key, Request.FromSequenceNumber);
@@ -83,7 +87,11 @@ public class RetryFailedPartition(
             }
 
             logger.ClearingFailedPartitionWithNothingLeftToHandle(Request.Key, Request.FromSequenceNumber);
-            await observer.FailedPartitionRecovered(Request.Key, Request.FromSequenceNumber, EventSequenceNumber.Unavailable, Request.EpisodeId, Request.DeferralId, Request.FromSequenceNumber, Request.RecoveryToken);
+
+            // A position the sequence has not reached still gets an event, so it is not reported as handled. The observer
+            // then looks for events from the start of this retry itself.
+            var lastHandled = hasReachedStart ? Request.FromSequenceNumber : EventSequenceNumber.Unavailable;
+            await observer.FailedPartitionRecovered(Request.Key, lastHandled, EventSequenceNumber.Unavailable, Request.EpisodeId, Request.DeferralId, Request.FromSequenceNumber, Request.RecoveryToken);
             return;
         }
 
@@ -156,6 +164,33 @@ public class RetryFailedPartition(
         return Task.FromResult<IImmutableList<JobStepDetails>>(steps);
     }
 
+    IEventSequenceStorage GetEventSequenceStorage() => storage
+        .GetEventStore(Request.ObserverKey.EventStore)
+        .GetNamespace(Request.ObserverKey.Namespace)
+        .GetEventSequence(Request.ObserverKey.EventSequenceId);
+
+    /// <summary>
+    /// Check whether the event sequence has reached the position the retry started from.
+    /// </summary>
+    /// <returns>True when the position holds, or has held, an event; false when it does not or when that is not known.</returns>
+    /// <remarks>
+    /// Not knowing is treated as not reached. The failure is then cleared without claiming an event, which can cost a repeated
+    /// lookup but cannot move the observer past an event that is stored later.
+    /// </remarks>
+    async Task<bool> HasSequenceReachedStart()
+    {
+        try
+        {
+            var tail = await GetEventSequenceStorage().GetTailSequenceNumber();
+            return tail.IsActualValue && tail >= Request.FromSequenceNumber;
+        }
+        catch (Exception ex)
+        {
+            logger.FailedReadingTailForRetriedPartition(ex, Request.Key, Request.FromSequenceNumber);
+            return false;
+        }
+    }
+
     /// <summary>
     /// Check whether the event sequence still holds an event the failed partition has not handled.
     /// </summary>
@@ -169,15 +204,10 @@ public class RetryFailedPartition(
     {
         try
         {
-            var eventSequenceStorage = storage
-                .GetEventStore(Request.ObserverKey.EventStore)
-                .GetNamespace(Request.ObserverKey.Namespace)
-                .GetEventSequence(Request.ObserverKey.EventSequenceId);
-
             var eventTypes = ObserverReaderScope
                 .ForRequest(Request.ReaderScope, Request.EventTypes)
                 .EventTypesToRead(Request.EventTypes);
-            var nextSequenceNumber = await eventSequenceStorage.GetNextSequenceNumberGreaterOrEqualThan(
+            var nextSequenceNumber = await GetEventSequenceStorage().GetNextSequenceNumberGreaterOrEqualThan(
                 Request.FromSequenceNumber,
                 eventTypes,
                 Request.Key);

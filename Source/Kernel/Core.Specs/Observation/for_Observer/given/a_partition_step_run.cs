@@ -3,11 +3,8 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage.EventSequences;
-using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.for_Observer.given;
 

@@ -20,5 +20,9 @@ public class and_the_partition_is_replayed : given.an_observer_that_missed_an_ev
 
     [Fact] void should_read_from_the_start() => _request.FromSequenceNumber.ShouldEqual(EventSequenceNumber.First);
     [Fact] void should_read_to_the_end() => _request.ToSequenceNumber.ShouldEqual(EventSequenceNumber.Max);
-    [Fact] void should_deliver_the_missed_event() => _receivedByHealthyClient.ShouldContain(new EventSequenceNumber(43));
+    [Fact] void should_not_have_delivered_the_event_before_the_replay() => _deliveredBeforeTheReplay.ShouldBeFalse();
+    [Fact] void should_not_have_a_failed_partition_before_the_replay() => _failedBeforeTheReplay.ShouldBeFalse();
+    [Fact] void should_have_recorded_the_missed_event_as_handled_before_the_replay() => _lastHandledBeforeTheReplay.ShouldEqual(new EventSequenceNumber(44));
+    [Fact] void should_have_moved_past_the_missed_event_before_the_replay() => _nextBeforeTheReplay.ShouldEqual(new EventSequenceNumber(45));
+    [Fact] void should_deliver_the_missed_event() => _receivedByHealthyClient.ShouldContain(new EventSequenceNumber(44));
 }

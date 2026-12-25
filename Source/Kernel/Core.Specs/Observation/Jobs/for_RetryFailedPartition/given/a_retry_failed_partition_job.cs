@@ -75,6 +75,15 @@ public class a_retry_failed_partition_job : Specification
                 Arg.Any<EventSourceId?>())
             .Returns(EventSequenceNumber.Unavailable);
 
+        // The sequence has reached the start of the retry unless a spec says otherwise.
+        _eventSequenceStorage.GetTailSequenceNumber(
+                Arg.Any<IEnumerable<EventType>>(),
+                Arg.Any<EventSourceId>(),
+                Arg.Any<EventSourceType>(),
+                Arg.Any<EventStreamId>(),
+                Arg.Any<EventStreamType>())
+            .Returns((EventSequenceNumber)100UL);
+
         _jobStepStorage.GetForJob(Arg.Any<JobId>(), Arg.Any<JobStepStatus[]>())
             .Returns(Task.FromResult(Catch<IImmutableList<JobStepState>>.Success(ImmutableList<JobStepState>.Empty)));
 
