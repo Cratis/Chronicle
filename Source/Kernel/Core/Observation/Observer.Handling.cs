@@ -545,7 +545,7 @@ public partial class Observer
                     else if (result.State == ObserverSubscriberState.Failed)
                     {
                         failed = true;
-                        failureKind = FailureKind.Handling;
+                        failureKind = result.KindToRecord;
                         failurePolicy = result.FailurePolicy;
                         webhookGone = result.WebhookGone;
                         exceptionMessages = result.ExceptionMessages;

@@ -358,7 +358,7 @@ public partial class HandleEventsForPartition
         var failure = new BatchFailure(
             eventObserverResult.ExceptionMessages.ToArray(),
             eventObserverResult.ExceptionStackTrace,
-            FailureKind.Handling,
+            eventObserverResult.KindToRecord,
             eventObserverResult.FailurePolicy,
             eventObserverResult.WebhookGone);
         if (eventObserverResult.HandledAnyEvents)

@@ -49,6 +49,17 @@ public record ObserverSubscriberResult([Id(0)] ObserverSubscriberState State, [I
     public WebhookGoneDelivery? WebhookGone { get; init; }
 
     /// <summary>
+    /// Gets why the subscriber failed, or <see cref="FailureKind.Unknown"/> when it did not say.
+    /// </summary>
+    [Id(9)]
+    public FailureKind Kind { get; init; } = FailureKind.Unknown;
+
+    /// <summary>
+    /// Gets the kind to record for a failure. A failure without a kind is a handling failure.
+    /// </summary>
+    public FailureKind KindToRecord => Kind == FailureKind.Unknown ? FailureKind.Handling : Kind;
+
+    /// <summary>
     /// Gets a value indicating whether the <see cref="ObserverSubscriberResult"/> indicates that any event was successfully handled.
     /// </summary>
     public bool HandledAnyEvents => LastSuccessfulObservation != EventSequenceNumber.Unavailable;

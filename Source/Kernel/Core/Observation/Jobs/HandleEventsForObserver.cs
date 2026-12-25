@@ -1169,7 +1169,7 @@ public partial class HandleEventsForObserver(
             eventObserverResult.WebhookGone is not null && eventObserverResult.FailedAt.IsActualValue ? eventObserverResult.FailedAt : failedAt,
             eventObserverResult.ExceptionMessages,
             eventObserverResult.ExceptionStackTrace,
-            FailureKind.Handling,
+            eventObserverResult.KindToRecord,
             eventObserverResult.FailurePolicy,
             eventObserverResult.WebhookGone);
 
