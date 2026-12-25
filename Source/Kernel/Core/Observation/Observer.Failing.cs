@@ -72,7 +72,16 @@ public partial class Observer
         if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.FailingPartitionRecovered(partition);
-        await StartCatchupJobIfNeeded(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+        var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        if (!reach.IsActualValue && retryStart is { IsActualValue: true } start)
+        {
+            await StartCatchupJobFromRetryStart(partition, start);
+        }
+        else
+        {
+            await StartCatchupJobIfNeeded(partition, reach);
+        }
+
         EvaluateSuspectedSkips();
     }
 
@@ -241,6 +250,22 @@ public partial class Observer
     /// </remarks>
     static TimeSpan GetRetryReminderPeriod(TimeSpan retryDelay) =>
         retryDelay > _minimumRetryReminderPeriod ? retryDelay : _minimumRetryReminderPeriod;
+
+    async Task StartCatchupJobFromRetryStart(Key partition, EventSequenceNumber retryStart)
+    {
+        // The retry read nothing, so an event stored at or after its start while the partition was failed is only found from there.
+        var ownership = Skips.OwnershipTicket(partition);
+        try
+        {
+            await ProbeAndStartCatchupJobFrom(partition, retryStart);
+        }
+        finally
+        {
+            Skips.Release(partition, ownership);
+        }
+
+        await EvaluateAndRepairMissedDeliveries();
+    }
 
     async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartition(Key partition, Action? onJobStarted = null, FailedPartitionId? failureId = null)
     {
