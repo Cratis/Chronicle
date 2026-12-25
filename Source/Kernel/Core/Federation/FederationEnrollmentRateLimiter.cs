@@ -73,6 +73,25 @@ public class FederationEnrollmentRateLimiter(TimeProvider timeProvider)
     }
 
     /// <summary>
+    /// Tells whether a source has used up its budget in the current window, without counting a request against it.
+    /// </summary>
+    /// <param name="source">The source address.</param>
+    /// <param name="budget">The <see cref="FederationEnrollmentBudget"/> to look at.</param>
+    /// <returns>True when the source is being throttled.</returns>
+    public bool IsThrottled(IPAddress? source, FederationEnrollmentBudget budget)
+    {
+        if (!_windows.TryGetValue($"{budget}|{Key(source)}", out var window))
+        {
+            return false;
+        }
+
+        lock (window)
+        {
+            return window.Throttled && timeProvider.GetElapsedTime(window.Started, timeProvider.GetTimestamp()) < _window;
+        }
+    }
+
+    /// <summary>
     /// Try to start serving a request, so that no more than <paramref name="maxConcurrent"/> are being served at once.
     /// </summary>
     /// <param name="maxConcurrent">How many requests may be served at once.</param>

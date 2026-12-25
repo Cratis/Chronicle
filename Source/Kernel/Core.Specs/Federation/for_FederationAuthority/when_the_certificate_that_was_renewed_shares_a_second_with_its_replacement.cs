@@ -15,7 +15,7 @@ public class when_the_certificate_that_was_renewed_shares_a_second_with_its_repl
         // take its own predecessor for a replacement of itself.
         for (var round = 0; round < Rounds; round++)
         {
-            var code = await Enroll("acme", $"prod{round}");
+            var code = await Enroll($"acme{round}", "prod");
             var (original, originalKey) = await Redeem(code);
             originalKey.Dispose();
             using var originalCertificate = CertificateOf(original);
