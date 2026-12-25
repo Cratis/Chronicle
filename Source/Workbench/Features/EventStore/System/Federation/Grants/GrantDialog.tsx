@@ -30,9 +30,13 @@ export const GrantDialog = () => {
     const [values, setValues] = useState<Partial<SetFederationGrant>>(initialValues);
     const [namespacesText, setNamespacesText] = useState(formatList(grant?.namespaces));
     const [eventTypesText, setEventTypesText] = useState(formatList(grant?.eventTypes));
+    const [audiencesText, setAudiencesText] = useState(formatList(grant?.audiences));
+    const [protectedEventTypesText, setProtectedEventTypesText] = useState(formatList(grant?.protectedEventTypes));
 
     const namespaces = parseList(namespacesText);
     const eventTypes = parseList(eventTypesText);
+    const audiences = parseList(audiencesText);
+    const protectedEventTypes = parseList(protectedEventTypesText);
     const allPublic = values.allPublic === true;
     const pinInvalid = isNotBlank(values.clientPin) && !isValidPin(values.clientPin);
 
@@ -47,7 +51,7 @@ export const GrantDialog = () => {
         <CommandDialog
             command={SetFederationGrant}
             initialValues={initialValues}
-            currentValues={{ namespaces, eventTypes: allPublic ? [] : eventTypes }}
+            currentValues={{ namespaces, eventTypes: allPublic ? [] : eventTypes, audiences, protectedEventTypes }}
             isValid={isValid}
             title={grant ? text().editTitle : text().addTitle}
             okLabel={strings.general.buttons.ok}
@@ -89,6 +93,26 @@ export const GrantDialog = () => {
                     <small id="federation-grant-event-types-help">{text().listHelp}</small>
                 </div>
             )}
+            <div className="field">
+                <label htmlFor="federation-grant-audiences">{text().audiences}</label>
+                <input
+                    id="federation-grant-audiences"
+                    className="p-inputtext"
+                    value={audiencesText}
+                    onChange={event => setAudiencesText(event.target.value)}
+                    aria-describedby="federation-grant-audiences-help" />
+                <small id="federation-grant-audiences-help">{text().audiencesHelp}</small>
+            </div>
+            <div className="field">
+                <label htmlFor="federation-grant-protected-event-types">{text().protectedEventTypes}</label>
+                <input
+                    id="federation-grant-protected-event-types"
+                    className="p-inputtext"
+                    value={protectedEventTypesText}
+                    onChange={event => setProtectedEventTypesText(event.target.value)}
+                    aria-describedby="federation-grant-protected-event-types-help" />
+                <small id="federation-grant-protected-event-types-help">{text().protectedEventTypesHelp}</small>
+            </div>
         </CommandDialog>
     );
 };

@@ -30,7 +30,9 @@ public class FederationPolicies(IChronicleConnection connection) : IFederationPo
                 EventStore = entry.EventStore,
                 Namespace = entry.Namespace,
                 AllPublic = entry.AllPublic,
-                EventTypes = [.. entry.EventTypes]
+                EventTypes = [.. entry.EventTypes],
+                Audiences = [.. entry.Audiences ?? []],
+                ProtectedEventTypes = [.. entry.ProtectedEventTypes ?? []]
             },
             CallContextFor(cancellationToken)).EnsureSuccess();
     }
@@ -77,7 +79,9 @@ public class FederationPolicies(IChronicleConnection connection) : IFederationPo
                 entry.EventStore,
                 entry.Namespace,
                 entry.AllPublic,
-                [.. entry.EventTypes]));
+                [.. entry.EventTypes],
+                [.. entry.Audiences ?? []],
+                [.. entry.ProtectedEventTypes ?? []]));
             return new FederationPolicyInformation(policy.Subject, (FederationPolicyStatus)(int)policy.Status, [.. entries], policy.ChangedBy);
         });
         return [.. information];
