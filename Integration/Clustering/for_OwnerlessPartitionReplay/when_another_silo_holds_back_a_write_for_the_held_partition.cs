@@ -71,6 +71,6 @@ public class when_another_silo_holds_back_a_write_for_the_held_partition(context
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    [Fact] void should_not_deliver_the_event_the_pending_write_already_holds() => _context.Delivered.ShouldEqual([1, 2, 3, 5]);
+    [Fact] void should_rebuild_the_partition_from_its_first_event() => _context.Delivered.ShouldEqual([1, 2, 3, 1, 2, 3, 4, 5]);
     [Fact] void should_end_with_every_event_folded_once() => _context.ReadModel.Count.ShouldEqual(5);
 }
