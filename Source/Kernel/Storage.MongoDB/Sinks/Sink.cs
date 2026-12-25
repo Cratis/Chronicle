@@ -2569,7 +2569,9 @@ public partial class Sink(
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool HasOutcome { get; set; }
 
-        // Kept after the outcome has been claimed from the ledger, for writers that waited for this batch.
+        /// <summary>
+        /// Gets or sets the failures of the batch. Kept after the outcome has been claimed from the ledger, for writers that waited for this batch.
+        /// </summary>
         public FailedPartition[] Failures { get; set; } = [];
     }
 

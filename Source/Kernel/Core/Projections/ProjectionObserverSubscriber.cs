@@ -282,6 +282,14 @@ public class ProjectionObserverSubscriber(
         definition.RemovedWith.Count == 0 &&
         definition.RemovedWithJoin.Count == 0;
 
+    static Task ReportFailedPartition(IObserver observer, SinkFailedPartition failedPartition) =>
+        observer.PartitionFailed(
+            failedPartition.EventSourceId,
+            failedPartition.EventSequenceNumber,
+            [ProjectionBulkFailures.MessageFor(failedPartition)],
+            string.Empty,
+            FailureKind.Handling);
+
     Func<bool>? StartBudget(TimeSpan? duration)
     {
         if (duration is not { } budget) return null;
@@ -620,6 +628,7 @@ public class ProjectionObserverSubscriber(
                 var eventToHandle = pin is not null && pin != @event.Context.EventType
                     ? await _projection!.ReleaseEvent(pin, @event)
                     : @event;
+
                 // A live delivery's position is saved once it is reported handled, so its writes cannot wait in a bulk window.
                 var pipelineContext = delivery.Origin == ObservationOrigin.Live
                     ? await _pipeline.HandleAndStore(eventToHandle)
@@ -682,14 +691,6 @@ public class ProjectionObserverSubscriber(
             return null;
         }
     }
-
-    static Task ReportFailedPartition(IObserver observer, SinkFailedPartition failedPartition) =>
-        observer.PartitionFailed(
-            failedPartition.EventSourceId,
-            failedPartition.EventSequenceNumber,
-            [ProjectionBulkFailures.MessageFor(failedPartition)],
-            string.Empty,
-            FailureKind.Handling);
 
     async Task ReportWithoutWaiting(IObserver observer, SinkFailedPartition failedPartition)
     {
