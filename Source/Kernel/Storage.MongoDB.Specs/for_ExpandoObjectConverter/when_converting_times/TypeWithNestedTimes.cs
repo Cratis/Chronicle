@@ -3,9 +3,7 @@
 
 namespace Cratis.Chronicle.Storage.MongoDB.for_ExpandoObjectConverter.when_converting_times;
 
-/// <summary>
-/// Holds times in every shape a read model can. A concept is declared as the type it wraps, the way a client registers its schema.
-/// </summary>
+// Holds times in every shape a read model can. A concept is declared as the type it wraps, the way a client registers its schema.
 public record TypeWithNestedTimes(
     TimeOnly Time,
     TimeOnly? NullableTime,
