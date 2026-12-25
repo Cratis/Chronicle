@@ -21,6 +21,7 @@ public class a_page_pipeline : Specification
     protected static readonly string[] Partitions = ["first", "second", "third"];
 
     protected PageSink _sink;
+    protected IReadModelsCompliance _readModelsCompliance;
     protected ReducerPipeline _pipeline;
     protected List<IReadOnlyList<ReducerPagePartition>> _reducerCalls;
     protected Dictionary<string, ObserverSubscriberResult> _clientResults;
@@ -40,12 +41,12 @@ public class a_page_pipeline : Specification
                 return false;
             });
 
-        var readModelsCompliance = Substitute.For<IReadModelsCompliance>();
-        readModelsCompliance.Apply(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<ExpandoObject>())
+        _readModelsCompliance = Substitute.For<IReadModelsCompliance>();
+        _readModelsCompliance.Apply(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[4]));
-        readModelsCompliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
+        _readModelsCompliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[3]));
-        readModelsCompliance.ReleaseForUpdate(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
+        _readModelsCompliance.ReleaseForUpdate(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[3]));
 
         _pipeline = new ReducerPipeline(
@@ -62,7 +63,7 @@ public class a_page_pipeline : Specification
                 []),
             _sink,
             objectComparer,
-            readModelsCompliance,
+            _readModelsCompliance,
             EventStore,
             EventStoreNamespace,
             () => Task.CompletedTask,
@@ -93,6 +94,8 @@ public class a_page_pipeline : Specification
     }
 
     protected async Task ReduceThePage() => _outcome = await _pipeline.ReducePage(Page(), Reduce);
+
+    protected ObserverSubscriberResult ResultFor(string partition) => _outcome.Results.Single(_ => Equals(_.Key.Value, partition)).Value.ObserverResult;
 
     protected static AppendedEvent CreateEvent(string eventSourceId, ulong sequenceNumber)
     {
