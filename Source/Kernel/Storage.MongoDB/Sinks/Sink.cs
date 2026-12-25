@@ -458,11 +458,13 @@ public partial class Sink(
 
         var drain = await DrainBulk();
         var drainedBatches = new HashSet<BulkBatch>(drain.Batches);
-        if (HasFailedEarlierEvent(drainedBatches, PartitionFor(key, changeset), eventSequenceNumber))
+        var failedEarlier = FailedEarlierEvents(drainedBatches, PartitionFor(key, changeset), eventSequenceNumber);
+        if (failedEarlier.Length > 0)
         {
             // Writing would move the watermark past the failed event, and its retry would then be refused as already applied.
+            // The failure is returned even when another writer has claimed it, because this event was not written.
             EvictBulkState(key);
-            return SinkWriteResult.Applied(TakeBulkFailures(drainedBatches));
+            return SinkWriteResult.Applied(TakeBulkFailures(drainedBatches).Union(failedEarlier).ToArray());
         }
 
         SinkWriteResult result;
@@ -2077,6 +2079,7 @@ public partial class Sink(
             }
 
             batch.HasOutcome = true;
+            batch.Failures = outcome.Failures;
             _unreportedBulkOutcomes.Add(batch, outcome);
             _bulkWindowHasFailedWrites |= outcome.Failures.Length > 0 || outcome.Error is not null;
             _inFlight.Remove(batch);
@@ -2122,13 +2125,13 @@ public partial class Sink(
         }
     }
 
-    bool HasFailedEarlierEvent(IEnumerable<BulkBatch> batches, Key partition, EventSequenceNumber eventSequenceNumber)
+    FailedPartition[] FailedEarlierEvents(IEnumerable<BulkBatch> batches, Key partition, EventSequenceNumber eventSequenceNumber)
     {
         lock (_bulkLock)
         {
-            return batches.Any(batch =>
-                _unreportedBulkOutcomes.TryGetValue(batch, out var outcome) &&
-                outcome.Failures.Any(failure => failure.EventSourceId == partition && failure.EventSequenceNumber < eventSequenceNumber));
+            return batches.SelectMany(batch => batch.Failures)
+                .Where(failure => failure.EventSourceId == partition && failure.EventSequenceNumber < eventSequenceNumber)
+                .ToArray();
         }
     }
 
@@ -2530,6 +2533,9 @@ public partial class Sink(
         public Dictionary<Key, (EventSequenceNumber SequenceNumber, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool HasOutcome { get; set; }
+
+        // Kept after the outcome has been claimed from the ledger, for writers that waited for this batch.
+        public FailedPartition[] Failures { get; set; } = [];
     }
 
     sealed record BulkOutcome(FailedPartition[] Failures, Exception? Error);
