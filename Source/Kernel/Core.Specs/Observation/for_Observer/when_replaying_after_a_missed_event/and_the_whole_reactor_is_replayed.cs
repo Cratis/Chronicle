@@ -2,11 +2,12 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_replaying_after_a_missed_event;
 
-public class and_the_observer_is_replayed : given.an_observer_that_missed_an_event
+public class and_the_whole_reactor_is_replayed : given.a_reactor_that_missed_an_event
 {
     HandleEventsForPartitionArguments _step;
 
@@ -20,6 +21,7 @@ public class and_the_observer_is_replayed : given.an_observer_that_missed_an_eve
         await RunPartitionStep(_step);
     }
 
+    [Fact] void should_replay_a_reactor() => _step.ObserverType.ShouldEqual(ObserverType.Reactor);
     [Fact] void should_read_from_the_start() => _step.StartEventSequenceNumber.ShouldEqual(EventSequenceNumber.First);
     [Fact] void should_read_to_the_end() => _step.EndEventSequenceNumber.ShouldEqual(EventSequenceNumber.Max);
     [Fact] void should_not_have_delivered_the_event_before_the_replay() => _deliveredBeforeTheReplay.ShouldBeFalse();
