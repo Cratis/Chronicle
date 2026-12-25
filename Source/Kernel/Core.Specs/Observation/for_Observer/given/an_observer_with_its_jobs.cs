@@ -79,7 +79,14 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
     {
         var sweep = new a_sweep_step_run();
         await ((IAsyncLifetime)sweep).InitializeAsync();
+        // The sweep asks the grain factory for the subscriber by type, and its silo only knows the probe's type.
+        _observer.SetSubscription(subscription with { SubscriberType = typeof(Jobs.for_HandleEventsForObserver.given.ISomeObserverType) });
         var result = await sweep.Run(_observer, subscription, _events, _subscriber);
+        _observer.SetSubscription(subscription);
+        if (_receivedByBrokenClient.Count == 0)
+        {
+            throw new InvalidOperationException($"The sweep never reached the client: {(result.TryGetError(out var failed) ? string.Join(' ', failed.ErrorMessages) : "no error")}");
+        }
         var job = new JobStateWithLastHandledEvent();
         job.HandleResult(result, new System.Text.Json.JsonSerializerOptions());
         await _observer.CaughtUp(JobId.New(), job.LastHandledEventSequenceNumber, EventSequenceNumber.Unavailable);
