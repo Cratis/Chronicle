@@ -21,7 +21,7 @@ Feature toggles enable or disable specific Chronicle Server capabilities.
 | --- | --- | --- | --- |
 | api | boolean | true | Enable REST API endpoint |
 | workbench | boolean | true | Enable web-based management interface |
-| changesetStorage | boolean | false | Enable changeset storage functionality |
+| changesetStorage | boolean | false | Store the changes a projection makes to a read model for each event, for debugging. If storing them fails, the server logs a warning and the projection continues |
 | oAuthAuthority | boolean | true | Enable internal OpenIdDict-based OAuth authority |
 | namespaceIncarnations | boolean | false | Enable namespace incarnation issuance and lifecycle coordination. Enable only after every silo and administration endpoint has upgraded and the storage provider supports the commit fence. See [Namespace incarnation fence](../../namespaces/incarnation-fence.md) |
 | separateRecreatedNamespaceData | boolean | false | Reserve a separate physical data location for a recreated namespace. Requires `namespaceIncarnations` and a provider that supports separate locations. Do not turn it off once recreated namespaces exist: their data would look empty when the legacy location is used |

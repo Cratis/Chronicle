@@ -70,7 +70,9 @@ Staging holds the events as they were sent, personal data included and not yet e
 - When an import completes, fails or is abandoned, its staging is discarded at once.
 - An import left open without activity for `Imports.StagingRetention`, 24 hours by default, is abandoned.
 - An import whose validation or commit made no progress for `Imports.StagingRetention` fails when its commit job is gone or has ended; the events it committed stay committed. While the commit job is still there, running or stopped, the import is left to it: a kernel that was down for longer than the retention resumes the commit from its checkpoint.
-- An import that ended longer ago than `Imports.StagingRetention` is removed, and its identifier can be used for a new import.
+- An import that was abandoned, or that failed before its commit started, is removed once it ended longer ago than `Imports.StagingRetention`. Its identifier can then be used for a new import.
+- An import that completed, or that failed after its commit started, is kept. Beginning an import with its identifier returns the ended import and appends nothing. To import more events, begin an import with a new identifier, and give each event an [idempotency key](#importing-again) so that events already in the sequence are not appended twice.
+- A kept import holds its counts, its event types and the text of its failure and rejections. The texts can name idempotency keys and event stream ids, so do not build those from personal data.
 
 A commit job that is stopped leaves its import `Committing`, and resuming the job continues the commit from where it stopped. A commit job that fails or is removed fails its import. A chunk the commit was already appending when the import failed is still counted in `EventsCommitted` and its sequence numbers, since its events are in the log. To give up an import that is committing, stop and remove its commit job, named `Import` followed by the import identifier in the jobs list; `AbandonImport` only abandons an import that is still staging.
 
@@ -80,8 +82,8 @@ A commit job that is stopped leaves its import `Committing`, and resuming the jo
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `StagingRetention` | 24 hours | How long an open import may go without activity before it is abandoned, how long a commit may go without progress before it fails, and how long an ended import is kept |
-| `RetentionSweepInterval` | 15 minutes | How often the kernel looks for imports that outlived their retention |
+| `StagingRetention` | 24 hours | How long an open import may go without activity before it is abandoned, how long a commit may go without progress before it fails, and how long an import that ended without starting its commit is kept |
+| `RetentionSweepInterval` | 15 minutes | How often the kernel looks for imports that outlived their retention. The first look is one interval after the kernel starts |
 | `CommitChunkSize` | 1000 | How many events the commit appends in one call |
 | `MaxChunkEvents` | 1000 | The most events one staged chunk may carry |
 | `MaxChunkBytes` | 4 MiB | The most bytes one staged chunk may carry, counting event content, tags, named tags, causation and idempotency keys |

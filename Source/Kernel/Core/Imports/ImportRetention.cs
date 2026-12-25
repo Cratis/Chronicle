@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Imports;
 /// <summary>
 /// Keeps import staging bounded by <see cref="Configuration.Imports.StagingRetention"/>: abandons imports that stayed open
 /// without activity, fails imports whose commit stopped making progress, discards the staging of ended imports and
-/// removes ended imports once they are older than the retention.
+/// removes imports that ended without starting their commit once they are older than the retention.
 /// </summary>
 /// <param name="storage">The <see cref="IStorage"/> to find imports in.</param>
 /// <param name="grainFactory">The <see cref="IGrainFactory"/>.</param>
@@ -32,6 +32,8 @@ public sealed class ImportRetention(
     ILogger<ImportRetention> logger,
     TimeProvider? timeProvider = null) : ILifecycleParticipant<ISiloLifecycle>, IDisposable
 {
+    static readonly TimeSpan _defaultSweepInterval = TimeSpan.FromMinutes(15);
+
     readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     CancellationTokenSource? _cancellation;
     Task _loop = Task.CompletedTask;
@@ -47,7 +49,9 @@ public sealed class ImportRetention(
     /// Sweeps every namespace of every event store once.
     /// </summary>
     /// <returns>How many imports the sweep ended or removed.</returns>
-    public async Task<int> Sweep()
+    public Task<int> Sweep() => Sweep(CancellationToken.None);
+
+    async Task<int> Sweep(CancellationToken cancellationToken)
     {
         var swept = 0;
         foreach (var eventStore in await storage.GetEventStores())
@@ -60,10 +64,19 @@ public sealed class ImportRetention(
                     var imports = eventStoreStorage.GetNamespace(@namespace.Name).Imports;
                     foreach (var import in await imports.GetAll())
                     {
-                        if (await Sweep(imports, grainFactory.GetGrain<IImport>(new ImportKey(eventStore, @namespace.Name, import.Id)), import)) swept++;
+                        cancellationToken.ThrowIfCancellationRequested();
+                        try
+                        {
+                            if (await Sweep(imports, grainFactory.GetGrain<IImport>(new ImportKey(eventStore, @namespace.Name, import.Id)), import)) swept++;
+                        }
+                        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            // One import that cannot be swept must not keep the staging of the others.
+                            logger.ImportSweepFailed(import.Id, eventStore, @namespace.Name, ex);
+                        }
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
                     logger.SweepFailed(eventStore, @namespace.Name, ex);
                 }
@@ -78,10 +91,16 @@ public sealed class ImportRetention(
         var expired = _time.GetUtcNow() - import.LastActivity > options.Value.Imports.StagingRetention;
         if (import.State.AcceptsChunks()) return expired && await grain.AbandonIfExpired();
         if (!import.State.IsTerminal()) return expired && await grain.FailIfStalled();
-        if (expired) return await grain.RemoveIfExpired();
+        if (expired && await grain.RemoveIfExpired()) return true;
 
         // An ended import never needs its staging. A chunk written while the import ended is removed here.
-        if ((await imports.GetChunkSummaries(import.Id)).Any()) await imports.RemoveChunks(import.Id);
+        // The import is asked again first: since it was read, another silo may have removed it and a client begun a new one
+        // with the same identifier, whose staging must stay.
+        if ((await imports.GetChunkSummaries(import.Id)).Any() && (await grain.Get())?.State.IsTerminal() == true)
+        {
+            await imports.RemoveChunks(import.Id);
+        }
+
         return false;
     }
 
@@ -110,14 +129,15 @@ public sealed class ImportRetention(
     {
         try
         {
-            using var timer = new PeriodicTimer(options.Value.Imports.RetentionSweepInterval, _time);
+            var interval = options.Value.Imports.RetentionSweepInterval;
+            using var timer = new PeriodicTimer(interval > TimeSpan.Zero ? interval : _defaultSweepInterval, _time);
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
                 try
                 {
-                    await Sweep();
+                    await Sweep(cancellationToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
                     logger.SweepFailed(string.Empty, string.Empty, ex);
                 }

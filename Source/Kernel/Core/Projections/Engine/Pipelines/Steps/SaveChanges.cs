@@ -179,14 +179,34 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
 
         await ResolveSavedFutures(pendingSavesToFold);
 
-        await _changesetStorage.Save(
-            _changesetContainer ?? projection.ReadModel.ContainerName,
-            context.Key,
-            context.Event.Context.EventType,
-            context.Event.Context.SequenceNumber,
-            context.Event.Context.CorrelationId,
-            context.Changeset);
+        await StoreChangeset(projection, context);
         return true;
+    }
+
+    /// <summary>
+    /// Stores the changeset for debugging. The read model is already written, so a failure here must not fail the event:
+    /// delivering it again would apply its changes a second time.
+    /// </summary>
+    /// <param name="projection">The projection being handled.</param>
+    /// <param name="context">The event context holding the changeset.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task StoreChangeset(IProjection projection, ProjectionEventContext context)
+    {
+        try
+        {
+            await _changesetStorage.Save(
+                _changesetContainer ?? projection.ReadModel.ContainerName,
+                context.Key,
+                context.Event.Context.EventType,
+                context.Event.Context.SequenceNumber,
+                context.Event.Context.CorrelationId,
+                context.Changeset);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The warning names the projection, the event and the type of the failure only.
+            _logger.StoringChangesetFailed(projection.Identifier, context.Event.Context.SequenceNumber, exception.GetType().FullName ?? exception.GetType().Name);
+        }
     }
 
     /// <summary>

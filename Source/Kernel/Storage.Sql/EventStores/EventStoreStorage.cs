@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.Captures;
 using Cratis.Chronicle.Storage.Events.Constraints;
 using Cratis.Chronicle.Storage.EventSequences.Mutations;
@@ -24,6 +25,7 @@ using Cratis.Types;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores;
 
@@ -38,6 +40,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores;
 /// <param name="converter">The schema-aware content converter.</param>
 /// <param name="loggerFactory">Optional <see cref="ILoggerFactory"/> used for logging inside the storages.</param>
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
+/// <param name="options">The <see cref="ChronicleOptions"/> that say whether changesets are stored; they are not when omitted.</param>
 public class EventStoreStorage(
     EventStoreName eventStore,
     IDatabase database,
@@ -46,7 +49,8 @@ public class EventStoreStorage(
     JsonSerializerOptions jsonSerializerOptions,
     Json.IExpandoObjectConverter converter,
     ILoggerFactory? loggerFactory = null,
-    IEventSequenceMutationDigestKeys? mutationDigestKeys = null) : IEventStoreStorage, IHaveNamespaceIncarnations
+    IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
+    IOptions<ChronicleOptions>? options = null) : IEventStoreStorage, IHaveNamespaceIncarnations
 {
     readonly Occurrences.OccurrencesStorage<EventStoreDbContext> _occurrences = new(() => database.EventStore(eventStore), database);
 
@@ -217,7 +221,8 @@ public class EventStoreStorage(
             EventTypes,
             converter,
             mutationDigestKeys,
-            (eventSequenceId, eventSequence) => Chronicle.Storage.EventSequences.Branches.BranchEventSequences.For(@namespace, eventSequenceId, eventSequence, () => this));
+            (eventSequenceId, eventSequence) => Chronicle.Storage.EventSequences.Branches.BranchEventSequences.For(@namespace, eventSequenceId, eventSequence, () => this),
+            options);
 
     /// <inheritdoc/>
     public INamespaceMarkerStorage GetNamespaceMarker(EventStoreNamespaceName @namespace) =>
