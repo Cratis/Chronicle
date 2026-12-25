@@ -69,6 +69,8 @@ When the source event store is created, the subscription attaches to it and deli
 
 If the warning stays after the source application has started, compare the source name in the subscription with the name of the event store. For a misspelled name, register the subscription again with the right one. Use the exact name, including upper and lower case: a source whose name differs only in case is not reported as missing, but events may not be delivered.
 
+Correcting the casing moves delivery to another inbox, for example from `inbox-orders` to `inbox-Orders`. Events that were already forwarded stay in the old inbox. A subscription that keeps its ID continues from its saved progress in the source event store, or starts at the beginning of the retained outbox when it has none there. An [implicit subscription](implicit-subscriptions) uses the source name as its ID, so correcting the name creates a new subscription, which starts at the beginning. The old one stays until you [remove it](#removing-a-subscription).
+
 Pinned generations are checked against the source when you register, so a subscription registered with `WithGenerationDelivery(EventGenerationDelivery.Pinned)` is refused until the source event store exists. The refusal reports an event type generation that is not registered; it does not say that the source is missing.
 
 ## Pin the Generation Your Application Understands
