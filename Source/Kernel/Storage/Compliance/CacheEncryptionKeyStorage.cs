@@ -104,20 +104,6 @@ public class CacheEncryptionKeyStorage(
         }
     }
 
-    /// <summary>
-    /// Loads the latest key into the cache before anyone has asked for it.
-    /// </summary>
-    /// <param name="eventStore">The event store.</param>
-    /// <param name="eventStoreNamespace">The namespace.</param>
-    /// <param name="identifier">The identifier.</param>
-    /// <returns>Awaitable task.</returns>
-    /// <remarks>
-    /// A missing key is not remembered. It may be created on another silo right after this, and a value written with it
-    /// must not be treated as unreadable because of a load that nobody needed.
-    /// </remarks>
-    internal Task LoadLatestAhead(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
-        LoadLatest(eventStore, eventStoreNamespace, identifier, rememberAbsence: false);
-
     /// <inheritdoc/>
     public Task<EncryptionKeyErasureRequest?> GetErasureRequestFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, string requestId) =>
         actualKeyStore.GetErasureRequestFor(eventStore, eventStoreNamespace, identifier, requestId);
@@ -434,6 +420,20 @@ public class CacheEncryptionKeyStorage(
             }
         }
     }
+
+    /// <summary>
+    /// Loads the latest key into the cache before anyone has asked for it.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="identifier">The identifier.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// A missing key is not remembered. It may be created on another silo right after this, and a value written with it
+    /// must not be treated as unreadable because of a load that nobody needed.
+    /// </remarks>
+    internal Task LoadLatestAhead(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        LoadLatest(eventStore, eventStoreNamespace, identifier, rememberAbsence: false);
 
     static bool IsLatest(EncryptionKeyRevision? revision) => revision is null || revision == EncryptionKeyRevision.Latest;
 

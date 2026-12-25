@@ -90,21 +90,6 @@ public static class ReleaseKeys
         return ShowsErasure(fence) ? fence : null;
     }
 
-    /// <summary>Read the fence again, unless this operation has already done so and that read is still fresh.</summary>
-    /// <param name="storage">The key store.</param>
-    /// <param name="address">The key identity.</param>
-    /// <returns>The authoritative erasure fence now.</returns>
-    /// <remarks>
-    /// Use it when a key turns out to be missing. The person may have been erased after the fence was read, and the
-    /// earlier read would then make an erasure look like a key that was lost. Many values can miss the same key, so
-    /// they share one new read.
-    /// </remarks>
-    internal static Task<EncryptionKeyErasure?> RefreshErasureForRelease(IEncryptionKeyStorage storage, (EventStoreName EventStore, EventStoreNamespaceName Namespace, EncryptionKeyIdentifier Identifier) address)
-    {
-        _current.Value?.Memo.ReadAgain(new(storage, address.EventStore, address.Namespace, address.Identifier));
-        return GetErasureForRelease(storage, address.EventStore, address.Namespace, address.Identifier);
-    }
-
     /// <summary>Revalidate all material immediately before the synchronous hand-off.</summary>
     /// <typeparam name="T">The released result.</typeparam>
     /// <param name="handoff">The synchronous hand-off, with no intervening await.</param>
@@ -149,6 +134,21 @@ public static class ReleaseKeys
     public static void Track(IEncryptionKeyStorage storage, (EventStoreName EventStore, EventStoreNamespaceName Namespace, EncryptionKeyIdentifier Identifier) address, EncryptionKeyAtRevision pair)
     {
         _current.Value?.Use(new(storage, address.EventStore, address.Namespace, address.Identifier), pair);
+    }
+
+    /// <summary>Read the fence again, unless this operation has already done so and that read is still fresh.</summary>
+    /// <param name="storage">The key store.</param>
+    /// <param name="address">The key identity.</param>
+    /// <returns>The authoritative erasure fence now.</returns>
+    /// <remarks>
+    /// Use it when a key turns out to be missing. The person may have been erased after the fence was read, and the
+    /// earlier read would then make an erasure look like a key that was lost. Many values can miss the same key, so
+    /// they share one new read.
+    /// </remarks>
+    internal static Task<EncryptionKeyErasure?> RefreshErasureForRelease(IEncryptionKeyStorage storage, (EventStoreName EventStore, EventStoreNamespaceName Namespace, EncryptionKeyIdentifier Identifier) address)
+    {
+        _current.Value?.Memo.ReadAgain(new(storage, address.EventStore, address.Namespace, address.Identifier));
+        return GetErasureForRelease(storage, address.EventStore, address.Namespace, address.Identifier);
     }
 
     /// <summary>
