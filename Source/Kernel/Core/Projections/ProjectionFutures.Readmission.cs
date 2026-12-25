@@ -176,7 +176,7 @@ public partial class ProjectionFutures
             {
                 case InlineFutureOutcome.Redacted:
                     await persisted.Remove(projectionId, future.Id);
-                    LeaveParked(1);
+                    _parkedCount--;
                     _logger.RemovedRedactedFuture(future.Id, sequenceNumber);
                     return (null, true);
 
@@ -238,7 +238,7 @@ public partial class ProjectionFutures
                 Index(pending);
             }
 
-            LeaveParked(affected);
+            _parkedCount -= affected;
             _version++;
         }
         else

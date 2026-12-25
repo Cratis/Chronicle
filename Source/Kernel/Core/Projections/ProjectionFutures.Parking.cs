@@ -272,41 +272,12 @@ public partial class ProjectionFutures
             await persisted.Remove(MetricsKey.ProjectionId, futureId);
 
             // The future can have been neither pending nor parked, so storage tells whether one left.
-            var count = await persisted.CountParked(MetricsKey.ProjectionId);
-            if (count < _parkedCount)
-            {
-                LeaveParked(_parkedCount - count);
-            }
-            else
-            {
-                HoldParkedCount(count);
-            }
+            await RefreshParkedCount();
         }
-    }
-
-    /// <summary>
-    /// Records that futures are no longer parked. The later ones move forward, so the erasure check moves back to not pass over any.
-    /// </summary>
-    /// <param name="count">The number of futures that left.</param>
-    void LeaveParked(int count)
-    {
-        _parkedCount -= count;
-        _erasureCheckPosition = Math.Max(0, _erasureCheckPosition - count);
     }
 
     async Task RefreshParkedCount() =>
-        HoldParkedCount(Persisted is { } persisted ? await persisted.CountParked(MetricsKey.ProjectionId) : 0);
-
-    void HoldParkedCount(int count)
-    {
-        if (count != _parkedCount)
-        {
-            // Something else changed the parked futures. Starting over at every refresh instead could keep the check from ever finishing.
-            _erasureCheckPosition = 0;
-        }
-
-        _parkedCount = count;
-    }
+        _parkedCount = Persisted is { } persisted ? await persisted.CountParked(MetricsKey.ProjectionId) : 0;
 
     async Task TryReconcileFutures()
     {
@@ -315,7 +286,6 @@ public partial class ProjectionFutures
         {
             var pending = await Persisted!.GetForProjection(key.ProjectionId);
             await RefreshParkedCount();
-            _erasureCheckPosition = 0;
             State = new() { Futures = pending.Select(future => WithKeyContext(future, key)).ToList() };
             EnsureIndexes();
             _version++;

@@ -33,7 +33,7 @@ internal static partial class ProjectionFuturesLogging
     [LoggerMessage(LogLevel.Information, "Removed the content of parked future {FutureId} at sequence number {SequenceNumber} because its subject was erased")]
     internal static partial void StrippedErasedFuture(this ILogger<ProjectionFutures> logger, ProjectionFutureId futureId, EventSequenceNumber sequenceNumber);
 
-    [LoggerMessage(LogLevel.Warning, "Could not read the parked futures to check for erased subjects ({FailureType}). The next activation checks them")]
+    [LoggerMessage(LogLevel.Warning, "Could not read the parked futures to check for erased subjects ({FailureType}). The check is tried again until it can read them")]
     internal static partial void FailedCheckingErasure(this ILogger<ProjectionFutures> logger, string failureType);
 
     [LoggerMessage(LogLevel.Warning, "Failed to remove future {FutureId} at sequence number {SequenceNumber} for projection {ProjectionId}; it is from an event sequence the projection no longer reads ({FailureType})")]
