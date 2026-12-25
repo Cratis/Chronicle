@@ -185,6 +185,22 @@ public partial class Observer
     bool RetryReadsFrom(Key partition, EventSequenceNumber first) =>
         Failures.TryGet(partition, out var failure) && RetryStartOf(failure) is { IsActualValue: true } start && first >= start;
 
+    /// <summary>
+    /// Queues what is held back for the failed partitions, for when their failures are cleared without the retry that would have read it.
+    /// </summary>
+    /// <remarks>
+    /// The cursor may have moved past these events while the retry owned them. It is moved back in the same write that precedes the
+    /// removal of the failures, so a restart or a catch-up that starts before the repair reads them as well.
+    /// </remarks>
+    void QueueHeldBackDeliveriesOfFailedPartitions()
+    {
+        foreach (var (partition, range) in _heldBackDeliveries.Where(_ => Failures.IsFailed(_.Key)))
+        {
+            QueueMissedDelivery(partition, range.First);
+            RewindCursorTo(range.First);
+        }
+    }
+
     void QueueUnownedHeldBackDeliveries()
     {
         foreach (var (partition, range) in _heldBackDeliveries.Where(_ => !PartitionHasPendingWork(_.Key)))
