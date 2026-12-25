@@ -12,6 +12,7 @@ using Cratis.Types;
 using KernelCompliance = KernelCore::Cratis.Chronicle.Compliance;
 using KernelEvents = KernelCore::Cratis.Chronicle.Events;
 using KernelGDPR = KernelCore::Cratis.Chronicle.Compliance.GDPR;
+using KernelMigrations = KernelCore::Cratis.Chronicle.EventSequences.Migrations;
 using KernelProtectedValues = KernelCore::Cratis.Chronicle.ProtectedValues;
 using KernelReadModels = KernelCore::Cratis.Chronicle.ReadModels;
 using KernelSchemas = KernelCore::Cratis.Chronicle.Schemas;
@@ -86,6 +87,19 @@ internal sealed class InProcessCompliance
     /// <param name="storage">The storage used to resolve effective protection schemas.</param>
     /// <returns>A new <see cref="KernelEvents::EventCompliance"/> over the shared manager.</returns>
     public KernelEvents::EventCompliance CreateEventCompliance(Storage.IStorage storage) => new(Manager, _expandoObjectConverter, new KernelCore::Cratis.Chronicle.EventTypes.EventTypeSchemaCache(storage));
+
+    /// <summary>
+    /// Creates the <see cref="KernelEvents::EventGenerationRelease"/> that releases events for reducers with pinned generations.
+    /// </summary>
+    /// <param name="storage">The storage used to resolve event types and their migrations.</param>
+    /// <returns>A new <see cref="KernelEvents::EventGenerationRelease"/> over the shared manager.</returns>
+    public KernelEvents::EventGenerationRelease CreateEventGenerationRelease(Storage.IStorage storage) => new(
+        storage,
+        CreateEventCompliance(storage),
+        new KernelMigrations::EventTypeMigrations(storage, _expandoObjectConverter),
+        Manager,
+        _expandoObjectConverter,
+        new KernelCore::Cratis.Chronicle.EventTypes.EventTypeSchemaCache(storage));
 
     /// <summary>
     /// Creates the <see cref="KernelReadModels::ReadModelsCompliance"/> that applies and releases read model content.

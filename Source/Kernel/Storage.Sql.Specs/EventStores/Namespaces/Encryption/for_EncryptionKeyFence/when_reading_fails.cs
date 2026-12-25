@@ -70,7 +70,7 @@ public class when_reading_fails() : for_EncryptionKeyStorage.given.a_key_store(S
         return failure is EncryptionKeyFenceUnavailable { IsTemporary: true };
     }
 
-    Task ReadExternalFence() => ((IEncryptionKeyFence)_harness.Storage).ReadFor(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, "subject");
+    Task ReadExternalFence() => _harness.Storage.ReadFor(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, "subject");
 
     sealed class FailingReads(Exception failure) : DbCommandInterceptor
     {
