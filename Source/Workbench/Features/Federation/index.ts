@@ -12,6 +12,7 @@ export * from './CreateFederationEnrollment';
 export * from './CurrentEnrollmentStatus';
 export * from './FederatedEvent';
 export * from './FederatedEventBatch';
+export * from './FederatedNamedTag';
 export * from './FederationBinding';
 export * from './FederationDirection';
 export * from './FederationEnrollment';

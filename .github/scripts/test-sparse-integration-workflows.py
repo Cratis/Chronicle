@@ -144,24 +144,27 @@ class SparseIntegrationWorkflows(unittest.TestCase):
                 self.assertEqual(job_id + "-${{ " + EFFECTIVE_LABEL + " }}", job["name"])
 
     def test_effective_label_preserves_evidence_names_and_job_eligibility(self):
-        for (action, label), carries_label, same_repo, cancelled, mode in product(
+        for (action, label), carries_label, same_repo, cancelled, mode, ci_changed in product(
                 (("labeled", "run-integration"), ("labeled", "patch"), ("synchronize", ""), ("reopened", "")),
-                (False, True), (False, True), (False, True), ("full", "selected", "skip")):
+                (False, True), (False, True), (False, True), ("full", "selected", "skip"), ("true", "false")):
             with self.subTest(action=action, label=label, carries_label=carries_label,
-                              same_repo=same_repo, cancelled=cancelled, mode=mode):
+                              same_repo=same_repo, cancelled=cancelled, mode=mode, ci_changed=ci_changed):
                 bindings = {"github.event.action": action, "github.event.label.name": label,
                             "contains(github.event.pull_request.labels.*.name, 'run-integration')": carries_label,
                             "github.event.pull_request.head.repo.full_name == github.repository": same_repo,
                             "needs.requested-detect-hot-core.outputs.mode": mode,
+                            "needs.requested-detect-hot-core.outputs.ci_changed": ci_changed,
                             "cancelled()": cancelled}
                 expected = label if action == "labeled" else "run-integration" if carries_label else "none"
                 self.assertEqual(expected, evaluate_boolean_condition(EFFECTIVE_LABEL, bindings))
                 for job_id, job in self.requested["jobs"].items():
                     expression = job["if"].removeprefix("${{").removesuffix("}}").strip()
                     # A carried-forward push (selection mode `skip`) keeps the matrix job from running; the gate still reports.
+                    # A fork is detected like any other pull request and runs the matrix unless it changes .github.
+                    runs_matrix = (same_repo or ci_changed != "true") and mode != "skip"
                     eligible = expected == "run-integration" and (
                         not cancelled if job_id == "hot-core-gate-requested"
-                        else same_repo and (mode != "skip" if job_id == "requested-integration" else True))
+                        else runs_matrix if job_id == "requested-integration" else True)
                     self.assertEqual(eligible, evaluate_boolean_condition(expression, bindings))
                     self.assertEqual(job_id + "-" + expected,
                                      job["name"].replace("${{ " + EFFECTIVE_LABEL + " }}", expected))
@@ -221,7 +224,7 @@ class SparseIntegrationWorkflows(unittest.TestCase):
                          set(jobs["hot-core-gate-requested"]["needs"]))
         for job in ("dotnet-build-development-requested", "integration", "integration-api", "mongodb", "neo4j"):
             self.assertIn("inputs.integration_requested", self.build["jobs"][job]["if"])
-        for name in ("Build development Docker image", "Push development Docker image"):
+        for name in ("Build development Docker image", "Save development Docker image", "Upload development Docker image"):
             step = next(step for step in self.build["jobs"]["dotnet-build"]["steps"] if step.get("name") == name)
             self.assertIn("inputs.integration_requested", step["if"])
 
@@ -238,9 +241,10 @@ class SparseIntegrationWorkflows(unittest.TestCase):
                          gate["env"]["ALL_PROVIDERS"])
         self.assertIn('if [ "$ALL_PROVIDERS" != "true" ]', gate["run"])
 
-    def test_called_workflow_can_push_the_image_and_forwards_secrets_to_shards(self):
+    def test_called_workflow_pushes_nothing_and_forwards_secrets_to_shards(self):
         build = self.requested["jobs"]["requested-integration"]
-        self.assertEqual("write", build["permissions"]["packages"])
+        self.assertEqual("read", build["permissions"]["packages"])
+        self.assertEqual("read", self.build["jobs"]["dotnet-build"]["permissions"]["packages"])
         self.assertEqual("inherit", build["secrets"])
         self.assertEqual("inherit", self.build["jobs"]["integration"]["secrets"])
         self.assertEqual("read", self.build["jobs"]["integration"]["permissions"]["packages"])
@@ -258,17 +262,53 @@ class SparseIntegrationWorkflows(unittest.TestCase):
         self.assertGreater(steps.index(smoke), next(index for index, step in enumerate(steps)
                                                    if step.get("name") == "Extract Release build output"))
 
-    def test_fork_request_is_skipped_with_a_notice_not_a_build_failure(self):
+    def test_fork_request_runs_unless_it_changes_the_ci_definitions(self):
         jobs = self.requested["jobs"]
-        for job in ("requested-integration", "requested-detect-hot-core"):
-            self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", jobs[job]["if"])
+        # Detection runs for every pull request. The matrix runs for a fork unless the fork changes .github.
+        self.assertNotIn("head.repo.full_name", jobs["requested-detect-hot-core"]["if"])
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository || "
+                      "needs.requested-detect-hot-core.outputs.ci_changed != 'true'", jobs["requested-integration"]["if"])
+        self.assertEqual("${{ steps.ci.outputs.changed }}", jobs["requested-detect-hot-core"]["outputs"]["ci_changed"])
+        ci = next(step for step in jobs["requested-detect-hot-core"]["steps"]
+                  if step.get("name") == "Detect changes to the CI definitions")
+        self.assertIn('git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- .github', ci["run"])
         gate = jobs["hot-core-gate-requested"]["steps"][0]
         self.assertEqual("${{ github.event.pull_request.head.repo.full_name != github.repository }}",
                          gate["env"]["FORK"])
-        self.assertLess(gate["run"].index('if [ "$FORK" = "true" ]'),
+        self.assertEqual("${{ needs.requested-detect-hot-core.outputs.ci_changed }}", gate["env"]["CI_CHANGED"])
+        # Anything but an explicit "false" keeps a fork out, and the check comes before the evidence is read.
+        self.assertLess(gate["run"].index('if [ "$FORK" = "true" ] && [ "$CI_CHANGED" != "false" ]'),
                         gate["run"].index('if [ "$DETECT" != "success" ]'))
-        self.assertIn("::notice title=Integration unavailable for fork PR", gate["run"])
+        self.assertIn("::notice title=Integration not accepted for this fork PR", gate["run"])
         self.assertNotIn("pull_request_target", self.requested["on"])
+
+    def test_the_gate_runs_a_fork_but_keeps_one_that_changes_the_ci_definitions_out(self):
+        gate_jobs = self.hot_core["jobs"]
+        self.assertNotIn("head.repo.full_name", gate_jobs["requested"]["if"])
+        self.assertEqual("${{ steps.ci.outputs.changed }}", gate_jobs["detect"]["outputs"]["ci-changed"])
+        decide = next(step for step in gate_jobs["hot-core-gate"]["steps"] if step.get("name") == "Decide")
+        self.assertEqual("${{ needs.detect.outputs.ci-changed }}", decide["env"]["CI_CHANGED"])
+
+    def test_the_image_travels_as_an_artifact_so_a_read_only_token_runs_the_matrix(self):
+        # A pull request from a fork has a read-only token: nothing on the path it takes may push or log in to the
+        # registry, and every shard that starts the kernel image loads it from the run instead of pulling it.
+        for name in ("dotnet-build.yml", "hot-core-gate.yml", "integration.yml", "requested-integration.yml"):
+            text = (WORKFLOWS / name).read_text(encoding="utf-8")
+            with self.subTest(workflow=name):
+                self.assertNotIn("packages: write", text)
+                self.assertNotIn("docker push", text)
+        self.assertEqual("${{ needs.dotnet-build.outputs.chronicle-image-artifact }}",
+                         self.build["jobs"]["integration"]["with"]["chronicle-image-artifact"])
+        self.assertEqual("${{ needs.build.outputs.chronicle-image-artifact }}",
+                         self.hot_core["jobs"]["full-out-of-process-matrix"]["with"]["chronicle-image-artifact"])
+        for job in ("client-integration-specs", "sql-clustering-integration-specs"):
+            steps = self.integration["jobs"][job]["steps"]
+            download = next(step for step in steps if step.get("name") == "Download Chronicle image")
+            load = next(step for step in steps if step.get("name") == "Load Chronicle image")
+            with self.subTest(job=job):
+                self.assertEqual("${{ inputs.chronicle-image-artifact }}", download["with"]["name"])
+                self.assertIn("docker load", load["run"])
+                self.assertLess(steps.index(download), steps.index(load))
 
     def test_hot_core_summary_spec_runs_in_ci(self):
         step = next(step for step in self.hot_core["jobs"]["detect"]["steps"]
@@ -412,12 +452,13 @@ class SparseIntegrationWorkflows(unittest.TestCase):
         self.assertEqual("./.github/workflows/requested-integration.yml", called["uses"])
         self.assertEqual("inherit", called["secrets"])
         self.assertEqual(own["permissions"], called["permissions"])
-        self.assertEqual({"contents": "read", "packages": "write", "issues": "read", "actions": "read"},
+        self.assertEqual({"contents": "read", "packages": "read", "issues": "read", "actions": "read"},
                          called["permissions"])
         for guard in ("github.event_name == 'pull_request'",
-                      "github.event.pull_request.head.repo.full_name == github.repository",
                       "contains(github.event.pull_request.labels.*.name, 'run-integration')"):
             self.assertIn(guard, called["if"])
+        # A pull request from a fork is called like any other: the image is an artifact, so no write is needed.
+        self.assertNotIn("head.repo.full_name", called["if"])
         self.assertIn("requested", self.hot_core["jobs"]["hot-core-gate"]["needs"])
         step = next(step for step in self.hot_core["jobs"]["hot-core-gate"]["steps"] if step.get("name") == "Decide")
         for name, value in (("REQUESTED", "result"), ("REQUESTED_PROVEN", "outputs.proven"),
@@ -1098,7 +1139,10 @@ class IntegrationSingleBuildContracts(unittest.TestCase):
         self.assertIn("Source/Clients/DotNET/bin/Release/net11.0/Cratis.Chronicle.dll", stamp["run"])
         for step in steps:
             if step.get("uses") == "actions/download-artifact@v8":
-                self.assertEqual("${{ inputs.build-output-artifact }}-sqlclustering", step["with"]["name"])
+                # The saved kernel image is the only other artifact this lane reads.
+                expected = ("${{ inputs.chronicle-image-artifact }}" if step["name"] == "Download Chronicle image"
+                            else "${{ inputs.build-output-artifact }}-sqlclustering")
+                self.assertEqual(expected, step["with"]["name"])
             self.assertNotRegex(step.get("run", ""), r'BUILD_OUTPUT_ARTIFACT\}\.tar')
 
     def test_restore_and_coverage_tool_restore_run_together_and_fail_closed(self):

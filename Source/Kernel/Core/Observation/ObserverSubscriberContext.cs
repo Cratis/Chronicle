@@ -52,6 +52,12 @@ public record ObserverSubscriberContext([Id(0)] object? Metadata)
     public TimeSpan? HandlingBudget { get; init; }
 
     /// <summary>
+    /// Gets the partition rebuild the delivery belongs to, or null for every other delivery.
+    /// </summary>
+    [Id(7)]
+    public PartitionRebuildDelivery? Rebuild { get; init; }
+
+    /// <summary>
     /// Gets how long is left before the caller stops accepting a result.
     /// </summary>
     /// <param name="clock">The clock.</param>

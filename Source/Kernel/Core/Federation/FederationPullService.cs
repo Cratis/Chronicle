@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Configuration;
@@ -24,8 +25,11 @@ namespace Cratis.Chronicle.Federation;
 /// answer so nothing about what exists can be learned.
 /// <para>
 /// An event is delivered only when its event type is registered as public in the producer event store, is permitted by the
-/// grant, and is wanted by the consumer. Event types whose schema carries protected personal data (PII, encrypted
-/// properties) are never forwarded, whatever the grant says; they are counted, never their content.
+/// grant, is addressed to one of the audiences the grant is limited to (when it is limited), and is wanted by the consumer.
+/// Event types whose schema carries protected personal data (PII, encrypted properties) are skipped, counted and never
+/// forwarded, unless the grant lists the event type as one that may carry protected values. Then the values are released
+/// (decrypted) with the subject key of the producer and travel over the mutually authenticated link, and the consumer
+/// protects them again under its own key for the same subject, so each side erases independently.
 /// </para>
 /// </remarks>
 /// <param name="caller">The <see cref="IFederationCaller"/> giving the presented client certificate.</param>
@@ -34,6 +38,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="status">The <see cref="IFederationStatus"/> to record on.</param>
 /// <param name="storage">The <see cref="IStorage"/> to read the outbox and event types from.</param>
 /// <param name="expandoObjectConverter">The <see cref="IExpandoObjectConverter"/> for turning event content into JSON.</param>
+/// <param name="schemaMetadataManager">The <see cref="IJsonSchemaMetadataManager"/> releasing protected values of event types a grant opts in.</param>
 /// <param name="rateLimiter">The <see cref="FederationRateLimiter"/>.</param>
 /// <param name="metrics">The <see cref="FederationMetrics"/>.</param>
 /// <param name="options">The <see cref="IOptions{TOptions}"/> of <see cref="ChronicleOptions"/>.</param>
@@ -46,6 +51,7 @@ public class FederationPullService(
     IFederationStatus status,
     IStorage storage,
     IExpandoObjectConverter expandoObjectConverter,
+    IJsonSchemaMetadataManager schemaMetadataManager,
     FederationRateLimiter rateLimiter,
     FederationMetrics metrics,
     IOptions<ChronicleOptions> options,
@@ -156,6 +162,7 @@ public class FederationPullService(
 
         var decisions = new Dictionary<EventType, EventTypeDecision>();
         var skippedProtected = new Dictionary<string, int>(StringComparer.Ordinal);
+        var forwardedProtected = new Dictionary<string, int>(StringComparer.Ordinal);
         var delivered = new List<FederatedEvent>();
         var bytes = 0L;
         var next = end + 1;
@@ -180,16 +187,38 @@ public class FederationPullService(
 
                 if (decision.Schema is null)
                 {
-                    if (decision.IsProtected)
-                    {
-                        var id = @event.Context.EventType.Id.Value;
-                        skippedProtected[id] = skippedProtected.GetValueOrDefault(id) + 1;
-                    }
-
                     continue;
                 }
 
-                var content = expandoObjectConverter.ToJsonObject(@event.Content, decision.Schema).ToJsonString();
+                // Only a grant that covers the audience the event is addressed to may deliver it.
+                var covering = decision.Grants.Where(_ => _.PermitsAudience(@event.Context.NamedTags)).ToArray();
+                if (covering.Length == 0)
+                {
+                    continue;
+                }
+
+                var typeId = @event.Context.EventType.Id;
+                if (decision.HasProtectedValues && !covering.Any(_ => _.PermitsProtected(typeId)))
+                {
+                    skippedProtected[typeId.Value] = skippedProtected.GetValueOrDefault(typeId.Value) + 1;
+                    continue;
+                }
+
+                var json = expandoObjectConverter.ToJsonObject(@event.Content, decision.Schema);
+                var released = false;
+                if (decision.HasProtectedValues)
+                {
+                    var subject = @event.Context.Subject is { IsSet: true } ? @event.Context.Subject.Value : @event.Context.EventSourceId.Value;
+                    json = await schemaMetadataManager.Release(
+                        new EventStoreName(eventStore),
+                        new EventStoreNamespaceName(@namespace),
+                        decision.Schema,
+                        subject,
+                        json);
+                    released = true;
+                }
+
+                var content = json.ToJsonString();
                 var size = Encoding.UTF8.GetByteCount(content);
                 if (delivered.Count > 0 && bytes + size > MaxBatchBytes)
                 {
@@ -200,6 +229,10 @@ public class FederationPullService(
 
                 delivered.Add(ToFederatedEvent(@event, content));
                 bytes += size;
+                if (released)
+                {
+                    forwardedProtected[typeId.Value] = forwardedProtected.GetValueOrDefault(typeId.Value) + 1;
+                }
 
                 if (delivered.Count >= pageSize)
                 {
@@ -217,6 +250,16 @@ public class FederationPullService(
             foreach (var (id, count) in skippedProtected)
             {
                 logger.SkippedProtected(count, id, linkId);
+            }
+        }
+
+        var forwarded = forwardedProtected.Values.Sum();
+        if (forwarded > 0)
+        {
+            metrics.ForwardedProtected(linkId, forwarded);
+            foreach (var (id, count) in forwardedProtected)
+            {
+                logger.ForwardedProtected(count, id, linkId);
             }
         }
 
@@ -257,9 +300,13 @@ public class FederationPullService(
     }
 
     static FederationGrant ToGrant(FederationGrantState state) =>
-        new(state.AllPublic, state.EventTypes.Select(_ => new EventTypeId(_)).ToHashSet());
+        new(
+            state.AllPublic,
+            state.EventTypes.Select(_ => new EventTypeId(_)).ToHashSet(),
+            state.Audiences ?? [],
+            (state.ProtectedEventTypes ?? []).Select(_ => new EventTypeId(_)).ToHashSet());
 
-    static FederatedEvent ToFederatedEvent(Concepts.Events.AppendedEvent @event, string content)
+    static FederatedEvent ToFederatedEvent(AppendedEvent @event, string content)
     {
         var context = @event.Context;
         return new FederatedEvent(
@@ -274,7 +321,8 @@ public class FederationPullService(
             context.CorrelationId.Value.ToString(),
             context.Subject is { IsSet: true } ? context.Subject.Value : string.Empty,
             content,
-            context.Tags.Select(_ => _.Value).ToArray());
+            [.. context.Tags.Select(_ => _.Value)],
+            [.. context.NamedTags.Select(_ => new FederatedNamedTag(_.Name.Value, _.Value))]);
     }
 
     static FederatedEventBatch Empty(string status, string originEventStore, ulong next, ulong tail) =>
@@ -306,11 +354,15 @@ public class FederationPullService(
             return null;
         }
 
-        var grant = new FederationGrant(entry.AllPublic, entry.EventTypes.Select(_ => new EventTypeId(_)).ToHashSet());
+        var grant = new FederationGrant(
+            entry.AllPublic,
+            entry.EventTypes.Select(_ => new EventTypeId(_)).ToHashSet(),
+            entry.Audiences ?? [],
+            (entry.ProtectedEventTypes ?? []).Select(_ => new EventTypeId(_)).ToHashSet());
         return new($"subject:{admission.Subject}", entry.EventStore, entry.Namespace, grant);
     }
 
-    async Task<EventTypeDecision> Decide(Storage.IEventStoreStorage eventStoreStorage, EventType eventType, IReadOnlyList<FederationGrant> grants)
+    async Task<EventTypeDecision> Decide(IEventStoreStorage eventStoreStorage, EventType eventType, IReadOnlyList<FederationGrant> grants)
     {
         var eventTypes = eventStoreStorage.EventTypes;
         if (!await eventTypes.HasFor(eventType.Id, eventType.Generation))
@@ -319,14 +371,15 @@ public class FederationPullService(
         }
 
         var schema = await eventTypes.GetFor(eventType.Id, eventType.Generation);
-        if (!grants.Any(_ => _.Permits(eventType.Id, schema.Visibility)))
+        var permitting = grants.Where(_ => _.Permits(eventType.Id, schema.Visibility)).ToArray();
+        if (permitting.Length == 0)
         {
             return EventTypeDecision.NotPermitted;
         }
 
-        // Protected personal data (PII, encrypted properties) is never federated, whatever the grant says. The
-        // consumer is another event store with its own compliance regime, and the keys that decrypt stay here.
-        return schema.Schema.HasComplianceMetadata() ? EventTypeDecision.Withheld : new EventTypeDecision(schema.Schema, false);
+        // Protected personal data (PII, encrypted properties) crosses only when a grant lists the event type as one that may carry it.
+        // Which event it is, and so which grants cover its audience, is decided per event.
+        return new EventTypeDecision(schema.Schema, schema.Schema.HasComplianceMetadata(), permitting);
     }
 
     FederatedEventBatch Denied(string linkId, string reason, ulong fromSequenceNumber)
@@ -338,10 +391,8 @@ public class FederationPullService(
 
     sealed record HostedTarget(string LinkId, string EventStore, string Namespace, FederationGrant Grant);
 
-    sealed record EventTypeDecision(JsonSchema? Schema, bool IsProtected)
+    sealed record EventTypeDecision(JsonSchema? Schema, bool HasProtectedValues, IReadOnlyList<FederationGrant> Grants)
     {
-        public static EventTypeDecision NotPermitted { get; } = new(null, false);
-
-        public static EventTypeDecision Withheld { get; } = new(null, true);
+        public static EventTypeDecision NotPermitted { get; } = new(null, false, []);
     }
 }
