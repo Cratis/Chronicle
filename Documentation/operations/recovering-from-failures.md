@@ -71,6 +71,8 @@ This requires that:
 
 If a condition is not met, the replay applies the events to the stored read model instead: wrong values can remain, and events can be applied twice. Chronicle then logs the warning `The read model of partition <partition> was not corrected by the replay`, with the reason. Replay the whole observer to correct it.
 
+If the partition failed because its catch-up or replay stopped, starting the replay adds an entry to the history of the failure. Only that replay, or one started later, can then clear the failure.
+
 Replaying one partition of a projection does not rebuild its read model.
 
 ### Replay and side effects

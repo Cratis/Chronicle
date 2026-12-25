@@ -144,8 +144,8 @@ public partial class Observer
         }
 
         ForgetPartitionReplayRetryStarts(partition);
-        _partitionReplayJobs.Remove(partition);
-        await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, jobId, replayedWildcard);
+        var isTrackedReplay = _partitionReplayJobs.Remove(partition, out var startedJob) && jobId == startedJob;
+        await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, jobId, replayedWildcard, isTrackedReplay);
     }
 
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
@@ -301,6 +301,7 @@ public partial class Observer
     /// <param name="lastScannedEventSequenceNumber">The last event the replay read, handled or excluded by the observer's filters.</param>
     /// <param name="jobId">The job that ran the replay, when it is known.</param>
     /// <param name="replayedWildcard">Whether the completed job read with wildcard scope.</param>
+    /// <param name="isTrackedReplay">Whether the job is the replay this activation started last for the partition.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// Live delivery holds back a partition while it is replaying, so the replay marker must come down however the
@@ -308,7 +309,7 @@ public partial class Observer
     /// Events held back while it replayed are handed to catch-up from the furthest event the replay read.
     /// If no read or held-back boundary is known (including legacy jobs), catch-up falls back to the partition's start.
     /// </remarks>
-    async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false)
+    async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false, bool isTrackedReplay = false)
     {
         if (IsRetired || _removed) return;
         _countsRemovedForReplay.Remove(partition);
@@ -335,7 +336,7 @@ public partial class Observer
                 // Unless the replay replaced the read model, the failure is the only sign that it can be wrong.
                 // Replaying one partition of a projection never does.
                 if (Definition.Type == ObserverType.Projection ||
-                    !await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred, mustReplaceReadModel: true) ||
+                    !await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, FailedBeforeReplay(failedWithoutPosition, isTrackedReplay), mustReplaceReadModel: true) ||
                     !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
                 {
                     logger.PartitionNeedsReplayOfTheWholeObserver(partition);
@@ -433,6 +434,7 @@ public partial class Observer
         await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         logger.AttemptReplayPartition(partition, sequenceNumber);
+        await MarkReplayStart(partition);
 
         var eventTypeIdsToReplay = eventTypesToReplay.Select(_ => _.Id).ToHashSet();
         var handledCountsStorage = GetObserverHandledCountsStorage();

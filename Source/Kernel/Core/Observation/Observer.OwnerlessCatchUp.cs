@@ -104,10 +104,11 @@ public partial class Observer
     /// <param name="failure">The failure to check.</param>
     /// <returns>True when any attempt recorded it.</returns>
     /// <remarks>
-    /// A later attempt, such as one from a replay that failed, does not bring the missing events back.
+    /// A later attempt, such as one from a replay that failed, does not bring the missing events back. A replay start is only
+    /// recorded on such a failure, so it identifies the failure also after the original attempt was trimmed.
     /// </remarks>
     static bool HasLostItsCatchUp(FailedPartition failure) =>
-        failure.Attempts.Any(_ => _.Messages.SequenceEqual([LostCatchUpReason]) || _.Messages.SequenceEqual([InterruptedReplayReason]));
+        failure.Attempts.Any(_ => _.Messages.SequenceEqual([LostCatchUpReason]) || _.Messages.SequenceEqual([InterruptedReplayReason]) || IsReplayStartMark(_));
 
     static PartitionClaim? PartitionCatchUpClaim(ObserverState state, Key partition) =>
         state.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionCatchUp);
