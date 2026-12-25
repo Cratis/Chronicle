@@ -185,13 +185,13 @@ UTC and other zones without daylight saving are not affected, and neither are SQ
 Earlier versions could store such a key once, but a second write to it failed. Now every keyed use of it is
 refused, including the first write.
 
-A pending future save can be refused after the event's own change has already been saved
-([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
+If the refused key belongs to a waiting child event, the event's own change may already have been saved
+when the partition fails ([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
 
 To use these keys, the session needs a time zone without daylight saving, for example by adding
-`Timezone=UTC` to the sink's PostgreSQL connection string. Do not change only the zone: rows already stored
-hold the local time of the old zone and are not found under the new one. Replay every read model in that
-database that has a `DateTime` key so that its rows are stored again.
+`Timezone=UTC` to the sink's PostgreSQL connection string. Do not change only the zone: every `DateTime`
+column in rows already stored, not only the key, holds the local time of the old zone. Replay every read model
+in that database that has a `DateTime` property, so its rows are stored again.
 
 If Chronicle cannot resolve the name of the session time zone, it logs a warning and does not refuse any
 key. A second write to the same `DateTime` key then fails with a duplicate key error.
