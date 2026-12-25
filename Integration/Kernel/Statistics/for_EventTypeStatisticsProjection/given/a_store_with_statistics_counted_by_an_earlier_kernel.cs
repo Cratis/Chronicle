@@ -5,6 +5,7 @@ extern alias KernelCore;
 
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.EventStores;
+using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Kernel;
@@ -39,7 +40,7 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
 
     static readonly TimeSpan _timeout = TimeSpan.FromSeconds(60);
 
-    // Two of the default watchdog intervals, to tell a slow observer from one that never handles the events.
+    /// <summary>Two of the default watchdog intervals, to tell a slow observer from one that never handles the events.</summary>
     static readonly TimeSpan _timeForTheWatchdog = TimeSpan.FromSeconds(120);
 
     readonly string _storeName = $"statistics-{Guid.NewGuid():N}";
@@ -61,6 +62,8 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
 
     protected abstract bool UseSqlite { get; }
 
+    KernelLog Log { get; } = new();
+
     string SqliteConnectionString => $"Data Source={Path.Combine(_sqliteDirectory.Value, "chronicle.db")};Pooling=False";
 
     protected override Action<KernelConfiguration.IChronicleBuilder>? GetStorageConfigurator(string mongoServer) => builder =>
@@ -75,6 +78,10 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
         }
 
         builder.SiloBuilder.AddOutgoingGrainCallFilter(HoldReplay);
+        builder.SiloBuilder.Services.AddSingleton<ILoggerProvider>(Log);
+
+        // The host only logs errors. This rule applies to the capture alone, which picks its own levels.
+        builder.SiloBuilder.Services.Configure<LoggerFilterOptions>(options => options.Rules.Add(new LoggerFilterRule(typeof(KernelLog).FullName, null, LogLevel.Debug, null)));
     };
 
     protected override IReadOnlyDictionary<string, string?>? GetStorageHostConfiguration(string mongoServer) => UseSqlite
@@ -221,9 +228,12 @@ public abstract class a_store_with_statistics_counted_by_an_earlier_kernel(Stati
         var failed = await Services.GetRequiredService<IStorage>().GetEventStore(_storeName).GetNamespace(Tenant).FailedPartitions.GetFor(StatisticsObserver);
         var failures = failed.Partitions.Select(partition =>
             $"{partition.Partition} at {partition.LastAttempt.SequenceNumber} after {partition.Attempts.Count()} attempts: {string.Join(" | ", partition.LastAttempt.Messages)}");
+        var jobs = await Services.GetRequiredService<IGrainFactory>().GetJobsManager(_storeName, Tenant).GetAllJobs();
+        var jobDescriptions = jobs.Select(job => $"{job.Type} {job.Id} {job.Status} {job.Progress}");
         return $"State {state.RunningState} (while appending: {StateWhileAppending}), last handled {state.LastHandledEventSequenceNumber}, " +
             $"next {state.NextEventSequenceNumber}, tail {state.TailEventSequenceNumber}, counted {await Count()}, before {CountBeforeUpgrade}. " +
-            $"Failed partitions: [{string.Join("; ", failures)}]";
+            $"Failed partitions: [{string.Join("; ", failures)}]. Jobs: [{string.Join("; ", jobDescriptions)}]. " +
+            $"Kernel log:{Environment.NewLine}{string.Join(Environment.NewLine, Log.Entries)}";
     }
 
     async Task<int> Count()
