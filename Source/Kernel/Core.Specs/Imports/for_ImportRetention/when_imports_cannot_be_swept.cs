@@ -19,7 +19,7 @@ public class when_imports_cannot_be_swept : given.an_import_retention
         _grains[_cancelled].AbandonIfExpired().Returns(Task.FromException<bool>(new TaskCanceledException()));
     }
 
-    async Task Because() => _exception = await Catch.Exception(async () => await _retention.Sweep());
+    async Task Because() => _exception = await Catch.Exception(_retention.Sweep);
 
     [Fact] void should_not_fail_the_sweep() => _exception.ShouldBeNull();
     [Fact] async Task should_try_the_import_that_times_out() => await _grains[_timingOut].Received(1).AbandonIfExpired();

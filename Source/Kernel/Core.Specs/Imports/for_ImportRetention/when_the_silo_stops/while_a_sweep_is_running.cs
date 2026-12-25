@@ -30,10 +30,10 @@ public class while_a_sweep_is_running : given.an_import_retention
     async Task Because()
     {
         await StartWithTheSilo();
-        await _sweeping.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await _sweeping.Task.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System);
         var stopping = StopWithTheSilo();
         _release.SetResult(true);
-        await stopping.WaitAsync(TimeSpan.FromSeconds(30));
+        await stopping.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System);
     }
 
     [Fact] void should_not_go_on_to_the_next_import() => _swept.ShouldEqual(1);
