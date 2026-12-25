@@ -11,16 +11,16 @@ public class and_nothing_waits_for_the_partition : given.a_partition_with_its_ow
     EventSequenceNumber _cursorBefore;
     EventSequenceNumber _cursorAfterItsReport;
 
-    Task Establish() => StartObserverCatchUp();
-
-    async Task Because()
+    async Task Establish()
     {
+        await StartObserverCatchUp();
         _cursorBefore = _stateStorage.State.NextEventSequenceNumber;
         await _observer.PartitionCaughtUp(_waitingPartition, 140UL, 140UL);
         _heldAfterItsReport = IsHeld;
         _cursorAfterItsReport = _stateStorage.State.NextEventSequenceNumber;
-        await ConcludeObserverCatchUp();
     }
+
+    Task Because() => ConcludeObserverCatchUp();
 
     [Fact] void should_keep_the_hold_until_the_observer_catch_up_concludes() => _heldAfterItsReport.ShouldBeTrue();
     [Fact] void should_not_move_the_shared_cursor_for_the_partition() => _cursorAfterItsReport.ShouldEqual(_cursorBefore);

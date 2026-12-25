@@ -17,13 +17,10 @@ public class and_its_job_is_still_listed_as_running : given.a_partition_with_its
         await StartObserverCatchUp();
         _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(Catch<IImmutableList<JobState>>.Success(
             [new JobState { Id = JobId.New(), Status = JobStatus.Running, Request = request, Created = DateTimeOffset.UtcNow }]));
+        await ReportThePartition();
     }
 
-    async Task Because()
-    {
-        await ReportThePartition();
-        await ConcludeObserverCatchUp();
-    }
+    Task Because() => ConcludeObserverCatchUp();
 
     [Fact] void should_release_the_partition() => IsHeld.ShouldBeFalse();
 }

@@ -11,14 +11,11 @@ public class and_a_later_event_waits_for_the_partition : given.a_partition_with_
     {
         await StartObserverCatchUp();
         _eventsOfThePartition = [_waitingEvent, _nextEvent];
-    }
-
-    async Task Because()
-    {
         await ReportThePartition();
         _startedBeforeTheConclusion = PartitionCaughtUpFrom.Count();
-        await ConcludeObserverCatchUp();
     }
+
+    Task Because() => ConcludeObserverCatchUp();
 
     [Fact] void should_not_catch_up_the_partition_beside_the_observer_catch_up() => _startedBeforeTheConclusion.ShouldEqual(0);
     [Fact] void should_continue_after_what_its_own_catch_up_read() => PartitionCaughtUpFrom.ShouldContainOnly([_waitingEvent.Next()]);

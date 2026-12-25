@@ -42,11 +42,12 @@ public partial class Observer
     /// <remarks>
     /// The position is only kept in memory. If the activation is lost, the claim makes routing settle the partition from where its
     /// catch-up started, or record it as failed when that is not known. The shared cursor does not move, as the observer-wide
-    /// catch-up can still have events of other partitions to deliver before it.
+    /// catch-up can still have events of other partitions to deliver before it. With claims that could not be restored, the
+    /// observer-wide catch-up does not leave the partition out, so the hold would protect nothing.
     /// </remarks>
     async Task<bool> KeepHoldWhileObserverCatchesUp(Key partition, EventSequenceNumber through)
     {
-        if (!MayHaveLiveObserverCatchUp() || Failures.IsFailed(partition) || !State.CatchingUpPartitions.Contains(partition) ||
+        if (!_claimsTrusted || !MayHaveLiveObserverCatchUp() || Failures.IsFailed(partition) || !State.CatchingUpPartitions.Contains(partition) ||
             _shadowClaims.ClaimFor(partition) is not { Holder: ClaimHolderKind.PartitionCatchUp } claim)
         {
             return false;

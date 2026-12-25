@@ -33,15 +33,16 @@ public class a_superseded_catch_up_that_is_still_live : a_partition_waiting_for_
         _jobStepStorage.GetForJob(_catchUpJob, Arg.Any<JobStepStatus[]>()).Returns(Catch<IImmutableList<JobStepState>>.Success([.. steps]));
 
     /// <summary>
-    /// Lets another catch-up take the claim and conclude. The jobs can only be read by the routing after that, so it is the
-    /// first one that can settle the hold.
+    /// Lets another catch-up take the claim and conclude, and routes the observer after that.
     /// </summary>
     /// <param name="status">The status of the first catch-up.</param>
+    /// <param name="jobsCanBeReadAtTheConclusion">Whether the conclusion can settle the hold; otherwise the routing is the first that can.</param>
     /// <returns>Awaitable task.</returns>
-    protected async Task SupersedeTheCatchUp(JobStatus status)
+    protected async Task SupersedeTheCatchUp(JobStatus status, bool jobsCanBeReadAtTheConclusion = false)
     {
         _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(Catch<IImmutableList<JobState>>.Failed(new IOException("The job storage is unavailable")));
         await LoseTheCatchUpAndRoute();
+        if (jobsCanBeReadAtTheConclusion) ListsTheCatchUp(status);
         await ConcludeAnotherCatchUp();
         ListsTheCatchUp(status);
         await _observer.TransitionTo<Routing>();

@@ -464,6 +464,11 @@ public partial class Observer
                     _lostObserverCatchUps[partition] = (granted.Epoch, fromSequenceNumber, Reported: false);
                     _startsWithoutJob[partition] = _startsWithoutJob.GetValueOrDefault(partition) + 1;
                 }
+                else if (_lostObserverCatchUps.TryGetValue(partition, out var known))
+                {
+                    // No claim could be granted, but a job can be running now, and it has not reported.
+                    _lostObserverCatchUps[partition] = known with { Reported = false };
+                }
             }
 
             // Without a client nothing starts, and the partition stays unsettled until the observer routes again.

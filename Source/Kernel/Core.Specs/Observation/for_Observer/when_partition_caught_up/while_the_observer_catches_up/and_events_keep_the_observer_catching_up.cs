@@ -16,14 +16,11 @@ public class and_events_keep_the_observer_catching_up : given.a_partition_with_i
         _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(Arg.Any<Concepts.Events.EventSequenceNumber>(), Arg.Any<IEnumerable<Concepts.Events.EventType>>())
             .Returns(call => call.Arg<Concepts.Events.EventSequenceNumber>());
         _eventSequence.GetTailSequenceNumber().Returns(500UL);
-    }
-
-    async Task Because()
-    {
         await ReportThePartition();
         _heldAfterItsReport = IsHeld;
-        await ConcludeObserverCatchUp();
     }
+
+    Task Because() => ConcludeObserverCatchUp();
 
     [Fact] void should_keep_the_hold_while_the_catch_up_runs() => _heldAfterItsReport.ShouldBeTrue();
     [Fact] void should_release_the_partition_at_the_first_conclusion() => IsHeld.ShouldBeFalse();
