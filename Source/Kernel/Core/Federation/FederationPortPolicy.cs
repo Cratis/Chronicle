@@ -82,6 +82,15 @@ public static class FederationPortPolicy
     /// </summary>
     /// <param name="path">The request path.</param>
     /// <returns>True when a client certificate is required.</returns>
+    /// <summary>
+    /// Tells whether a path is one of the federation service itself, pulling or serving, which only a peer may call.
+    /// </summary>
+    /// <param name="path">The request path.</param>
+    /// <returns>True when it is.</returns>
+    public static bool IsPeerService(string? path) =>
+        path?.StartsWith(ServicePathPrefix, StringComparison.OrdinalIgnoreCase) == true ||
+        path?.StartsWith(ServeServicePathPrefix, StringComparison.OrdinalIgnoreCase) == true;
+
     public static bool RequiresClientCertificate(string? path) =>
         !IsRoute(path, FederationEnrollmentRoutes.Redeem) && !IsRoute(path, FederationEnrollmentRoutes.Authority);
 

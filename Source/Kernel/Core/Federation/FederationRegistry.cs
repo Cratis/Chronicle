@@ -271,6 +271,10 @@ public class FederationRegistry(
         }
 
         Require(grant.EventStore, "an event store is required", Invalid);
+        if (string.Equals(grant.EventStore, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            throw Invalid("the System event store cannot be read over a link");
+        }
 
         var namespaces = grant.Namespaces.ToArray();
         if (namespaces.Length == 0 || namespaces.Any(string.IsNullOrWhiteSpace))

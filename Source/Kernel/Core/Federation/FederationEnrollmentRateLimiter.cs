@@ -78,6 +78,25 @@ public class FederationEnrollmentRateLimiter(TimeProvider timeProvider)
     /// <param name="maxConcurrent">How many requests may be served at once.</param>
     /// <param name="budget">Which pool the request counts against. Each budget has its own, so renewals are never starved by anonymous requests.</param>
     /// <returns>A lease to dispose when the request has been served, or null when the route is at capacity and the request must be refused.</returns>
+    /// <summary>
+    /// Tells whether a source has used up its budget in the current window, without counting a request against it.
+    /// </summary>
+    /// <param name="source">The source address.</param>
+    /// <param name="budget">The <see cref="FederationEnrollmentBudget"/> to look at.</param>
+    /// <returns>True when the source is being throttled.</returns>
+    public bool IsThrottled(IPAddress? source, FederationEnrollmentBudget budget)
+    {
+        if (!_windows.TryGetValue($"{budget}|{Key(source)}", out var window))
+        {
+            return false;
+        }
+
+        lock (window)
+        {
+            return window.Throttled && timeProvider.GetElapsedTime(window.Started, timeProvider.GetTimestamp()) < _window;
+        }
+    }
+
     public IDisposable? TryEnter(int maxConcurrent, FederationEnrollmentBudget budget = FederationEnrollmentBudget.Discovery)
     {
         ref var inFlight = ref _inFlight[(int)budget];

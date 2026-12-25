@@ -20,7 +20,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="TargetEventStore">The local event store whose inbox receives the events.</param>
 /// <param name="TargetNamespace">The local namespace.</param>
 [Command]
-[Cratis.Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.AdministratorOperations)]
+[Cratis.Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.Administrator)]
 [BelongsTo(WellKnownServices.Federation)]
 public record BindFederationPeer(string Id, string LogicalSource, string Endpoint, string ServerPin, string ClientCertificate, string RemoteEventStore, string RemoteNamespace, string TargetEventStore, string TargetNamespace)
 {
