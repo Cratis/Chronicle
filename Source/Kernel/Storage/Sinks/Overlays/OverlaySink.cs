@@ -91,7 +91,8 @@ public class OverlaySink(
     ];
 
     readonly OverlayReplay _replay = replay ?? new();
-    readonly OverlayTombstones _replayTombstones = tombstones.ForReplay();
+    readonly OverlayTombstones _tombstones = tombstones.KeptBy(own);
+    readonly OverlayTombstones _replayTombstones = tombstones.KeptBy(own).ForReplay();
 
     /// <inheritdoc/>
     public SinkTypeId TypeId => own.TypeId;
@@ -111,6 +112,9 @@ public class OverlaySink(
     /// Gets whether the read model is being replayed, rebuilt from the whole event log without reading through.
     /// </summary>
     public bool IsReplaying => _replay.IsActive;
+
+    /// <inheritdoc/>
+    public long KeptTime(object time) => own.KeptTime(time);
 
     /// <inheritdoc/>
     public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) =>
@@ -135,14 +139,14 @@ public class OverlaySink(
     /// <param name="originSequenceNumber">The sequence number the event has in production.</param>
     /// <returns>True when the rehearsal has its own version of the instance and the event is newer than its splice point.</returns>
     public async Task<bool> AppliesFromProduction(Key key, EventSequenceNumber originSequenceNumber) =>
-        await IsShadowedOrRemoved(key) && IsAfter(originSequenceNumber, await tombstones.SplicePointOf(key));
+        await IsShadowedOrRemoved(key) && IsAfter(originSequenceNumber, await _tombstones.SplicePointOf(key));
 
     /// <summary>
     /// Get the splice point of an instance the rehearsal copied from production.
     /// </summary>
     /// <param name="key">The <see cref="Key"/> of the instance.</param>
     /// <returns>The sequence number in production of the last event the copy holds after its watermark, or null when it holds none.</returns>
-    public Task<EventSequenceNumber?> SplicePointOf(Key key) => tombstones.SplicePointOf(key);
+    public Task<EventSequenceNumber?> SplicePointOf(Key key) => _tombstones.SplicePointOf(key);
 
     /// <summary>
     /// Get the events of a batch a reducer folds into an instance, taking the instance over at the rehearsal's first event.
@@ -165,7 +169,7 @@ public class OverlaySink(
 
         var folded = new List<AppendedEvent>(events.Count);
         var owned = await IsShadowedOrRemoved(key);
-        var splicePoint = owned ? await tombstones.SplicePointOf(key) : null;
+        var splicePoint = owned ? await _tombstones.SplicePointOf(key) : null;
         foreach (var @event in events)
         {
             if (BranchProvenance.MirroredFrom(@event.Context.Causation) is { } originSequenceNumber)
@@ -182,7 +186,7 @@ public class OverlaySink(
             {
                 await TakeOver(key, @event);
                 owned = true;
-                splicePoint = await tombstones.SplicePointOf(key);
+                splicePoint = await _tombstones.SplicePointOf(key);
             }
 
             folded.Add(@event);
@@ -232,7 +236,7 @@ public class OverlaySink(
 
         if (originVersion is null)
         {
-            await tombstones.MarkRemoved(key);
+            await _tombstones.MarkRemoved(key);
             return true;
         }
 
@@ -257,14 +261,39 @@ public class OverlaySink(
     /// <inheritdoc/>
     public async Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark)
     {
+        var isCreatedAgain = state is not null && await IsCreatedAgain(key);
         var result = await own.ReplaceIsolated(key, state, watermark);
         if (result == IsolatedReplaceResult.Superseded)
         {
             return result;
         }
 
-        await (state is null ? tombstones.MarkRemoved(key) : tombstones.Restore(key));
+        if (state is null)
+        {
+            await _tombstones.MarkRemoved(key);
+        }
+        else if (isCreatedAgain)
+        {
+            await _tombstones.Restore(key);
+        }
+
         return result;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// An instance only visible through the origin is unknown, since the origin can have moved past the fork.
+    /// </remarks>
+    public async Task<LastHandledPosition> GetLastHandledPosition(Key key)
+    {
+        var mine = await own.GetLastHandledPosition(key);
+        if (mine.Outcome != LastHandledPositionOutcome.NoRow || await tombstones.IsRemoved(key))
+        {
+            return mine;
+        }
+
+        var theirs = await origin.FindInPrimaryOrDefault(key);
+        return theirs is null || IsNewerThanFork(theirs) ? mine : LastHandledPosition.Unknown;
     }
 
     /// <inheritdoc/>
@@ -338,7 +367,7 @@ public class OverlaySink(
             return await own.TryFindRootKeyByChildValueInRoot(childPropertyPath, childValue, rootKey);
         }
 
-        return await tombstones.IsRemoved(rootKey)
+        return await _tombstones.IsRemoved(rootKey)
             ? Option<Key>.None()
             : await origin.TryFindRootKeyByChildValueInRoot(childPropertyPath, childValue, rootKey);
     }
@@ -353,10 +382,10 @@ public class OverlaySink(
         }
 
         var keys = new List<Key>(mine);
-        var known = mine.Select(OverlayKeys.Canonical).ToHashSet(StringComparer.Ordinal);
+        var known = mine.Select(_tombstones.TextOf).ToHashSet(StringComparer.Ordinal);
         foreach (var key in await origin.FindKeysHoldingChild(childRemoved))
         {
-            if (known.Add(OverlayKeys.Canonical(key)) && !await IsShadowedOrRemoved(key))
+            if (known.Add(_tombstones.TextOf(key)) && !await IsShadowedOrRemoved(key))
             {
                 keys.Add(key);
             }
@@ -424,7 +453,7 @@ public class OverlaySink(
         try
         {
             var failed = await own.EndReplay(OwnContext(context));
-            await tombstones.TakeFrom(_replayTombstones);
+            await _tombstones.TakeFrom(_replayTombstones);
             return failed;
         }
         finally
@@ -455,9 +484,9 @@ public class OverlaySink(
     {
         var suffixed = Suffixed(containerName);
         await own.Remove(suffixed);
-        if (suffixed.Value == Suffixed(tombstones.Container).Value)
+        if (suffixed.Value == Suffixed(_tombstones.Container).Value)
         {
-            await tombstones.Clear();
+            await _tombstones.Clear();
         }
     }
 
@@ -465,7 +494,7 @@ public class OverlaySink(
     public async Task PrepareInitialRun()
     {
         await own.PrepareInitialRun();
-        await tombstones.Clear();
+        await _tombstones.Clear();
     }
 
     /// <inheritdoc/>
@@ -488,7 +517,7 @@ public class OverlaySink(
             return await own.GetInstances(occurrence, skip, take, visibility);
         }
 
-        var merged = Merge(await ReadAll(own, visibility), VisibleAtFork(await ReadAll(origin, visibility)), await tombstones.All());
+        var merged = Merge(await ReadAll(own, visibility), VisibleAtFork(await ReadAll(origin, visibility)), await _tombstones.All());
         return new ReadModelInstances([.. merged.Skip(skip).Take(take)], merged.Count);
     }
 
@@ -508,7 +537,7 @@ public class OverlaySink(
             .CombineLatest(origin.ObserveInstances(null, 0, int.MaxValue, visibility))
             .Select(pair => Observable.FromAsync(async () =>
             {
-                var merged = Merge([.. pair.First], VisibleAtFork([.. pair.Second]), await tombstones.All());
+                var merged = Merge([.. pair.First], VisibleAtFork([.. pair.Second]), await _tombstones.All());
                 return merged.Skip(skip).Take(take).ToArray().AsEnumerable();
             }))
             .Concat();
@@ -548,42 +577,6 @@ public class OverlaySink(
         return copy;
     }
 
-    static string? IdOf(ExpandoObject instance) =>
-        ((IDictionary<string, object?>)instance).TryGetValue("id", out var id) && id is not null
-            ? OverlayKeys.Canonical(new Key(id, ArrayIndexers.NoIndexers))
-            : null;
-
-    static List<ExpandoObject> Merge(IReadOnlyList<ExpandoObject> mine, IReadOnlyList<ExpandoObject> theirs, IReadOnlySet<string> removed)
-    {
-        var mineById = new Dictionary<string, ExpandoObject>(StringComparer.Ordinal);
-        foreach (var instance in mine)
-        {
-            if (IdOf(instance) is { } id)
-            {
-                mineById[id] = instance;
-            }
-        }
-
-        var merged = new List<ExpandoObject>(mine.Count + theirs.Count);
-        var placed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var instance in theirs)
-        {
-            var id = IdOf(instance);
-            if (id is not null && mineById.TryGetValue(id, out var shadow))
-            {
-                merged.Add(shadow);
-                placed.Add(id);
-            }
-            else if (id is null || !removed.Contains(id))
-            {
-                merged.Add(instance);
-            }
-        }
-
-        merged.AddRange(mine.Where(instance => IdOf(instance) is not { } id || !placed.Contains(id)));
-        return merged;
-    }
-
     static async Task<IReadOnlyList<ExpandoObject>> ReadAll(ISink sink, ReadModelInstanceVisibility visibility)
     {
         var all = new List<ExpandoObject>();
@@ -598,7 +591,12 @@ public class OverlaySink(
         }
     }
 
-    static bool Holds(object? value, IPropertyPathSegment[] path, int index, object target)
+    static Key? KeyOf(ExpandoObject instance) =>
+        ((IDictionary<string, object?>)instance).TryGetValue("id", out var id) && id is not null
+            ? new Key(id, ArrayIndexers.NoIndexers)
+            : null;
+
+    static bool Holds(object? value, IPropertyPathSegment[] path, int index, object target, Func<object, long> keptTime)
     {
         if (value is null)
         {
@@ -607,13 +605,14 @@ public class OverlaySink(
 
         if (index == path.Length)
         {
-            return string.Equals(OverlayKeys.Canonical(new Key(value, ArrayIndexers.NoIndexers)), OverlayKeys.Canonical(new Key(target, ArrayIndexers.NoIndexers)), StringComparison.Ordinal);
+            return string.Equals(OverlayKeys.DefaultText(new Key(value, ArrayIndexers.NoIndexers)), OverlayKeys.DefaultText(new Key(target, ArrayIndexers.NoIndexers)), StringComparison.Ordinal) &&
+                !TimeValues.Differ(value, target, keptTime);
         }
 
         return value switch
         {
-            IDictionary<string, object?> properties => properties.TryGetValue(path[index].Value, out var next) && Holds(next, path, index + 1, target),
-            System.Collections.IEnumerable items and not string => items.Cast<object?>().Any(item => Holds(item, path, index, target)),
+            IDictionary<string, object?> properties => properties.TryGetValue(path[index].Value, out var next) && Holds(next, path, index + 1, target, keptTime),
+            System.Collections.IEnumerable items and not string => items.Cast<object?>().Any(item => Holds(item, path, index, target, keptTime)),
             _ => false
         };
     }
@@ -639,10 +638,10 @@ public class OverlaySink(
         return
         [
             .. all
-                .Where(instance => Holds(instance, segments, 0, value))
-                .Select(instance => (Instance: instance, Id: ((IDictionary<string, object?>)instance).TryGetValue("id", out var id) ? id : null))
-                .Where(match => match.Id is not null)
-                .Select(match => (new Key(match.Id!, ArrayIndexers.NoIndexers), match.Instance))
+                .Where(instance => Holds(instance, segments, 0, value, sink.KeptTime))
+                .Select(instance => (Instance: instance, Key: KeyOf(instance)))
+                .Where(match => match.Key is not null)
+                .Select(match => (match.Key!, match.Instance))
         ];
     }
 
@@ -697,13 +696,46 @@ public class OverlaySink(
     /// </remarks>
     async Task<ExpandoObject?> ReadThrough(Key key)
     {
-        if (await tombstones.IsRemoved(key))
+        if (await _tombstones.IsRemoved(key))
         {
             return null;
         }
 
         var instance = await origin.FindInPrimaryOrDefault(key);
         return IsNewerThanFork(instance) ? await own.FindOrDefault(key) : instance;
+    }
+
+    string? IdOf(ExpandoObject instance) => KeyOf(instance) is { } key ? _tombstones.TextOf(key) : null;
+
+    List<ExpandoObject> Merge(IReadOnlyList<ExpandoObject> mine, IReadOnlyList<ExpandoObject> theirs, IReadOnlySet<string> removed)
+    {
+        var mineById = new Dictionary<string, ExpandoObject>(StringComparer.Ordinal);
+        foreach (var instance in mine)
+        {
+            if (IdOf(instance) is { } id)
+            {
+                mineById[id] = instance;
+            }
+        }
+
+        var merged = new List<ExpandoObject>(mine.Count + theirs.Count);
+        var placed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var instance in theirs)
+        {
+            var id = IdOf(instance);
+            if (id is not null && mineById.TryGetValue(id, out var shadow))
+            {
+                merged.Add(shadow);
+                placed.Add(id);
+            }
+            else if (KeyOf(instance) is not { } key || !_tombstones.IsAmong(key, removed))
+            {
+                merged.Add(instance);
+            }
+        }
+
+        merged.AddRange(mine.Where(instance => IdOf(instance) is not { } id || !placed.Contains(id)));
+        return merged;
     }
 
     bool IsNewerThanFork(ExpandoObject? instance) =>
@@ -713,7 +745,19 @@ public class OverlaySink(
         forkPoint is null ? instances : [.. instances.Where(instance => !IsNewerThanFork(instance))];
 
     async Task<bool> IsShadowedOrRemoved(Key key) =>
-        await own.FindOrDefault(key) is not null || await tombstones.IsRemoved(key);
+        await own.FindOrDefault(key) is not null || await _tombstones.IsRemoved(key);
+
+    /// <summary>
+    /// Check whether writing an instance creates it again after it was removed, so that its tombstone goes.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance about to be written.</param>
+    /// <returns>True if it was removed and the rehearsal or branch does not hold it.</returns>
+    /// <remarks>
+    /// A tombstone does nothing for an instance the rehearsal or branch holds. It can be there for another instance
+    /// whose key has the same recorded text, which must stay removed.
+    /// </remarks>
+    async Task<bool> IsCreatedAgain(Key key) =>
+        await _tombstones.IsRemoved(key) && await own.FindOrDefault(key) is null;
 
     async Task EnsureReplayable(ReplayContext context)
     {
@@ -731,7 +775,7 @@ public class OverlaySink(
 
     ReadModelContainerName Suffixed(ReadModelContainerName name)
     {
-        var suffix = tombstones.Suffix;
+        var suffix = _tombstones.Suffix;
         var suffixed = suffix.Apply(string.Empty);
         return name.Value.EndsWith(suffixed, StringComparison.Ordinal) ? name : new(suffix.Apply(name.Value));
     }
@@ -742,7 +786,7 @@ public class OverlaySink(
     /// </summary>
     /// <remarks>
     /// An instance created again after it was removed keeps its tombstone: the rehearsal or branch reads its own version
-    /// first, so the tombstone hides nothing, and the next change made to it outside a replay forgets it.
+    /// first, so the tombstone hides nothing.
     /// </remarks>
     /// <param name="key">The <see cref="Key"/> of the instance.</param>
     /// <param name="changeset">The changes.</param>
@@ -787,7 +831,8 @@ public class OverlaySink(
         var changes = changeset.Changes.ToArray();
         var removed = changeset.HasBeenRemoved();
         var touchesKey = changes.Any(TouchesItsOwnInstance);
-        var wasRemoved = await tombstones.IsRemoved(key);
+        var wasRemoved = await _tombstones.IsRemoved(key);
+        var isCreatedAgain = wasRemoved && touchesKey && await own.FindOrDefault(key) is null;
         if (live && touchesKey && !wasRemoved && await own.FindOrDefault(key) is null)
         {
             await RecordTakeOver(key, changeset.Incoming, await origin.FindInPrimaryOrDefault(key));
@@ -803,11 +848,11 @@ public class OverlaySink(
 
         if (removed)
         {
-            await tombstones.MarkRemoved(key);
+            await _tombstones.MarkRemoved(key);
         }
-        else if (wasRemoved && touchesKey)
+        else if (isCreatedAgain)
         {
-            await tombstones.Restore(key);
+            await _tombstones.Restore(key);
         }
 
         return failed;
@@ -854,15 +899,15 @@ public class OverlaySink(
             return failures;
         }
 
-        var wasRemoved = touchesKey && await tombstones.IsRemoved(key);
+        var isCreatedAgain = touchesKey && await IsCreatedAgain(key);
         var failed = await write(key, changeset, mode);
         if (changeset.HasBeenRemoved())
         {
-            await tombstones.MarkRemoved(key);
+            await _tombstones.MarkRemoved(key);
         }
-        else if (wasRemoved)
+        else if (isCreatedAgain)
         {
-            await tombstones.Restore(key);
+            await _tombstones.Restore(key);
         }
 
         return failed;
@@ -965,6 +1010,6 @@ public class OverlaySink(
         var splicePoint = InstanceVersions.LastUpdated(originInstance) is { IsActualValue: true } lastUpdated && IsAfter(lastUpdated, watermark)
             ? lastUpdated
             : watermark;
-        await tombstones.RecordSplicePoint(key, splicePoint);
+        await _tombstones.RecordSplicePoint(key, splicePoint);
     }
 }

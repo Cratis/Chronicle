@@ -42,8 +42,13 @@ public class CatchUpObserverPartition(
         if (!State.LastHandledEventSequenceNumber.IsActualValue && !lastScanned.IsActualValue)
         {
             logger.NoEventsWereHandled(nameof(CatchUpObserverPartition));
-            return;
+            if (!State.HandledAllEvents) return;
+
+            // There was nothing to read, so the partition is caught up to where the job started. Without this report its
+            // hold and claim have no owner left, and the healthy partition ends up quarantined.
+            lastScanned = PositionBeforeStart();
         }
+
         await observer.PartitionCaughtUp(Request, Request.Key, State.LastHandledEventSequenceNumber, lastScanned);
     }
 
@@ -75,4 +80,9 @@ public class CatchUpObserverPartition(
 
         return Task.FromResult<IImmutableList<JobStepDetails>>(steps);
     }
+
+    EventSequenceNumber PositionBeforeStart() =>
+        Request.FromSequenceNumber.IsActualValue && Request.FromSequenceNumber > EventSequenceNumber.First
+            ? Request.FromSequenceNumber - 1UL
+            : EventSequenceNumber.Unavailable;
 }

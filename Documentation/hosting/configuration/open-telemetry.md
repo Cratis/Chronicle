@@ -27,6 +27,8 @@ Telemetry is configured using standard OpenTelemetry environment variables:
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the receiver you want Chronicle to use. Chronicle adds the OTLP exporter for logs, traces and metrics only when an endpoint is configured for that signal: `OTEL_EXPORTER_OTLP_ENDPOINT`, the signal's own `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, or `OTEL_EXPORTER_OTLP:Endpoint` in configuration. With none of them set, the kernel exports nothing over OTLP.
 
+A signal's own endpoint takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`, and the configuration entry applies only when neither is set. With `http/protobuf`, a signal's own endpoint is used exactly as written, so include the path, for example `http://otel-collector:4318/v1/traces`. The other two are base addresses: the exporter adds `/v1/logs`, `/v1/traces` or `/v1/metrics`.
+
 ## Event source ids and log levels
 
 Before exporting traces, decide whether your backend should receive original event source ids. The kernel uses `Hashed` by default and .NET clients use `Raw`; choose `Raw` to keep the original id, `Hashed` for keyed correlation or `Omitted` to leave the id out. Apply the choice separately in the kernel and each client.

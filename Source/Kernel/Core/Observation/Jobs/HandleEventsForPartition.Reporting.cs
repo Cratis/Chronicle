@@ -32,16 +32,33 @@ public partial class HandleEventsForPartition
     static EventSequenceNumber? ReplayBound(HandleEventsForPartitionState currentState) =>
         currentState.EndEventSequenceNumber == EventSequenceNumber.Max ? null : currentState.EndEventSequenceNumber;
 
-    Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral) =>
-        currentState.ReplayEpoch is { } replayEpoch
+    Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral)
+    {
+        if (currentState.RecoveryToken is not null || currentState.ReplayJobId is not null)
+        {
+            return _observer.PartitionDeferred(
+                currentState.Partition,
+                deferral,
+                currentState.EpisodeId,
+                currentState.DeferralId,
+                new PartitionFailureContext(ReplayEpoch: currentState.ReplayEpoch, ReplayUpTo: ReplayBound(currentState))
+                {
+                    RecoveryToken = currentState.RecoveryToken,
+                    ReplayJobId = currentState.ReplayJobId
+                });
+        }
+
+        return currentState.ReplayEpoch is { } replayEpoch
             ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId, replayEpoch, ReplayBound(currentState))
             : _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId);
+    }
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, BatchFailure failure) =>
         ReportPartitionFailed(currentState, failedAt, failure.Messages, failure);
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, IEnumerable<string> messages, BatchFailure failure) =>
-        currentState.ReplayEpoch is not null || failure.WebhookGone is not null
+        currentState.ReplayEpoch is not null || failure.WebhookGone is not null ||
+        currentState.RecoveryToken is not null || currentState.ReplayJobId is not null
             ? _observer.PartitionFailed(
                 _eventSourceId,
                 failedAt,
@@ -50,7 +67,12 @@ public partial class HandleEventsForPartition
                 failure.Kind,
                 currentState.EpisodeId,
                 currentState.DeferralId,
-                new PartitionFailureContext(failure.Policy, null, currentState.ReplayEpoch, currentState.ReplayEpoch is null ? null : ReplayBound(currentState)) { WebhookGone = failure.WebhookGone })
+                new PartitionFailureContext(failure.Policy, null, currentState.ReplayEpoch, currentState.ReplayEpoch is null ? null : ReplayBound(currentState))
+                {
+                    WebhookGone = failure.WebhookGone,
+                    RecoveryToken = currentState.RecoveryToken,
+                    ReplayJobId = currentState.ReplayJobId
+                })
             : _observer.PartitionFailed(_eventSourceId, failedAt, messages, failure.StackTrace, failure.Kind, currentState.EpisodeId, currentState.DeferralId, failure.Policy);
 
     async Task<bool> TryReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, Exception error)

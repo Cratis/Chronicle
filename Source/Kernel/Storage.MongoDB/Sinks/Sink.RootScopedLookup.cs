@@ -36,7 +36,7 @@ public partial class Sink
             });
         var document = await result.FirstOrDefaultAsync();
         if (document is null || !document.TryGetValue("_id", out var id)) return Option<Key>.None();
-        return new Option<Key>(new Key(id.IsGuid ? id.AsGuid : id.ToString()!, ArrayIndexers.NoIndexers));
+        return new Option<Key>(KeyFromStoredId(id));
     }
 
     Option<Key> FindScopedRootInBulkState(PropertyPath childPropertyPath, object childValue, Key rootKey, ExpandoObject? state)

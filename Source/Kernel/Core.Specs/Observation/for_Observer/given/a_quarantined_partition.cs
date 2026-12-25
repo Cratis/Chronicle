@@ -18,8 +18,8 @@ public class a_quarantined_partition : an_observer_with_subscription
     void Establish()
     {
         _failedPartitionsState.RegisterAttempt((Key)Partition, 42UL, ["first"], string.Empty);
-        _failedPartitionsState.RegisterAttempt((Key)Partition, 43UL, ["second"], string.Empty);
-        _failedPartitionsState.RegisterAttempt((Key)Partition, LastFailedSequenceNumber, ["third"], string.Empty);
+        _failedPartitionsState.RegisterAttempt((Key)Partition, 43UL, ["second"], string.Empty, coversRetryStart: true);
+        _failedPartitionsState.RegisterAttempt((Key)Partition, LastFailedSequenceNumber, ["third"], string.Empty, coversRetryStart: true);
         _failedPartitionsState.Quarantine((Key)Partition);
         _stateStorage.State = _stateStorage.State with { FailedPartitionCount = 1 };
         _failedPartitionsStorageStats.ResetCounts();

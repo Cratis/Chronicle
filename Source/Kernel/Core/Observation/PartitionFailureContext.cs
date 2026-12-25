@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 
@@ -26,4 +27,12 @@ public readonly record struct PartitionFailureContext(
     /// </summary>
     [Id(4)]
     public WebhookGoneDelivery? WebhookGone { get; init; }
+
+    /// <summary>Gets the retry start token held by the reporting retry.</summary>
+    [Id(5)]
+    public Guid? RecoveryToken { get; init; }
+
+    /// <summary>Gets the job that replayed the partition, if the report came from a replay rather than a retry.</summary>
+    [Id(6)]
+    public JobId? ReplayJobId { get; init; }
 }

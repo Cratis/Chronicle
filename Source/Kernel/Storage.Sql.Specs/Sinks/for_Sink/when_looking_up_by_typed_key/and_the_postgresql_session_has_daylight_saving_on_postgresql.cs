@@ -54,6 +54,7 @@ public class and_the_postgresql_session_has_daylight_saving_on_postgresql(Postgr
 
         (await Catch.Exception(() => Count(key))).ShouldBeOfExactType<DateTimeKeyInRepeatedHour>();
         (await Catch.Exception(() => PrimaryCount(key))).ShouldBeOfExactType<DateTimeKeyInRepeatedHour>();
+        (await Catch.Exception(() => _sink.GetLastHandledPosition(KeyFor(key)))).ShouldBeOfExactType<DateTimeKeyInRepeatedHour>();
         (await Rows()).ShouldEqual(1);
     }
 

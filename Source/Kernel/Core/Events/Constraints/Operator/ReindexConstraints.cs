@@ -36,7 +36,7 @@ public record ReindexConstraints(EventStoreName EventStore, EventStoreNamespaceN
         var selection = ConstraintReindexSelection.For(this, definitions);
         if (selection.Error is not null) throw new ConstraintReindexCouldNotBeStarted(selection.Error);
 
-        var changes = selection.Definitions.Select(definition => new ConstraintDefinitionChange(definition.Name, true, [ConstraintChangeType.IndexedPropertiesChanged])).ToArray();
+        var changes = selection.Definitions.Select(definition => new ConstraintDefinitionChange(definition.Name, true, [ConstraintChangeType.IndexedPropertiesChanged], ConstraintDefinitionComparison.ComputeRevision(definition))).ToArray();
         return await indexes.Reindex(EventStore, Namespace, EventSequenceId, changes);
     }
 }

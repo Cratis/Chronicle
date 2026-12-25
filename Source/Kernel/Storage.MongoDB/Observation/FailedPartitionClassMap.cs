@@ -22,6 +22,8 @@ public class FailedPartitionClassMap : IBsonClassMapFor<FailedPartition>
         classMap.MapMember(_ => _.ReplayUpTo).SetIsRequired(false).SetIgnoreIfNull(true);
         classMap.MapIdProperty(_ => _.Id);
         classMap.UnmapField(_ => _.LastAttempt);
+        classMap.UnmapField(_ => _.EffectiveRetryStart);
+        classMap.MapMember(_ => _.RetryStart).SetIsRequired(false).SetIgnoreIfNull(true);
         classMap.MapMember(_ => _.RecoveryCursor).SetIgnoreIfNull(true);
         classMap.MapMember(_ => _.RecoveryOwner).SetIgnoreIfNull(true);
         classMap.MapMember(_ => _.Hold).SetIgnoreIfNull(true);

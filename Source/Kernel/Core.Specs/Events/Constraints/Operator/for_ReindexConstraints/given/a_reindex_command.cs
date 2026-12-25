@@ -39,6 +39,7 @@ public class a_reindex_command : Specification
         _grainFactory.GetGrain<IConstraints>(Arg.Any<string>(), Arg.Any<string>()).Returns(_constraints);
         _grainFactory.GetGrain<IEventSequence>(Arg.Any<string>(), Arg.Any<string>()).Returns(_sequence);
         _grainFactory.GetGrain<IJobsManager>(Arg.Any<long>(), Arg.Any<string>()).Returns(_jobs);
+        _grainFactory.ForwardReindexAdmissionTo(_jobs);
         _jobs.GetJobs(Arg.Any<JobQuery>()).Returns(ImmutableList<JobState>.Empty);
         _jobs.Start<IReindexConstraints, ReindexConstraintsRequest>(Arg.Do<ReindexConstraintsRequest>(request => _request = request)).Returns(Result<JobId, StartJobError>.Success(_jobId));
         _scenario.Services.AddSingleton(_grainFactory);

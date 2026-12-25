@@ -6,6 +6,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.Patches;
 using Cratis.Monads;
@@ -27,6 +28,7 @@ public class and_starting_the_job_fails_in_one_of_two_namespaces : given.a_rebui
 
         _namespaces.GetAll().Returns(Task.FromResult<IEnumerable<EventStoreNamespaceName>>([_namespace, _otherNamespace]));
         _grainFactory.GetGrain<IJobsManager>(0, new JobsManagerKey(_eventStore, _otherNamespace)).Returns(_otherJobsManager);
+        _grainFactory.ForwardReindexAdmissionTo(_otherJobsManager, new(EventSequenceId.Log, _eventStore, _otherNamespace));
 
         _constraintsStorage.GetDefinitions().Returns(Task.FromResult<IEnumerable<IConstraintDefinition>>(
             [new UniqueConstraintDefinition("SomeUniqueConstraint", [new("SomeEvent", ["SomeProperty"])])]));

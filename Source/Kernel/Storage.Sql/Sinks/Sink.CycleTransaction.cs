@@ -88,7 +88,6 @@ public partial class Sink
             var directOutcome = DirectWriteOutcome.NoWrite;
             var applied = await ExactlyOnceApplication.ApplyOnce(
                 new RootJoinPositions(write.Scope.DbContext, position.Writer),
-                write.Scope.DbContext.TableName,
                 position.Partition,
                 position.Position,
                 async () =>

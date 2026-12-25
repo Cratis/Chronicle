@@ -47,8 +47,10 @@ public class EventStoreSubscriptionObserverSubscriber(
     /// <summary>
     /// The tail through which the history held no live registration of a subscription for the source of this observer. Only a new
     /// lifecycle event changes that, and it moves the tail, so an unchanged tail makes reading the history again unnecessary.
-    /// Changing an earlier event in place does not: a redaction only takes away what the event registered, and
-    /// <see cref="Sequences.SystemSequenceAppendRules"/> refuses revisions of these events.
+    /// Changing an earlier event in place does not, for any history the kernel writes: a redacted registration blocks the
+    /// subscription instead of bringing back an earlier one, and <see cref="Sequences.SystemSequenceAppendRules"/> refuses revisions
+    /// of these events. Redaction could only make this source live if a contribution for it followed a live registration for
+    /// another source, which <see cref="EventStoreSubscriptionContributionCompatibility"/> refuses.
     /// </summary>
     readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), EventSequenceNumber> _notRegisteredThrough = [];
 

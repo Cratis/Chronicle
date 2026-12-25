@@ -23,11 +23,11 @@ public class and_every_retry_job_that_can_never_run_matches_one_failed_partition
     void Establish()
     {
         var failedPartitions = new FailedPartitions();
-        failedPartitions.AddFailedPartition(Partition);
+        var recoveryToken = failedPartitions.AddFailedPartition(Partition).RetryStart!.Token;
         _failedPartitionsStorage.State = failedPartitions;
         _stateStorage.State = _stateStorage.State with { FailedPartitionCount = 1 };
 
-        HasOutstandingJobs([.. Enumerable.Range(0, JobCount).Select(_ => given.stopped_retry_jobs.NeverPrepared(_observerKey, Partition))]);
+        HasOutstandingJobs([.. Enumerable.Range(0, JobCount).Select(_ => given.stopped_retry_jobs.NeverPrepared(_observerKey, Partition, recoveryToken: recoveryToken))]);
         _jobsManager.When(_ => _.Delete(Arg.Any<JobId>())).Do(_ => _deletes++);
     }
 
