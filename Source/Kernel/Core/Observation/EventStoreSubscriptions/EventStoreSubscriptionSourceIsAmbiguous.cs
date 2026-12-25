@@ -7,10 +7,11 @@ using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
 /// <summary>
-/// The exception that is thrown when a subscription names its source in another casing than the observed event store, and both names are registered.
+/// The exception that is thrown when a subscription names its source in another casing than the observed event store, and the name is registered in more than one casing.
 /// </summary>
 /// <param name="subscription">The subscription.</param>
 /// <param name="written">The source the subscription names.</param>
 /// <param name="observed">The event store the events come from.</param>
-public class EventStoreSubscriptionSourceIsAmbiguous(EventStoreSubscriptionId subscription, EventStoreName written, EventStoreName observed)
-    : Exception($"Subscription '{subscription}' names source event store '{written}', but the events come from '{observed}' and both are registered as event stores. Events are not forwarded, since they could come from the wrong one.");
+/// <param name="registered">The casings the name is registered in.</param>
+public class EventStoreSubscriptionSourceIsAmbiguous(EventStoreSubscriptionId subscription, EventStoreName written, EventStoreName observed, IEnumerable<EventStoreName> registered)
+    : Exception($"Subscription '{subscription}' names source event store '{written}', but the events come from '{observed}' and the name is registered in more than one casing: {string.Join(", ", registered.Select(name => $"'{name}'"))}. Events are not forwarded, since they could come from the wrong event store. Name the source in the subscription exactly as it is registered.");

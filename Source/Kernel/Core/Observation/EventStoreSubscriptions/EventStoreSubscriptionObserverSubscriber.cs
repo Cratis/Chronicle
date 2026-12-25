@@ -333,12 +333,16 @@ public class EventStoreSubscriptionObserverSubscriber(
             return null;
         }
 
-        // With one of the names registered there is one event store. With both, the events may come from the wrong one.
-        // Asking for the storage of the written name would register it, so only the registered names are read.
-        var registered = (await storage.GetEventStores()).ToArray();
-        if (registered.Contains(inOtherCasing.SourceEventStore) && registered.Contains(_key.EventStore))
+        // Registered in one casing there is one event store. Registered in more, the events may come from the wrong one,
+        // whichever casing the subscription uses. Asking for the storage of the written name would register it, so only
+        // the registered names are read.
+        var registered = (await storage.GetEventStores())
+            .Where(name => CaseInsensitiveEventStoreNameComparer.Instance.Equals(name, _key.EventStore))
+            .Distinct()
+            .ToArray();
+        if (registered.Length > 1)
         {
-            throw new EventStoreSubscriptionSourceIsAmbiguous(inOtherCasing.Identifier, inOtherCasing.SourceEventStore, _key.EventStore);
+            throw new EventStoreSubscriptionSourceIsAmbiguous(inOtherCasing.Identifier, inOtherCasing.SourceEventStore, _key.EventStore, registered);
         }
 
         return inOtherCasing;
