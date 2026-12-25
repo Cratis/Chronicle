@@ -31,6 +31,7 @@ public class and_it_fails_while_other_records_are_being_read : given.a_batch_for
     }
 
     [Fact] void should_not_end_before_the_reads_have() => _endedWhileReading.ShouldBeFalse();
+    [Fact] void should_not_load_a_key_afterwards() => _keyLoads.ContainsKey(SubjectAt(1)).ShouldBeFalse();
     [Fact] void should_report_the_failure_that_stopped_it() => Causes(_error).Contains(_first).ShouldBeTrue();
     [Fact] void should_not_report_the_failure_of_the_other_read() => Causes(_error).Contains(_last).ShouldBeFalse();
 

@@ -26,6 +26,8 @@ public class a_batch_for_many_subjects : Specification
     protected readonly ConcurrentDictionary<string, int> _reads = new();
     protected readonly ConcurrentDictionary<string, int> _keyLoads = new();
     protected Func<string, Task<EncryptionKeyErasure?>> _readFence = _ => Task.FromResult<EncryptionKeyErasure?>(null);
+    protected readonly ConcurrentDictionary<string, int> _earlyKeyLoads = new();
+    protected Func<string, Task<EncryptionKeyAtRevision?>> _loadLatestKey;
     protected Action<string> _onKeyRead = _ => { };
     protected EventCompliance _compliance;
     protected EncryptionKeyAtRevision _pair;
@@ -34,9 +36,12 @@ public class a_batch_for_many_subjects : Specification
     readonly ExpandoObjectConverter _converter = new(new TypeFormats());
     readonly Encryption _encryption = new();
 
+    protected virtual bool KeepsLoadedKeys => true;
+
     void Establish()
     {
         _pair = new(_encryption.GenerateKey(), EncryptionKeyRevision.Initial);
+        _loadLatestKey = _ => Task.FromResult<EncryptionKeyAtRevision?>(_pair);
         var keys = Substitute.For<IEncryptionKeyStorage>();
         keys.GetErasureForRelease("store", "tenant", Arg.Any<EncryptionKeyIdentifier>()).Returns(call =>
         {
@@ -51,9 +56,17 @@ public class a_batch_for_many_subjects : Specification
             _onKeyRead(subject);
             return _pair;
         });
-        var cache = new CacheEncryptionKeyStorage(keys, _clock);
+        keys.TryGetLatestFor("store", "tenant", Arg.Any<EncryptionKeyIdentifier>()).Returns(call =>
+        {
+            var subject = call.Arg<EncryptionKeyIdentifier>().Value;
+            _earlyKeyLoads.AddOrUpdate(subject, 1, (_, count) => count + 1);
+            _keyLoads.AddOrUpdate(subject, 1, (_, count) => count + 1);
+            _onKeyRead(subject);
+            return _loadLatestKey(subject);
+        });
+        var storage = KeepsLoadedKeys ? new CacheEncryptionKeyStorage(keys, _clock) : keys;
         var manager = new JsonSchemaMetadataManager(
-            new KnownInstancesOf<IJsonSchemaMetadataValueHandler>(new PIICompliancePropertyValueHandler(new ManagedEncryptionKeyProvisioner(cache, _encryption), cache, _encryption)),
+            new KnownInstancesOf<IJsonSchemaMetadataValueHandler>(new PIICompliancePropertyValueHandler(new ManagedEncryptionKeyProvisioner(storage, _encryption), storage, _encryption)),
             NullLogger<JsonSchemaMetadataManager>.Instance);
         _compliance = new(manager, _converter, new OwnGenerationSchemaCache());
     }

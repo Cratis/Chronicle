@@ -13,9 +13,22 @@ readonly struct ReleaseAttempt(TimeProvider clock, TimeSpan timeout, Cancellatio
 {
     readonly long _started = clock.GetTimestamp();
     readonly DateTimeOffset _wallStarted = clock.GetUtcNow();
+    readonly TimeSpan _timeout = timeout;
+
+    ReleaseAttempt(ReleaseAttempt original, TimeSpan extra, TimeProvider clock, CancellationToken cancellationToken)
+        : this(clock, original._timeout + extra, cancellationToken)
+    {
+        _started = original._started;
+        _wallStarted = original._wallStarted;
+    }
 
     /// <summary>Refuse validation after cancellation or the overall deadline.</summary>
     public void Check() => Remaining();
+
+    /// <summary>Give back time that was spent on something other than this validation.</summary>
+    /// <param name="time">The time to give back.</param>
+    /// <returns>The same attempt with a later deadline.</returns>
+    public ReleaseAttempt ExtendedBy(TimeSpan time) => new(this, time, clock, cancellationToken);
 
     /// <summary>Wait only within the remaining validation budget.</summary>
     /// <typeparam name="T">The read result.</typeparam>
@@ -41,7 +54,7 @@ readonly struct ReleaseAttempt(TimeProvider clock, TimeSpan timeout, Cancellatio
         cancellationToken.ThrowIfCancellationRequested();
         var elapsed = clock.GetElapsedTime(_started);
         var wallElapsed = clock.GetUtcNow() - _wallStarted;
-        var remaining = timeout - (elapsed > wallElapsed ? elapsed : wallElapsed);
+        var remaining = _timeout - (elapsed > wallElapsed ? elapsed : wallElapsed);
         if (remaining <= TimeSpan.Zero) throw new EncryptionKeyFenceUnavailable(new TimeoutException());
         return remaining;
     }

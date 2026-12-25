@@ -87,9 +87,7 @@ public static class ReleaseKeys
         var fence = (await memo.Read(new(storage, eventStore, ns, identifier), memo.BeginAttempt(cancellationToken))).Fence;
 
         // A protocol authority initializes an empty fence for provisioning; that is not evidence of erasure.
-        var isEmptyFence = fence is { NewKeyAllowed: true, Lifecycle: 1, ErasedLifecycle: 0 } &&
-            fence.ErasedThrough.Value == 0 && fence.ErasedKeyFingerprints.Count == 0;
-        return isEmptyFence ? null : fence;
+        return ShowsErasure(fence) ? fence : null;
     }
 
     /// <summary>Revalidate all material immediately before the synchronous hand-off.</summary>
@@ -146,13 +144,14 @@ public static class ReleaseKeys
     /// <remarks>
     /// The read is the same strict read, and is trusted for the same time, as one made on first use. A failure is
     /// reported only when the key is used. Without a scope, or with the maximum number of early reads already
-    /// running, nothing is started and the fence is read on first use.
+    /// running, nothing is started and the fence is read on first use. When the fence shows no erasure and the storage
+    /// keeps loaded keys, the latest key is loaded into its cache as well, within the same limit.
     /// </remarks>
     internal static void BeginReading(IEncryptionKeyStorage storage, (EventStoreName EventStore, EventStoreNamespaceName Namespace, EncryptionKeyIdentifier Identifier) address) =>
         _current.Value?.Memo.BeginReading(new(storage, address.EventStore, address.Namespace, address.Identifier));
 
     /// <summary>
-    /// Wait for the reads started by <see cref="BeginReading"/>, so that they do not outlive the operation that started them.
+    /// Wait for the reads and key loads started by <see cref="BeginReading"/>, so that they do not outlive the operation that started them.
     /// </summary>
     /// <returns>Awaitable task. It never fails; a failed read is reported by the release that uses its key.</returns>
     /// <remarks>
@@ -192,6 +191,7 @@ public static class ReleaseKeys
         var key = new FenceKey(storage, address.EventStore, address.Namespace, address.Identifier);
         var before = await memo.Read(key, attempt);
         if (IsErased(revision, before.Fence)) return null;
+        attempt = attempt.ExtendedBy(await memo.WaitForEarlyKeyLoad(key, cancellationToken));
         attempt.Check();
         var pair = await attempt.Wait(revision is null
             ? storage.TryGetLatestFor(address.EventStore, address.Namespace, address.Identifier)
@@ -213,6 +213,13 @@ public static class ReleaseKeys
         }
     }
 
+    static bool ShowsErasure(EncryptionKeyErasure? fence)
+    {
+        var isEmpty = fence is { NewKeyAllowed: true, Lifecycle: 1, ErasedLifecycle: 0 } &&
+            fence.ErasedThrough.Value == 0 && fence.ErasedKeyFingerprints.Count == 0;
+        return fence is not null && !isEmpty;
+    }
+
     static bool IsErased(EncryptionKeyRevision? revision, EncryptionKeyErasure? fence) =>
         revision is not null && revision.Value <= (fence?.ErasedThrough.Value ?? 0);
 
@@ -223,7 +230,7 @@ public static class ReleaseKeys
     {
         readonly ConcurrentDictionary<FenceKey, Lazy<Task<Snapshot>>> _reads = new(new FenceKeyComparer());
         readonly TimeSpan _lease = grace > TimeSpan.Zero ? grace / 2 : throw new ArgumentOutOfRangeException(nameof(grace));
-        readonly ConcurrentQueue<(Task Settled, long Started)> _earlyReads = new();
+        readonly ConcurrentDictionary<FenceKey, EarlyRead> _earlyReads = new(new FenceKeyComparer());
         readonly TimeSpan _budget = grace * 3;
         Exception? _failure;
         int _runningEarlyReads;
@@ -251,7 +258,7 @@ public static class ReleaseKeys
 
         public void BeginReading(FenceKey key)
         {
-            if (_failure is not null) return;
+            if (_failure is not null || (_earlyReads.TryGetValue(key, out var earlier) && !earlier.Settled.IsCompleted)) return;
             if (_reads.TryGetValue(key, out var known))
             {
                 if (!known.Value.IsCompletedSuccessfully || IsFresh(known.Value.Result)) return;
@@ -265,17 +272,41 @@ public static class ReleaseKeys
             }
 
             // A failure stays in the shared read, so the first use of the key reports it as its own read would.
+            var read = _reads.GetOrAdd(key, static (fence, memo) => new(() => memo.ReadFresh(fence)), this);
+            var early = new EarlyRead(clock.GetTimestamp());
+            early.Settled = ReadEarly(key, early, read.Value);
+            _earlyReads[key] = early;
+        }
+
+        /// <summary>
+        /// Wait for the key that is already being loaded into the cache, instead of loading it a second time.
+        /// </summary>
+        /// <param name="key">The fence of the key.</param>
+        /// <param name="cancellationToken">Cancellation of the release.</param>
+        /// <returns>The time spent, which the ordinary load must not lose from its own budget.</returns>
+        /// <remarks>However the early load ends, the ordinary load runs afterwards and decides the result.</remarks>
+        public async Task<TimeSpan> WaitForEarlyKeyLoad(FenceKey key, CancellationToken cancellationToken)
+        {
+            if (!_earlyReads.TryGetValue(key, out var early) || early.Settled.IsCompleted) return TimeSpan.Zero;
+            var remaining = _lease - clock.GetElapsedTime(early.Started);
+            if (remaining <= TimeSpan.Zero) return TimeSpan.Zero;
             var started = clock.GetTimestamp();
-            _earlyReads.Enqueue((Settle(_reads.GetOrAdd(key, static (fence, memo) => new(() => memo.ReadFresh(fence)), this).Value), started));
+            await early.Settled.WaitAsync(remaining, clock, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            return clock.GetElapsedTime(started);
         }
 
         public async Task SettleEarlyReads()
         {
-            while (_earlyReads.TryDequeue(out var read))
+            foreach (var early in _earlyReads.Values) early.HasEnded = true;
+            foreach (var (key, early) in _earlyReads)
             {
-                var remaining = _budget - clock.GetElapsedTime(read.Started);
-                if (read.Settled.IsCompleted || remaining <= TimeSpan.Zero) continue;
-                await read.Settled.WaitAsync(remaining, clock).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+                var remaining = _budget - clock.GetElapsedTime(early.Started);
+                if (!early.Settled.IsCompleted && remaining > TimeSpan.Zero)
+                {
+                    await early.Settled.WaitAsync(remaining, clock).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+                }
+
+                _earlyReads.TryRemove(new KeyValuePair<FenceKey, EarlyRead>(key, early));
             }
         }
 
@@ -303,11 +334,30 @@ public static class ReleaseKeys
             }
         }
 
-        async Task Settle(Task<Snapshot> read)
+        async Task ReadEarly(FenceKey key, EarlyRead early, Task<Snapshot> read)
         {
-            await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            Interlocked.Decrement(ref _runningEarlyReads);
+            try
+            {
+                await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (!read.IsCompletedSuccessfully || !MayLoadKeyEarly(key, early, await read)) return;
+
+                // Only fills the cache. It is no use of the key, and the ordinary load reports what goes wrong.
+                await ((Task)key.Storage.TryGetLatestFor(key.EventStore, key.Namespace, key.Identifier)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _runningEarlyReads);
+            }
         }
+
+        /// <summary>Whether the key may be loaded before it is needed.</summary>
+        /// <param name="key">The fence of the key.</param>
+        /// <param name="early">The early read.</param>
+        /// <param name="snapshot">The result of its strict read.</param>
+        /// <returns>True when the read allows it and a cache keeps the key.</returns>
+        /// <remarks>Without a cache directly in front of the store, nothing keeps the key and every load would be made twice.</remarks>
+        bool MayLoadKeyEarly(FenceKey key, EarlyRead early, Snapshot snapshot) =>
+            key.Storage is CacheEncryptionKeyStorage && !early.HasEnded && _failure is null && IsFresh(snapshot) && !ShowsErasure(snapshot.Fence);
 
         async Task<Dictionary<FenceKey, Snapshot>> ReadBatches(IEnumerable<FenceKey[]> batches, ReleaseAttempt attempt)
         {
@@ -337,6 +387,24 @@ public static class ReleaseKeys
             {
                 throw new EncryptionKeyFenceUnavailable(error);
             }
+        }
+    }
+
+    /// <summary>A strict read, and the key load that may follow it, started before a release needs them.</summary>
+    /// <param name="started">When the strict read started.</param>
+    sealed class EarlyRead(long started)
+    {
+        volatile bool _hasEnded;
+
+        public long Started => started;
+
+        public Task Settled { get; set; } = Task.CompletedTask;
+
+        /// <summary>Gets or sets a value indicating whether the operation is over, so that no key load may start.</summary>
+        public bool HasEnded
+        {
+            get => _hasEnded;
+            set => _hasEnded = value;
         }
     }
 
