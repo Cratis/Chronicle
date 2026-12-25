@@ -45,7 +45,7 @@ The .NET integration fixtures available in `Cratis.Chronicle.XUnit.Integration` 
 
 Only the in-process and out-of-process fixtures are documented here; the others are for framework or advanced scenarios.
 
-`ChronicleInProcessFixture` runs the kernel in the same service container as your application. If your application sets Arc's `ArcOptions.RequireAuthenticationByDefault`, its own undeclared commands and queries require an authenticated caller, while the kernel's undeclared commands and queries are exempt, so appends without a caller keep working. Authorization the kernel declares explicitly still applies.
+`ChronicleInProcessFixture` runs the kernel in the same service container as your application. If your application sets Arc's `ArcOptions.RequireAuthenticationByDefault`, its own undeclared commands and queries require an authenticated caller, while the kernel's undeclared commands and queries are exempt, so appends without a caller keep working. Authorization the kernel declares explicitly still applies. The exemption also covers HTTP: if the test host maps Arc's command and query endpoints, it maps the kernel's too, and an anonymous request to an undeclared one succeeds. Do not use this host outside tests.
 
 ### Switching off an integration tier
 
