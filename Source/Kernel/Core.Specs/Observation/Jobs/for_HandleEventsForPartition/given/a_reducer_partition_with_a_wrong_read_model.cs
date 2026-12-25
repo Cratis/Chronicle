@@ -8,17 +8,22 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
+using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Observation.Reducers;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
+using Cratis.Chronicle.Storage.Observation;
+using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 using Orleans.Core;
@@ -34,7 +39,7 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
     protected const string Partition = "some-partition";
     protected const long WrongCount = 99;
     protected static readonly EventSequenceNumber last_event_in_the_read_model = 2UL;
-    static readonly EventType _eventType = new("some-event", EventTypeGeneration.First);
+    protected static readonly EventType _eventType = new("some-event", EventTypeGeneration.First);
 
     /// <summary>
     /// What the stored read model held each time the reducer was called.
@@ -44,14 +49,40 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
     protected EventSequenceNumber _failsAt = EventSequenceNumber.Unavailable;
     protected int _eventsPerBatch = 1000;
     protected EventSequenceNumber[] _events = [1UL, 2UL];
+
+    /// <summary>
+    /// The definition stored for the reducer.
+    /// </summary>
+    protected ReducerDefinition _reducer = new("observer-id", EventSequenceId.Log, [new EventTypeWithKeyExpression(_eventType, "$eventSourceId")], "counter", true, []);
+    protected ReducerDefinition[] _otherReducers = [];
+    protected ProjectionDefinition[] _projections = [];
+
+    /// <summary>
+    /// The sink the step finds for the read model, when it is not the one the reducer writes to.
+    /// </summary>
+    protected ISink? _sinkOfTheStep;
+
+    /// <summary>
+    /// Decides which deliveries, counted from 1, reach an activation that holds no rebuild. The commit is a delivery too.
+    /// </summary>
+    protected Func<int, bool> _reachesNewActivation = _ => false;
+
+    /// <summary>
+    /// Decides which deliveries, counted from 1, reach a silo that does not know about rebuilding.
+    /// </summary>
+    protected Func<int, bool> _reachesOlderSilo = _ => false;
+    protected InMemorySink _sink;
+    ReadModelDefinition _readModel;
+    ObserverSubscription _subscription;
+    IReducerObserverSubscriber _activation;
     TestKitSilo _subscriberSilo;
-    InMemorySink _sink;
+    int _deliveries;
 
     protected long? StoredCount => _sink.Collection.TryGetValue(Partition, out var state) ? CountOf(state) : null;
 
     async Task Establish()
     {
-        var readModel = new ReadModelDefinition(
+        _readModel = new ReadModelDefinition(
             "counter",
             "Counters",
             "Counter",
@@ -62,16 +93,20 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
             new SinkDefinition(SinkConfigurationId.None, WellKnownSinkTypes.InMemory),
             new Dictionary<ReadModelGeneration, JsonSchema> { { (ReadModelGeneration)1, new JsonSchema() } },
             []);
-        _sink = new InMemorySink(readModel, new TypeFormats());
+        _sink = new InMemorySink(_readModel, new TypeFormats());
         await _sink.ReplaceIsolated(Partition, StateWith(WrongCount), last_event_in_the_read_model);
 
-        var subscriber = await CreateSubscriber(readModel);
         UseEventLog();
+        UseDefinitions();
+        _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.SettleWrites, 1)], 0, 0));
+        _observer.GetState().Returns(new ObserverState());
+        _silo.AddProbe(_ => Substitute.For<IProjectionChangesetNotifier>());
 
         _performState.EventTypes = [_eventType];
         _performState.EventObservationState = EventObservationState.Replay;
         _performState.ReplayEpoch = new(Guid.NewGuid());
-        var subscription = new ObserverSubscription(
+        _performState.RebuildsReadModel = true;
+        _subscription = new ObserverSubscription(
             "observer-id",
             _performState.ObserverKey,
             EventTypeSet.From(_performState.EventTypes),
@@ -80,11 +115,41 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
         {
             Targets = [new(SiloAddress.Zero, new ConnectedClient { ConnectionId = "A" })]
         };
-        _observer.GetSubscription().Returns(subscription);
-        _jobStep.SetupForTesting(_observer, subscriber, Partition, subscription);
+        _observer.GetSubscription().Returns(_subscription);
+        await UseNewActivation();
     }
 
     protected async Task Perform() => _result = await _jobStep.InvokePerformStep(_performState);
+
+    protected async Task UseNewActivation()
+    {
+        _activation = await CreateSubscriber();
+        _jobStep.SetupForTesting(_observer, CreateRoute(), Partition, _subscription);
+    }
+
+    protected Task StoreAt(EventSequenceNumber position) => _sink.ReplaceIsolated(Partition, StateWith(WrongCount), position);
+
+    protected int CountWarningsThatTheReadModelWasNotCorrected() => WarningCapture.Warnings.Count(_ => _.Event.Name == "ReadModelNotCorrected");
+
+    protected Task ReportedFailureAtTheStart() => _observer.Received(1).PartitionFailed(
+        Arg.Any<Key>(),
+        EventSequenceNumber.First,
+        Arg.Any<IEnumerable<string>>(),
+        Arg.Any<string>(),
+        Arg.Any<FailureKind>(),
+        Arg.Any<FailedPartitionId?>(),
+        Arg.Any<Guid?>(),
+        Arg.Any<PartitionFailureContext>());
+
+    protected Task ReportedNoFailure() => _observer.DidNotReceive().PartitionFailed(
+        Arg.Any<Key>(),
+        Arg.Any<EventSequenceNumber>(),
+        Arg.Any<IEnumerable<string>>(),
+        Arg.Any<string>(),
+        Arg.Any<FailureKind>(),
+        Arg.Any<FailedPartitionId?>(),
+        Arg.Any<Guid?>(),
+        Arg.Any<PartitionFailureContext>());
 
     static ExpandoObject StateWith(long count)
     {
@@ -99,14 +164,29 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
     static AppendedEvent CreateEvent(EventSequenceNumber sequenceNumber) =>
         AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(_eventType, sequenceNumber);
 
-    async Task<ReducerObserverSubscriber> CreateSubscriber(ReadModelDefinition readModel)
+    IReducerObserverSubscriber CreateRoute()
+    {
+        var route = Substitute.For<IReducerObserverSubscriber>();
+        route.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(call => Deliver(call.Arg<Key>(), call.Arg<IEnumerable<AppendedEvent>>(), call.Arg<ObserverSubscriberContext>()));
+        return route;
+    }
+
+    async Task<ObserverSubscriberResult> Deliver(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
+    {
+        var delivery = ++_deliveries;
+        if (_reachesNewActivation(delivery)) _activation = await CreateSubscriber();
+        return await _activation.OnNext(partition, events, _reachesOlderSilo(delivery) ? context with { Rebuild = null } : context);
+    }
+
+    async Task<ReducerObserverSubscriber> CreateSubscriber()
     {
         var compliance = Substitute.For<IReadModelsCompliance>();
         compliance.Apply(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<ExpandoObject>())
             .Returns(call => Task.FromResult((ExpandoObject)call[4]));
         compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(call => Task.FromResult((ExpandoObject)call[3]));
-        var pipeline = new ReducerPipeline(readModel, _sink, new ObjectComparer(), compliance, "event-store", "event-store-namespace", () => Task.CompletedTask);
+        var pipeline = new ReducerPipeline(_readModel, _sink, new ObjectComparer(), compliance, "event-store", "event-store-namespace", () => Task.CompletedTask);
         var pipelines = Substitute.For<IReducerPipelineFactory>();
         pipelines.Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ReducerDefinition>()).Returns(pipeline);
 
@@ -143,20 +223,35 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
         return mediator;
     }
 
-    void UseEventLog() =>
-        _storage.GetEventStore("event-store").GetNamespace("event-store-namespace").GetEventSequence(EventSequenceId.Log)
-            .GetRange(
-                Arg.Any<EventSequenceNumber>(),
-                Arg.Any<EventSequenceNumber>(),
-                Arg.Any<EventSourceId>(),
-                Arg.Any<IEnumerable<EventType>>(),
-                Arg.Any<IEnumerable<Tag>?>(),
-                Arg.Any<CancellationToken>())
+    void UseDefinitions()
+    {
+        var eventStore = _storage.GetEventStore("event-store");
+        eventStore.Reducers.Get(Arg.Any<ReducerId>()).Returns(_ => _reducer);
+        eventStore.Reducers.GetAll().Returns(_ => [_reducer, .. _otherReducers]);
+        eventStore.Projections.GetAll().Returns(_ => _projections);
+        eventStore.ReadModels.Get(Arg.Any<ReadModelIdentifier>()).Returns(_ => _readModel);
+        eventStore.GetNamespace("event-store-namespace").Sinks.GetWithoutProvisioning(Arg.Any<ReadModelDefinition>()).Returns(_ => _sinkOfTheStep ?? _sink);
+    }
+
+    void UseEventLog()
+    {
+        var eventLog = _storage.GetEventStore("event-store").GetNamespace("event-store-namespace").GetEventSequence(EventSequenceId.Log);
+
+        // A redacted event keeps its position, so the tail never moves back behind the read model.
+        eventLog.GetTailSequenceNumber().Returns(_ => _events.Length == 0 ? last_event_in_the_read_model : _events[^1]);
+        eventLog.GetRange(
+            Arg.Any<EventSequenceNumber>(),
+            Arg.Any<EventSequenceNumber>(),
+            Arg.Any<EventSourceId>(),
+            Arg.Any<IEnumerable<EventType>>(),
+            Arg.Any<IEnumerable<Tag>?>(),
+            Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult<IEventCursor>(new EventLogCursor(
                 _events
                     .Where(sequenceNumber => sequenceNumber >= call.ArgAt<EventSequenceNumber>(0) && sequenceNumber <= call.ArgAt<EventSequenceNumber>(1))
                     .Select(CreateEvent)
                     .Chunk(_eventsPerBatch))));
+    }
 
     sealed class EventLogCursor(IEnumerable<AppendedEvent[]> batches) : IEventCursor
     {

@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_retrying_a_failed_reducer_replay;
 
@@ -11,7 +10,7 @@ public class from_the_start_of_the_range : given.a_reducer_partition_with_a_wron
     void Establish()
     {
         _performState.EventObservationState = EventObservationState.None;
-        _performState.EpisodeId = FailedPartitionId.New();
+        _performState.RebuildsReadModel = false;
         _performState.StartEventSequenceNumber = EventSequenceNumber.First;
     }
 
