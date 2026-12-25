@@ -20,6 +20,7 @@ using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.Compliance;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
 using Cratis.Chronicle.Storage.Observation;
@@ -47,6 +48,11 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
     protected readonly List<long?> _storedCountsWhileReducing = [];
     protected Catch<JobStepResult> _result;
     protected EventSequenceNumber _failsAt = EventSequenceNumber.Unavailable;
+
+    /// <summary>
+    /// The count at which the key store cannot answer when the new state is to be protected.
+    /// </summary>
+    protected long? _keyStoreFailsAtCount;
     protected int _eventsPerBatch = 1000;
     protected EventSequenceNumber[] _events = [1UL, 2UL];
 
@@ -187,7 +193,9 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
     {
         var compliance = Substitute.For<IReadModelsCompliance>();
         compliance.Apply(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<ExpandoObject>())
-            .Returns(call => Task.FromResult((ExpandoObject)call[4]));
+            .Returns(call => CountOf((ExpandoObject)call[4]) == _keyStoreFailsAtCount
+                ? Task.FromException<ExpandoObject>(new EncryptionKeyStoreNotResponding("some-subject", new TimeoutException()))
+                : Task.FromResult((ExpandoObject)call[4]));
         compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(call => Task.FromResult((ExpandoObject)call[3]));
         var pipeline = new ReducerPipeline(_readModel, _sink, new ObjectComparer(), compliance, "event-store", "event-store-namespace", () => Task.CompletedTask);
