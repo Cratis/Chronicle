@@ -13,6 +13,7 @@ namespace Cratis.Chronicle.Projections.for_ProjectionFutures;
 public class when_a_subject_is_erased_after_its_future_was_parked : given.a_parking_futures_grain
 {
     const string UnavailablePerson = "fictional-unavailable-person";
+    const string OtherUnavailablePerson = "fictional-other-unavailable-person";
 
     Exception? _countFailure;
 
@@ -20,7 +21,8 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
     {
         Resolved = 0,
         Readmitted = 1,
-        RemovedByAnotherActivation = 2
+        RemovedByAnotherActivation = 2,
+        ReplacedByAnotherActivation = 3
     }
 
     [Theory]
@@ -54,14 +56,16 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
     }
 
     [Fact]
-    public async Task should_keep_the_content_and_activate_when_the_lookups_fail()
+    public async Task should_keep_the_content_and_the_check_running_while_the_lookups_fail()
     {
         await Park(Future(1), Future(2), Future(3), Future(4));
         FailErasureLookups(new InvalidOperationException());
         var grain = await Activate();
 
-        await CheckUntilDone();
+        await Check(20);
 
+        _silo.TimerRegistry.NumberOfActiveTimers.ShouldEqual(1);
+        NextCheckIsDueIn().ShouldEqual(_reprobeInterval);
         (await grain.GetParkedCount()).ShouldEqual(4);
         (await Parked()).ShouldEachConformTo(parked => parked.Reason == ParkReason.RetryFailedAfterAge);
     }
@@ -82,6 +86,7 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
     [InlineData(Departure.Resolved)]
     [InlineData(Departure.Readmitted)]
     [InlineData(Departure.RemovedByAnotherActivation)]
+    [InlineData(Departure.ReplacedByAnotherActivation)]
     public async Task should_not_pass_over_a_future_when_an_earlier_one_leaves_during_the_check(Departure departure)
     {
         var futures = new[] { Reference(1), Future(2), Future(3), Future(4) }.Select(WithIdInOrder).ToArray();
@@ -98,6 +103,10 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
                 break;
             case Departure.Readmitted:
                 (await grain.Readmit([futures[0].Id], _currentSequence)).ShouldEqual(new ReadmitResult(1, 0, 3));
+                break;
+            case Departure.ReplacedByAnotherActivation:
+                await _persisted.Remove(_projectionId, futures[0].Id);
+                await Park(WithIdInOrder(Reference(5), 4));
                 break;
             default:
                 await _persisted.Remove(_projectionId, futures[0].Id);
@@ -148,20 +157,66 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
         NextCheckIsDueIn().ShouldEqual(TimeSpan.FromSeconds(1));
     }
 
+    [Fact]
+    public async Task should_check_a_passed_future_again_until_its_subject_has_an_answer()
+    {
+        await ParkForUnavailableSubjects(UnavailablePerson);
+        await Activate();
+        await Check(10);
+        (await StrippedSequenceNumbers()).ShouldBeEmpty();
+        NextCheckIsDueIn().ShouldEqual(_reprobeInterval);
+
+        Erase(UnavailablePerson);
+        await CheckUntilDone();
+
+        (await StrippedSequenceNumbers()).ShouldEqual([1UL]);
+    }
+
+    [Fact]
+    public async Task should_not_let_a_passed_future_without_an_answer_hold_up_the_others()
+    {
+        await ParkForUnavailableSubjects(UnavailablePerson, OtherUnavailablePerson);
+        await Activate(batchSize: 1);
+        await Check(10);
+
+        Erase(OtherUnavailablePerson);
+        await Check(3);
+
+        (await StrippedSequenceNumbers()).ShouldEqual([2UL]);
+        _silo.TimerRegistry.NumberOfActiveTimers.ShouldEqual(1);
+    }
+
+    [Fact]
+    public async Task should_stop_when_the_passed_future_has_left()
+    {
+        var futures = await ParkForUnavailableSubjects(UnavailablePerson);
+        await Activate();
+        await Check(10);
+
+        await _persisted.Remove(_projectionId, futures[0].Id);
+
+        await CheckUntilDone();
+    }
+
     [Theory]
-    [InlineData(2, 1)]
-    [InlineData(3, 0)]
-    public async Task should_retry_a_failed_read_of_the_parked_futures_and_stop_after_three(int failures, int expectedStripped)
+    [InlineData(2, 0)]
+    [InlineData(6, 1)]
+    public async Task should_retry_a_failed_read_of_the_parked_futures_until_it_succeeds(int failures, int expectedWarnings)
     {
         await Park(Future(1));
         Erase(Person);
         await Activate(persisted: FailingToReadParked(failures));
 
-        await _silo.TimerRegistry.FireAllAsync();
-        NextCheckIsDueIn().ShouldEqual(_reprobeInterval);
+        for (var attempt = 0; attempt < failures; attempt++)
+        {
+            await Check(1);
+            NextCheckIsDueIn().ShouldEqual(_reprobeInterval);
+        }
+
         await CheckUntilDone();
 
-        (await StrippedSequenceNumbers()).Count().ShouldEqual(expectedStripped);
+        (await StrippedSequenceNumbers()).ShouldEqual([1UL]);
+        _logger.Entries.Count(entry => entry.Message.Contains("Could not read the parked futures")).ShouldEqual(expectedWarnings);
     }
 
     [Fact]
@@ -192,6 +247,20 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
     async Task<IEnumerable<ulong>> StrippedSequenceNumbers() =>
         (await Parked()).Where(parked => parked.Reason == ParkReason.SubjectErased).Select(parked => parked.Future.Event.Context.SequenceNumber.Value).Order();
 
+    async Task<ProjectionFuture[]> ParkForUnavailableSubjects(params string[] subjects)
+    {
+        var futures = subjects
+            .Select((subject, index) => WithIdInOrder(WithContext(Future((ulong)index + 1), context => context with { Subject = subject }), index))
+            .ToArray();
+        await Park(futures);
+        foreach (var subject in subjects)
+        {
+            FailErasureLookups(subject, new InvalidOperationException());
+        }
+
+        return futures;
+    }
+
     IProjectionFuturesStorage FailingToReadParked(int failures)
     {
         var persisted = Substitute.For<IProjectionFuturesStorage>();
@@ -202,11 +271,25 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
             .Returns(call => _persisted.GetStoredSubject(_projectionId, call.ArgAt<ProjectionFutureId>(1)));
         persisted.StripAndPark(_projectionId, Arg.Any<ProjectionFutureId>(), Arg.Any<ParkReason>(), Arg.Any<DateTimeOffset>())
             .Returns(call => _persisted.StripAndPark(_projectionId, call.ArgAt<ProjectionFutureId>(1), call.ArgAt<ParkReason>(2), call.ArgAt<DateTimeOffset>(3)));
+        persisted.GetParkedByIds(_projectionId, Arg.Any<IEnumerable<ProjectionFutureId>>())
+            .Returns(call => _persisted.GetParkedByIds(_projectionId, call.ArgAt<IEnumerable<ProjectionFutureId>>(1)));
+        persisted.GetParkedAfter(_projectionId, Arg.Any<ProjectionFutureId?>(), Arg.Any<int>())
+            .Returns(call => failures-- > 0
+                ? Task.FromException<IEnumerable<ParkedProjectionFuture>>(new InvalidOperationException())
+                : _persisted.GetParkedAfter(_projectionId, call.ArgAt<ProjectionFutureId?>(1), call.ArgAt<int>(2)));
         persisted.GetParked(_projectionId, Arg.Any<int>(), Arg.Any<int>())
             .Returns(call => failures-- > 0
                 ? Task.FromException<IEnumerable<ParkedProjectionFuture>>(new InvalidOperationException())
                 : _persisted.GetParked(_projectionId, call.ArgAt<int>(1), call.ArgAt<int>(2)));
         return persisted;
+    }
+
+    async Task Check(int times)
+    {
+        for (var time = 0; time < times; time++)
+        {
+            await _silo.TimerRegistry.FireAllAsync();
+        }
     }
 
     async Task CheckUntilDone()
