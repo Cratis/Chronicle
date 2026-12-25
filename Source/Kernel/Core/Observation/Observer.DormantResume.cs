@@ -62,11 +62,13 @@ public partial class Observer
     bool IsLeftWaitingForStandby =>
         State.RunningState == ObserverRunningState.Disconnected &&
         State.DurableSubscription?.Standbys?.Count > 0 &&
-        NobodyOwnsPartOfTheState;
+        NothingButAReplayIsOwned;
 
-    bool NobodyOwnsPartOfTheState =>
+    bool NobodyOwnsPartOfTheState => !State.IsReplaying && NothingButAReplayIsOwned;
+
+    // A replay waiting for a subscriber starts once a standby takes over, so it must not keep the standby waiting.
+    bool NothingButAReplayIsOwned =>
         !HoldsCursorAheadOfTail &&
-        !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&
         State.CatchingUpPartitions.Count == 0 &&
         State.InFlightPartitions.Count == 0 &&

@@ -123,7 +123,10 @@ public partial class Observer
     {
         try
         {
-            await observer.Replay();
+            if (await observer.RequestReplay() == ReplayRequestOutcome.Refused)
+            {
+                logger.ReplayRefusedInRehearsalOrBranch(scoped);
+            }
         }
         catch (Exception exception)
         {

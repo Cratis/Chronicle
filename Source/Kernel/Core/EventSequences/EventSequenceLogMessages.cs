@@ -19,6 +19,9 @@ internal static partial class EventSequenceLogMessages
     [LoggerMessage(LogLevel.Warning, "Could not replay the read models of {Scoped} after an event they see was changed")]
     internal static partial void FailedReplayingAfterChange(this ILogger<EventSequence> logger, Exception exception, EventStoreNamespaceName scoped);
 
+    [LoggerMessage(LogLevel.Warning, "An observer refused to replay in {Scoped} after an event it sees was changed")]
+    internal static partial void ReplayRefusedAfterChange(this ILogger<EventSequence> logger, EventStoreNamespaceName scoped);
+
     [LoggerMessage(LogLevel.Debug, "Settled append key {Key} at sequence number {SequenceNumber}")]
     internal static partial void KeyedAppendSettled(this ILogger<EventSequence> logger, IdempotencyKey key, EventSequenceNumber sequenceNumber);
 

@@ -1368,6 +1368,11 @@ enum Cratis.Chronicle.Observation.PartitionRebuildAnswer : int
 orleans [Alias("Cratis.Chronicle.Observation.PartitionRebuildDelivery")] Cratis.Chronicle.Observation.PartitionRebuildDelivery
   [Id(1)] CommitAt: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(0,Level=0,Constructor=true)] After: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+enum Cratis.Chronicle.Observation.ReplayRequestOutcome : int
+  NeverObserved = 2
+  Pending = 1
+  Refused = 3
+  Started = 0
 orleans [Alias("Cratis.Chronicle.Observation.States.ReplayCandidateRequest")] Cratis.Chronicle.Observation.States.ReplayCandidateRequest
   [Id(0)] ObserverId: Cratis.Chronicle.Concepts.Observation.ObserverId
   [Id(1)] ObserverKey: Cratis.Chronicle.Concepts.Observation.ObserverKey

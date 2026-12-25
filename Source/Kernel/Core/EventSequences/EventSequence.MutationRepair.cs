@@ -28,7 +28,8 @@ public partial class EventSequence
             // partition replay cannot rebuild: it is rebuilt from the whole event log instead.
             if (BranchScope.IsScoped(_eventSequenceKey.Namespace) && observer.Type is ObserverType.Projection or ObserverType.Reducer)
             {
-                await grain.Replay();
+                // One observer that cannot be asked does not keep the others from being asked.
+                await AskForReplay(grain, _eventSequenceKey.Namespace);
                 continue;
             }
 

@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Storage.EventSequences.Branches;
 using IObserver = Cratis.Chronicle.Observation.IObserver;
 
@@ -232,7 +233,10 @@ public partial class EventSequence
     {
         try
         {
-            await observer.Replay();
+            if (await observer.RequestReplay() == ReplayRequestOutcome.Refused)
+            {
+                logger.ReplayRefusedAfterChange(scoped);
+            }
         }
         catch (Exception exception)
         {

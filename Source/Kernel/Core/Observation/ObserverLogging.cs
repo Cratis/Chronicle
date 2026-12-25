@@ -530,6 +530,18 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Could not replay the observer in {Scoped} after it was replayed in production")]
     internal static partial void FailedReplayingInRehearsalOrBranch(this ILogger<Observer> logger, Exception exception, EventStoreNamespaceName scoped);
+
+    [LoggerMessage(LogLevel.Warning, "The observer refused to replay in {Scoped} after it was replayed in production")]
+    internal static partial void ReplayRefusedInRehearsalOrBranch(this ILogger<Observer> logger, EventStoreNamespaceName scoped);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is refused: the observer is removed, retired, not replayable or not a projection or reducer that could wait")]
+    internal static partial void RequestedReplayRefused(this ILogger<Observer> logger);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is refused, as replaying this observer is not supported")]
+    internal static partial void RequestedReplayNotSupported(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is stored and waits to start (subscribed: {Subscribed}, quarantined: {Quarantined})")]
+    internal static partial void RequestedReplayIsWaiting(this ILogger<Observer> logger, bool subscribed, bool quarantined);
 }
 
 internal static class ObserverScopes
