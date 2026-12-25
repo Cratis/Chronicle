@@ -3,6 +3,7 @@
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModelsCompliance.when_releasing_for_update;
 
+[PerFactSpecificationLifecycle] // Each fact changes the key store or the stored state.
 public class and_the_key_store_answers : given.protected_state_and_a_key_store_that_can_fail
 {
     [Fact]

@@ -5,6 +5,7 @@ using Cratis.Chronicle.Events;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModelsCompliance.when_releasing_for_update;
 
+[PerFactSpecificationLifecycle] // Each case fails a different read of a different property.
 public class and_the_key_store_cannot_answer : given.protected_state_and_a_key_store_that_can_fail
 {
     [Theory]
@@ -19,7 +20,7 @@ public class and_the_key_store_cannot_answer : given.protected_state_and_a_key_s
         Fail(atTheFence);
         KeepOnly(property);
 
-        var error = await Catch.Exception(() => ReleaseForUpdate());
+        var error = await Catch.Exception(ReleaseForUpdate);
 
         ProtectedContentUnavailable.IsCausedByKeyStore(error).ShouldBeTrue();
     }

@@ -14,7 +14,7 @@ public class and_the_failure_comes_from_the_client : given.a_subscriber_over_pro
 
     void Establish() => _clientFailure = new EncryptionKeyStorageUnavailable("some-key", []);
 
-    async Task Because() => _error = await Catch.Exception(() => Deliver());
+    async Task Because() => _error = await Catch.Exception(Deliver);
 
     [Fact] void should_not_hold_the_partition() => _error.ShouldEqual(_clientFailure);
 }

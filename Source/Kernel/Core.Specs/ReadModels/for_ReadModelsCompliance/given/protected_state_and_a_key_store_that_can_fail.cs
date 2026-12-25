@@ -33,7 +33,7 @@ public class protected_state_and_a_key_store_that_can_fail : Specification
 
     async Task Establish()
     {
-        _schema = JsonSchema.FromJson(
+        _schema = await JsonSchema.FromJsonAsync(
             """
             {"type":"object","properties":{
               "email":{"type":"string","compliance":[{"metadataType":"PII","details":""}]},
