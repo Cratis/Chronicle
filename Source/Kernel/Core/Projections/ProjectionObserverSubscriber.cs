@@ -134,15 +134,15 @@ public class ProjectionObserverSubscriber(
             {
                 await _changesetNotifier!.Notify(_key.Namespace, notification.ReadModelKey, notification.ReadModel, notification.Change);
             }
-
-            logger.SuccessfullyHandledAllEvents(_key);
-            return result;
         }
         catch (Exception ex)
         {
-            logger.ErrorHandling(ex, _key, result.LastSuccessfulObservation);
-            return new(ObserverSubscriberState.Failed, result.LastSuccessfulObservation, ex.GetAllMessages(), ex.StackTrace ?? string.Empty);
+            // The events are handled and persisted, so handling them again only to repeat the notification would apply them twice.
+            logger.NotificationFailed(ex, _key);
         }
+
+        logger.SuccessfullyHandledAllEvents(_key);
+        return result;
     }
 
     /// <inheritdoc/>
@@ -153,7 +153,6 @@ public class ProjectionObserverSubscriber(
         var notifications = new List<ReadModelChangeNotification>();
         var lastSuccessful = EventSequenceNumber.Unavailable;
         ObserverSubscriberResult? failure = null;
-        Key? lastHandledPartition = null;
         await PreparePage(page);
         var preparedPipeline = _pipeline;
         var preparedSchema = _schema;
@@ -180,7 +179,6 @@ public class ProjectionObserverSubscriber(
 
                 logger.SuccessfullyHandledAllEvents(_key);
                 lastSuccessful = result.LastSuccessfulObservation;
-                lastHandledPartition = partition;
             }
 
             ScheduleAffectedParentNotifications();
@@ -190,14 +188,8 @@ public class ProjectionObserverSubscriber(
             }
             catch (Exception ex)
             {
-                // The handled runs are already persisted, so the position stays at the last handled event, as a failed
-                // Notify did for a single run. A run that failed on its own keeps its own failure.
-                logger.ErrorHandling(ex, _key, lastSuccessful);
-                failure ??= new ObserverSubscriberResult(ObserverSubscriberState.Failed, lastSuccessful, ex.GetAllMessages(), ex.StackTrace ?? string.Empty)
-                {
-                    FailedPartition = lastHandledPartition,
-                    FailedAt = lastSuccessful
-                };
+                // The handled runs are already persisted. A run that failed on its own keeps its own failure.
+                logger.NotificationFailed(ex, _key);
             }
 
             return failure ?? ObserverSubscriberResult.Ok(lastSuccessful);
@@ -592,6 +584,10 @@ public class ProjectionObserverSubscriber(
         }
 
         AppendedEvent? lastSuccessfullyObservedEvent = default;
+        ProjectionEventContext? handledContext = null;
+
+        // Jobs flush their own window. A definition refresh can replace the pipeline during a run, so keep every one that wrote.
+        List<IProjectionPipeline>? writers = delivery.Origin == ObservationOrigin.Live ? [] : null;
         try
         {
             ProjectionEventContext? lastContext = null;
@@ -612,7 +608,7 @@ public class ProjectionObserverSubscriber(
                 var refreshFailure = await RefreshWhenEventIsNotAccepted(@event, lastSuccessfullyObservedEvent);
                 if (refreshFailure is not null)
                 {
-                    return (refreshFailure, null);
+                    return (await ConfirmHandledWrites(refreshFailure, partition, events, writers, handledContext), null);
                 }
 
                 var pin = PinFor(@event);
@@ -628,7 +624,12 @@ public class ProjectionObserverSubscriber(
                 var eventToHandle = pin is not null && pin != @event.Context.EventType
                     ? await _projection!.ReleaseEvent(pin, @event)
                     : @event;
-                var pipelineContext = await _pipeline.Handle(eventToHandle);
+                if (writers?.Contains(_pipeline) == false)
+                {
+                    writers.Add(_pipeline);
+                }
+
+                var pipelineContext = handledContext = await _pipeline.Handle(eventToHandle);
                 if (!pipelineContext.IsSuperseded)
                 {
                     lastContext = pipelineContext;
@@ -647,7 +648,7 @@ public class ProjectionObserverSubscriber(
                 var bulkFailure = await HandleBulkFailuresOf(pipelineContext, partition, events);
                 if (bulkFailure is not null)
                 {
-                    return (bulkFailure, null);
+                    return (await ConfirmHandledWrites(bulkFailure, partition, events, writers, handledContext), null);
                 }
 
                 lastSuccessfullyObservedEvent = @event;
@@ -655,17 +656,102 @@ public class ProjectionObserverSubscriber(
             }
 
             return (ObserverSubscriberResult.Ok(lastSuccessfullyObservedEvent!.Context.SequenceNumber),
-                await buildNotification(NotificationForOwnInstance(partition, lastContext, isNewInstance, lastSuccessfullyObservedEvent!)));
+                await BuildRunNotification(partition, lastContext, isNewInstance, lastSuccessfullyObservedEvent!, buildNotification));
         }
         catch (Exception ex)
         {
             logger.ErrorHandling(ex, _key, lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable);
-            return (new(
+            var failure = new ObserverSubscriberResult(
                 ObserverSubscriberState.Failed,
                 lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable,
                 ex.GetAllMessages(),
-                ex.StackTrace ?? string.Empty), null);
+                ex.StackTrace ?? string.Empty);
+            return (await ConfirmHandledWrites(failure, partition, events, writers, handledContext), null);
         }
+    }
+
+    async ValueTask<ReadModelChangeNotification?> BuildRunNotification(
+        Key partition,
+        ProjectionEventContext? context,
+        bool isNewInstance,
+        AppendedEvent lastEvent,
+        Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification)
+    {
+        try
+        {
+            return await buildNotification(NotificationForOwnInstance(partition, context, isNewInstance, lastEvent));
+        }
+        catch (Exception ex)
+        {
+            // The events are handled, so only the notification is lost.
+            logger.NotificationFailed(ex, _key);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Flushes the writes of a failed live run, so the last successful observation it reports names a durable write.
+    /// </summary>
+    /// <param name="result">The failure the run ended with.</param>
+    /// <param name="partition">The partition of the run.</param>
+    /// <param name="events">The events of the run.</param>
+    /// <param name="writers">The pipelines that made the writes, or null when the caller flushes them itself.</param>
+    /// <param name="handledContext">The context of the last event a pipeline handled. The sink reports a failed write once, so failures already in it are not reported by the flush.</param>
+    /// <returns>The failure to report.</returns>
+    async Task<ObserverSubscriberResult> ConfirmHandledWrites(
+        ObserverSubscriberResult result,
+        Key partition,
+        IEnumerable<AppendedEvent> events,
+        List<IProjectionPipeline>? writers,
+        ProjectionEventContext? handledContext)
+    {
+        if (writers is not { Count: > 0 } || !result.HandledAnyEvents)
+        {
+            return result;
+        }
+
+        var failedWrites = handledContext?.FailedPartitions.Where(_ => _.EventSourceId == partition).ToList() ?? [];
+        ObserverSubscriberResult? writeFailure = null;
+        var isUnknown = false;
+        try
+        {
+            foreach (var writer in writers)
+            {
+                failedWrites.AddRange((await writer.FlushBulk()).FailedPartitions);
+            }
+
+            writeFailure = await HandleBulkFailures(partition, events, failedWrites);
+        }
+        catch (Exception ex)
+        {
+            logger.ConfirmingHandledWritesFailed(ex, _key);
+            isUnknown = true;
+        }
+
+        var ownFailedWrites = failedWrites.Where(_ => _.EventSourceId == partition).ToArray();
+        if (writeFailure is not null)
+        {
+            result = writeFailure with
+            {
+                ExceptionMessages = writeFailure.ExceptionMessages.Union(result.ExceptionMessages).ToArray(),
+                ExceptionStackTrace = result.ExceptionStackTrace
+            };
+        }
+
+        if (!isUnknown && !ownFailedWrites.Any(_ => _.OutcomeUnknown))
+        {
+            return result;
+        }
+
+        // Any write of the run can be lost, so the retry starts at its first event, or at an earlier failed write.
+        var firstEvent = events.First().Context.SequenceNumber;
+        var earliest = ownFailedWrites.MinBy(_ => _.EventSequenceNumber.Value)?.EventSequenceNumber;
+        return result with
+        {
+            LastSuccessfulObservation = EventSequenceNumber.Unavailable,
+            FailedPartition = partition,
+            FailedAt = earliest is not null && earliest < firstEvent ? earliest : EventSequenceNumber.Unavailable
+        };
     }
 
     async Task<ObserverSubscriberResult?> HandleBulkFailures(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> failedPartitions)
