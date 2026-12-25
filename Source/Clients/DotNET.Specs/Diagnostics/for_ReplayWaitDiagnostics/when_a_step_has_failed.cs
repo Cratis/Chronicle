@@ -65,10 +65,10 @@ public class when_a_step_has_failed : Specification
     }
 
     [Theory]
-    [InlineData("WithStack")]
-    [InlineData("StackOnly")]
-    void should_show_only_a_fixed_failure_description_when_there_is_a_stack(string stepType) =>
-        _error!.Message.ShouldContain($"type={stepType} status=Failed failure details unavailable");
+    [InlineData("WithStack", "unrecognized message")]
+    [InlineData("StackOnly", "no message")]
+    void should_show_only_a_fixed_failure_description_when_there_is_a_stack(string stepType, string reason) =>
+        _error!.Message.ShouldContain($"type={stepType} status=Failed failure details unavailable ({reason})");
 
     [Fact] void should_classify_an_exact_allowlisted_message_without_a_stack() => _error!.Message.ShouldContain("type=KnownFailure status=Failed failure: subscriber disconnected");
     [Fact] void should_ignore_near_matches_and_not_read_past_the_message_cap() => _error!.Message.ShouldContain("type=UnknownFailure status=Failed failure details unavailable");
