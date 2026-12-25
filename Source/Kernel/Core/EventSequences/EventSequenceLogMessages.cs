@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.EventSequences;
@@ -15,6 +16,9 @@ internal static partial class EventSequenceLogMessages
 {
     [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches a changed event reaches")]
     internal static partial void FailedFindingRehearsalsAndBranchesForChange(this ILogger<EventSequence> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Error, "Could not replay observer {Observer} after an event it reads was changed")]
+    internal static partial void FailedReplayingObserverAfterChange(this ILogger<EventSequence> logger, Exception exception, ObserverId observer);
 
     [LoggerMessage(LogLevel.Warning, "Could not replay the read models of {Scoped} after an event they see was changed")]
     internal static partial void FailedReplayingAfterChange(this ILogger<EventSequence> logger, Exception exception, EventStoreNamespaceName scoped);

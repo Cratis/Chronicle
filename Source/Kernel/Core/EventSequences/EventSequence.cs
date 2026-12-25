@@ -483,8 +483,7 @@ public partial class EventSequence(
             contentAsExpandoObject,
             hash));
 
-        await ReplayForContentMutation(@event.Context.EventSourceId, [@event.Context.EventType]);
-        await ReachRehearsalsAndBranches(@event.Context.EventSourceId, [@event.Context.EventType], sequenceNumber);
+        await RepairAfterContentMutation(@event.Context.EventSourceId, [@event.Context.EventType], sequenceNumber);
     }
 
     /// <inheritdoc/>
@@ -534,8 +533,7 @@ public partial class EventSequence(
             return;
         }
 
-        await ReplayForContentMutation(affectedEvent.Context.EventSourceId, [affectedEvent.Context.EventType]);
-        await ReachRehearsalsAndBranches(affectedEvent.Context.EventSourceId, [affectedEvent.Context.EventType], sequenceNumber);
+        await RepairAfterContentMutation(affectedEvent.Context.EventSourceId, [affectedEvent.Context.EventType], sequenceNumber);
     }
 
     /// <inheritdoc/>
@@ -571,8 +569,7 @@ public partial class EventSequence(
                 CausationForStorage(causation),
                 redactedBy,
                 DateTimeOffset.UtcNow));
-        await ReplayForContentMutation(eventSourceId, affectedEventTypes);
-        await ReachRehearsalsAndBranches(eventSourceId, affectedEventTypes);
+        await RepairAfterContentMutation(eventSourceId, affectedEventTypes);
     }
 
     /// <inheritdoc/>
