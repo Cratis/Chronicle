@@ -31,4 +31,14 @@ internal sealed class ProjectionFuturesStore(IProjectionFutures futures) : IProj
 
     /// <inheritdoc/>
     public Task<int> EnforcePendingCap(EventSequenceId current) => futures.EnforcePendingCap(current);
+
+    /// <inheritdoc/>
+    public Task<bool> ReportRetryFailed(ProjectionFutureId futureId, EventSequenceId current) => futures.ReportRetryFailed(futureId, current);
+
+    /// <inheritdoc/>
+    public Task<bool> ReportNotApplicable(ProjectionFutureId futureId, ParkReason reason, EventSequenceId current) =>
+        futures.ReportNotApplicable(futureId, reason, current);
+
+    /// <inheritdoc/>
+    public Task<int> GetParkedCount() => futures.GetParkedCount();
 }

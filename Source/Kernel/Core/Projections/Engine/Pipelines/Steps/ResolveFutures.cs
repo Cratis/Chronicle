@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Sinks;
@@ -93,6 +94,12 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         _metrics = metrics;
         _metricsKey = metricsKey;
     }
+
+    /// <summary>Gets the release observations used to gate parking.</summary>
+    internal IClusterReleases? ClusterReleases { get; init; }
+
+    /// <summary>Gets the parking settings, or null when futures are never parked.</summary>
+    internal Configuration.ProjectionFutures? Parking { get; init; }
 
     /// <inheritdoc/>
     /// <remarks>

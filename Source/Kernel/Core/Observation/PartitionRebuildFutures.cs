@@ -49,6 +49,15 @@ internal sealed class PartitionRebuildFutures : IProjectionFuturesStore
     /// <inheritdoc/>
     public Task<int> EnforcePendingCap(EventSequenceId current) => Task.FromResult(_futures.Count);
 
+    /// <inheritdoc/>
+    public Task<bool> ReportRetryFailed(ProjectionFutureId futureId, EventSequenceId current) => Task.FromResult(false);
+
+    /// <inheritdoc/>
+    public Task<bool> ReportNotApplicable(ProjectionFutureId futureId, ParkReason reason, EventSequenceId current) => Task.FromResult(false);
+
+    /// <inheritdoc/>
+    public Task<int> GetParkedCount() => Task.FromResult(0);
+
     static bool IsDuplicate(ProjectionFuture existing, ProjectionFuture incoming, bool pinned)
     {
         if (existing.Event.Context.SequenceNumber != incoming.Event.Context.SequenceNumber)

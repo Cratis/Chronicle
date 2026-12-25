@@ -45,6 +45,16 @@ public record ParkReason(string Value) : ConceptAs<string>(Value)
     public static readonly ParkReason EventSequenceChanged = new("event-sequence-changed");
 
     /// <summary>
+    /// The event the future refers to is not in the event sequence, or another event is stored in its place.
+    /// </summary>
+    public static readonly ParkReason EventNotFound = new("event-not-found");
+
+    /// <summary>
+    /// The projection does not supply the parent and child keys of the event.
+    /// </summary>
+    public static readonly ParkReason RoutingInputsNotFound = new("routing-inputs-not-found");
+
+    /// <summary>
     /// Implicitly convert from <see cref="string"/> to <see cref="ParkReason"/>.
     /// </summary>
     /// <param name="value">The <see cref="string"/> value.</param>
