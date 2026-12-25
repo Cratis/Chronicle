@@ -68,7 +68,7 @@ Write it as `sha256:<base64>`. In configuration:
 
 `Grants` is empty by default. Within a grant, `Namespaces` defaults to `["Default"]` and must contain at least one nonempty name; `AllPublic` defaults to `false`, and `EventTypes` to an empty list. Set `ClientPin` and `EventStore`; neither has a usable default. When `AllPublic` is `false`, at least one nonempty `EventTypes` entry is required; an empty selection is rejected.
 
-#### Limit a grant to audiences
+### Limit a grant to audiences
 
 Applications address an event to an audience with the `audience` named tag, and subscriptions filter on it with `ForAudience(...)`. The audience a subscription asks for is a routing hint chosen by the consumer. To make it an access rule, limit the grant on the producer:
 
@@ -86,7 +86,7 @@ With `Audiences` set, only events whose `audience` named tag equals one of the l
 
 Named tags travel with every federated event, and the event in the consumer's inbox carries the same named tags it had in the producer's outbox, so `ForAudience(...)` subscriptions on a federated source match as they do inside one kernel. A peer that predates named tags sends none: a subscription that filters on named tags then receives nothing, and no event leaks.
 
-#### Let event types carry personal data
+### Let event types carry personal data
 
 By default an event whose type carries protected properties is never forwarded. List the event types that may carry them in `ProtectedEventTypes` on the grant (or on a policy entry) to opt in. See [Personal data across a link](#personal-data-across-a-link).
 
