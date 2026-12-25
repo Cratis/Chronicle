@@ -23,10 +23,12 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="Namespace">The namespace of that event store the subject's link addresses.</param>
 /// <param name="AllPublic">Whether the entry covers every public event type.</param>
 /// <param name="EventTypes">The specific event types allowed when <paramref name="AllPublic"/> is false.</param>
+/// <param name="Audiences">The audiences to limit the entry to: only events whose <c language="text">audience</c> named tag is one of them cross. Omit for no limit.</param>
+/// <param name="ProtectedEventTypes">The event types that may carry protected personal data over the link. Omit for none.</param>
 [Command]
-[Cratis.Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.FederationManagement)]
+[Authorize(Policy = WellKnownAuthorizationPolicies.FederationManagement)]
 [BelongsTo(WellKnownServices.Federation)]
-public record SetFederationPolicy(string Subject, FederationDirection Direction, string EventStore, string Namespace, bool AllPublic, IEnumerable<string> EventTypes)
+public record SetFederationPolicy(string Subject, FederationDirection Direction, string EventStore, string Namespace, bool AllPublic, IEnumerable<string> EventTypes, IEnumerable<string>? Audiences = null, IEnumerable<string>? ProtectedEventTypes = null)
 {
     /// <summary>
     /// Handles the command.
@@ -36,5 +38,5 @@ public record SetFederationPolicy(string Subject, FederationDirection Direction,
     /// <param name="options">The server configuration.</param>
     /// <returns>Awaitable task.</returns>
     public Task Handle(IFederationPolicies policies, ICurrentPrincipalAccessor principalAccessor, IOptions<ChronicleOptions> options) =>
-        policies.Set(Subject, Direction, EventStore, Namespace, AllPublic, EventTypes, PrincipalKey.Actor(principalAccessor.Current, options.Value.Authentication));
+        policies.Set(Subject, Direction, EventStore, Namespace, AllPublic, EventTypes, PrincipalKey.Actor(principalAccessor.Current, options.Value.Authentication), Audiences, ProtectedEventTypes);
 }

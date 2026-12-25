@@ -35,7 +35,11 @@ public abstract class a_listed_legacy_snapshot(ListedLegacySnapshotFixture fixtu
 
         await call.Invoke();
         if (call.InterfaceMethod.DeclaringType != typeof(NativeNamespaces) || call.MethodName != nameof(NativeNamespaces.GetCanonical) ||
-            call.Result is not Native.EventStoreNamespaceName { Value: RemovingTenant } || Interlocked.Exchange(ref _pauseListingRead, 0) != 1) return;
+            call.Result is not Native.EventStoreNamespaceName { Value: RemovingTenant } || Interlocked.Exchange(ref _pauseListingRead, 0) != 1)
+        {
+            return;
+        }
+
         _listingRead.SetResult();
         await _dispatch.Task.WaitAsync(_gateTimeout);
     }
@@ -82,7 +86,7 @@ public abstract class a_listed_legacy_snapshot(ListedLegacySnapshotFixture fixtu
         removed!.Status.ShouldEqual(NamespaceLifecycleStatus.Removed);
         (await _capability.NamespaceLifecycles.Get(RemovingTenant)).ShouldEqual(removed);
         (await _capability.GetNamespaceMarker(RemovingTenant).Get()).ShouldEqual(marker);
-        (marker is null || !marker.IsOpen).ShouldBeTrue();
+        (marker?.IsOpen != true).ShouldBeTrue();
         (await EventStoreStorage.Namespaces.GetAll()).Any(_ => _.Name.Value == RemovingTenant).ShouldBeFalse();
         (await NamespaceNotifications(RemovingTenant)).ShouldEqual(notifications);
 

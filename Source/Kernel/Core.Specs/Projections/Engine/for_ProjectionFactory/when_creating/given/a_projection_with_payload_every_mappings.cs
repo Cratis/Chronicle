@@ -28,7 +28,7 @@ public class a_projection_with_payload_every_mappings : a_child_collection_proje
     {
         _readModel.Schemas[ReadModelGeneration.First] = JsonSchema.FromJson("""
             {"type":"object","properties":{
-              "id":{"type":"string"},"lastValue":{"type":"string"},"count":{"type":"integer","format":"int64"},
+              "id":{"type":"string"},"lastValue":{"type":"string"},"count":{"type":"integer","format":"int64"},"total":{"type":"number"},
               "notes":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"}}}}
             }}
             """);
@@ -50,7 +50,7 @@ public class a_projection_with_payload_every_mappings : a_child_collection_proje
         _incoming = new(EventContext.EmptyWithEventSourceId("parent") with { EventType = eventType, SequenceNumber = 1 }, content);
         var keyResult = await _projection.GetKeyResolverFor(eventType)(_eventSequenceStorage, NullSink.Instance, _incoming);
         var key = (keyResult as ResolvedKey)!.Key;
-        _changeset = new(new ObjectComparer(), _incoming, new { id = "parent", lastValue = "kept", count = 0L, notes = new[] { new { id = 42 } } }.AsExpandoObject());
+        _changeset = new(new ObjectComparer(), _incoming, new { id = "parent", lastValue = "kept", count = 0L, total = 10d, notes = new[] { new { id = 42 } } }.AsExpandoObject());
         _projection.OnNext(new ProjectionEventContext(key, _incoming, _changeset, _projection.GetOperationTypeFor(eventType), false));
         _result = _changeset.CurrentState;
     }

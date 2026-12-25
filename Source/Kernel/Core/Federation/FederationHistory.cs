@@ -10,10 +10,10 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 internal sealed class FederationHistory
 {
-    readonly Dictionary<string, FederationBindingState> _bindings = new(StringComparer.Ordinal);
-    readonly Dictionary<string, FederationGrantState> _grants = new(StringComparer.Ordinal);
-    readonly HashSet<string> _bindingIdsEverSeen = new(StringComparer.Ordinal);
-    readonly HashSet<string> _grantIdsEverSeen = new(StringComparer.Ordinal);
+    readonly Dictionary<string, FederationBindingState> _bindings = [with(StringComparer.Ordinal)];
+    readonly Dictionary<string, FederationGrantState> _grants = [with(StringComparer.Ordinal)];
+    readonly HashSet<string> _bindingIdsEverSeen = [with(StringComparer.Ordinal)];
+    readonly HashSet<string> _grantIdsEverSeen = [with(StringComparer.Ordinal)];
 
     /// <summary>
     /// Gets the dial settings the kernel was told at runtime, or null when it was told none.
@@ -109,7 +109,9 @@ internal sealed class FederationHistory
                     set.AllPublic,
                     [.. set.EventTypes],
                     false,
-                    set.Origin);
+                    set.Origin,
+                    FederationLists.Normalize(set.Audiences),
+                    FederationLists.Normalize(set.ProtectedEventTypes));
                 break;
 
             case FederationLinkRevoked:

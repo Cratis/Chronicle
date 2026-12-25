@@ -23,4 +23,17 @@ internal static class RegisteredEventStores
     /// </remarks>
     internal static async Task<bool> IsRegistered(this IStorage storage, EventStoreName eventStore) =>
         (await storage.GetEventStores()).Contains(eventStore, CaseInsensitiveEventStoreNameComparer.Instance);
+
+    /// <summary>
+    /// Finds the name an event store is registered under.
+    /// </summary>
+    /// <param name="storage">The storage holding the registered event stores.</param>
+    /// <param name="eventStore">The event store to look for.</param>
+    /// <returns>The name itself when registered, otherwise the only one registered in another casing, or null.</returns>
+    internal static async Task<EventStoreName?> FindRegistered(this IStorage storage, EventStoreName eventStore)
+    {
+        var matches = (await storage.GetEventStores()).Where(name => CaseInsensitiveEventStoreNameComparer.Instance.Equals(name, eventStore)).ToArray();
+        if (matches.Contains(eventStore)) return eventStore;
+        return matches.Length == 1 ? matches[0] : null;
+    }
 }

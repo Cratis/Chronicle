@@ -14,5 +14,15 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="AllPublic">Whether the entry covers every public event type.</param>
 /// <param name="EventTypes">The specific event types allowed when <paramref name="AllPublic"/> is false.</param>
 /// <param name="SetBy">The identity that set the policy.</param>
+/// <param name="Audiences">The audiences the entry is limited to. Absent or empty means no limit.</param>
+/// <param name="ProtectedEventTypes">The event types that may carry protected values over the link. Absent or empty means none.</param>
 [EventType]
-public record FederationPolicySet(FederationDirection Direction, string EventStore, string Namespace, bool AllPublic, IEnumerable<string> EventTypes, string SetBy);
+public record FederationPolicySet(
+    FederationDirection Direction,
+    string EventStore,
+    string Namespace,
+    bool AllPublic,
+    IEnumerable<string> EventTypes,
+    string SetBy,
+    IEnumerable<string>? Audiences = null,
+    IEnumerable<string>? ProtectedEventTypes = null);

@@ -14,6 +14,7 @@ public class an_inbox : Specification
         "binding", "logical-source", "https://producer.example:35100", string.Empty, "client", "remote", "Default", "local", "Default", FederationOrigin.Runtime);
     protected readonly Federation.given.ControllableTimeProvider _time = new();
     protected readonly List<(string Id, string Fingerprint)> _publications = [];
+    protected readonly List<EventToAppend> _appended = [];
 
     IGrainFactory _grains = null!;
     INamespaceCasing _casing = null!;
@@ -29,6 +30,7 @@ public class an_inbox : Specification
             .ReturnsForAnyArgs(call =>
             {
                 _publications.Add((call.ArgAt<string>(0), call.ArgAt<string>(1)));
+                _appended.Add(call.ArgAt<EventToAppend>(2));
                 return result;
             });
 
