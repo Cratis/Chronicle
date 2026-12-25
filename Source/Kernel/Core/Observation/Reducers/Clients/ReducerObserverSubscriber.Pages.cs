@@ -85,6 +85,11 @@ public partial class ReducerObserverSubscriber
 
             var contexts = toReduce.Select(_ => new ReducerContext(_.Events, _.Partition)).ToArray();
             var outcome = await _pipeline.ReducePage(contexts, CreatePageReducerDelegate(connectedClient, context), await IsWatched());
+            if (outcome.Held.Count > 0)
+            {
+                logger.HeldByKeyStore(_key.ObserverId, _key.EventStore, _key.Namespace, outcome.Held.Count, string.Join("; ", outcome.Held.Values.Distinct()));
+            }
+
             var reduced = await Settle(toReduce, outcome);
             foreach (var batch in batches.Where(_ => !settled.ContainsKey(_.Partition)))
             {

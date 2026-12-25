@@ -80,8 +80,9 @@ public interface IReducerPipeline
     /// The states of every partition are read in one sink read where the sink can, and the successful states are written in
     /// one write where the sink can. A page never opens, flushes or closes the sink's shared bulk window, so every write is
     /// durable or reported as failed when the page returns; a window someone else holds open, such as a replay's, is joined.
-    /// A partition the client failed or deferred writes nothing, and a failed write fails only its own partition. Each
-    /// partition is reduced exactly as <see cref="Reduce"/> reduces it on its own.
+    /// A partition the client failed or deferred writes nothing, and a failed write fails only its own partition. A partition
+    /// whose state the encryption key store cannot answer for is held: it fails and writes nothing, and the client is only
+    /// called for the others. Each partition is otherwise reduced exactly as <see cref="Reduce"/> reduces it on its own.
     /// </remarks>
     Task<ReducerPageOutcome> ReducePage(IReadOnlyList<ReducerContext> contexts, ReducerPageDelegate reducer, bool createNotification = true);
 }

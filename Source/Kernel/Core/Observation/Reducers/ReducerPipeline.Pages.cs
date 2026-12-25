@@ -1,8 +1,10 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Storage.Sinks;
 
@@ -38,14 +40,15 @@ public partial class ReducerPipeline
         var pages = Sink.IsInBulkMode ? null : Sink as ISinkPages;
         try
         {
-            var stored = await ReadPage(contexts, keys, pages);
+            var held = new Dictionary<Key, string>();
+            var stored = await ReadPage(contexts, keys, pages, held);
             if (memoryGate is not null)
             {
                 await memoryGate.ObservePage(memoryTicket, _memoryScope, contexts.Select((context, index) => (context.Key, stored[index].Stored)));
             }
 
-            var results = await reducer([.. contexts.Select((context, index) => new ReducerPagePartition(context.Key, context.Events, stored[index].Released))]);
-            var (writes, failures) = await PrepareWrites(contexts, stored, results);
+            var results = await ReduceAvailable(contexts, stored, held, reducer);
+            var (writes, failures) = await PrepareWrites(contexts, stored, results, held);
             failures.AddRange(pages is null ? await WriteOneByOne(writes) : await WritePage(pages, writes));
 
             // A change is only announced once it is written, and a partition whose write failed has none to announce.
@@ -55,7 +58,7 @@ public partial class ReducerPipeline
                     .ToDictionary(write => write.Context.Key, write => CreateNotification(write.Context, write.Result.ReadModelState, write.Stored.Released, write.Write.StoredState))
                 : new Dictionary<Key, ReadModelChangeNotification>();
 
-            return new(results, notifications, failures);
+            return new(results, notifications, failures) { Held = held };
         }
         finally
         {
@@ -93,6 +96,38 @@ public partial class ReducerPipeline
         }
     }
 
+    /// <summary>
+    /// Reduces the partitions of a page that are not held, without calling the client when every partition is.
+    /// </summary>
+    /// <param name="contexts">The <see cref="ReducerContext"/> of every partition in the page.</param>
+    /// <param name="stored">The <see cref="StoredState"/> of each partition, in the order of <paramref name="contexts"/>.</param>
+    /// <param name="held">The partitions whose stored state could not be released.</param>
+    /// <param name="reducer">The <see cref="ReducerPageDelegate"/> to reduce with.</param>
+    /// <returns>The results the client returned, and a failed one for each held partition.</returns>
+    static async Task<Dictionary<Key, ReducerSubscriberResult>> ReduceAvailable(
+        IReadOnlyList<ReducerContext> contexts,
+        StoredState[] stored,
+        Dictionary<Key, string> held,
+        ReducerPageDelegate reducer)
+    {
+        var partitions = new List<ReducerPagePartition>(contexts.Count);
+        for (var index = 0; index < contexts.Count; index++)
+        {
+            if (!held.ContainsKey(contexts[index].Key))
+            {
+                partitions.Add(new(contexts[index].Key, contexts[index].Events, stored[index].Released));
+            }
+        }
+
+        var results = partitions.Count == 0 ? [] : new Dictionary<Key, ReducerSubscriberResult>(await reducer(partitions));
+        foreach (var partition in held.Keys)
+        {
+            results[partition] = new(HeldPartition.Result, null);
+        }
+
+        return results;
+    }
+
     static FailedPartition FailedWrite(ReducerContext context, Exception exception) =>
         new(context.Key, context.Events.First().Context.SequenceNumber) { Reason = exception.Message };
 
@@ -102,8 +137,9 @@ public partial class ReducerPipeline
     /// <param name="contexts">The <see cref="ReducerContext"/> of every partition in the page.</param>
     /// <param name="keys">The <see cref="Key"/> of every partition in the page.</param>
     /// <param name="pages">The sink's <see cref="ISinkPages"/>, or null when the page is not read and written through it.</param>
+    /// <param name="held">Receives the partitions whose stored state could not be released.</param>
     /// <returns>The <see cref="StoredState"/> of each partition, in the order of <paramref name="contexts"/>.</returns>
-    async Task<StoredState[]> ReadPage(IReadOnlyList<ReducerContext> contexts, Key[] keys, ISinkPages? pages)
+    async Task<StoredState[]> ReadPage(IReadOnlyList<ReducerContext> contexts, Key[] keys, ISinkPages? pages, Dictionary<Key, string> held)
     {
         var stored = new StoredState[contexts.Count];
         if (pages is not null)
@@ -111,7 +147,7 @@ public partial class ReducerPipeline
             var found = await pages.FindPage(keys);
             for (var index = 0; index < contexts.Count; index++)
             {
-                stored[index] = await Release(found[index]);
+                stored[index] = await ReleaseOrHold(contexts[index].Key, found[index], held);
             }
 
             return stored;
@@ -125,10 +161,23 @@ public partial class ReducerPipeline
 
         for (var index = 0; index < contexts.Count; index++)
         {
-            stored[index] = await Release(await Sink.FindOrDefault(contexts[index].Key));
+            stored[index] = await ReleaseOrHold(contexts[index].Key, await Sink.FindOrDefault(contexts[index].Key), held);
         }
 
         return stored;
+    }
+
+    async Task<StoredState> ReleaseOrHold(Key partition, ExpandoObject? found, Dictionary<Key, string> held)
+    {
+        try
+        {
+            return await Release(found);
+        }
+        catch (Exception exception) when (ProtectedContentUnavailable.IsCausedByKeyStore(exception))
+        {
+            held[partition] = EventCompliance.DescribeCauses(exception);
+            return new(found, null, null);
+        }
     }
 
     /// <summary>
@@ -136,12 +185,14 @@ public partial class ReducerPipeline
     /// </summary>
     /// <param name="contexts">The <see cref="ReducerContext"/> of every partition in the page.</param>
     /// <param name="stored">The <see cref="StoredState"/> of each partition, in the order of <paramref name="contexts"/>.</param>
-    /// <param name="results">The <see cref="ReducerSubscriberResult"/> the client returned for each partition it answered for.</param>
+    /// <param name="results">The <see cref="ReducerSubscriberResult"/> of each partition. Replaced with a failed one for a partition whose state cannot be protected yet.</param>
+    /// <param name="held">Receives the partitions whose new state could not be protected.</param>
     /// <returns>The writes, in page order, and the partitions that failed while being prepared.</returns>
     async Task<(List<PageWrite> Writes, List<FailedPartition> Failures)> PrepareWrites(
         IReadOnlyList<ReducerContext> contexts,
         StoredState[] stored,
-        IReadOnlyDictionary<Key, ReducerSubscriberResult> results)
+        Dictionary<Key, ReducerSubscriberResult> results,
+        Dictionary<Key, string> held)
     {
         var writes = new List<PageWrite>();
         var failures = new List<FailedPartition>();
@@ -161,6 +212,11 @@ public partial class ReducerPipeline
                 {
                     writes.Add(new(context, stored[index], result, write));
                 }
+            }
+            catch (Exception exception) when (ProtectedContentUnavailable.IsCausedByKeyStore(exception))
+            {
+                held[context.Key] = EventCompliance.DescribeCauses(exception);
+                results[context.Key] = new(HeldPartition.Result, null);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

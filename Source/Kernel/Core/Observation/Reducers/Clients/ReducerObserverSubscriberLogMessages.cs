@@ -20,4 +20,7 @@ internal static partial class ReducerObserverSubscriberLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Reducer {ReducerId} in event store {EventStore} for namespace {Namespace} reported {ReportedEventSequenceNumber} as the last event it handled for partition {Partition}, but it was sent events {FirstEventSequenceNumber} to {LastEventSequenceNumber}. None of them are counted as handled. {Suppressed} warnings like this were left out before this one")]
     internal static partial void ImpossibleObservationReported(this ILogger<ReducerObserverSubscriber> logger, ObserverId reducerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition, EventSequenceNumber reportedEventSequenceNumber, EventSequenceNumber firstEventSequenceNumber, EventSequenceNumber lastEventSequenceNumber, int suppressed);
+
+    [LoggerMessage(LogLevel.Warning, "Reducer {ReducerId} in event store {EventStore} for namespace {Namespace} holds {Partitions} partition(s), because the encryption key store could not answer for their protected state. Causes: {Causes}")]
+    internal static partial void HeldByKeyStore(this ILogger<ReducerObserverSubscriber> logger, ObserverId reducerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, int partitions, string causes);
 }

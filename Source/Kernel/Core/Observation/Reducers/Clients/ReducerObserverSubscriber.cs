@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -9,6 +10,7 @@ using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation.Placement;
 using Cratis.Chronicle.Projections;
 using Microsoft.Extensions.Logging;
@@ -227,13 +229,28 @@ public partial class ReducerObserverSubscriber(
         }
 
         var tcs = new TaskCompletionSource<ObserverSubscriberResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception? clientFailure = null;
         try
         {
             var reducerContext = new ReducerContext(
                 rehearsal.Events,
                 partition);
 
-            var notification = _pipeline is null ? null : await _pipeline.Reduce(reducerContext, CreateReducerDelegate(reducerContext, connectedClient, context, tcs), await IsWatched());
+            var reduceInClient = CreateReducerDelegate(reducerContext, connectedClient, context, tcs);
+            async Task<ReducerSubscriberResult> Reduce(IEnumerable<AppendedEvent> toReduce, ExpandoObject? initialState)
+            {
+                try
+                {
+                    return await reduceInClient(toReduce, initialState);
+                }
+                catch (Exception exception)
+                {
+                    clientFailure = exception;
+                    throw;
+                }
+            }
+
+            var notification = _pipeline is null ? null : await _pipeline.Reduce(reducerContext, Reduce, await IsWatched());
             return ProductionEventsInRehearsals.Settled(await NotifyChange(await tcs.Task, notification), rehearsal.Events, batch);
         }
         catch (AbandonedDeliveryDiscarded)
@@ -247,6 +264,12 @@ public partial class ReducerObserverSubscriber(
         catch (ReducerSinkWriteFailed failed)
         {
             return await RecordSinkWriteFailures(partition, failed, tcs.Task);
+        }
+        catch (Exception exception) when (!ReferenceEquals(exception, clientFailure) && ProtectedContentUnavailable.IsCausedByKeyStore(exception))
+        {
+            // Only the kernel's own release and protection of the state hold the partition; the client's failures are its own.
+            logger.HeldByKeyStore(_key.ObserverId, _key.EventStore, _key.Namespace, 1, EventCompliance.DescribeCauses(exception));
+            return HeldPartition.Result;
         }
     }
 

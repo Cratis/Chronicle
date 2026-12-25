@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Observation.Reducers;
 /// <summary>
 /// Represents the outcome of reducing a page of partitions, settled per partition.
 /// </summary>
-/// <param name="Results">The <see cref="ReducerSubscriberResult"/> the client returned for each partition it answered for.</param>
+/// <param name="Results">The <see cref="ReducerSubscriberResult"/> the client returned for each partition it answered for, and a failed one for each held partition.</param>
 /// <param name="Notifications">The committed change of each partition whose state changed and was written, to notify watchers of.</param>
 /// <param name="FailedPartitions">
 /// The partitions whose writes the sink reported as failed. A shared bulk window can report partitions outside the page as well.
@@ -19,4 +19,10 @@ namespace Cratis.Chronicle.Observation.Reducers;
 public record ReducerPageOutcome(
     IReadOnlyDictionary<Key, ReducerSubscriberResult> Results,
     IReadOnlyDictionary<Key, ReadModelChangeNotification> Notifications,
-    IReadOnlyCollection<FailedPartition> FailedPartitions);
+    IReadOnlyCollection<FailedPartition> FailedPartitions)
+{
+    /// <summary>
+    /// Gets the partitions held because the encryption key store could not answer, each with the types of what caused it.
+    /// </summary>
+    public IReadOnlyDictionary<Key, string> Held { get; init; } = new Dictionary<Key, string>();
+}

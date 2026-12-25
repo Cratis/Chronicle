@@ -158,7 +158,7 @@ public partial class ReducerPipeline(
         }
 
         ((IDictionary<string, object?>)storedInitial).TryGetValue(WellKnownProperties.Subject, out var storedSubject);
-        var released = await readModelsCompliance.Release(
+        var released = await readModelsCompliance.ReleaseForUpdate(
             eventStore,
             eventStoreNamespace,
             ReadModel.GetTargetSchema(),
