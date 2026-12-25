@@ -14,6 +14,8 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="EventTypes">The specific event types granted when <paramref name="AllPublic"/> is false.</param>
 /// <param name="Revoked">Whether the link is revoked.</param>
 /// <param name="Origin">Where this came from, see <see cref="FederationOrigin"/>.</param>
+/// <param name="Audiences">The audiences the grant is limited to. Empty or absent means no limit.</param>
+/// <param name="ProtectedEventTypes">The event types that may carry protected values over the link. Empty or absent means none.</param>
 public record FederationGrantState(
     string Id,
     string ClientPin,
@@ -22,4 +24,6 @@ public record FederationGrantState(
     bool AllPublic,
     IReadOnlyList<string> EventTypes,
     bool Revoked,
-    string Origin);
+    string Origin,
+    IReadOnlyList<string>? Audiences = null,
+    IReadOnlyList<string>? ProtectedEventTypes = null);

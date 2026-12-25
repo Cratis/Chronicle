@@ -56,6 +56,8 @@ export const ProducerGrants = () => {
         setGrant.namespaces = selected.namespaces;
         setGrant.allPublic = selected.allPublic;
         setGrant.eventTypes = selected.eventTypes;
+        setGrant.audiences = selected.audiences;
+        setGrant.protectedEventTypes = selected.protectedEventTypes;
         await setGrant.execute();
         setSelected(null);
         refresh();
@@ -83,7 +85,11 @@ export const ProducerGrants = () => {
                 <Column field="clientPin" header={text().columns.clientPin} />
                 <Column field="eventStore" header={text().columns.eventStore} sortable />
                 <Column header={text().columns.namespaces} body={(grant: FederationGrantInformation) => (grant.namespaces ?? []).join(', ')} />
-                <Column header={text().columns.scope} body={(grant: FederationGrantInformation) => grant.allPublic ? text().allPublic : (grant.eventTypes ?? []).join(', ')} />
+                <Column header={text().columns.scope} body={(grant: FederationGrantInformation) => {
+                    const scope = grant.allPublic ? text().allPublic : (grant.eventTypes ?? []).join(', ');
+                    const audiences = (grant.audiences ?? []).join(', ');
+                    return audiences ? `${scope} → ${audiences}` : scope;
+                }} />
                 <Column field="revoked" header={text().columns.state} sortable body={(grant: FederationGrantInformation) => grant.revoked ? text().revokedState : text().activeState} />
                 <Column field="origin" header={text().columns.origin} body={(grant: FederationGrantInformation) => <span className={css.badge}>{grant.origin}</span>} />
                 <Column field="lastPull" header={text().columns.lastPull} body={(grant: FederationGrantInformation) => formatDate(grant.lastPull)} />
