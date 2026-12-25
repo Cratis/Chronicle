@@ -39,6 +39,7 @@ jobs:
     outputs:
       touched: ${{ steps.detect.outputs.touched }}
       build-triggered: ${{ steps.detect.outputs.build-triggered }}
+      ci-changed: ${{ steps.ci.outputs.changed }}
 
     steps:
       # The full history is what makes the diff against the base commit possible; the default
@@ -146,6 +147,21 @@ jobs:
 
           trusted_python "$GATE_TOOLS"/.github/scripts/detect-hot-core-changes.py --policy-root "$GATE_TOOLS" --base "$BASE_SHA" --head "$HEAD_SHA"
 
+      # A pull request from a fork can edit the workflows and scripts that vouch for it, so a run it started is
+      # only evidence while it leaves them alone. A diff that cannot be computed counts as a change. A manual
+      # run has no pull request, so there is nothing to compare.
+      - name: Detect changes to the CI definitions
+        id: ci
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "$BASE_SHA" ] || git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- .github; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # Manual dispatch retains its all-provider hot-core matrix; ordinary pushes do not build it.
   # integration.yml applies reviewed lane exclusions visibly; the gate also reports their reasons.
   build:
@@ -155,9 +171,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
+      packages: read
     outputs:
       chronicle-image: ${{ steps.export.outputs.image }}
+      chronicle-image-artifact: ${{ steps.export.outputs.artifact }}
 
     steps:
       - name: Checkout code
@@ -185,13 +202,6 @@ jobs:
           restore-keys: |
             hot-core-obj-cache-${{ hashFiles('**/*.csproj', '**/Directory.*.props', '**/Directory.*.targets') }}-
 
-      - name: Login to GitHub Docker Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Add GitHub Package Registry to NuGet
         run: |
           dotnet nuget update source github --username cratis --password ${{ secrets.GITHUB_TOKEN }} --store-password-in-clear-text || \
@@ -206,7 +216,7 @@ jobs:
 
       # The out-of-process shards start this image instead of hosting the kernel themselves, so
       # without it there is no "out of process" to test.
-      - name: Build and push development Docker image
+      - name: Build development Docker image
         run: |
           dotnet publish Source/Kernel/Server/Server.csproj \
             --configuration Debug \
@@ -214,7 +224,19 @@ jobs:
             -p:DisableProxyGenerator=true \
             -o Source/Kernel/Server/out
           docker build -t "${{ env.HOT_CORE_IMAGE }}" -f Docker/Local/Dockerfile .
-          docker push ${{ env.HOT_CORE_IMAGE }}
+
+      # The shards load the saved image instead of pulling it from the registry.
+      - name: Save development Docker image
+        run: docker save "${{ env.HOT_CORE_IMAGE }}" | zstd -T0 -3 -o chronicle-image.tar.zst
+
+      - name: Upload development Docker image
+        uses: actions/upload-artifact@v7
+        with:
+          name: hot-core-chronicle-image
+          path: chronicle-image.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Pack per-project integration build output
         uses: ./.github/actions/pack-integration-output
@@ -240,7 +262,9 @@ jobs:
 
       - name: Export image
         id: export
-        run: echo "image=${{ env.HOT_CORE_IMAGE }}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "image=${{ env.HOT_CORE_IMAGE }}" >> "$GITHUB_OUTPUT"
+          echo "artifact=hot-core-chronicle-image" >> "$GITHUB_OUTPUT"
 
   # Requested PR runs have their own matrix in requested-integration.yml.
   full-out-of-process-matrix:
@@ -254,19 +278,22 @@ jobs:
     with:
       build-output-artifact: hot-core-build-output
       chronicle-image: ${{ needs.build.outputs.chronicle-image }}
+      chronicle-image-artifact: ${{ needs.build.outputs.chronicle-image-artifact }}
       all-providers: true
 
   # Same-run requested integration for pull requests that already carry the label. It runs in parallel
-  # with detect and reports a proven verdict the gate reads below. Label-after-push and fork pull requests
-  # do not reach it; the standalone Requested Integration workflow and the refresh keep covering them.
+  # with detect and reports a proven verdict the gate reads below. Label-after-push pull requests do not
+  # reach it; the standalone Requested Integration workflow and the refresh keep covering them. A pull request
+  # from a fork reaches it like any other: the image the shards load is a run artifact, so no registry write
+  # is needed, and a maintainer's approval of the run is the moment its code is trusted to run.
   # Opening does not reach it either: GitHub also sends a labeled event for each label a pull request is
   # opened with, so that event starts integration and a second start here would cancel it or be cancelled.
   requested:
-    if: github.event_name == 'pull_request' && github.event.action != 'opened' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'run-integration')
-    # Same permissions as the standalone caller: the called build pushes the image consumed by its shards.
+    if: github.event_name == 'pull_request' && github.event.action != 'opened' && contains(github.event.pull_request.labels.*.name, 'run-integration')
+    # Same permissions as the standalone caller. Nothing is pushed, so a fork's read-only token is enough.
     permissions:
       contents: read
-      packages: write
+      packages: read
       issues: read
       actions: read
     uses: ./.github/workflows/requested-integration.yml
@@ -348,6 +375,7 @@ jobs:
           DETECT: ${{ needs.detect.result }}
           TOUCHED: ${{ needs.detect.outputs.touched }}
           BUILD_TRIGGERED: ${{ needs.detect.outputs.build-triggered }}
+          CI_CHANGED: ${{ needs.detect.outputs.ci-changed }}
           BUILD: ${{ needs.build.result }}
           MATRIX: ${{ needs.full-out-of-process-matrix.result }}
           # Same-run proof from the called Requested Integration; only trusted while the label is still on the PR head.

@@ -450,8 +450,8 @@ internal sealed partial class ChronicleServerStartupTask(
     }
 
     /// <summary>
-    /// Applies pending patches. A refused constraint reindex leaves its index as it was before the patch;
-    /// retrying on the next start avoids a crash loop when the refusal persists.
+    /// Applies pending patches. A refused constraint reindex leaves its index as it was before the patch, and a statistics recount
+    /// that could not be started leaves the totals as they were; retrying on the next start avoids a crash loop when the refusal persists.
     /// </summary>
     /// <param name="cancellationToken">The startup cancellation token.</param>
     /// <returns>A task that completes when the patching attempt ends.</returns>
@@ -466,7 +466,7 @@ internal sealed partial class ChronicleServerStartupTask(
             logger.PatchManagerCouldNotRelocate(Cratis.Chronicle.Sys.KernelVersion.Current.ToString(), clusterReleases.Summarize().ToString());
             throw;
         }
-        catch (Cratis.Chronicle.Patches.ConstraintReindexNotAdmitted exception)
+        catch (Exception exception) when (exception is Cratis.Chronicle.Patches.ConstraintReindexNotAdmitted or Cratis.Chronicle.Patches.EventStatisticsRecountNotStarted)
         {
             logger.PatchingLeftPending(exception);
         }

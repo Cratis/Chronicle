@@ -49,9 +49,15 @@ public record ObserverSubscriberResult([Id(0)] ObserverSubscriberState State, [I
     public WebhookGoneDelivery? WebhookGone { get; init; }
 
     /// <summary>
-    /// Gets why the subscriber failed, or <see cref="FailureKind.Unknown"/> when it did not say.
+    /// Gets what the subscriber did with the partition rebuild the delivery belonged to.
     /// </summary>
     [Id(9)]
+    public PartitionRebuildAnswer Rebuild { get; init; }
+
+    /// <summary>
+    /// Gets why the subscriber failed, or <see cref="FailureKind.Unknown"/> when it did not say.
+    /// </summary>
+    [Id(10)]
     public FailureKind Kind { get; init; } = FailureKind.Unknown;
 
     /// <summary>

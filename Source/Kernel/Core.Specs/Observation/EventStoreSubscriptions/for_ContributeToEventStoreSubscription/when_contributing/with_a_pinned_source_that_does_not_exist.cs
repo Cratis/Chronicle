@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.EventStoreSubscriptions.for_ContributeToEventStoreSubscription.given;
 
@@ -12,11 +11,7 @@ public class with_a_pinned_source_that_does_not_exist : a_service_supporting_con
     const string MissingSource = "missing-source";
     Exception _error;
 
-    void Establish()
-    {
-        _storage.HasEventStore(Arg.Any<EventStoreName>()).Returns(call => call.Arg<EventStoreName>().Value != MissingSource);
-        _storage.ClearReceivedCalls();
-    }
+    void Establish() => _storage.ClearReceivedCalls();
 
     async Task Because() => _error = await Catch.Exception(() => Contribute(MissingSource, Target, EventGenerationDelivery.Pinned));
 

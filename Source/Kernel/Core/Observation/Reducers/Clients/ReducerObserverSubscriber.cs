@@ -91,11 +91,12 @@ public partial class ReducerObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (bounds, legacy) = await ResolveBounds(context);
+        if (context.Rebuild is { } rebuild)
+        {
+            return await OnNextInRebuild(partition, events as IReadOnlyList<AppendedEvent> ?? [.. events], rebuild, context);
+        }
 
-        // A call the job already sliced by content is not split again by the size of the state: the calls of one delivery would
-        // share its deadline, and a later call timing out would lose the progress an earlier one committed.
-        return await BoundedPageDelivery.Deliver(bounds, events, page => DeliverPartition(partition, page, context), legacy ? 0 : StateSizeOf(partition));
+        return await DeliverWithinBounds(partition, events, context, page => DeliverPartition(partition, page, context));
     }
 
     /// <summary>
@@ -197,7 +198,20 @@ public partial class ReducerObserverSubscriber(
     /// <returns>The estimated size in bytes.</returns>
     long StateSizeOf(Key partition) => _pipeline?.StateSizeOf(partition) ?? 0;
 
-    async Task<ObserverSubscriberResult> DeliverPartition(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
+    async Task<ObserverSubscriberResult> DeliverWithinBounds(
+        Key partition,
+        IEnumerable<AppendedEvent> events,
+        ObserverSubscriberContext context,
+        Func<IEnumerable<AppendedEvent>, Task<ObserverSubscriberResult>> deliver)
+    {
+        var (bounds, legacy) = await ResolveBounds(context);
+
+        // A call the job already sliced by content is not split again by the size of the state: the calls of one delivery would
+        // share its deadline, and a later call timing out would lose the progress an earlier one committed.
+        return await BoundedPageDelivery.Deliver(bounds, events, deliver, legacy ? 0 : StateSizeOf(partition));
+    }
+
+    async Task<ObserverSubscriberResult> DeliverPartition(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context, RebuildSession? rebuild = null)
     {
         var deliveryWait = new ClientDeliveryWait(_clock, logger, _key, partition, _metrics);
         if (!await PrepareDelivery(deliveryWait, context))
@@ -250,7 +264,10 @@ public partial class ReducerObserverSubscriber(
                 }
             }
 
-            var notification = _pipeline is null ? null : await _pipeline.Reduce(reducerContext, Reduce, await IsWatched());
+            // Nobody is told about a rebuild until it is committed.
+            var pipeline = rebuild is null ? _pipeline : _pipeline?.OnSink(rebuild.Sink);
+            var createNotification = rebuild is null && await IsWatched();
+            var notification = pipeline is null ? null : await pipeline.Reduce(reducerContext, Reduce, createNotification);
             return ProductionEventsInRehearsals.Settled(await NotifyChange(await tcs.Task, notification), rehearsal.Events, batch);
         }
         catch (AbandonedDeliveryDiscarded)

@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.ReadModels;
@@ -85,4 +87,21 @@ public interface IReducerPipeline
     /// called for the others. Each partition is otherwise reduced exactly as <see cref="Reduce"/> reduces it on its own.
     /// </remarks>
     Task<ReducerPageOutcome> ReducePage(IReadOnlyList<ReducerContext> contexts, ReducerPageDelegate reducer, bool createNotification = true);
+
+    /// <summary>
+    /// Creates a pipeline that reduces into another sink, with the same read model and the same encryption.
+    /// </summary>
+    /// <param name="sink">The <see cref="ISink"/> to read from and write to.</param>
+    /// <returns>The new <see cref="IReducerPipeline"/>, which writes without comparing watermarks.</returns>
+    IReducerPipeline OnSink(ISink sink);
+
+    /// <summary>
+    /// Replaces the whole stored read model of a partition with a rebuilt one.
+    /// </summary>
+    /// <param name="context">The <see cref="ReducerContext"/> with the partition and the last events the rebuilt read model was reduced from.</param>
+    /// <param name="state">The rebuilt state as a pipeline from <see cref="OnSink"/> wrote it, or null to remove the read model.</param>
+    /// <param name="bound">The last <see cref="EventSequenceNumber"/> the rebuilt state covers.</param>
+    /// <param name="createNotification">Whether to build the notification of the change; false when nothing is watching.</param>
+    /// <returns>The <see cref="ReducerReplaceOutcome"/>.</returns>
+    Task<ReducerReplaceOutcome> Replace(ReducerContext context, ExpandoObject? state, EventSequenceNumber bound, bool createNotification = true);
 }
