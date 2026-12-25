@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Compliance;
+
 namespace Cratis.Chronicle.ReadModels.for_ReadModelsCompliance.when_releasing_for_update;
 
 [PerFactSpecificationLifecycle] // Each fact changes the key store or the stored state.
@@ -31,7 +33,7 @@ public class and_the_key_store_answers : given.protected_state_and_a_key_store_t
         foreach (var property in new[] { "email", "apiKey", "license" })
         {
             var encrypted = Convert.FromBase64String((string)properties[property]!);
-            encrypted[^1] ^= 1;
+            encrypted[^(EncryptionEnvelope.SignatureSize + 1)] ^= 1; // The last encrypted byte, before the signature.
             properties[property] = Convert.ToBase64String(encrypted);
         }
 
