@@ -70,6 +70,11 @@ public partial class ReducerObserverSubscriber(
     IProjectionChangesetNotifier _changesetNotifier = default!;
     DateTimeOffset _pipelineBuiltAt = DateTimeOffset.MinValue;
 
+    /// <summary>
+    /// Gets the limit on warnings about impossible observations.
+    /// </summary>
+    internal SuspectedSkipWarningLimiter ImpossibleObservationWarnings { get; init; } = ImpossibleObservations.SharedWarningLimiter;
+
     /// <inheritdoc/>
     public Task Drain() => Task.CompletedTask;
 
@@ -112,13 +117,23 @@ public partial class ReducerObserverSubscriber(
             ObserverSubscriberState.Failed => result with { LastSuccessfulObservation = EventSequenceNumber.Unavailable },
 
             // A reducer writes no state for a deferred batch either, so the whole batch is delivered again.
-            ObserverSubscriberState.Deferred => (result with
-            {
-                LastSuccessfulObservation = EventSequenceNumber.Unavailable,
-                Deferral = result.Deferral is { } deferral ? deferral with { ResumeFrom = EventSequenceNumber.Unavailable } : null
-            }).ResumingDeferralWithin(events),
+            ObserverSubscriberState.Deferred => result.WithNothingHandled().ResumingDeferralWithin(events),
             _ => result
         };
+
+    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
+    {
+        var first = events.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        var last = events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        if (!result.HasImpossibleObservation(first, last)) return result;
+
+        if (ImpossibleObservationWarnings.TryAdmit(out var suppressed))
+        {
+            logger.ImpossibleObservationReported(_key.ObserverId, _key.EventStore, _key.Namespace, partition, result.LastSuccessfulObservation, first, last, suppressed);
+        }
+
+        return result.WithNothingHandled();
+    }
 
     /// <summary>
     /// Gets the bounds of the pages the connection receives: the bounds the client declared, capped by the kernel's maximums.
@@ -318,7 +333,7 @@ public partial class ReducerObserverSubscriber(
                     reducerSubscriberResultTCS);
 
                 var result = await deliveryWait.For(reducerSubscriberResultTCS.Task, result => result.ObserverResult, context);
-                completion.SetResult(AsHandledByThePipeline(result.ObserverResult, events));
+                completion.SetResult(AsHandledByThePipeline(RefuseImpossibleObservation(reduction.Key, result.ObserverResult, events), events));
                 return result;
             }
             finally
