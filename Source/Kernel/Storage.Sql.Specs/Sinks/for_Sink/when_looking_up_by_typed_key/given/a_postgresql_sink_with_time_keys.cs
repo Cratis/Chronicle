@@ -20,6 +20,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_looking_up_by_typed_k
 /// A read model with a date and time key, a join column, a counter and children, on PostgreSQL.
 /// </summary>
 /// <param name="fixture">The database container.</param>
+[PerFactSpecificationLifecycle] // Facts run their own asynchronous operations, so each fact gets its own context.
 public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture) : Specification
 {
     protected const string Summer = "2024-07-01T12:00:00Z";

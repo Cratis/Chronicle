@@ -727,7 +727,23 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     async Task<DbContextScope<ReadModelDbContext>> OpenScope(string table, ConnectionPurpose purpose = ConnectionPurpose.Runtime)
     {
         await EnsureLayout();
-        return await _database.ReadModelTable(_eventStoreName, _namespace, table, _columns, purpose, ProvenanceTarget);
+        var scope = await _database.ReadModelTable(_eventStoreName, _namespace, table, _columns, purpose, ProvenanceTarget);
+        if (purpose != ConnectionPurpose.Runtime || !ReadsKeyAsLocalTime(scope.DbContext))
+        {
+            return scope;
+        }
+
+        try
+        {
+            // The time zone of the session is read from an open connection. Open it here once, so that nothing blocks on it later.
+            await scope.DbContext.Database.OpenConnectionAsync();
+            return scope;
+        }
+        catch
+        {
+            await scope.DisposeAsync();
+            throw;
+        }
     }
 
     /// <inheritdoc/>

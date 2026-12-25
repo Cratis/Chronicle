@@ -19,6 +19,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_looking_up_by_typed_key.given;
 
+[PerFactSpecificationLifecycle] // Facts run their own asynchronous operations, so each fact gets its own context.
 public abstract class a_sink_with_a_typed_key<THarness> : Specification
     where THarness : ISqlSinkHarness, new()
 {

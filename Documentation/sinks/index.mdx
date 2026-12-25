@@ -182,8 +182,8 @@ names the read model and the session time zone. Listing and querying rows keeps 
 
 UTC and other zones without daylight saving are not affected, and neither are SQL Server or SQLite.
 
-Earlier versions could store such a key once, but a second write to it failed. Now every keyed use of it is
-refused, including the first write.
+Earlier versions could store any `DateTime` key once, but a second write to the same key failed. Outside the
+repeated hour, later writes now work. Inside it, every keyed use is refused, including the first write.
 
 If the refused key belongs to a waiting child event, the event's own change may already have been saved
 when the partition fails ([#7200](https://github.com/Cratis/Chronicle/issues/7200)).

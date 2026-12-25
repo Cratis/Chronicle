@@ -16,6 +16,11 @@ public static class TypedKeys
         "int32", "int64", "uint64", "double", "decimal", "boolean", "guid"
     ];
 
+    /// <summary>
+    /// Gets keys of another type than their column, whose own text differs from the text of the stored value.
+    /// </summary>
+    public static TheoryData<string> OfAnotherTypeThanTheColumn => ["float-in-double", "double-in-decimal"];
+
     public static TypedKey For(string name) => name switch
     {
         "time" => new(Text("time"), new TimeOnly(23, 59, 0), new TimeOnly(23, 59, 30)),
@@ -29,6 +34,8 @@ public static class TypedKeys
         "uint64" => new(Number("integer", "uint64"), 5000000000UL, 5000000001UL),
         "double" => new(Number("number", "double"), 1d, 1.5d),
         "decimal" => new(Number("number", "decimal"), 2m, 1.5m),
+        "float-in-double" => new(Number("number", "double"), 0.1f, 1.1f),
+        "double-in-decimal" => new(Number("number", "decimal"), 0.1d + 0.2d, 1.1d),
         "boolean" => new("""{"type":"boolean"}""", true, false),
         "guid" => new(Text("guid"), Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e"), Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7")),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown key type")

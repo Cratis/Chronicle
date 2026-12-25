@@ -51,7 +51,8 @@ internal static class KeyColumnValues
             return value.ToString() ?? string.Empty;
         }
 
-        return JsonColumnDocuments.UnwrapConceptValue(value) switch
+        // Take the text of the value that is written. A float in a double column, for example, has other digits there.
+        return CoerceForColumn(column, value) switch
         {
             TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
             DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
