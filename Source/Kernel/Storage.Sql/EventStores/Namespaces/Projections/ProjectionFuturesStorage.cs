@@ -184,6 +184,29 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<ParkedProjectionFuture>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        var parked = scope.DbContext.ProjectionFutures
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .Where(f => f.State == ProjectionFutureEntity.ParkedState || f.State == ProjectionFutureEntity.ParkedReferenceState);
+        if (after is not null)
+        {
+            // The database compares and sorts the identifiers with the same collation, so the pages follow each other.
+            var last = after.Value.ToString();
+            parked = parked.Where(f => string.Compare(f.Id, last) > 0);
+        }
+
+        var entities = await parked
+            .OrderBy(f => f.Id)
+            .Take(take)
+            .ToListAsync();
+
+        return entities.Select(ToParkedFuture).ToArray();
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<ParkedProjectionFuture>> GetParkedByIds(ProjectionId projectionId, IEnumerable<ProjectionFutureId> futureIds)
     {
         var ids = futureIds.Select(id => id.Value.ToString()).ToArray();

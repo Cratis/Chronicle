@@ -146,6 +146,15 @@ public sealed class ProjectionFuturesStorage : IProjectionFuturesStorage
                 .ToArray());
 
     /// <inheritdoc/>
+    public Task<IEnumerable<ParkedProjectionFuture>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take) =>
+        Task.FromResult<IEnumerable<ParkedProjectionFuture>>(
+            ParkedFutures(projectionId)
+                .Where(parked => after is null || parked.Future.Id.Value.CompareTo(after.Value) > 0)
+                .OrderBy(parked => parked.Future.Id.Value)
+                .Take(take)
+                .ToArray());
+
+    /// <inheritdoc/>
     public Task<IEnumerable<ParkedProjectionFuture>> GetParkedByIds(ProjectionId projectionId, IEnumerable<ProjectionFutureId> futureIds)
     {
         var ids = futureIds.ToHashSet();

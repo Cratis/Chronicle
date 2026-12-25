@@ -58,6 +58,8 @@ public abstract class when_parking_and_stripping(
     int _strippedCount;
     int _strippedAgain;
     ParkedProjectionFuture _afterStrip;
+    IEnumerable<ParkedProjectionFuture> _firstPage;
+    IEnumerable<ParkedProjectionFuture> _nextPage;
     string _rows;
 
     async Task Establish()
@@ -93,6 +95,8 @@ public abstract class when_parking_and_stripping(
         _strippedAgain = await _storage.StripAndPark(_projectionId, _stripped.Id, ParkReason.RetryFailedAfterAge, _later);
         await _storage.Save(_projectionId, _stripped);
         _afterStrip = (await _storage.GetParked(_projectionId, 0, 10)).Single();
+        _firstPage = await _storage.GetParkedAfter(_projectionId, null, 10);
+        _nextPage = await _storage.GetParkedAfter(_projectionId, _stripped.Id, 10);
         _rows = await Rows();
     }
 
@@ -100,6 +104,7 @@ public abstract class when_parking_and_stripping(
 
     [Fact] public void should_park_only_once() => (_parked, _parkedAgain).ShouldEqual((1, 0));
     [Fact] public void should_keep_a_saved_future_parked_as_it_was() => (_afterSave.Reason, _afterSave.ParkedAt).ShouldEqual((ParkReason.RetryFailedAfterAge, _parkedAt));
+    [Fact] public void should_list_the_parked_future_only_before_it_was_passed() => (_firstPage.Single().Future.Id, _nextPage.Count()).ShouldEqual((_stripped.Id, 0));
     [Fact] public void should_find_the_oldest_parked_time() => _oldest.ShouldEqual(_parkedAt);
     [Fact] public void should_readmit_only_the_parked_future() => _readmitted.ShouldEqual(1);
     [Fact] public void should_restart_the_age_of_the_readmitted_future() => _afterReadmit.Created.ShouldEqual(_later);

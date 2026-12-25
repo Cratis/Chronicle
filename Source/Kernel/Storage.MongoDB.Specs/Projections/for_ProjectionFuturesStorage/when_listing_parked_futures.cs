@@ -22,4 +22,19 @@ public class when_listing_parked_futures(MongoDBFixture fixture) : given.a_stora
         firstPage.Concat(secondPage).Select(_ => _.Future.Id.Value).Order().ShouldEqual(new[] { _first.Id.Value, _second.Id.Value }.Order());
         thirdPage.ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task should_continue_after_a_future_that_has_left()
+    {
+        await _storage.Park(_projectionId, _second.Id, ParkReason.RetryFailedAfterAge, _parkedAt);
+        await _storage.Park(_projectionId, _first.Id, ParkReason.RetryFailedAfterAge, _parkedAt);
+
+        var earlier = (await _storage.GetParkedAfter(_projectionId, null, 1)).Single().Future.Id;
+        await _storage.Remove(_projectionId, earlier);
+        var later = (await _storage.GetParkedAfter(_projectionId, earlier, 1)).Single().Future.Id;
+        var end = await _storage.GetParkedAfter(_projectionId, later, 1);
+
+        new[] { earlier.Value, later.Value }.Order().ShouldEqual(new[] { _first.Id.Value, _second.Id.Value }.Order());
+        end.ShouldBeEmpty();
+    }
 }

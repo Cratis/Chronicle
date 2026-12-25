@@ -20,4 +20,19 @@ public class when_listing_parked_futures : given.a_storage_with_two_futures
         firstPage.Concat(secondPage).Select(_ => _.Future.Id.Value).Order().ShouldEqual(new[] { _future.Id.Value, _second.Id.Value }.Order());
         thirdPage.ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task should_continue_after_a_future_that_has_left()
+    {
+        await _storage.Park(_future.ProjectionId, _second.Id, ParkReason.RetryFailedAfterAge, _parkedAt);
+        await _storage.Park(_future.ProjectionId, _future.Id, ParkReason.RetryFailedAfterAge, _parkedAt);
+
+        var earlier = (await _storage.GetParkedAfter(_future.ProjectionId, null, 1)).Single().Future.Id;
+        await _storage.Remove(_future.ProjectionId, earlier);
+        var later = (await _storage.GetParkedAfter(_future.ProjectionId, earlier, 1)).Single().Future.Id;
+        var end = await _storage.GetParkedAfter(_future.ProjectionId, later, 1);
+
+        new[] { earlier.Value, later.Value }.Order().ShouldEqual(new[] { _future.Id.Value, _second.Id.Value }.Order());
+        end.ShouldBeEmpty();
+    }
 }
