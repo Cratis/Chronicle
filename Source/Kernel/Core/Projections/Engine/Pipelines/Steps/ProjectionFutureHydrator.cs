@@ -22,6 +22,7 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
     /// <param name="future">The reference to hydrate.</param>
     /// <returns>The released event, or null when it was redacted.</returns>
     /// <exception cref="MissingEventForProjectionFuture">The event is not in the event sequence.</exception>
+    /// <exception cref="ProjectionFutureEventMismatch">Another event is stored at the sequence number.</exception>
     internal Task<AppendedEvent?> Read(IProjection projection, ProjectionFuture future)
     {
         var reference = future.Event.Context;
@@ -73,7 +74,7 @@ internal sealed class ProjectionFutureHydrator(IEventSequenceStorage eventSequen
 
         if (stored.Context.EventType.Id != reference.EventType.Id || stored.Context.EventSourceId != reference.EventSourceId)
         {
-            throw new InvalidOperationException("The stored event does not match the projection future reference.");
+            throw new ProjectionFutureEventMismatch(reference.SequenceNumber);
         }
 
         using var scope = new StoredFutureReleaseScope();

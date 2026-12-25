@@ -18,6 +18,9 @@ internal sealed record FuturesPass(
     ProjectionFutureCopies Copies,
     HashSet<ProjectionFutureId> Queued)
 {
+    /// <summary>Gets the futures that were found not to be resolvable now, and why. A future that waits for another reason is not among them.</summary>
+    internal Dictionary<ProjectionFutureId, ParkReason> NotResolved { get; } = [];
+
     /// <summary>Gets the futures that can still be resolved by a projection reading a given event sequence.</summary>
     /// <param name="projection">The projection.</param>
     /// <returns>The waiting futures.</returns>
