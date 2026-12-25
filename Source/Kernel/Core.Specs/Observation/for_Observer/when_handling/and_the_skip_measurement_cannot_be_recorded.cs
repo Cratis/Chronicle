@@ -63,6 +63,7 @@ public class and_the_skip_measurement_cannot_be_recorded : given.an_observer_wit
     [Fact] void should_still_clear_the_recovered_failure() => _failedPartitionsStorage.State.IsFailed((Key)"P").ShouldBeFalse();
     [Fact] void should_have_attempted_the_measurement() => _measurementWasAttempted.ShouldBeTrue();
     [Fact] void should_still_log_the_warning() => _recordedLogs.SuspectedSkipWarnings.Count().ShouldEqual(1);
+    [Fact] void should_name_the_observer_in_the_warning() => _recordedLogs.SuspectedSkipWarnings.Single().ShouldContain(_observerKey.ToString());
 
     void Destroy() => _failingListener.Dispose();
 }

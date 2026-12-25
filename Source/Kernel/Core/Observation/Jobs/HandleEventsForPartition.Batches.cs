@@ -23,6 +23,16 @@ public partial class HandleEventsForPartition
         public bool AllReadEventsAcknowledged { get; set; }
 
         /// <summary>
+        /// Gets or sets a value indicating whether a rebuild replaced or removed the stored read model.
+        /// </summary>
+        public bool ReadModelReplaced { get; set; }
+
+        /// <summary>
+        /// Gets or sets the rebuild the batches belong to, or null when they are handled onto the stored read model.
+        /// </summary>
+        public PartitionRebuild? Rebuild { get; set; }
+
+        /// <summary>
         /// Gets or sets a value indicating whether the batch is delivered as several calls, so that a position already attempted
         /// must survive a failure to report it.
         /// </summary>

@@ -15,9 +15,13 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="Namespace">The namespace of that event store the subject's link addresses.</param>
 /// <param name="AllPublic">Whether the entry covers every public event type.</param>
 /// <param name="EventTypes">The specific event types allowed when <paramref name="AllPublic"/> is false.</param>
+/// <param name="Audiences">The audiences the entry is limited to: only events whose <c language="text">audience</c> named tag is one of them cross. Empty or absent means no limit.</param>
+/// <param name="ProtectedEventTypes">The event types that may carry protected values over the link. Empty or absent means none.</param>
 public record FederationPolicyEntry(
     FederationDirection Direction,
     string EventStore,
     string Namespace,
     bool AllPublic,
-    IReadOnlyList<string> EventTypes);
+    IReadOnlyList<string> EventTypes,
+    IReadOnlyList<string>? Audiences = null,
+    IReadOnlyList<string>? ProtectedEventTypes = null);

@@ -187,6 +187,7 @@ public class ReplayObserverPartition(
         State.HandleResult(result, jsonSerializerOptions);
         var completed = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
         State.AllReadEventsAcknowledged = completed is { AllReadEventsAcknowledged: true, EventTypesRead: not null };
+        State.ReadModelReplaced = completed is { ReadModelReplaced: true };
         State.EventTypesRead = completed?.EventTypesRead ?? [];
         State.FiltersApplied = completed?.FiltersApplied;
     }
@@ -208,7 +209,9 @@ public class ReplayObserverPartition(
                     request.EventTypes)
                 {
                     ReaderScope = request.ReaderScope,
-                    ReplayEpoch = new ReplayEpoch(JobId.Value)
+                    ReplayEpoch = new ReplayEpoch(JobId.Value),
+                    OwnershipEpoch = request.OwnershipEpoch,
+                    RebuildsReadModel = true
                 })
         }.ToImmutableList();
     }

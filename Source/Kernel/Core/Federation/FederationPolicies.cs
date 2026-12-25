@@ -18,7 +18,7 @@ namespace Cratis.Chronicle.Federation;
 public class FederationPolicies(IFederationCertificateRegistry registry, IStorage storage, ILogger<FederationPolicies> logger) : IFederationPolicies
 {
     /// <inheritdoc/>
-    public async Task Set(string subject, FederationDirection direction, string eventStore, string @namespace, bool allPublic, IEnumerable<string> eventTypes, string actedBy)
+    public async Task Set(string subject, FederationDirection direction, string eventStore, string @namespace, bool allPublic, IEnumerable<string> eventTypes, string actedBy, IEnumerable<string>? audiences = null, IEnumerable<string>? protectedEventTypes = null)
     {
         var types = (eventTypes ?? []).Where(_ => !string.IsNullOrWhiteSpace(_)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         if (!FederationIdentities.IsValidSegment(subject))
@@ -57,7 +57,15 @@ public class FederationPolicies(IFederationCertificateRegistry registry, IStorag
             throw new InvalidFederationPolicy(subject, "the policy is revoked. Use a new subject");
         }
 
-        await registry.Append(subject, new FederationPolicySet(direction, eventStore, @namespace, allPublic, allPublic ? [] : types, actedBy));
+        var protectedTypes = FederationLists.Normalize(protectedEventTypes);
+        if (!allPublic && protectedTypes.Except(types, StringComparer.Ordinal).Any())
+        {
+            throw new InvalidFederationPolicy(subject, "an event type that may carry protected values must also be an allowed event type");
+        }
+
+        await registry.Append(
+            subject,
+            new FederationPolicySet(direction, eventStore, @namespace, allPublic, allPublic ? [] : types, actedBy, FederationLists.Normalize(audiences), protectedTypes));
         logger.PolicySet(subject, direction);
     }
 

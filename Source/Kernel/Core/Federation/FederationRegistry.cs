@@ -284,7 +284,21 @@ public class FederationRegistry(
             throw Invalid("a grant that is not for all public event types needs at least one event type and none may be empty");
         }
 
-        return new(NormalizePin(grant.ClientPin, Invalid), grant.EventStore, namespaces, grant.AllPublic, eventTypes, origin);
+        var protectedEventTypes = FederationLists.Normalize(grant.ProtectedEventTypes);
+        if (!grant.AllPublic && protectedEventTypes.Except(eventTypes, StringComparer.Ordinal).Any())
+        {
+            throw Invalid("an event type that may carry protected values must also be a granted event type");
+        }
+
+        return new(
+            NormalizePin(grant.ClientPin, Invalid),
+            grant.EventStore,
+            namespaces,
+            grant.AllPublic,
+            eventTypes,
+            origin,
+            FederationLists.Normalize(grant.Audiences),
+            protectedEventTypes);
     }
 
     static void Require(string value, string reason, Func<string, Exception> invalid)
@@ -305,7 +319,9 @@ public class FederationRegistry(
             configured.AllPublic,
             [.. configured.EventTypes],
             false,
-            FederationOrigin.Configuration);
+            FederationOrigin.Configuration,
+            FederationLists.Normalize(configured.Audiences),
+            FederationLists.Normalize(configured.ProtectedEventTypes));
         return ToGrantEvent(state, FederationOrigin.Configuration);
     }
 
