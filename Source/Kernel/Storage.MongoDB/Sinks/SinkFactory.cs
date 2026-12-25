@@ -81,17 +81,24 @@ public class SinkFactory(
         return _provenance.Value.Bind(route, () => new SinkProvenanceStorage(database));
     }
 
+    static TimeOfDayFormat ChooseTimeOfDayFormat() => TimeOfDayFormat.Date;
+
     Sink Create(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase, SinkName sink)
     {
         // A named sink stores to MongoDB whatever engine the kernel runs on, and the kernel removes the MongoDB storage services
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
-        var expandoObjectConverter = serviceProvider.GetService<IExpandoObjectConverter>() ?? _expandoObjectConverter.Value;
+        // Only the read model's own converter may write text: the shared one also writes event content, which never changes form.
+        var timeOfDayFormat = ChooseTimeOfDayFormat();
+        var expandoObjectConverter = timeOfDayFormat == TimeOfDayFormat.Text
+            ? new ExpandoObjectConverter(typeFormats, timeOfDayFormat)
+            : serviceProvider.GetService<IExpandoObjectConverter>() ?? _expandoObjectConverter.Value;
 
         var mongoDBConverter = new MongoDBConverter(
             expandoObjectConverter,
             typeFormats,
             readModel,
-            serviceProvider.GetRequiredService<ILogger<MongoDBConverter>>());
+            serviceProvider.GetRequiredService<ILogger<MongoDBConverter>>(),
+            timeOfDayFormat);
 
         var writes = CreateWrites(eventStore, @namespace, readModel, readModelDatabase);
         var mongoDBSinkCollections = new SinkCollections(

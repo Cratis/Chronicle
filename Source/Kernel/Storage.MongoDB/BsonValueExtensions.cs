@@ -4,6 +4,7 @@
 using System.Collections;
 using System.Globalization;
 using Cratis.Arc.MongoDB;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Geospatial;
@@ -19,7 +20,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 public static class BsonValueExtensions
 {
     /// <summary>
-    /// The only text form a <see cref="TimeOnly"/> is read from, as a <see cref="TimeSpan"/> format. Times are written as BSON dates.
+    /// The only text form a <see cref="TimeOnly"/> is written as or read from, as a <see cref="TimeSpan"/> format.
     /// </summary>
     const string TimeOnlyTextFormat = @"hh\:mm\:ss\.fffffff";
 
@@ -29,7 +30,17 @@ public static class BsonValueExtensions
     /// <param name="input">Input value to convert from.</param>
     /// <param name="targetType">Optional target type.</param>
     /// <returns>Converted <see cref="BsonValue"/>.</returns>
-    public static BsonValue ToBsonValue(this object? input, Type? targetType = default)
+    public static BsonValue ToBsonValue(this object? input, Type? targetType = default) =>
+        input.ToBsonValue(TimeOfDayFormat.Date, targetType);
+
+    /// <summary>
+    /// Convert a CLR value to the correct <see cref="BsonValue"/>, storing any <see cref="TimeOnly"/> it holds in the given format.
+    /// </summary>
+    /// <param name="input">Input value to convert from.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> to store times of day in.</param>
+    /// <param name="targetType">Optional target type.</param>
+    /// <returns>Converted <see cref="BsonValue"/>.</returns>
+    public static BsonValue ToBsonValue(this object? input, TimeOfDayFormat timeOfDayFormat, Type? targetType = default)
     {
         if (input is null)
         {
@@ -49,7 +60,7 @@ public static class BsonValueExtensions
             var stringKeyedDocument = new BsonDocument();
             foreach (var (key, value) in stringKeyed)
             {
-                stringKeyedDocument[key] = ToBsonValue(value);
+                stringKeyedDocument[key] = ToBsonValue(value, timeOfDayFormat);
             }
             return stringKeyedDocument;
         }
@@ -72,7 +83,7 @@ public static class BsonValueExtensions
             foreach (var keyValuePair in dictionary!)
             {
                 var key = keyProperty.GetValue(keyValuePair)?.ToString() ?? string.Empty;
-                dictionaryDocument[key] = ToBsonValue(valueProperty.GetValue(keyValuePair));
+                dictionaryDocument[key] = ToBsonValue(valueProperty.GetValue(keyValuePair), timeOfDayFormat);
             }
             return dictionaryDocument;
         }
@@ -82,7 +93,7 @@ public static class BsonValueExtensions
             var array = new BsonArray();
             foreach (var item in (input as IEnumerable)!)
             {
-                array.Add(ToBsonValue(item));
+                array.Add(ToBsonValue(item, timeOfDayFormat));
             }
             return array;
         }
@@ -167,6 +178,9 @@ public static class BsonValueExtensions
             case DateOnly actualValue:
                 return new BsonDateTime(actualValue.ToDateTime(new TimeOnly(12, 0)));
 
+            case TimeOnly actualValue when timeOfDayFormat == TimeOfDayFormat.Text:
+                return new BsonString(actualValue.ToTimeSpan().ToString(TimeOnlyTextFormat, CultureInfo.InvariantCulture));
+
             case TimeOnly actualValue:
                 return new BsonDateTime(BsonUtils.ToMillisecondsSinceEpoch(DateTime.UnixEpoch + actualValue.ToTimeSpan()));
 
@@ -221,7 +235,7 @@ public static class BsonValueExtensions
         {
             var propertyName = property.Name.ToMongoDBPropertyName();
             var propertyValue = property.GetValue(input);
-            document.Add(propertyName, propertyValue.ToBsonValue()!);
+            document.Add(propertyName, propertyValue.ToBsonValue(timeOfDayFormat)!);
         }
 
         return document;
@@ -364,7 +378,17 @@ public static class BsonValueExtensions
     /// <param name="value">Value to convert from.</param>
     /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> with type info.</param>
     /// <returns>Converted value.</returns>
-    public static BsonValue ToBsonValueBasedOnSchemaPropertyType(this object? value, JsonSchema schemaProperty)
+    public static BsonValue ToBsonValueBasedOnSchemaPropertyType(this object? value, JsonSchema schemaProperty) =>
+        value.ToBsonValueBasedOnSchemaPropertyType(schemaProperty, TimeOfDayFormat.Date);
+
+    /// <summary>
+    /// Convert to a <see cref="BsonValue"/> based on the type information in <see cref="JsonSchemaProperty"/>, storing any <see cref="TimeOnly"/> in the given format.
+    /// </summary>
+    /// <param name="value">Value to convert from.</param>
+    /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> with type info.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> to store times of day in.</param>
+    /// <returns>Converted value.</returns>
+    public static BsonValue ToBsonValueBasedOnSchemaPropertyType(this object? value, JsonSchema schemaProperty, TimeOfDayFormat timeOfDayFormat)
     {
         if (value is null)
         {
@@ -380,7 +404,7 @@ public static class BsonValueExtensions
             var convertedArray = new BsonArray();
             foreach (var item in enumerable)
             {
-                convertedArray.Add(schemaProperty.Item is null ? item.ToBsonValue() : item.ToBsonValueBasedOnSchemaPropertyType(schemaProperty.Item));
+                convertedArray.Add(schemaProperty.Item is null ? item.ToBsonValue(timeOfDayFormat) : item.ToBsonValueBasedOnSchemaPropertyType(schemaProperty.Item, timeOfDayFormat));
             }
             return convertedArray;
         }
@@ -414,7 +438,7 @@ public static class BsonValueExtensions
         // value's runtime type instead of silently dropping it to null: ToBsonValue unwraps concepts and
         // handles primitives, enums, GUIDs and dates. Losing the value here is how a bare-concept collection
         // (e.g. IReadOnlyList<ConceptAs<string>>) previously persisted empty to MongoDB.
-        return value.ToBsonValue();
+        return value.ToBsonValue(timeOfDayFormat);
     }
 
     static bool TryConvertNullPrimitive(Type targetType, out object? result)

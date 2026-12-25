@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using System.Globalization;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Sinks;
@@ -24,8 +25,9 @@ static class BulkStateValueMatch
     /// <param name="pathSegments">The segments of the path.</param>
     /// <param name="segmentIndex">The segment to resolve next.</param>
     /// <param name="targetValue">The value to look for.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>True if found, false if not.</returns>
-    public static bool TryFindValueInDocument(ExpandoObject document, IPropertyPathSegment[] pathSegments, int segmentIndex, object targetValue)
+    public static bool TryFindValueInDocument(ExpandoObject document, IPropertyPathSegment[] pathSegments, int segmentIndex, object targetValue, TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date)
     {
         if (segmentIndex >= pathSegments.Length)
         {
@@ -41,8 +43,8 @@ static class BulkStateValueMatch
         }
 
         return segmentIndex == pathSegments.Length - 1
-            ? ValuesAreEqual(value, targetValue)
-            : TryFindValueInChildren(value, pathSegments, segmentIndex, targetValue);
+            ? ValuesAreEqual(value, targetValue, timeOfDayFormat)
+            : TryFindValueInChildren(value, pathSegments, segmentIndex, targetValue, timeOfDayFormat);
     }
 
     /// <summary>
@@ -90,12 +92,13 @@ static class BulkStateValueMatch
     /// <summary>
     /// Compares composite dictionaries structurally and other values by equality or text.
     /// A composite dictionary never matches a non-dictionary value, including JSON text.
-    /// Times match to the millisecond, the precision a BSON date keeps.
+    /// Times match to the precision the store keeps: the millisecond of a BSON date, or every digit of a time of day stored as text.
     /// </summary>
     /// <param name="value">The cached value.</param>
     /// <param name="targetValue">The value to look for.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>True if equal, false if not.</returns>
-    public static bool ValuesAreEqual(object value, object targetValue)
+    public static bool ValuesAreEqual(object value, object targetValue, TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date)
     {
         if (value is IDictionary<string, object?>)
         {
@@ -104,8 +107,19 @@ static class BulkStateValueMatch
 
         return targetValue is not IDictionary<string, object?> &&
             (value.Equals(targetValue) ||
-             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, KeptMilliseconds)));
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, time => Kept(time, timeOfDayFormat))));
     }
+
+    /// <summary>
+    /// Gets the number the store keeps for a time: the ticks of a time of day stored as text, otherwise <see cref="KeptMilliseconds"/>.
+    /// </summary>
+    /// <param name="time">The time.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
+    /// <returns>The kept number.</returns>
+    internal static long Kept(object time, TimeOfDayFormat timeOfDayFormat) =>
+        time is TimeOnly timeOfDay && timeOfDayFormat == TimeOfDayFormat.Text
+            ? timeOfDay.Ticks
+            : KeptMilliseconds(time);
 
     /// <summary>
     /// Gets the milliseconds a BSON date keeps for a time, cut the way <see cref="BsonValueExtensions"/> writes it.
@@ -158,11 +172,11 @@ static class BulkStateValueMatch
         }
     }
 
-    static bool TryFindValueInChildren(object value, IPropertyPathSegment[] pathSegments, int segmentIndex, object targetValue) =>
+    static bool TryFindValueInChildren(object value, IPropertyPathSegment[] pathSegments, int segmentIndex, object targetValue, TimeOfDayFormat timeOfDayFormat) =>
         value switch
         {
-            IEnumerable<object> collection => collection.OfType<ExpandoObject>().Any(item => TryFindValueInDocument(item, pathSegments, segmentIndex + 1, targetValue)),
-            ExpandoObject nestedExpando => TryFindValueInDocument(nestedExpando, pathSegments, segmentIndex + 1, targetValue),
+            IEnumerable<object> collection => collection.OfType<ExpandoObject>().Any(item => TryFindValueInDocument(item, pathSegments, segmentIndex + 1, targetValue, timeOfDayFormat)),
+            ExpandoObject nestedExpando => TryFindValueInDocument(nestedExpando, pathSegments, segmentIndex + 1, targetValue, timeOfDayFormat),
             _ => false
         };
 }

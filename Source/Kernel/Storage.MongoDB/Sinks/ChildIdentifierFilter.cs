@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Properties;
 using MongoDB.Bson;
@@ -71,9 +72,10 @@ internal static class ChildIdentifierFilter
     /// <param name="fields">The stored and legacy fields, which are the same when there is no alias.</param>
     /// <param name="condition">The identifier condition.</param>
     /// <param name="rawValue">The incoming identifier, for additional raw composite orderings on the legacy field.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>The element predicate.</returns>
-    internal static BsonDocument OnFields((string Stored, string Raw) fields, BsonValue condition, object? rawValue = null) =>
-        OnFields(fields, condition, rawValue, true);
+    internal static BsonDocument OnFields((string Stored, string Raw) fields, BsonValue condition, object? rawValue = null, TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date) =>
+        OnFields(fields, condition, rawValue, true, timeOfDayFormat);
 
     /// <summary>
     /// Gets the field an identifier was stored in when a whole list was written without renaming its members.
@@ -96,10 +98,11 @@ internal static class ChildIdentifierFilter
     /// </summary>
     /// <param name="storedIdentifier">The stored BSON identifier.</param>
     /// <param name="rawValue">The raw identifier.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>The array-filter field condition.</returns>
-    internal static BsonValue ScalarCondition(BsonValue storedIdentifier, object rawValue)
+    internal static BsonValue ScalarCondition(BsonValue storedIdentifier, object rawValue, TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date)
     {
-        var raw = rawValue.ToBsonValue();
+        var raw = rawValue.ToBsonValue(timeOfDayFormat);
         return storedIdentifier.Equals(raw) ? storedIdentifier : new BsonDocument("$in", new BsonArray([storedIdentifier, raw]));
     }
 
@@ -109,9 +112,10 @@ internal static class ChildIdentifierFilter
     /// <param name="storedIdentifier">The stored BSON identifier.</param>
     /// <param name="rawValue">The raw identifier.</param>
     /// <param name="legacyIdentifier">The identifier as a referenced collection stored it before it was typed, when it is one.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>The array-filter field condition.</returns>
-    internal static BsonValue Condition(BsonValue storedIdentifier, object rawValue, BsonDocument? legacyIdentifier = null) => storedIdentifier is BsonDocument document
-        ? new BsonDocument("$in", new BsonArray(Candidates(document, rawValue, legacyIdentifier)))
+    internal static BsonValue Condition(BsonValue storedIdentifier, object rawValue, BsonDocument? legacyIdentifier = null, TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date) => storedIdentifier is BsonDocument document
+        ? new BsonDocument("$in", new BsonArray(Candidates(document, rawValue, legacyIdentifier, timeOfDayFormat)))
         : storedIdentifier;
 
     /// <summary>
@@ -145,15 +149,15 @@ internal static class ChildIdentifierFilter
 
         if (!converter.IsReferencedChildPath(identifierPath))
         {
-            return Builders<BsonDocument>.Filter.Eq(field, value.ToBsonValue());
+            return Builders<BsonDocument>.Filter.Eq(field, value.ToBsonValue(converter.TimeOfDayFormat));
         }
 
-        return OnFields((field, RawField(field, identifierPath)), ScalarCondition(converter.ToStoredChildIdentifier(value, identifierPath), value), null, storedMustBeAbsent);
+        return OnFields((field, RawField(field, identifierPath)), ScalarCondition(converter.ToStoredChildIdentifier(value, identifierPath), value, converter.TimeOfDayFormat), null, storedMustBeAbsent, converter.TimeOfDayFormat);
     }
 
-    static BsonDocument OnFields((string Stored, string Raw) fields, BsonValue condition, object? rawValue, bool storedMustBeAbsent)
+    static BsonDocument OnFields((string Stored, string Raw) fields, BsonValue condition, object? rawValue, bool storedMustBeAbsent, TimeOfDayFormat timeOfDayFormat)
     {
-        var withRawOrderings = rawValue is not null && IsComposite(rawValue) ? WithRawOrderings(condition, rawValue.ToBsonValue()) : condition;
+        var withRawOrderings = rawValue is not null && IsComposite(rawValue) ? WithRawOrderings(condition, rawValue.ToBsonValue(timeOfDayFormat)) : condition;
         if (fields.Stored == fields.Raw)
         {
             // The field was never renamed, so the raw shape lives in the same field: try it in every bounded part order too.
@@ -172,13 +176,13 @@ internal static class ChildIdentifierFilter
     {
         if (converter.ToStoredChildIdentifier(value, identifierPath) is not BsonDocument stored)
         {
-            return Builders<BsonDocument>.Filter.Eq(field, value.ToBsonValue());
+            return Builders<BsonDocument>.Filter.Eq(field, value.ToBsonValue(converter.TimeOfDayFormat));
         }
 
         var referenced = converter.IsReferencedChildPath(identifierPath);
         var legacy = referenced ? converter.ToBsonValue(ToExpando(value)) as BsonDocument : null;
         var rawField = referenced ? RawField(field, identifierPath) : field;
-        return OnFields((field, rawField), Condition(stored, value, legacy), value, storedMustBeAbsent);
+        return OnFields((field, rawField), Condition(stored, value, legacy, converter.TimeOfDayFormat), value, storedMustBeAbsent, converter.TimeOfDayFormat);
     }
 
     static BsonValue WithRawOrderings(BsonValue condition, BsonValue raw)
@@ -205,7 +209,7 @@ internal static class ChildIdentifierFilter
     /// The separate legacy field also permutes the raw form for up to 360 values on that field. Beyond each ordering cap
     /// only the canonical and supplied orders are used.
     /// </remarks>
-    static IEnumerable<BsonDocument> Candidates(BsonDocument stored, object rawValue, BsonDocument? legacy)
+    static IEnumerable<BsonDocument> Candidates(BsonDocument stored, object rawValue, BsonDocument? legacy, TimeOfDayFormat timeOfDayFormat)
     {
         IEnumerable<BsonDocument> orderings = CompositeKeyPermutations.ForChildIdentifier(stored);
         if (legacy is not null)
@@ -213,6 +217,6 @@ internal static class ChildIdentifierFilter
             orderings = orderings.Concat(CompositeKeyPermutations.ForChildIdentifier(legacy));
         }
 
-        return (rawValue.ToBsonValue() is BsonDocument raw ? orderings.Append(raw) : orderings).Distinct();
+        return (rawValue.ToBsonValue(timeOfDayFormat) is BsonDocument raw ? orderings.Append(raw) : orderings).Distinct();
     }
 }

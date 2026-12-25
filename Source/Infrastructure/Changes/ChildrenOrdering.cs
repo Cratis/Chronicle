@@ -30,4 +30,13 @@ public record ChildrenOrdering(ChildrenPlacement Placement, PropertyPath SortBy,
     /// </remarks>
     /// <returns>True if new children are appended, false if not.</returns>
     public bool IsAppend() => Placement == ChildrenPlacement.Append || (Placement == ChildrenPlacement.Sorted && !SortBy.IsSet);
+
+    /// <summary>
+    /// Gets whether times of day are sorted as the text keeping every digit of them, for a store that holds them that way.
+    /// </summary>
+    /// <remarks>
+    /// Off by default, which sorts times of day as dates, to the millisecond. When on, they sort among strings by their
+    /// HH:mm:ss.fffffff text, as a store holding that text compares them.
+    /// </remarks>
+    public bool KeepsEveryTimeOfDayDigit { get; init; }
 }

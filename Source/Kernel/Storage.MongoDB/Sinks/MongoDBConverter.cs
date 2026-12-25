@@ -32,6 +32,25 @@ public class MongoDBConverter(
     ReadModelDefinition readModel,
     ILogger<MongoDBConverter> logger) : IMongoDBConverter
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MongoDBConverter"/> class writing times of day in a given format.
+    /// </summary>
+    /// <param name="expandoObjectConverter"><see cref="IExpandoObjectConverter"/> writing times of day in the same format.</param>
+    /// <param name="typeFormats">The <see cref="ITypeFormats"/> for looking up actual types.</param>
+    /// <param name="readModel"><see cref="ReadModelDefinition"/> the converter is for.</param>
+    /// <param name="logger">The <see cref="ILogger{TCategoryName}"/> for logging.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
+    public MongoDBConverter(
+        IExpandoObjectConverter expandoObjectConverter,
+        ITypeFormats typeFormats,
+        ReadModelDefinition readModel,
+        ILogger<MongoDBConverter> logger,
+        TimeOfDayFormat timeOfDayFormat)
+        : this(expandoObjectConverter, typeFormats, readModel, logger) => TimeOfDayFormat = timeOfDayFormat;
+
+    /// <inheritdoc/>
+    public TimeOfDayFormat TimeOfDayFormat { get; }
+
     /// <inheritdoc/>
     public MongoDBProperty ToMongoDBProperty(PropertyPath propertyPath, ArrayIndexers arrayIndexers)
     {
@@ -143,7 +162,7 @@ public class MongoDBConverter(
             return document;
         }
 
-        var bsonValue = input.ToBsonValue();
+        var bsonValue = input.ToBsonValue(TimeOfDayFormat);
         if (bsonValue == BsonNull.Value && input is IEnumerable enumerable)
         {
             var array = new BsonArray();
@@ -208,7 +227,7 @@ public class MongoDBConverter(
             var targetType = typeFormats.GetTypeForFormat(schemaProperty.Format!);
             try
             {
-                return input.ToBsonValue(targetType);
+                return input.ToBsonValue(TimeOfDayFormat, targetType);
             }
             catch (Exception)
             {
@@ -218,7 +237,7 @@ public class MongoDBConverter(
                 // BSON representation keeps the value queryable under its real shape instead of freezing
                 // the partition with "Unrecognized Guid format."
                 logger.KeyNotConvertible(readModel.Identifier, schemaProperty.Name);
-                return input.ToBsonValue();
+                return input.ToBsonValue(TimeOfDayFormat);
             }
         }
 
@@ -232,7 +251,7 @@ public class MongoDBConverter(
             return ToChildDocuments(children, schemaProperty);
         }
 
-        var bsonValue = input.ToBsonValue();
+        var bsonValue = input.ToBsonValue(TimeOfDayFormat);
         if (bsonValue != BsonNull.Value)
         {
             return bsonValue;
@@ -255,7 +274,7 @@ public class MongoDBConverter(
             return new BsonArray(items);
         }
 
-        var value = input.ToBsonValueBasedOnSchemaPropertyType(schemaProperty);
+        var value = input.ToBsonValueBasedOnSchemaPropertyType(schemaProperty, TimeOfDayFormat);
         return value == BsonNull.Value ? BsonNull.Value : value;
     }
 
@@ -305,9 +324,9 @@ public class MongoDBConverter(
             {
                 // Reading renames _id back only when the item schema declares an identifier. Without one, a
                 // converted child would come back with _id where it was written - and read - as id until now.
-                ExpandoObject document when !declaresIdentifier && ((IDictionary<string, object?>)document).ContainsKey("id") => document.ToBsonValue(),
+                ExpandoObject document when !declaresIdentifier && ((IDictionary<string, object?>)document).ContainsKey("id") => document.ToBsonValue(TimeOfDayFormat),
                 ExpandoObject document => ToChildDocument(document, itemSchema, schemaProperty.Name),
-                _ => child.ToBsonValue()
+                _ => child.ToBsonValue(TimeOfDayFormat)
             });
         }
 
@@ -326,7 +345,7 @@ public class MongoDBConverter(
             // cannot represent (see #3844) was written as is. Keep writing such a child untyped rather than
             // failing the write and freezing the partition.
             logger.KeyNotConvertible(readModel.Identifier, property);
-            return document.ToBsonValue();
+            return document.ToBsonValue(TimeOfDayFormat);
         }
     }
 
@@ -337,7 +356,7 @@ public class MongoDBConverter(
         // A list replaced as a whole before referenced collections were typed kept the identifier's own name.
         var rawName = referenced ? ChildIdentifierFilter.RawField(identifierPropertyName, identifierPath) : identifierPropertyName;
         var condition = ToArrayFilterCondition(identifier, identifierPath, referenced);
-        return ChildIdentifierFilter.OnFields(($"{collectionIdentifier}.{identifierPropertyName}", $"{collectionIdentifier}.{rawName}"), condition, identifier);
+        return ChildIdentifierFilter.OnFields(($"{collectionIdentifier}.{identifierPropertyName}", $"{collectionIdentifier}.{rawName}"), condition, identifier, TimeOfDayFormat);
     }
 
     BsonValue ToArrayFilterCondition(object identifier, PropertyPath identifierPath, bool referenced)
@@ -346,11 +365,11 @@ public class MongoDBConverter(
         var stored = referenced ? ToStoredChildIdentifier(identifier, identifierPath) : ToBsonValueForArrayIndexer(identifier, identifierPath);
         if (!ChildIdentifierFilter.IsComposite(identifier))
         {
-            return referenced ? ChildIdentifierFilter.ScalarCondition(stored, identifier) : stored;
+            return referenced ? ChildIdentifierFilter.ScalarCondition(stored, identifier, TimeOfDayFormat) : stored;
         }
 
         var legacy = referenced ? ToBsonValue(ChildIdentifierFilter.ToExpando(identifier)) as BsonDocument : null;
-        return ChildIdentifierFilter.Condition(stored, identifier, legacy);
+        return ChildIdentifierFilter.Condition(stored, identifier, legacy, TimeOfDayFormat);
     }
 
     BsonValue ToWrittenChildIdentifier(object value, PropertyPath identifierPath)

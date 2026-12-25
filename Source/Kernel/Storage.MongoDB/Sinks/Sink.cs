@@ -207,7 +207,7 @@ public partial class Sink(
     /// </remarks>
     public long KeptTime(object time) => time is DateTime dateTime
         ? new BsonDateTime(dateTime).MillisecondsSinceEpoch
-        : BulkStateValueMatch.KeptMilliseconds(time);
+        : BulkStateValueMatch.Kept(time, converter.TimeOfDayFormat);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => collections.EnsureProvenance();
@@ -1433,7 +1433,7 @@ public partial class Sink(
         await SettleGuardedBulkReads();
         if (_isBulkMode)
         {
-            foreach (var cacheKey in _bulkChildIndex.Find(childPropertyPath, childValue, _bulkStateCache))
+            foreach (var cacheKey in _bulkChildIndex.Find(childPropertyPath, childValue, _bulkStateCache, converter.TimeOfDayFormat))
             {
                 if (_bulkKeysByCacheKey.TryGetValue(cacheKey, out var rootKey))
                 {
@@ -1614,7 +1614,7 @@ public partial class Sink(
         var pathSegments = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments).ToArray();
         foreach (var (cacheKey, cachedState) in _bulkStateCache)
         {
-            if (BulkStateValueMatch.TryFindValueInDocument(cachedState, pathSegments, 0, childRemoved.Key) && _bulkKeysByCacheKey.TryGetValue(cacheKey, out var cachedKey))
+            if (BulkStateValueMatch.TryFindValueInDocument(cachedState, pathSegments, 0, childRemoved.Key, converter.TimeOfDayFormat) && _bulkKeysByCacheKey.TryGetValue(cacheKey, out var cachedKey))
             {
                 // The cached write key may carry child array indexers; the parent document is identified by its root key only.
                 yield return cachedKey with { ArrayIndexers = ArrayIndexers.NoIndexers };

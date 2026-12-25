@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Dynamic;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
@@ -62,8 +63,9 @@ sealed class BulkStateChildIndex
     /// <param name="path">The property path.</param>
     /// <param name="value">The value to look for.</param>
     /// <param name="cache">The cache the index describes.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>The matching cache keys, in the enumeration order of the cache.</returns>
-    public IReadOnlyList<string> Find(PropertyPath path, object value, ConcurrentDictionary<string, ExpandoObject> cache)
+    public IReadOnlyList<string> Find(PropertyPath path, object value, ConcurrentDictionary<string, ExpandoObject> cache, TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date)
     {
         lock (_lock)
         {
@@ -71,7 +73,7 @@ sealed class BulkStateChildIndex
             var pathIndex = GetOrBuild(path, cache);
             var candidates = pathIndex.Candidates(value)
                 .Where(cacheKey => cache.TryGetValue(cacheKey, out var document) &&
-                    BulkStateValueMatch.TryFindValueInDocument(document, pathIndex.Segments, 0, value))
+                    BulkStateValueMatch.TryFindValueInDocument(document, pathIndex.Segments, 0, value, timeOfDayFormat))
                 .ToHashSet();
 
             return candidates.Count < 2
