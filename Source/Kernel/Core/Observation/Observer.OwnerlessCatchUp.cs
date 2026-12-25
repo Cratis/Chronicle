@@ -41,6 +41,11 @@ public partial class Observer
     const int MaxHoldsSettledPerPass = 50;
 
     /// <summary>
+    /// How long settling waits before it looks again, when the owner of the observer-wide catch-up is changing.
+    /// </summary>
+    static readonly TimeSpan _settlingRetryDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>
     /// The partitions whose hold must outlive a concluding observer-wide catch-up, because it started past what they miss.
     /// </summary>
     readonly HashSet<Key> _ownerlessCatchUps = [];
@@ -75,8 +80,11 @@ public partial class Observer
             ? TakeOverFromLostObserverCatchUp(state, lost, unsettled)
             : unsettled;
 
-        // The partitions that needed its position now have a claim of their own, or are covered by the next catch-up.
-        GuardShadowClaims(DropCatchUpClaimWithoutJob);
+        // It holds the only record of where a partition has to continue until that partition has a claim of its own.
+        GuardShadowClaims(() =>
+        {
+            if (taken.All(_ => _shadowClaims.ClaimFor(_) is not null)) DropCatchUpClaimWithoutJob();
+        });
 
         // Routing sees every hold, so what it did not take over is owned, failed or released.
         _ownerlessCatchUps.Clear();
@@ -221,12 +229,12 @@ public partial class Observer
         return !claim.ResumePosition.IsActualValue || claim.ResumePosition < cursor;
     }
 
-    void ScheduleSettlingOfOwnerlessCatchUps()
+    void ScheduleSettlingOfOwnerlessCatchUps(TimeSpan delay = default)
     {
         _ownerlessCatchUpTimer?.Dispose();
         _ownerlessCatchUpTimer = this.RegisterGrainTimer(
             SettleOwnerlessCatchUps,
-            new GrainTimerCreationOptions { DueTime = TimeSpan.Zero, Period = Timeout.InfiniteTimeSpan });
+            new GrainTimerCreationOptions { DueTime = delay, Period = Timeout.InfiniteTimeSpan });
     }
 
     bool HasStoredFailure(Key partition) => Failures.IsFailed(partition) && !_lostCatchUpsNotStored.Contains(partition);
@@ -235,7 +243,14 @@ public partial class Observer
 
     async Task SettleOwnerlessCatchUps(CancellationToken cancellationToken)
     {
+        if (HasCatchupOwnershipInFlight())
+        {
+            ScheduleSettlingOfOwnerlessCatchUps(_settlingRetryDelay);
+            return;
+        }
+
         // Whatever can not be settled now keeps its hold, and the next routing hands it over again.
+        var ownership = CurrentCatchUpOwnership();
         var claims = NextHoldsToSettle().ToDictionary(_ => _, _ => PartitionCatchUpClaim(State, _));
         try
         {
@@ -250,10 +265,10 @@ public partial class Observer
             if (delivered.Count > 0) logger.WaitingForCatchUpThatDeliversToOwnerlessHolds(delivered.Count);
             foreach (var (partition, claim) in claims.Where(_ => !delivered.Contains(_.Key)))
             {
-                await TrySettleOwnerlessCatchUp(partition, claim, jobs);
+                await TrySettleOwnerlessCatchUp(partition, claim, jobs, ownership);
             }
 
-            if (_holdsToSettle.Count > 0) ScheduleSettlingOfOwnerlessCatchUps();
+            if (_holdsToSettle.Count > 0) ScheduleSettlingOfOwnerlessCatchUps(IsCatchUpOwnershipUnchanged(ownership) ? TimeSpan.Zero : _settlingRetryDelay);
         }
 #pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
         catch (Exception exception)
@@ -272,7 +287,8 @@ public partial class Observer
     /// <remarks>
     /// A catch-up of its own next to that job would deliver the events of the partition twice and out of order. The hold is
     /// settled by the routing that follows when the job is gone: the watchdog routes an observer with a hold nobody owns.
-    /// A stopped job is not waited for. It delivers nothing, and nothing but routing, which has already run, resumes it.
+    /// A stopped job is not waited for, as it delivers nothing. An observer-wide catch-up that resumes it while the holds are
+    /// being settled changes who owns catch-up, and the holds are then looked at again.
     /// </remarks>
     async Task<HashSet<Key>> PartitionsLiveObserverCatchUpsDeliverTo(IReadOnlyCollection<Key> partitions, IEnumerable<JobState> jobs)
     {
@@ -295,22 +311,31 @@ public partial class Observer
         return delivered;
     }
 
+    (int Epoch, int Registration) CurrentCatchUpOwnership() => (_catchUpOwnershipEpoch, _catchUpRegistrationVersion);
+
+    /// <summary>
+    /// Checks whether the observer-wide catch-up still has the owner it had when the jobs were read.
+    /// </summary>
+    /// <param name="ownership">The ownership before the jobs were read.</param>
+    /// <returns>False when a catch-up concluded, started or registered since, so the jobs that were read say nothing about it.</returns>
+    bool IsCatchUpOwnershipUnchanged((int Epoch, int Registration) ownership) => !HasCatchupOwnershipInFlight() && ownership == CurrentCatchUpOwnership();
+
     List<Key> NextHoldsToSettle()
     {
         var next = new List<Key>();
         while (next.Count < MaxHoldsSettledPerPass && _holdsToSettle.TryDequeue(out var partition))
         {
-            if (_ownerlessCatchUps.Contains(partition)) next.Add(partition);
+            if (_ownerlessCatchUps.Contains(partition) && !next.Contains(partition)) next.Add(partition);
         }
 
         return next;
     }
 
-    async Task TrySettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs)
+    async Task TrySettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration) ownership)
     {
         try
         {
-            await SettleOwnerlessCatchUp(partition, claim, jobs);
+            await SettleOwnerlessCatchUp(partition, claim, jobs, ownership);
         }
 #pragma warning disable CA1031 // One partition that can not be settled must not keep the others waiting.
         catch (Exception exception)
@@ -320,7 +345,7 @@ public partial class Observer
         }
     }
 
-    async Task SettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs)
+    async Task SettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration) ownership)
     {
         if (!CanSettleOwnerlessCatchUp(partition)) return;
         if (Failures.IsFailed(partition))
@@ -337,7 +362,7 @@ public partial class Observer
 
         if (_lostObserverCatchUps.TryGetValue(partition, out var lost) && _shadowClaims.ClaimFor(partition)?.Epoch == lost.Epoch)
         {
-            await RestartOwnerlessCatchUp(partition, lost.Position);
+            await RestartOwnerlessCatchUp(partition, lost.Position, ownership);
             return;
         }
 
@@ -353,7 +378,7 @@ public partial class Observer
             return;
         }
 
-        await RestartOwnerlessCatchUp(partition, request.FromSequenceNumber);
+        await RestartOwnerlessCatchUp(partition, request.FromSequenceNumber, ownership);
     }
 
     async Task StoreLostCatchUp(Key partition)
@@ -377,10 +402,17 @@ public partial class Observer
         _lostCatchUpsNotStored.Remove(partition);
     }
 
-    async Task RestartOwnerlessCatchUp(Key partition, EventSequenceNumber fromSequenceNumber)
+    async Task RestartOwnerlessCatchUp(Key partition, EventSequenceNumber fromSequenceNumber, (int Epoch, int Registration) ownership)
     {
         var needed = await NeedsCatchup(partition, fromSequenceNumber);
         if (!CanSettleOwnerlessCatchUp(partition)) return;
+        if (!IsCatchUpOwnershipUnchanged(ownership))
+        {
+            // Another observer-wide catch-up can deliver to the partition now, and the jobs that were read do not show it.
+            _holdsToSettle.Enqueue(partition);
+            return;
+        }
+
         if (needed.TryGetError(out var error) && error != GetSequenceNumberError.NotFound)
         {
             logger.KeepingOwnerlessCatchUpHolds(1);
