@@ -135,12 +135,19 @@ def requested_non_hot_core(evidence, head_sha, repo, latest):
 
 
 def decide(*, detect, touched, dispatch, build, matrix, fork, evidence, head_sha="", repo="Cratis/Chronicle",
-           run_integration=False, latest=None):
+           run_integration=False, latest=None, ci_changed=False):
     if detect != "success":
         return False, (f"::error::Hot-core detection did not complete ({detect}), so whether this pull request "
                        "reaches the hot core is unknown. Failing closed.")
+    # A pull request from a fork runs the same integration as any other once a maintainer approves its run, but it can
+    # edit the workflows and scripts that vouch for it. Its own run is evidence only while it leaves them alone.
+    if fork and ci_changed and (touched == "true" or run_integration):
+        return False, ("::error title=Fork changes the CI definitions::This pull request is from a fork and changes "
+                       f".github, which defines the workflows that vouch for it, so its own integration run is not "
+                       f"accepted as evidence. A maintainer must run the matrix on a trusted branch containing these "
+                       f"commits (workflow_dispatch of Hot Core Gate) and merge with bypass.")
     if touched != "true":
-        if run_integration and not (dispatch or fork):
+        if run_integration and not dispatch:
             return requested_non_hot_core(evidence, head_sha, repo, latest)
         return True, ("No hot-core path is touched by this pull request. The full out-of-process integration "
                       "matrix is not required here.")
@@ -150,10 +157,6 @@ def decide(*, detect, touched, dispatch, build, matrix, fork, evidence, head_sha
                            f"integration matrix did not pass (build: {build}, matrix: {matrix}). See the "
                            "'Detect hot-core changes' summary for the paths that put it here.")
         return True, "This pull request changes the hot core and the full out-of-process integration matrix is green."
-    if fork:
-        return False, (f"::error::Requested integration only runs for branches in {repo}. A maintainer must run "
-                       "the matrix on a trusted branch containing these commits (workflow_dispatch of Hot Core Gate) "
-                       "and merge with bypass.")
     if evidence:
         return True, f"Requested integration {evidence} passed for {head_sha}."
     request = ("Integration runs automatically on each push to a PR labeled `run-integration`; "
@@ -297,9 +300,11 @@ def same_run_evidence(state):
 
 def gate(arguments):
     state = {name: os.environ.get(name.upper(), "") for name in ("detect", "touched", "build", "matrix")}
+    # Anything but an explicit "false" counts as a change: a diff that could not be computed must not clear a fork.
     state.update(dispatch=os.environ.get("DISPATCH") == "true", fork=os.environ.get("FORK") == "true",
                  head_sha=os.environ["HEAD_SHA"], repo=os.environ["REPO"], evidence=None, latest=None,
-                 run_integration=os.environ.get("RUN_INTEGRATION") == "true")
+                 run_integration=os.environ.get("RUN_INTEGRATION") == "true",
+                 ci_changed=os.environ.get("CI_CHANGED", "") != "false")
     load_integration_evidence(state, arguments.runs_json)
     if state.pop("pending", False):
         return pending("Requested Integration", pending_detail(state))
@@ -343,7 +348,8 @@ def integration_lookup_required(state):
 
 
 def can_load_integration(state):
-    return state["detect"] == "success" and not state["dispatch"] and not state["fork"]
+    # A fork that changes the CI definitions is refused whatever the evidence says, so nothing is fetched for it.
+    return state["detect"] == "success" and not state["dispatch"] and not (state["fork"] and state["ci_changed"])
 
 
 def load_integration_evidence(state, runs_json):

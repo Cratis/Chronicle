@@ -30,6 +30,19 @@ In .NET, `FromEvery` and `FromAll` both support `.Set(m => m.Status).ToValue("ac
 
 Pass a value of the read model property's own type. `ToValue` infers its type from the supplied value, not the target property, so an incompatible value can compile without being reported when the projection is defined.
 
+## Events Without the Mapped Property
+
+An event does not have to carry every property that an every-event mapping reads:
+
+| Mapping | Property is absent | Property is null |
+| --- | --- | --- |
+| Set | Target is unchanged | Target becomes null |
+| Add or subtract | Target is unchanged | Target is unchanged |
+
+A mapping that multiplies two properties before adding or subtracting needs a value for both. The other every-event mappings, such as counts, still run for the event. A value that is present but is not a number still fails the partition.
+
+A misspelled property name looks the same as an absent property, so its mapping is skipped without an error. Check the spelling if a target never changes.
+
 ## Child Projection Inclusion
 
 In .NET, `FromEvery` includes events handled only by child projections by default, including events in nested child collections. Those events update the containing parent's every-event fields using the child's resolved parent key. They do not create a separate root keyed by the child identifier. A parent's last-updated timestamp can therefore reflect changes to its children as well as its own events.

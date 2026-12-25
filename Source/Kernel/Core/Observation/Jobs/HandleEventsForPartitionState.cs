@@ -76,4 +76,14 @@ public class HandleEventsForPartitionState : JobStepState
 
     /// <summary>Gets or sets the token for the retry start this run covers.</summary>
     public Guid? RecoveryToken { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the step may rebuild the read model of the partition from its first event.
+    /// </summary>
+    public bool RebuildsReadModel { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ownership epoch the job was started with, absent for legacy steps.
+    /// </summary>
+    public ulong? OwnershipEpoch { get; set; }
 }

@@ -16,10 +16,12 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="Namespaces">The namespaces the peer may read.</param>
 /// <param name="AllPublic">Whether the grant covers all public event types.</param>
 /// <param name="EventTypes">The specific event types granted when <paramref name="AllPublic"/> is false.</param>
+/// <param name="Audiences">The audiences to limit the grant to: only events whose <c language="text">audience</c> named tag is one of them cross. Omit for no limit.</param>
+/// <param name="ProtectedEventTypes">The event types that may carry protected personal data over the link, released from the producer and protected again by the consumer. Omit for none.</param>
 [Command]
-[Cratis.Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.AdministratorOperations)]
+[Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.AdministratorOperations)]
 [BelongsTo(WellKnownServices.Federation)]
-public record SetFederationGrant(string Id, string ClientPin, string EventStore, IEnumerable<string> Namespaces, bool AllPublic, IEnumerable<string> EventTypes)
+public record SetFederationGrant(string Id, string ClientPin, string EventStore, IEnumerable<string> Namespaces, bool AllPublic, IEnumerable<string> EventTypes, IEnumerable<string>? Audiences = null, IEnumerable<string>? ProtectedEventTypes = null)
 {
     /// <summary>
     /// Handles the command.
@@ -34,5 +36,7 @@ public record SetFederationGrant(string Id, string ClientPin, string EventStore,
         AllPublic,
         [.. EventTypes],
         false,
-        FederationOrigin.Runtime));
+        FederationOrigin.Runtime,
+        FederationLists.Normalize(Audiences),
+        FederationLists.Normalize(ProtectedEventTypes)));
 }

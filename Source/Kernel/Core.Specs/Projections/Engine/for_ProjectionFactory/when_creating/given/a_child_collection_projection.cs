@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.given;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Projections.Engine.Expressions;
 using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
@@ -24,6 +25,7 @@ public class a_child_collection_projection : Specification
 {
     protected static readonly EventStoreName _eventStore = "event-store";
     protected static readonly EventStoreNamespaceName _namespace = "namespace";
+    protected readonly CapturingLogger<ProjectionFactory> _factoryLogger = new();
     protected ProjectionFactory _factory;
     protected IEventSequenceStorage _eventSequenceStorage;
     protected ProjectionDefinition _definition;
@@ -50,7 +52,7 @@ public class a_child_collection_projection : Specification
             new ExpandoObjectConverter(typeFormats),
             keyResolvers,
             storage,
-            NullLogger<ProjectionFactory>.Instance);
+            _factoryLogger);
 
         _definition = new(
             ProjectionOwner.Client,

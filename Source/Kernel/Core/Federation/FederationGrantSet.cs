@@ -14,6 +14,8 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="AllPublic">Whether the grant covers all public event types.</param>
 /// <param name="EventTypes">The specific event types granted when <paramref name="AllPublic"/> is false.</param>
 /// <param name="Origin">Where this came from, see <see cref="FederationOrigin"/>.</param>
+/// <param name="Audiences">The audiences the grant is limited to. Absent or empty means no limit.</param>
+/// <param name="ProtectedEventTypes">The event types that may carry protected values over the link. Absent or empty means none.</param>
 [EventType]
 public record FederationGrantSet(
     string ClientPin,
@@ -21,4 +23,6 @@ public record FederationGrantSet(
     IEnumerable<string> Namespaces,
     bool AllPublic,
     IEnumerable<string> EventTypes,
-    string Origin);
+    string Origin,
+    IEnumerable<string>? Audiences = null,
+    IEnumerable<string>? ProtectedEventTypes = null);

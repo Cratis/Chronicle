@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Arc.Commands.ModelBound;
+using Cratis.Arc.Validation;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Grpc;
 
@@ -21,8 +22,18 @@ public record PerformRecommendation(EventStoreName EventStore, EventStoreNamespa
     /// Handles the command by asking the recommendations manager grain to perform the recommendation.
     /// </summary>
     /// <param name="grainFactory">The <see cref="IGrainFactory"/> to get the recommendations manager grain with.</param>
-    /// <returns>Awaitable task.</returns>
-    public Task Handle(IGrainFactory grainFactory) =>
-        grainFactory.GetRecommendationsManager(new EventStoreAndNamespace(EventStore, Namespace))
-            .Perform(RecommendationId);
+    /// <returns>A validation error with the reason if the recommendation was not performed and is kept; otherwise no validation error.</returns>
+    public async Task<ValidationResult?> Handle(IGrainFactory grainFactory)
+    {
+        try
+        {
+            await grainFactory.GetRecommendationsManager(new EventStoreAndNamespace(EventStore, Namespace))
+                .Perform(RecommendationId);
+            return null;
+        }
+        catch (RecommendationNotPerformed exception)
+        {
+            return ValidationResult.Error(exception.Message, [nameof(RecommendationId)]);
+        }
+    }
 }

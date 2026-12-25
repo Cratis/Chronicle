@@ -32,4 +32,16 @@ public class FederationGrantConfiguration
     /// Gets or inits the specific event types granted when <see cref="AllPublic"/> is false.
     /// </summary>
     public IEnumerable<string> EventTypes { get; init; } = [];
+
+    /// <summary>
+    /// Gets or inits the audiences the grant is limited to: only events whose <c language="text">audience</c> named tag is one of them cross.
+    /// Empty means the grant is not limited by audience.
+    /// </summary>
+    public IEnumerable<string> Audiences { get; init; } = [];
+
+    /// <summary>
+    /// Gets or inits the event types that may carry protected personal data over the link. The producer releases the protected values
+    /// and the consumer protects them again under its own key for the same subject. Empty means none, so protected events are skipped.
+    /// </summary>
+    public IEnumerable<string> ProtectedEventTypes { get; init; } = [];
 }
