@@ -19,6 +19,7 @@ public class a_partition_waiting_for_the_observer_catch_up : for_Observer.given.
     protected static readonly Key _waitingPartition = "waiting-partition";
     static readonly Key _otherPartition = "other-partition";
     protected readonly JobId _catchUpJob = JobId.New();
+    protected IEnumerable<Key> _leftOutOfAnotherCatchUp = [];
 
     protected IEnumerable<EventSequenceNumber> CatchUpsStartedFrom => _jobsManager.ReceivedCalls()
         .SelectMany(_ => _.GetArguments())
@@ -91,6 +92,7 @@ public class a_partition_waiting_for_the_observer_catch_up : for_Observer.given.
         _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
             .Returns(Result<JobId, StartJobError>.Success(another));
         await _observer.CatchUp();
+        _leftOutOfAnotherCatchUp = [.. await _observer.GetFailedPartitionKeys()];
         await _observer.RegisterCatchingUpPartitions(another, _stateStorage.State.ObserverWideClaim!.Epoch.Value, []);
         await _observer.CaughtUp(another, 150UL);
     }

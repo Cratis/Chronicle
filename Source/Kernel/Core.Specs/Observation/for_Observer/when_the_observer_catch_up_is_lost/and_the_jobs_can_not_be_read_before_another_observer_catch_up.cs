@@ -26,6 +26,7 @@ public class and_the_jobs_can_not_be_read_before_another_observer_catch_up : giv
         await _silo.TimerRegistry.FireAllAsync();
     }
 
+    [Fact] void should_leave_the_partition_out_of_the_other_catch_up() => _leftOutOfAnotherCatchUp.ShouldContain(_waitingPartition);
     [Fact] void should_apply_the_conclusion() => _stateStorage.State.LastHandledEventSequenceNumber.Value.ShouldEqual(150UL);
     [Fact] void should_keep_the_hold_when_the_other_catch_up_concludes() => _heldAfterTheConclusion.ShouldBeTrue();
     [Fact] void should_catch_up_from_the_waiting_event() => PartitionsCaughtUpFromTheWaitingEvent.ShouldContain(_waitingPartition);

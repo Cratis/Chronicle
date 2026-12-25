@@ -180,7 +180,8 @@ public partial class Observer
     /// <param name="from">Where the new catch-up starts.</param>
     /// <remarks>
     /// Routing normally takes these partitions over first. It can not when the jobs could not be looked up, and the earlier
-    /// job can also disappear after that lookup.
+    /// job can also disappear after that lookup. The new catch-up leaves the partitions out, because it would deliver later
+    /// events to them before the ones they wait for.
     /// </remarks>
     void ClaimPartitionsBeforeAnotherObserverCatchUp(EventSequenceNumber from)
     {
@@ -191,7 +192,7 @@ public partial class Observer
             return;
         }
 
-        ClaimPartitionsRegisteredBy(earlier);
+        _ownerlessCatchUps.UnionWith(ClaimPartitionsRegisteredBy(earlier));
     }
 
     /// <summary>
@@ -203,12 +204,11 @@ public partial class Observer
         if (_shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverCatchUp } claim) ClaimPartitionsRegisteredBy(claim);
     }
 
-    void ClaimPartitionsRegisteredBy(ObserverWideClaim catchUp)
+    Key[] ClaimPartitionsRegisteredBy(ObserverWideClaim catchUp)
     {
-        foreach (var partition in ShadowCatchingUpPartitions().Where(_ => _shadowClaims.ClaimFor(_) is null).ToArray())
-        {
-            ClaimPartitionOfLostObserverCatchUp(partition, catchUp.ResumePosition);
-        }
+        var registered = ShadowCatchingUpPartitions().Where(_ => _shadowClaims.ClaimFor(_) is null).ToArray();
+        foreach (var partition in registered) ClaimPartitionOfLostObserverCatchUp(partition, catchUp.ResumePosition);
+        return registered;
     }
 
     /// <summary>
@@ -422,7 +422,18 @@ public partial class Observer
         if (needed.TryGetResult(out var hasEvents) && hasEvents)
         {
             var before = PartitionCatchUpClaim(State, partition)?.Epoch;
-            await StartCatchupJob(partition, fromSequenceNumber);
+            try
+            {
+                await StartCatchupJob(partition, fromSequenceNumber);
+            }
+            finally
+            {
+                // The start grants a new claim. If no job came of it, the next routing settles the partition from here again.
+                if (_shadowClaims.ClaimFor(partition) is { } granted && granted.Epoch != before)
+                {
+                    _lostObserverCatchUps[partition] = (granted.Epoch, fromSequenceNumber);
+                }
+            }
 
             // Without a client nothing starts, and the partition stays unsettled until the observer routes again.
             if (PartitionCatchUpClaim(State, partition)?.Epoch != before) _ownerlessCatchUps.Remove(partition);
