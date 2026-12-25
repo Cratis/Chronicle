@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Claims;
 using Cratis.Chronicle.Storage.Observation;
@@ -30,6 +31,16 @@ internal static partial class ShadowClaimsLogging
     /// <param name="observerId">The observer identifier.</param>
     [LoggerMessage(LogLevel.Debug, "Observer {ObserverId} shadow claims seeded from legacy state")]
     internal static partial void ShadowClaimsSeededFromLegacyState(this ILogger<Observer> logger, ObserverId observerId);
+
+    /// <summary>
+    /// Logs that a stored catch-up claim naming no job was dropped.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="observerId">The observer.</param>
+    /// <param name="position">Where the catch-up would have started.</param>
+    /// <param name="cursor">The next event sequence number of the observer.</param>
+    [LoggerMessage(LogLevel.Information, "Dropped the stored catch-up claim of observer {ObserverId} because it names no job. The catch-up would have started from {Position}, and the next event of the observer is {Cursor}. Unhandled events are caught up as usual")]
+    internal static partial void DroppedCatchUpClaimWithoutJob(this ILogger<Observer> logger, ObserverId observerId, EventSequenceNumber position, EventSequenceNumber cursor);
 
     /// <summary>
     /// Logs a shadow diagnostic failure without changing delivery behavior.

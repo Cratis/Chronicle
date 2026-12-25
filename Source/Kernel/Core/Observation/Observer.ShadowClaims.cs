@@ -22,6 +22,10 @@ public partial class Observer
     {
         _shadowClaims = ShadowClaimLedger.Restore(State.PartitionClaims, State.ObserverWideClaim, State.OwnershipRevision, out var legacy);
         _claimsTrusted = true;
+
+        // Where a partition without a claim of its own has to continue is recorded only here, so routing takes it over first.
+        if (ShadowCatchingUpPartitions().All(_ => _shadowClaims.ClaimFor(_) is not null)) DropCatchUpClaimWithoutJob();
+
         if (legacy)
         {
             logger.ShadowClaimsSeededFromLegacyState(_observerId);
@@ -33,6 +37,22 @@ public partial class Observer
 
         // Compare already reported stale claims. Reconciliation on activation must not count them a second time.
         _shadowClaims.Reconcile(State.ReplayingPartitions, ShadowCatchingUpPartitions(), IsObserverReplaying(), ShadowResumePosition());
+    }
+
+    /// <summary>
+    /// Drops an observer-wide catch-up claim stored with an empty job id.
+    /// </summary>
+    /// <remarks>
+    /// Earlier versions stored it when a catch-up got no job, after the attempt had ended, so no job ever takes it over.
+    /// It refuses every job without an epoch until other work replaces it (#7139). A claim whose job is null is different:
+    /// it is granted before its job starts, and that job can be running.
+    /// </remarks>
+    void DropCatchUpClaimWithoutJob()
+    {
+        if (_shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp } claim || claim.Job != JobId.NotSet) return;
+
+        _shadowClaims.HandOverObserverWide();
+        logger.DroppedCatchUpClaimWithoutJob(_observerId, claim.ResumePosition, State.NextEventSequenceNumber);
     }
 
     void ShadowRestoreFailed(Exception exception)

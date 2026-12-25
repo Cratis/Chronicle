@@ -75,6 +75,9 @@ public partial class Observer
             ? TakeOverFromLostObserverCatchUp(state, lost, unsettled)
             : unsettled;
 
+        // The partitions that needed its position now have a claim of their own, or are covered by the next catch-up.
+        GuardShadowClaims(DropCatchUpClaimWithoutJob);
+
         // Routing sees every hold, so what it did not take over is owned, failed or released.
         _ownerlessCatchUps.Clear();
         _ownerlessCatchUps.UnionWith(taken);
