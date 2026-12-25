@@ -87,7 +87,7 @@ public class SinkFactory(
     {
         // A named sink stores to MongoDB whatever engine the kernel runs on, and the kernel removes the MongoDB storage services
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
-        // Only the read model's own converter may write text: the shared one also writes event content, which never changes form.
+        // The shared converter writes dates, so a read model stored as text gets one of its own.
         var timeOfDayFormat = ChooseTimeOfDayFormat();
         var expandoObjectConverter = timeOfDayFormat == TimeOfDayFormat.Text
             ? new ExpandoObjectConverter(typeFormats, timeOfDayFormat)

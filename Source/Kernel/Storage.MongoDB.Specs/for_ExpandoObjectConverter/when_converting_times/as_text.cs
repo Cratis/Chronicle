@@ -47,5 +47,10 @@ public class as_text : Specification
     [Fact] void should_read_the_property_back() => _readBack["time"].ShouldEqual(_time);
     [Fact] void should_read_the_nullable_property_back() => _readBack["nullableTime"].ShouldEqual(_time);
     [Fact] void should_read_the_list_back() => ((IEnumerable<object>)_readBack["times"]!).ShouldEqual([_time]);
+    [Fact] void should_read_the_concept_back() => _readBack["concept"].ShouldEqual(_time);
+    [Fact] void should_read_the_nested_time_back() => TimeOf(_readBack["nested"]).ShouldEqual(_time);
+    [Fact] void should_read_the_child_time_back() => TimeOf(((IEnumerable<object>)_readBack["children"]!).Single()).ShouldEqual(_time);
     [Fact] void should_read_a_value_without_a_schema_back_as_the_text() => _readBack["withoutSchema"].ShouldEqual(Text);
+
+    static object? TimeOf(object? holder) => ((IDictionary<string, object?>)holder!)["time"];
 }

@@ -42,8 +42,10 @@ public class when_matching_times_as_text : Specification
     }
 
     [Fact] void should_match_an_inline_scalar_on_the_text() => _inlineScalar.ShouldEqual(new BsonDocument("_id", Text));
-    [Fact] void should_match_a_referenced_scalar_on_the_text_only() => _referencedScalar.ToJson().ShouldNotContain("ISODate");
-    [Fact] void should_match_a_composite_on_the_text_only() => _composite.ToJson().ShouldNotContain("ISODate");
+    [Fact] void should_match_a_referenced_scalar_on_the_text() => _referencedScalar.ToJson().ShouldContain(Text);
+    [Fact] void should_not_match_a_referenced_scalar_on_a_date() => HoldsDate(_referencedScalar).ShouldBeFalse();
+    [Fact] void should_match_a_composite_on_the_text() => _composite.ToJson().ShouldContain(Text);
+    [Fact] void should_not_match_a_composite_on_a_date() => HoldsDate(_composite).ShouldBeFalse();
     [Fact] void should_match_a_composite_stored_as_a_scalar_on_the_text() => _compositeStoredAsScalar.ShouldEqual(new BsonDocument("_id", new BsonDocument("at", Text)));
 
     static IMongoDBConverter ConverterFor(bool referenced, BsonValue stored)
@@ -54,6 +56,14 @@ public class when_matching_times_as_text : Specification
         converter.ToStoredChildIdentifier(Arg.Any<object>(), Arg.Any<PropertyPath>()).Returns(stored);
         return converter;
     }
+
+    static bool HoldsDate(BsonValue value) => value switch
+    {
+        BsonDateTime => true,
+        BsonDocument document => document.Values.Any(HoldsDate),
+        BsonArray array => array.Any(HoldsDate),
+        _ => false
+    };
 
     static BsonDocument Render(FilterDefinition<BsonDocument> filter) =>
         filter.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry));
