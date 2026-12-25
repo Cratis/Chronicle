@@ -65,6 +65,18 @@ public interface IJsonSchemaMetadataManager
         Apply(eventStore, eventStoreNamespace, schema, identifier, json);
 
     /// <summary>
+    /// Starts reading what a coming release of a document must check, without waiting for it.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="schema">The content schema.</param>
+    /// <param name="identifier">The subject identifier.</param>
+    /// <remarks>It only saves time. A release must check the same things whether or not this was called.</remarks>
+    void PrepareRelease(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier)
+    {
+    }
+
+    /// <summary>
     /// Release JSON from schema metadata rules.
     /// </summary>
     /// <param name="eventStore"><see cref="EventStoreName"/> the value belongs to.</param>

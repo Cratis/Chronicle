@@ -123,6 +123,16 @@ public partial class JsonSchemaMetadataManager(
     }
 
     /// <inheritdoc/>
+    public void PrepareRelease(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier)
+    {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
+        foreach (var handler in _propertyValueHandlers.Values.Where(handler => schema.HasSchemaMetadata(handler.Category)))
+        {
+            handler.PrepareRelease(eventStore, keysNamespace, identifier);
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
         var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);

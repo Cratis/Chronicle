@@ -40,6 +40,17 @@ public interface IJsonSchemaMetadataValueHandler
     ProtectionKeyLocation? KeyLocationFor(string identifier) => null;
 
     /// <summary>
+    /// Starts reading what a coming release of values for the identifier must check, without waiting for it.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="identifier">The document identifier.</param>
+    /// <remarks>It only saves time. A release must check the same things whether or not this was called.</remarks>
+    void PrepareRelease(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier)
+    {
+    }
+
+    /// <summary>
     /// Applies protection and reports the exact key and revision used.
     /// </summary>
     /// <param name="eventStore">The event store.</param>

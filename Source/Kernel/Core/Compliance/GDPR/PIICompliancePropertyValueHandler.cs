@@ -58,6 +58,10 @@ public class PIICompliancePropertyValueHandler(
     public ProtectionKeyLocation KeyLocationFor(string identifier) => new(ProtectionKind.Pii, identifier);
 
     /// <inheritdoc/>
+    public void PrepareRelease(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier) =>
+        ReleaseKeys.BeginReading(encryptionKeyStore, (eventStore, eventStoreNamespace, identifier));
+
+    /// <inheritdoc/>
     public async Task<(JsonNode Value, EncryptionKeyUse? Key)> ApplyReportingKey(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value)
     {
         if (EncryptedValueKeyIdentifiers.IsEncryptedValueIdentifier(identifier))

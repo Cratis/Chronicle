@@ -166,6 +166,33 @@ public class EventCompliance(
         }
     }
 
+    /// <summary>Split a batch, in order, into groups that each hold no more subjects than can be read at a time.</summary>
+    /// <param name="events">The batch.</param>
+    /// <returns>The groups.</returns>
+    static IEnumerable<List<AppendedEvent>> GroupBySubjectLimit(IEnumerable<AppendedEvent> events)
+    {
+        var group = new List<AppendedEvent>();
+        var subjects = new HashSet<Subject>();
+        foreach (var @event in events)
+        {
+            if (@event.Context.Subject is { } subject && !subjects.Contains(subject))
+            {
+                if (subjects.Count == ReleaseKeys.MaxConcurrentReads)
+                {
+                    yield return group;
+                    group = [];
+                    subjects.Clear();
+                }
+
+                subjects.Add(subject);
+            }
+
+            group.Add(@event);
+        }
+
+        if (group.Count != 0) yield return group;
+    }
+
     static AppendedEvent WithoutHashes(AppendedEvent @event) => @event with
     {
         Context = @event.Context with { Hash = EventHash.NotSet },
@@ -285,6 +312,41 @@ public class EventCompliance(
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var releasedEvents = new List<AppendedEvent>();
+        try
+        {
+            foreach (var group in GroupBySubjectLimit(events))
+            {
+                // Reading a whole large batch up front would let the last reads expire before their events are reached.
+                await PrepareRelease(group, eventTypeSchemas);
+                await ReleaseGroup(group, releasedEvents, eventTypeSchemas, mode);
+            }
+        }
+        finally
+        {
+            // Before the final check, because nothing may be awaited between that check and the hand-off.
+            await ReleaseKeys.SettleEarlyReads();
+        }
+
+        return await ReleaseKeys.Complete(releasedEvents.ToArray);
+    }
+
+    async Task PrepareRelease(List<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas)
+    {
+        // A single event reads its own fence just as soon.
+        if (events.Count < 2) return;
+        foreach (var @event in events)
+        {
+            if (@event.Context.Subject is not { } subject || !eventTypeSchemas.TryGetValue(@event.Context.EventType, out var schema)) continue;
+            var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema.Schema);
+            if (effective.HasSchemaMetadata())
+            {
+                complianceManager.PrepareRelease(@event.Context.EventStore, @event.Context.Namespace, effective, subject.Value);
+            }
+        }
+    }
+
+    async Task ReleaseGroup(List<AppendedEvent> events, List<AppendedEvent> releasedEvents, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
+    {
         foreach (var @event in events)
         {
             var released = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure ? @event with { ErasedProperties = [] } : @event;
@@ -304,8 +366,6 @@ public class EventCompliance(
             var result = await ReleaseHistory(released, eventTypeSchemas, mode);
             releasedEvents.Add(mode == ReleaseMode.PublicRead ? result with { ErasedProperties = @event.ErasedProperties } : result);
         }
-
-        return await ReleaseKeys.Complete(releasedEvents.ToArray);
     }
 
     async Task<AppendedEvent> ReleaseCurrentForBatch(AppendedEvent @event, JsonSchema schema, ReleaseMode mode)
