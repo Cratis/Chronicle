@@ -49,4 +49,11 @@ public record HandleEventsForPartitionArguments(
     /// <summary>Gets the token for the retry start this run covers.</summary>
     [Id(10)]
     public Guid? RecoveryToken { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the step may rebuild the read model of the partition from its first event.
+    /// Only a partition replay asks for it, since a whole-observer replay writes to its own container.
+    /// </summary>
+    [Id(11)]
+    public bool RebuildsReadModel { get; init; }
 }
