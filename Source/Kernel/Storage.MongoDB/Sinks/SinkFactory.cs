@@ -70,6 +70,8 @@ public class SinkFactory(
         return BindProvenance(eventStore, @namespace, sink, database);
     }
 
+    static TimeOfDayFormat ChooseTimeOfDayFormat() => TimeOfDayFormat.Date;
+
     ISinkProvenanceStorage BindProvenance(EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, IMongoDatabase database)
     {
         object route = (typeof(SinkFactory), eventStore, @namespace, sink);
@@ -80,8 +82,6 @@ public class SinkFactory(
         }
         return _provenance.Value.Bind(route, () => new SinkProvenanceStorage(database));
     }
-
-    static TimeOfDayFormat ChooseTimeOfDayFormat() => TimeOfDayFormat.Date;
 
     Sink Create(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase, SinkName sink)
     {

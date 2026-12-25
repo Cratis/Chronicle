@@ -203,6 +203,7 @@ internal static class ChildIdentifierFilter
     /// <param name="stored">The identifier as the write path stores it.</param>
     /// <param name="rawValue">The raw identifier.</param>
     /// <param name="legacy">The identifier as a referenced collection stored it before it was typed, when it is one.</param>
+    /// <param name="timeOfDayFormat">How times of day are stored.</param>
     /// <returns>The candidate identifiers.</returns>
     /// <remarks>
     /// Up to 120 stored orderings, up to 120 renamed legacy orderings for referenced collections, plus the raw form.
