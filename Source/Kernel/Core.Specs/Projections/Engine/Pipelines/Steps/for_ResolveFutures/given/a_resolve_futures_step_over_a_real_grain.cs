@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Diagnostics;
@@ -67,7 +68,8 @@ public class a_resolve_futures_step_over_a_real_grain : a_resolve_futures_step
         new PropertyPath("id"),
         new PropertyPath("id"),
         new Key("parent-key", ArrayIndexers.NoIndexers),
-        DateTimeOffset.UtcNow);
+        DateTimeOffset.UtcNow)
+    { EventSequenceId = EventSequenceId.Log };
 
     protected void ResolveWithoutChanges() => _onChildNext = _ => { };
 

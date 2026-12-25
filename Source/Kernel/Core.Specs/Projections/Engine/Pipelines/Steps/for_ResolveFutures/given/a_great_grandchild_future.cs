@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -48,7 +49,8 @@ public class a_great_grandchild_future : a_resolve_futures_step
             new PropertyPath("itemId"),
             new PropertyPath("grandchildId"),
             new Key("grandchild-2", ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log };
         _projectionFutures.GetFuturesWithReferences().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
         _projectionFutures.ResolveFuture(_future.Id).Returns(_ =>
         {

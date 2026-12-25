@@ -72,5 +72,6 @@ public class a_resolve_futures_step : Specification
         PropertyPath.NotSet,
         PropertyPath.NotSet,
         new Key("parent-key", ArrayIndexers.NoIndexers),
-        DateTimeOffset.UtcNow);
+        DateTimeOffset.UtcNow)
+    { EventSequenceId = EventSequenceId.Log };
 }
