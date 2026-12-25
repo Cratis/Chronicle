@@ -10,7 +10,6 @@ using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
-using Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.given;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.Sinks;
@@ -20,7 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using EngineProjection = Cratis.Chronicle.Projections.Engine.IProjection;
 using SinkFailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
 
-namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_receiving_live_events.given;
+namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.given;
 
 public class a_subscriber_with_an_open_bulk_window : a_subscriber_receiving_bulk_results
 {

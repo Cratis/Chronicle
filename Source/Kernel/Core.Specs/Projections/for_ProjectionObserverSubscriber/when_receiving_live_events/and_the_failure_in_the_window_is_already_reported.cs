@@ -12,13 +12,13 @@ public class and_the_failure_in_the_window_is_already_reported : given.a_subscri
     ObserverSubscriberResult _first;
     ObserverSubscriberResult _second;
 
-    void Establish() => _sink.FlushBulk().Returns(Task.FromException<BulkFlushResult>(new BulkWindowHasFailedWrites()));
-
-    async Task Because()
+    async Task Establish()
     {
+        _sink.FlushBulk().Returns(Task.FromException<BulkFlushResult>(new BulkWindowHasFailedWrites()));
         _first = await Deliver(ObservationOrigin.Live, 1UL);
-        _second = await Deliver(ObservationOrigin.Live, 2UL);
     }
+
+    async Task Because() => _second = await Deliver(ObservationOrigin.Live, 2UL);
 
     [Fact] void should_report_the_first_delivery_as_handled() => _first.State.ShouldEqual(ObserverSubscriberState.Ok);
     [Fact] void should_report_the_second_delivery_as_handled() => _second.State.ShouldEqual(ObserverSubscriberState.Ok);
