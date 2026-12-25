@@ -1,0 +1,142 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Monads;
+
+namespace Cratis.Chronicle.Observation.for_Observer.given;
+
+/// <summary>
+/// A real observer together with the job steps and retry jobs that report to it, all reading the same event sequence.
+/// </summary>
+public class an_observer_with_its_jobs : an_observer_with_subscription
+{
+    protected static readonly Key partition = "some-partition";
+    protected static readonly Key other_partition = "other-partition";
+
+    protected an_in_memory_event_sequence _events;
+    protected List<EventSequenceNumber> _receivedByBrokenClient = [];
+    protected List<EventSequenceNumber> _receivedByHealthyClient = [];
+    protected Func<EventSequenceNumber[], ObserverSubscriberResult>? _brokenAnswer;
+
+    void Establish()
+    {
+        _events = new();
+        _events.Serve(_eventSequenceStorage);
+        _eventSequence.GetTailSequenceNumber().Returns(_ => Task.FromResult(_events.Tail));
+        _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<EventSourceId>())
+            .Returns(call => Task.FromResult<Result<EventSequenceNumber, EventSequences.GetSequenceNumberError>>(_events.NextFrom(call.ArgAt<EventSequenceNumber>(0), call.ArgAt<EventSourceId?>(2))));
+        _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
+            .Returns(_ => Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
+        _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(Arg.Any<CatchUpObserverPartitionRequest>())
+            .Returns(_ => Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
+        _subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(call =>
+            {
+                var numbers = call.ArgAt<IEnumerable<AppendedEvent>>(1).Select(_ => _.Context.SequenceNumber).ToArray();
+                if (_brokenAnswer is not null)
+                {
+                    _receivedByBrokenClient.AddRange(numbers);
+                    return Task.FromResult(_brokenAnswer(numbers));
+                }
+
+                _receivedByHealthyClient.AddRange(numbers);
+                return Task.FromResult(ObserverSubscriberResult.Ok(numbers[^1]));
+            });
+    }
+
+    /// <summary>
+    /// The client answers that it failed, while claiming the last event it was given as handled.
+    /// </summary>
+    protected void ClientFailsAfterReportingTheLastEvent() =>
+        _brokenAnswer = numbers => new(ObserverSubscriberState.Failed, numbers[^1], ["boom"], "stack");
+
+    protected void ClientFailsReportingNothingHandled() =>
+        _brokenAnswer = _ => new(ObserverSubscriberState.Failed, EventSequenceNumber.Unavailable, ["boom"], "stack");
+
+    protected void ClientIsHealthy() => _brokenAnswer = null;
+
+    protected bool IsFailed(Key key) => _failedPartitionsState.IsFailed(key);
+
+    protected void ObserverHasMovedTo(ulong next) => _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = next };
+
+    /// <summary>
+    /// An ordinary failure at the first event, leaving the partition waiting for a retry.
+    /// </summary>
+    protected async Task PartitionHasFailedAt(ulong sequenceNumber)
+    {
+        ObserverHasMovedTo(_events.Tail.Value + 1);
+        await _observer.PartitionFailed(partition, sequenceNumber, ["earlier failure"], string.Empty, Concepts.Observation.FailureKind.Handling);
+    }
+
+    /// <summary>
+    /// A catch-up over all partitions in one walk, concluded the way the catch-up job concludes it.
+    /// </summary>
+    protected async Task CatchUpInOneSweep()
+    {
+        var sweep = new a_sweep_step_run();
+        await ((IAsyncLifetime)sweep).InitializeAsync();
+        var result = await sweep.Run(_observer, subscription, _events, _subscriber);
+        var job = new JobStateWithLastHandledEvent();
+        job.HandleResult(result, new System.Text.Json.JsonSerializerOptions());
+        await _observer.CaughtUp(JobId.New(), job.LastHandledEventSequenceNumber, EventSequenceNumber.Unavailable);
+    }
+
+    protected async Task Retry(Func<Exception>? failureAfterReading = null, int attempts = 1, Action? beforeReading = null)
+    {
+        _jobsManager.ClearReceivedCalls();
+        await _observer.TryStartRecoverJobForFailedPartition(partition);
+        var request = StartedRequests<RetryFailedPartitionRequest>().Single();
+        beforeReading?.Invoke();
+        var step = await RunPartitionStep(
+            new(request.ObserverKey, request.ObserverType, request.Key, request.FromSequenceNumber, request.ReplayUpTo ?? EventSequenceNumber.Max, EventObservationState.None, request.EventTypes),
+            failureAfterReading,
+            attempts);
+        var job = new a_retry_job_run();
+        await ((IAsyncLifetime)job).InitializeAsync();
+        await job.Complete(_observer, _events, request, step);
+    }
+
+    protected async Task<JobStepResult> RunPartitionStep(HandleEventsForPartitionArguments arguments, Func<Exception>? failureAfterReading = null, int attempts = 1)
+    {
+        var step = new a_partition_step_run();
+        await ((IAsyncLifetime)step).InitializeAsync();
+        return await step.Run(_observer, subscription, _subscriber, _events, arguments, failureAfterReading, attempts);
+    }
+
+    /// <summary>
+    /// Appends an event, offers it to the observer the way live delivery does and runs every job that makes it start.
+    /// </summary>
+    protected async Task AppendAndDeliver(ulong sequenceNumber, Key key)
+    {
+        _jobsManager.ClearReceivedCalls();
+        var appended = _events.Append(sequenceNumber, key.Value.ToString()!);
+        await _observer.Handle(key, [appended]);
+        await RunStartedCatchUps();
+    }
+
+    protected T[] StartedRequests<T>() => _jobsManager.ReceivedCalls()
+        .SelectMany(call => call.GetArguments())
+        .OfType<T>()
+        .ToArray();
+
+    async Task RunStartedCatchUps()
+    {
+        foreach (var request in StartedRequests<CatchUpObserverPartitionRequest>())
+        {
+            await RunPartitionStep(new(request.ObserverKey, request.ObserverType, request.Key, request.FromSequenceNumber, EventSequenceNumber.Max, EventObservationState.None, request.EventTypes));
+        }
+
+        foreach (var request in StartedRequests<CatchUpObserverRequest>())
+        {
+            var partitions = _events.Between(request.FromEventSequenceNumber, EventSequenceNumber.Max, null).Select(_ => _.Context.EventSourceId).Distinct();
+            foreach (var key in partitions)
+            {
+                await RunPartitionStep(new(request.ObserverKey, request.ObserverType, key.Value, request.FromEventSequenceNumber, EventSequenceNumber.Max, EventObservationState.None, request.EventTypes));
+            }
+        }
+    }
+}

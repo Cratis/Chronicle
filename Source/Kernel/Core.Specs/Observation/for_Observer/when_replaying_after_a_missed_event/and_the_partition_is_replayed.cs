@@ -1,0 +1,24 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Observation.Jobs;
+
+namespace Cratis.Chronicle.Observation.for_Observer.when_replaying_after_a_missed_event;
+
+public class and_the_partition_is_replayed : given.an_observer_that_missed_an_event
+{
+    ReplayObserverPartitionRequest _request;
+
+    async Task Because()
+    {
+        _jobsManager.ClearReceivedCalls();
+        await _observer.ReplayPartition(partition);
+        _request = StartedRequests<ReplayObserverPartitionRequest>().Single();
+        await RunPartitionStep(new(_request.ObserverKey, _request.ObserverType, _request.Key, _request.FromSequenceNumber, _request.ToSequenceNumber, EventObservationState.Replay, _request.EventTypes));
+    }
+
+    [Fact] void should_read_from_the_start() => _request.FromSequenceNumber.ShouldEqual(EventSequenceNumber.First);
+    [Fact] void should_read_to_the_end() => _request.ToSequenceNumber.ShouldEqual(EventSequenceNumber.Max);
+    [Fact] void should_deliver_the_missed_event() => _receivedByHealthyClient.ShouldContain(new EventSequenceNumber(43));
+}
