@@ -89,6 +89,16 @@ public interface ISink
     long KeptTime(object time) => TimeValues.Ticks(time);
 
     /// <summary>
+    /// Gets whether the sink keeps a time of day as text with every digit, in a store that otherwise keeps fewer.
+    /// </summary>
+    /// <remarks>
+    /// The number <see cref="KeptTime"/> gives for such a time of day counts in a finer unit than the one the same store gives
+    /// otherwise, so texts made from the two must not be mistaken for each other. A sink that wraps another must pass on the
+    /// answer of the one it wraps.
+    /// </remarks>
+    bool KeepsTimeOfDayAsText => false;
+
+    /// <summary>
     /// Replaces an isolated instance unless its stored watermark is beyond the supplied watermark.
     /// </summary>
     /// <param name="key">The instance to replace.</param>

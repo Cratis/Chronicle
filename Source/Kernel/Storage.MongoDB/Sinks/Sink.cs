@@ -202,6 +202,9 @@ public partial class Sink(
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
 
     /// <inheritdoc/>
+    public bool KeepsTimeOfDayAsText => converter.TimeOfDayFormat == TimeOfDayFormat.Text;
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Writing a <see cref="DateTime"/> converts it to UTC, taking one without a kind as local time, and it is read back as UTC.
     /// </remarks>
