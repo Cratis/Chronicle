@@ -34,6 +34,11 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
     /// </summary>
     protected Func<Task> WhenProofIsStored { get; set; } = () => Task.CompletedTask;
 
+    /// <summary>
+    /// Gets or sets the type of the observer when it does not observe every event type.
+    /// </summary>
+    protected ObserverType Type { get; set; } = ObserverType.Reactor;
+
     protected bool PartitionIsFailed => _failedPartitionsStorage.State.IsFailed(_partition);
     protected bool PartitionIsHeld => _stateStorage.State.ReplayingPartitions.Contains(_partition);
 
@@ -135,16 +140,17 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
     }
 
     protected Task Subscribe(ObserverFilters? filters) =>
-        _observer.Subscribe<NullObserverSubscriber>(ObserverType.Reactor, [_eventType], SiloAddress.Zero, filters: filters);
+        _observer.Subscribe<NullObserverSubscriber>(Type, [_eventType], SiloAddress.Zero, filters: filters);
 
     protected void GivenRegisteredTypes(params EventType[] types) => _eventTypesStorage.GetLatestForAllEventTypes()
         .Returns(Task.FromResult<IEnumerable<EventTypeSchema>>(types.Select(type => new EventTypeSchema(type, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema())).ToArray()));
 
-    protected Task CompleteStep(TestableReplayObserverPartition job, bool acknowledged = true, ObserverFilters? filtersApplied = null) =>
+    protected Task CompleteStep(TestableReplayObserverPartition job, bool acknowledged = true, ObserverFilters? filtersApplied = null, bool readModelReplaced = false) =>
         CompleteStep(job, new HandleEventsForPartitionResult(acknowledged ? 42UL : 41UL)
         {
             LastScannedEventSequenceNumber = 42UL,
             AllReadEventsAcknowledged = acknowledged,
+            ReadModelReplaced = readModelReplaced,
             EventTypesRead = [_eventType],
             FiltersApplied = ObserverDurableSubscriptionFilters.From(filtersApplied ?? ObserverFilters.None)
         });
@@ -161,6 +167,7 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
         Progress = new() { TotalSteps = state.Progress.TotalSteps, SuccessfulSteps = state.Progress.SuccessfulSteps },
         HandledAllEvents = state.HandledAllEvents,
         AllReadEventsAcknowledged = state.AllReadEventsAcknowledged,
+        ReadModelReplaced = state.ReadModelReplaced,
         EventTypesRead = state.EventTypesRead.ToArray(),
         FiltersApplied = state.FiltersApplied
     };

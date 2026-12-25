@@ -19,7 +19,8 @@ public class PartitionHasToBeReplayed(Key partition, ObserverKey observer, Obser
     static string WayOut(ObserverType type, bool isReplayable) => (isReplayable, type) switch
     {
         (false, _) => "This observer can not be replayed. The only way out is to clear all its failed partitions, which discards every failure recorded for the observer, in all partitions, and leaves the missing events unhandled.",
-        (_, ObserverType.Projection or ObserverType.Reducer) => "Replay the whole observer instead, because replaying one partition does not rebuild its read model.",
+        (_, ObserverType.Reducer) => "Replay the partition. If it stays failed, its read model could not be rebuilt on its own, so replay the whole observer instead.",
+        (_, ObserverType.Projection) => "Replay the whole observer instead, because replaying one partition does not rebuild its read model.",
         _ => "Replay the partition instead."
     };
 }

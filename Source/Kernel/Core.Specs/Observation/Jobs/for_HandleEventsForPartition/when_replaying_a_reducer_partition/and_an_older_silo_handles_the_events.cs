@@ -16,5 +16,6 @@ public class and_an_older_silo_handles_the_events : given.a_reducer_partition_wi
 
     [Fact] void should_fold_onto_the_stored_read_model() => StoredCount.ShouldBeGreaterThan(WrongCount);
     [Fact] Task should_not_fail() => ReportedNoFailure();
+    [Fact] void should_not_report_that_the_read_model_was_replaced() => ReportedReadModelReplaced.ShouldBeFalse();
     [Fact] void should_warn_once() => CountWarningsThatTheReadModelWasNotCorrected().ShouldEqual(1);
 }
