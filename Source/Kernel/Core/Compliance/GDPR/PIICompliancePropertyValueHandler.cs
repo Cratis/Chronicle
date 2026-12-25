@@ -138,7 +138,7 @@ public class PIICompliancePropertyValueHandler(
     public Task<(JsonNode Value, bool IsErased)> ReleaseReportingErasure(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
         StoredFutureReleaseScope.IsActive
             ? ReleaseReportingVerifiedErasure(eventStore, eventStoreNamespace, identifier, value)
-            : ReleaseValue(value, encrypted => ReleaseEncrypted((eventStore, eventStoreNamespace, identifier), encrypted, false), async () => await ReleaseKeys.GetErasureForRelease(encryptionKeyStore, eventStore, eventStoreNamespace, identifier) is not null);
+            : ReleaseValue(value, encrypted => ReleaseEncrypted((eventStore, eventStoreNamespace, identifier), encrypted, false), () => HasRecordedErasure(eventStore, eventStoreNamespace, identifier));
 
     /// <inheritdoc/>
     public async Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
@@ -215,7 +215,8 @@ public class PIICompliancePropertyValueHandler(
     /// <param name="identifier">The original subject.</param>
     /// <returns>Whether an erasure record exists.</returns>
     async Task<bool> HasRecordedErasure(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier) =>
-        await ReleaseKeys.GetErasureForRelease(encryptionKeyStore, eventStore, eventStoreNamespace, identifier) is not null;
+        await ReleaseKeys.GetErasureForRelease(encryptionKeyStore, eventStore, eventStoreNamespace, identifier) is not null ||
+        await ReleaseKeys.RefreshErasureForRelease(encryptionKeyStore, (eventStore, eventStoreNamespace, identifier)) is not null;
 
     /// <summary>
     /// Distinguishes an erased subject from an unexpectedly missing key without replacing ciphertext.

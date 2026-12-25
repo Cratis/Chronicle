@@ -50,16 +50,23 @@ internal static class ErasedValueClassifier
         var fence = await ReleaseKeys.GetErasureForRelease(storage, address.EventStore, address.Namespace, address.Identifier);
         if (fence?.ErasedKeyFingerprints.Contains(fingerprint) == true)
         {
-            return new(envelope.Kind is null ? stored : AuthenticatedProtectedValue.WithKind(stored), ProtectedValueReleaseStatus.Erased);
+            return Erased();
         }
 
-        var pair = await ReleaseKeys.TryGetPairForRelease(storage, address, envelope.Revision)
-            ?? throw new MissingEncryptionKey(address.Identifier);
+        if (await ReleaseKeys.TryGetPairForRelease(storage, address, envelope.Revision) is not { } pair)
+        {
+            // The erasure may have been recorded after the fence was read.
+            fence = await ReleaseKeys.RefreshErasureForRelease(storage, address);
+            return fence?.ErasedKeyFingerprints.Contains(fingerprint) == true ? Erased() : throw new MissingEncryptionKey(address.Identifier);
+        }
+
         if (pair.Key.Fingerprint != fingerprint)
         {
             throw new EncryptionEnvelopeBindingFailed("the key stored for the recorded revision is not the key the value was written under");
         }
 
         return new(ProtectedValueCodec.Decrypt(encryption, pair.Key, encrypted), ProtectedValueReleaseStatus.Decrypted);
+
+        ReleasedProtectedValue Erased() => new(envelope.Kind is null ? stored : AuthenticatedProtectedValue.WithKind(stored), ProtectedValueReleaseStatus.Erased);
     }
 }

@@ -28,6 +28,7 @@ public class a_batch_for_many_subjects : Specification
     protected Func<string, Task<EncryptionKeyErasure?>> _readFence = _ => Task.FromResult<EncryptionKeyErasure?>(null);
     protected readonly ConcurrentDictionary<string, int> _earlyKeyLoads = new();
     protected Func<string, Task<EncryptionKeyAtRevision?>> _loadLatestKey;
+    protected Func<string, EncryptionKeyAtRevision?> _loadRecordedKey;
     protected Action<string> _onKeyRead = _ => { };
     protected EventCompliance _compliance;
     protected EncryptionKeyAtRevision _pair;
@@ -42,6 +43,7 @@ public class a_batch_for_many_subjects : Specification
     {
         _pair = new(_encryption.GenerateKey(), EncryptionKeyRevision.Initial);
         _loadLatestKey = _ => Task.FromResult<EncryptionKeyAtRevision?>(_pair);
+        _loadRecordedKey = _ => _pair;
         var keys = Substitute.For<IEncryptionKeyStorage>();
         keys.GetErasureForRelease("store", "tenant", Arg.Any<EncryptionKeyIdentifier>()).Returns(call =>
         {
@@ -54,7 +56,7 @@ public class a_batch_for_many_subjects : Specification
             var subject = call.Arg<EncryptionKeyIdentifier>().Value;
             _keyLoads.AddOrUpdate(subject, 1, (_, count) => count + 1);
             _onKeyRead(subject);
-            return _pair;
+            return _loadRecordedKey(subject);
         });
         keys.TryGetLatestFor("store", "tenant", Arg.Any<EncryptionKeyIdentifier>()).Returns(call =>
         {
@@ -81,6 +83,18 @@ public class a_batch_for_many_subjects : Specification
         var content = new JsonObject { ["name"] = isProtected ? ProtectedValueCodec.Encrypt(_encryption, _pair.Key, value, _pair.Revision, new("store", "tenant", SubjectAt(index))) : value };
         var context = EventContext.Empty with { EventStore = "store", Namespace = "tenant", Subject = SubjectAt(index), EventType = _eventType };
         return new(context, _converter.ToExpandoObject(content, _schema));
+    }
+
+    protected AppendedEvent EventWithoutRecordedRevisionFor(int index)
+    {
+        var content = new JsonObject { ["name"] = ProtectedValueCodec.Encrypt(_encryption, _pair.Key, JsonValue.Create(PlainValue), _pair.Revision) };
+        return EventFor(index) with { Content = _converter.ToExpandoObject(content, _schema) };
+    }
+
+    protected async Task<AppendedEvent[]> ReleaseReportingErasure(params AppendedEvent[] events)
+    {
+        using var scope = ReleaseKeys.BeginScope(_clock, Grace);
+        return await _compliance.ReleaseReportingErasure(events, new Dictionary<EventType, EventTypeSchema> { [_eventType] = new(_eventType, EventTypeOwner.Client, EventTypeSource.Code, _schema) });
     }
 
     protected async Task<AppendedEvent[]> Release(params AppendedEvent[] events)

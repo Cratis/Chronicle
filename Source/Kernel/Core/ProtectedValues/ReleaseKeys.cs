@@ -90,6 +90,21 @@ public static class ReleaseKeys
         return ShowsErasure(fence) ? fence : null;
     }
 
+    /// <summary>Read the fence again, unless this operation has already done so and that read is still fresh.</summary>
+    /// <param name="storage">The key store.</param>
+    /// <param name="address">The key identity.</param>
+    /// <returns>The authoritative erasure fence now.</returns>
+    /// <remarks>
+    /// Use it when a key turns out to be missing. The person may have been erased after the fence was read, and the
+    /// earlier read would then make an erasure look like a key that was lost. Many values can miss the same key, so
+    /// they share one new read.
+    /// </remarks>
+    internal static Task<EncryptionKeyErasure?> RefreshErasureForRelease(IEncryptionKeyStorage storage, (EventStoreName EventStore, EventStoreNamespaceName Namespace, EncryptionKeyIdentifier Identifier) address)
+    {
+        _current.Value?.Memo.ReadAgain(new(storage, address.EventStore, address.Namespace, address.Identifier));
+        return GetErasureForRelease(storage, address.EventStore, address.Namespace, address.Identifier);
+    }
+
     /// <summary>Revalidate all material immediately before the synchronous hand-off.</summary>
     /// <typeparam name="T">The released result.</typeparam>
     /// <param name="handoff">The synchronous hand-off, with no intervening await.</param>
@@ -229,6 +244,7 @@ public static class ReleaseKeys
     sealed class Memo(TimeProvider clock, TimeSpan grace)
     {
         readonly ConcurrentDictionary<FenceKey, Lazy<Task<Snapshot>>> _reads = new(new FenceKeyComparer());
+        readonly ConcurrentDictionary<FenceKey, Lazy<Task<Snapshot>>> _repeatedReads = new(new FenceKeyComparer());
         readonly TimeSpan _lease = grace > TimeSpan.Zero ? grace / 2 : throw new ArgumentOutOfRangeException(nameof(grace));
         readonly ConcurrentDictionary<FenceKey, EarlyRead> _earlyReads = new(new FenceKeyComparer());
         readonly TimeSpan _budget = grace * 3;
@@ -254,6 +270,16 @@ public static class ReleaseKeys
 
             var batches = distinctKeys.Chunk(refreshAll ? int.MaxValue : MaxConcurrentReads);
             return ReadBatches(batches, attempt);
+        }
+
+        /// <summary>Replace a read made before a key was missed; the replacement is kept for the next value that misses it.</summary>
+        /// <param name="key">The fence of the key.</param>
+        public void ReadAgain(FenceKey key)
+        {
+            if (!_reads.TryGetValue(key, out var known) || (_repeatedReads.TryGetValue(key, out var repeated) && ReferenceEquals(repeated, known))) return;
+            var next = new Lazy<Task<Snapshot>>(() => ReadFresh(key));
+            _repeatedReads[key] = next;
+            _reads.TryUpdate(key, next, known);
         }
 
         public void BeginReading(FenceKey key)
@@ -339,10 +365,11 @@ public static class ReleaseKeys
             try
             {
                 await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                if (!read.IsCompletedSuccessfully || !MayLoadKeyEarly(key, early, await read)) return;
+                if (!read.IsCompletedSuccessfully || key.Storage is not CacheEncryptionKeyStorage cache || !MayLoadKeyEarly(early, await read)) return;
 
-                // Only fills the cache. It is no use of the key, and the ordinary load reports what goes wrong.
-                await ((Task)key.Storage.TryGetLatestFor(key.EventStore, key.Namespace, key.Identifier)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                // Without a cache directly in front of the store, nothing would keep the key and every load would be made twice.
+                // Filling the cache is no use of the key, and the ordinary load reports what goes wrong.
+                await cache.LoadLatestAhead(key.EventStore, key.Namespace, key.Identifier).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
             finally
             {
@@ -351,13 +378,11 @@ public static class ReleaseKeys
         }
 
         /// <summary>Whether the key may be loaded before it is needed.</summary>
-        /// <param name="key">The fence of the key.</param>
         /// <param name="early">The early read.</param>
         /// <param name="snapshot">The result of its strict read.</param>
-        /// <returns>True when the read allows it and a cache keeps the key.</returns>
-        /// <remarks>Without a cache directly in front of the store, nothing keeps the key and every load would be made twice.</remarks>
-        bool MayLoadKeyEarly(FenceKey key, EarlyRead early, Snapshot snapshot) =>
-            key.Storage is CacheEncryptionKeyStorage && !early.HasEnded && _failure is null && IsFresh(snapshot) && !ShowsErasure(snapshot.Fence);
+        /// <returns>True when the read allows it.</returns>
+        bool MayLoadKeyEarly(EarlyRead early, Snapshot snapshot) =>
+            !early.HasEnded && _failure is null && IsFresh(snapshot) && !ShowsErasure(snapshot.Fence);
 
         async Task<Dictionary<FenceKey, Snapshot>> ReadBatches(IEnumerable<FenceKey[]> batches, ReleaseAttempt attempt)
         {

@@ -104,6 +104,20 @@ public class CacheEncryptionKeyStorage(
         }
     }
 
+    /// <summary>
+    /// Loads the latest key into the cache before anyone has asked for it.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="identifier">The identifier.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// A missing key is not remembered. It may be created on another silo right after this, and a value written with it
+    /// must not be treated as unreadable because of a load that nobody needed.
+    /// </remarks>
+    internal Task LoadLatestAhead(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        LoadLatest(eventStore, eventStoreNamespace, identifier, rememberAbsence: false);
+
     /// <inheritdoc/>
     public Task<EncryptionKeyErasureRequest?> GetErasureRequestFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, string requestId) =>
         actualKeyStore.GetErasureRequestFor(eventStore, eventStoreNamespace, identifier, requestId);
@@ -236,45 +250,8 @@ public class CacheEncryptionKeyStorage(
     }
 
     /// <inheritdoc/>
-    public async Task<EncryptionKeyAtRevision?> TryGetLatestFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
-    {
-        var scope = new KeyScope(eventStore, eventStoreNamespace, identifier);
-        var cacheKey = new Key(scope, EncryptionKeyRevision.Latest);
-        long generation;
-        lock (_lock)
-        {
-            Maintain();
-            if (_latestPairs.TryGetValue(scope, out var cached))
-            {
-                return cached;
-            }
-
-            if (IsRememberedAbsent(cacheKey))
-            {
-                return null;
-            }
-
-            generation = GenerationFor(scope);
-        }
-
-        var pair = await actualKeyStore.TryGetLatestFor(eventStore, eventStoreNamespace, identifier);
-        lock (_lock)
-        {
-            if (generation == GenerationFor(scope))
-            {
-                if (pair is not null)
-                {
-                    CachePair(scope, pair);
-                }
-                else
-                {
-                    RememberAbsent(cacheKey);
-                }
-            }
-        }
-
-        return generation == GenerationForRead(scope) ? pair : await TryGetLatestFor(eventStore, eventStoreNamespace, identifier);
-    }
+    public Task<EncryptionKeyAtRevision?> TryGetLatestFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        LoadLatest(eventStore, eventStoreNamespace, identifier, rememberAbsence: true);
 
     /// <inheritdoc/>
     public async Task<EncryptionKeyAtRevision?> TryGetAtRevisionFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyRevision revision)
@@ -466,6 +443,46 @@ public class CacheEncryptionKeyStorage(
         {
             map.Remove(key);
         }
+    }
+
+    async Task<EncryptionKeyAtRevision?> LoadLatest(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, bool rememberAbsence)
+    {
+        var scope = new KeyScope(eventStore, eventStoreNamespace, identifier);
+        var cacheKey = new Key(scope, EncryptionKeyRevision.Latest);
+        long generation;
+        lock (_lock)
+        {
+            Maintain();
+            if (_latestPairs.TryGetValue(scope, out var cached))
+            {
+                return cached;
+            }
+
+            if (IsRememberedAbsent(cacheKey))
+            {
+                return null;
+            }
+
+            generation = GenerationFor(scope);
+        }
+
+        var pair = await actualKeyStore.TryGetLatestFor(eventStore, eventStoreNamespace, identifier);
+        lock (_lock)
+        {
+            if (generation == GenerationFor(scope))
+            {
+                if (pair is not null)
+                {
+                    CachePair(scope, pair);
+                }
+                else if (rememberAbsence)
+                {
+                    RememberAbsent(cacheKey);
+                }
+            }
+        }
+
+        return generation == GenerationForRead(scope) ? pair : await LoadLatest(eventStore, eventStoreNamespace, identifier, rememberAbsence);
     }
 
     async Task Mutate(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, Func<Task> mutation)
