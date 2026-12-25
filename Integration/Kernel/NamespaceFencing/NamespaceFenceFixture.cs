@@ -10,7 +10,7 @@ public class NamespaceFenceFixture : ChronicleInProcessFixture
 {
     readonly ConcurrentBag<string> _directories = [];
 
-    // The shared integration host would retain storage providers and call filters across scenarios.
+    /// <summary>Gets a value indicating whether each context gets its own host. The shared integration host would retain storage providers and call filters across scenarios.</summary>
     public override bool UsesPerContextMongoDBHost => true;
 
     /// <summary>Creates one isolated directory for a context's SQL files.</summary>
