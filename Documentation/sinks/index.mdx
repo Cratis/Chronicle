@@ -95,6 +95,13 @@ The SQL sink gives each read model type its own table, with columns derived from
 
 A composite key uses a legacy primary-key value with its parts joined by `_`. When enumerating instances, the sink reconstructs the key object only when that value is unambiguous and matches the declared types; otherwise the instance is returned without its key and the Kernel logs a warning. The sink also attempts to store an encoded key in an internal shadow column for exact composite-key lookups. That encoding does not replace the primary-key format, which can still collide as tracked in [#5335](https://github.com/Cratis/Chronicle/issues/5335).
 
+The primary-key value holds a `TimeOnly` part without its seconds, and a `DateTime` or `DateTimeOffset` part without its fractions of a second. When a row has no encoded key, an exact lookup with such a part returns `AmbiguousLegacyKey` instead of an instance, even when only one instance ever used that value. Rows written before the encoded key was introduced have none until the next event updates them. To make the lookups work again, replay the read model. A row never gets a usable encoded key when that key is longer than 850 characters or when the read model has its own `__compositeKey` property.
+
+Two limits remain until #5335 is resolved:
+
+- Two keys that share a primary-key value are stored in the same row, and a replay cannot separate them.
+- The text of a date or a number depends on the culture of the Kernel process. Keep the culture unchanged for a database with composite keys.
+
 A read model whose identifier is spelled `ID` (or any casing other than `Id` or `id`) gets a key column spelled exactly like the property. Tables created by earlier releases keep the synthesized `Id` key they were created with, and the sink reads their layout once, when it first uses the table.
 
 Updates from the projection engine touch only the columns that changed. Tables are created automatically on first use via `IReadModelMigrator`. You do not need to write migrations by hand.
