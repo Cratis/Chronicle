@@ -123,7 +123,8 @@ class GateDecisions(unittest.TestCase):
     def test_gate_decisions_and_lazy_evidence(self):
         cases = [({"TOUCHED": "false"}, True, "not required"),
                  ({"DETECT": "failure"}, False, "Failing closed"),
-                 ({"FORK": "true"}, False, "trusted branch"),
+                 ({"FORK": "true"}, False, "changes .github"),
+                 ({"FORK": "true", "CI_CHANGED": "true"}, False, "changes .github"),
                  ({"DISPATCH": "true", "BUILD": "success", "MATRIX": "success"}, True, "green"),
                  ({"DISPATCH": "true", "BUILD": "failure"}, False, "did not pass"),
                  ({"DISPATCH": "true", "BUILD": "success", "MATRIX": "cancelled"}, False, "did not pass")]
@@ -275,10 +276,26 @@ class GateDecisions(unittest.TestCase):
         self.assertTrue(self.same_run(pr={"head": {"sha": SHA}, "labels": []}, TOUCHED="false",
                                       REQUESTED_TOUCHED="false")[0])
 
-    def test_same_run_proof_never_applies_to_forks_dispatch_or_failed_detection(self):
-        for overrides in ({"FORK": "true"}, {"DETECT": "failure"}, {"DISPATCH": "true", "BUILD": "failure"}):
+    def test_same_run_proof_never_applies_to_dispatch_or_failed_detection(self):
+        for overrides in ({"DETECT": "failure"}, {"DISPATCH": "true", "BUILD": "failure"}):
             with self.subTest(overrides=overrides):
                 self.assertFalse(self.same_run(**overrides)[0])
+
+    def test_a_fork_that_leaves_the_ci_definitions_alone_is_proven_like_any_other_pull_request(self):
+        ok, message = self.same_run(FORK="true", CI_CHANGED="false")
+        self.assertTrue(ok)
+        self.assertIn("https://github.com/Cratis/Chronicle/actions/runs/555", message)
+
+    def test_a_fork_that_changes_the_ci_definitions_cannot_vouch_for_itself(self):
+        # An unknown answer counts as a change, so a diff that could not be computed never clears a fork.
+        for ci_changed in ("true", ""):
+            with self.subTest(ci_changed=ci_changed):
+                ok, message = self.same_run(FORK="true", CI_CHANGED=ci_changed)
+                self.assertFalse(ok)
+                self.assertIn("changes .github", message)
+
+    def test_a_pull_request_from_this_repository_is_not_held_to_the_ci_definitions_check(self):
+        self.assertTrue(self.same_run(FORK="false", CI_CHANGED="true")[0])
 
     def test_same_run_label_api_error_fails_closed_in_cli(self):
         output = io.StringIO()
