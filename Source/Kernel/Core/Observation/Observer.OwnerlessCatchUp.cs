@@ -262,8 +262,9 @@ public partial class Observer
     /// <param name="partition">The partition that was replayed.</param>
     /// <param name="jobId">The job that ran the replay, when it is known.</param>
     /// <param name="failedAt">When the failure's last attempt was recorded, before reading the job.</param>
+    /// <param name="mustReplaceReadModel">Whether the replay must also have replaced the stored read model with a rebuilt one.</param>
     /// <returns>True when the replay proved it covered the whole partition and the failure is older than the replay.</returns>
-    async Task<bool> ReplayedEverythingSinceFailureWithoutPosition(Key partition, JobId? jobId, DateTimeOffset failedAt)
+    async Task<bool> ReplayedEverythingSinceFailureWithoutPosition(Key partition, JobId? jobId, DateTimeOffset failedAt, bool mustReplaceReadModel = false)
     {
         if (jobId is null || jobId == JobId.NotSet) return false;
         try
@@ -276,7 +277,8 @@ public partial class Observer
                 job.Request is not ReplayObserverPartitionRequest { ReplaysAllEventTypes: true } request ||
                 request.ObserverKey != _observerKey || request.Key != partition ||
                 request.FromSequenceNumber != EventSequenceNumber.First || request.ToSequenceNumber != EventSequenceNumber.Max ||
-                failedAt > job.Created)
+                failedAt > job.Created ||
+                (mustReplaceReadModel && !job.ReadModelReplaced))
             {
                 return false;
             }
