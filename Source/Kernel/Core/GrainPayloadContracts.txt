@@ -1322,6 +1322,7 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberResult")] Cratis.
   [Id(6)] Deferral: Cratis.Chronicle.Concepts.Observation.PartitionDeferral
   [Id(7)] FailurePolicy: Cratis.Chronicle.Observation.WebhookDeliveryFailurePolicy
   [Id(8)] WebhookGone: Cratis.Chronicle.Observation.WebhookGoneDelivery
+  [Id(9)] Kind: Cratis.Chronicle.Concepts.Observation.FailureKind
   [Id(0,Level=0,Constructor=true)] State: Cratis.Chronicle.Observation.ObserverSubscriberState
   [Id(1,Level=0,Constructor=true)] LastSuccessfulObservation: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(2,Level=0,Constructor=true)] ExceptionMessages: System.Collections.Generic.IEnumerable<string>
