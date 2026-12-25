@@ -202,6 +202,14 @@ public partial class Sink(
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Writing a <see cref="DateTime"/> converts it to UTC, taking one without a kind as local time, and it is read back as UTC.
+    /// </remarks>
+    public long KeptTime(object time) => time is DateTime dateTime
+        ? new BsonDateTime(dateTime).MillisecondsSinceEpoch
+        : BulkStateValueMatch.KeptMilliseconds(time);
+
+    /// <inheritdoc/>
     public Task EnsureProvenance() => collections.EnsureProvenance();
 
     /// <inheritdoc/>
@@ -1484,8 +1492,7 @@ public partial class Sink(
 
         if (document is not null && document.TryGetValue("_id", out var idValue))
         {
-            var key = new Key(idValue.IsGuid ? idValue.AsGuid : idValue.ToString()!, ArrayIndexers.NoIndexers);
-            return new Option<Key>(key);
+            return new Option<Key>(KeyFromStoredId(idValue));
         }
 
         return Option<Key>.None();
@@ -1572,13 +1579,41 @@ public partial class Sink(
     {
         if (id is not BsonDocument document)
         {
-            return new Key(id.IsGuid ? id.AsGuid : id.ToString()!, ArrayIndexers.NoIndexers);
+            return KeyFromStoredId(id);
         }
 
         var schema = readModel.GetSchemaForLatestGeneration();
         var keyName = schema.HasKeyProperty() ? schema.GetKeyProperty().Name : schema.GetLikelyKeyPropertyName();
         var parts = expandoObjectConverter.ToExpandoObject(document, keyName is null ? new() : schema.GetSchemaForPropertyPath(keyName));
         return new ChildHolderDocumentKey(parts, document);
+    }
+
+    /// <summary>
+    /// Restores a root key from its stored identity, so that keyed reads and writes reach the same root.
+    /// </summary>
+    /// <param name="id">The root's stored identity.</param>
+    /// <returns>The root key with no child indexers.</returns>
+    /// <remarks>
+    /// A date is read back as the type the schema gives the key. Its text matches no stored identity.
+    /// </remarks>
+    Key KeyFromStoredId(BsonValue id)
+    {
+        if (id.IsGuid)
+        {
+            return new Key(id.AsGuid, ArrayIndexers.NoIndexers);
+        }
+
+        if (id is not BsonDateTime)
+        {
+            return new Key(id.ToString()!, ArrayIndexers.NoIndexers);
+        }
+
+        var schema = readModel.GetSchemaForLatestGeneration();
+        var keyName = schema.HasKeyProperty() ? schema.GetKeyProperty().Name : schema.GetLikelyKeyPropertyName();
+        IDictionary<string, object?> typed = string.IsNullOrEmpty(keyName)
+            ? new ExpandoObject()
+            : expandoObjectConverter.ToExpandoObject(new BsonDocument(keyName, id), schema);
+        return new Key(typed.Values.FirstOrDefault() ?? id.ToString()!, ArrayIndexers.NoIndexers);
     }
 
     IEnumerable<Key> FindBulkKeysHoldingChild(ChildRemovedFromAll childRemoved)

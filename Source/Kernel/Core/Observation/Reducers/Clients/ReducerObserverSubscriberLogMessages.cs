@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Microsoft.Extensions.Logging;
 
@@ -16,4 +17,7 @@ internal static partial class ReducerObserverSubscriberLogMessages
 
     [LoggerMessage(LogLevel.Trace, "Reducer {ReducerId} in event store {EventStore} for namespace {Namespace} received event of type {EventTypeId} in sequence {EventSequenceId} with sequence number {EventSequenceNumber}")]
     internal static partial void EventReceived(this ILogger<ReducerObserverSubscriber> logger, ObserverId reducerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventTypeId eventTypeId, EventSequenceId eventSequenceId, EventSequenceNumber eventSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "Reducer {ReducerId} in event store {EventStore} for namespace {Namespace} reported {ReportedEventSequenceNumber} as the last event it handled for partition {Partition}, but it was sent events {FirstEventSequenceNumber} to {LastEventSequenceNumber}. None of them are counted as handled. {Suppressed} warnings like this were left out before this one")]
+    internal static partial void ImpossibleObservationReported(this ILogger<ReducerObserverSubscriber> logger, ObserverId reducerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition, EventSequenceNumber reportedEventSequenceNumber, EventSequenceNumber firstEventSequenceNumber, EventSequenceNumber lastEventSequenceNumber, int suppressed);
 }

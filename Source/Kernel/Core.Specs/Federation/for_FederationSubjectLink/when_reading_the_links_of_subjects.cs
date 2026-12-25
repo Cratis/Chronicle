@@ -27,7 +27,7 @@ public class when_reading_the_links_of_subjects : Specification
         ]));
     }
 
-    async Task Because() => _links = [.. await FederationSubjectLink.AllSubjectLinks(_registry, _status)];
+    async Task Because() => _links = [.. await FederationSubjectLink.AllSubjectLinks(_registry, _status, Substitute.For<IGrainFactory>())];
 
     [Fact] void should_report_a_link_per_subject_with_a_policy() => string.Join(',', _links.Select(_ => _.Subject)).ShouldEqual("acme,idle");
     [Fact] void should_report_the_session_as_open() => _links[0].Connected.ShouldBeTrue();

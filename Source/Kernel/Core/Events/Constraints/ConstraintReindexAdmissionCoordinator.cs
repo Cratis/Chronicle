@@ -47,6 +47,11 @@ internal class ConstraintReindexAdmissionCoordinator(
     /// Requested while the running jobs could not be read, so the jobs that hold them are not known yet.
     /// </summary>
     readonly HashSet<ConstraintName> _requestedWithoutKnowingJobs = [];
+
+    /// <summary>
+    /// The outstanding jobs as last read, or null when they could not be read.
+    /// </summary>
+    IReadOnlyCollection<JobState>? _lastKnownJobs;
     string? _reportedRefusal;
     bool _recovered;
 
@@ -54,6 +59,27 @@ internal class ConstraintReindexAdmissionCoordinator(
     /// Gets a value indicating whether there is work that depends on a later call to <see cref="Poll"/>.
     /// </summary>
     public bool HasPending => _pending.Count > 0 || _awaited.Count > 0;
+
+    /// <summary>
+    /// Gets a value indicating whether nothing pending can start before someone resumes or removes a job.
+    /// </summary>
+    /// <remarks>
+    /// False when the jobs could not be read, and when a job could not be started, since both can work the next time.
+    /// </remarks>
+    public bool IsWaitingOnlyForJobsThatCannotFinish
+    {
+        get
+        {
+            if (_lastKnownJobs is null)
+            {
+                return false;
+            }
+
+            var jobs = _lastKnownJobs.Where(_ => !_ended.Contains(_.Id)).ToArray();
+            return _awaited.Keys.All(id => Array.Exists(jobs, job => job.Id == id && !ConstraintReindexAdmissionDecision.CanFinishReindex(job.Status))) &&
+                _pending.Keys.All(name => ConstraintReindexAdmissionDecision.IsHeldOnlyByJobsThatCannotFinish(eventSequenceId, name, jobs));
+        }
+    }
 
     /// <summary>
     /// Request a reindex.
@@ -68,6 +94,7 @@ internal class ConstraintReindexAdmissionCoordinator(
             _pending[change.Name] = change;
         }
 
+        _lastKnownJobs = null;
         var lookup = await getOutstandingJobs();
         if (lookup.TryGetException(out var exception))
         {
@@ -173,7 +200,7 @@ internal class ConstraintReindexAdmissionCoordinator(
             logger.DeferredReindexNotAdmitted(eventSequenceId, error);
         }
 
-        // A stopped job can hold a constraint for days, and this is tried every few seconds.
+        // A stopped job can hold a constraint for days, and this is tried again on every poll.
         _reportedRefusal = error;
     }
 
@@ -224,6 +251,7 @@ internal class ConstraintReindexAdmissionCoordinator(
 
     async Task<IReadOnlyCollection<JobState>> GetOutstandingJobs()
     {
+        _lastKnownJobs = null;
         var lookup = await getOutstandingJobs();
         return lookup.TryGetException(out var exception) ? throw exception : Known(lookup.AsT0);
     }
@@ -240,6 +268,7 @@ internal class ConstraintReindexAdmissionCoordinator(
         // A job that has left the list can be resumed later and must then count as active again.
         _ended.RemoveWhere(id => !_awaited.ContainsKey(id) && jobs.All(_ => _.Id != id));
         _uncertain.RemoveWhere(_ => !_awaited.ContainsKey(_.Job) && jobs.All(job => job.Id != _.Job));
+        _lastKnownJobs = jobs;
         return jobs;
     }
 

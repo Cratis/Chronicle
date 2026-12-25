@@ -276,12 +276,14 @@ interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationAuthority"
   F8536876: Renew(byte[], byte[]) -> Task<Cratis.Chronicle.Federation.FederationIssuance>
   0270BD46: RevokeEnrollment(string) -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationConsumer")] Cratis.Chronicle.Federation.IFederationConsumer [Version(1)]
+interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationConsumer")] Cratis.Chronicle.Federation.IFederationConsumer [Version(2)]
   4939B1CE: Ensure() -> Task
+  5A4BC905: GetDialStatus() -> Task<Cratis.Chronicle.Federation.FederationDialStatus>
   5067D72A: Stop() -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationSession")] Cratis.Chronicle.Federation.IFederationSession [Version(1)]
+interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationSession")] Cratis.Chronicle.Federation.IFederationSession [Version(2)]
   73D803A6: Close(string) -> Task
+  4AF503D4: IsOpen() -> Task<bool>
   984D3397: Open(string) -> Task
   351EDA5C: Renew(string) -> Task<bool>
 
