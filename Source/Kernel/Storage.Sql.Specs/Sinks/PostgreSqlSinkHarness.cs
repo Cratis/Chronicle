@@ -39,6 +39,11 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
     public PostgreSqlFixture? Fixture { get; set; }
 
     /// <summary>
+    /// Gets options appended to the connection string of the database, such as the session time zone.
+    /// </summary>
+    public string ConnectionOptions { get; init; } = string.Empty;
+
+    /// <summary>
     /// Gets the connection string for the database the sink writes to.
     /// </summary>
     public string ConnectionString { get; private set; } = string.Empty;
@@ -80,7 +85,7 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
     {
         if (ConnectionString.Length == 0)
         {
-            ConnectionString = Fixture!.CreateDatabase().GetAwaiter().GetResult();
+            ConnectionString = Fixture!.CreateDatabase().GetAwaiter().GetResult() + ConnectionOptions;
         }
 
         _definition = definition;
