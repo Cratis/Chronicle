@@ -37,6 +37,10 @@ public class ProtectedBatchReleaseBenchmark
     [Params(1, 200)]
     public int People { get; set; }
 
+    /// <summary>Gets or sets the simulated latency of one erasure read. Zero leaves only the work outside the reads.</summary>
+    [Params(0, 2)]
+    public int ReadMilliseconds { get; set; }
+
     /// <summary>Build the batch and warm the key cache, so that only the erasure reads reach the store.</summary>
     [GlobalSetup]
     public void Setup() => Initialize().GetAwaiter().GetResult();
@@ -48,7 +52,7 @@ public class ProtectedBatchReleaseBenchmark
 
     async Task Initialize()
     {
-        var keys = new CacheEncryptionKeyStorage(new KeyStorageWithSlowErasureReads(), TimeProvider.System);
+        var keys = new CacheEncryptionKeyStorage(new KeyStorageWithSlowErasureReads(TimeSpan.FromMilliseconds(ReadMilliseconds)), TimeProvider.System);
         var encryption = new Encryption();
         var converter = new ExpandoObjectConverter(new TypeFormats());
         var manager = new JsonSchemaMetadataManager(
@@ -70,13 +74,11 @@ public class ProtectedBatchReleaseBenchmark
         if (released.Any(@event => converter.ToJsonObject(@event.Content, schema)["name"]!.GetValue<string>() != "protected-value")) throw new InvalidOperationException("Benchmark must release every protected value.");
     }
 
-    sealed class KeyStorageWithSlowErasureReads : InMemoryEncryptionKeyStorage, IEncryptionKeyStorage
+    sealed class KeyStorageWithSlowErasureReads(TimeSpan latency) : InMemoryEncryptionKeyStorage, IEncryptionKeyStorage
     {
-        static readonly TimeSpan _latency = TimeSpan.FromMilliseconds(2);
-
         async Task<EncryptionKeyErasure?> IEncryptionKeyStorage.GetErasureForRelease(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
         {
-            await Task.Delay(_latency);
+            if (latency > TimeSpan.Zero) await Task.Delay(latency);
             return await GetErasureFor(eventStore, eventStoreNamespace, identifier);
         }
     }
