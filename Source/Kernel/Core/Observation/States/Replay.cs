@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage;
@@ -27,6 +28,8 @@ public class Replay(
     IStorage storage,
     ILogger<Replay> logger) : BaseObserverState
 {
+    bool _startedReplayJob;
+
     /// <inheritdoc/>
     public override ObserverRunningState RunningState => ObserverRunningState.Replaying;
 
@@ -77,6 +80,7 @@ public class Replay(
         LastStartedJobId = JobId.NotSet;
         StartRefusal = null;
         FoundReplayForDefinitionChange = false;
+        _startedReplayJob = false;
 
         using var scope = logger.BeginReplayScope(state.Identifier, observerKey);
         logger.Entering();
@@ -93,6 +97,10 @@ public class Replay(
         }
 
         await RemoveHandledCounts(state.Identifier);
+
+        // A job already replaying the observer goes on from where it is, so what it reported and is not stored yet still counts.
+        var continuesReplay = state.IsReplaying && !_startedReplayJob;
+        (StateMachine as Observer)?.ForgetCountsNotStored(keepPending: continuesReplay);
 
         return state with
         {
@@ -135,7 +143,9 @@ public class Replay(
         Func<ReplayObserverRequest, Task<ReplayObserverRequest>>? stampBeforeStart = claims is null
             ? null
             : async toStart => toStart with { OwnershipEpoch = await claims.GrantObserverWideBeforeStart(ClaimHolderKind.ObserverReplay, EventSequenceNumber.First) };
-        return await jobsManager.StartOrResumeObserverJobReportingDrops<IReplayObserver, ReplayObserverRequest>(
+        var observer = StateMachine as Observer;
+        IReadOnlyDictionary<Key, Guid?>? coveredStarts = null;
+        var replayJobId = await jobsManager.StartOrResumeObserverJobReportingDrops<IReplayObserver, ReplayObserverRequest>(
             logger,
             () => request,
             requestPredicate: changeId is null ? null : replay => replay.DefinitionChangeId == changeId,
@@ -157,7 +167,9 @@ public class Replay(
                 // generation initialization has begun a replay may be resumed, never started. It runs before the
                 // ownership claim is granted, so a refused start leaves no claim behind.
                 await GenerationInitializationReplay.EnsureStartAllowed(storage, observerKey, definitionState.State.Type);
+                coveredStarts = observer?.CaptureRetryStartsForReplay();
                 logger.StartReplayJob();
+                _startedReplayJob = true;
             },
             null,
             null,
@@ -165,5 +177,7 @@ public class Replay(
             null,
             stampBeforeStart,
             claims is null ? null : claims.IsObsolete);
+        if (coveredStarts is not null) observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
+        return replayJobId;
     }
 }

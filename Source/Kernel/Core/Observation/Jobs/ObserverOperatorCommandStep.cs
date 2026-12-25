@@ -167,7 +167,7 @@ public class ObserverOperatorCommandStep(
                 var failedPartitions = (await observer.GetFailedPartitionKeys()).ToArray();
 
                 // A repeated attempt may find the partitions the one before it already started, which start nothing again.
-                if (await RetryFailedPartitions.Start(observer, failedPartitions) == 0 && firstAttempt && failedPartitions.Length > 0)
+                if (await RetryFailedPartitions.Start(observer, failedPartitions) == 0 && firstAttempt && failedPartitions.Length > 0 && await observer.HasFailedPartitions())
                 {
                     throw new InvalidOperationException("Recovery could not be started for any failed partition of this observer.");
                 }

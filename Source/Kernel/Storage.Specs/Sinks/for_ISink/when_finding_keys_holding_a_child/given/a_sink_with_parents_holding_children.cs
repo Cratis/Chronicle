@@ -78,16 +78,7 @@ public abstract class a_sink_with_parents_holding_children<THarness> : Specifica
     /// <returns>The <typeparamref name="THarness"/> to run the contract through.</returns>
     protected virtual THarness CreateHarness() => new();
 
-    void Destroy() => _harness.Dispose();
-
-    static ExpandoObject Child(string id)
-    {
-        var child = new ExpandoObject();
-        ((IDictionary<string, object?>)child)[ChildId] = id;
-        return child;
-    }
-
-    ReadModelDefinition CreateReadModelDefinition() =>
+    protected ReadModelDefinition CreateReadModelDefinition() =>
         new(
             "parents",
             "parents",
@@ -100,18 +91,29 @@ public abstract class a_sink_with_parents_holding_children<THarness> : Specifica
             new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = JsonSchema.FromJson(SchemaJson) },
             []);
 
-    async Task Seed(string parent, params string[] childIds)
+    protected Task Seed(string parent, params string[] childIds) => Seed(new Key(parent, ArrayIndexers.NoIndexers), Initial, childIds);
+
+    protected async Task Seed(Key parent, string mark, params string[] childIds)
     {
         var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
         changeset.InitialState.Returns(new ExpandoObject());
         Change[] changes =
         [
             new PropertiesChanged<ExpandoObject>(new ExpandoObject(), [
-                new PropertyDifference(new PropertyPath("lastUpdated"), null, Initial),
+                new PropertyDifference(new PropertyPath("lastUpdated"), null, mark),
                 .. ChildDifferences([.. childIds.Select(Child)])
             ])
         ];
         changeset.Changes.Returns(changes);
-        await _sink.ApplyChanges(new Key(parent, ArrayIndexers.NoIndexers), changeset, 1UL);
+        await _sink.ApplyChanges(parent, changeset, 1UL);
+    }
+
+    void Destroy() => _harness.Dispose();
+
+    static ExpandoObject Child(string id)
+    {
+        var child = new ExpandoObject();
+        ((IDictionary<string, object?>)child)[ChildId] = id;
+        return child;
     }
 }

@@ -84,10 +84,19 @@ public static class ClusterReleaseBoundary
     /// </summary>
     /// <remarks>
     /// An earlier silo cannot serve the parking calls and does not check parked futures for duplicates, so futures are parked only
-    /// while every silo runs a release at or after this one. The lowest prerelease of 19.275.0 is used, so that the prerelease images
+    /// while every silo runs a release at or after this one. The lowest prerelease of 19.276.0 is used, so that the prerelease images
     /// continuous integration builds before the release also reach it.
     /// </remarks>
-    public static readonly SemanticVersion ProjectionFutureParking = new(19, 275, 0, "0");
+    public static readonly SemanticVersion ProjectionFutureParking = new(19, 276, 0, "0");
+
+    /// <summary>
+    /// The first release whose observer grain service can settle the writes it holds back for a read model key.
+    /// </summary>
+    /// <remarks>
+    /// A floor that is too low would count silos that cannot settle writes. The lowest prerelease of 19.275.0 is used, so that the
+    /// prerelease images continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.

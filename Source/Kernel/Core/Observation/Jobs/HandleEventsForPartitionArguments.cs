@@ -45,4 +45,8 @@ public record HandleEventsForPartitionArguments(
     /// </summary>
     [Id(9)]
     public ReplayEpoch? ReplayEpoch { get; init; }
+
+    /// <summary>Gets the token for the retry start this run covers.</summary>
+    [Id(10)]
+    public Guid? RecoveryToken { get; init; }
 }

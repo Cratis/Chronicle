@@ -57,6 +57,18 @@ public abstract class an_accumulating_read_model<THarness> : Specification
     /// </remarks>
     protected virtual THarness CreateHarness() => new();
 
+    /// <summary>
+    /// Creates another sink for the same read model, writing to a container of its own the way a branch or a rehearsal does.
+    /// </summary>
+    /// <param name="container">The container the sink writes to.</param>
+    /// <returns>The <see cref="ISink"/>.</returns>
+    /// <remarks>
+    /// It comes from the harness that created the sink under specification. A harness over a database has to create both in that
+    /// one database, or the two cannot share anything and the case holds for any implementation.
+    /// </remarks>
+    protected ISink CreateSinkWritingTo(ReadModelContainerName container) =>
+        _harness.CreateSink(CreateReadModelDefinition() with { ContainerName = container });
+
     protected static IChangeset<AppendedEvent, ExpandoObject> ChangesetSettingCountTo(int count)
     {
         var state = new ExpandoObject();
@@ -86,9 +98,16 @@ public abstract class an_accumulating_read_model<THarness> : Specification
     /// Reads the accumulated count back, or null when the read model is not there at all.
     /// </summary>
     /// <returns>The count currently stored for the read model, or null when it does not exist.</returns>
-    protected async Task<int?> CurrentCountOrNull()
+    protected Task<int?> CurrentCountOrNull() => CurrentCountOrNull(_sink);
+
+    /// <summary>
+    /// Reads the accumulated count back through a given sink, or null when the read model is not there at all.
+    /// </summary>
+    /// <param name="sink">The sink to read through.</param>
+    /// <returns>The count currently stored for the read model, or null when it does not exist.</returns>
+    protected async Task<int?> CurrentCountOrNull(ISink sink)
     {
-        var instance = await _sink.FindOrDefault(_key);
+        var instance = await sink.FindOrDefault(_key);
         if (instance is null)
         {
             return null;

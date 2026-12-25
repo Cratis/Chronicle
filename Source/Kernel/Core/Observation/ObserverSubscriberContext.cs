@@ -45,6 +45,13 @@ public record ObserverSubscriberContext([Id(0)] object? Metadata)
     public string? TraceParent { get; init; }
 
     /// <summary>
+    /// Gets the duration after which a page subscriber may stop and answer Ok with the last event it handled.
+    /// Null means handle the whole page. Reducers, reactors and webhooks ignore the budget.
+    /// </summary>
+    [Id(6)]
+    public TimeSpan? HandlingBudget { get; init; }
+
+    /// <summary>
     /// Gets how long is left before the caller stops accepting a result.
     /// </summary>
     /// <param name="clock">The clock.</param>

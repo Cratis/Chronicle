@@ -189,6 +189,8 @@ public partial class Observer
     {
         if (countsPerEventType.Count > 0)
         {
+            // Once handled events are reported for the partition its replay may have run, so what it replaces must not be counted again.
+            _countsRemovedForReplay.Remove(partition);
             if (!_pendingHandledCounts.TryGetValue(partition, out var pending))
             {
                 pending = [];
@@ -273,16 +275,18 @@ public partial class Observer
 
             try
             {
+                var registered = new HashSet<FailedPartitionId>();
                 foreach (var (failureId, retryDelay) in reminders)
                 {
-                    if (!IsQuarantined && Failures.Partitions.Any(_ => _.Id == failureId && !_.IsQuarantined))
+                    if (!IsQuarantined && Failures.Partitions.Any(_ => _.Id == failureId && CanBeRetried(_)))
                     {
-                        await this.RegisterOrUpdateReminder(PartitionReminderName(failureId), retryDelay, GetRetryReminderPeriod(retryDelay));
+                        await RegisterPartitionRetryWakeup(failureId, retryDelay);
+                        registered.Add(failureId);
                     }
                 }
 
                 await WriteStateAsync();
-                await ReleaseFailedPartitionWakeup();
+                await ReleaseFailedPartitionWakeup(registered: registered);
             }
             catch
             {
@@ -548,7 +552,9 @@ public partial class Observer
                         exceptionMessages = result.ExceptionMessages;
                         exceptionStackTrace = result.ExceptionStackTrace;
                         tailEventSequenceNumber = result.HandledAnyEvents ? result.LastSuccessfulObservation : firstEvent.Context.SequenceNumber;
-                        if (webhookGone is not null && result.FailedAt.IsActualValue)
+
+                        // A buffered projection write can fail for an event before this delivery. The retry has to start at that event.
+                        if (result.FailedAt.IsActualValue && (webhookGone is not null || result.FailedPartition == partition))
                         {
                             tailEventSequenceNumber = result.FailedAt;
                         }

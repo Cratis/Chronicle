@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.ReadModels;
 
 namespace Cratis.Chronicle.Storage.Sinks;
 
@@ -27,25 +26,22 @@ public static class ExactlyOnceApplication
     /// <summary>
     /// Writes an event's changes unless the partition's recorded position shows they were applied already.
     /// </summary>
-    /// <param name="positions">The positions, bound to the transaction the document is written in.</param>
-    /// <param name="readModel">The read model written.</param>
+    /// <param name="positions">The positions, bound to the destination and the transaction the document is written in.</param>
     /// <param name="partition">The partition (the event source) the event belongs to.</param>
     /// <param name="eventSequenceNumber">The sequence number of the event.</param>
     /// <param name="write">Writes the document; only called when the event has not been applied.</param>
     /// <returns><see langword="true"/> when the event was written; <see langword="false"/> when it had been applied already.</returns>
     public static Task<bool> ApplyOnce(
         IAppliedPositions positions,
-        ReadModelIdentifier readModel,
         Key partition,
         EventSequenceNumber eventSequenceNumber,
         Func<Task> write) =>
-        ApplyOnce(positions, readModel, partition, eventSequenceNumber, write, claimBeforeWrite: false);
+        ApplyOnce(positions, partition, eventSequenceNumber, write, claimBeforeWrite: false);
 
     /// <summary>
     /// Writes an event once, optionally claiming its position before touching the read-model rows.
     /// </summary>
-    /// <param name="positions">The positions bound to the transaction.</param>
-    /// <param name="readModel">The read model written.</param>
+    /// <param name="positions">The positions bound to the destination and transaction.</param>
     /// <param name="partition">The partition of the incoming event.</param>
     /// <param name="eventSequenceNumber">The position of the incoming event.</param>
     /// <param name="write">The write to make for an unapplied event.</param>
@@ -53,13 +49,12 @@ public static class ExactlyOnceApplication
     /// <returns>Whether the event was written.</returns>
     internal static async Task<bool> ApplyOnce(
         IAppliedPositions positions,
-        ReadModelIdentifier readModel,
         Key partition,
         EventSequenceNumber eventSequenceNumber,
         Func<Task> write,
         bool claimBeforeWrite)
     {
-        var applied = await positions.Get(readModel, partition);
+        var applied = await positions.Get(partition);
         if (applied.IsActualValue && applied >= eventSequenceNumber)
         {
             return false;
@@ -67,14 +62,15 @@ public static class ExactlyOnceApplication
 
         if (claimBeforeWrite)
         {
-            await positions.Record(readModel, partition, eventSequenceNumber);
+            await positions.Record(partition, eventSequenceNumber);
             await write();
         }
         else
         {
             await write();
-            await positions.Record(readModel, partition, eventSequenceNumber);
+            await positions.Record(partition, eventSequenceNumber);
         }
+
         return true;
     }
 }

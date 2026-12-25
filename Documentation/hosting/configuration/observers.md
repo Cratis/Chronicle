@@ -338,6 +338,8 @@ Chronicle compares every newly registered projection and reducer definition with
 
 `Automatic` applies every classification. `PartialOnly` applies no-action and partial plans, but creates a replay recommendation when a full replay is required. `Manual` creates a recommendation for both partial and full plans. No-action plans never create recommendations because history cannot be affected.
 
+The setting also applies to the Kernel's own projections, such as the event type statistics. A new Chronicle version can change their definitions. With `PartialOnly` or `Manual`, a change that needs a full replay then creates a recommendation in each namespace it affects, and the statistics can be incomplete until their projection has been replayed.
+
 Projection definition changes requiring historical backfill always use full replay, even for independent property mappings. Replaying selected historical events into the live container can reject writes behind its watermark or apply contributions twice. With `PartialOnly` or `Manual`, these changes therefore create a full-replay recommendation. Explicit partition replay is unchanged.
 
 Reducer registrations include a fingerprint of their reducer methods. Changing reducer code therefore triggers classification even when its event-type subscription is unchanged. Reducer methods are imperative, so Chronicle only chooses a partial reducer replay when history proves every newly consumed event follows all previously consumed events within its event source. Interleaved history falls back to full replay.
@@ -347,6 +349,12 @@ Reducer registrations include a fingerprint of their reducer methods. Changing r
 Every path that hands events to an observer's subscriber — live delivery, catch-up and replay — waits at most
 `subscriberTimeout` seconds for an answer. When it elapses, the batch is recorded as a failed partition of kind
 `Timeout` and the partition retries with the usual backoff.
+
+When a whole projection replays or catches up, it finishes the current event when it reaches about half of
+`subscriberTimeout`, then returns its progress so Chronicle can continue with the rest of the page.
+The timeout must cover preparing the page, the slowest single event and page completion, including notifications.
+When a single partition is replayed, caught up or retried, the projection does not stop early, so the timeout must
+cover the whole batch.
 
 Giving up abandons the wait, not the work. For gRPC reactors and reducers, Chronicle holds the subscriber turn
 open after the timeout and fences that partition before recovery can send another batch.

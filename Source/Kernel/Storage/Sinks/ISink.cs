@@ -51,6 +51,10 @@ public interface ISink
     /// with the document. A sink that answers <see langword="false"/> is reported by the kernel for every projection that needs the guarantee.
     /// </para>
     /// <para>
+    /// What was applied belongs to the physical destination it was written to, not to the read model: a replay, a branch and the live
+    /// read model each keep their own positions, and promoting a replay promotes its positions with it.
+    /// </para>
+    /// <para>
     /// A sink that holds nothing durable, such as a preview or a rebuild of one partition, returns <see langword="true"/> because it
     /// is written once per run.
     /// </para>
@@ -72,6 +76,19 @@ public interface ISink
     Task EnsureProvenance() => Task.CompletedTask;
 
     /// <summary>
+    /// Gets a number for what the sink keeps of a time, so that a time and what is read back after storing it give the same number.
+    /// </summary>
+    /// <param name="time">The <see cref="TimeOnly"/>, <see cref="DateTime"/> or <see cref="DateTimeOffset"/>.</param>
+    /// <returns>The number. Two times of the same type that the sink stores as the same value always have the same number.</returns>
+    /// <remarks>
+    /// Times with the same number are treated as one time, so a sink must not give the same number to times that are further apart than
+    /// the precision it compares times by. That precision may be coarser than what it stores, when it compares stored times as coarsely.
+    /// The default is for a sink that keeps every digit. A sink that stores fewer digits, or converts a time when storing it,
+    /// must answer with what it stores, and a sink that wraps another must pass on the answer of the one it wraps.
+    /// </remarks>
+    long KeptTime(object time) => TimeValues.Ticks(time);
+
+    /// <summary>
     /// Replaces an isolated instance unless its stored watermark is beyond the supplied watermark.
     /// </summary>
     /// <param name="key">The instance to replace.</param>
@@ -88,6 +105,30 @@ public interface ISink
     /// <exception cref="NotSupportedException">The sink does not support isolated replacement.</exception>
     Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark) =>
         throw new NotSupportedException();
+
+    /// <summary>
+    /// Get the position of the last event the read model instance for a key has handled.
+    /// </summary>
+    /// <param name="key">Key of the read model instance.</param>
+    /// <returns>
+    /// <see cref="LastHandledPosition.NoRow"/> when there is no instance, <see cref="LastHandledPosition.At"/> the position
+    /// the instance holds, or <see cref="LastHandledPosition.Unknown"/> when the sink cannot tell.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The answer comes from the live read model, never from a replay container.
+    /// </para>
+    /// <para>
+    /// The answer is a stored position, never one only held in memory. An implementation settles the writes this instance
+    /// holds back before it reads, and throws when a held-back write failed. It neither claims nor reports those failures;
+    /// they stay for the caller that owns the writes.
+    /// </para>
+    /// <para>
+    /// A read that fails throws. It is never answered as <see cref="LastHandledPosition.NoRow"/> or
+    /// <see cref="LastHandledPosition.Unknown"/>.
+    /// </para>
+    /// </remarks>
+    Task<LastHandledPosition> GetLastHandledPosition(Key key) => Task.FromResult(LastHandledPosition.Unknown);
 
     /// <summary>
     /// Find a read model by key, or return an empty object if not found.

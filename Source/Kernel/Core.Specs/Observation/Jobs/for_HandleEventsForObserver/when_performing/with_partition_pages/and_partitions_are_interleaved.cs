@@ -13,6 +13,8 @@ public class and_partitions_are_interleaved : given.a_partition_page_job_step
     async Task Because() => await _jobStep.InvokePerformStep(_performState);
 
     [Fact] void should_deliver_everything_in_one_page() => _pages.Count.ShouldEqual(1);
+    [Fact] void should_not_budget_a_partition_page() => _pageSubscriber.Received(1).OnNextPartitions(
+        Arg.Any<IReadOnlyList<ObserverPartitionBatch>>(), Arg.Is<ObserverSubscriberContext>(context => context.HandlingBudget == null));
     [Fact] void should_deliver_one_batch_per_partition() => _pages[0].Count.ShouldEqual(2);
     [Fact] void should_keep_the_events_of_a_partition_together() => _pages[0].Single(_ => _.Partition.Equals((Key)"module")).Events.Count.ShouldEqual(2);
     [Fact] void should_not_deliver_a_partition_at_a_time() => _handledBatches.ShouldBeEmpty();

@@ -68,8 +68,7 @@ public partial class Sink
         await EnsureLedgerIndexed(ledger);
         var applied = await session.WithTransactionAsync(
             async (transaction, _) => await ExactlyOnceApplication.ApplyOnce(
-                ledger.In(transaction),
-                readModel.Identifier,
+                ledger.In(transaction, readModel.Identifier),
                 partition,
                 eventSequenceNumber,
                 () => collection.UpdateOneAsync(

@@ -11,7 +11,9 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="LastError">The scrubbed error, never containing a secret. A successful exchange clears it only if neither direction remains denied.</param>
 /// <param name="PullDenied">Whether the authority refused the pull direction without a later successful pull exchange.</param>
 /// <param name="ServeDenied">Whether the authority refused the serve direction without a later successful serve exchange.</param>
-public record FederationDialStatus(bool Connected, DateTimeOffset? LastExchange, string? LastError, bool PullDenied = false, bool ServeDenied = false)
+[GenerateSerializer]
+[Alias("Cratis.Chronicle.Federation.FederationDialStatus")]
+public record FederationDialStatus([property: Id(0)] bool Connected, [property: Id(1)] DateTimeOffset? LastExchange, [property: Id(2)] string? LastError, [property: Id(3)] bool PullDenied = false, [property: Id(4)] bool ServeDenied = false)
 {
     /// <summary>
     /// Gets the initial status before either direction has exchanged or been denied.
@@ -26,10 +28,12 @@ public record FederationDialStatus(bool Connected, DateTimeOffset? LastExchange,
     /// <summary>
     /// Gets whether the pull direction has exchanged or been denied.
     /// </summary>
+    [Id(5)]
     internal bool PullSeen { get; init; }
 
     /// <summary>
     /// Gets whether the serve direction has exchanged or been denied.
     /// </summary>
+    [Id(6)]
     internal bool ServeSeen { get; init; }
 }

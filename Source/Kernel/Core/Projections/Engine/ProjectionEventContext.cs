@@ -34,6 +34,7 @@ public record ProjectionEventContext(
     readonly Dictionary<KeyResolver, KeyResolverResult> _resolvedKeys = [];
     List<Key>? _affectedParentKeys;
     bool _isKeyUnresolvable;
+    bool _hasNoEveryEventKeyValue;
 
     /// <summary>
     /// Gets the outcome of matching a root join event against existing read models.
@@ -133,6 +134,11 @@ public record ProjectionEventContext(
     /// properties - or one whose values all match the initial state - still brings its read model into existence.
     /// </remarks>
     public bool CreatesInstance => !IsJoin && !ChildrenAffected && !IsUpdateOnly;
+
+    /// <summary>
+    /// Gets whether the root key is unresolvable because the event has no value for the key declared for every event.
+    /// </summary>
+    internal bool HasNoEveryEventKeyValue => _hasNoEveryEventKeyValue;
 
     /// <summary>
     /// Gets the ancestor mappings to evaluate on the roots matched by a child join.
@@ -257,6 +263,15 @@ public record ProjectionEventContext(
     /// <param name="futureId">The identity of the persisted future.</param>
     public void AddPendingFutureSave(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, ProjectionFutureId futureId) =>
         _pendingFutureSaves.Add(new PendingFutureSave(key, changeset) { FutureId = futureId });
+
+    /// <summary>
+    /// Marks the root key as unresolvable because the event has no value for the key declared for every event.
+    /// </summary>
+    internal void MarkEveryEventKeyHasNoValue()
+    {
+        _isKeyUnresolvable = true;
+        _hasNoEveryEventKeyValue = true;
+    }
 
     /// <summary>
     /// Marks that the sink reported the write as superseded by the stored watermark.
