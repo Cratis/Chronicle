@@ -76,7 +76,10 @@ public class FederationInbox(
             [.. @event.Tags.Select(_ => new Tag(_))],
             content,
             @event.Occurred,
-            new Subject(@event.Subject));
+            new Subject(@event.Subject))
+        {
+            NamedTags = [.. (@event.NamedTags ?? []).Select(_ => new NamedTag(new TagName(_.Name), _.Value))]
+        };
         var publicationId = PublicationIdentity.For(
             "federation-inbox",
             binding.LogicalSource,
@@ -92,7 +95,8 @@ public class FederationInbox(
             @event.Subject,
             @event.Occurred.ToString("O", CultureInfo.InvariantCulture),
             @event.Content,
-            .. @event.Tags]);
+            .. @event.Tags,
+            .. (@event.NamedTags ?? []).OrderBy(_ => _.Name, StringComparer.Ordinal).ThenBy(_ => _.Value, StringComparer.Ordinal).Select(_ => $"{_.Name}={_.Value}")]);
         var result = await inbox.AppendPublication(
             publicationId,
             fingerprint,

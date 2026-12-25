@@ -202,7 +202,12 @@ internal static partial class ProjectionReadModelProcessor
                 return _skipped;
             }
 
-            var resolvedKey = (keyResult as KernelProjectionEngine::ResolvedKey)!;
+            // An event without a key, such as one lacking the key declared for every event, is skipped like in the kernel
+            if (keyResult is not KernelProjectionEngine::ResolvedKey resolvedKey)
+            {
+                return _skipped;
+            }
+
             var key = await AnchorChildJoinKey(@event, resolvedKey.Key);
             if (key is null)
             {

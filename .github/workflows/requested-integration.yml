@@ -44,12 +44,13 @@ jobs:
   requested-integration:
     name: requested-integration-${{ (github.event.action == 'labeled' && github.event.label.name || contains(github.event.pull_request.labels.*.name, 'run-integration') && 'run-integration' || 'none') }}
     needs: [requested-detect-hot-core]
-    if: (github.event.action == 'labeled' && github.event.label.name || contains(github.event.pull_request.labels.*.name, 'run-integration') && 'run-integration' || 'none') == 'run-integration' && github.event.pull_request.head.repo.full_name == github.repository && needs.requested-detect-hot-core.outputs.mode != 'skip'
-    # The called build pushes the image consumed by its shards. Pass package write permission
-    # and inherit secrets into the called workflow (which forwards them to integration.yml).
+    if: (github.event.action == 'labeled' && github.event.label.name || contains(github.event.pull_request.labels.*.name, 'run-integration') && 'run-integration' || 'none') == 'run-integration' && (github.event.pull_request.head.repo.full_name == github.repository || needs.requested-detect-hot-core.outputs.ci_changed != 'true') && needs.requested-detect-hot-core.outputs.mode != 'skip'
+    # The called build saves the image its shards load as a run artifact and pushes nothing, so the read-only
+    # token of a pull request from a fork is enough. Inherit secrets into the called workflow (which forwards
+    # them to integration.yml).
     permissions:
       contents: read
-      packages: write
+      packages: read
       # The nested legacy-contracts job reads owner issue states and the run's TRX artifacts.
       issues: read
       actions: read
@@ -64,7 +65,7 @@ jobs:
 
   requested-detect-hot-core:
     name: requested-detect-hot-core-${{ (github.event.action == 'labeled' && github.event.label.name || contains(github.event.pull_request.labels.*.name, 'run-integration') && 'run-integration' || 'none') }}
-    if: (github.event.action == 'labeled' && github.event.label.name || contains(github.event.pull_request.labels.*.name, 'run-integration') && 'run-integration' || 'none') == 'run-integration' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event.action == 'labeled' && github.event.label.name || contains(github.event.pull_request.labels.*.name, 'run-integration') && 'run-integration' || 'none') == 'run-integration'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -73,6 +74,7 @@ jobs:
       actions: read
     outputs:
       touched: ${{ steps.detect.outputs.touched }}
+      ci_changed: ${{ steps.ci.outputs.changed }}
       mode: ${{ steps.select.outputs.mode }}
       selection: ${{ steps.select.outputs.selection }}
       reused_run: ${{ steps.select.outputs.reused_run }}
@@ -161,6 +163,20 @@ jobs:
         run: |
           python3 -I "$GATE_TOOLS"/.github/scripts/detect-hot-core-changes.py --policy-root "$GATE_TOOLS" --base "$BASE_SHA" --head "$HEAD_SHA"
 
+      # A pull request from a fork can edit the workflows and scripts that vouch for it, so a run it started is
+      # only evidence while it leaves them alone. A diff that cannot be computed counts as a change.
+      - name: Detect changes to the CI definitions
+        id: ci
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- .github; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # Decides how much of the matrix this push needs: nothing (an earlier run of this pull request already
       # passed and only ignorable files changed since), only the lanes the changed paths map to, or everything.
       # Any doubt - hot core, an unmapped path, an unreadable history - means everything.
@@ -200,6 +216,7 @@ jobs:
         id: decide
         env:
           DETECT: ${{ needs.requested-detect-hot-core.result }}
+          CI_CHANGED: ${{ needs.requested-detect-hot-core.outputs.ci_changed }}
           TOUCHED: ${{ needs.requested-detect-hot-core.outputs.touched }}
           MODE: ${{ needs.requested-detect-hot-core.outputs.mode }}
           REUSED_RUN: ${{ needs.requested-detect-hot-core.outputs.reused_run }}
@@ -213,10 +230,10 @@ jobs:
         run: |
           echo "Requested integration for PR head $HEAD_SHA (merge commit $GITHUB_SHA)." >> "$GITHUB_STEP_SUMMARY"
 
-          if [ "$FORK" = "true" ]; then
-            echo "::notice title=Integration unavailable for fork PR::The fork's token cannot push the integration image. Ask a maintainer to run workflow_dispatch on a trusted branch containing these changes."
-            echo "Integration was not run for this fork PR. Ask a maintainer to use workflow_dispatch on a trusted branch containing the changes." >> "$GITHUB_STEP_SUMMARY"
-            # Fail closed: a fork PR must not satisfy the requested gate without running integration.
+          if [ "$FORK" = "true" ] && [ "$CI_CHANGED" != "false" ]; then
+            echo "::notice title=Integration not accepted for this fork PR::This pull request from a fork changes .github, which defines the workflows that vouch for it. Ask a maintainer to run workflow_dispatch of Hot Core Gate on a trusted branch containing these changes."
+            echo "This fork PR changes .github, so its own run is not accepted as evidence. Ask a maintainer to use workflow_dispatch on a trusted branch containing the changes." >> "$GITHUB_STEP_SUMMARY"
+            # Fail closed: a fork PR must not vouch for itself with CI definitions it wrote.
             exit 1
           fi
 

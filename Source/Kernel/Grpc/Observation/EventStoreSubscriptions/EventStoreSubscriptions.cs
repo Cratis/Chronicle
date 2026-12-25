@@ -234,14 +234,11 @@ internal sealed partial class EventStoreSubscriptions(
             EventStoreSubscriptionGenerationValidation.ValidatePins(pins);
 
             // Getting a store registers it, so a source that does not exist yet is refused before it is looked up.
-            if (!await storage.IsRegistered(subscription.SourceEventStore))
-            {
-                throw new EventTypeGenerationNotRegisteredForObserver(pins[0]);
-            }
+            var source = await storage.FindRegistered(subscription.SourceEventStore) ?? throw new EventTypeGenerationNotRegisteredForObserver(pins[0]);
 
             foreach (var pin in pins.Distinct())
             {
-                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(subscription.SourceEventStore).EventTypes, pin);
+                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(source).EventTypes, pin);
                 await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(request.TargetEventStore).EventTypes, pin);
             }
         }

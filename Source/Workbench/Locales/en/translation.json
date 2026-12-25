@@ -1471,6 +1471,10 @@
                 "namespaces": "Namespaces",
                 "allPublic": "All public event types",
                 "eventTypes": "Event types",
+                "audiences": "Audiences",
+                "audiencesHelp": "Only events addressed to one of these audiences are forwarded. Leave empty to forward events whatever their audience.",
+                "protectedEventTypes": "Event types that may carry personal data",
+                "protectedEventTypesHelp": "The protected values of these event types are released and sent to the peer, which protects them again for the same subject. Leave empty to never send personal data.",
                 "listHelp": "Separate entries with commas."
             }
         }

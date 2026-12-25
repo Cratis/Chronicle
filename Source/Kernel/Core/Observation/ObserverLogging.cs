@@ -60,11 +60,11 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Stored webhook target rejected by current policy; observer remains quarantined: {Reason}")]
     internal static partial void StoredWebhookTargetRejected(this ILogger<Observer> logger, string reason);
 
-    [LoggerMessage(LogLevel.Warning, "Observer may have skipped {Count} event(s) of partition {Partition}, first at sequence number {EventSequenceNumber} ({Reason}); its position is {NextEventSequenceNumber}. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it")]
-    internal static partial void SuspectedSkippedEvents(this ILogger<Observer> logger, int count, Key partition, EventSequenceNumber eventSequenceNumber, SuspectedSkipReason reason, EventSequenceNumber nextEventSequenceNumber);
+    [LoggerMessage(LogLevel.Warning, "Observer {ObserverKey} may have skipped {Count} event(s) of partition {Partition}, first at sequence number {EventSequenceNumber} ({Reason}); its position is {NextEventSequenceNumber}. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it")]
+    internal static partial void SuspectedSkippedEvents(this ILogger<Observer> logger, ObserverKey observerKey, int count, Key partition, EventSequenceNumber eventSequenceNumber, SuspectedSkipReason reason, EventSequenceNumber nextEventSequenceNumber);
 
-    [LoggerMessage(LogLevel.Warning, "{Count} further suspected-skip warnings were not logged in the last {Seconds} seconds")]
-    internal static partial void SuspectedSkipWarningsSuppressed(this ILogger<Observer> logger, int count, int seconds);
+    [LoggerMessage(LogLevel.Warning, "{Count} further suspected-skip warnings for observer {ObserverKey} were not logged in the last {Seconds} seconds")]
+    internal static partial void SuspectedSkipWarningsSuppressed(this ILogger<Observer> logger, int count, ObserverKey observerKey, int seconds);
 
     [LoggerMessage(LogLevel.Debug, "Retrying routing after a failed next-event lookup from {NextEventSequenceNumber}")]
     internal static partial void WatchdogRetryingEventLookup(this ILogger<Observer> logger, EventSequenceNumber nextEventSequenceNumber);
@@ -261,8 +261,8 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is not starting catch up job because it is a failing partition")]
     internal static partial void PartitionToCatchUpIsFailing(this ILogger<Observer> logger, Key partition);
 
-    [LoggerMessage(LogLevel.Warning, "While evaluating whether Partition {Partition} needs catchup the last handled event was unavailable. This could indicate that the event sequence is in a broken state")]
-    internal static partial void LastHandledEventForPartitionUnavailable(this ILogger<Observer> logger, Key partition);
+    [LoggerMessage(LogLevel.Warning, "While evaluating whether Partition {Partition} needs catchup for observer {ObserverKey}, the last handled event was unavailable. This could indicate that the event sequence is in a broken state")]
+    internal static partial void LastHandledEventForPartitionUnavailable(this ILogger<Observer> logger, Key partition, ObserverKey observerKey);
 
     [LoggerMessage(LogLevel.Warning, "Could not look up the events of the registered event types while evaluating whether Partition {Partition} needs catchup")]
     internal static partial void CouldNotLookUpRegisteredEventsForPartitionCatchUp(this ILogger<Observer> logger, Exception exception, Key partition);
