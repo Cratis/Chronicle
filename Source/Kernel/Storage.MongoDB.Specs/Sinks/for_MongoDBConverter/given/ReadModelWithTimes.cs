@@ -3,4 +3,4 @@
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_MongoDBConverter.given;
 
-public record ReadModelWithTimes(Guid Id, TimeOnly Time, IEnumerable<TimeOnly> Times, IEnumerable<ChildWithTimeIdentifier> Children);
+public record ReadModelWithTimes(TimeOnly Id, TimeOnly Time, IEnumerable<TimeOnly> Times, IEnumerable<ChildWithTimeIdentifier> Children);
