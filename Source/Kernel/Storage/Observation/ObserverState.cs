@@ -108,6 +108,14 @@ public record ObserverState(
     public IEnumerable<HeldBackPartition>? HeldBackDeliveries { get; init; }
 
     /// <summary>
+    /// Gets the requested partition replays that have not run yet, in the order they were requested, or null for none and for legacy state.
+    /// </summary>
+    [Id(31)]
+#pragma warning disable CA1819 // The array is the persisted shape of the requests
+    public PartitionRepairState[]? PartitionRepairs { get; init; }
+#pragma warning restore CA1819
+
+    /// <summary>
     /// Gets the observer's initialization state and latest refusal reasons, or null for legacy state.
     /// </summary>
     [Id(15)]

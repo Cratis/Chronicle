@@ -25,6 +25,7 @@ public static class ComparerRows
         DeliveryFences = "fences",
         InFlightPartitions = "in-flight",
         HeldBackDeliveries = "held-back",
+        PartitionRepairs = "partition-repairs",
         AlertLifecycleId = Guid.Parse("11111111-1111-1111-1111-111111111111"),
         AlertRevision = 4,
         AlertDisposition = AlertDisposition.Active,

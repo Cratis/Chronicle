@@ -78,6 +78,14 @@ public class ObserverState
     public IEnumerable<HeldBackPartition>? HeldBackDeliveries { get; set; }
 
     /// <summary>
+    /// Gets or sets the requested partition replays that have not run yet, or null for none and for older documents.
+    /// </summary>
+    [BsonIgnoreIfNull]
+#pragma warning disable CA1819 // The array is the persisted shape of the requests
+    public PartitionRepairState[]? PartitionRepairs { get; set; }
+#pragma warning restore CA1819
+
+    /// <summary>
     /// Gets or sets the source-owned alert lifecycle token.
     /// </summary>
     public Guid AlertLifecycleId { get; set; }

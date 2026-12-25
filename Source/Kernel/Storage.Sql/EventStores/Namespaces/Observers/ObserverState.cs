@@ -91,6 +91,12 @@ public class ObserverState
     public string? HeldBackDeliveries { get; set; }
 
     /// <summary>
+    /// Gets or sets the JSON array of requested partition replays that have not run yet, or null when there are none.
+    /// Null for rows written before the column existed.
+    /// </summary>
+    public string? PartitionRepairs { get; set; }
+
+    /// <summary>
     /// Gets or sets the source-owned alert lifecycle token.
     /// </summary>
     public Guid AlertLifecycleId { get; set; }

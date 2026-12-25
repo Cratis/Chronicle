@@ -29,6 +29,7 @@ internal static class NamespaceJsonStringColumns
         (typeof(Observers.ObserverState), nameof(Observers.ObserverState.DeliveryFences)),
         (typeof(Observers.ObserverState), nameof(Observers.ObserverState.InFlightPartitions)),
         (typeof(Observers.ObserverState), nameof(Observers.ObserverState.HeldBackDeliveries)),
+        (typeof(Observers.ObserverState), nameof(Observers.ObserverState.PartitionRepairs)),
         (typeof(FailedPartitions.FailedPartition), "StateJson"),
         (typeof(Recommendations.Recommendation), "RequestJson"),
         (typeof(Patterns.BehaviorPattern), "FacetsJson"),
