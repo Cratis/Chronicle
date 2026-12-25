@@ -140,6 +140,11 @@ public record ProjectionEventContext(
     internal List<ChildJoinMappings> ChildJoinMappings { get; } = [];
 
     /// <summary>
+    /// Gets whether the event's writes must be stored before handling it completes, instead of joining an open bulk window.
+    /// </summary>
+    internal bool WriteImmediately { get; init; }
+
+    /// <summary>
     /// Gets whether a deferred child event is being replayed under the root that resolved it.
     /// </summary>
     internal bool IsResolvingFuture { get; init; }

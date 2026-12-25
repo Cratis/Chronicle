@@ -24,5 +24,6 @@ public class and_the_immediate_write_claims_a_drained_failure(MongoDBFixture fix
     }
 
     [Fact] void should_hand_the_drained_failure_to_the_immediate_write() => _immediate.FailedPartitions.Single().EventSourceId.ShouldEqual(_queuedKey);
+    [Fact] async Task should_still_store_the_write_of_the_other_partition() => (await Document(_futureKey))!["count"].AsInt32.ShouldEqual(2);
     [Fact] void should_keep_the_window_marked_as_failed() => _laterFlushError.ShouldBeOfExactType<BulkWindowHasFailedWrites>();
 }

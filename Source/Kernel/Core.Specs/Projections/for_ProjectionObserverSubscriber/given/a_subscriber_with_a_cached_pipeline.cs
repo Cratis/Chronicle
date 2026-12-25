@@ -16,6 +16,7 @@ using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
+using Microsoft.Extensions.Logging;
 using Orleans.Core;
 using Orleans.TestKit;
 
@@ -99,6 +100,8 @@ public class a_subscriber_with_a_cached_pipeline : Specification
 
         _cachedPipeline = Substitute.For<IProjectionPipeline>();
         _refreshedPipeline = Substitute.For<IProjectionPipeline>();
+        StoreThroughHandle(_cachedPipeline);
+        StoreThroughHandle(_refreshedPipeline);
         _pipelines = Substitute.For<IProjectionPipelineManager>();
         var cached = true;
         _pipelines.When(_ => _.EvictFor(_key.EventStore, _key.Namespace, _key.ObserverId)).Do(_ => cached = false);
@@ -109,6 +112,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         });
         silo.AddService(_pipelines);
         silo.AddService(CreateTimeProvider());
+        if (CreateLogger() is { } logger) silo.AddService(logger);
 
         var referenceRuntime = Substitute.For<IGrainReferenceRuntime>();
         referenceRuntime.Cast(Arg.Any<IAddressable>(), typeof(INotifyProjectionDefinitionsChanged))
@@ -122,7 +126,16 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         _engineProjections.ClearReceivedCalls();
     }
 
+    /// <summary>
+    /// A live delivery asks for stored writes, so a substitute answers it as it answers any other delivery.
+    /// </summary>
+    /// <param name="pipeline">The substituted pipeline.</param>
+    protected static void StoreThroughHandle(IProjectionPipeline pipeline) =>
+        pipeline.HandleAndStore(Arg.Any<AppendedEvent>()).Returns(call => pipeline.Handle(call.Arg<AppendedEvent>()));
+
     protected virtual TimeProvider CreateTimeProvider() => TimeProvider.System;
+
+    protected virtual ILogger<ProjectionObserverSubscriber>? CreateLogger() => null;
 
     protected virtual ProjectionDefinition DefinitionAtActivation() => _definition;
 

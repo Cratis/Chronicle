@@ -450,11 +450,21 @@ public partial class Sink(
     {
         if (!_isBulkMode)
         {
-            return await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
+            // A window can open while this write is being planned. Immediate options keep the write out of it.
+            var opened = new HashSet<BulkBatch>();
+            var written = await ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode, opened));
+            return written with { FailedPartitions = TakeBulkFailures(opened).Concat(written.FailedPartitions).ToArray() };
         }
 
         var drain = await DrainBulk();
         var drainedBatches = new HashSet<BulkBatch>(drain.Batches);
+        if (HasFailedEarlierEvent(drainedBatches, PartitionFor(key, changeset), eventSequenceNumber))
+        {
+            // Writing would move the watermark past the failed event, and its retry would then be refused as already applied.
+            EvictBulkState(key);
+            return SinkWriteResult.Applied(TakeBulkFailures(drainedBatches));
+        }
+
         SinkWriteResult result;
         try
         {
@@ -927,7 +937,7 @@ public partial class Sink(
         }
 
         // A guarded update that matched nothing was rejected: the candidate state was never stored, so it must not be cached.
-        var rejected = options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark && result.MatchedCount == 0;
+        var rejected = options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark && result is { IsAcknowledged: true, MatchedCount: 0 };
         if (options.Mode == SinkWriteMode.GuardedUpsert || rejected)
         {
             writes.AfterCommit(() => EvictBulkState(write.Key));
@@ -2109,6 +2119,16 @@ public partial class Sink(
 
             _unreportedBulkOutcomes.Remove(batch);
             return outcome.Error;
+        }
+    }
+
+    bool HasFailedEarlierEvent(IEnumerable<BulkBatch> batches, Key partition, EventSequenceNumber eventSequenceNumber)
+    {
+        lock (_bulkLock)
+        {
+            return batches.Any(batch =>
+                _unreportedBulkOutcomes.TryGetValue(batch, out var outcome) &&
+                outcome.Failures.Any(failure => failure.EventSourceId == partition && failure.EventSequenceNumber < eventSequenceNumber));
         }
     }
 

@@ -33,6 +33,7 @@ public class and_a_replay_bound_a_new_pipeline_after_an_idle_sweep : given.a_sub
             });
 
         _replayPipeline = Substitute.For<IProjectionPipeline>();
+        StoreThroughHandle(_replayPipeline);
         _replayPipeline.IsReplaying().Returns(true);
         _replayPipeline.Handle(_event).Returns(ProjectionEventContext.Empty(Substitute.For<Changes.IObjectComparer>(), _event));
         var binding = new ProjectionPipelineBinding(_projection, _replayPipeline);

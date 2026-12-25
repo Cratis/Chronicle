@@ -10,11 +10,6 @@ public class and_the_writes_before_it_are_durable : given.a_run_failing_at_its_t
 {
     Task Because() => Deliver();
 
-    [Fact] void should_flush_after_the_failing_event() => Received.InOrder(() =>
-    {
-        _cachedPipeline.Handle(_thirdEvent);
-        _cachedPipeline.FlushBulk();
-    });
     [Fact] void should_fail() => _result.State.ShouldEqual(ObserverSubscriberState.Failed);
     [Fact] void should_name_the_last_handled_event() => _result.LastSuccessfulObservation.ShouldEqual((EventSequenceNumber)2UL);
     [Fact] void should_leave_the_position_to_the_observer() => _result.FailedAt.ShouldEqual(EventSequenceNumber.Unavailable);

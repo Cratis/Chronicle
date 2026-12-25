@@ -112,6 +112,10 @@ public class GraphProjectionPipeline(
     }
 
     /// <inheritdoc/>
+    /// <remarks>Graph writes are made in one transaction per event and are never held back.</remarks>
+    public Task<ProjectionEventContext> HandleAndStore(AppendedEvent @event) => Handle(@event);
+
+    /// <inheritdoc/>
     public async Task<ProjectionEventContext> Handle(AppendedEvent @event)
     {
         Interlocked.Increment(ref _activity);

@@ -137,6 +137,17 @@ public interface IProjectionPipeline
     Task<ProjectionEventContext> Handle(AppendedEvent @event);
 
     /// <summary>
+    /// Handles the event and projects it, with its writes stored before the returned task completes.
+    /// </summary>
+    /// <param name="event"><see cref="AppendedEvent"/> to handle.</param>
+    /// <returns><see cref="ProjectionEventContext"/> for the event.</returns>
+    /// <remarks>
+    /// For a delivery whose position is saved when it is reported handled. Writes already held by an open bulk window
+    /// are stored first, and their failures are reported on the context.
+    /// </remarks>
+    Task<ProjectionEventContext> HandleAndStore(AppendedEvent @event);
+
+    /// <summary>
     /// Reads the current state of the given read model instances, waiting for any handling in progress to finish first.
     /// </summary>
     /// <param name="keys">The keys of the instances to read.</param>

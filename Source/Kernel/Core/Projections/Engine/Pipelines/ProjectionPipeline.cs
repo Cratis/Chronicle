@@ -221,7 +221,12 @@ public partial class ProjectionPipeline(
     }
 
     /// <inheritdoc/>
-    public async Task<ProjectionEventContext> Handle(AppendedEvent @event)
+    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, writeImmediately: false);
+
+    /// <inheritdoc/>
+    public Task<ProjectionEventContext> HandleAndStore(AppendedEvent @event) => Handle(@event, writeImmediately: true);
+
+    async Task<ProjectionEventContext> Handle(AppendedEvent @event, bool writeImmediately)
     {
         await EnsureProvenance();
         Interlocked.Increment(ref _activity);
@@ -241,7 +246,7 @@ public partial class ProjectionPipeline(
         {
             try
             {
-                var context = await PerformSteps(@event);
+                var context = await PerformSteps(@event, writeImmediately);
                 logger.CompletedAllSteps(@event.Context.SequenceNumber);
                 return context;
             }
@@ -271,12 +276,13 @@ public partial class ProjectionPipeline(
         return states;
     }
 
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event)
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, bool writeImmediately)
     {
         var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
         {
             OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
             GenerationDelivery = projection.GenerationDelivery,
+            WriteImmediately = writeImmediately
         };
 
         foreach (var step in steps)

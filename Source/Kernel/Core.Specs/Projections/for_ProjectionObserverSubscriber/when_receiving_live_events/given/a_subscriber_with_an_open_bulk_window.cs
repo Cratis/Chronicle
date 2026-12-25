@@ -43,8 +43,15 @@ public class a_subscriber_with_an_open_bulk_window : a_subscriber_receiving_bulk
         _sink.ApplyChangesImmediatelyWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
             .Returns(call =>
             {
+                var key = call.Arg<Key>();
+                var sequenceNumber = call.Arg<EventSequenceNumber>();
                 var failures = Drain();
-                _stored.Add((call.Arg<Key>(), call.Arg<EventSequenceNumber>()));
+
+                // Like the sink, do not write past an earlier event of the same partition that has just failed.
+                if (!Array.Exists(failures, failure => failure.EventSourceId == key && failure.EventSequenceNumber < sequenceNumber))
+                {
+                    _stored.Add((key, sequenceNumber));
+                }
                 return SinkWriteResult.Applied(failures);
             });
         _sink.FlushBulk().Returns(_ => new BulkFlushResult(null, Drain()));

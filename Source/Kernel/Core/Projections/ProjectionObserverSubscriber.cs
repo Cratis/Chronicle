@@ -521,9 +521,9 @@ public class ProjectionObserverSubscriber(
             ? _projection.EventTypes.FirstOrDefault(_ => _.Id == @event.Context.EventType.Id)
             : null;
 
-    async Task<ObserverSubscriberResult?> HandleBulkFailuresOf(ProjectionEventContext context, Key partition, IEnumerable<AppendedEvent> events) =>
+    async Task<ObserverSubscriberResult?> HandleBulkFailuresOf(ProjectionEventContext context, Key partition, IEnumerable<AppendedEvent> events, ObservationOrigin origin) =>
         context.FailedPartitions.Any()
-            ? await HandleBulkFailures(partition, events, context.FailedPartitions)
+            ? await HandleBulkFailures(partition, events, context.FailedPartitions, origin)
             : null;
 
     void TrackAffectedParents(ProjectionEventContext context, AppendedEvent @event)
@@ -584,10 +584,6 @@ public class ProjectionObserverSubscriber(
         }
 
         AppendedEvent? lastSuccessfullyObservedEvent = default;
-        ProjectionEventContext? handledContext = null;
-
-        // Jobs flush their own window. A definition refresh can replace the pipeline during a run, so keep every one that wrote.
-        List<IProjectionPipeline>? writers = delivery.Origin == ObservationOrigin.Live ? [] : null;
         try
         {
             ProjectionEventContext? lastContext = null;
@@ -608,7 +604,7 @@ public class ProjectionObserverSubscriber(
                 var refreshFailure = await RefreshWhenEventIsNotAccepted(@event, lastSuccessfullyObservedEvent);
                 if (refreshFailure is not null)
                 {
-                    return (await ConfirmHandledWrites(refreshFailure, partition, events, writers, handledContext), null);
+                    return (refreshFailure, null);
                 }
 
                 var pin = PinFor(@event);
@@ -624,12 +620,10 @@ public class ProjectionObserverSubscriber(
                 var eventToHandle = pin is not null && pin != @event.Context.EventType
                     ? await _projection!.ReleaseEvent(pin, @event)
                     : @event;
-                if (writers?.Contains(_pipeline) == false)
-                {
-                    writers.Add(_pipeline);
-                }
-
-                var pipelineContext = handledContext = await _pipeline.Handle(eventToHandle);
+                // A live delivery's position is saved once it is reported handled, so its writes cannot wait in a bulk window.
+                var pipelineContext = delivery.Origin == ObservationOrigin.Live
+                    ? await _pipeline.HandleAndStore(eventToHandle)
+                    : await _pipeline.Handle(eventToHandle);
                 if (!pipelineContext.IsSuperseded)
                 {
                     lastContext = pipelineContext;
@@ -645,10 +639,10 @@ public class ProjectionObserverSubscriber(
                 isNewInstance |= pipelineContext.IsNewInstance;
 
                 // Check if there are any failed partitions from bulk operations
-                var bulkFailure = await HandleBulkFailuresOf(pipelineContext, partition, events);
+                var bulkFailure = await HandleBulkFailuresOf(pipelineContext, partition, events, delivery.Origin);
                 if (bulkFailure is not null)
                 {
-                    return (await ConfirmHandledWrites(bulkFailure, partition, events, writers, handledContext), null);
+                    return (bulkFailure, null);
                 }
 
                 lastSuccessfullyObservedEvent = @event;
@@ -666,7 +660,7 @@ public class ProjectionObserverSubscriber(
                 lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable,
                 ex.GetAllMessages(),
                 ex.StackTrace ?? string.Empty);
-            return (await ConfirmHandledWrites(failure, partition, events, writers, handledContext), null);
+            return (failure, null);
         }
     }
 
@@ -689,85 +683,44 @@ public class ProjectionObserverSubscriber(
         }
     }
 
-    /// <summary>
-    /// Flushes the writes of a failed live run, so the last successful observation it reports names a durable write.
-    /// </summary>
-    /// <param name="result">The failure the run ended with.</param>
-    /// <param name="partition">The partition of the run.</param>
-    /// <param name="events">The events of the run.</param>
-    /// <param name="writers">The pipelines that made the writes, or null when the caller flushes them itself.</param>
-    /// <param name="handledContext">The context of the last event a pipeline handled. The sink reports a failed write once, so failures already in it are not reported by the flush.</param>
-    /// <returns>The failure to report.</returns>
-    async Task<ObserverSubscriberResult> ConfirmHandledWrites(
-        ObserverSubscriberResult result,
-        Key partition,
-        IEnumerable<AppendedEvent> events,
-        List<IProjectionPipeline>? writers,
-        ProjectionEventContext? handledContext)
-    {
-        if (writers is not { Count: > 0 } || !result.HandledAnyEvents)
-        {
-            return result;
-        }
+    static Task ReportFailedPartition(IObserver observer, SinkFailedPartition failedPartition) =>
+        observer.PartitionFailed(
+            failedPartition.EventSourceId,
+            failedPartition.EventSequenceNumber,
+            [ProjectionBulkFailures.MessageFor(failedPartition)],
+            string.Empty,
+            FailureKind.Handling);
 
-        var failedWrites = handledContext?.FailedPartitions.Where(_ => _.EventSourceId == partition).ToList() ?? [];
-        ObserverSubscriberResult? writeFailure = null;
-        var isUnknown = false;
+    async Task ReportWithoutWaiting(IObserver observer, SinkFailedPartition failedPartition)
+    {
         try
         {
-            foreach (var writer in writers)
-            {
-                failedWrites.AddRange((await writer.FlushBulk()).FailedPartitions);
-            }
-
-            writeFailure = await HandleBulkFailures(partition, events, failedWrites);
+            await ReportFailedPartition(observer, failedPartition);
         }
         catch (Exception ex)
         {
-            logger.ConfirmingHandledWritesFailed(ex, _key);
-            isUnknown = true;
+            logger.ReportingFailedPartitionFailed(ex, failedPartition.EventSourceId, _key);
         }
-
-        var ownFailedWrites = failedWrites.Where(_ => _.EventSourceId == partition).ToArray();
-        if (writeFailure is not null)
-        {
-            result = writeFailure with
-            {
-                ExceptionMessages = writeFailure.ExceptionMessages.Union(result.ExceptionMessages).ToArray(),
-                ExceptionStackTrace = result.ExceptionStackTrace
-            };
-        }
-
-        if (!isUnknown && !ownFailedWrites.Any(_ => _.OutcomeUnknown))
-        {
-            return result;
-        }
-
-        // Any write of the run can be lost, so the retry starts at its first event, or at an earlier failed write.
-        var firstEvent = events.First().Context.SequenceNumber;
-        var earliest = ownFailedWrites.MinBy(_ => _.EventSequenceNumber.Value)?.EventSequenceNumber;
-        return result with
-        {
-            LastSuccessfulObservation = EventSequenceNumber.Unavailable,
-            FailedPartition = partition,
-            FailedAt = earliest is not null && earliest < firstEvent ? earliest : EventSequenceNumber.Unavailable
-        };
     }
 
-    async Task<ObserverSubscriberResult?> HandleBulkFailures(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> failedPartitions)
+    async Task<ObserverSubscriberResult?> HandleBulkFailures(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> failedPartitions, ObservationOrigin origin)
     {
         var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(_key.ObserverId, _key.EventStore, _key.Namespace, _key.EventSequenceId));
         foreach (var failedPartition in failedPartitions.Where(_ => _.EventSourceId != partition))
         {
-            await observer.PartitionFailed(
-                failedPartition.EventSourceId,
-                failedPartition.EventSequenceNumber,
-                [ProjectionBulkFailures.MessageFor(failedPartition)],
-                string.Empty,
-                FailureKind.Handling);
+            // A live delivery is made by the observer, which cannot take the report until the delivery has returned.
+            if (origin != ObservationOrigin.Live)
+            {
+                await ReportFailedPartition(observer, failedPartition);
+            }
+            else
+            {
+                _ = ReportWithoutWaiting(observer, failedPartition);
+            }
         }
 
-        var deliveryFailure = failedPartitions.Where(_ => _.EventSourceId == partition).MinBy(_ => _.EventSequenceNumber.Value);
+        var ownFailures = failedPartitions.Where(_ => _.EventSourceId == partition).ToArray();
+        var deliveryFailure = ownFailures.MinBy(_ => _.EventSequenceNumber.Value);
         if (deliveryFailure is null)
         {
             return null;
@@ -778,11 +731,16 @@ public class ProjectionObserverSubscriber(
 
         // A buffered write can belong to an earlier run, page or batch than the events delivered now. Name its event,
         // so a retry starts there and not at the first event of this delivery.
-        return ObserverSubscriberResult.Failed(lastHandled, ProjectionBulkFailures.MessageFor(deliveryFailure)) with
+        var result = ObserverSubscriberResult.Failed(lastHandled, ProjectionBulkFailures.MessageFor(deliveryFailure)) with
         {
             FailedPartition = partition,
             FailedAt = deliveryFailure.EventSequenceNumber
         };
+
+        // With an unknown outcome any write of a live delivery can be lost, so its retry starts at the first event.
+        return origin == ObservationOrigin.Live && result.HandledAnyEvents && ownFailures.Any(_ => _.OutcomeUnknown)
+            ? result with { LastSuccessfulObservation = EventSequenceNumber.Unavailable, FailedAt = EventSequenceNumber.Unavailable }
+            : result;
     }
 
     async Task EnsurePipeline()

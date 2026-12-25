@@ -237,7 +237,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             return await _sink.ApplyRootJoinChanges(context.Key, context.Changeset, context.Event.Context.SequenceNumber, new(projection.Identifier, projection.EventSequenceId));
         }
 
-        return foldedFutureSaves.Length > 0
+        return context.WriteImmediately || foldedFutureSaves.Length > 0
             ? await _sink.ApplyChangesImmediatelyWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
             : await _sink.ApplyChangesWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
     }

@@ -75,7 +75,8 @@ public partial class SaveChanges
         var changeset = new Changeset<AppendedEvent, ExpandoObject>(comparer, context.Event, state);
         var parentContext = new ProjectionEventContext(key, context.Event, changeset, ProjectionOperationType.Join, NeedsInitialState: false)
         {
-            GenerationDelivery = context.GenerationDelivery
+            GenerationDelivery = context.GenerationDelivery,
+            WriteImmediately = context.WriteImmediately
         };
         if (ChildJoinProtection is { } protection) await protection.Release.Perform(projection, parentContext);
 

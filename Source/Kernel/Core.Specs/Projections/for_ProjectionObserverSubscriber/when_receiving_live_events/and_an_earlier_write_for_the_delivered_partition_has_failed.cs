@@ -20,4 +20,7 @@ public class and_an_earlier_write_for_the_delivered_partition_has_failed : given
 
     [Fact] void should_report_the_delivery_as_failed() => _result.State.ShouldEqual(ObserverSubscriberState.Failed);
     [Fact] void should_fail_at_the_earlier_event() => _result.FailedAt.ShouldEqual((EventSequenceNumber)3UL);
+    [Fact] void should_name_the_partition() => _result.FailedPartition.ShouldEqual(_partition);
+    [Fact] void should_not_count_the_delivered_event_as_handled() => _result.LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
+    [Fact] void should_not_store_the_delivered_event() => _stored.ShouldNotContain((_partition, (EventSequenceNumber)5UL));
 }
