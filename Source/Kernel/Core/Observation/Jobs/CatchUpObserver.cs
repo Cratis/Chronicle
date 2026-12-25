@@ -155,44 +155,6 @@ public class CatchUpObserver(
         return base.OnStopped();
     }
 
-    /// <summary>
-    /// Reports to the observer until it takes the report, the attempts are used up, or the job or the silo is going away.
-    /// </summary>
-    /// <param name="report">The call that reports.</param>
-    /// <returns>Awaitable task that never fails.</returns>
-    /// <remarks>
-    /// A completed job deactivates right away, so a deactivation does not end the attempts.
-    /// </remarks>
-    async Task ReportUntilTaken(Func<Task> report)
-    {
-        var stopping = ServiceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                await report();
-                return;
-            }
-            catch (Exception exception)
-            {
-                logger.CatchUpCompletionNotificationFailed(exception, attempt, MaximumNotificationAttempts);
-            }
-
-            if (attempt >= MaximumNotificationAttempts || State.Status == JobStatus.Removing) return;
-
-            try
-            {
-                await Task.Delay(NotificationRetryDelay, stopping);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            if (State.Status == JobStatus.Removing) return;
-        }
-    }
-
     /// <inheritdoc/>
     protected override JobDetails GetJobDetails() => $"{Request.ObserverKey.ObserverId}";
 
@@ -250,6 +212,44 @@ public class CatchUpObserver(
 
         await RegisterScope(new(keysToCatchUp, false), preparingSteps: true);
         return steps;
+    }
+
+    /// <summary>
+    /// Reports to the observer until it takes the report, the attempts are used up, or the job or the silo is going away.
+    /// </summary>
+    /// <param name="report">The call that reports.</param>
+    /// <returns>Awaitable task that never fails.</returns>
+    /// <remarks>
+    /// A completed job deactivates right away, so a deactivation does not end the attempts.
+    /// </remarks>
+    async Task ReportUntilTaken(Func<Task> report)
+    {
+        var stopping = ServiceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await report();
+                return;
+            }
+            catch (Exception exception)
+            {
+                logger.CatchUpCompletionNotificationFailed(exception, attempt, MaximumNotificationAttempts);
+            }
+
+            if (attempt >= MaximumNotificationAttempts || State.Status == JobStatus.Removing) return;
+
+            try
+            {
+                await Task.Delay(NotificationRetryDelay, stopping);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (State.Status == JobStatus.Removing) return;
+        }
     }
 
     async Task RegisterScope(CatchUpDeliveryScope scope, bool preparingSteps = false)
