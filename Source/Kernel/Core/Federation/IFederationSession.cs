@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Federation;
 /// The connection lives on the silo that accepted it; the grain decides which connection is current. A newer connection supersedes the
 /// older one, which finds out the next time it renews and ends, so a dialer that reconnects through another silo is never served twice.
 /// </remarks>
-[Version(1)]
+[Version(2)]
 public interface IFederationSession : IGrainWithStringKey
 {
     /// <summary>
@@ -41,4 +41,11 @@ public interface IFederationSession : IGrainWithStringKey
     /// <returns>Awaitable task.</returns>
     [AlwaysInterleave]
     Task Close(string connectionId);
+
+    /// <summary>
+    /// Gets whether a connection of the subject is open anywhere in the cluster.
+    /// </summary>
+    /// <returns>True when one is open.</returns>
+    [AlwaysInterleave]
+    Task<bool> IsOpen();
 }

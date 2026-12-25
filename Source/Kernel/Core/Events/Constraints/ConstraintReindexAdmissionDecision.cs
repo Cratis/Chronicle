@@ -87,12 +87,32 @@ internal static class ConstraintReindexAdmissionDecision
             .ToArray();
     }
 
+    /// <summary>
+    /// Check whether a constraint is held, and only by jobs that cannot finish their reindex as they are.
+    /// </summary>
+    /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> being reindexed.</param>
+    /// <param name="name">The <see cref="ConstraintName"/>.</param>
+    /// <param name="outstanding">The outstanding reindex jobs, without those known to have ended.</param>
+    /// <returns>True when only stopped jobs, or jobs being removed, hold the constraint; otherwise false.</returns>
+    public static bool IsHeldOnlyByJobsThatCannotFinish(EventSequenceId eventSequenceId, ConstraintName name, IEnumerable<JobState> outstanding)
+    {
+        var holders = outstanding
+            .Where(job => job.Request is ReindexConstraintsRequest held && held.EventSequenceId == eventSequenceId && Holds(job, name))
+            .ToArray();
+        return holders.Length > 0 && !Array.Exists(holders, job => CanFinishReindex(job.Status));
+    }
+
+    /// <summary>
+    /// Check whether a job with a given status can finish its reindex without anyone resuming it.
+    /// </summary>
+    /// <param name="status">The <see cref="JobStatus"/>.</param>
+    /// <returns>True if it can; otherwise false.</returns>
+    public static bool CanFinishReindex(JobStatus status) => status is
+        JobStatus.None or JobStatus.PreparingJob or JobStatus.PreparingSteps or JobStatus.StartingSteps or JobStatus.Running;
+
     static bool Holds(JobState job, ConstraintName name) =>
         ((ReindexConstraintsRequest)job.Request).Changes.Any(_ => _.Name == name);
 
     static ConstraintDefinitionRevision? RevisionOf(JobState job, ConstraintName name) =>
         ((ReindexConstraintsRequest)job.Request).Changes.First(_ => _.Name == name).Revision;
-
-    static bool CanFinishReindex(JobStatus status) => status is
-        JobStatus.None or JobStatus.PreparingJob or JobStatus.PreparingSteps or JobStatus.StartingSteps or JobStatus.Running;
 }

@@ -238,6 +238,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_ImpossibleObservations.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_JobsManagerExtensions.",
             "weight": 0.0016715225604546017
         },

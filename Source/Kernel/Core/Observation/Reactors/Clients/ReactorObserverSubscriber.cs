@@ -39,6 +39,11 @@ public class ReactorObserverSubscriber(
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     ObserverKey _key = ObserverKey.NotSet;
 
+    /// <summary>
+    /// Gets the limit on warnings about impossible observations.
+    /// </summary>
+    internal SuspectedSkipWarningLimiter ImpossibleObservationWarnings { get; init; } = ImpossibleObservations.SharedWarningLimiter;
+
     /// <inheritdoc/>
     public Task Drain() => Task.CompletedTask;
 
@@ -106,7 +111,7 @@ public class ReactorObserverSubscriber(
         {
             reactorMediator.OnNext(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, partition, events, tcs, context.RemainingDeliveryTime(_clock), context.Origin, context.TraceParent);
             var result = await deliveryWait.For(tcs.Task, result => result, context);
-            return result.ResumingDeferralWithin(events);
+            return RefuseImpossibleObservation(partition, result, events).ResumingDeferralWithin(events);
         }
         catch (AbandonedDeliveryDiscarded)
         {
@@ -152,7 +157,7 @@ public class ReactorObserverSubscriber(
         {
             reactorMediator.OnNextPage(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace, batches, completions, context.RemainingDeliveryTime(_clock), context.Origin, context.TraceParent);
             var results = await deliveryWait.For(Task.WhenAll(completions.Select(async _ => (_.Key, Result: await _.Value.Task))), answers => answers.Length > 0 ? answers[0].Result : ObserverSubscriberResult.Ok(EventSequenceNumber.Unavailable), context);
-            return new(batches.ToDictionary(_ => _.Partition, _ => results.First(r => r.Key.Equals(_.Partition)).Result.ResumingDeferralWithin(_.Events)));
+            return new(batches.ToDictionary(_ => _.Partition, _ => RefuseImpossibleObservation(_.Partition, results.First(r => r.Key.Equals(_.Partition)).Result, _.Events).ResumingDeferralWithin(_.Events)));
         }
         catch (AbandonedDeliveryDiscarded)
         {
@@ -170,5 +175,19 @@ public class ReactorObserverSubscriber(
                 completion.TrySetCanceled();
             }
         }
+    }
+
+    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
+    {
+        var first = events.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        var last = events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        if (!result.HasImpossibleObservation(first, last)) return result;
+
+        if (ImpossibleObservationWarnings.TryAdmit(out var suppressed))
+        {
+            logger.ImpossibleObservationReported(_key.ObserverId, _key.EventStore, _key.Namespace, partition, result.LastSuccessfulObservation, first, last, suppressed);
+        }
+
+        return result.WithNothingHandled();
     }
 }
