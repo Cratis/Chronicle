@@ -73,12 +73,6 @@ public class FederationEnrollmentRateLimiter(TimeProvider timeProvider)
     }
 
     /// <summary>
-    /// Try to start serving a request, so that no more than <paramref name="maxConcurrent"/> are being served at once.
-    /// </summary>
-    /// <param name="maxConcurrent">How many requests may be served at once.</param>
-    /// <param name="budget">Which pool the request counts against. Each budget has its own, so renewals are never starved by anonymous requests.</param>
-    /// <returns>A lease to dispose when the request has been served, or null when the route is at capacity and the request must be refused.</returns>
-    /// <summary>
     /// Tells whether a source has used up its budget in the current window, without counting a request against it.
     /// </summary>
     /// <param name="source">The source address.</param>
@@ -97,6 +91,12 @@ public class FederationEnrollmentRateLimiter(TimeProvider timeProvider)
         }
     }
 
+    /// <summary>
+    /// Try to start serving a request, so that no more than <paramref name="maxConcurrent"/> are being served at once.
+    /// </summary>
+    /// <param name="maxConcurrent">How many requests may be served at once.</param>
+    /// <param name="budget">Which pool the request counts against. Each budget has its own, so renewals are never starved by anonymous requests.</param>
+    /// <returns>A lease to dispose when the request has been served, or null when the route is at capacity and the request must be refused.</returns>
     public IDisposable? TryEnter(int maxConcurrent, FederationEnrollmentBudget budget = FederationEnrollmentBudget.Discovery)
     {
         ref var inFlight = ref _inFlight[(int)budget];

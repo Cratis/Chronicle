@@ -63,6 +63,18 @@ public class FederationPeerGate(
         return FederationPeerGateDecision.Unknown;
     }
 
+    static bool Matches(FederationGrantState grant, CertificatePin pin)
+    {
+        try
+        {
+            return CertificatePin.Parse(grant.ClientPin).Equals(pin);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
     async Task<bool> IsKnown(X509Certificate2? certificate)
     {
         if (certificate is null)
@@ -100,17 +112,5 @@ public class FederationPeerGate(
 
         var (authority, _) = await keys.GetOrCreate();
         return FederationCertificateAuthority.ChainsTo(certificate, authority, timeProvider.GetUtcNow(), FederationCertificateAuthority.ClientAuthentication);
-    }
-
-    static bool Matches(FederationGrantState grant, CertificatePin pin)
-    {
-        try
-        {
-            return CertificatePin.Parse(grant.ClientPin).Equals(pin);
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
     }
 }

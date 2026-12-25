@@ -77,12 +77,6 @@ public static class FederationPortPolicy
     }
 
     /// <summary>
-    /// Determines whether a request to a path must present a client certificate. Everything on the federation listener does,
-    /// except redeeming an enrollment, and fetching the public authority certificate it is checked against, which is how a peer without a certificate gets one.
-    /// </summary>
-    /// <param name="path">The request path.</param>
-    /// <returns>True when a client certificate is required.</returns>
-    /// <summary>
     /// Tells whether a path is one of the federation service itself, pulling or serving, which only a peer may call.
     /// </summary>
     /// <param name="path">The request path.</param>
@@ -91,6 +85,12 @@ public static class FederationPortPolicy
         path?.StartsWith(ServicePathPrefix, StringComparison.OrdinalIgnoreCase) == true ||
         path?.StartsWith(ServeServicePathPrefix, StringComparison.OrdinalIgnoreCase) == true;
 
+    /// <summary>
+    /// Determines whether a request to a path must present a client certificate. Everything on the federation listener does,
+    /// except redeeming an enrollment, and fetching the public authority certificate it is checked against, which is how a peer without a certificate gets one.
+    /// </summary>
+    /// <param name="path">The request path.</param>
+    /// <returns>True when a client certificate is required.</returns>
     public static bool RequiresClientCertificate(string? path) =>
         !IsRoute(path, FederationEnrollmentRoutes.Redeem) && !IsRoute(path, FederationEnrollmentRoutes.Authority);
 
