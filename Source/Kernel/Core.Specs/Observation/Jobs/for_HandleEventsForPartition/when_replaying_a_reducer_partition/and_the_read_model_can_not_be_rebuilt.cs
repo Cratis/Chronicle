@@ -51,6 +51,7 @@ public class and_the_read_model_can_not_be_rebuilt : given.a_reducer_partition_w
         StoredCount.ShouldBeGreaterThan(WrongCount);
         CountWarningsThatTheReadModelWasNotCorrected().ShouldEqual(1);
         await ReportedNoFailure();
+        ReportedReadModelReplaced.ShouldBeFalse();
     }
 
     void Apply(Reason reason)

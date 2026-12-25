@@ -50,6 +50,8 @@ To avoid this in an upgrade, let running catch-ups and partition replays finish 
 - **Reducer:** [replay each listed partition](/cli/chronicle/observers/#replay-partition). If the replay [rebuilds the read model](#replay-one-partition-of-a-reducer), the failure clears. If the partition stays failed, replay the whole observer.
 - **Projection:** [replay the whole observer](/cli/chronicle/observers/#replay). Replaying one partition does not reset the read model of that partition, so the result can be wrong. The partition therefore stays failed until the whole observer is replayed.
 
+The error stored with the failure tells you to replay the whole observer for a reducer too. That text is older than the rebuild of a single partition and is never changed, because Chronicle uses it to recognize the failure. Follow the list above instead.
+
 Chronicle refuses to retry the partition or clear its quarantine, because neither handles the missed events.
 
 A replay can complete without clearing the failure if it did not record proof of full coverage, for example if it resumed from a checkpoint. The failure also stays if the observer's event types or filters changed while the replay ran and the replay does not cover what the observer reads now. A replay of the whole observer does not record its filters, so Chronicle can not detect that they changed. If you changed the filters during such a replay, replay the observer again. If the partition is still listed as failed and the log says it needs another full replay, start a new full replay of the partition for a reactor, or of the whole observer for a projection. For a reducer, the log says to replay the whole observer.
