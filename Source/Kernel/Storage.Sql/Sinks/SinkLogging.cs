@@ -13,6 +13,9 @@ internal static partial class SinkLogging
     [LoggerMessage(LogLevel.Warning, "SQL replay for read model {ReadModel} was refused because table {ReplayTable} belongs to read model {Owner}")]
     internal static partial void RefusedReplayOfTableOwnedByAnotherReadModel(this ILogger<Sink> logger, string readModel, string replayTable, string owner);
 
+    [LoggerMessage(LogLevel.Warning, "PostgreSQL session time zone {TimeZone} is unknown, so date and time keys of read model {ReadModel} are looked up as text")]
+    internal static partial void UnknownSessionTimeZone(this ILogger<Sink> logger, string readModel, string timeZone);
+
     [LoggerMessage(LogLevel.Warning, "SQL index for {ReadModel} at {PropertyPath} was not created: {Reason}")]
     internal static partial void IndexNotCreated(this ILogger<Sink> logger, string readModel, string propertyPath, string reason);
 

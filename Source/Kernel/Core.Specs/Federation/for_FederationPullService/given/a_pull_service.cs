@@ -32,6 +32,7 @@ public class a_pull_service : Federation.given.certificates
     protected IEventTypesStorage _eventTypes;
     protected IStorage _storage;
     protected IExpandoObjectConverter _converter;
+    protected IJsonSchemaMetadataManager _metadata;
     protected FederationMetrics _metrics;
     protected Federation.given.ManualTimeProvider _time;
     protected FederationRateLimiter _rateLimiter;
@@ -66,7 +67,7 @@ public class a_pull_service : Federation.given.certificates
             Arg.Any<EventSequenceNumber>(),
             Arg.Any<EventSourceId?>(),
             Arg.Any<IEnumerable<EventType>?>(),
-            Arg.Any<IEnumerable<Concepts.Events.Tag>?>(),
+            Arg.Any<IEnumerable<Tag>?>(),
             Arg.Any<CancellationToken>()).Returns(callInfo =>
             {
                 var start = callInfo.ArgAt<EventSequenceNumber>(0);
@@ -79,10 +80,9 @@ public class a_pull_service : Federation.given.certificates
                     delivered = true;
                     return Task.FromResult(more);
                 });
-                cursor.Current.Returns(_ => _events
+                cursor.Current.Returns(_ => [.. _events
                     .Where(e => e.Context.SequenceNumber.Value >= start.Value && e.Context.SequenceNumber.Value <= end.Value)
-                    .OrderBy(e => e.Context.SequenceNumber.Value)
-                    .ToArray());
+                    .OrderBy(e => e.Context.SequenceNumber.Value)]);
                 return Task.FromResult(cursor);
             });
 
@@ -98,6 +98,10 @@ public class a_pull_service : Federation.given.certificates
 
         _converter = Substitute.For<IExpandoObjectConverter>();
         _converter.ToJsonObject(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject { ["value"] = 1 });
+
+        _metadata = Substitute.For<IJsonSchemaMetadataManager>();
+        _metadata.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
+            .Returns(callInfo => Task.FromResult(new JsonObject { ["value"] = "released-for-" + callInfo.ArgAt<string>(3) }));
 
         var meterFactory = Substitute.For<IMeterFactory>();
         meterFactory.Create(Arg.Any<MeterOptions>()).Returns(callInfo => new Meter(callInfo.Arg<MeterOptions>()));
@@ -115,8 +119,10 @@ public class a_pull_service : Federation.given.certificates
         string[]? namespaces = null,
         bool allPublic = true,
         string[]? eventTypes = null,
-        bool revoked = false) =>
-        new(id, pin.ToString(), eventStore, namespaces ?? [Namespace], allPublic, eventTypes ?? [], revoked, nameof(FederationOrigin.Runtime));
+        bool revoked = false,
+        string[]? audiences = null,
+        string[]? protectedEventTypes = null) =>
+        new(id, pin.ToString(), eventStore, namespaces ?? [Namespace], allPublic, eventTypes ?? [], revoked, nameof(FederationOrigin.Runtime), audiences, protectedEventTypes);
 
     protected void Configure(FederationLimits limits, bool enabled = true)
     {
@@ -128,21 +134,31 @@ public class a_pull_service : Federation.given.certificates
             _status,
             _storage,
             _converter,
+            _metadata,
             _rateLimiter,
             _metrics,
             Options.Create(_options),
             Substitute.For<ILogger<FederationPullService>>());
     }
 
-    protected void AdmitHostedPeer(bool allPublic = true, string[]? eventTypes = null, FederationDirection direction = FederationDirection.AcceptorOutbound, string eventStore = Store)
+    protected void AdmitHostedPeer(
+        bool allPublic = true,
+        string[]? eventTypes = null,
+        FederationDirection direction = FederationDirection.AcceptorOutbound,
+        string eventStore = Store,
+        string[]? audiences = null,
+        string[]? protectedEventTypes = null)
     {
-        var entry = new FederationPolicyEntry(direction, eventStore, Namespace, allPublic, eventTypes ?? []);
+        var entry = new FederationPolicyEntry(direction, eventStore, Namespace, allPublic, eventTypes ?? [], audiences, protectedEventTypes);
         var policy = new FederationPolicyState("acme", FederationPolicyStatus.Active, [entry], "operator");
         _admission.Admit(Arg.Any<X509Certificate2?>()).Returns(new FederationAdmission(FederationAdmissionRefusal.None, "acme", "prod", policy));
     }
 
     protected FederationGrantState GrantForCaller(string id = "link-a", bool allPublic = true, params string[] eventTypes) =>
         Grant(id, CertificatePin.From(_certificate), allPublic: allPublic, eventTypes: eventTypes);
+
+    protected FederationGrantState GrantForCallerLimitedTo(string[]? audiences, string[]? protectedEventTypes = null, string id = "link-a") =>
+        Grant(id, CertificatePin.From(_certificate), audiences: audiences, protectedEventTypes: protectedEventTypes);
 
     protected FederationGrantState GrantForOtherPeer(string id = "link-b") =>
         Grant(id, CertificatePin.From(_otherCertificate));
@@ -159,6 +175,20 @@ public class a_pull_service : Federation.given.certificates
 
     protected void Append(string eventTypeId, ulong sequenceNumber) =>
         _events.Add(AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(new EventType(eventTypeId, 1), sequenceNumber));
+
+    protected void AppendAddressedTo(string eventTypeId, ulong sequenceNumber, string? audience, string? subject = null)
+    {
+        var appended = AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(new EventType(eventTypeId, 1), sequenceNumber);
+        var namedTags = audience is null ? [] : new[] { new NamedTag(new TagName("audience"), audience) };
+        _events.Add(appended with
+        {
+            Context = appended.Context with
+            {
+                NamedTags = namedTags,
+                Subject = subject is null ? appended.Context.Subject : new Subject(subject)
+            }
+        });
+    }
 
     protected Task<FederatedEventBatch> Pull(ulong from = 0, int limit = 100, string eventStore = Store, string @namespace = Namespace, params string[] eventTypes) =>
         _service.Pull(eventStore, @namespace, from, limit, eventTypes);

@@ -43,7 +43,7 @@ public partial class Sink
 #pragma warning restore EF1002
         var decision = SqlCompositeKeyLookup.Decide(candidates, encoding, legacyId, CompositeKeyEncoding.IsLegacyIdAmbiguous(parts));
         if (decision.Outcome != CompositeKeyLookupOutcome.Found) return new(decision.Outcome, null);
-        var entity = await context.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(decision.IdToLoad!));
+        var entity = await context.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(context, decision.IdToLoad!));
 
         // The row's key column holds the flattened or encoded id. The requested parts are the key that was
         // matched, so restore them as the key property instead of splitting the stored string.

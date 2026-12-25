@@ -26,6 +26,10 @@ public class ConstraintReindexAdmission(IStorage storage, ILogger<ConstraintRein
     /// <summary>
     /// How often to look while only stopped jobs, or jobs being removed, hold the constraints. They can stay for days.
     /// </summary>
+    /// <remarks>
+    /// Keep this well below the collection age of the activation, which is 15 minutes unless configured. The requests that
+    /// wait are only in memory, and it is this timer that keeps the activation, and with it the requests, alive.
+    /// </remarks>
     static readonly TimeSpan _heldPollInterval = TimeSpan.FromMinutes(3);
     ConstraintReindexAdmissionCoordinator _coordinator = null!;
     IGrainTimer? _timer;

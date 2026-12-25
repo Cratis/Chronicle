@@ -17,7 +17,7 @@ public partial class Sink
     {
         var id = GetIdString(key);
         await using var scope = await OpenScope(_tableName);
-        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(id));
+        var entity = await scope.DbContext.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(scope.DbContext, id));
         if (entity is null)
         {
             return LastHandledPosition.NoRow;

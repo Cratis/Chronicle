@@ -12,6 +12,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation.Webhooks;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -42,6 +43,7 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <param name="timeProvider">The delivery fence clock.</param>
 /// <param name="observerMeter">The <see cref="IMeter{T}"/> the observer metrics are recorded with.</param>
 /// <param name="options">The kernel configuration, selecting the metric names.</param>
+/// <param name="clusterReleases">The releases the cluster runs, deciding whether a read model can be rebuilt.</param>
 public partial class HandleEventsForPartition(
     [PersistentState(nameof(JobStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps)]
     IPersistentState<HandleEventsForPartitionState> state,
@@ -55,7 +57,8 @@ public partial class HandleEventsForPartition(
     IEventGenerationRelease? eventGenerationRelease = null,
     TimeProvider? timeProvider = null,
     [FromKeyedServices(WellKnown.MeterName)] IMeter<Observer>? observerMeter = null,
-    IOptions<ChronicleOptions>? options = null) : JobStep<HandleEventsForPartitionArguments, HandleEventsForPartitionResult, HandleEventsForPartitionState>(state, throttle, logger), IHandleEventsForPartition
+    IOptions<ChronicleOptions>? options = null,
+    IClusterReleases? clusterReleases = null) : JobStep<HandleEventsForPartitionArguments, HandleEventsForPartitionResult, HandleEventsForPartitionState>(state, throttle, logger), IHandleEventsForPartition
 {
     const string SubscriberDisconnected = "Subscriber is disconnected";
 
@@ -173,6 +176,8 @@ public partial class HandleEventsForPartition(
         State.DeferralId = request.DeferralId;
         State.ReplayEpoch = request.ReplayEpoch;
         State.RecoveryToken = request.RecoveryToken;
+        State.RebuildsReadModel = request.RebuildsReadModel;
+        State.OwnershipEpoch = request.OwnershipEpoch;
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
         State.ReplayJobId = request.EventObservationState == EventObservationState.Replay ? State.Id.JobId : null;

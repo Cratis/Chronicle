@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
 
@@ -19,4 +20,5 @@ public class and_it_is_also_the_key_property : given.an_order_joined_to_its_cust
     }
 
     [Fact] void should_count_the_joined_event_once() => StoredOrder(FirstCustomer)["registrations"].ShouldEqual(1);
+    [Fact] void should_look_up_the_joined_event_once() => _eventSequenceStorage.Received(1).TryGetLastEventBefore("CustomerRegistered", FirstCustomer, Arg.Any<EventSequenceNumber>());
 }

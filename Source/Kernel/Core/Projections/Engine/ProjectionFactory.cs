@@ -1499,9 +1499,14 @@ public class ProjectionFactory(
             allEventsKey.Value.Length == 0 ||
             allEventsKey.Value == WellKnownExpressions.EventSourceId;
 
-        projection.SetAllEventsKeyResolver(
-            GetKeyResolverFor(projection, allEventsKey, actualIdentifiedByProperty).Resolver,
-            resolvesToEventSourceId);
+        var keyResolver = GetKeyResolverFor(projection, allEventsKey, actualIdentifiedByProperty).Resolver;
+        if (!resolvesToEventSourceId)
+        {
+            // Every key expression reads only the event, so page preparation can keep planning with the wrapped resolver.
+            keyResolver = PageKeyResolver.Pure(new EveryEventKeyResolver(keyResolver, projection, logger).Resolve);
+        }
+
+        projection.SetAllEventsKeyResolver(keyResolver, resolvesToEventSourceId);
     }
 
     List<(EventTypeWithKeyResolver Event, ProjectionOperationType Operation)> CollectNestedEventTypes(
@@ -1557,7 +1562,8 @@ public class ProjectionFactory(
         keyResolver = keyResolvers.ForJoin(projection, keyResolver, actualIdentifiedByProperty, joinOnProperty);
         if (unmatchedJoinFallbackKey is not null)
         {
-            keyResolver = WithUnmatchedJoinFallback(keyResolver, GetKeyResolverFor(projection, unmatchedJoinFallbackKey, actualIdentifiedByProperty).Resolver, joinOnProperty);
+            var everyEventKeyResolver = new EveryEventKeyResolver(GetKeyResolverFor(projection, unmatchedJoinFallbackKey, actualIdentifiedByProperty).Resolver, projection, logger);
+            keyResolver = WithUnmatchedJoinFallback(keyResolver, everyEventKeyResolver.Resolve, joinOnProperty);
         }
 
         // A join matches the event against existing roots by a joined value, collapsing distinct event sources onto

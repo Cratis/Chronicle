@@ -187,10 +187,10 @@ public partial class Observer
 
             if (suppressed > 0)
             {
-                logger.SuspectedSkipWarningsSuppressed(suppressed, _skipWarningLimiter.WindowSeconds);
+                logger.SuspectedSkipWarningsSuppressed(suppressed, _observerKey, _skipWarningLimiter.WindowSeconds);
             }
 
-            logger.SuspectedSkippedEvents(count, partition, first, reason, State.NextEventSequenceNumber);
+            logger.SuspectedSkippedEvents(_observerKey, count, partition, first, reason, State.NextEventSequenceNumber);
         }
         catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
         {

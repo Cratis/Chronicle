@@ -70,4 +70,10 @@ internal static partial class HandleEventsForPartitionLogging
 
     [LoggerMessage(LogLevel.Warning, "HandleEventsForPartition job step could not report a partition as failed at event sequence number {FailedAt} because the observer did not answer in time; the job runs the step again and reports it when the attempts run out ({ExceptionType})")]
     internal static partial void PartitionFailedReportTimedOut(this ILogger<HandleEventsForPartition> logger, EventSequenceNumber failedAt, string exceptionType);
+
+    [LoggerMessage(LogLevel.Warning, "The read model of partition {Partition} was not corrected by the replay, because {Reason}. Replay the whole observer to correct it")]
+    internal static partial void ReadModelNotCorrected(this ILogger<HandleEventsForPartition> logger, Key partition, string reason);
+
+    [LoggerMessage(LogLevel.Warning, "The read model of partition {Partition} was removed, but its watchers could not be told")]
+    internal static partial void FailedNotifyingRemovedReadModel(this ILogger<HandleEventsForPartition> logger, Exception error, Key partition);
 }
