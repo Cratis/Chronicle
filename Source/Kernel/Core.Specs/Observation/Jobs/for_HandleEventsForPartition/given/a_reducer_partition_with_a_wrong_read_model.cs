@@ -131,6 +131,10 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
 
     protected int CountWarningsThatTheReadModelWasNotCorrected() => WarningCapture.Warnings.Count(_ => _.Event.Name == "ReadModelNotCorrected");
 
+    /// <summary>
+    /// Checks that the partition failed at its first event, and that the retry still knows it retries a replay of every event. Only such a retry rebuilds.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
     protected Task ReportedFailureAtTheStart() => _observer.Received(1).PartitionFailed(
         Arg.Any<Key>(),
         EventSequenceNumber.First,
@@ -139,7 +143,7 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
         Arg.Any<FailureKind>(),
         Arg.Any<FailedPartitionId?>(),
         Arg.Any<Guid?>(),
-        Arg.Any<PartitionFailureContext>());
+        Arg.Is<PartitionFailureContext>(context => context.ReplayEpoch == _performState.ReplayEpoch && context.ReplayUpTo == null));
 
     protected Task ReportedNoFailure() => _observer.DidNotReceive().PartitionFailed(
         Arg.Any<Key>(),

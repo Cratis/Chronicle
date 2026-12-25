@@ -377,7 +377,7 @@ public partial class Observer
         await observerServiceClient.SettleWritesFor(new(_observerKey, Definition.Type), partition).WaitAsync(_ownerlessReplayTimeout, _clock);
         if (job?.Request.ToSequenceNumber is null || job.Request.ToSequenceNumber == EventSequenceNumber.Max)
         {
-            var eligibility = await PartitionRebuildEligibility.For(_observerKey, storage, clusterReleases);
+            var eligibility = await PartitionRebuildEligibility.For(_observerKey, storage, clusterReleases).WaitAsync(_ownerlessReplayTimeout, _clock);
             if (eligibility.IsEligible)
             {
                 await FailThenRemoveOwnerlessReplayHold(partition, epoch, EventSequenceNumber.First, job, rebuildsReadModel: true);

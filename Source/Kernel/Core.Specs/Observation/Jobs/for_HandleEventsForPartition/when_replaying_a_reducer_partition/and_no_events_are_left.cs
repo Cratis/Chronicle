@@ -10,4 +10,5 @@ public class and_no_events_are_left : given.a_reducer_partition_with_a_wrong_rea
     Task Because() => Perform();
 
     [Fact] void should_remove_the_read_model() => StoredCount.ShouldBeNull();
+    [Fact] Task should_not_report_a_failure() => ReportedNoFailure();
 }
