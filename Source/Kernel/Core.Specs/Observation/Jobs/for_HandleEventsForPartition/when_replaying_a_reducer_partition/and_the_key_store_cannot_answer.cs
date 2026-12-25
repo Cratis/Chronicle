@@ -28,5 +28,5 @@ public class and_the_key_store_cannot_answer : given.a_reducer_partition_with_a_
         FailureKind.ProtectedContentUnavailable,
         Arg.Any<FailedPartitionId?>(),
         Arg.Any<Guid?>(),
-        Arg.Any<PartitionFailureContext>());
+        Arg.Is<PartitionFailureContext>(context => context.ReplayEpoch == _performState.ReplayEpoch));
 }

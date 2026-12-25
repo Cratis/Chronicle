@@ -198,6 +198,8 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
                 : Task.FromResult((ExpandoObject)call[4]));
         compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(call => Task.FromResult((ExpandoObject)call[3]));
+        compliance.ReleaseForUpdate(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
+            .Returns(call => Task.FromResult((ExpandoObject)call[3]));
         var pipeline = new ReducerPipeline(_readModel, _sink, new ObjectComparer(), compliance, "event-store", "event-store-namespace", () => Task.CompletedTask);
         var pipelines = Substitute.For<IReducerPipelineFactory>();
         pipelines.Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ReducerDefinition>()).Returns(pipeline);

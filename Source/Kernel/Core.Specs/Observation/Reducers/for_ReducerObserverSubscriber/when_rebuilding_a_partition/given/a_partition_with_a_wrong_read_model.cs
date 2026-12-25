@@ -139,6 +139,8 @@ public class a_partition_with_a_wrong_read_model : Specification
             .Returns(call => Task.FromResult(StateWith(CountOf((ExpandoObject)call[4]), $"{EncryptionPrefix}{NameOf((ExpandoObject)call[4])}")));
         compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(call => Task.FromResult(StateWith(CountOf((ExpandoObject)call[3]), NameOf((ExpandoObject)call[3])?[EncryptionPrefix.Length..])));
+        compliance.ReleaseForUpdate(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
+            .Returns(call => Task.FromResult(StateWith(CountOf((ExpandoObject)call[3]), NameOf((ExpandoObject)call[3])?[EncryptionPrefix.Length..])));
         return compliance;
     }
 
