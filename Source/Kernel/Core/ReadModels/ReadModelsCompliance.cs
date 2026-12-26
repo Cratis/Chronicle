@@ -47,9 +47,11 @@ public class ReadModelsCompliance(
         var json = expandoObjectConverter.ToJsonObject(instance, schema);
         var applied = await HandleBySubject(
             json,
+            schema,
             defaultSubject,
             subjects,
-            (subject, slice) => complianceManager.ApplyToReadModel(eventStore, eventStoreNamespace, schema, subject, slice));
+            (subject, slice) => complianceManager.ApplyToReadModel(eventStore, eventStoreNamespace, schema, subject, slice),
+            (subject, _, slice) => complianceManager.ApplyToReadModel(eventStore, eventStoreNamespace, schema, subject, slice));
         var result = expandoObjectConverter.ToExpandoObject(applied, schema);
         var resultAsDictionary = (IDictionary<string, object?>)result;
 
@@ -113,9 +115,11 @@ public class ReadModelsCompliance(
         var withoutBookkeeping = ReadModelChangeBookkeeping.WithoutUndeclaredBookkeeping(instance, schema);
         return await HandleBySubject(
             withoutBookkeeping,
+            schema,
             subject,
             subjects.ToDictionary(_ => _.Key, _ => _.Value, StringComparer.Ordinal),
-            (owner, slice) => complianceManager.Release(eventStore, eventStoreNamespace, schema, owner, slice));
+            (owner, slice) => complianceManager.Release(eventStore, eventStoreNamespace, schema, owner, slice),
+            (owner, fallback, slice) => complianceManager.ReleaseWithFallback(eventStore, eventStoreNamespace, schema, owner, fallback, slice));
     }
 
     /// <inheritdoc/>
@@ -145,9 +149,11 @@ public class ReadModelsCompliance(
         var json = expandoObjectConverter.ToJsonObject(instance, schema);
         var released = await HandleBySubject(
             json,
+            schema,
             identifier,
             subjects,
-            (subject, slice) => complianceManager.Release(eventStore, eventStoreNamespace, schema, subject, slice));
+            (subject, slice) => complianceManager.Release(eventStore, eventStoreNamespace, schema, subject, slice),
+            (subject, fallback, slice) => complianceManager.ReleaseWithFallback(eventStore, eventStoreNamespace, schema, subject, fallback, slice));
         return expandoObjectConverter.ToExpandoObject(released, schema);
     }
 
@@ -170,9 +176,11 @@ public class ReadModelsCompliance(
 
     static async Task<JsonObject> HandleBySubject(
         JsonObject json,
+        JsonSchema schema,
         string? defaultSubject,
         Dictionary<string, string> subjects,
-        Func<string, JsonObject, Task<JsonObject>> action)
+        Func<string, JsonObject, Task<JsonObject>> action,
+        Func<string, string, JsonObject, Task<JsonObject>> actionForNestedSubject)
     {
         using var scope = ReleaseKeys.BeginScope();
         if (subjects.Count == 0)
@@ -183,7 +191,14 @@ public class ReadModelsCompliance(
         }
 
         var result = (json.DeepClone() as JsonObject)!;
+        var shared = GetPropertiesOfSeveralSubjects(json, schema, subjects);
+        foreach (var (property, propertySchema) in shared)
+        {
+            result[property] = await new ReadModelSubjectSlices(property, propertySchema, subjects, defaultSubject).Handle(json[property], action, actionForNestedSubject);
+        }
+
         var groups = json
+            .Where(property => !shared.ContainsKey(property.Key))
             .Select(property => new
             {
                 property.Key,
@@ -208,5 +223,25 @@ public class ReadModelsCompliance(
         }
 
         return await ReleaseKeys.Complete(() => result);
+    }
+
+    static Dictionary<string, JsonSchemaProperty> GetPropertiesOfSeveralSubjects(JsonObject json, JsonSchema schema, Dictionary<string, string> subjects)
+    {
+        var shared = new Dictionary<string, JsonSchemaProperty>(StringComparer.Ordinal);
+        if (!subjects.Keys.Any(ReadModelSubjectPath.IsNested))
+        {
+            return shared;
+        }
+
+        var properties = schema.GetFlattenedPropertiesByExactName();
+        foreach (var (property, _) in json)
+        {
+            if (subjects.Keys.Any(key => ReadModelSubjectPath.IsInside(property, key)) && properties.TryGetValue(property, out var propertySchema))
+            {
+                shared[property] = propertySchema;
+            }
+        }
+
+        return shared;
     }
 }
