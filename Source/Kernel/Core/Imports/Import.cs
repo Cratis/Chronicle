@@ -283,6 +283,10 @@ public class Import(
     public async Task<bool> RemoveIfExpired()
     {
         if (Record?.State.IsTerminal() != true) return false;
+
+        // Beginning an import again returns the one that exists. Without the record, an application that repeats an import
+        // would append every event without an idempotency key again. From the start of the commit, events may be in the log.
+        if (Record.State == ImportState.Completed || Record.CommitStartedAt is not null) return false;
         if (_time.GetUtcNow() - Record.LastActivity <= options.Value.Imports.StagingRetention) return false;
 
         // Clearing the state removes the record and every chunk left of it; the identifier can then be begun afresh.

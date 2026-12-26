@@ -523,8 +523,8 @@ Kernel settings for [bulk event imports](../events/importing.mdx) under `Cratis:
 
 | Property | Type | Default | Behavior |
 |---|---|---|---|
-| `StagingRetention` | `TimeSpan` | `24:00:00` | An open import without activity for longer than this is abandoned and its staging discarded |
-| `RetentionSweepInterval` | `TimeSpan` | `00:15:00` | How often each silo looks for imports that outlived their retention |
+| `StagingRetention` | `TimeSpan` | `24:00:00` | How long an open import may go without activity before it is abandoned and its staging discarded, how long a commit may go without progress before it fails, and how long an import that ended without starting its commit is kept |
+| `RetentionSweepInterval` | `TimeSpan` | `00:15:00` | How often each silo looks for imports that outlived their retention. The first look is one interval after the silo starts. Zero or a negative value means the default |
 | `CommitChunkSize` | `int` | `1000` | How many staged events the commit appends in one call to the event sequence |
 | `MaxChunkEvents` | `int` | `1000` | The most events one staged chunk may carry |
 | `MaxChunkBytes` | `int` | `4194304` | The most bytes of event content one staged chunk may carry |
