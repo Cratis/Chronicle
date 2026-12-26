@@ -25,6 +25,11 @@ public class when_an_ended_import_has_been_begun_again : given.an_import_retenti
             await BeginAgain();
             return ended;
         });
+        _grains[_import].DiscardIfEnded().Returns(async _ =>
+        {
+            await BeginAgain();
+            return await (await Activate(_import)).DiscardIfEnded();
+        });
     }
 
     async Task Because() => await _retention.Sweep();

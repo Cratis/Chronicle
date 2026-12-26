@@ -23,7 +23,7 @@ namespace Cratis.Chronicle.Imports;
 /// <param name="logger">The logger.</param>
 /// <param name="timeProvider">The optional <see cref="TimeProvider"/>.</param>
 /// <remarks>
-/// Every silo sweeps; each change is decided by the import itself, so a sweep that races another changes nothing.
+/// Every silo sweeps; each change is decided and made by the import itself, so a sweep that races another changes nothing.
 /// Staged chunks hold event content as received, personal data included, so none outlives the import it belongs to.
 /// </remarks>
 public sealed class ImportRetention(
@@ -128,20 +128,13 @@ public sealed class ImportRetention(
         if (import.State.AcceptsChunks()) return expired && await grain.AbandonIfExpired();
         if (!import.State.IsTerminal()) return expired && await grain.FailIfStalled();
 
-        // The import decides this as well. During a rolling upgrade it can be active on a silo of an earlier version, which
-        // removes every import that ended, so an import whose events may be in the log is never asked.
-        var endedBeforeItsCommit = import.State != ImportState.Completed && import.CommitStartedAt is null;
-        if (expired && endedBeforeItsCommit && await grain.RemoveIfExpired()) return true;
+        // The import is asked only when there is something to discard: completed imports are kept for good, and asking each
+        // would activate a grain for every one. It decides and removes in one call, because this record may be out of date.
+        // A silo of an earlier version cannot run that call. When no silo can, it fails and the import waits for a later sweep.
+        var removable = expired && import.State != ImportState.Completed && import.CommitStartedAt is null;
+        if (!removable && !(await imports.GetChunkSummaries(import.Id)).Any()) return false;
 
-        // An ended import never needs its staging. A chunk written while the import ended is removed here.
-        // The import is asked again first: since it was read, another silo may have removed it and a client begun a new one
-        // with the same identifier, whose staging must stay.
-        if ((await imports.GetChunkSummaries(import.Id)).Any() && (await grain.Get())?.State.IsTerminal() == true)
-        {
-            await imports.RemoveChunks(import.Id);
-        }
-
-        return false;
+        return await grain.DiscardIfEnded();
     }
 
     Task Start(CancellationToken cancellationToken)

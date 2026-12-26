@@ -15,6 +15,7 @@ public class when_sweeping : given.an_import_retention
     ImportId _failedRecentlyWithAnOrphanChunk;
     ImportId _keptLongAgoWithAnOrphanChunk;
     ImportId _failedDuringItsCommitLongAgo;
+    ImportId _completedWithoutStaging;
 
     async Task Establish()
     {
@@ -27,6 +28,7 @@ public class when_sweeping : given.an_import_retention
         _keptLongAgoWithAnOrphanChunk = await Import(ImportState.Completed, LongAgo);
         await _imports.AddChunk(new StagedImportChunk(_keptLongAgoWithAnOrphanChunk, 0, 0, 0, [], []));
         _failedDuringItsCommitLongAgo = await Import(ImportState.Failed, LongAgo, commitStartedAt: 42);
+        _completedWithoutStaging = await Import(ImportState.Completed, LongAgo);
     }
 
     async Task Because() => await _retention.Sweep();
@@ -34,10 +36,11 @@ public class when_sweeping : given.an_import_retention
     [Fact] async Task should_abandon_an_open_import_that_outlived_the_retention() => await _grains[_openAndIdle].Received(1).AbandonIfExpired();
     [Fact] async Task should_fail_a_commit_that_stopped_making_progress() => await _grains[_committingAndStalled].Received(1).FailIfStalled();
     [Fact] async Task should_leave_a_commit_that_is_making_progress() => await _grains[_committingAndBusy].DidNotReceive().FailIfStalled();
-    [Fact] async Task should_have_an_import_that_ended_longer_ago_than_the_retention_decide_whether_it_is_removed() => await _grains[_failedLongAgo].Received(1).RemoveIfExpired();
-    [Fact] async Task should_keep_an_import_that_ended_recently() => await _grains[_failedRecentlyWithAnOrphanChunk].DidNotReceive().RemoveIfExpired();
-    [Fact] async Task should_never_ask_to_remove_an_import_that_completed() => await _grains[_keptLongAgoWithAnOrphanChunk].DidNotReceive().RemoveIfExpired();
-    [Fact] async Task should_never_ask_to_remove_an_import_that_failed_after_its_commit_started() => await _grains[_failedDuringItsCommitLongAgo].DidNotReceive().RemoveIfExpired();
-    [Fact] async Task should_discard_staging_left_behind_by_an_ended_import() => (await _imports.GetChunkSummaries(_failedRecentlyWithAnOrphanChunk)).ShouldBeEmpty();
-    [Fact] async Task should_discard_staging_left_behind_by_an_import_whose_record_is_kept() => (await _imports.GetChunkSummaries(_keptLongAgoWithAnOrphanChunk)).ShouldBeEmpty();
+    [Fact] async Task should_have_an_import_that_ended_longer_ago_than_the_retention_decide_what_is_discarded() => await _grains[_failedLongAgo].Received(1).DiscardIfEnded();
+    [Fact] async Task should_have_an_import_with_staging_left_behind_decide_what_is_discarded() => await _grains[_failedRecentlyWithAnOrphanChunk].Received(1).DiscardIfEnded();
+    [Fact] async Task should_have_a_kept_import_with_staging_left_behind_decide_what_is_discarded() => await _grains[_keptLongAgoWithAnOrphanChunk].Received(1).DiscardIfEnded();
+    [Fact] void should_not_call_a_completed_import_without_staging() => _grains[_completedWithoutStaging].ReceivedCalls().ShouldBeEmpty();
+    [Fact] void should_not_call_a_kept_failed_import_without_staging() => _grains[_failedDuringItsCommitLongAgo].ReceivedCalls().ShouldBeEmpty();
+    [Fact] void should_never_call_the_removal_of_earlier_versions() => _grains.Values.SelectMany(_ => _.ReceivedCalls()).Any(_ => _.GetMethodInfo().Name == nameof(IImport.RemoveIfExpired)).ShouldBeFalse();
+    [Fact] async Task should_leave_removing_staging_to_the_import() => (await _imports.GetChunkSummaries(_failedRecentlyWithAnOrphanChunk)).Count().ShouldEqual(1);
 }
