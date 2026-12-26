@@ -45,9 +45,6 @@ public partial class HandleEventsForPartition
         result.LastSuccessfulObservation.IsActualValue &&
         result.LastSuccessfulObservation >= events[^1].Context.SequenceNumber;
 
-    static bool IsUnacknowledgedSlice(AppendedEvent[]? slice, HandledBatch result) =>
-        slice is not null && !(result.TryGetResult(out var answer) && answer.Result.State == ObserverSubscriberState.Ok);
-
     async Task<Catch<JobStepResult>> PerformPreparedStep(HandleEventsForPartitionState currentState, CancellationToken cancellationToken)
     {
         var progress = new PerformProgress
@@ -241,13 +238,6 @@ public partial class HandleEventsForPartition
                     : await ApplyBatchResult(plan, progress, handleEventsResult, slice, cancellationToken);
                 if (outcome.Result is { } stopped) return stopped;
                 if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
-
-                // An unacknowledged call stops the batch. If it left unsent slices, stop the scan as well.
-                if (IsUnacknowledgedSlice(slice, handleEventsResult))
-                {
-                    if (sliceIndex + 1 < slices.Count) return ClosedResult(progress.LastHandled);
-                    break;
-                }
             }
 
             progress.LastScanned = GetLastScanned(progress.LastScanned, plan.Events);
@@ -340,8 +330,15 @@ public partial class HandleEventsForPartition
             ObserverSubscriberState.Deferred => await ApplyDeferred(plan, progress, batch, cancellationToken),
             ObserverSubscriberState.Failed => await ApplyFailed(plan, progress, batch, cancellationToken),
             ObserverSubscriberState.Disconnected => ApplyDisconnected(plan, progress, batch),
-            _ => BatchOutcome.Continue
+            _ => await ApplyUnknownAnswer(plan, progress, batch, cancellationToken)
         };
+
+    Task<BatchOutcome> ApplyUnknownAnswer(DeliveryPlan plan, PerformProgress progress, ObservedBatch batch, CancellationToken cancellationToken)
+    {
+        logger.SubscriberAnsweredWithUnknownState(plan.State.Partition, batch.Result.State);
+        var failed = ObserverSubscriberResult.Failed(batch.Result.LastSuccessfulObservation, "The subscriber answered with an unknown state");
+        return ApplyFailed(plan, progress, batch with { Result = failed }, cancellationToken);
+    }
 
     async Task<BatchOutcome> ApplyOk(DeliveryPlan plan, PerformProgress progress, ObservedBatch batch, CancellationToken cancellationToken)
     {
