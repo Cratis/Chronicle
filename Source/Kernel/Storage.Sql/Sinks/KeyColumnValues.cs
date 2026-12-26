@@ -25,7 +25,9 @@ internal static class KeyColumnValues
         var coerced = CoerceForColumn(column, value);
         if (column.ClrType == typeof(string))
         {
-            return FormatText(coerced);
+            // A value without a text form of its own, such as a byte array, stays as it is and is refused when it is stored.
+            // Its type name as text would give different keys the same row.
+            return coerced is IFormattable ? FormatText(coerced) : coerced;
         }
 
         if (databaseType != DatabaseType.PostgreSql)
