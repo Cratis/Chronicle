@@ -6,51 +6,50 @@ using System.Text.Json;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Configuration;
-using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
-namespace Cratis.Chronicle.Storage.Sql.Cluster.for_ClusterStorage.when_a_projection_stores_a_changeset.given;
+namespace Cratis.Chronicle.Storage.Sql.Cluster.for_ClusterStorage.given;
 
-public class a_cluster_storage_with_the_setting : Specification
+public abstract class a_changeset_storage_with_the_setting : Specification
 {
     protected class DatabaseWasUsed : Exception;
 
     protected IDatabase _database;
+    protected IChangesetStorage _changesets;
+    protected IChangeset<AppendedEvent, ExpandoObject> _changeset;
     protected Exception _error;
+    ServiceProvider _services;
 
-    protected async Task StoreWithChangesetStorage(bool enabled)
+    protected abstract bool StoresChangesets { get; }
+
+    void Establish()
     {
         _database = Substitute.For<IDatabase>();
         _database.Namespace(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>())
             .Returns(Task.FromException<DbContextScope<NamespaceDbContext>>(new DatabaseWasUsed()));
+        _changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
+        _changeset.Changes.Returns([]);
 
         // Built by the container, as in the server, so the setting has to arrive through the constructor the server uses.
-        await using var services = new ServiceCollection()
+        _services = new ServiceCollection()
             .AddSingleton(_database)
             .AddSingleton(Substitute.For<IInstancesOf<ISinkFactory>>())
             .AddSingleton(Substitute.For<Choreography.Storage.IJobsStorage>())
             .AddSingleton(new JsonSerializerOptions())
             .AddSingleton(Substitute.For<Json.IExpandoObjectConverter>())
-            .AddSingleton(Options.Create(new ChronicleOptions { Features = new() { ChangesetStorage = enabled } }))
+            .AddSingleton(Options.Create(new ChronicleOptions { Features = new() { ChangesetStorage = StoresChangesets } }))
             .AddSingleton<IClusterStorage, ClusterStorage>()
             .BuildServiceProvider();
-        var storage = services.GetRequiredService<IClusterStorage>()
+        _changesets = _services.GetRequiredService<IClusterStorage>()
             .CreateStorageForEventStore("orders", null!)
-            .GetNamespace(EventStoreNamespaceName.Default);
-        var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
-        changeset.Changes.Returns([]);
-
-        _error = await Catch.Exception(() => storage.Changesets.Save(
-            "orders",
-            new Key("1", ArrayIndexers.NoIndexers),
-            new EventType("order-placed", EventTypeGeneration.First),
-            EventSequenceNumber.First,
-            CorrelationId.New(),
-            changeset));
+            .GetNamespace(EventStoreNamespaceName.Default)
+            .Changesets;
     }
+
+    void Destroy() => _services.Dispose();
 }

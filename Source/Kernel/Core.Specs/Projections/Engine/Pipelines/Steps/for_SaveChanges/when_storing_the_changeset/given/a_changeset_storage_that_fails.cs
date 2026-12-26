@@ -14,16 +14,17 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_SaveChanges.wh
 public class a_changeset_storage_that_fails : for_SaveChanges.given.a_save_changes_step
 {
     protected CapturingLogger<SaveChanges> _log;
+    protected SaveChanges _step;
+    protected Exception _failure;
     protected Exception _error;
 
-    protected async Task SaveWhenStoringFailsWith(Exception failure)
+    void Establish()
     {
         _log = new();
         var storage = Substitute.For<IChangesetStorage>();
         storage
             .Save(Arg.Any<ReadModelContainerName>(), Arg.Any<Key>(), Arg.Any<EventType>(), Arg.Any<EventSequenceNumber>(), Arg.Any<CorrelationId>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>())
-            .Returns(Task.FromException(failure));
-        var step = new SaveChanges(_sink, storage, false, _log);
-        _error = await Catch.Exception(async () => await step.Perform(_projection, _context));
+            .Returns(_ => Task.FromException(_failure));
+        _step = new(_sink, storage, false, _log);
     }
 }

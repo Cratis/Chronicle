@@ -5,7 +5,9 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_SaveChanges.wh
 
 public class and_it_is_cancelled : given.a_changeset_storage_that_fails
 {
-    Task Because() => SaveWhenStoringFailsWith(new OperationCanceledException());
+    void Establish() => _failure = new OperationCanceledException();
+
+    async Task Because() => _error = await Catch.Exception(async () => await _step.Perform(_projection, _context));
 
     [Fact] void should_stop() => _error.ShouldBeOfExactType<OperationCanceledException>();
 }
