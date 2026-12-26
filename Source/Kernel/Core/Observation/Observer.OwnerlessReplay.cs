@@ -470,7 +470,7 @@ public partial class Observer
         await RemoveOwnerlessReplayHold(partition);
     }
 
-    void SettleInterruptedPartitionRepairs(Key partition, ulong? epoch, StoredReplay? job, FailedPartition? failure)
+    void SettleInterruptedPartitionRepairs(Key partition, ulong? epoch, StoredReplay? job, Concepts.Observation.FailedPartition? failure)
     {
         if (epoch is { } stamped && job is not null && failure?.ReplayEpoch == job.Epoch && HoldsReplay(partition, stamped))
         {
