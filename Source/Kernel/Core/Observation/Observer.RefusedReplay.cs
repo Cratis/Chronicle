@@ -124,7 +124,7 @@ public partial class Observer
     async Task ReleaseReplayAtRetainedCursor()
     {
         Skips.Reset();
-        _pendingPartitionReplays.Clear();
+        ForgetQueuedPartitionReplays();
         _countsRemovedForReplay.Clear();
         ForgetFullReplayRetryStarts();
         _retryStartsCoveredByReplay.Clear();

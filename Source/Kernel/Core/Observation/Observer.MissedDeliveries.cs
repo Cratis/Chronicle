@@ -78,7 +78,7 @@ public partial class Observer
     }
 
     bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
-        IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
+        IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || HasQueuedPartitionReplay(partition);
 
     Storage.Observation.HeldBackPartition[]? HeldBackSnapshot() => !HeldBackPersistenceAllowed ? null : _heldBackDeliveries.Select(_ => new Storage.Observation.HeldBackPartition(_.Key, _.Value.First, _.Value.Last)).ToArray();
 

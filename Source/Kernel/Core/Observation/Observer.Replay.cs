@@ -21,11 +21,6 @@ public partial class Observer
     const string ReplayCancellationReport = "a replay cancellation";
     const string ReplayPreparationFailureReport = "a replay preparation failure";
 
-    /// <summary>
-    /// Activation-local pending partition replays. Partition replay requests and their release callbacks are non-interleaving grain calls.
-    /// </summary>
-    readonly Dictionary<Key, List<PendingPartitionReplay>> _pendingPartitionReplays = [];
-
     readonly Dictionary<Key, JobId> _partitionReplayJobs = [];
     int _partitionReplayStartsInFlight;
     int _partitionReplayStartVersion;
@@ -273,7 +268,7 @@ public partial class Observer
         _ownerlessCatchUps.Clear();
         ResetRegisteredCatchUp();
         State.ReplayingPartitions.Clear();
-        _pendingPartitionReplays.Clear();
+        ForgetQueuedPartitionReplays();
         _partitionReplayJobs.Clear();
         _countsRemovedForReplay.Clear();
         _ownerlessReplays.Clear();
@@ -319,7 +314,7 @@ public partial class Observer
         ShadowHandOverPartition(partition, ClaimHolderKind.PartitionReplay);
 
         // Keep holding live delivery if a fresh rebuild must run before catch-up.
-        var hasFollowUp = State.RunningState != ObserverRunningState.Replaying && _pendingPartitionReplays.ContainsKey(partition);
+        var hasFollowUp = State.RunningState != ObserverRunningState.Replaying && HasQueuedPartitionReplay(partition);
         if (!hasFollowUp)
         {
             State.ReplayingPartitions.Remove(partition);
@@ -500,21 +495,6 @@ public partial class Observer
         await SettleReplayThatDidNotStart(partition, heldBackFrom, epochs[partition], result);
     }
 
-    void QueuePartitionReplay(Key partition, PendingPartitionReplay request)
-    {
-        if (!_pendingPartitionReplays.TryGetValue(partition, out var pending))
-        {
-            pending = [];
-            _pendingPartitionReplays.Add(partition, pending);
-        }
-
-        // Coalesce equivalent work; a bounded or selected-type replay must not absorb a full repair.
-        if (!pending.Exists(_ => _.Through == request.Through && _.RetainOtherCounts == request.RetainOtherCounts && _.EventTypes.SequenceEqual(request.EventTypes)))
-        {
-            pending.Add(request);
-        }
-    }
-
     void ReleaseCatchUpHold(Key partition)
     {
         _ownerlessCatchUps.Remove(partition);
@@ -525,7 +505,7 @@ public partial class Observer
 
     async Task DrainCatchUpPartitionReplays()
     {
-        foreach (var partition in _pendingPartitionReplays.Keys.ToArray())
+        foreach (var partition in PartitionsWithQueuedReplay())
         {
             await DrainCatchUpPartitionReplay(partition);
         }
@@ -537,7 +517,7 @@ public partial class Observer
     async Task<bool> DrainCatchUpPartitionReplay(Key partition, EventSequenceNumber heldBackFrom)
     {
         if (IsHeldByCatchUp(partition) || IsQuarantined || State.RunningState == ObserverRunningState.Replaying ||
-            State.ReplayingPartitions.Contains(partition) || !_pendingPartitionReplays.ContainsKey(partition))
+            State.ReplayingPartitions.Contains(partition) || !HasQueuedPartitionReplay(partition))
         {
             return false;
         }
@@ -565,14 +545,7 @@ public partial class Observer
 
     async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, Action? onHoldGranted = null)
     {
-        if (State.RunningState == ObserverRunningState.Replaying || !_pendingPartitionReplays.TryGetValue(partition, out var pending)) return false;
-
-        var next = pending[0];
-        pending.RemoveAt(0);
-        if (pending.Count == 0)
-        {
-            _pendingPartitionReplays.Remove(partition);
-        }
+        if (State.RunningState == ObserverRunningState.Replaying || !TryTakeQueuedPartitionReplay(partition, out var next)) return false;
 
         await StartPartitionReplay(partition, next, heldBackFrom, onHoldGranted);
         return true;
@@ -661,6 +634,4 @@ public partial class Observer
         var first = await _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(EventSequenceNumber.First, addedEventTypes);
         return first.Match(sequenceNumber => sequenceNumber, _ => EventSequenceNumber.Unavailable);
     }
-
-    sealed record PendingPartitionReplay(EventSequenceNumber Through, EventType[] EventTypes, bool RetainOtherCounts);
 }

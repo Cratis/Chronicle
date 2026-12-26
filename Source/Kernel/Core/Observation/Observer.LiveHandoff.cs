@@ -61,7 +61,7 @@ public partial class Observer
         !_stateTransitionInProgress && !_isFastForwarding && !_resumingFromDormancy &&
         !_isPreparingCatchup && (!_walkingEveryPartition || _catchUpWalkConcluded) && _pendingCatchUpAcquisition is null &&
         _catchUpHandoversInFlight == concludingHandovers && _registeredCatchUpJob == JobId.NotSet && HasNoClaims &&
-        _recoveriesInProgress == 0 && !_retryRecoveryAfterQuarantine && _pendingPartitionReplays.Count == 0;
+        _recoveriesInProgress == 0 && !_retryRecoveryAfterQuarantine && !HasQueuedPartitionReplays;
 
     bool HasNoLiveDelivery() =>
         _liveHandOversInFlight == 0 && _liveDeliveriesInFlight == 0 && _pageFloor is null && _prefetchedPartitions.Count == 0;

@@ -707,7 +707,7 @@ public partial class Observer
             return false;
         }
 
-        if (State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition))
+        if (State.ReplayingPartitions.Contains(partition) || HasQueuedPartitionReplay(partition))
         {
             logger.PartitionReplayingCannotHandleNewEvents(partition);
             return false;
