@@ -4,9 +4,11 @@
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
+using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Storage.Sinks;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_applying_changes_with_a_claim;
 
@@ -96,7 +98,7 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
         var left = Deliver(_sink, "a", a, KeyedFromJoin("joinId", "b", ("x", 4)), AddChild("left"));
         await firstLocked.Task.WaitAsync(TimeSpan.FromSeconds(20));
         var right = Deliver(other, "b", b, KeyedFromJoin("joinId", "a", ("x", 5)), AddChild("right"));
-        var results = await Task.WhenAll(left, right);
+        var results = await Task.WhenAll(left, right).WaitAsync(TimeSpan.FromSeconds(30));
 
         _capture.Operations.Any(operation => operation.Phase == "command.failed").ShouldBeTrue();
         CommittedUpdatesWithoutClaimColumn().ShouldEqual(4);
@@ -116,22 +118,31 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
     public async Task should_fail_without_writing_when_a_reader_holds_the_table_lock()
     {
         await Apply("existing", 1, Set(("x", 1)));
-        var claim = Claim("row", 2);
-        await using var context = OpenInspectionContext();
-        await using (var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        var claim = Claim("existing", 2);
+        var connectionString = _harness.ConnectionString;
+        await using DbConnection connection = connectionString.GetDatabaseType() == DatabaseType.PostgreSql
+            ? new NpgsqlConnection(connectionString)
+            : new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using (var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable))
         {
-#pragma warning disable EF1002 // Only a specification-owned table identifier is interpolated.
-            await context.Database.SqlQueryRaw<int>($"SELECT 1 AS {Quote("Value")} FROM {Quote(TableName)}").ToListAsync();
-#pragma warning restore EF1002
-            var failure = await Catch.Exception(async () => await Deliver(_sink, "row", claim, Set(("x", 2))).WaitAsync(TimeSpan.FromSeconds(10)));
-            (failure is DbException).ShouldBeTrue();
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+#pragma warning disable CA2100 // Only a specification-owned table identifier is interpolated.
+            command.CommandText = $"SELECT COUNT(*) FROM {Quote(TableName)}";
+#pragma warning restore CA2100
+            await command.ExecuteScalarAsync();
+
+            var failure = await Catch.Exception(async () => await Deliver(_sink, "existing", claim, Set(("x", 2))).WaitAsync(TimeSpan.FromSeconds(10)));
+            (failure is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable } or SqlException { Number: 1222 }).ShouldBeTrue();
             await transaction.RollbackAsync();
         }
 
-        (await Row("row")).ShouldBeNull();
-        (await _sink.HasClaim("row", claim)).ShouldBeFalse();
-        (await Deliver(_sink, "row", claim, Set(("x", 2)))).Outcome.ShouldEqual(SinkClaimOutcome.Stored);
-        (await _sink.HasClaim("row", claim)).ShouldBeTrue();
+        Convert.ToInt32((await Row("existing"))!["x"], CultureInfo.InvariantCulture).ShouldEqual(1);
+        (await _sink.HasClaim("existing", claim)).ShouldBeFalse();
+        (await Deliver(_sink, "existing", claim, Set(("x", 2)))).Outcome.ShouldEqual(SinkClaimOutcome.Stored);
+        Convert.ToInt32((await Row("existing"))!["x"], CultureInfo.InvariantCulture).ShouldEqual(2);
+        (await _sink.HasClaim("existing", claim)).ShouldBeTrue();
     }
 
     int CommittedUpdatesWithoutClaimColumn()

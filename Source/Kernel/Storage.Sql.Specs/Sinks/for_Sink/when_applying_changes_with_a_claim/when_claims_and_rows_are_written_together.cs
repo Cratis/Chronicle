@@ -28,11 +28,14 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
         await Deliver(_sink, "seed", Claim("seed", 2), Set(("x", 1)));
         var claim = Claim("event", 3);
         Change[] changes = [KeyedFromJoin("joinId", "match", ("x", 3)), Set(("x", 4))];
-        _capture.FailNextCommitBeforeSending();
+
+        // Use a failure the providers will not retry before we can inspect the rolled-back state.
+        var refusal = new InvalidOperationException("Simulated refusal before commit");
+        _capture.FailNextCommitBeforeSending(refusal);
 
         var failure = await Catch.Exception(async () => await Deliver(_sink, "row", claim, changes));
 
-        failure.ShouldBeOfExactType<TimeoutException>();
+        ReferenceEquals(failure, refusal).ShouldBeTrue();
         (await Row("row")).ShouldBeNull();
         (await _sink.HasClaim("row", claim)).ShouldBeFalse();
         Convert.ToInt32((await Row("join"))!["x"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(1);
@@ -79,7 +82,7 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
             resume.TrySetResult();
         }
 
-        var results = await Task.WhenAll(firstWrite, secondWrite);
+        var results = await Task.WhenAll(firstWrite, secondWrite).WaitAsync(TimeSpan.FromSeconds(30));
 
         results.Select(result => result.Outcome).ShouldEqual([SinkClaimOutcome.Stored, SinkClaimOutcome.Stored]);
         (await _sink.HasClaim("a", first)).ShouldBeTrue();
