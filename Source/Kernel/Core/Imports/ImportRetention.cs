@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
@@ -34,6 +35,10 @@ public sealed class ImportRetention(
 {
     static readonly TimeSpan _defaultSweepInterval = TimeSpan.FromMinutes(15);
 
+    // A timer accepts no period below a millisecond or above about 49.7 days.
+    static readonly TimeSpan _shortestSweepInterval = TimeSpan.FromMilliseconds(1);
+    static readonly TimeSpan _longestSweepInterval = TimeSpan.FromDays(49);
+
     readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     CancellationTokenSource? _cancellation;
     Task _loop = Task.CompletedTask;
@@ -51,37 +56,66 @@ public sealed class ImportRetention(
     /// <returns>How many imports the sweep ended or removed.</returns>
     public Task<int> Sweep() => Sweep(CancellationToken.None);
 
+    static TimeSpan IntervalFrom(TimeSpan configured)
+    {
+        if (configured <= TimeSpan.Zero) return _defaultSweepInterval;
+        if (configured < _shortestSweepInterval) return _shortestSweepInterval;
+        return configured > _longestSweepInterval ? _longestSweepInterval : configured;
+    }
+
     async Task<int> Sweep(CancellationToken cancellationToken)
     {
         var swept = 0;
         foreach (var eventStore in await storage.GetEventStores())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var eventStoreStorage = storage.GetEventStore(eventStore);
-            foreach (var @namespace in await eventStoreStorage.Namespaces.GetAll())
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    var imports = eventStoreStorage.GetNamespace(@namespace.Name).Imports;
-                    foreach (var import in await imports.GetAll())
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        try
-                        {
-                            if (await Sweep(imports, grainFactory.GetGrain<IImport>(new ImportKey(eventStore, @namespace.Name, import.Id)), import)) swept++;
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                        {
-                            // One import that cannot be swept must not keep the staging of the others.
-                            logger.ImportSweepFailed(import.Id, eventStore, @namespace.Name, ex);
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                {
-                    logger.SweepFailed(eventStore, @namespace.Name, ex);
-                }
+                swept += await SweepEventStore(eventStore, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.SweepFailed(eventStore, string.Empty, ex);
+            }
+        }
+
+        return swept;
+    }
+
+    async Task<int> SweepEventStore(EventStoreName eventStore, CancellationToken cancellationToken)
+    {
+        var swept = 0;
+        var eventStoreStorage = storage.GetEventStore(eventStore);
+        foreach (var @namespace in await eventStoreStorage.Namespaces.GetAll())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                swept += await SweepNamespace(eventStoreStorage.GetNamespace(@namespace.Name).Imports, eventStore, @namespace.Name, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.SweepFailed(eventStore, @namespace.Name, ex);
+            }
+        }
+
+        return swept;
+    }
+
+    async Task<int> SweepNamespace(IImportStorage imports, EventStoreName eventStore, EventStoreNamespaceName @namespace, CancellationToken cancellationToken)
+    {
+        var swept = 0;
+        foreach (var import in await imports.GetAll())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                if (await Sweep(imports, grainFactory.GetGrain<IImport>(new ImportKey(eventStore, @namespace, import.Id)), import)) swept++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                // One import that cannot be swept must not keep the staging of the others.
+                logger.ImportSweepFailed(import.Id, eventStore, @namespace, ex);
             }
         }
 
@@ -135,8 +169,7 @@ public sealed class ImportRetention(
     {
         try
         {
-            var interval = options.Value.Imports.RetentionSweepInterval;
-            using var timer = new PeriodicTimer(interval > TimeSpan.Zero ? interval : _defaultSweepInterval, _time);
+            using var timer = new PeriodicTimer(IntervalFrom(options.Value.Imports.RetentionSweepInterval), _time);
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
                 try
