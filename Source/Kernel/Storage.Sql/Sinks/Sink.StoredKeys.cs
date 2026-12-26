@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
 
 /// <content>
-/// PostgreSQL reads a date and time key back as the local time of the session, while a key is sent as an instant.
+/// PostgreSQL can read a date and time key back as local time, while a key is sent as an instant.
 /// A row that is written back, or whose key is used again, therefore needs the key as it is sent.
 /// </content>
 public partial class Sink
@@ -44,13 +44,18 @@ public partial class Sink
         var name = _columns.First(column => column.IsKey).Name;
         var keyed = rows.Select(row =>
         {
-            var local = (DateTime)row[name]!;
-            if (zone.IsAmbiguousTime(local))
+            var key = (DateTime)row[name]!;
+            if (key.Kind == DateTimeKind.Utc)
+            {
+                return (Row: row, Key: key);
+            }
+
+            if (zone.IsAmbiguousTime(key))
             {
                 throw new DateTimeKeyInRepeatedHour(_readModelIdentifier, zone.Id);
             }
 
-            return (Row: row, Key: StoredLocalKeyToUtc(local, zone));
+            return (Row: row, Key: StoredLocalKeyToUtc(key, zone));
         }).ToArray();
 
         return [.. keyed.Select(entry => TrackWithKey(context, entry.Row, entry.Key))];
