@@ -7,6 +7,7 @@ using Cratis.Arc.EntityFrameworkCore.Concepts;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Storage.Projections;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Projections.for_ProjectionFuturesStorage.given;
 using Cratis.Json;
 using Microsoft.EntityFrameworkCore;
@@ -58,8 +59,8 @@ public abstract class when_parking_and_stripping(
     int _strippedCount;
     int _strippedAgain;
     ParkedProjectionFuture _afterStrip;
-    IEnumerable<ParkedProjectionFuture> _firstPage;
-    IEnumerable<ParkedProjectionFuture> _nextPage;
+    IEnumerable<ParkedFutureScanEntry> _firstPage;
+    IEnumerable<ParkedFutureScanEntry> _nextPage;
     string _rows;
 
     async Task Establish()
@@ -104,7 +105,7 @@ public abstract class when_parking_and_stripping(
 
     [Fact] public void should_park_only_once() => (_parked, _parkedAgain).ShouldEqual((1, 0));
     [Fact] public void should_keep_a_saved_future_parked_as_it_was() => (_afterSave.Reason, _afterSave.ParkedAt).ShouldEqual((ParkReason.RetryFailedAfterAge, _parkedAt));
-    [Fact] public void should_list_the_parked_future_only_before_it_was_passed() => (_firstPage.Single().Future.Id, _nextPage.Count()).ShouldEqual((_stripped.Id, 0));
+    [Fact] public void should_list_the_parked_future_only_before_it_was_passed() => (_firstPage.Single(), _nextPage.Count()).ShouldEqual((new ParkedFutureScanEntry(_stripped.Id, 11, false), 0));
     [Fact] public void should_find_the_oldest_parked_time() => _oldest.ShouldEqual(_parkedAt);
     [Fact] public void should_readmit_only_the_parked_future() => _readmitted.ShouldEqual(1);
     [Fact] public void should_restart_the_age_of_the_readmitted_future() => _afterReadmit.Created.ShouldEqual(_later);

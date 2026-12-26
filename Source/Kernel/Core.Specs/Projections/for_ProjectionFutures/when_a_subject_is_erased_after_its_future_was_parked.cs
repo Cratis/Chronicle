@@ -303,7 +303,7 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
             .Returns(call => _persisted.StripAndPark(_projectionId, call.ArgAt<ProjectionFutureId>(1), call.ArgAt<ParkReason>(2), call.ArgAt<DateTimeOffset>(3)));
         persisted.GetParkedAfter(_projectionId, Arg.Any<ProjectionFutureId?>(), Arg.Any<int>())
             .Returns(call => failures-- > 0
-                ? Task.FromException<IEnumerable<ParkedProjectionFuture>>(new InvalidOperationException())
+                ? Task.FromException<IEnumerable<ParkedFutureScanEntry>>(new InvalidOperationException())
                 : _persisted.GetParkedAfter(_projectionId, call.ArgAt<ProjectionFutureId?>(1), call.ArgAt<int>(2)));
         return persisted;
     }

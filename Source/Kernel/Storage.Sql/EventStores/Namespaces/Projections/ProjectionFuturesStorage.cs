@@ -184,7 +184,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<ParkedProjectionFuture>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take)
+    public async Task<IEnumerable<ParkedFutureScanEntry>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take)
     {
         await using var scope = await database.Namespace(eventStore, @namespace);
 
@@ -201,9 +201,13 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
         var entities = await parked
             .OrderBy(f => f.Id)
             .Take(take)
+            .Select(f => new { f.Id, f.EventSequenceNumber, f.State, f.EventSequenceId })
             .ToListAsync();
 
-        return entities.Select(ToParkedFuture).ToArray();
+        return entities.Select(row => new ParkedFutureScanEntry(
+            new ProjectionFutureId(Guid.Parse(row.Id)),
+            new EventSequenceNumber(row.EventSequenceNumber),
+            row.State == ProjectionFutureEntity.ParkedState && row.EventSequenceId != ProjectionFutureEntity.StrippedEventSequenceId)).ToArray();
     }
 
     /// <inheritdoc/>

@@ -22,8 +22,6 @@ public partial class ProjectionFutures
     ProjectionFutureId? _lastSweptFuture;
     int _failedErasurePageReads;
 
-    static bool HoldsContent(ParkedProjectionFuture parked) => !parked.Future.IsReference && parked.Reason != ParkReason.SubjectErased;
-
     void StartErasureCheck()
     {
         if (_parkedCount == 0)
@@ -77,35 +75,37 @@ public partial class ProjectionFutures
         var started = _clock.GetTimestamp();
         foreach (var parked in page)
         {
-            if (HoldsContent(parked))
+            if (parked.HoldsContent && _clock.GetElapsedTime(started) >= TimeSpan.FromSeconds(5))
             {
-                if (_clock.GetElapsedTime(started) >= TimeSpan.FromSeconds(5))
-                {
-                    return;
-                }
-
-                _erasurePassFoundContent = true;
-                await TryStripWhenErased(parked.Future);
-            }
-
-            _lastSweptFuture = parked.Future.Id;
-        }
-
-        if (page.Length < _options.ReadmitBatchSize)
-        {
-            _lastSweptFuture = null;
-            if (!_erasurePassFoundContent)
-            {
-                StopErasureCheck();
                 return;
             }
 
-            _erasurePassFoundContent = false;
-            ContinueErasureCheckAfter(_options.ReprobeInterval);
+            if (parked.HoldsContent)
+            {
+                _erasurePassFoundContent = true;
+                await TryStripWhenErased(parked);
+            }
+
+            _lastSweptFuture = parked.Id;
         }
+
+        if (page.Length == _options.ReadmitBatchSize)
+        {
+            return;
+        }
+
+        _lastSweptFuture = null;
+        if (!_erasurePassFoundContent)
+        {
+            StopErasureCheck();
+            return;
+        }
+
+        _erasurePassFoundContent = false;
+        ContinueErasureCheckAfter(_options.ReprobeInterval);
     }
 
-    async Task<ParkedProjectionFuture[]?> ReadParkedForErasure()
+    async Task<ParkedFutureScanEntry[]?> ReadParkedForErasure()
     {
         try
         {
@@ -127,21 +127,20 @@ public partial class ProjectionFutures
         }
     }
 
-    async Task TryStripWhenErased(ProjectionFuture future)
+    async Task TryStripWhenErased(ParkedFutureScanEntry future)
     {
-        var sequenceNumber = future.Event.Context.SequenceNumber;
         try
         {
             var examination = await CreateExaminer().ExamineSubject(future.Id);
             if (examination?.Outcome == InlineFutureOutcome.Erased &&
                 await Persisted!.StripAndPark(MetricsKey.ProjectionId, future.Id, ParkReason.SubjectErased, _clock.GetUtcNow()) > 0)
             {
-                _logger.StrippedErasedFuture(future.Id, sequenceNumber);
+                _logger.StrippedErasedFuture(future.Id, future.SequenceNumber);
             }
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
-            _logger.FailedExaminingFuture(future.Id, sequenceNumber, exception.GetType().Name);
+            _logger.FailedExaminingFuture(future.Id, future.SequenceNumber, exception.GetType().Name);
         }
     }
 

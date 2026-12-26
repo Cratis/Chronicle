@@ -24,15 +24,17 @@ public class when_listing_parked_futures : given.a_storage_with_two_futures
     [Fact]
     public async Task should_continue_after_a_future_that_has_left()
     {
-        await _storage.Park(_future.ProjectionId, _second.Id, ParkReason.RetryFailedAfterAge, _parkedAt);
+        await _storage.StripAndPark(_future.ProjectionId, _second.Id, ParkReason.RetryFailedAfterAge, _parkedAt);
         await _storage.Park(_future.ProjectionId, _future.Id, ParkReason.RetryFailedAfterAge, _parkedAt);
 
-        var earlier = (await _storage.GetParkedAfter(_future.ProjectionId, null, 1)).Single().Future.Id;
-        await _storage.Remove(_future.ProjectionId, earlier);
-        var later = (await _storage.GetParkedAfter(_future.ProjectionId, earlier, 1)).Single().Future.Id;
-        var end = await _storage.GetParkedAfter(_future.ProjectionId, later, 1);
+        var earlier = (await _storage.GetParkedAfter(_future.ProjectionId, null, 1)).Single();
+        await _storage.Remove(_future.ProjectionId, earlier.Id);
+        var later = (await _storage.GetParkedAfter(_future.ProjectionId, earlier.Id, 1)).Single();
+        var end = await _storage.GetParkedAfter(_future.ProjectionId, later.Id, 1);
 
-        new[] { earlier.Value, later.Value }.Order().ShouldEqual(new[] { _future.Id.Value, _second.Id.Value }.Order());
+        var entries = new[] { earlier, later }.ToDictionary(entry => entry.Id);
+        (entries[_future.Id].SequenceNumber, entries[_future.Id].HoldsContent).ShouldEqual((_future.Event.Context.SequenceNumber, true));
+        (entries[_second.Id].SequenceNumber, entries[_second.Id].HoldsContent).ShouldEqual((_second.Event.Context.SequenceNumber, false));
         end.ShouldBeEmpty();
     }
 }

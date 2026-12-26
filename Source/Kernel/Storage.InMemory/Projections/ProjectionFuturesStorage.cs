@@ -146,13 +146,21 @@ public sealed class ProjectionFuturesStorage : IProjectionFuturesStorage
                 .ToArray());
 
     /// <inheritdoc/>
-    public Task<IEnumerable<ParkedProjectionFuture>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take) =>
-        Task.FromResult<IEnumerable<ParkedProjectionFuture>>(
-            ParkedFutures(projectionId)
-                .Where(parked => after is null || parked.Future.Id.Value.CompareTo(after.Value) > 0)
-                .OrderBy(parked => parked.Future.Id.Value)
-                .Take(take)
-                .ToArray());
+    public Task<IEnumerable<ParkedFutureScanEntry>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<IEnumerable<ParkedFutureScanEntry>>(
+                _futures.TryGetValue(projectionId, out var futures) && _parked.TryGetValue(projectionId, out var parked)
+                    ? parked.Keys
+                        .Where(id => (after is null || id.Value.CompareTo(after.Value) > 0) && futures.ContainsKey(id))
+                        .OrderBy(id => id.Value)
+                        .Take(take)
+                        .Select(id => new ParkedFutureScanEntry(id, futures[id].Event.Context.SequenceNumber, !futures[id].IsReference && !parked[id].Stripped))
+                        .ToArray()
+                    : []);
+        }
+    }
 
     /// <inheritdoc/>
     public Task<IEnumerable<ParkedProjectionFuture>> GetParkedByIds(ProjectionId projectionId, IEnumerable<ProjectionFutureId> futureIds)

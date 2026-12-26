@@ -257,7 +257,7 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<ParkedProjectionFuture>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take)
+    public async Task<IEnumerable<ParkedFutureScanEntry>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take)
     {
         // MongoDB treats a limit of zero as no limit.
         if (take <= 0)
@@ -277,9 +277,13 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
             .Find(filter)
             .SortBy(f => f.Id)
             .Limit(take)
+            .Project(f => new { f.Id, f.Event.EventSequenceId, f.State, f.Stripped })
             .ToListAsync();
 
-        return documents.Select(ToParkedFuture).ToArray();
+        return documents.Select(document => new ParkedFutureScanEntry(
+            document.Id,
+            document.EventSequenceId,
+            document.State == ProjectionFutureMongo.ParkedState && document.Stripped != true)).ToArray();
     }
 
     /// <inheritdoc/>

@@ -120,14 +120,13 @@ public interface IProjectionFuturesStorage
     Task<IEnumerable<ParkedProjectionFuture>> GetParked(ProjectionId projectionId, int skip, int take);
 
     /// <summary>
-    /// Get the parked futures for a projection that come after a given one, in the order of their identifiers in storage. A future that
-    /// stays parked is never passed over when others are parked or leave between two pages.
+    /// Get metadata for parked futures after a given one without loading their events. Pages follow the order of their identifiers in storage.
     /// </summary>
     /// <param name="projectionId">The projection identifier.</param>
     /// <param name="after">The last future of the previous page, or null for the first page. It does not have to exist anymore.</param>
     /// <param name="take">Maximum number of parked futures to return.</param>
-    /// <returns>Collection of parked futures.</returns>
-    Task<IEnumerable<ParkedProjectionFuture>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take);
+    /// <returns>The metadata needed for an erasure sweep.</returns>
+    Task<IEnumerable<ParkedFutureScanEntry>> GetParkedAfter(ProjectionId projectionId, ProjectionFutureId? after, int take);
 
     /// <summary>
     /// Get the parked futures with the given identifiers. Identifiers that do not exist or are not parked are left out.
