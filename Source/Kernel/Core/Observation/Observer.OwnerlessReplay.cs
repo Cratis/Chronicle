@@ -244,7 +244,9 @@ public partial class Observer
         var replayEpoch = new ReplayEpoch(job.Id.Value);
         if (Failures.TryGet(partition, out var failure) && failure.ReplayEpoch == replayEpoch)
         {
-            await StoreFailureThenRemoveOwnerlessReplayHold(partition, failure,
+            await StoreFailureThenRemoveOwnerlessReplayHold(
+                partition,
+                failure,
                 () => SettlePartitionRepairs(partition, request, epoch, job.Id, finished: false));
             return;
         }
@@ -424,7 +426,9 @@ public partial class Observer
             countedFor == epoch &&
             Failures.TryGet(partition, out var counted))
         {
-            await StoreFailureThenRemoveOwnerlessReplayHold(partition, counted,
+            await StoreFailureThenRemoveOwnerlessReplayHold(
+                partition,
+                counted,
                 () => SettleInterruptedPartitionRepairs(partition, epoch, job, counted));
             return;
         }

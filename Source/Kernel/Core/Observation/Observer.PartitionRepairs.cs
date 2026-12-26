@@ -19,6 +19,14 @@ public partial class Observer
     readonly Dictionary<Key, PartitionRepairState> _runningPartitionRepairs = [];
     readonly Dictionary<PartitionRepairState, RepairWait> _waitingPartitionRepairs = [];
 
+    enum RepairWait
+    {
+        None = 0,
+        Unproved = 1,
+        FailedPartition = 2,
+        Quarantine = 3
+    }
+
     bool CanStartPartitionRepairs => CanGrantClaims() && Definition.IsReplayable && HasLiveSubscription &&
         !IsWithoutClient && !IsQuarantined && !IsObserverReplaying();
 
@@ -37,9 +45,9 @@ public partial class Observer
 
     PartitionRepairState[]? PartitionRepairsSnapshot() => _partitionRepairs.Count == 0 ? null : _partitionRepairs.ToArray();
 
-    bool HasQueuedPartitionReplay(Key partition) => _partitionRepairs.Any(repair => repair.Partition == partition);
+    bool HasQueuedPartitionReplay(Key partition) => _partitionRepairs.Exists(repair => repair.Partition == partition);
 
-    bool HasPartitionRepairBeforeLiveDelivery(Key partition) => Definition.IsReplayable && _partitionRepairs.Any(repair =>
+    bool HasPartitionRepairBeforeLiveDelivery(Key partition) => Definition.IsReplayable && _partitionRepairs.Exists(repair =>
         repair.Partition == partition && repair.Coverage is not null &&
         _waitingPartitionRepairs.GetValueOrDefault(repair) != RepairWait.Unproved);
 
@@ -74,16 +82,18 @@ public partial class Observer
         }
     }
 
-    PartitionRepairState? NextPartitionRepair(Key partition) => _runningPartitionRepairs.ContainsKey(partition) ? null :
-        _partitionRepairs.Find(repair => repair.Partition == partition && repair.Coverage is not null &&
-        (!_waitingPartitionRepairs.TryGetValue(repair, out var wait) || wait switch
-        {
-            RepairWait.FailedPartition => !Failures.TryGet(partition, out _),
-            RepairWait.Quarantine => !IsQuarantined,
-            _ => false
-        }));
+    PartitionRepairState? NextPartitionRepair(Key partition) => _runningPartitionRepairs.ContainsKey(partition)
+        ? null
+        : _partitionRepairs.Find(repair => repair.Partition == partition && repair.Coverage is not null && !IsWaiting(repair));
 
-    bool HasRepairForClaim(Key partition, ulong epoch) => _partitionRepairs.Any(repair => repair.Partition == partition && repair.RequestedAt.Value < epoch);
+    bool IsWaiting(PartitionRepairState repair) => _waitingPartitionRepairs.TryGetValue(repair, out var wait) && wait switch
+    {
+        RepairWait.FailedPartition => Failures.TryGet(repair.Partition, out _),
+        RepairWait.Quarantine => IsQuarantined,
+        _ => true
+    };
+
+    bool HasRepairForClaim(Key partition, ulong epoch) => _partitionRepairs.Exists(repair => repair.Partition == partition && repair.RequestedAt.Value < epoch);
 
     async Task<bool> ReplayFinishedReading(JobId jobId)
     {
@@ -123,7 +133,7 @@ public partial class Observer
 
     void AbandonRunningPartitionRepair(Key partition, bool refused = false)
     {
-        if (!_runningPartitionRepairs.Remove(partition, out var repair) || !_partitionRepairs.Any(entry => ReferenceEquals(entry, repair))) return;
+        if (!_runningPartitionRepairs.Remove(partition, out var repair) || !_partitionRepairs.Exists(entry => ReferenceEquals(entry, repair))) return;
         if (refused) RemovePartitionRepair(repair);
         else _waitingPartitionRepairs.TryAdd(repair, RepairWait.Unproved);
     }
@@ -132,13 +142,5 @@ public partial class Observer
     {
         _waitingPartitionRepairs.Remove(repair);
         _partitionRepairs.Remove(repair);
-    }
-
-    enum RepairWait
-    {
-        None,
-        Unproved,
-        FailedPartition,
-        Quarantine
     }
 }

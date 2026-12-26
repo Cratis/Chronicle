@@ -149,8 +149,16 @@ public partial class Observer
         _partitionReplayJobs.Remove(partition);
         var coveringEpoch = hasRepair && claim?.Epoch.Value == ownershipEpoch ? ownershipEpoch : null;
         var coveringRequest = coveringEpoch is not null && request is not null && request.OwnershipEpoch == coveringEpoch && request.Key == partition && request.ObserverKey == _observerKey ? request : null;
-        await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, jobId,
-            replayedWildcard, coveringEpoch, coveringRequest, finished);
+        await CompletePartitionReplay(
+            partition,
+            lastHandledEventSequenceNumber,
+            replayedEventTypes,
+            lastScannedEventSequenceNumber,
+            jobId,
+            replayedWildcard,
+            coveringEpoch,
+            coveringRequest,
+            finished);
     }
 
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
@@ -320,7 +328,11 @@ public partial class Observer
     {
         if (IsRetired || _removed) return;
         if (coveringEpoch is null && _shadowClaims.ClaimFor(partition) is { Holder: ClaimHolderKind.PartitionReplay } claim &&
-            HasRepairForClaim(partition, claim.Epoch.Value)) return;
+            HasRepairForClaim(partition, claim.Epoch.Value))
+        {
+            return;
+        }
+
         _countsRemovedForReplay.Remove(partition);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         var replayReach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
@@ -385,6 +397,7 @@ public partial class Observer
 
         ShadowHandOverPartition(partition, ClaimHolderKind.PartitionReplay);
         AbandonRunningPartitionRepair(partition);
+
         // Keep holding live delivery if a fresh rebuild must run before catch-up.
         var hasFollowUp = CanStartPartitionRepairs && NextPartitionRepair(partition) is not null;
         if (!hasFollowUp && State.ReplayingPartitions.Remove(partition)) _partitionHoldsVersion++;
