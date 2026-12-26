@@ -5,6 +5,7 @@ using System.Text.Json;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.Alerts;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.Events.Constraints;
@@ -22,6 +23,7 @@ using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Types;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using ReadModelsReplayContexts = Cratis.Chronicle.Storage.ReadModels.ReplayContexts;
 using SinksSinks = Cratis.Chronicle.Storage.Sinks.Sinks;
 
@@ -40,6 +42,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 /// <param name="converter">The schema-aware content converter.</param>
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
 /// <param name="eventSequenceFor">Wraps the storage of an event sequence, so the event log of a branch reads through to its origin; the storage is used as it is when omitted.</param>
+/// <param name="options">The <see cref="ChronicleOptions"/> that say whether changesets are stored; they are not when omitted.</param>
 public class EventStoreNamespaceStorage(
     EventStoreName eventStore,
     EventStoreNamespaceName @namespace,
@@ -50,7 +53,8 @@ public class EventStoreNamespaceStorage(
     Chronicle.Storage.EventTypes.IEventTypesStorage eventTypesStorage,
     Json.IExpandoObjectConverter converter,
     IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
-    Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? eventSequenceFor = null) : IEventStoreNamespaceStorage
+    Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? eventSequenceFor = null,
+    IOptions<ChronicleOptions>? options = null) : IEventStoreNamespaceStorage
 {
     readonly Sql.EventStores.Occurrences.OccurrencesStorage<NamespaceDbContext> _occurrences = new(() => database.Namespace(eventStore, @namespace), database);
     readonly Sql.EventStores.ScheduledAppends.ScheduledAppendsStorage<NamespaceDbContext> _scheduledAppends = new(() => database.Namespace(eventStore, @namespace));
@@ -65,7 +69,9 @@ public class EventStoreNamespaceStorage(
     public Chronicle.Storage.ScheduledAppends.IScheduledAppendsStorage ScheduledAppends => _scheduledAppends;
 
     /// <inheritdoc/>
-    public IChangesetStorage Changesets { get; } = new Changesets.ChangesetStorage(eventStore, @namespace, database);
+    public IChangesetStorage Changesets { get; } = options?.Value.Features.ChangesetStorage == true
+        ? new Changesets.ChangesetStorage(eventStore, @namespace, database)
+        : new NullChangesetStorage();
 
     /// <inheritdoc/>
     public IIdentityStorage Identities { get; } = new Identities.IdentityStorage(eventStore, @namespace, database);
