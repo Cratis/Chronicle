@@ -66,7 +66,10 @@ internal sealed class ProjectionFuturesParking(
     /// Checks whether the futures should be read although none are known to be pending, because another caller may have made parked ones pending again.
     /// </summary>
     /// <returns>True at most once per interval; otherwise false.</returns>
-    /// <remarks>This does not depend on whether parking is enabled: futures parked earlier can still be made pending again.</remarks>
+    /// <remarks>
+    /// At or above the parking release floor, an active pipeline with nothing pending reads the grain once per ReprobeInterval,
+    /// even with parking off, because another caller can still make previously parked futures pending again.
+    /// </remarks>
     internal bool ShouldReadAgain()
     {
         if (options is null)
