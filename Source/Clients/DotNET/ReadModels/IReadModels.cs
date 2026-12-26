@@ -45,6 +45,10 @@ public interface IReadModels
     /// <param name="key">The <see cref="ReadModelKey"/> to get instance for.</param>
     /// <param name="sessionId">Optional <see cref="ReadModelSessionId"/> to get for a specific session.</param>
     /// <returns>The read model instance, or null when no instance exists for the key (never created or removed) — consistently for both projection- and reducer-backed read models.</returns>
+    /// <remarks>
+    /// The exception is a projection with an initial model state that is folded on demand, such as a session read.
+    /// It returns an instance holding the initial values, even when the key has no events.
+    /// </remarks>
     Task<TReadModel> GetInstanceById<TReadModel>(ReadModelKey key, ReadModelSessionId? sessionId = null);
 
     /// <summary>
@@ -65,6 +69,10 @@ public interface IReadModels
     /// <param name="key">The <see cref="ReadModelKey"/> to get instance for.</param>
     /// <param name="sessionId">Optional <see cref="ReadModelSessionId"/> to get for a specific session.</param>
     /// <returns>The read model instance, or null when no instance exists for the key (never created or removed) — consistently for both projection- and reducer-backed read models.</returns>
+    /// <remarks>
+    /// The exception is a projection with an initial model state that is folded on demand, such as a session read.
+    /// It returns an instance holding the initial values, even when the key has no events.
+    /// </remarks>
     Task<object> GetInstanceById(Type readModelType, ReadModelKey key, ReadModelSessionId? sessionId = null);
 
     /// <summary>
