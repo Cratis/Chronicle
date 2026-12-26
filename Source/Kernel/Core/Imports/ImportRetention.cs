@@ -35,7 +35,6 @@ public sealed class ImportRetention(
 {
     static readonly TimeSpan _defaultSweepInterval = TimeSpan.FromMinutes(15);
 
-    // A timer accepts no period below a millisecond or above about 49.7 days.
     static readonly TimeSpan _shortestSweepInterval = TimeSpan.FromMilliseconds(1);
     static readonly TimeSpan _longestSweepInterval = TimeSpan.FromDays(49);
 
@@ -58,6 +57,7 @@ public sealed class ImportRetention(
 
     static TimeSpan IntervalFrom(TimeSpan configured)
     {
+        // A timer accepts no period below a millisecond or above about 49.7 days.
         if (configured <= TimeSpan.Zero) return _defaultSweepInterval;
         if (configured < _shortestSweepInterval) return _shortestSweepInterval;
         return configured > _longestSweepInterval ? _longestSweepInterval : configured;
