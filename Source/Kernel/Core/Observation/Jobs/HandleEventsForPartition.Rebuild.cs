@@ -198,6 +198,11 @@ public partial class HandleEventsForPartition
             return BatchOutcome.Stop(JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(progress.LastHandled) with { Deferral = deferral })));
         }
 
+        if (result.State is not (ObserverSubscriberState.Failed or ObserverSubscriberState.Deferred))
+        {
+            result = FailedByUnknownAnswer(plan, result);
+        }
+
         logger.FailedHandlingEvents(plan.State.Partition, EventCount.Zero, plan.State.StartEventSequenceNumber, progress.LastHandled);
         return BatchOutcome.Fail(new([.. result.ExceptionMessages], result.ExceptionStackTrace, FailureKind.Handling, result.FailurePolicy, result.WebhookGone));
     }

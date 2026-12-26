@@ -330,14 +330,13 @@ public partial class HandleEventsForPartition
             ObserverSubscriberState.Deferred => await ApplyDeferred(plan, progress, batch, cancellationToken),
             ObserverSubscriberState.Failed => await ApplyFailed(plan, progress, batch, cancellationToken),
             ObserverSubscriberState.Disconnected => ApplyDisconnected(plan, progress, batch),
-            _ => await ApplyUnknownAnswer(plan, progress, batch, cancellationToken)
+            _ => await ApplyFailed(plan, progress, batch with { Result = FailedByUnknownAnswer(plan, batch.Result) }, cancellationToken)
         };
 
-    Task<BatchOutcome> ApplyUnknownAnswer(DeliveryPlan plan, PerformProgress progress, ObservedBatch batch, CancellationToken cancellationToken)
+    ObserverSubscriberResult FailedByUnknownAnswer(DeliveryPlan plan, ObserverSubscriberResult answer)
     {
-        logger.SubscriberAnsweredWithUnknownState(plan.State.Partition, batch.Result.State);
-        var failed = ObserverSubscriberResult.Failed(batch.Result.LastSuccessfulObservation, "The subscriber answered with an unknown state");
-        return ApplyFailed(plan, progress, batch with { Result = failed }, cancellationToken);
+        logger.SubscriberAnsweredWithUnknownState(plan.State.Partition, answer.State);
+        return ObserverSubscriberResult.Failed(answer.LastSuccessfulObservation, "The subscriber answered with an unknown state");
     }
 
     async Task<BatchOutcome> ApplyOk(DeliveryPlan plan, PerformProgress progress, ObservedBatch batch, CancellationToken cancellationToken)
