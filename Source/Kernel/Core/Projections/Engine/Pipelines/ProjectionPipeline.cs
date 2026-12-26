@@ -223,6 +223,25 @@ public partial class ProjectionPipeline(
     /// <inheritdoc/>
     public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, isReplayRetry: false);
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<(Key Key, ExpandoObject State)>> ReadCurrent(IReadOnlyCollection<Key> keys)
+    {
+        await EnsureProvenance();
+
+        // Whatever is being handled right now has to land before the state is read, so the read never precedes a write it follows.
+        using var handleScope = await _handleLock.AcquireCoarse();
+        var states = new List<(Key Key, ExpandoObject State)>(keys.Count);
+        foreach (var key in keys)
+        {
+            if (await sink.FindOrDefault(key) is { } state)
+            {
+                states.Add((key, state));
+            }
+        }
+
+        return states;
+    }
+
     /// <summary>Handles a replay retry without changing the event seen by projection steps and sinks.</summary>
     /// <param name="event">The event being retried.</param>
     /// <returns>The handled event context.</returns>
@@ -257,25 +276,6 @@ public partial class ProjectionPipeline(
                 await Task.Delay(Random.Shared.Next(1, 10 * attempt));
             }
         }
-    }
-
-    /// <inheritdoc/>
-    public async Task<IReadOnlyList<(Key Key, ExpandoObject State)>> ReadCurrent(IReadOnlyCollection<Key> keys)
-    {
-        await EnsureProvenance();
-
-        // Whatever is being handled right now has to land before the state is read, so the read never precedes a write it follows.
-        using var handleScope = await _handleLock.AcquireCoarse();
-        var states = new List<(Key Key, ExpandoObject State)>(keys.Count);
-        foreach (var key in keys)
-        {
-            if (await sink.FindOrDefault(key) is { } state)
-            {
-                states.Add((key, state));
-            }
-        }
-
-        return states;
     }
 
     async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, bool isReplayRetry)
