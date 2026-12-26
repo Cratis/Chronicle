@@ -372,6 +372,16 @@ public partial class Observer
                 logger.PartitionFailed(partition, sequenceNumber, FailureKindCode(kind));
             }
             logger.PartitionFailureDetails(partition, exceptionMessages, exceptionStackTrace);
+
+            // Without coalescing, observer state is written before a new failure is stored. It has to keep the partition
+            // in flight until then, so a stop in between recovers it on the next activation.
+            var heldInFlight = _writeCoalescingInterval <= TimeSpan.Zero && !partitionWasAlreadyFailed && !State.InFlightPartitions.Contains(partition);
+            if (heldInFlight)
+            {
+                State = State with { InFlightPartitions = new HashSet<Key>(State.InFlightPartitions) { partition } };
+                RecordedHandlingState();
+            }
+
             await RecordAbandonedDeliveryFence(failure, kind, context.DeliveryFence);
 
             // A failed partition's catch-up has stopped, so its claim is released here rather than held until the failure clears.
@@ -389,6 +399,7 @@ public partial class Observer
             {
                 ResetWebhookProbeBudget(failure, gone.LifecycleId);
                 await SaveFailedPartition(partition);
+                ReleaseInFlightHold();
                 await CommitWebhookRetirement(gone.Retirement);
                 return;
             }
@@ -465,6 +476,18 @@ public partial class Observer
                 // partition level actually committed. Reports alone are coalesced, never these source writes.
                 await WriteStateAsync();
                 await WriteFailedPartitions();
+
+                // The next state write persists the release. Until then a stored failure outranks the marker.
+                ReleaseInFlightHold();
+            }
+
+            void ReleaseInFlightHold()
+            {
+                if (!heldInFlight) return;
+                var remainingInFlight = new HashSet<Key>(State.InFlightPartitions);
+                remainingInFlight.Remove(partition);
+                State = State with { InFlightPartitions = remainingInFlight };
+                RecordedHandlingState();
             }
         }
         finally
