@@ -207,7 +207,7 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
         return entities.Select(row => new ParkedFutureScanEntry(
             new ProjectionFutureId(Guid.Parse(row.Id)),
             new EventSequenceNumber(row.EventSequenceNumber),
-            row.State == ProjectionFutureEntity.ParkedState && row.EventSequenceId != ProjectionFutureEntity.StrippedEventSequenceId)).ToArray();
+            row.State == ProjectionFutureEntity.ParkedState && row.EventSequenceId is not ProjectionFutureEntity.StrippedEventSequenceId)).ToArray();
     }
 
     /// <inheritdoc/>
