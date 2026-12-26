@@ -24,7 +24,7 @@ internal static class ReadModelLookupResults
     internal static ReadModelLookup From(CompositeKeyLookupOutcome outcome) => outcome switch
     {
         CompositeKeyLookupOutcome.NotFound => Empty(ReadModelLookupOutcome.NotFound),
-        CompositeKeyLookupOutcome.AmbiguousLegacyKey => Empty(ReadModelLookupOutcome.AmbiguousLegacyKey, "Several stored instances match this key under the legacy id; the next event for this key or a replay stamps it."),
+        CompositeKeyLookupOutcome.AmbiguousLegacyKey => Empty(ReadModelLookupOutcome.AmbiguousLegacyKey, "This key cannot be matched to exactly one stored instance. The next event for this key, or a replay, may resolve it."),
         CompositeKeyLookupOutcome.KeyCollision => Empty(ReadModelLookupOutcome.KeyCollision, "Another key owns the legacy id of this key."),
         CompositeKeyLookupOutcome.NotSupported => Empty(ReadModelLookupOutcome.NotSupported),
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null)
