@@ -55,7 +55,7 @@ public class a_failed_queued_write_for_a_counter_with_children(MongoDBFixture fi
     protected SinkFailure[] _failures;
     protected BsonDocument _document;
     readonly FailedPartitions _failedPartitions = new();
-    readonly AppendedEvent[] _events = [EditAt(1UL, "note-1"), EditAt(10UL, "note-2"), EditAt(11UL, "note-2")];
+    AppendedEvent[] _events = [EditAt(1UL, "note-1"), EditAt(10UL, "note-2"), EditAt(11UL, "note-2")];
     MongoSinkHarness _harness;
     IProjection _projection;
     ProjectionPipeline _pipeline;
@@ -96,15 +96,32 @@ public class a_failed_queued_write_for_a_counter_with_children(MongoDBFixture fi
     {
         foreach (var failure in _failures)
         {
-            var recorded = _failedPartitions.RegisterAttempt(failure.EventSourceId, failure.EventSequenceNumber, [failure.Reason], string.Empty, observerType: ObserverType.Projection);
-            var retryStart = recorded.GetRetryStartFor(ObserverType.Projection);
-            foreach (var @event in _events.Where(_ => _.Context.SequenceNumber >= retryStart))
+            var retryStart = Register(failure);
+            foreach (var @event in EventsFrom(retryStart))
             {
                 (await _pipeline.Handle(@event)).FailedPartitions.ShouldBeEmpty();
             }
 
             _failedPartitions.Remove(failure.EventSourceId);
         }
+    }
+
+    protected async Task RetryInsideAnOpenWindowThatRejectsTheLastEvent(EventSequenceNumber lastEvent)
+    {
+        _events = [.. _events, EditAt(lastEvent, "note-2")];
+        var failure = _failures.Single();
+        var retryStart = Register(failure);
+
+        await ValidateWith(new BsonDocument("total", new BsonDocument("$lt", 4)));
+        await _pipeline.BeginBulk();
+        foreach (var @event in EventsFrom(retryStart))
+        {
+            await _pipeline.Handle(@event);
+        }
+
+        _failures = (await _pipeline.FlushBulk()).FailedPartitions.ToArray();
+        await _pipeline.EndBulk();
+        await ValidateWith(new BsonDocument());
     }
 
     protected async Task ReadDocument() => _document = await _collection.Find(Builders<BsonDocument>.Filter.Eq("_id", Partition)).SingleAsync();
@@ -178,6 +195,12 @@ public class a_failed_queued_write_for_a_counter_with_children(MongoDBFixture fi
         ];
         _pipeline = new(_projection, sink, changes, new ObjectComparer(), steps, new ProjectionHandleLock(), Substitute.For<IReplayScopedCache>(), NullLogger<ProjectionPipeline>.Instance, () => Task.CompletedTask);
     }
+
+    EventSequenceNumber Register(SinkFailure failure) => _failedPartitions
+        .RegisterAttempt(failure.EventSourceId, failure.EventSequenceNumber, [failure.Reason], string.Empty, observerType: ObserverType.Projection)
+        .GetRetryStartFor(ObserverType.Projection);
+
+    IEnumerable<AppendedEvent> EventsFrom(EventSequenceNumber start) => _events.Where(_ => _.Context.SequenceNumber >= start);
 
     async Task<SinkFailure[]> LoseTheQueuedWriteOf(AppendedEvent @event)
     {
