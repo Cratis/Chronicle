@@ -19,13 +19,13 @@ public record HandleEventsForPartitionResult(EventSequenceNumber LastHandledEven
     public PartitionDeferral? Deferral { get; init; }
 
     /// <summary>
-    /// Gets the sequence number of the last event the step passed, whether the subscriber answered Ok for its
-    /// delivery or the observer's filters excluded it.
+    /// Gets the sequence number of the last event the step read and dealt with, whether it handed it to the
+    /// subscriber or left it out because the observer's filters exclude it.
     /// </summary>
     /// <remarks>
-    /// Only set by a step that completed successfully. An Ok answer passes the delivery even if it reports no
-    /// handled position. Events excluded by the observer's filters are never handled, but the observer can move
-    /// past them without claiming they were handled.
+    /// Only set by a step that completed. Events excluded by the observer's filters are never handled, so the
+    /// last handled event alone cannot say how far the step got - this is what lets the observer move past them
+    /// without claiming they were handled.
     /// </remarks>
     public EventSequenceNumber LastScannedEventSequenceNumber { get; init; } = EventSequenceNumber.Unavailable;
 
