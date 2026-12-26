@@ -233,6 +233,11 @@ public partial class ProjectionFutures
 
         DropPending(future);
         _parkedCount++;
+        if (examination?.Outcome == InlineFutureOutcome.Unverified)
+        {
+            StartErasureCheck();
+        }
+
         _logger.ParkedFuture(future.Id, future.Event.Context.SequenceNumber, reason);
         return ParkOutcome.Settled;
     }
@@ -286,6 +291,7 @@ public partial class ProjectionFutures
         {
             var pending = await Persisted!.GetForProjection(key.ProjectionId);
             await RefreshParkedCount();
+            StartErasureCheck();
             State = new() { Futures = pending.Select(future => WithKeyContext(future, key)).ToList() };
             EnsureIndexes();
             _version++;

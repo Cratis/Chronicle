@@ -16,23 +16,29 @@ public partial class ProjectionFutures
 
     static readonly TimeSpan _erasureCheckInterval = TimeSpan.FromSeconds(1);
 
-    /// <summary>The futures the sweep passed without an answer. Each is checked again until it has one.</summary>
-    readonly Queue<ProjectionFutureId> _unansweredErasures = new();
     IGrainTimer? _erasureCheck;
     TimeSpan _erasureCheckPeriod;
-    bool _isErasureSweepDone;
+    bool _erasurePassFoundContent;
     ProjectionFutureId? _lastSweptFuture;
-    ProjectionFutureId? _failedErasureFuture;
-    int _failedErasureLookups;
     int _failedErasurePageReads;
 
     static bool HoldsContent(ParkedProjectionFuture parked) => !parked.Future.IsReference && parked.Reason != ParkReason.SubjectErased;
 
     void StartErasureCheck()
     {
-        if (_parkedCount > 0)
+        if (_parkedCount == 0)
+        {
+            return;
+        }
+
+        if (_erasureCheck is null)
         {
             RegisterErasureCheck(TimeSpan.Zero, _erasureCheckInterval);
+        }
+        else
+        {
+            // A newly parked id may sort before the current cursor. Make sure we start over.
+            _erasurePassFoundContent = true;
         }
     }
 
@@ -47,7 +53,7 @@ public partial class ProjectionFutures
                 DueTime = dueTime,
                 Period = period,
                 Interleave = false,
-                KeepAlive = true
+                KeepAlive = false
             });
     }
 
@@ -63,111 +69,47 @@ public partial class ProjectionFutures
     async Task CheckErasures()
     {
         using var scope = _logger.BeginParkingScope(MetricsKey);
-        if (_isErasureSweepDone)
-        {
-            await CheckUnansweredErasures();
-        }
-        else
-        {
-            await SweepErasures();
-        }
-    }
-
-    async Task SweepErasures()
-    {
-        if (await ReadParkedForErasure(persisted => persisted.GetParkedAfter(MetricsKey.ProjectionId, _lastSweptFuture, _options.ReadmitBatchSize)) is not { } page)
+        if (await ReadParkedForErasure() is not { } page)
         {
             return;
         }
 
-        var examinations = new InlineFutureExaminations(_clock);
+        var started = _clock.GetTimestamp();
         foreach (var parked in page)
         {
-            var futureId = parked.Future.Id;
-            var holdsContent = HoldsContent(parked);
-            if (holdsContent && !examinations.CanContinue)
+            if (HoldsContent(parked))
             {
-                ContinueErasureCheckAfter(_erasureCheckInterval);
-                return;
-            }
-
-            if (holdsContent && !await TryStripWhenErased(parked.Future, examinations))
-            {
-                // One future that cannot be checked must not keep the content of the others.
-                if (HasNoErasureAttemptsLeft(futureId))
+                if (_clock.GetElapsedTime(started) >= TimeSpan.FromSeconds(5))
                 {
-                    _unansweredErasures.Enqueue(futureId);
-                    _lastSweptFuture = futureId;
+                    return;
                 }
 
-                ContinueErasureCheckAfter(_options.ReprobeInterval);
-                return;
+                _erasurePassFoundContent = true;
+                await TryStripWhenErased(parked.Future);
             }
 
-            _lastSweptFuture = futureId;
+            _lastSweptFuture = parked.Future.Id;
         }
 
         if (page.Length < _options.ReadmitBatchSize)
         {
-            _isErasureSweepDone = true;
-            StopOrContinueWithUnansweredErasuresAfter(_options.ReprobeInterval);
-            return;
-        }
-
-        ContinueErasureCheckAfter(_erasureCheckInterval);
-    }
-
-    async Task CheckUnansweredErasures()
-    {
-        var futureIds = _unansweredErasures.Take(_options.ReadmitBatchSize).ToArray();
-        if (await ReadParkedForErasure(persisted => persisted.GetParkedByIds(MetricsKey.ProjectionId, futureIds)) is not { } page)
-        {
-            return;
-        }
-
-        var parkedById = page.ToDictionary(parked => parked.Future.Id);
-        var examinations = new InlineFutureExaminations(_clock);
-        foreach (var futureId in futureIds)
-        {
-            // A future that is no longer parked, or no longer holds content, has nothing left to check.
-            if (parkedById.TryGetValue(futureId, out var parked) && HoldsContent(parked))
+            _lastSweptFuture = null;
+            if (!_erasurePassFoundContent)
             {
-                if (!examinations.CanContinue)
-                {
-                    break;
-                }
-
-                if (!await TryStripWhenErased(parked.Future, examinations))
-                {
-                    // The others are checked before this one is checked again, so it cannot hold them up.
-                    _unansweredErasures.Enqueue(_unansweredErasures.Dequeue());
-                    ContinueErasureCheckAfter(_options.ReprobeInterval);
-                    return;
-                }
+                StopErasureCheck();
+                return;
             }
 
-            _unansweredErasures.Dequeue();
+            _erasurePassFoundContent = false;
+            ContinueErasureCheckAfter(_options.ReprobeInterval);
         }
-
-        StopOrContinueWithUnansweredErasuresAfter(_erasureCheckInterval);
     }
 
-    void StopOrContinueWithUnansweredErasuresAfter(TimeSpan period)
-    {
-        if (_unansweredErasures.Count == 0)
-        {
-            StopErasureCheck();
-            return;
-        }
-
-        ContinueErasureCheckAfter(period);
-    }
-
-    async Task<ParkedProjectionFuture[]?> ReadParkedForErasure(Func<IProjectionFuturesStorage, Task<IEnumerable<ParkedProjectionFuture>>> read)
+    async Task<ParkedProjectionFuture[]?> ReadParkedForErasure()
     {
         try
         {
-            var page = (await read(Persisted!)).ToArray();
+            var page = (await Persisted!.GetParkedAfter(MetricsKey.ProjectionId, _lastSweptFuture, _options.ReadmitBatchSize)).ToArray();
             _failedErasurePageReads = 0;
             return page;
         }
@@ -185,38 +127,22 @@ public partial class ProjectionFutures
         }
     }
 
-    async Task<bool> TryStripWhenErased(ProjectionFuture future, InlineFutureExaminations examinations)
+    async Task TryStripWhenErased(ProjectionFuture future)
     {
         var sequenceNumber = future.Event.Context.SequenceNumber;
         try
         {
-            var examination = await examinations.Run(() => CreateExaminer().ExamineSubject(future.Id));
+            var examination = await CreateExaminer().ExamineSubject(future.Id);
             if (examination?.Outcome == InlineFutureOutcome.Erased &&
                 await Persisted!.StripAndPark(MetricsKey.ProjectionId, future.Id, ParkReason.SubjectErased, _clock.GetUtcNow()) > 0)
             {
                 _logger.StrippedErasedFuture(future.Id, sequenceNumber);
             }
-
-            return true;
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
             _logger.FailedExaminingFuture(future.Id, sequenceNumber, exception.GetType().Name);
-            return false;
         }
-    }
-
-    bool HasNoErasureAttemptsLeft(ProjectionFutureId futureId)
-    {
-        _failedErasureLookups = _failedErasureFuture == futureId ? _failedErasureLookups + 1 : 1;
-        _failedErasureFuture = futureId;
-        if (_failedErasureLookups < MaxFailedErasureAttempts)
-        {
-            return false;
-        }
-
-        _failedErasureFuture = null;
-        return true;
     }
 
     void StopErasureCheck()
