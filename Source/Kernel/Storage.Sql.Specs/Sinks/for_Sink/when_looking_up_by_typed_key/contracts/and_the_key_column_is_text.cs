@@ -16,9 +16,9 @@ public abstract class and_the_key_column_is_text<THarness> : a_sink_with_a_typed
     [InlineData("guid")]
     public async Task should_update_find_and_remove_the_same_instance(string keyType)
     {
-        object key = keyType switch
+        var key = keyType switch
         {
-            "double" => 0.1d,
+            "double" => (object)0.1d,
             "negative-int" => -5,
             "date-time" => new DateTime(2024, 10, 27, 0, 30, 0),
             _ => TypedKeys.For(keyType).First
@@ -34,7 +34,7 @@ public abstract class and_the_key_column_is_text<THarness> : a_sink_with_a_typed
             var rowsBeforeRemoval = await Rows();
             await Remove(key, 3);
 
-            (updated, rowsBeforeRemoval, await Rows()).ShouldEqual(((int?)2, 1, 0));
+            (updated, rowsBeforeRemoval, await Rows()).ShouldEqual((2, 1, 0));
         }
         finally
         {
