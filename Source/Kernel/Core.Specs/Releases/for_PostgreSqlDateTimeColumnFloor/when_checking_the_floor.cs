@@ -19,7 +19,7 @@ public class when_checking_the_floor : a_cluster_manifest
         Set(_local, "19.276.6-0");
         Set(_other, otherRelease);
 
-        new PostgreSqlDateTimeColumnFloor(_releases).IsReached().ShouldEqual(reached);
+        new PostgreSqlDateTimeColumnFloor(() => _releases).IsReached().ShouldEqual(reached);
     }
 
     [Fact]
@@ -29,6 +29,6 @@ public class when_checking_the_floor : a_cluster_manifest
         _silos.Remove(_other);
         Publish();
 
-        new PostgreSqlDateTimeColumnFloor(_releases).IsReached().ShouldBeTrue();
+        new PostgreSqlDateTimeColumnFloor(() => _releases).IsReached().ShouldBeTrue();
     }
 }

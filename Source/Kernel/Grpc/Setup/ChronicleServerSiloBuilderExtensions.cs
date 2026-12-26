@@ -375,7 +375,9 @@ public static class ChronicleServerSiloBuilderExtensions
     {
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IGrainInterfacePropertiesProvider, KernelReleaseInterfaceProperties>());
         services.TryAddSingleton<IClusterReleases, ClusterReleases>();
-        services.TryAddSingleton<IPostgreSqlDateTimeColumnGate, PostgreSqlDateTimeColumnFloor>();
+        // SQL membership needs the migrator before the cluster manifest can be resolved.
+        services.TryAddSingleton<IPostgreSqlDateTimeColumnGate>(provider =>
+            new PostgreSqlDateTimeColumnFloor(() => provider.GetRequiredService<IClusterReleases>()));
     }
 
     /// <summary>

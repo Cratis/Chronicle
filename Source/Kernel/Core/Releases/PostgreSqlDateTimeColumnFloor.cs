@@ -8,12 +8,12 @@ namespace Cratis.Chronicle.Releases;
 
 /// <summary>The cluster compatibility floor for storing PostgreSQL DateTime read-model columns as instants.</summary>
 /// <param name="releases">The releases reported for the cluster.</param>
-public sealed class PostgreSqlDateTimeColumnFloor(IClusterReleases releases) : IPostgreSqlDateTimeColumnGate
+public sealed class PostgreSqlDateTimeColumnFloor(Func<IClusterReleases> releases) : IPostgreSqlDateTimeColumnGate
 {
     /// <inheritdoc/>
     public bool IsReached()
     {
-        var summary = releases.Summarize();
+        var summary = releases().Summarize();
         return summary is { Unpublished: 0, Omitted: 0 } && summary.Releases.Count > 0 &&
             summary.Releases.All(entry => !KernelVersion.IsKnown(entry.Release) || entry.Release >= ClusterReleaseBoundary.PostgreSqlDateTimeKeys);
     }

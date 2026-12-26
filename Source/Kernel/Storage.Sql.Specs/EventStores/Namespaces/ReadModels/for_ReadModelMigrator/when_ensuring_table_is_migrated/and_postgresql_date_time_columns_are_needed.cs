@@ -22,7 +22,7 @@ public class and_postgresql_date_time_columns_are_needed(PostgreSqlFixture fixtu
         var release = reached ? ClusterReleaseBoundary.PostgreSqlDateTimeKeys : new SemanticVersion(19, 276, 5);
         var releases = Substitute.For<IClusterReleases>();
         releases.Summarize().Returns(new ClusterReleaseSummary([(release, 1)], Unpublished: 0, Omitted: 0));
-        DateTimeColumnGate = new PostgreSqlDateTimeColumnFloor(releases);
+        DateTimeColumnGate = new PostgreSqlDateTimeColumnFloor(() => releases);
         await Arrange("UTC");
         if (existingTable)
         {
