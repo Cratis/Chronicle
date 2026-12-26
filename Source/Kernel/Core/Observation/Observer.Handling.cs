@@ -18,6 +18,7 @@ namespace Cratis.Chronicle.Observation;
 public partial class Observer
 {
     const int MaxPendingHandledCountPartitions = 512;
+    const string UnknownSubscriberStateMessage = "The subscriber answered with an unknown state";
 
     readonly HandledEventsReportDeduplication _handledEventsReports = new();
     ObserverSubscription? _eventTypeSubscription;
@@ -566,6 +567,14 @@ public partial class Observer
                         if (_resumingFromDormancy) LeaveDepartedClientWhileWaking();
                         else await PromoteSupersededRegistrationOrUnsubscribe();
                         stateChanged = true;
+                    }
+                    else if (result.State != ObserverSubscriberState.Ok &&
+                        eventsToHandle.FirstOrDefault(_ => !result.HandledAnyEvents || _.Context.SequenceNumber > result.LastSuccessfulObservation) is { } unacknowledged)
+                    {
+                        failed = true;
+                        failureKind = FailureKind.Handling;
+                        exceptionMessages = [UnknownSubscriberStateMessage];
+                        tailEventSequenceNumber = unacknowledged.Context.SequenceNumber;
                     }
 
                     if (numEventsSuccessfullyHandled > 0)
