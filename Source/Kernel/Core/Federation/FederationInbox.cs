@@ -67,6 +67,15 @@ public class FederationInbox(
 
         var content = JsonNode.Parse(@event.Content) as JsonObject ?? [];
         var eventType = new EventType(new EventTypeId(@event.EventType.Split('+')[0]), new EventTypeGeneration(@event.Generation));
+
+        // The producer may name the properties of the type another way than this store does (a client's naming policy decides), and
+        // this store's schema is the one the append validates against.
+        var held = (await storage.GetEventStore(targetEventStore).EventTypes.GetFor([eventType])).FirstOrDefault();
+        if (held is not null)
+        {
+            FederatedContentCasing.Conform(content, held.Schema);
+        }
+
         var eventToAppend = new EventToAppend(
             new EventSourceType(@event.EventSourceType),
             new EventSourceId(@event.EventSourceId),
