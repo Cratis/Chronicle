@@ -10,8 +10,9 @@ public class when_round_tripping_every_grain_payload : given.the_kernel_serializ
     /// <summary>
     /// AppendedEvent.ErasedProperties and AppendedEvent.HistoryWithheld are derived when an event is released to a caller,
     /// after it has left the grains, so neither is part of what travels between them.
+    /// ChildrenOrdering.KeepsEveryTimeOfDayDigit follows the store a sink writes to, so the sink sets it on its own copy.
     /// </summary>
-    static readonly string[] _membersThatDoNotTravel = ["ErasedProperties", "HistoryWithheld"];
+    static readonly string[] _membersThatDoNotTravel = ["ErasedProperties", "HistoryWithheld", "KeepsEveryTimeOfDayDigit"];
     given.PayloadComparer _comparer;
     IReadOnlyList<Type> _payloads;
     IReadOnlyList<string> _unresolved;
