@@ -69,11 +69,9 @@ public class EventStoreNamespaceStorage(
     public Chronicle.Storage.ScheduledAppends.IScheduledAppendsStorage ScheduledAppends => _scheduledAppends;
 
     /// <inheritdoc/>
-    public IChangesetStorage Changesets { get; } = new Changesets.ChangesetStorage(
-        eventStore,
-        @namespace,
-        database,
-        options?.Value.Features.ChangesetStorage == true);
+    public IChangesetStorage Changesets { get; } = options?.Value.Features.ChangesetStorage == true
+        ? new Changesets.ChangesetStorage(eventStore, @namespace, database)
+        : new NullChangesetStorage();
 
     /// <inheritdoc/>
     public IIdentityStorage Identities { get; } = new Identities.IdentityStorage(eventStore, @namespace, database);
