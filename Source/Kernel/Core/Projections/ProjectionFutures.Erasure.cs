@@ -77,6 +77,7 @@ public partial class ProjectionFutures
         {
             if (parked.HoldsContent && _clock.GetElapsedTime(started) >= TimeSpan.FromSeconds(5))
             {
+                ContinueErasureCheckAfter(_erasureCheckInterval);
                 return;
             }
 
@@ -91,6 +92,7 @@ public partial class ProjectionFutures
 
         if (page.Length == _options.ReadmitBatchSize)
         {
+            ContinueErasureCheckAfter(_erasureCheckInterval);
             return;
         }
 
