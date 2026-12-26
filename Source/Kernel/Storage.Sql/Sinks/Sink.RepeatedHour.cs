@@ -4,71 +4,80 @@
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
 
 public partial class Sink
 {
-    int _reportedUnknownTimeZone;
-
-    /// <summary>
-    /// Get the time zone of a PostgreSQL session.
-    /// </summary>
-    /// <param name="context">The context using the session.</param>
-    /// <returns>The time zone, or null when it cannot be resolved, which is logged once.</returns>
-    TimeZoneInfo? SessionTimeZone(ReadModelDbContext context)
+    static string SessionTimeZoneName(ReadModelDbContext context)
     {
         // Npgsql keeps the session's time zone up to date from what the server reports, so no query is needed.
         context.Database.OpenConnection();
-        string name;
         try
         {
-            name = ((NpgsqlConnection)context.Database.GetDbConnection()).PostgresParameters["TimeZone"];
+            return ((NpgsqlConnection)context.Database.GetDbConnection()).PostgresParameters["TimeZone"];
         }
         finally
         {
             context.Database.CloseConnection();
         }
+    }
 
-        if (TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone))
+    static bool StoresKeyAsInstant(ReadModelDbContext context, string columnName)
+    {
+        // Do not cache this: a replay started by an old silo may replace the table with the legacy type.
+        var schema = context.Entries.EntityType.GetSchema() ?? context.Model.GetDefaultSchema();
+        var table = context.GetService<ISqlGenerationHelper>().DelimitIdentifier(context.TableName, schema);
+        context.Database.OpenConnection();
+        try
         {
-            return zone;
+            using var command = context.Database.GetDbConnection().CreateCommand();
+            command.Transaction = context.Database.CurrentTransaction?.GetDbTransaction();
+            command.CommandText = """
+                SELECT atttypid = 'pg_catalog.timestamptz'::regtype
+                FROM pg_catalog.pg_attribute
+                WHERE attrelid = pg_catalog.to_regclass(@table) AND attname = @column AND NOT attisdropped
+                """;
+            command.AddName("table", table);
+            command.AddName("column", columnName);
+            return command.ExecuteScalar() is true;
         }
-
-        if (Interlocked.Exchange(ref _reportedUnknownTimeZone, 1) == 0)
+        finally
         {
-            _logger.UnknownSessionTimeZone(_readModelIdentifier.Value, name);
+            context.Database.CloseConnection();
         }
-
-        return null;
     }
 
     /// <summary>
-    /// PostgreSQL stores a date and time key as the local time of the session, so refuse a key whose local time occurs twice.
+    /// Refuse a key that would be ambiguous in a legacy timestamp column.
     /// </summary>
     /// <param name="context">The context the key is used on.</param>
+    /// <param name="keyColumn">The key column of the read model.</param>
     /// <param name="key">The key, as it is given to the database.</param>
-    /// <returns>False when the time zone of the session cannot be resolved, so the key cannot be checked.</returns>
     /// <exception cref="DateTimeKeyInRepeatedHour">The key falls in a repeated hour.</exception>
-    bool CheckRepeatedHour(ReadModelDbContext context, DateTime key)
+    /// <exception cref="DateTimeKeyInUnknownTimeZone">The session time zone cannot be resolved.</exception>
+    void CheckRepeatedHour(ReadModelDbContext context, ProjectedColumn keyColumn, DateTime key)
     {
         if (context.Database.GetDatabaseType() != DatabaseType.PostgreSql)
         {
-            return true;
+            return;
         }
 
-        if (SessionTimeZone(context) is not { } zone)
+        var name = SessionTimeZoneName(context);
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone))
         {
-            return false;
+            if (!StoresKeyAsInstant(context, keyColumn.Name))
+            {
+                throw new DateTimeKeyInUnknownTimeZone(_readModelIdentifier, name);
+            }
         }
-
-        if (zone.IsAmbiguousTime(TimeZoneInfo.ConvertTimeFromUtc(key, zone)))
+        else if (zone.IsAmbiguousTime(TimeZoneInfo.ConvertTimeFromUtc(key, zone)) && !StoresKeyAsInstant(context, keyColumn.Name))
         {
             throw new DateTimeKeyInRepeatedHour(_readModelIdentifier, zone.Id);
         }
-
-        return true;
     }
 
     /// <summary>

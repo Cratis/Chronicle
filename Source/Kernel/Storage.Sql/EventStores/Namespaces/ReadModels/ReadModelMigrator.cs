@@ -428,7 +428,7 @@ public class ReadModelMigrator(
         {
             return databaseType switch
             {
-                DatabaseType.PostgreSql => "TIMESTAMP",
+                DatabaseType.PostgreSql => "TIMESTAMPTZ",
                 DatabaseType.SqlServer => "DATETIME2",
                 _ => "TEXT"
             };

@@ -174,30 +174,69 @@ see [Exact decimal values](../events/schema-representation#exact-decimal-values)
 
 ### DateTime keys and daylight saving on PostgreSQL
 
-PostgreSQL stores a `DateTime` key as the local time of the session's time zone. When clocks go back, one
-hour repeats, so two different instants are stored as the same value. Chronicle therefore refuses a
-`DateTime` key that falls in the repeated hour: the row cannot be written, looked up by its key or removed,
-and a join or child removal that reaches such a row is refused too. The partition fails with an error that
-names the read model and the session time zone. Listing and querying rows keeps working.
+New and replayed PostgreSQL read-model tables store `DateTime` columns as `timestamp with time zone`
+(`timestamptz`). The value is an instant, not a stored time zone or offset. Two keys with the same local
+clock time in a repeated hour stay distinct. Chronicle reads these values as UTC; if you query the table
+directly, PostgreSQL displays them in your session's time zone. SQL Server and SQLite are unchanged.
 
-UTC and other zones without daylight saving are not affected, and neither are SQL Server or SQLite.
+Chronicle does not convert existing `timestamp without time zone` columns. They still hold local times
+in the session time zone used when writing. A legacy `DateTime` key in a repeated hour cannot be written,
+looked up by key, or removed. A join or child removal that reaches such a row also fails before writing.
+The error names the read model and session time zone. Listing rows still works. If a stored key falls
+in an hour skipped by the current session time zone, or Chronicle cannot resolve that zone, it refuses
+to use the legacy key and reports the read model and zone. If a refused key belongs to a waiting child
+event, the event's own change may already have been saved when the partition fails
+([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
 
-Earlier versions could store any `DateTime` key once, but a second write to the same key failed. Outside the
-repeated hour, later writes now work. Inside it, every keyed use is refused, including the first write.
+Replay the read model to move it to `timestamptz`. Old tables already written in UTC can stay as they are
+if their session remains in UTC. Do not just change an existing sink's session time zone: that changes
+how Chronicle interprets the local times already stored. During a rolling upgrade, an old silo using a
+non-UTC session can still refuse repeated-hour keys on `timestamptz` tables, and its joins and child
+removals can fail before writing. That ends once all silos are upgraded.
 
-If the refused key belongs to a waiting child event, the event's own change may already have been saved
-when the partition fails ([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
+#### Converting a read model that cannot be replayed
 
-To use these keys, the session needs a time zone without daylight saving, for example by adding
-`Timezone=UTC` to the sink's PostgreSQL connection string. Do not change only the zone: every `DateTime`
-column in rows already stored, not only the key, holds the local time of the old zone. Replay every read model
-in that database that has a `DateTime` property, so its rows are stored again.
+Use this only if you know which time zone wrote every value in the column. Stop Chronicle and back up
+the table before making changes. PostgreSQL silently chooses an instant for a repeated or missing local
+time. Check each legacy `DateTime` column, including the key, before converting it. This example checks
+`recorded_at` in `public.measurements`, which was written in `Europe/Oslo`. Substitute your table, row
+identifier, column and original time zone.
 
-If a stored key falls in an hour skipped by the current session time zone, Chronicle refuses to use it and
-reports the read model and time zone. If the zone was changed, replay the read model.
+```sql
+WITH local_values AS (
+    SELECT id, recorded_at AS wall_time,
+           recorded_at AT TIME ZONE 'Europe/Oslo' AS nearby_instant
+    FROM public.measurements
+    WHERE isfinite(recorded_at)
+)
+SELECT id, wall_time,
+       CASE matching.instants WHEN 0 THEN 'missing hour' ELSE 'repeated hour' END AS problem
+FROM local_values
+CROSS JOIN LATERAL (
+    SELECT count(DISTINCT candidate) AS instants
+    FROM generate_series(nearby_instant - interval '24 hours',
+                         nearby_instant + interval '24 hours', interval '1 hour') AS samples(sample)
+    CROSS JOIN LATERAL (
+        SELECT (wall_time AT TIME ZONE 'UTC') -
+               ((sample AT TIME ZONE 'Europe/Oslo') - (sample AT TIME ZONE 'UTC')) AS candidate
+    ) AS possible
+    WHERE candidate AT TIME ZONE 'Europe/Oslo' = wall_time
+) AS matching
+WHERE matching.instants <> 1;
+```
 
-If Chronicle cannot resolve the name of the session time zone, it logs a warning and does not refuse any
-key. A second write to the same `DateTime` key then fails with a duplicate key error.
+This check tries the UTC offsets on both sides of a daylight-saving transition. Do not run the conversion
+if the check returns any rows: resolve those values from a trusted source first. With Chronicle still
+stopped, convert each checked column using its original zone, not the current session zone:
+
+```sql
+ALTER TABLE public.measurements
+    ALTER COLUMN recorded_at TYPE timestamptz
+    USING recorded_at AT TIME ZONE 'Europe/Oslo';
+```
+
+The statement takes an exclusive lock and can rewrite the table. Verify the resulting instants before
+restarting Chronicle.
 
 ### Enabling the SQL Sink
 
