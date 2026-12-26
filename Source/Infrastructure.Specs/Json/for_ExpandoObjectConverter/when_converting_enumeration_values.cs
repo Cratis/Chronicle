@@ -13,6 +13,7 @@ public class when_converting_enumeration_values : Specification
     JsonSchema _schema;
     JsonObject _known;
     JsonObject _unknown;
+    JsonObject _asValue;
     ExpandoObject _read;
 
     void Establish()
@@ -37,10 +38,12 @@ public class when_converting_enumeration_values : Specification
         unknown.status = 9;
         _known = _converter.ToJsonObject((ExpandoObject)known, _schema);
         _unknown = _converter.ToJsonObject((ExpandoObject)unknown, _schema);
+        _asValue = _converter.ToJsonObjectWithEnumerationValues((ExpandoObject)known, _schema);
         _read = _converter.ToExpandoObject(new JsonObject { ["status"] = "Verified" }, _schema);
     }
 
     [Fact] void should_write_the_name_of_a_known_value() => _known["status"]!.GetValue<string>().ShouldEqual("Verified");
     [Fact] void should_fall_back_to_the_default_for_an_unknown_value() => _unknown["status"]!.GetValue<string>().ShouldEqual("Unknown");
+    [Fact] void should_write_the_integer_when_the_content_has_to_be_valid_against_the_schema() => _asValue["status"]!.GetValue<int>().ShouldEqual(5);
     [Fact] void should_read_the_value_of_a_name() => ((IDictionary<string, object?>)_read)["status"].ShouldEqual(5);
 }
