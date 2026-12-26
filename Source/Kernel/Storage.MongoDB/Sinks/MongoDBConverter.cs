@@ -40,7 +40,7 @@ public class MongoDBConverter(
     /// <param name="readModel"><see cref="ReadModelDefinition"/> the converter is for.</param>
     /// <param name="logger">The <see cref="ILogger{TCategoryName}"/> for logging.</param>
     /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
-    public MongoDBConverter(
+    internal MongoDBConverter(
         IExpandoObjectConverter expandoObjectConverter,
         ITypeFormats typeFormats,
         ReadModelDefinition readModel,
