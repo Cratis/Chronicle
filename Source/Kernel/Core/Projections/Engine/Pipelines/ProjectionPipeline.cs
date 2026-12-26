@@ -221,7 +221,14 @@ public partial class ProjectionPipeline(
     }
 
     /// <inheritdoc/>
-    public async Task<ProjectionEventContext> Handle(AppendedEvent @event)
+    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, isReplayRetry: false);
+
+    /// <summary>Handles a replay retry without changing the event seen by projection steps and sinks.</summary>
+    /// <param name="event">The event being retried.</param>
+    /// <returns>The handled event context.</returns>
+    internal Task<ProjectionEventContext> HandleReplayRetry(AppendedEvent @event) => Handle(@event, isReplayRetry: true);
+
+    async Task<ProjectionEventContext> Handle(AppendedEvent @event, bool isReplayRetry)
     {
         await EnsureProvenance();
         Interlocked.Increment(ref _activity);
@@ -241,7 +248,7 @@ public partial class ProjectionPipeline(
         {
             try
             {
-                var context = await PerformSteps(@event);
+                var context = await PerformSteps(@event, isReplayRetry);
                 logger.CompletedAllSteps(@event.Context.SequenceNumber);
                 return context;
             }
@@ -271,12 +278,13 @@ public partial class ProjectionPipeline(
         return states;
     }
 
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event)
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, bool isReplayRetry)
     {
         var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
         {
             OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
             GenerationDelivery = projection.GenerationDelivery,
+            IsReplayRetry = isReplayRetry,
         };
 
         foreach (var step in steps)

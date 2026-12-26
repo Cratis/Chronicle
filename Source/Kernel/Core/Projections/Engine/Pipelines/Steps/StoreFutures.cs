@@ -67,7 +67,14 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
             // A replay after a revision defers the same event again under the future already stored for it.
             _futuresTracker.View.DropAttempts(deferred.Event.Context.SequenceNumber);
             var payload = deferred with { EventSequenceId = projection.EventSequenceId };
-            var future = useReferences ? ProjectionFutureReference.From(deferred, projection.EventSequenceId) : payload;
+            if (context.IsReplayRetry)
+            {
+                // Only the future needs the existing replay flag on the grain call and in storage.
+                var @event = payload.Event;
+                payload = payload with { Event = @event with { Context = @event.Context.WithState(@event.Context.ObservationState | EventObservationState.Replay) } };
+            }
+
+            var future = useReferences ? ProjectionFutureReference.From(payload, projection.EventSequenceId) : payload;
             try
             {
                 pending = await Add(projection, future);
@@ -86,13 +93,13 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
             _logger.StoredFuture(future.Id, future.ProjectionId);
         }
 
-        await EnforcePendingCap(projection, pending, context.Event.Context.ObservationState);
+        await EnforcePendingCap(projection, pending, context.IsReplayRetry || context.Event.Context.ObservationState.HasFlag(EventObservationState.Replay));
         return context;
     }
 
-    async Task EnforcePendingCap(IProjection projection, int pending, EventObservationState observationState)
+    async Task EnforcePendingCap(IProjection projection, int pending, bool isReplay)
     {
-        if (observationState.HasFlag(EventObservationState.Replay))
+        if (isReplay)
         {
             return;
         }
