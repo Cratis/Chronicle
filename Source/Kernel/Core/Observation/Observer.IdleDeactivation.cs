@@ -51,7 +51,7 @@ public partial class Observer
         _owedWake is null &&
         !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&
-        !HasQueuedPartitionReplays &&
+        !HasStartablePartitionRepairs &&
         State.CatchingUpPartitions.Count == 0 &&
         _pendingCatchUpAcquisition is null &&
         !Failures.HasFailedPartitions &&

@@ -1,9 +1,13 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Monads;
+using JobError = Cratis.Choreography.Storage.Jobs.JobError;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_replaying_a_partition_again;
 
@@ -14,6 +18,7 @@ public class and_another_partition_advanced_the_cursor : given.an_observer_with_
     static readonly EventType _selectedType = new("selected-type", EventTypeGeneration.First);
     static readonly EventSequenceNumber _lastRead = 44UL;
     readonly List<ReplayObserverPartitionRequest> _starts = [];
+    readonly List<JobId> _jobIds = [];
     EventSequenceNumber _nextBeforeCompletion;
     ReplayObserverPartitionRequest _followUp;
 
@@ -21,7 +26,14 @@ public class and_another_partition_advanced_the_cursor : given.an_observer_with_
     {
         _observer.SetSubscription(subscription with { EventTypes = [event_type, _selectedType] });
         _stateStorage.State = _stateStorage.State with { LastHandledEventSequenceNumber = _lastRead, NextEventSequenceNumber = _lastRead.Next() };
-        _ = _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(Arg.Do<ReplayObserverPartitionRequest>(_starts.Add));
+        _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(Arg.Any<ReplayObserverPartitionRequest>())
+            .Returns(call =>
+            {
+                var id = JobId.New();
+                _starts.Add(call.Arg<ReplayObserverPartitionRequest>());
+                _jobIds.Add(id);
+                return Task.FromResult(Result<JobId, StartJobError>.Success(id));
+            });
         _subscriber.OnNext(_otherPartition, Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>()).Returns(ObserverSubscriberResult.Ok(50UL));
         _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(_lastRead.Next(), Arg.Any<IEnumerable<EventType>>(), _partition).Returns(_lastRead.Next());
     }
@@ -39,7 +51,11 @@ public class and_another_partition_advanced_the_cursor : given.an_observer_with_
         _followUp = _starts[1];
 
         // The selected-type job reads into the live-delivery hold, so it reports coverage only below that hold.
-        await _observer.PartitionReplayed(_partition, EventSequenceNumber.Unavailable, _followUp.HeldBackFrom - 1UL, [], _followUp.OwnershipEpoch);
+        var id = _jobIds[1];
+        var state = new JobStateWithLastHandledEvent { Id = id, Request = _followUp, HandledAllEvents = true };
+        _jobStorage.GetJob(id).Returns(Catch<JobState, JobError>.Success(state));
+        _jobStorage.Read<JobStateWithLastHandledEvent>(id).Returns(Catch<JobStateWithLastHandledEvent, JobError>.Success(state));
+        await _observer.PartitionReplayed(_partition, EventSequenceNumber.Unavailable, _followUp.HeldBackFrom - 1UL, [], _followUp.OwnershipEpoch, id);
     }
 
     [Fact] void should_have_advanced_the_shared_cursor() => _nextBeforeCompletion.ShouldEqual((EventSequenceNumber)51UL);

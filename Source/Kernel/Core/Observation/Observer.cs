@@ -290,6 +290,7 @@ public partial class Observer(
         _unseenRemovalAfter = config.UnseenRemovalAfter > TimeSpan.Zero ? config.UnseenRemovalAfter : Observers.DefaultUnseenRemovalAfter;
         _webhookProbe = State.WebhookProbe;
         RestoreShadowClaims();
+        RestorePartitionRepairs();
         await InitializeAlertState();
         ActivationCheckpoint("initialize alert state", cancellationToken);
         if (!KeyOwnsDefinition)

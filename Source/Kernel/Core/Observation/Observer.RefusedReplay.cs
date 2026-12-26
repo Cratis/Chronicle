@@ -103,6 +103,7 @@ public partial class Observer
                 await QuarantineRefusedPartitionWithoutPosition(partition);
             }
 
+            AbandonRunningPartitionRepair(partition, refused: true);
             if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
 
             State.ReplayingPartitions.Remove(partition);

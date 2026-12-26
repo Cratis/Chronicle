@@ -287,11 +287,9 @@ public class ReplayObserverPartition(
 
     async Task PersistReplayProof()
     {
-        if (!State.AllReadEventsAcknowledged || !Request.ReplaysAllEventTypes) return;
-        if (Request.FromSequenceNumber != EventSequenceNumber.First || Request.ToSequenceNumber != EventSequenceNumber.Max) return;
+        if (!State.HandledAllEvents) return;
 
-        // Persist the step's proof before reporting. If the write fails, the replay still ends but the observer keeps
-        // the failure without stored proof.
+        // A selected or empty replay may not report event types, so its stored result must prove it finished.
         await WriteState();
     }
 

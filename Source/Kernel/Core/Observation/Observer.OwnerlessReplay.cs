@@ -244,7 +244,8 @@ public partial class Observer
         var replayEpoch = new ReplayEpoch(job.Id.Value);
         if (Failures.TryGet(partition, out var failure) && failure.ReplayEpoch == replayEpoch)
         {
-            await StoreFailureThenRemoveOwnerlessReplayHold(partition, failure);
+            await StoreFailureThenRemoveOwnerlessReplayHold(partition, failure,
+                () => SettlePartitionRepairs(partition, request, epoch, job.Id, finished: false));
             return;
         }
 
@@ -330,6 +331,7 @@ public partial class Observer
         }
 
         // A replay asked for while the partition was held takes the hold over.
+        AbandonRunningPartitionRepair(partition);
         if (await StartPendingPartitionReplay(partition, EventSequenceNumber.Unavailable)) return;
         await RemoveOwnerlessReplayHold(partition);
     }
@@ -506,20 +508,23 @@ public partial class Observer
     /// </summary>
     /// <param name="partition">The held partition.</param>
     /// <param name="failure">The failure that takes over from the hold.</param>
+    /// <param name="onFailureStored">Settlement to apply in the same write that removes the hold.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// The repair that counted it may have stopped before it registered the retry or stored the failure.
     /// </remarks>
-    async Task StoreFailureThenRemoveOwnerlessReplayHold(Key partition, Concepts.Observation.FailedPartition failure)
+    async Task StoreFailureThenRemoveOwnerlessReplayHold(Key partition, Concepts.Observation.FailedPartition failure, Action? onFailureStored = null)
     {
         // Only a replay can recover a lost catch-up, so it gets no retry.
         if (CanBeRetried(failure)) await RegisterRetryReminder(failure);
         await failures.WriteStateAsync();
+        onFailureStored?.Invoke();
         await RemoveOwnerlessReplayHold(partition);
     }
 
     async Task RemoveOwnerlessReplayHold(Key partition)
     {
+        AbandonRunningPartitionRepair(partition);
         _failuresCountedForReplays.Remove(partition);
         _countsRemovedForReplay.Remove(partition);
         if (!State.ReplayingPartitions.Remove(partition)) return;

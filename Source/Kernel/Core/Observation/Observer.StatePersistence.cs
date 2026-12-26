@@ -101,6 +101,7 @@ public partial class Observer
             DeliveryFences = DeliveryFenceSnapshot(),
             HeldBackDeliveries = HeldBackSnapshot(),
             DurableSubscription = DurableSubscriptionToWrite(),
+            PartitionRepairs = PartitionRepairsSnapshot(),
             PartitionClaims = shadowClaims.Claims,
             ObserverWideClaim = shadowClaims.Wide,
             OwnershipRevision = shadowClaims.Revision

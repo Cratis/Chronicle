@@ -1,22 +1,35 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Monads;
+using JobError = Cratis.Choreography.Storage.Jobs.JobError;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_replaying_a_partition_again;
 
-public class and_the_active_job_has_buffered_old_content : given.an_observer
+public class and_the_active_job_has_buffered_old_content : given.an_observer_with_subscription_for_specific_event_type
 {
     static readonly Key _partition = "mutated-source";
     readonly List<ReplayObserverPartitionRequest> _starts = [];
+    readonly Dictionary<ReplayObserverPartitionRequest, JobId> _jobIds = [];
     int _storedRevision = 1;
     int _readModelRevision;
     int _startsBeforeRelease;
     int _startsForAnotherPartition;
 
-    void Establish() => _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(Arg.Do<ReplayObserverPartitionRequest>(_starts.Add));
+    void Establish() => _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(Arg.Any<ReplayObserverPartitionRequest>())
+        .Returns(call =>
+        {
+            var request = call.Arg<ReplayObserverPartitionRequest>();
+            var job = JobId.New();
+            _starts.Add(request);
+            _jobIds.Add(request, job);
+            return Task.FromResult(Result<JobId, StartJobError>.Success(job));
+        });
 
     async Task Because()
     {
@@ -51,7 +64,11 @@ public class and_the_active_job_has_buffered_old_content : given.an_observer
     async Task DeliverAndComplete(ReplayObserverPartitionRequest request, int revision)
     {
         _readModelRevision = revision;
-        await _observer.PartitionReplayed(request.Key, EventSequenceNumber.First, EventSequenceNumber.First, [], request.OwnershipEpoch);
+        var id = _jobIds[request];
+        var state = new JobStateWithLastHandledEvent { Id = id, Request = request, HandledAllEvents = true };
+        _jobStorage.GetJob(id).Returns(Catch<JobState, JobError>.Success(state));
+        _jobStorage.Read<JobStateWithLastHandledEvent>(id).Returns(Catch<JobStateWithLastHandledEvent, JobError>.Success(state));
+        await _observer.PartitionReplayed(request.Key, EventSequenceNumber.First, EventSequenceNumber.First, [], request.OwnershipEpoch, id);
     }
 
     [Fact] void should_not_start_another_rebuild_before_the_active_job_releases_ownership() => _startsBeforeRelease.ShouldEqual(1);
