@@ -36,6 +36,7 @@ public class a_partition_replay_proof : Specification
                     Type = new("observer-job"),
                     Status = JobStatus.Running,
                     AllReadEventsAcknowledged = true,
+                    ReadModelReplaced = true,
                     EventTypesRead = [_eventType],
                     FiltersApplied = new ObserverDurableSubscriptionFilters(["audited"], "order", "invoicing")
                 });
@@ -47,7 +48,7 @@ public class a_partition_replay_proof : Specification
         document.Remove("filtersApplied");
         _withoutFilters = Read(document);
 
-        foreach (var name in new[] { "allReadEventsAcknowledged", "eventTypesRead" })
+        foreach (var name in new[] { "allReadEventsAcknowledged", "eventTypesRead", "readModelReplaced" })
         {
             document.Contains(name).ShouldBeTrue();
             document.Remove(name);
@@ -56,6 +57,7 @@ public class a_partition_replay_proof : Specification
     }
 
     [Fact] void should_keep_the_acknowledgement() => _result.AllReadEventsAcknowledged.ShouldBeTrue();
+    [Fact] void should_keep_that_the_read_model_was_replaced() => _result.ReadModelReplaced.ShouldBeTrue();
     [Fact] void should_keep_the_event_types_read() => _result.EventTypesRead.ShouldContainOnly(_eventType);
     [Fact] void should_keep_the_tags_applied() => _result.FiltersApplied!.Tags.ShouldContainOnly("audited");
     [Fact] void should_keep_the_event_source_type_applied() => _result.FiltersApplied!.EventSourceType.ShouldEqual("order");
@@ -63,6 +65,7 @@ public class a_partition_replay_proof : Specification
     [Fact] void should_keep_the_acknowledgement_when_only_the_filters_are_missing() => _withoutFilters.AllReadEventsAcknowledged.ShouldBeTrue();
     [Fact] void should_read_missing_filters_as_not_recorded() => _withoutFilters.FiltersApplied.ShouldBeNull();
     [Fact] void should_read_no_acknowledgement_from_an_older_job() => _older.AllReadEventsAcknowledged.ShouldBeFalse();
+    [Fact] void should_not_read_a_replaced_read_model_from_an_older_job() => _older.ReadModelReplaced.ShouldBeFalse();
     [Fact] void should_read_no_event_types_from_an_older_job() => _older.EventTypesRead.ShouldBeEmpty();
     [Fact] void should_read_no_filters_from_an_older_job() => _older.FiltersApplied.ShouldBeNull();
 

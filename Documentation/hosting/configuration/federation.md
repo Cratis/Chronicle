@@ -136,6 +136,8 @@ The producer and consumer event store names must differ, because an event whose 
 
 ### Configuration and runtime state
 
+Setting and revoking a grant, and binding and unbinding a peer, need administrator rights on the kernel, and that is enforced for every caller whether or not `EnforceAdministratorPolicyForOperations` is set: a grant decides who reads a store's public events and which protected values are released to them. A grant cannot name the System event store.
+
 Configuration bootstraps the same state the commands manage. Runtime state wins: configuration never overwrites an entry that has runtime history, and never brings back one that was removed or revoked. The Workbench shows where each value came from.
 
 ## Operating links
@@ -150,6 +152,7 @@ OpenTelemetry meters `Cratis.Chronicle.Federation` and the kernel meter carry ev
 
 - **A separate listener.** HTTP/2 only, on its own port. Requests to any path outside the federation service are answered with 404, so the Workbench, the API and the client services are unreachable on it. The federation service is in turn refused on every other port.
 - **TLS 1.3 only, with a client certificate required.** A client that offers only older versions never completes the handshake, and every route requires a client certificate, except the two public enrollment routes described in [Hosted federation](#hosted-federation).
+- **Strangers are turned away first.** The handshake accepts any certificate, because identity is decided afterwards. A call to the federation service from a certificate that was never pinned in a grant and does not chain to this kernel's authority is answered `403` before the request is read, so it costs no routing, no lookups and no memory, and a source address that keeps making such calls (more than 30 in a minute) is answered `429` without being looked at. A peer this kernel knows whose grant or policy was revoked is still answered by the service, with the denied answer described below.
 - **Pinned certificates, not a shared authority.** A peer is identified by the SHA-256 hash of its certificate's public key. A certificate issued by the same authority is not enough. With no active grant for a pin, every pull is denied.
 - **Grants are bounded by visibility.** A pull returns only public event types that the grant covers and the consumer asked for.
 - **At-least-once delivery, deduplicated.** The consumer records the origin event store and source sequence number on each inbox event and resumes from the last one after a restart or reconnect, so a redelivered event is not duplicated. Events whose origin is the receiving store are rejected, so two stores consuming each other cannot loop.
@@ -318,7 +321,7 @@ These operations are enforced for every caller: a caller that is neither an admi
 
 ### Renewal
 
-A certificate lasts 14 days by default. After half of its lifetime the kernel renews it over mutual TLS with a new key, and the response can carry an updated endpoint, so the authority can move without re-enrolling customers. The kernel only follows an `https` endpoint, and the new endpoint still has to present a certificate that chains to the pinned authority and names that host, so a moved endpoint cannot be used to reach anything else. A renewed certificate must carry the same identity as the one it replaces, and is refused before it is stored if it does not. A kernel that stopped renewing and let its certificate expire is refused and has to be enrolled again. `Federation:Enrollment:RenewalCheckInterval` (default 1 hour) controls how often the kernel checks.
+A certificate lasts 14 days by default. After half of its lifetime the kernel renews it over mutual TLS with a new key, and the response can carry an updated endpoint, so the authority can move without re-enrolling customers. The kernel only follows an `https` endpoint, and the new endpoint still has to present a certificate that chains to the pinned authority and names that host, so a moved endpoint cannot be used to reach anything else. A renewed certificate must carry the same identity as the one it replaces, and is refused before it is stored if it does not. The authority renews a certificate only for as long as it would admit it: not when the enrollment it descends from was revoked, not when the subject's policy was revoked, and not when a newer instance of the subject has been enrolled since, so an earlier instance cannot renew its way back to the subject's link. A kernel that stopped renewing and let its certificate expire is refused and has to be enrolled again. `Federation:Enrollment:RenewalCheckInterval` (default 1 hour) controls how often the kernel checks.
 
 ### The public enrollment routes
 
