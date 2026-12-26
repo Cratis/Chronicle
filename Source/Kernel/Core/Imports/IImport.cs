@@ -135,8 +135,13 @@ public interface IImport : IGrainWithStringKey
     Task<bool> FailIfStalled();
 
     /// <summary>
-    /// Removes the import and anything left of its staging, when it ended longer ago than the staging retention.
+    /// Removes the import and anything left of its staging, when it ended longer ago than the staging retention without
+    /// starting its commit.
     /// </summary>
+    /// <remarks>
+    /// An import that completed, or that failed once its commit had started, is kept: beginning it again returns it, so the
+    /// events it committed are not appended again.
+    /// </remarks>
     /// <returns>True when it was removed.</returns>
     Task<bool> RemoveIfExpired();
 }
