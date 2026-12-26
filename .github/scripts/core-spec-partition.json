@@ -206,6 +206,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_FailedDelivery.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_FailedPartitionDetails.",
             "weight": 0.0005174992447227868
         },
