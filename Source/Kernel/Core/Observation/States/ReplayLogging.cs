@@ -26,6 +26,9 @@ internal static partial class ReplayLogMessages
 
     [LoggerMessage(LogLevel.Warning, "The handled event counts per partition could not be removed when the replay began. The replay continues, but the counts may include events handled before it")]
     internal static partial void FailedRemovingHandledCounts(this ILogger<Replay> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Could not remove an earlier replay job that the requested replay does not resume. A later replay can resume it")]
+    internal static partial void FailedRemovingSkippedReplayJobs(this ILogger<Replay> logger, Exception exception);
 }
 
 internal static class ReplayScopes

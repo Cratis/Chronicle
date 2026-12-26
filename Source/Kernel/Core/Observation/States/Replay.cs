@@ -29,6 +29,7 @@ public class Replay(
     ILogger<Replay> logger) : BaseObserverState
 {
     bool _startedReplayJob;
+    bool _skippedReplayJob;
 
     /// <inheritdoc/>
     public override ObserverRunningState RunningState => ObserverRunningState.Replaying;
@@ -81,6 +82,7 @@ public class Replay(
         StartRefusal = null;
         FoundReplayForDefinitionChange = false;
         _startedReplayJob = false;
+        _skippedReplayJob = false;
 
         using var scope = logger.BeginReplayScope(state.Identifier, observerKey);
         logger.Entering();
@@ -96,6 +98,11 @@ public class Replay(
             return state;
         }
 
+        if (_skippedReplayJob && _startedReplayJob && LastStartedJobId != JobId.NotSet)
+        {
+            await RemoveSkippedReplayJobs();
+        }
+
         await RemoveHandledCounts(state.Identifier);
 
         // A job already replaying the observer goes on from where it is, so what it reported and is not stored yet still counts.
@@ -108,6 +115,40 @@ public class Replay(
             HandledEventCount = EventCount.Zero,
             HandledEventCountPerEventType = ImmutableDictionary<EventTypeId, EventCount>.Empty
         };
+    }
+
+    bool SkipsForRequestedReplay(Observer? observer, IObserverJobRequest request)
+    {
+        var skips = request is ReplayObserverRequest replay && observer?.PredatesRequestedReplay(replay) == true;
+        _skippedReplayJob |= skips;
+        return skips;
+    }
+
+    /// <summary>
+    /// Removes the stopped jobs a requested replay did not resume, so that a later replay does not resume them either.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Called once the new job is known, as the observer then ignores the cancellation the removed job reports.
+    /// </remarks>
+    async Task RemoveSkippedReplayJobs()
+    {
+        try
+        {
+            var jobs = await jobsManager.GetOutstandingJobsOf<IReplayObserver>();
+            foreach (var job in jobs.Where(job =>
+                job.Status == JobStatus.Stopped &&
+                job.Request is ReplayObserverRequest { OwnershipEpoch: null } request &&
+                request.ObserverKey == observerKey))
+            {
+                await jobsManager.Delete(job.Id);
+            }
+        }
+        catch (Exception exception)
+        {
+            // The new replay has already started, and a job that is left only matters to a later replay.
+            logger.FailedRemovingSkippedReplayJobs(exception);
+        }
     }
 
     async Task RemoveHandledCounts(ObserverId observerId)
@@ -176,7 +217,7 @@ public class Replay(
             0,
             null,
             stampBeforeStart,
-            claims is null ? null : claims.IsObsolete);
+            claims is null ? null : replay => claims.IsObsolete(replay) || SkipsForRequestedReplay(observer, replay));
         if (coveredStarts is not null) observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
         return replayJobId;
     }

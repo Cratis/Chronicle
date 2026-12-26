@@ -32,7 +32,6 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task ReplayCancelled(ulong? ownershipEpoch, JobId jobId)
     {
-        if (_replayJobsDeletedForWaitingReplay.Contains(jobId)) return;
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayCancellationReport)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;

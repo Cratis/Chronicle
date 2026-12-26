@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
@@ -13,11 +12,6 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
-    /// <summary>
-    /// The replay jobs deleted so a waiting replay can not resume them. Their cancellation reports must not end that replay.
-    /// </summary>
-    readonly HashSet<JobId> _replayJobsDeletedForWaitingReplay = [];
-
     /// <inheritdoc/>
     public async Task<ReplayRequestOutcome> RequestReplay()
     {
@@ -54,7 +48,7 @@ public partial class Observer
         }
 
         await using var admission = await AdmitRehearsalObserverStart();
-        if (!await DeleteStoppedReplays() || !await StoreWaitingReplay())
+        if (!await StoreWaitingReplay())
         {
             return ReplayRequestOutcome.Refused;
         }
@@ -71,94 +65,48 @@ public partial class Observer
     }
 
     /// <summary>
-    /// Deletes the stopped replay jobs of this observer, so the waiting replay can not resume from where one of them got to.
+    /// Gets whether a replay job without an ownership epoch is older than a requested replay that has not started yet.
     /// </summary>
-    /// <returns>True when none of them is left to resume; false when that could not be verified.</returns>
+    /// <param name="request">The request of the job.</param>
+    /// <returns>True when resuming the job would skip the events before its checkpoint; false otherwise.</returns>
     /// <remarks>
-    /// The job storage is read, as the jobs manager reports a failed lookup as no jobs, and read again after deleting,
-    /// as a failed delete is not reported either.
+    /// A requested replay is stored as a claim that names no job by <see cref="JobId.NotSet"/>, so this also holds after a
+    /// reactivation. Any other replay claim leaves the job out, and starting the requested replay replaces the claim.
     /// </remarks>
-    async Task<bool> DeleteStoppedReplays()
-    {
-        var stopped = await GetStoppedReplays();
-        if (stopped is null || stopped.Length == 0)
-        {
-            return stopped is not null;
-        }
-
-        foreach (var job in stopped)
-        {
-            _replayJobsDeletedForWaitingReplay.Add(job);
-            await _jobsManager.Delete(job);
-        }
-
-        var listed = await GetStoppedReplays();
-        if (listed is null)
-        {
-            return false;
-        }
-
-        var remaining = listed.Intersect(stopped).ToArray();
-        if (remaining.Length == 0)
-        {
-            return true;
-        }
-
-        _replayJobsDeletedForWaitingReplay.ExceptWith(remaining);
-        logger.RequestedReplayCouldNotDeleteStoppedReplays(_observerId, string.Join(", ", remaining));
-        return false;
-    }
-
-    async Task<JobId[]?> GetStoppedReplays()
-    {
-        var lookup = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetOutstandingJobsOf<IReplayObserver>();
-        if (!lookup.TryGetResult(out var jobs))
-        {
-            if (lookup.TryGetException(out var exception))
-            {
-                logger.RequestedReplayCouldNotReadJobs(exception, _observerId);
-            }
-
-            return null;
-        }
-
-        return [.. jobs
-            .Where(job => job.Status == JobStatus.Stopped && job.Request is ReplayObserverRequest request && request.ObserverKey == _observerKey)
-            .Select(job => job.Id)];
-    }
+    internal bool PredatesRequestedReplay(ReplayObserverRequest request) =>
+        request.OwnershipEpoch is null &&
+        State.IsReplaying &&
+        State.ObserverWideClaim is { Holder: ClaimHolderKind.ObserverReplay } claim &&
+        claim.Job == JobId.NotSet;
 
     async Task<bool> StoreWaitingReplay()
     {
         var wasReplaying = State.IsReplaying;
-        var writes = _persistedStateWrites;
+        var stored = false;
         State = State with { IsReplaying = true };
         InvalidateLagGauge();
 
         try
         {
-            // The new claim makes work started under the earlier one obsolete. Granting it stores the state; without
-            // a grant the state is stored on its own.
-            if (await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverReplay, EventSequenceNumber.First) is null)
-            {
-                await WriteStateAsync();
-            }
+            // The claim is what keeps an earlier job from being resumed, so without it the request does not count as stored.
+            // Another call can have written the state meanwhile. When the observer moved before this write, it can grant no
+            // claims any more.
+            stored = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverReplay, JobId.NotSet, EventSequenceNumber.First) is not null && CanGrantClaims();
         }
         finally
         {
-            // A write can be skipped without failing, for example when ownership was relinquished.
-            if (writes == _persistedStateWrites)
+            if (!stored)
             {
                 State = State with { IsReplaying = wasReplaying };
                 InvalidateLagGauge();
             }
         }
 
-        if (writes != _persistedStateWrites)
+        if (!stored)
         {
-            return true;
+            logger.RequestedReplayWasNotStored(_observerId);
         }
 
-        logger.RequestedReplayWasNotStored(_observerId);
-        return false;
+        return stored;
     }
 }

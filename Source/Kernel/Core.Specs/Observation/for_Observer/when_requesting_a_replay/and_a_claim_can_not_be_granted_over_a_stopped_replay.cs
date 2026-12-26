@@ -17,7 +17,6 @@ public class and_a_claim_can_not_be_granted_over_a_stopped_replay : given.an_uns
 {
     static readonly JobId _stoppedJob = JobId.New();
     ReplayRequestOutcome _outcome;
-    bool _waitingAfterCancellationReport;
 
     async Task Establish()
     {
@@ -39,16 +38,8 @@ public class and_a_claim_can_not_be_granted_over_a_stopped_replay : given.an_uns
         });
     }
 
-    async Task Because()
-    {
-        _outcome = await _observer.RequestReplay();
-        await _observer.ReplayCancelled(1UL, _stoppedJob);
-        _waitingAfterCancellationReport = (await _observer.GetState()).IsReplaying;
-        await Subscribe();
-    }
+    async Task Because() => _outcome = await _observer.RequestReplay();
 
-    [Fact] void should_report_the_replay_as_pending() => _outcome.ShouldEqual(ReplayRequestOutcome.Pending);
-    [Fact] async Task should_delete_the_stopped_replay() => await _jobsManager.Received(1).Delete(_stoppedJob);
-    [Fact] void should_keep_waiting_when_the_deleted_job_reports_its_cancellation() => _waitingAfterCancellationReport.ShouldBeTrue();
-    [Fact] async Task should_not_resume_the_stopped_one() => await _jobsManager.DidNotReceive().Resume(_stoppedJob);
+    [Fact] void should_refuse_the_replay() => _outcome.ShouldEqual(ReplayRequestOutcome.Refused);
+    [Fact] async Task should_keep_the_stopped_replay() => await _jobsManager.DidNotReceive().Delete(_stoppedJob);
 }
