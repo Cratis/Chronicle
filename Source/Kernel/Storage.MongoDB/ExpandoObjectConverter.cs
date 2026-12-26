@@ -26,7 +26,10 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
     /// </summary>
     /// <param name="typeFormats"><see cref="ITypeFormats"/> for mapping type formats in a schema.</param>
     /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> to write times of day in, which is for read models only, never event content.</param>
-    public ExpandoObjectConverter(ITypeFormats typeFormats, TimeOfDayFormat timeOfDayFormat)
+    /// <remarks>
+    /// Not public, because the container would choose it over the primary constructor and cannot create the format.
+    /// </remarks>
+    internal ExpandoObjectConverter(ITypeFormats typeFormats, TimeOfDayFormat timeOfDayFormat)
         : this(typeFormats) => _timeOfDayFormat = timeOfDayFormat;
 
     /// <inheritdoc/>
