@@ -14,7 +14,8 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 public partial class Sink
 {
     // Npgsql reads both PostgreSQL infinity values as unspecified, even from timestamptz columns.
-    static bool IsInfiniteKey(DateTime key) => key == DateTime.MinValue || key == DateTime.MaxValue;
+    static DateTime NormalizeInfiniteKey(DateTime key) =>
+        key == DateTime.MinValue || key == DateTime.MaxValue ? DateTime.SpecifyKind(key, DateTimeKind.Utc) : key;
 
     bool HasPostgreSqlDateTimeKey(ReadModelDbContext context) =>
         context.Database.GetDatabaseType() == DatabaseType.PostgreSql &&
@@ -49,12 +50,8 @@ public partial class Sink
         TimeZoneInfo? zone = null;
         foreach (var row in rows)
         {
-            var key = (DateTime)row[name]!;
-            if (IsInfiniteKey(key))
-            {
-                key = DateTime.SpecifyKind(key, DateTimeKind.Utc);
-            }
-            else if (key.Kind == DateTimeKind.Unspecified)
+            var key = NormalizeInfiniteKey((DateTime)row[name]!);
+            if (key.Kind == DateTimeKind.Unspecified)
             {
                 zone ??= RequireSessionTimeZone(context);
                 if (zone.IsAmbiguousTime(key))
@@ -93,9 +90,8 @@ public partial class Sink
             return stored;
         }
 
-        return IsInfiniteKey(local)
-            ? DateTime.SpecifyKind(local, DateTimeKind.Utc)
-            : StoredLocalKeyToUtc(local, RequireSessionTimeZone(context));
+        var key = NormalizeInfiniteKey(local);
+        return key.Kind == DateTimeKind.Utc ? key : StoredLocalKeyToUtc(key, RequireSessionTimeZone(context));
     }
 
     TimeZoneInfo RequireSessionTimeZone(ReadModelDbContext context)
