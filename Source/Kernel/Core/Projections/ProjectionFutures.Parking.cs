@@ -255,9 +255,6 @@ public partial class ProjectionFutures
         _version++;
     }
 
-    async Task<bool> IsParkedDuplicate(ProjectionFuture future, bool pinned) =>
-        _parkedCount > 0 && (await FindParkedDuplicates(future, pinned)).Length > 0;
-
     async Task<ProjectionFutureId[]> FindParkedDuplicates(ProjectionFuture future, bool pinned)
     {
         if (Persisted is not { } persisted)

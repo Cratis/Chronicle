@@ -213,7 +213,9 @@ public partial class ProjectionFutures(
     {
         EnsureIndexes();
         var isReplay = future.Event.Context.ObservationState.HasFlag(EventObservationState.Replay);
-        var parkedDuplicates = isReplay ? await FindParkedDuplicates(future, pinned) : [];
+        var parkedDuplicates = isReplay || _parkedCount > 0 || IsDuplicate(future, pinned)
+            ? await FindParkedDuplicates(future, pinned)
+            : [];
         if (parkedDuplicates.Any(_byId.ContainsKey))
         {
             // A parking write may have succeeded without this activation seeing it.
@@ -222,7 +224,7 @@ public partial class ProjectionFutures(
 
         var fromPreviousSequence = HeldFromPreviousSequence(future);
         var isPendingDuplicate = IsDuplicate(future, pinned);
-        var isParkedDuplicate = !isPendingDuplicate && !isReplay && await IsParkedDuplicate(future, pinned);
+        var isParkedDuplicate = !isReplay && parkedDuplicates.Length > 0;
         if (!isPendingDuplicate && !isParkedDuplicate)
         {
             // Saving to a parked id would update that row without making it pending.
@@ -230,9 +232,12 @@ public partial class ProjectionFutures(
         }
 
         // Leave the parked copies in storage until there is a pending future, and clean them up on retry too.
-        foreach (var id in parkedDuplicates.Where(id => !_byId.ContainsKey(id)))
+        if (isReplay || isPendingDuplicate)
         {
-            await RemoveParked(id);
+            foreach (var id in parkedDuplicates.Where(id => !_byId.ContainsKey(id)))
+            {
+                await RemoveParked(id);
+            }
         }
 
         // Only after the new future is stored, so that a failure in between leaves both.

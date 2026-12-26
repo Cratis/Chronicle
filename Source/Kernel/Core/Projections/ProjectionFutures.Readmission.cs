@@ -60,6 +60,7 @@ public partial class ProjectionFutures
 
     async Task<Readmission> StartReadmission(int max, EventSequenceId current)
     {
+        EnsureIndexes();
         await RefreshParkedCount();
         var room = IsParkingActive ? _options.PendingCap - State.Futures.Count : int.MaxValue;
         return new(current, Math.Min(Math.Min(max, _options.ReadmitBatchSize), room), _options.ReadmitBatchSize, new(_clock));
@@ -126,6 +127,19 @@ public partial class ProjectionFutures
     async Task<ReadmissionCheck> Check(ParkedProjectionFuture parked, Readmission readmission)
     {
         var future = parked.Future;
+        if (_byId.ContainsKey(future.Id))
+        {
+            // A stale pending index entry for this parked row is not a second, durable copy.
+            await ReconcileFutures();
+        }
+
+        if (parked.Reason != ParkReason.SubjectErased && HasPendingCopy(future))
+        {
+            await RemoveParked(future.Id);
+            readmission.Skipped++;
+            return ReadmissionCheck.Removed;
+        }
+
         if (!future.IsReference && parked.Reason != ParkReason.SubjectErased)
         {
             if (!readmission.TryTakeExamination())
@@ -152,6 +166,15 @@ public partial class ProjectionFutures
 
         readmission.Admitted.Add(future);
         return ReadmissionCheck.Admitted;
+    }
+
+    bool HasPendingCopy(ProjectionFuture parked)
+    {
+        var context = parked.Event.Context;
+        var identity = new ParkedFutureReference(parked.Id, context.EventType, parked.EventSequenceId, parked.IsReference, context.EventSourceId);
+        // Readmission does not know the projection's generation delivery mode. Different pinned generations can both be pending.
+        return _bySequenceNumber.TryGetValue(context.SequenceNumber, out var pending) &&
+            pending.Exists(future => future.Event.Context.EventType == context.EventType && IsParkedEvent(identity, future));
     }
 
     async Task<(ProjectionFuture? Reference, bool IsRemoved)> ReplaceContent(ProjectionFuture future, Readmission readmission)
