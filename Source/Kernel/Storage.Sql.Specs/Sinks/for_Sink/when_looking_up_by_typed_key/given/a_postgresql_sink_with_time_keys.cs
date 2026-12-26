@@ -30,6 +30,8 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
     protected ISink _sink;
     protected SqlCommandCapture _capture = new();
 
+    protected IPostgreSqlDateTimeColumnGate DateTimeColumnGate { get; set; } = ReachedGate();
+
     protected static DateTime At(string instant) => DateTimeOffset.Parse(instant, CultureInfo.InvariantCulture).UtcDateTime;
 
     protected static Key KeyFor(DateTime instant) => new(instant, ArrayIndexers.NoIndexers);
@@ -51,19 +53,8 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
 
     protected static ChildRemovedFromAll RemoveChild(string id) => new("children", "id", id, ArrayIndexers.NoIndexers);
 
-    protected async Task Arrange(
-        string? zone,
-        string connectionOptions = "",
-        ILogger<SqlSink>? logger = null,
-        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[]? interceptors = null,
-        IPostgreSqlDateTimeColumnGate? dateTimeColumnGate = null)
+    protected async Task Arrange(string? zone, string connectionOptions = "", ILogger<SqlSink>? logger = null, Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[]? interceptors = null)
     {
-        if (dateTimeColumnGate is null)
-        {
-            dateTimeColumnGate = Substitute.For<IPostgreSqlDateTimeColumnGate>();
-            dateTimeColumnGate.IsReached().Returns(true);
-        }
-
         var definition = new ReadModelDefinition(
             "time-keys",
             "time_keys",
@@ -79,7 +70,7 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
         {
             Fixture = fixture,
             ConnectionOptions = connectionOptions,
-            DateTimeColumnGate = dateTimeColumnGate,
+            DateTimeColumnGate = DateTimeColumnGate,
             Logger = logger ?? Substitute.For<ILogger<SqlSink>>(),
             Interceptors = interceptors ?? [_capture]
         };
@@ -101,6 +92,13 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
         await Execute($"DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET timezone = %L', current_database(), '{zone}'); END $$");
         await using var connection = new NpgsqlConnection(_harness.ConnectionString);
         NpgsqlConnection.ClearPool(connection);
+    }
+
+    static IPostgreSqlDateTimeColumnGate ReachedGate()
+    {
+        var gate = Substitute.For<IPostgreSqlDateTimeColumnGate>();
+        gate.IsReached().Returns(true);
+        return gate;
     }
 
     static JsonSchema Schema() => JsonSchema.FromJson(
