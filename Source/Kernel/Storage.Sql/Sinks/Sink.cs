@@ -429,6 +429,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task BeginReplay(ReplayContext context)
     {
+        Volatile.Write(ref _claimsReadyTable, null);
+
         await EnsureReplayEntryIsOwned();
 
         // Replay writes go to a shadow table (replay-{tableName}); the primary table is left
@@ -446,6 +448,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <exception cref="ReplayTableIsMissing">The replay table of a long container name does not exist.</exception>
     public async Task ResumeReplay(ReplayContext context)
     {
+        Volatile.Write(ref _claimsReadyTable, null);
+
         await EnsureReplayEntryIsOwned();
 
         // Re-enter replay mode after an interruption without wiping the replay table — it
@@ -469,6 +473,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <exception cref="ReplayTableIsMissing">The replay table of a long container name does not exist.</exception>
     public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
     {
+        Volatile.Write(ref _claimsReadyTable, null);
+
         ReadModelDefinition[] registered;
         try
         {
@@ -517,12 +523,18 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task LeaveReplay()
     {
+        Volatile.Write(ref _claimsReadyTable, null);
+
         _replayingTables.End(_eventStoreName, _namespace, _tableName);
         await EndBulk();
     }
 
     /// <inheritdoc/>
-    public Task Remove(ReadModelContainerName containerName) => RemoveContainer(containerName, refuseReplayBackup: false);
+    public Task Remove(ReadModelContainerName containerName)
+    {
+        Volatile.Write(ref _claimsReadyTable, null);
+        return RemoveContainer(containerName, refuseReplayBackup: false);
+    }
 
     /// <inheritdoc/>
     public Task RemoveForRehearsalDiscard(ReadModelContainerName containerName) => RemoveContainer(containerName, refuseReplayBackup: true);

@@ -6,6 +6,7 @@ using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Arc.EntityFrameworkCore.Json;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.Schema;
 using Microsoft.Data.SqlClient;
@@ -52,6 +53,47 @@ public class ReadModelMigrator(
 
         await tableMigrator.EnsureTableMigrated(tableName, context, CreateTable);
         await EnsureMissingColumnsAdded(tableName, context);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> EnsureSinkClaims(ReadModelDbContext context)
+    {
+        if (Sinks.SinkClaimsColumn.Collides(context))
+        {
+            return false;
+        }
+
+        var column = new Sinks.SinkClaimsColumn(context);
+        if (await column.Exists())
+        {
+            return true;
+        }
+
+        if (SinkCycleReceiptSchema.IsVerify(context))
+        {
+            return false;
+        }
+
+        await DatabaseSchemaLock.Run(context, async () =>
+        {
+            if (await column.Exists())
+            {
+                return;
+            }
+
+            try
+            {
+                await column.Add();
+            }
+            catch (Exception exception) when (IsDuplicateColumn(exception))
+            {
+                if (!await column.Exists())
+                {
+                    throw;
+                }
+            }
+        }, _telemetry);
+        return true;
     }
 
     /// <inheritdoc/>
@@ -311,6 +353,18 @@ public class ReadModelMigrator(
         };
 
         createTable.Columns.AddRange(BuildColumnOperations(context, tableName));
+        if (ReplayContainerNames.HasReservedPrefix(tableName) && !Sinks.SinkClaimsColumn.Collides(context))
+        {
+            createTable.Columns.Add(new AddColumnOperation
+            {
+                Name = SinkClaims.Column,
+                Table = tableName,
+                ClrType = typeof(string),
+                ColumnType = Sinks.SinkClaimsColumn.StoreType(databaseType),
+                IsNullable = true
+            });
+        }
+
         var key = context.Columns.FirstOrDefault(column => column.IsKey);
 
         if (key is not null)
