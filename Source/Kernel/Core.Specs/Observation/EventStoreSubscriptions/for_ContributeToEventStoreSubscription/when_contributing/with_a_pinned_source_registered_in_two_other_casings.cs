@@ -21,6 +21,8 @@ public class with_a_pinned_source_registered_in_two_other_casings : a_service_su
 
     [Fact] void should_not_blame_the_event_type() => (_error is null or EventTypeGenerationNotRegisteredForObserver).ShouldBeFalse();
     [Fact] void should_name_the_written_source() => _error.Message.ShouldContain("'orders'");
+    [Fact] void should_say_that_several_casings_are_registered() => _error.Message.ShouldContain("more than one is registered under the same name in another casing");
     [Fact] void should_not_disclose_the_registered_names() => (_error.Message.Contains("Orders") || _error.Message.Contains("ORDERS")).ShouldBeFalse();
     [Fact] void should_not_register_the_written_name() => _storage.DidNotReceive().GetEventStore(WrittenSource);
+    [Fact] void should_not_append_any_contribution() => _eventSequence.ReceivedCalls().ShouldBeEmpty();
 }
