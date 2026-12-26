@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 
 namespace Cratis.Chronicle.ReadModels;
@@ -22,8 +23,8 @@ internal static class ReadModelSubjects
     /// <param name="state">The folded state.</param>
     /// <param name="changes">The event's changes.</param>
     /// <param name="event">The contributing event.</param>
-    /// <param name="pathKeys">Whether to key nested changes by their path up to the first array.</param>
-    public static void TrackChanges(ExpandoObject state, IEnumerable<Change> changes, AppendedEvent @event, bool pathKeys = false)
+    /// <param name="pathKeySchema">The schema of the read model, used to key nested changes by their path; null to key them by their top-level property.</param>
+    public static void TrackChanges(ExpandoObject state, IEnumerable<Change> changes, AppendedEvent @event, JsonSchema? pathKeySchema = null)
     {
         if (@event.Context.Subject?.IsSet != true && !@event.Context.EventSourceId.IsSpecified)
         {
@@ -82,13 +83,13 @@ internal static class ReadModelSubjects
                 return;
             }
 
-            var key = pathKeys ? ReadModelSubjectPath.From(path) : property;
-            if (pathKeys && key.Length == 0)
+            var key = pathKeySchema is null ? property : ReadModelSubjectPath.From(path, pathKeySchema);
+            if (key.Length == 0)
             {
                 return;
             }
 
-            if (pathKeys)
+            if (pathKeySchema is not null)
             {
                 foreach (var replaced in subjects.Keys.Where(candidate => ReadModelSubjectPath.IsInside(key, candidate)).ToArray())
                 {
@@ -96,7 +97,7 @@ internal static class ReadModelSubjects
                 }
             }
 
-            var separator = pathKeys ? key.LastIndexOf(ReadModelSubjectPath.Separator) : -1;
+            var separator = pathKeySchema is not null ? key.LastIndexOf(ReadModelSubjectPath.Separator) : -1;
             var inheritedOwner = separator < 0 ? defaultSubject : ReadModelSubjectPath.OwnerOf(key[..separator], subjects, defaultSubject);
             if (owner == inheritedOwner)
             {

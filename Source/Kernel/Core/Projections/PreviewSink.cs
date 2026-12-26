@@ -12,7 +12,7 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
-using Cratis.Chronicle.Releases;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
@@ -24,7 +24,7 @@ namespace Cratis.Chronicle.Projections;
 /// without persisting them, such as for a preview.
 /// </summary>
 /// <param name="identifierProperty">The identifier property from the root read model schema.</param>
-/// <param name="clusterReleases">The cluster releases used to decide whether a fold can record nested subject keys.</param>
+/// <param name="getPathKeySchema">Gets the read model schema used to record nested subject keys, or null while they cannot be recorded.</param>
 /// <remarks>
 /// Key resolution asks the sink where an event belongs: which root holds a child that a join event refers to,
 /// and whether a keyed update targets a child that already exists. A saved projection answers from what it has
@@ -32,7 +32,7 @@ namespace Cratis.Chronicle.Projections;
 /// becomes a read model of its own and an update to an existing child cannot find it (Cratis/Chronicle#4727).
 /// The sink never writes: the caller decides what to keep through <see cref="Set"/> and <see cref="Remove(string)"/>.
 /// </remarks>
-internal sealed class PreviewSink(PropertyPath identifierProperty, IClusterReleases? clusterReleases = null) : ISink
+internal sealed class PreviewSink(PropertyPath identifierProperty, Func<JsonSchema?>? getPathKeySchema = null) : ISink
 {
     readonly Dictionary<string, PreviewReadModel> _readModels = [];
 
@@ -278,7 +278,7 @@ internal sealed class PreviewSink(PropertyPath identifierProperty, IClusterRelea
     void ApplyJoin(PreviewReadModel readModel, Joined joined, AppendedEvent @event)
     {
         var state = InMemoryChanges.Apply(new Key(readModel.KeyValue, joined.ArrayIndexers), joined.Changes, readModel.State);
-        ReadModelSubjects.TrackChanges(state, joined.Changes, @event, NestedReadModelSubjectsFloor.IsReached(clusterReleases));
+        ReadModelSubjects.TrackChanges(state, joined.Changes, @event, getPathKeySchema?.Invoke());
         Set(readModel.KeyValue, state, @event.Context.SequenceNumber);
     }
 

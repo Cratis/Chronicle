@@ -24,6 +24,7 @@ using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Recommendations;
 using Cratis.Chronicle.Releases;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Sinks;
@@ -402,7 +403,7 @@ public class Projection(
                     state = InMemoryChanges.Apply(key, changeset.Changes, state);
                 }
 
-                ReadModelSubjects.TrackChanges(state, changeset.Changes, @event, NestedReadModelSubjectsFloor.IsReached(clusterReleases));
+                ReadModelSubjects.TrackChanges(state, changeset.Changes, @event, PathKeySchemaFor(projection));
                 lastKey = key;
             }
 
@@ -425,7 +426,7 @@ public class Projection(
         var eventSequenceStorage = storage.GetEventStore(projectionKey.EventStore).GetNamespace(eventStoreNamespace).GetEventSequence(State.EventSequenceId);
         var projection = await GetOrCreateProjectionForNamespace(eventStoreNamespace);
         events = projection.ForProjection(await projection.ReleaseToPins(events));
-        var sink = new PreviewSink(projection.IdentifiedByProperty ?? new PropertyPath(_identifierPropertyName), clusterReleases);
+        var sink = new PreviewSink(projection.IdentifiedByProperty ?? new PropertyPath(_identifierPropertyName), () => PathKeySchemaFor(projection));
         var initialize = new SetInitialState(sink, NullLogger<SetInitialState>.Instance);
         var result = initialState.Exists ? initialState with { Model = initialState.Model.Clone() } : SingleReadModelProjectionState.Empty;
 
@@ -477,7 +478,7 @@ public class Projection(
             ((IDictionary<string, object?>)model)[_identifierPropertyName] = context.Key.Value.ToString();
         }
 
-        ReadModelSubjects.TrackChanges(model, changeset.Changes, context.Event, NestedReadModelSubjectsFloor.IsReached(clusterReleases));
+        ReadModelSubjects.TrackChanges(model, changeset.Changes, context.Event, PathKeySchemaFor(projection));
         var isInitialized = state.IsInitialized || CreatesInstance(projection, context) ||
             ProjectionInitialization.CanInitializeFromChildren(projection, context);
         return new(model, true, isInitialized);
@@ -515,7 +516,7 @@ public class Projection(
     async Task<PreviewSink> ProjectInMemory(EngineProjection projection, IEventSequenceStorage eventSequenceStorage, IEnumerable<AppendedEvent> events)
     {
         events = projection.ForProjection(await projection.ReleaseToPins(events));
-        var sink = new PreviewSink(projection.IdentifiedByProperty ?? new PropertyPath(_identifierPropertyName), clusterReleases);
+        var sink = new PreviewSink(projection.IdentifiedByProperty ?? new PropertyPath(_identifierPropertyName), () => PathKeySchemaFor(projection));
         var initialize = new SetInitialState(sink, NullLogger<SetInitialState>.Instance);
         var projectionEvents = new InMemoryProjectionEvents(
             projection,
@@ -571,8 +572,11 @@ public class Projection(
             sink.Set(keyValue, state, @event.Context.SequenceNumber);
         }
 
-        ReadModelSubjects.TrackChanges(state, changes, @event, NestedReadModelSubjectsFloor.IsReached(clusterReleases));
+        ReadModelSubjects.TrackChanges(state, changes, @event, PathKeySchemaFor(projection));
     }
+
+    JsonSchema? PathKeySchemaFor(EngineProjection projection) =>
+        NestedReadModelSubjectsFloor.IsReached(clusterReleases) ? projection.TargetReadModelSchema : null;
 
     async Task HandleEventFor(EngineProjection projection, ProjectionEventContext context, ISink sink, IEventSequenceStorage eventSequenceStorage)
     {

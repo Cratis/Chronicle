@@ -57,6 +57,30 @@ internal static class ReadModelSubjectPath
     }
 
     /// <summary>
+    /// Gets the key under which the owner of a written property is looked up.
+    /// </summary>
+    /// <remarks>
+    /// A write can reach inside a value that is protected as a whole, such as a recursive type. That value has one owner, so the key is
+    /// the path of the value.
+    /// </remarks>
+    /// <param name="propertyPath">The path of the property.</param>
+    /// <param name="schema">The schema of the read model.</param>
+    /// <returns>The key, no deeper than the protected value the property is inside.</returns>
+    public static string From(PropertyPath propertyPath, JsonSchema schema)
+    {
+        var key = From(propertyPath);
+        if (!IsNested(key))
+        {
+            return key;
+        }
+
+        var rootProperty = propertyPath.Segments.First().Value;
+        return schema.GetFlattenedPropertiesByExactName().TryGetValue(rootProperty, out var rootSchema)
+            ? GetProtectedPaths(rootProperty, rootSchema).FirstOrDefault(path => Contains(path, key)) ?? key
+            : key;
+    }
+
+    /// <summary>
     /// Gets whether a key addresses a property or anything inside it.
     /// </summary>
     /// <param name="path">The key of the property.</param>
