@@ -36,11 +36,9 @@ public partial class Sink
         {
             using var command = context.Database.GetDbConnection().CreateCommand();
             command.Transaction = context.Database.CurrentTransaction?.GetDbTransaction();
-            command.CommandText = """
-                SELECT atttypid = 'pg_catalog.timestamptz'::regtype
-                FROM pg_catalog.pg_attribute
-                WHERE attrelid = pg_catalog.to_regclass(@table) AND attname = @column AND NOT attisdropped
-                """;
+            command.CommandText = "SELECT atttypid = 'pg_catalog.timestamptz'::regtype " +
+                "FROM pg_catalog.pg_attribute " +
+                "WHERE attrelid = pg_catalog.to_regclass(@table) AND attname = @column AND NOT attisdropped";
             command.AddName("table", table);
             command.AddName("column", columnName);
             return command.ExecuteScalar() is true;

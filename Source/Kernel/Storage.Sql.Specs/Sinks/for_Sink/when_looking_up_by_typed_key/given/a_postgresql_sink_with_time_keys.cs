@@ -79,18 +79,10 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
     }
 
     protected Task CreateLegacyTable() => Execute(
-        """
-        CREATE TABLE time_keys (
-            id timestamp without time zone PRIMARY KEY,
-            "joinId" text,
-            count integer,
-            at timestamp without time zone,
-            amount numeric,
-            children jsonb,
-            "__lastHandledEventSequenceNumber" bigint,
-            __initialized boolean NOT NULL DEFAULT TRUE
-        )
-        """);
+        "CREATE TABLE time_keys (" +
+        "id timestamp without time zone PRIMARY KEY, \"joinId\" text, count integer, " +
+        "at timestamp without time zone, amount numeric, children jsonb, " +
+        "\"__lastHandledEventSequenceNumber\" bigint, __initialized boolean NOT NULL DEFAULT TRUE)");
 
     protected async Task SetDatabaseTimeZone(string zone)
     {
