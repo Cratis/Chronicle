@@ -255,6 +255,7 @@ public partial class HandleEventsForPartition
         if (!await ReportFromWork(handled)) return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
         progress.LastHandled = handled;
         await ReportHandledEvents(plan.State.Partition, rebuild.Counts, handled, cancellationToken);
+        progress.ReadModelReplaced = true;
         return BatchOutcome.Continue;
     }
 
@@ -267,6 +268,7 @@ public partial class HandleEventsForPartition
             return FailRebuild(progress, "The stored read model covers later events than the replay");
         }
 
+        progress.ReadModelReplaced = true;
         if (position.Outcome != LastHandledPositionOutcome.NoRow) await NotifyRemoved(plan.State.ObserverKey, partition, bound);
         return BatchOutcome.Continue;
     }
