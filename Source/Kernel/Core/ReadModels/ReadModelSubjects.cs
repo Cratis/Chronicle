@@ -22,7 +22,8 @@ internal static class ReadModelSubjects
     /// <param name="state">The folded state.</param>
     /// <param name="changes">The event's changes.</param>
     /// <param name="event">The contributing event.</param>
-    public static void TrackChanges(ExpandoObject state, IEnumerable<Change> changes, AppendedEvent @event)
+    /// <param name="pathKeys">Whether to key nested changes by their path up to the first array.</param>
+    public static void TrackChanges(ExpandoObject state, IEnumerable<Change> changes, AppendedEvent @event, bool pathKeys = false)
     {
         if (@event.Context.Subject?.IsSet != true && !@event.Context.EventSourceId.IsSpecified)
         {
@@ -81,13 +82,29 @@ internal static class ReadModelSubjects
                 return;
             }
 
-            if (owner == defaultSubject)
+            var key = pathKeys ? ReadModelSubjectPath.From(path) : property;
+            if (pathKeys && key.Length == 0)
             {
-                subjects.Remove(property);
+                return;
+            }
+
+            if (pathKeys)
+            {
+                foreach (var replaced in subjects.Keys.Where(candidate => ReadModelSubjectPath.IsInside(key, candidate)).ToArray())
+                {
+                    subjects.Remove(replaced);
+                }
+            }
+
+            var separator = pathKeys ? key.LastIndexOf(ReadModelSubjectPath.Separator) : -1;
+            var inheritedOwner = separator < 0 ? defaultSubject : ReadModelSubjectPath.OwnerOf(key[..separator], subjects, defaultSubject);
+            if (owner == inheritedOwner)
+            {
+                subjects.Remove(key);
             }
             else
             {
-                subjects[property] = owner;
+                subjects[key] = owner;
             }
         }
     }
@@ -116,7 +133,7 @@ internal static class ReadModelSubjects
     /// Read a subject map from a stored document value.
     /// </summary>
     /// <param name="value">The stored value.</param>
-    /// <returns>The subject keyed by top-level read model property.</returns>
+    /// <returns>The subject keyed by read model property path.</returns>
     public static Dictionary<string, string> From(object? value)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);

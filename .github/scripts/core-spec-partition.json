@@ -854,6 +854,14 @@
             "weight": 0.0005433742069589261
         },
         {
+            "prefix": "Cratis.Chronicle.ReadModels.for_ReadModelSubjectPath.",
+            "weight": 0.0005174992447227868
+        },
+        {
+            "prefix": "Cratis.Chronicle.ReadModels.for_ReadModelSubjects.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.ReadModels.for_ReadModelsCompliance.",
             "weight": 0.15908961367268637
         },

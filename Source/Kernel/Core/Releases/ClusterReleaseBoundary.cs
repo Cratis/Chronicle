@@ -96,6 +96,7 @@ public static class ClusterReleaseBoundary
     /// empty. Path keys are therefore introduced only while every silo runs a release at or after this one; the releases can differ.
     /// The lowest prerelease of 19.277.0 is used, so that the prerelease images continuous integration builds before the release also
     /// reach it.
+    /// If this misses 19.277.0, move the boundary to the minor release that first ships it.
     /// </remarks>
     public static readonly SemanticVersion NestedReadModelSubjects = new(19, 277, 0, "0");
 
