@@ -225,22 +225,22 @@ public partial class EventSequence
             .ToArray();
         foreach (var observer in observers)
         {
-            _ = AskForReplay(GrainFactory.GetGrain<IObserver>(new ObserverKey(observer.Identifier, _eventSequenceKey.EventStore, scoped, EventSequenceId.Log)), scoped);
+            _ = AskForReplay(GrainFactory.GetGrain<IObserver>(new ObserverKey(observer.Identifier, _eventSequenceKey.EventStore, scoped, EventSequenceId.Log)), observer.Identifier, scoped);
         }
     }
 
-    async Task AskForReplay(IObserver observer, EventStoreNamespaceName scoped)
+    async Task AskForReplay(IObserver observer, ObserverId observerId, EventStoreNamespaceName scoped)
     {
         try
         {
             if (await observer.RequestReplay() == ReplayRequestOutcome.Refused)
             {
-                logger.ReplayRefusedAfterChange(scoped);
+                logger.ReplayRefusedAfterChange(observerId, scoped);
             }
         }
         catch (Exception exception)
         {
-            logger.FailedReplayingAfterChange(exception, scoped);
+            logger.FailedReplayingAfterChange(exception, observerId, scoped);
         }
     }
 }

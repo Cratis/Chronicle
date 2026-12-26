@@ -542,6 +542,15 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Information, "The requested replay is stored and waits to start (subscribed: {Subscribed}, quarantined: {Quarantined})")]
     internal static partial void RequestedReplayIsWaiting(this ILogger<Observer> logger, bool subscribed, bool quarantined);
+
+    [LoggerMessage(LogLevel.Warning, "The requested replay of observer {ObserverId} is refused: its replay jobs could not be read")]
+    internal static partial void RequestedReplayCouldNotReadJobs(this ILogger<Observer> logger, Exception exception, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "The requested replay of observer {ObserverId} is refused: stopped replay jobs {Jobs} could not be deleted")]
+    internal static partial void RequestedReplayCouldNotDeleteStoppedReplays(this ILogger<Observer> logger, ObserverId observerId, string jobs);
+
+    [LoggerMessage(LogLevel.Warning, "The requested replay of observer {ObserverId} is refused: it could not be stored")]
+    internal static partial void RequestedReplayWasNotStored(this ILogger<Observer> logger, ObserverId observerId);
 }
 
 internal static class ObserverScopes
