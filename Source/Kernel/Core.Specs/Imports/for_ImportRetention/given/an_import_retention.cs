@@ -68,6 +68,8 @@ public class an_import_retention : Specification
     /// <summary>
     /// Creates an activation of the real import grain, holding what storage holds now.
     /// </summary>
+    /// <param name="id">The identifier of the import.</param>
+    /// <returns>The activated import grain.</returns>
     protected async Task<Import> Activate(ImportId id)
     {
         var grainState = new ImportGrainState { Record = await _imports.Get(id) };
