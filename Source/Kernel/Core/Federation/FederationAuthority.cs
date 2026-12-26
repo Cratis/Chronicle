@@ -154,8 +154,20 @@ public class FederationAuthority(
                 return FederationIssuance.Rejected;
             }
 
+            // A certificate is renewed only for as long as it would be admitted. The enrollment it descends from may have been revoked without
+            // the certificate being marked, the subject's policy may be revoked for good, and a newer instance of the subject may have been
+            // enrolled since: renewing then would hand the older instance a certificate newer than the current one, and with it the subject's link.
+            var certificates = await registry.GetIssuedCertificates();
+            if ((await registry.FindEnrollment(issued.EnrollmentId))?.Revoked != false
+                || (await registry.FindPolicy(issued.Subject))?.Status == FederationPolicyStatus.Revoked
+                || certificates.Any(_ => _.Subject == issued.Subject && _.Identity != issued.Identity && !_.Revoked && _.NotAfter > now && IsNewerThan(_, issued)))
+            {
+                logger.RenewalRefused();
+                return FederationIssuance.Rejected;
+            }
+
             var requestKey = FederationCertificateAuthority.RequestKey(certificateRequest);
-            var all = (await registry.GetIssuedCertificates()).Where(_ => _.Identity == issued.Identity && _.Serial != issued.Serial).ToList();
+            var all = certificates.Where(_ => _.Identity == issued.Identity && _.Serial != issued.Serial).ToList();
             var live = all.Where(_ => !_.Revoked).ToList();
             if (await ResolveRenewalRetry(issued, requestKey, all, authority, now) is { } retry)
             {
