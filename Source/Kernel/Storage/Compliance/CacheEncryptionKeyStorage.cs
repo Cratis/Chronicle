@@ -237,7 +237,7 @@ public class CacheEncryptionKeyStorage(
 
     /// <inheritdoc/>
     public Task<EncryptionKeyAtRevision?> TryGetLatestFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
-        LoadLatest(eventStore, eventStoreNamespace, identifier, rememberAbsence: true);
+        LoadLatest(eventStore, eventStoreNamespace, identifier, isAhead: false);
 
     /// <inheritdoc/>
     public async Task<EncryptionKeyAtRevision?> TryGetAtRevisionFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyRevision revision)
@@ -430,10 +430,11 @@ public class CacheEncryptionKeyStorage(
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// A missing key is not remembered. It may be created on another silo right after this, and a value written with it
-    /// must not be treated as unreadable because of a load that nobody needed.
+    /// must not be treated as unreadable because of a load that nobody needed. For the same reason, a key that an
+    /// ordinary load has cached in the meantime is kept.
     /// </remarks>
     internal Task LoadLatestAhead(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
-        LoadLatest(eventStore, eventStoreNamespace, identifier, rememberAbsence: false);
+        LoadLatest(eventStore, eventStoreNamespace, identifier, isAhead: true);
 
     static bool IsLatest(EncryptionKeyRevision? revision) => revision is null || revision == EncryptionKeyRevision.Latest;
 
@@ -445,7 +446,7 @@ public class CacheEncryptionKeyStorage(
         }
     }
 
-    async Task<EncryptionKeyAtRevision?> LoadLatest(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, bool rememberAbsence)
+    async Task<EncryptionKeyAtRevision?> LoadLatest(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, bool isAhead)
     {
         var scope = new KeyScope(eventStore, eventStoreNamespace, identifier);
         var cacheKey = new Key(scope, EncryptionKeyRevision.Latest);
@@ -473,16 +474,17 @@ public class CacheEncryptionKeyStorage(
             {
                 if (pair is not null)
                 {
-                    CachePair(scope, pair);
+                    // An ordinary load may have finished first with a newer key that another silo created.
+                    if (!isAhead || !_latestPairs.TryGetValue(scope, out _)) CachePair(scope, pair);
                 }
-                else if (rememberAbsence)
+                else if (!isAhead)
                 {
                     RememberAbsent(cacheKey);
                 }
             }
         }
 
-        return generation == GenerationForRead(scope) ? pair : await LoadLatest(eventStore, eventStoreNamespace, identifier, rememberAbsence);
+        return generation == GenerationForRead(scope) ? pair : await LoadLatest(eventStore, eventStoreNamespace, identifier, isAhead);
     }
 
     async Task Mutate(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, Func<Task> mutation)

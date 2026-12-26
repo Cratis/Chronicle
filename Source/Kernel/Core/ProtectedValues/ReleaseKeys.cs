@@ -364,12 +364,13 @@ public static class ReleaseKeys
         {
             try
             {
-                await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                // Storage is called from here, so stay on the scheduler of the grain that asked for the release.
+                await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
                 if (!read.IsCompletedSuccessfully || key.Storage is not CacheEncryptionKeyStorage cache || !MayLoadKeyEarly(early, await read)) return;
 
                 // Without a cache directly in front of the store, nothing would keep the key and every load would be made twice.
                 // Filling the cache is no use of the key, and the ordinary load reports what goes wrong.
-                await cache.LoadLatestAhead(key.EventStore, key.Namespace, key.Identifier).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await cache.LoadLatestAhead(key.EventStore, key.Namespace, key.Identifier).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
             }
             finally
             {
