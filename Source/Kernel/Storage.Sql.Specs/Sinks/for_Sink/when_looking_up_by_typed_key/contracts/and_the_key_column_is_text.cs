@@ -18,7 +18,7 @@ public abstract class and_the_key_column_is_text<THarness> : a_sink_with_a_typed
     {
         var key = keyType switch
         {
-            "double" => (object)0.1d,
+            "double" => 0.1d,
             "negative-int" => -5,
             "date-time" => new DateTime(2024, 10, 27, 0, 30, 0),
             _ => TypedKeys.For(keyType).First

@@ -69,6 +69,6 @@ internal static class KeyColumnValues
         DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
         DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
         IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-        _ => coerced?.ToString()
+        _ => Convert.ToString(coerced, CultureInfo.InvariantCulture)
     };
 }
