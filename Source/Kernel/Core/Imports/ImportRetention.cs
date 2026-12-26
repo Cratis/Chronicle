@@ -56,9 +56,11 @@ public sealed class ImportRetention(
         var swept = 0;
         foreach (var eventStore in await storage.GetEventStores())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var eventStoreStorage = storage.GetEventStore(eventStore);
             foreach (var @namespace in await eventStoreStorage.Namespaces.GetAll())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     var imports = eventStoreStorage.GetNamespace(@namespace.Name).Imports;
@@ -69,14 +71,14 @@ public sealed class ImportRetention(
                         {
                             if (await Sweep(imports, grainFactory.GetGrain<IImport>(new ImportKey(eventStore, @namespace.Name, import.Id)), import)) swept++;
                         }
-                        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                         {
                             // One import that cannot be swept must not keep the staging of the others.
                             logger.ImportSweepFailed(import.Id, eventStore, @namespace.Name, ex);
                         }
                     }
                 }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     logger.SweepFailed(eventStore, @namespace.Name, ex);
                 }
@@ -91,7 +93,11 @@ public sealed class ImportRetention(
         var expired = _time.GetUtcNow() - import.LastActivity > options.Value.Imports.StagingRetention;
         if (import.State.AcceptsChunks()) return expired && await grain.AbandonIfExpired();
         if (!import.State.IsTerminal()) return expired && await grain.FailIfStalled();
-        if (expired && await grain.RemoveIfExpired()) return true;
+
+        // The import decides this as well. During a rolling upgrade it can be active on a silo of an earlier version, which
+        // removes every import that ended, so an import whose events may be in the log is never asked.
+        var endedBeforeItsCommit = import.State != ImportState.Completed && import.CommitStartedAt is null;
+        if (expired && endedBeforeItsCommit && await grain.RemoveIfExpired()) return true;
 
         // An ended import never needs its staging. A chunk written while the import ended is removed here.
         // The import is asked again first: since it was read, another silo may have removed it and a client begun a new one
@@ -137,7 +143,7 @@ public sealed class ImportRetention(
                 {
                     await Sweep(cancellationToken);
                 }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     logger.SweepFailed(string.Empty, string.Empty, ex);
                 }
