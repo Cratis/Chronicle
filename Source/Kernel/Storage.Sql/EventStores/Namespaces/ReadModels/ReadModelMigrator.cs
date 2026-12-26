@@ -259,7 +259,7 @@ public class ReadModelMigrator(
     static async Task<HashSet<string>> GetExistingColumnNames(ReadModelDbContext context, string tableName)
     {
         var connection = context.Database.GetDbConnection();
-        await SqlConnectionOpenRetry.Open(connection);
+        await SqlConnectionOpenRetry.Open(context.Database);
         try
         {
             await using var command = connection.CreateCommand();
@@ -294,7 +294,7 @@ public class ReadModelMigrator(
         }
         finally
         {
-            await connection.CloseAsync();
+            await context.Database.CloseConnectionAsync();
         }
     }
 

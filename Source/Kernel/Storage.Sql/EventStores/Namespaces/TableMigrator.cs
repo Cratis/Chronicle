@@ -105,7 +105,7 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
         var commands = sqlGenerator.Generate(operations, context.Model);
 
         var connection = context.Database.GetDbConnection();
-        await SqlConnectionOpenRetry.Open(connection);
+        await SqlConnectionOpenRetry.Open(context.Database);
 
         try
         {
@@ -130,7 +130,7 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
         }
         finally
         {
-            await connection.CloseAsync();
+            await context.Database.CloseConnectionAsync();
         }
     }
 
@@ -168,7 +168,7 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
     static async Task<bool> CatalogEntryExists(TContext context, string query, IEnumerable<(string Name, string Value)> parameters)
     {
         var connection = context.Database.GetDbConnection();
-        await SqlConnectionOpenRetry.Open(connection);
+        await SqlConnectionOpenRetry.Open(context.Database);
         try
         {
             await using var command = connection.CreateCommand();
@@ -179,7 +179,7 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
         }
         finally
         {
-            await connection.CloseAsync();
+            await context.Database.CloseConnectionAsync();
         }
     }
 
