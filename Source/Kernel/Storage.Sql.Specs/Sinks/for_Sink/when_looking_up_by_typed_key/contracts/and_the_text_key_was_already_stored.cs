@@ -36,5 +36,5 @@ public abstract class and_the_text_key_was_already_stored<THarness> : a_sink_wit
         }
     }
 
-    [Fact] void should_find_and_update_the_stored_row() => _result.ShouldEqual(((int?)7, (int?)8, 2));
+    [Fact] void should_find_and_update_the_stored_row() => _result.ShouldEqual((7, 8, 2));
 }
