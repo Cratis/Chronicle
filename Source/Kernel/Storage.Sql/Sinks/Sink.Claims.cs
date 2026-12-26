@@ -52,11 +52,12 @@ public partial class Sink
         catch (Exception exception) when (exception is DbException or DbUpdateException or RetryLimitExceededException)
         {
             // Provider failures (notably constraint violations) can include key values in the message and inner exception.
-            throw new InvalidOperationException("The read model claim transaction failed.");
+            throw new SinkClaimTransactionFailed(exception);
         }
 
         if (outcome == DirectWriteOutcome.ClaimedWritten)
         {
+            // The legacy stamp warnings include the row key and can attach an unredacted provider exception.
             await _compositeKeyShadow.Stamp(scope.DbContext, key, id, NullLogger<Sink>.Instance);
         }
 

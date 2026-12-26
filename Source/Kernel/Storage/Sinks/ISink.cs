@@ -288,6 +288,7 @@ public interface ISink
     /// <summary>
     /// Apply changes and, when supported, record a claim on the keyed row with the write.
     /// </summary>
+    /// <remarks>Callers must not deliver overlapping events for the same partition.</remarks>
     /// <param name="key">The key of the read model to upsert.</param>
     /// <param name="changeset">The changes to apply.</param>
     /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
