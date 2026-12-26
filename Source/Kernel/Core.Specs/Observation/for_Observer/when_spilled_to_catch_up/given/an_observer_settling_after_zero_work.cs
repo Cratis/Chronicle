@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_spilled_to_catch_up.given;
 
@@ -26,7 +27,7 @@ public class an_observer_settling_after_zero_work : for_Observer.given.an_observ
                 return new AppendedEventsQueueSubscription(_observerKey, 0);
             });
         _appendedEventsQueues.When(_ => _.Unsubscribe(Arg.Any<AppendedEventsQueueSubscription>())).Do(_ => _queued = false);
-        _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>()).Returns(_jobId);
+        _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>()).Returns(_ => Result<JobId, StartJobError>.Success(_jobId = JobId.New()));
         _subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(ObserverSubscriberResult.Ok(1UL));
 

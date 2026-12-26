@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Observation.Jobs;
 
@@ -19,9 +20,15 @@ public class an_observer_that_rejoined_the_queue_without_moving : an_observer_se
         _jobsManager.ClearReceivedCalls();
     }
 
+    /// <summary>
+    /// Concludes a catch-up. Every round comes from a job of its own, as the same report from the same job is a repeat.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
     protected Task ConcludeWithoutMovingWhileOffTheQueue()
     {
         _queued = false;
-        return _observer.CaughtUp(_jobId, 0UL);
+        var reporting = _jobId;
+        _jobId = JobId.New();
+        return _observer.CaughtUp(reporting, 0UL);
     }
 }

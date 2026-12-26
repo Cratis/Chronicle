@@ -51,6 +51,14 @@ public class Replay(
     internal GenerationInitializationReplayNotSupported? StartRefusal { get; private set; }
 
     /// <summary>
+    /// Gets whether the last entry failed before it recorded that the observer is replaying.
+    /// </summary>
+    /// <remarks>
+    /// The observer is then still recorded with the replaying running state, although no replay drives it forward.
+    /// </remarks>
+    internal bool EntryFailed { get; private set; }
+
+    /// <summary>
     /// Gets or sets the identity of the definition change the replay is being started for, or null for an uncorrelated replay.
     /// </summary>
     /// <remarks>
@@ -81,6 +89,7 @@ public class Replay(
         StartRefusal = null;
         FoundReplayForDefinitionChange = false;
         _startedReplayJob = false;
+        EntryFailed = false;
 
         using var scope = logger.BeginReplayScope(state.Identifier, observerKey);
         logger.Entering();
@@ -94,6 +103,11 @@ public class Replay(
             // Nothing was started and nothing was reset: the observer releases the replay after entering this state.
             StartRefusal = refusal;
             return state;
+        }
+        catch
+        {
+            EntryFailed = true;
+            throw;
         }
 
         await RemoveHandledCounts(state.Identifier);

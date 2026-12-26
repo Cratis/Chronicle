@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -86,6 +87,17 @@ public partial class Observer
             }
         }
     }
+
+    /// <summary>
+    /// Checks whether a replay of the whole observer is running or being started.
+    /// </summary>
+    /// <returns>True if a replay decides what happens next, false if not.</returns>
+    /// <remarks>
+    /// A replay that failed to start leaves the replaying running state behind. Nothing drives the observer forward then,
+    /// so a catch-up report has to route it as usual.
+    /// </remarks>
+    async Task<bool> IsReplayInCharge() =>
+        State.IsReplaying || (IsObserverReplaying() && !(await GetStates()).OfType<Replay>().First().EntryFailed);
 
     /// <summary>
     /// Ends what a concluded catch-up job held for itself when a replay of the whole observer has taken over.

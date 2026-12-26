@@ -504,7 +504,7 @@ public partial class Observer
         if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
 
         // A replay of the whole observer started while the report was on its way. It owns the position and the holds now.
-        if (IsObserverReplaying())
+        if (await IsReplayInCharge())
         {
             EndCatchUpReplacedByReplay();
             return null;

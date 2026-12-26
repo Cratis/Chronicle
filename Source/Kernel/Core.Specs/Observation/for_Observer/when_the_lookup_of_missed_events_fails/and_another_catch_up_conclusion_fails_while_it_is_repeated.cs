@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage.Observation;
@@ -39,7 +40,7 @@ public class and_another_catch_up_conclusion_fails_while_it_is_repeated : given.
         _turns.RunUntilIdle();
         _lookupsWhileHeld = _lookups;
         _write.Block = true;
-        var concluding = _turns.Call(ConcludeFirstCatchUp);
+        var concluding = _turns.Call(() => _observer.CaughtUp(JobId.New(), EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable));
         _turns.RunUntilIdle();
         _savingWhenAnswered = _write.Writing.Task.IsCompleted;
         _lookup.SetResult(Result<EventSequenceNumber, GetSequenceNumberError>.Success(3UL));
