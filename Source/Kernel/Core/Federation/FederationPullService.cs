@@ -204,7 +204,9 @@ public class FederationPullService(
                     continue;
                 }
 
-                var json = expandoObjectConverter.ToJsonObject(@event.Content, decision.Schema);
+                // What travels must be valid against the schema, because the receiving kernel validates it when it appends: an
+                // integer enumeration is the integer, not the name a reader of the event would be given.
+                var json = expandoObjectConverter.ToJsonObjectWithEnumerationValues(@event.Content, decision.Schema);
                 var released = false;
                 if (decision.HasProtectedValues)
                 {

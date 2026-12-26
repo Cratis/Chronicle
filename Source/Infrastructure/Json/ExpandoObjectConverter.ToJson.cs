@@ -57,7 +57,7 @@ public partial class ExpandoObjectConverter
             return UnknownValueConverter.ToJsonNode(value);
         }
 
-        return SchemaScalarConverter.ToJsonNode(value, schemaProperty);
+        return SchemaScalarConverter.ToJsonNode(value, schemaProperty, _enumerationsAsValues);
     }
 
     JsonNode ConvertArrayValueToJsonNode(object value, JsonSchema schemaProperty)

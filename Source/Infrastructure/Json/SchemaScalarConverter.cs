@@ -20,7 +20,7 @@ static class SchemaScalarConverter
     /// <param name="value">The value to convert.</param>
     /// <param name="schemaProperty">The <see cref="JsonSchema"/> of the value.</param>
     /// <returns>The <see cref="JsonNode"/>, or null when the value is null or does not match what the schema declares.</returns>
-    public static JsonNode? ToJsonNode(object? value, JsonSchema schemaProperty)
+    public static JsonNode? ToJsonNode(object? value, JsonSchema schemaProperty, bool enumerationsAsValues = false)
     {
         if (value is null)
         {
@@ -32,7 +32,7 @@ static class SchemaScalarConverter
         {
             JsonObjectType.String => JsonValue.Create<string>(value is string actualString ? actualString : value.ToString()!),
             JsonObjectType.Boolean => JsonValue.Create<bool>(value is bool actualBool ? actualBool : bool.Parse(value.ToString()!)),
-            JsonObjectType.Integer => IntegerToJsonNode(value, schema),
+            JsonObjectType.Integer => IntegerToJsonNode(value, schema, enumerationsAsValues),
             JsonObjectType.Number => NumberToJsonNode(value),
 
             // A default-only property ({"default": null}) describes no type, so keep the value as it is.
@@ -90,9 +90,9 @@ static class SchemaScalarConverter
             : converted;
     }
 
-    static JsonValue? IntegerToJsonNode(object value, JsonSchema schema)
+    static JsonValue? IntegerToJsonNode(object value, JsonSchema schema, bool enumerationsAsValues)
     {
-        var enumeration = ConverterSchemas.EnumerationOf(schema);
+        var enumeration = enumerationsAsValues ? null : ConverterSchemas.EnumerationOf(schema);
         if (enumeration is null)
         {
             return JsonValue.Create<int>(value is int actualInt ? actualInt : int.Parse(value.ToString()!));

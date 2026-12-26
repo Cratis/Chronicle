@@ -30,6 +30,16 @@ public interface IExpandoObjectConverter
     JsonObject ToJsonObject(ExpandoObject expandoObject, JsonSchema schema);
 
     /// <summary>
+    /// Convert an <see cref="ExpandoObject"/> to a <see cref="JsonObject"/> that is valid against the schema it was written with, which is
+    /// what an append validates. <see cref="ToJsonObject"/> writes an integer enumeration as the name of its member, which
+    /// suits a reader but is refused by the schema of the type.
+    /// </summary>
+    /// <param name="expandoObject"><see cref="ExpandoObject"/> to convert.</param>
+    /// <param name="schema"><see cref="JsonSchema"/> describing the content.</param>
+    /// <returns>The converted <see cref="JsonObject"/>, with an enumeration as the integer the schema declares.</returns>
+    JsonObject ToJsonObjectWithEnumerationValues(ExpandoObject expandoObject, JsonSchema schema) => ToJsonObject(expandoObject, schema);
+
+    /// <summary>
     /// Write an <see cref="ExpandoObject"/> as the JSON <see cref="ToJsonObject"/> would give, straight to a writer.
     /// </summary>
     /// <param name="writer">The <see cref="Utf8JsonWriter"/> to write to.</param>
