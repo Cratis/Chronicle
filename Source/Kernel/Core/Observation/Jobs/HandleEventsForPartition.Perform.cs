@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Webhooks;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using HandledBatch = Cratis.Monads.Catch<(Cratis.Chronicle.Observation.ObserverSubscriberResult Result, Cratis.Chronicle.Concepts.Events.AppendedEvent[] HandledEvents), OneOf.Types.None>;
@@ -80,8 +81,8 @@ public partial class HandleEventsForPartition
             }
 
             if (_subscriber is not IWebhookObserverSubscriber) await ResolveSubscriberSubject(currentState.ObserverKey);
-            var eventTypesToRead = await ResolveEventTypesToRead(currentState, subscription);
-            return await DeliverRange(currentState, subscription, eventTypesToRead, progress, cancellationToken);
+            await ResolveEventTypesToRead(currentState, subscription, progress);
+            return await DeliverRange(currentState, subscription, progress, cancellationToken);
         }
         catch (TaskCanceledException)
         {
@@ -113,46 +114,57 @@ public partial class HandleEventsForPartition
         _isCollapsingProjection = subscription.IsCollapsingProjection;
     }
 
-    async Task<EventType[]> ResolveEventTypesToRead(HandleEventsForPartitionState currentState, ObserverSubscription subscription)
+    async Task ResolveEventTypesToRead(HandleEventsForPartitionState currentState, ObserverSubscription subscription, PerformProgress progress)
     {
         var scopedEventTypes = ObserverReaderScope
             .ForRequest(currentState.ReaderScope, currentState.EventTypes)
             .EventTypesToRead(currentState.EventTypes);
-        var eventTypesToRead = scopedEventTypes?.ToArray()
-            ?? await ResolveFallbackEventTypesToRead(subscription.EventTypes);
-        _generationPins = eventTypesToRead.ToArray();
+        progress.IsWildcard = scopedEventTypes is null && subscription.EventTypes.Count == 0;
+        // A wildcard subscription has no fixed list, so resolve its current set from the observer.
+        _generationPins = scopedEventTypes?.ToArray() ?? (progress.IsWildcard
+            ? (await _observer.GetEventTypes()).ToArray()
+            : subscription.EventTypes.ToArray());
         _generationEventStore = currentState.ObserverKey.EventStore;
         _eventTypes = storage.GetEventStore(currentState.ObserverKey.EventStore).EventTypes;
-        _eventTypeSchemas = (await _eventTypes.GetFor(eventTypesToRead))
-            .ToDictionary(_ => _.Type);
-        return eventTypesToRead;
+        await RefreshEventTypeSchemas(_eventTypes);
     }
 
-    /// <summary>
-    /// Resolve the event types to read when the observer's subscription itself carries none - an observer
-    /// subscribed to all events has no fixed list, since new event types can be registered after it subscribed,
-    /// so its full, current set is resolved from the observer rather than trusted from the subscription snapshot.
-    /// </summary>
-    /// <param name="subscriptionEventTypes">The event types recorded on the current subscription.</param>
-    /// <returns>The event types to read.</returns>
-    async Task<EventType[]> ResolveFallbackEventTypesToRead(IEnumerable<EventType> subscriptionEventTypes)
+    async Task RefreshEventTypeSchemas(IEventTypesStorage eventTypes) =>
+        _eventTypeSchemas = (await eventTypes.GetFor(_generationPins)).ToDictionary(_ => _.Type);
+
+    async Task<bool> TryExpandEventTypesToRead(PerformProgress progress)
     {
-        var eventTypes = subscriptionEventTypes.ToArray();
-        return eventTypes.Length != 0 ? eventTypes : (await _observer.GetEventTypes()).ToArray();
+        var eventTypes = _eventTypes!;
+        var latest = await eventTypes.GetLatestForAllEventTypes();
+        if (ReferenceEquals(latest, progress.LastComparedEventTypes)) return false;
+        progress.LastComparedEventTypes = latest;
+
+        var pinnedIds = _generationPins.Select(type => type.Id).ToHashSet();
+        var added = latest.Select(schema => schema.Type).Where(type => !pinnedIds.Contains(type.Id)).ToArray();
+        if (added.Length == 0) return false;
+
+        _generationPins = [.. _generationPins, .. added];
+        await RefreshEventTypeSchemas(eventTypes);
+        return true;
     }
+
+    HashSet<EventTypeId> GetNonRedactionEventTypeIds() => _generationPins
+        .Where(type => type.Id != GlobalEventTypes.Redaction)
+        .Select(type => type.Id)
+        .ToHashSet();
 
     async Task<BoundedEventCursor> OpenEventCursor(
         HandleEventsForPartitionState currentState,
         ObserverSubscription subscription,
-        EventType[] eventTypesToRead,
-        bool fromStart,
+        EventSequenceNumber start,
+        bool reopening,
         CancellationToken cancellationToken)
     {
         // A storage batch can hold thousands of events; a client or webhook subscriber gets them a bounded call
         // at a time, so its timeout guards a known amount of work and every answered call is checkpointed.
         var maxEventsPerCall = await configurationProvider.GetMaxEventsPerSubscriberCallForObserver(currentState.ObserverKey, subscription.SubscriberType);
         var storageEvents = Storage.EventSequences.BoundedEventCursor.Over(
-            await OpenDurableRange(currentState, subscription, eventTypesToRead, fromStart, cancellationToken),
+            await OpenDurableRange(currentState, subscription, start, reopening, cancellationToken),
             maxEventsPerCall);
         var maximumEventsPerCall = _subscriber is IUnpartitionedObserverSubscriber
             ? Math.Min(MaxEventsPerBatch, ObserverSubscriberExtensions.MaximumEventsPerUnpartitionedCall)
@@ -167,10 +179,7 @@ public partial class HandleEventsForPartition
         CancellationToken cancellationToken)
     {
         // The pinned event types are exactly the ones that were read.
-        var nonRedactionEventTypeIds = _generationPins
-            .Where(et => et.Id != GlobalEventTypes.Redaction)
-            .Select(et => et.Id)
-            .ToHashSet();
+        var nonRedactionEventTypeIds = GetNonRedactionEventTypeIds();
         var subscriberContext = CreateSubscriberContext(subscription, currentState);
         var subscriberTimeout = await configurationProvider.GetSubscriberTimeoutForObserver(currentState.ObserverKey);
         await DrainAbandonedDeliveryBeforeHandling(subscription, currentState, cancellationToken);
@@ -178,7 +187,7 @@ public partial class HandleEventsForPartition
         return new(currentState, events, subscriberContext, subscriberTimeout, nonRedactionEventTypeIds, subscription.Filters, legacyCallBounds);
     }
 
-    async Task<JobStepResult> DeliverBatches(DeliveryPlan plan, PerformProgress progress, CancellationToken cancellationToken)
+    async Task<Option<JobStepResult>> DeliverBatches(DeliveryPlan plan, PerformProgress progress, CancellationToken cancellationToken)
     {
         while (await plan.Events.MoveNext())
         {
@@ -191,6 +200,13 @@ public partial class HandleEventsForPartition
             if (await IsClosedForResume(plan.State))
             {
                 return ClosedResult(progress.LastHandled);
+            }
+
+            // The batch may have skipped events of a newly registered type. Reopen before delivering it
+            // or advancing the scan past those events.
+            if (progress.IsWildcard && await TryExpandEventTypesToRead(progress))
+            {
+                return Option<JobStepResult>.None();
             }
 
             var slices = await SlicesOf(plan);

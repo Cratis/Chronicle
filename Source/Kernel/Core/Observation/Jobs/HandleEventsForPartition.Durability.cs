@@ -19,22 +19,21 @@ public partial class HandleEventsForPartition
     async Task<IEventCursor> OpenDurableRange(
         HandleEventsForPartitionState currentState,
         ObserverSubscription subscription,
-        IEnumerable<EventType> eventTypesToRead,
-        bool fromStart,
+        EventSequenceNumber start,
+        bool reopening,
         CancellationToken cancellationToken)
     {
         var eventSequenceStorage = GetEventSequenceStorage(
             currentState.ObserverKey.EventStore,
             currentState.ObserverKey.Namespace,
             currentState.ObserverKey.EventSequenceId);
-        await PinBulkWindows(currentState, subscription);
+        // Reopening must not hide a bulk window lost since the original cursor was opened.
+        if (!reopening) await PinBulkWindows(currentState, subscription);
         return await eventSequenceStorage.GetRange(
-            fromStart || currentState.LastSuccessfullyHandledEventSequenceNumber == EventSequenceNumber.Unavailable
-                ? currentState.StartEventSequenceNumber
-                : currentState.LastSuccessfullyHandledEventSequenceNumber.Next(),
+            start,
             currentState.EndEventSequenceNumber,
             _eventSourceId,
-            eventTypesToRead,
+            _generationPins,
             cancellationToken: cancellationToken);
     }
 
