@@ -51,10 +51,10 @@ public class an_import_retention : Specification
 
     void Destroy() => _retention.Dispose();
 
-    protected async Task<ImportId> Import(ImportState state, DateTimeOffset lastActivity)
+    protected async Task<ImportId> Import(ImportState state, DateTimeOffset lastActivity, ulong? commitStartedAt = null)
     {
         var id = ImportId.New();
-        var record = new ImportRecord(id, EventSequenceId.Log, OnInvalidEvent.Reject, lastActivity) { State = state, LastActivity = lastActivity };
+        var record = new ImportRecord(id, EventSequenceId.Log, OnInvalidEvent.Reject, lastActivity) { State = state, LastActivity = lastActivity, CommitStartedAt = commitStartedAt };
         await _imports.Save(record);
         _grains[id] = Substitute.For<IImport>();
         _grains[id].Get().Returns(record);
