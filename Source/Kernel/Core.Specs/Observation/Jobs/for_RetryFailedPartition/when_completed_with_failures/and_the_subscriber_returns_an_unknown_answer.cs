@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Monads;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.TestKit;
 using Orleans.Utilities;
@@ -19,6 +20,8 @@ namespace Cratis.Chronicle.Observation.Jobs.for_RetryFailedPartition.when_comple
 
 public class and_the_subscriber_returns_an_unknown_answer : for_HandleEventsForPartition.given.a_client_without_page_delivery
 {
+    // A test silo creates one grain only, and the job step already has one.
+    readonly TestKitSilo _retrySilo = new();
     TestableRetryFailedPartition _retry;
     readonly JsonSerializerOptions _serializerOptions = new();
     EventSequenceNumber _failedAt = EventSequenceNumber.Unavailable;
@@ -64,18 +67,21 @@ public class and_the_subscriber_returns_an_unknown_answer : for_HandleEventsForP
 
         var jobTypes = Substitute.For<IJobTypes>();
         jobTypes.GetFor(Arg.Any<Type>()).Returns(Result<JobType, IJobTypes.GetForError>.Success(new JobType("RetryFailedPartition")));
-        _silo.AddService(jobTypes);
-        _silo.AddService(_serializerOptions);
-        _silo.AddService(NullLogger<IJob>.Instance);
-        _silo.AddService(NullLogger<ObserverManager<IJobObserver>>.Instance);
-        _retry = await _silo.CreateGrainAsync<TestableRetryFailedPartition>(JobId.New(), new JobKey("event-store", "event-store-namespace"));
+        _retrySilo.AddProbe(_ => _observer);
+        _retrySilo.AddService(_storage);
+        _retrySilo.AddService(jobTypes);
+        _retrySilo.AddService(_serializerOptions);
+        _retrySilo.AddService(NullLogger<IJob>.Instance);
+        _retrySilo.AddService(NullLogger<ObserverManager<IJobObserver>>.Instance);
+        _retrySilo.AddService<ILoggerFactory>(NullLoggerFactory.Instance);
+        _retry = await _retrySilo.CreateGrainAsync<TestableRetryFailedPartition>(JobId.New(), new JobKey("event-store", "event-store-namespace"));
     }
 
     async Task Because()
     {
         var performed = await _jobStep.InvokePerformStep(_performState);
         performed.TryGetResult(out var stepResult).ShouldBeTrue();
-        var storage = _silo.StorageManager.GetStorage<JobStateWithLastHandledEvent>(typeof(TestableRetryFailedPartition).FullName);
+        var storage = _retrySilo.StorageManager.GetStorage<JobStateWithLastHandledEvent>(typeof(TestableRetryFailedPartition).FullName);
         storage.State.HandleResult(stepResult, _serializerOptions);
         await _retry.Start(new(_performState.ObserverKey, ObserverType.Reactor, _performState.Partition, _performState.StartEventSequenceNumber, []));
 
