@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventSequences;
+using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.EventSequences.Copy.for_CopyEventSourceEventsStep;
 
@@ -19,7 +20,7 @@ public class when_the_source_read_is_cancelled_between_batches : given.the_job_s
             await _cancel.CancelAsync();
             return false;
         });
-        _sequenceStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: _sourceId, cancellationToken: _cancel.Token).Returns(cursor);
+        _sequenceStorage.Configure().GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: _sourceId, cancellationToken: _cancel.Token).Returns(cursor);
     }
 
     async Task Because() => await Perform(_cancel.Token);

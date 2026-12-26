@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences;
+using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.EventSequences.Copy.for_CopyEventSourceEventsStep;
 
@@ -22,7 +23,7 @@ public class when_the_system_type_preflight_is_cancelled : given.the_job_step
             await _cancel.CancelAsync();
             return false;
         });
-        _sequenceStorage.GetRange(EventSequenceNumber.First, 150, _sourceId, cancellationToken: _cancel.Token).Returns(cursor);
+        _sequenceStorage.Configure().GetRange(EventSequenceNumber.First, 150, _sourceId, cancellationToken: _cancel.Token).Returns(cursor);
     }
 
     async Task Because() => await Perform(_cancel.Token);
