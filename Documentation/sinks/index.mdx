@@ -190,9 +190,10 @@ event, the event's own change may already have been saved when the partition fai
 
 Replay the read model to move it to `timestamptz`. Old tables already written in UTC can stay as they are
 if their session remains in UTC. Do not just change an existing sink's session time zone: that changes
-how Chronicle interprets the local times already stored. During a rolling upgrade, an old silo using a
-non-UTC session can still refuse repeated-hour keys on `timestamptz` tables, and its joins and child
-removals can fail before writing. That ends once all silos are upgraded.
+how Chronicle interprets the local times already stored. On a `timestamptz` table, a silo of an earlier
+version can still refuse repeated-hour keys. Its joins and child removals fail without writing unless
+the session zone is named exactly `UTC`; `Etc/UTC` also fails. This ends when every silo is upgraded.
+Going back to such a version brings back the same failures.
 
 #### Converting a read model that cannot be replayed
 
