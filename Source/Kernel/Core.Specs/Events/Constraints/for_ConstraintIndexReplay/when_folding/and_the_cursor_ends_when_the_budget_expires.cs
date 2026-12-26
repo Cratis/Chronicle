@@ -15,10 +15,11 @@ public class and_the_cursor_ends_when_the_budget_expires : given.a_replay
     {
         Event(0, "source", "Claimed", "value");
         var cursor = Substitute.For<IEventCursor>();
-        cursor.MoveNext().Returns(async _ =>
+        cursor.Current.Returns(Array.Empty<AppendedEvent>());
+        cursor.MoveNext().Returns(_ => Task.FromResult(true), _ =>
         {
-            await _budget.CancelAsync();
-            return false;
+            _budget.Cancel();
+            return Task.FromResult(false);
         });
         _sequence.Configure().GetFromSequenceNumber(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>()).Returns(cursor);
         Start();

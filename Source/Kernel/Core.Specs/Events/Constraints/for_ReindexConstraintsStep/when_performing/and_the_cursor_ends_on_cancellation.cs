@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences;
+using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.Events.Constraints.for_ReindexConstraintsStep.when_performing;
 
@@ -23,7 +24,7 @@ public class and_the_cursor_ends_on_cancellation : for_ReindexConstraintsStep.gi
             await _cancel.CancelAsync();
             return false;
         });
-        _eventsStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: Arg.Any<IEnumerable<EventType>>(), cancellationToken: Arg.Any<CancellationToken>()).Returns(cursor);
+        _eventsStorage.Configure().GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: Arg.Any<IEnumerable<EventType>>(), cancellationToken: Arg.Any<CancellationToken>()).Returns(cursor);
     }
 
     async Task Because() => await Perform();

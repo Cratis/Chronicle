@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.InMemory.EventSequences;
 using NSubstitute.Extensions;
@@ -26,7 +27,7 @@ public class and_the_live_exclusion_read_runs_out_of_time : given.a_catching_up_
         cursor.Current.Returns(_log.Events.Where(@event => @event.Context.SequenceNumber == new EventSequenceNumber(3)));
         cursor.MoveNext().Returns(_ => Task.FromResult(true), _ =>
         {
-            _clock.Advance(ConstraintIndexRepairConfiguration.TimerTurnBudget);
+            _clock.Advance(new ConstraintIndexRepairOptions().TimerTurnBudget);
             return Task.FromResult(false);
         });
         _eventSequenceStorage.Configure().GetFromSequenceNumber(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
