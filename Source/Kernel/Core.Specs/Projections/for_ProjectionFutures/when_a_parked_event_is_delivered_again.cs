@@ -3,6 +3,8 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
+using Cratis.Chronicle.Storage.Projections;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionFutures;
 
@@ -27,6 +29,70 @@ public class when_a_parked_event_is_delivered_again : given.a_parking_futures_gr
         pending.ShouldEqual(1);
         (await Pending()).Single().Event.Context.SequenceNumber.ShouldEqual((EventSequenceNumber)2);
         (await Parked()).Length.ShouldEqual(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_store_exactly_one_pending_future_on_replay(bool isReference)
+    {
+        await Park(Reference(1), Reference(1));
+        var grain = await Activate();
+        var replayed = ReplayedFuture();
+
+        var pending = isReference
+            ? await grain.AddFutureReference(ProjectionFutureReference.From(replayed, _currentSequence), pinned: false)
+            : await grain.AddFuture(replayed);
+
+        pending.ShouldEqual(1);
+        (await Pending()).Single().Id.ShouldEqual(replayed.Id);
+        (await Parked()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task should_keep_both_rows_if_removal_fails_and_remove_the_parked_one_on_replay_retry()
+    {
+        var parked = Reference(1);
+        await Park(parked);
+        var persisted = Substitute.For<IProjectionFuturesStorage>();
+        persisted.GetForProjection(_projectionId).Returns(_ => _persisted.GetForProjection(_projectionId));
+        persisted.CountParked(_projectionId).Returns(_ => _persisted.CountParked(_projectionId));
+        persisted.GetParkedIdsForEvent(_projectionId, 1).Returns(_ => _persisted.GetParkedIdsForEvent(_projectionId, 1));
+        persisted.Save(_projectionId, Arg.Any<ProjectionFuture>())
+            .Returns(call => _persisted.Save(_projectionId, call.Arg<ProjectionFuture>()));
+        var failRemoval = true;
+        persisted.Remove(_projectionId, parked.Id).Returns(_ => failRemoval
+            ? Task.FromException(new InvalidOperationException())
+            : _persisted.Remove(_projectionId, parked.Id));
+        var grain = await Activate(persisted: persisted);
+        var replayed = ReplayedFuture();
+
+        (await Catch.Exception(() => grain.AddFuture(replayed))).ShouldBeOfExactType<InvalidOperationException>();
+
+        (await Pending()).Single().Id.ShouldEqual(replayed.Id);
+        (await Parked()).Single().Future.Id.ShouldEqual(parked.Id);
+
+        failRemoval = false;
+        (await grain.AddFuture(ReplayedFuture())).ShouldEqual(1);
+
+        (await Pending()).Single().Id.ShouldEqual(replayed.Id);
+        (await Parked()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task should_readmit_when_the_grain_still_holds_the_parked_future_as_pending()
+    {
+        var parked = Reference(1);
+        var grain = await Activate();
+        await grain.AddFutureReference(parked, pinned: false);
+        await _persisted.Park(_projectionId, parked.Id, ParkReason.RetryFailedAfterAge, given.FuturesTelemetry.Now);
+        var replayed = ReplayedFuture();
+
+        (await grain.AddFuture(replayed)).ShouldEqual(1);
+
+        (await grain.GetFuturesWithReferences()).Single().Id.ShouldEqual(replayed.Id);
+        (await Pending()).Single().Id.ShouldEqual(replayed.Id);
+        (await Parked()).ShouldBeEmpty();
     }
 
     [Theory]
@@ -111,6 +177,8 @@ public class when_a_parked_event_is_delivered_again : given.a_parking_futures_gr
         (await Pending()).Single().Id.ShouldEqual(delivered.Id);
         (await Parked()).Single().Future.Id.ShouldEqual(stripped.Id);
     }
+
+    static ProjectionFuture ReplayedFuture() => WithContext(Future(1), context => context.WithState(EventObservationState.Replay));
 
     static Task<int> AddWithContent(ProjectionFutures grain, ProjectionFuture future, bool pinned) =>
         pinned ? grain.AddPinnedFuture(future) : grain.AddFuture(future);

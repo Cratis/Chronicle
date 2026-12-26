@@ -212,10 +212,27 @@ public partial class ProjectionFutures(
     async Task<int> Add(ProjectionFuture future, bool pinned)
     {
         EnsureIndexes();
-        var fromPreviousSequence = HeldFromPreviousSequence(future);
-        if (!IsDuplicate(future, pinned) && !await IsParkedDuplicate(future, pinned))
+        var isReplay = future.Event.Context.ObservationState.HasFlag(EventObservationState.Replay);
+        var parkedDuplicates = isReplay ? await FindParkedDuplicates(future, pinned) : [];
+        if (parkedDuplicates.Any(_byId.ContainsKey))
         {
-            await Store(future);
+            // A parking write may have succeeded without this activation seeing it.
+            await ReconcileFutures();
+        }
+
+        var fromPreviousSequence = HeldFromPreviousSequence(future);
+        var isPendingDuplicate = IsDuplicate(future, pinned);
+        var isParkedDuplicate = !isPendingDuplicate && !isReplay && await IsParkedDuplicate(future, pinned);
+        if (!isPendingDuplicate && !isParkedDuplicate)
+        {
+            // Saving to a parked id would update that row without making it pending.
+            await Store(parkedDuplicates.Contains(future.Id) ? future with { Id = ProjectionFutureId.New() } : future);
+        }
+
+        // Leave the parked copies in storage until there is a pending future, and clean them up on retry too.
+        foreach (var id in parkedDuplicates.Where(id => !_byId.ContainsKey(id)))
+        {
+            await RemoveParked(id);
         }
 
         // Only after the new future is stored, so that a failure in between leaves both.

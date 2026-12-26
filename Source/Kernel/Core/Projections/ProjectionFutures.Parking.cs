@@ -255,19 +255,22 @@ public partial class ProjectionFutures
         _version++;
     }
 
-    async Task<bool> IsParkedDuplicate(ProjectionFuture future, bool pinned)
+    async Task<bool> IsParkedDuplicate(ProjectionFuture future, bool pinned) =>
+        _parkedCount > 0 && (await FindParkedDuplicates(future, pinned)).Length > 0;
+
+    async Task<ProjectionFutureId[]> FindParkedDuplicates(ProjectionFuture future, bool pinned)
     {
-        if (_parkedCount == 0 || Persisted is not { } persisted)
+        if (Persisted is not { } persisted)
         {
-            return false;
+            return [];
         }
 
         var context = future.Event.Context;
         var parked = await persisted.GetParkedIdsForEvent(MetricsKey.ProjectionId, context.SequenceNumber);
-        return parked.Any(other =>
+        return parked.Where(other =>
             !other.IsStripped &&
             (!pinned || (other.EventType.Id == context.EventType.Id && other.EventType.Generation == context.EventType.Generation)) &&
-            IsParkedEvent(other, future));
+            IsParkedEvent(other, future)).Select(other => other.Id).ToArray();
     }
 
     async Task RemoveParked(ProjectionFutureId futureId)
@@ -286,15 +289,9 @@ public partial class ProjectionFutures
 
     async Task TryReconcileFutures()
     {
-        var key = MetricsKey;
         try
         {
-            var pending = await Persisted!.GetForProjection(key.ProjectionId);
-            await RefreshParkedCount();
-            StartErasureCheck();
-            State = new() { Futures = pending.Select(future => WithKeyContext(future, key)).ToList() };
-            EnsureIndexes();
-            _version++;
+            await ReconcileFutures();
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
@@ -302,5 +299,16 @@ public partial class ProjectionFutures
             _logger.FailedReconcilingFutures(exception.GetType().Name);
             DeactivateOnIdle();
         }
+    }
+
+    async Task ReconcileFutures()
+    {
+        var key = MetricsKey;
+        var pending = await Persisted!.GetForProjection(key.ProjectionId);
+        await RefreshParkedCount();
+        StartErasureCheck();
+        State = new() { Futures = pending.Select(future => WithKeyContext(future, key)).ToList() };
+        EnsureIndexes();
+        _version++;
     }
 }
