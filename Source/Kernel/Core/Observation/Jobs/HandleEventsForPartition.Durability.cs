@@ -27,6 +27,7 @@ public partial class HandleEventsForPartition
             currentState.ObserverKey.EventStore,
             currentState.ObserverKey.Namespace,
             currentState.ObserverKey.EventSequenceId);
+
         // Reopening must not hide a bulk window lost since the original cursor was opened.
         if (!reopening) await PinBulkWindows(currentState, subscription);
         return await eventSequenceStorage.GetRange(

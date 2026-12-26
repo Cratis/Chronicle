@@ -138,6 +138,7 @@ public partial class HandleEventsForPartition
                 ? previous with { Events = events, NonRedactionEventTypeIds = GetNonRedactionEventTypeIds() }
                 : await CreateDeliveryPlan(currentState, subscription, events, cancellationToken);
             var outcome = await DeliverBatches(plan, progress, cancellationToken);
+
             // Reopen with the grown type list, retaining the plan and any rebuild in progress.
             if (!outcome.TryGetValue(out var result)) continue;
             if (rebuild is not { MustStartOver: true }) return result;

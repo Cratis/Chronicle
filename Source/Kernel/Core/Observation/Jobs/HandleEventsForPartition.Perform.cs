@@ -120,6 +120,7 @@ public partial class HandleEventsForPartition
             .ForRequest(currentState.ReaderScope, currentState.EventTypes)
             .EventTypesToRead(currentState.EventTypes);
         progress.IsWildcard = scopedEventTypes is null && subscription.EventTypes.Count == 0;
+
         // A wildcard subscription has no fixed list, so resolve its current set from the observer.
         _generationPins = scopedEventTypes?.ToArray() ?? (progress.IsWildcard
             ? (await _observer.GetEventTypes()).ToArray()
