@@ -174,10 +174,12 @@ see [Exact decimal values](../events/schema-representation#exact-decimal-values)
 
 ### DateTime keys and daylight saving on PostgreSQL
 
-New and replayed PostgreSQL read-model tables store `DateTime` columns as `timestamp with time zone`
-(`timestamptz`). The value is an instant, not a stored time zone or offset. Two keys with the same local
-clock time in a repeated hour stay distinct. Chronicle reads these values as UTC; if you query the table
-directly, PostgreSQL displays them in your session's time zone. SQL Server and SQLite are unchanged.
+Once every server runs a release that can read both PostgreSQL column types, new `DateTime` columns
+use `timestamp with time zone` (`timestamptz`). This applies when creating or replaying a read model
+and when adding a column. The value is an instant, not a stored time zone or offset. Two keys with the
+same local clock time in a repeated hour stay distinct. Chronicle reads these values as UTC; if you
+query the table directly, PostgreSQL displays them in your session's time zone. SQL Server and SQLite
+are unchanged.
 
 Chronicle does not convert existing `timestamp without time zone` columns. They still hold local times
 in the session time zone used when writing. A legacy `DateTime` key in a repeated hour cannot be written,
@@ -188,12 +190,13 @@ to use the legacy key and reports the read model and zone. If a refused key belo
 event, the event's own change may already have been saved when the partition fails
 ([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
 
-Replay the read model to move it to `timestamptz`. Old tables already written in UTC can stay as they are
-if their session remains in UTC. Do not just change an existing sink's session time zone: that changes
-how Chronicle interprets the local times already stored. On a `timestamptz` table, a silo of an earlier
-version can still refuse repeated-hour keys. Its joins and child removals fail without writing unless
-the session zone is named exactly `UTC`; `Etc/UTC` also fails. This ends when every silo is upgraded.
-Going back to such a version brings back the same failures.
+The minimum version number is set when the release that reads both types ships. Until every server
+can read both types, new tables still use the old type. Those tables keep it until you replay the read
+model. Once any table has the new type, do not go back to a release that cannot read both types.
+
+Old tables already written in UTC can stay as they are if their session remains in UTC. Do not just
+change an existing sink's session time zone: that changes how Chronicle interprets the local times
+already stored.
 
 #### Converting a read model that cannot be replayed
 
