@@ -19,7 +19,10 @@ public class when_a_partition_of_split_pages_fails_reporting_its_last_event : gi
         _mediator.GetPageDelivery(Arg.Any<ReactorId>(), Arg.Any<ConnectionId>(), Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>())
             .Returns(new PageDeliveryDefinition(MaxEventsPerPage: 2));
         _mediator.When(mediator => mediator.OnNextPage(
-            Arg.Any<ReactorId>(), Arg.Any<ConnectionId>(), Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(),
+            Arg.Any<ReactorId>(),
+            Arg.Any<ConnectionId>(),
+            Arg.Any<EventStoreName>(),
+            Arg.Any<EventStoreNamespaceName>(),
             Arg.Any<IReadOnlyList<ObserverPartitionBatch>>(),
             Arg.Any<IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>>>(),
             Arg.Any<TimeSpan?>(),

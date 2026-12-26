@@ -19,7 +19,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="Audiences">The audiences to limit the grant to: only events whose <c language="text">audience</c> named tag is one of them cross. Omit for no limit.</param>
 /// <param name="ProtectedEventTypes">The event types that may carry protected personal data over the link, released from the producer and protected again by the consumer. Omit for none.</param>
 [Command]
-[Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.AdministratorOperations)]
+[Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.Administrator)]
 [BelongsTo(WellKnownServices.Federation)]
 public record SetFederationGrant(string Id, string ClientPin, string EventStore, IEnumerable<string> Namespaces, bool AllPublic, IEnumerable<string> EventTypes, IEnumerable<string>? Audiences = null, IEnumerable<string>? ProtectedEventTypes = null)
 {
