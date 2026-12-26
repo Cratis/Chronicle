@@ -72,4 +72,13 @@ public class EncryptedSubjectValueHandler(
     /// <inheritdoc/>
     public Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
         EncryptedValueOperations.Release(encryptionKeyStore, encryption, eventStore, eventStoreNamespace, EncryptedValueKeyIdentifiers.ForSubject(identifier), value);
+
+    /// <inheritdoc/>
+    public Task<JsonNode> ReleaseWithFallback(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, string fallbackIdentifier, JsonNode value) =>
+        identifier == fallbackIdentifier
+            ? Release(eventStore, eventStoreNamespace, identifier, value)
+            : new ProtectedValueFallback(encryptionKeyStore, encryption, (eventStore, eventStoreNamespace, EncryptedValueKeyIdentifiers.ForSubject(identifier))).Release(
+                value,
+                () => Release(eventStore, eventStoreNamespace, identifier, value),
+                () => Release(eventStore, eventStoreNamespace, fallbackIdentifier, value));
 }

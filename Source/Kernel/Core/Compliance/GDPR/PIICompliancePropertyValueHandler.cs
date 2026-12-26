@@ -140,6 +140,15 @@ public class PIICompliancePropertyValueHandler(
     public async Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
         (await ReleaseValue(value, encrypted => ReleaseEncrypted((eventStore, eventStoreNamespace, identifier), encrypted, true), () => Task.FromResult(false))).Value;
 
+    /// <inheritdoc/>
+    public Task<JsonNode> ReleaseWithFallback(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, string fallbackIdentifier, JsonNode value) =>
+        identifier == fallbackIdentifier
+            ? Release(eventStore, eventStoreNamespace, identifier, value)
+            : new ProtectedValueFallback(encryptionKeyStore, encryption, (eventStore, eventStoreNamespace, identifier)).Release(
+                value,
+                () => Release(eventStore, eventStoreNamespace, identifier, value),
+                () => Release(eventStore, eventStoreNamespace, fallbackIdentifier, value));
+
     static async Task<JsonNode?> PreserveUnwrapFailure(Func<Task<JsonNode?>> release)
     {
         try

@@ -71,6 +71,18 @@ public interface IJsonSchemaMetadataValueHandler
     Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value);
 
     /// <summary>
+    /// Release a given value whose recorded identifier can be wrong.
+    /// </summary>
+    /// <param name="eventStore"><see cref="EventStoreName"/> the value belongs to.</param>
+    /// <param name="eventStoreNamespace"><see cref="EventStoreNamespaceName"/> the value belongs to.</param>
+    /// <param name="identifier">Identifier the value is recorded under.</param>
+    /// <param name="fallbackIdentifier">Identifier to use when the key of the recorded one exists, is not erased and cannot open the value.</param>
+    /// <param name="value">Value to release.</param>
+    /// <returns>Released value. A handler whose key does not depend on the identifier has no fallback.</returns>
+    Task<JsonNode> ReleaseWithFallback(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, string fallbackIdentifier, JsonNode value) =>
+        Release(eventStore, eventStoreNamespace, identifier, value);
+
+    /// <summary>
     /// Releases a value and reports confirmed erasure without inferring it from an empty value or a failure.
     /// </summary>
     /// <param name="eventStore">The event store.</param>

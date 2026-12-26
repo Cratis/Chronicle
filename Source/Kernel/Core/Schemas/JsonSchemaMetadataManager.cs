@@ -123,19 +123,12 @@ public partial class JsonSchemaMetadataManager(
     }
 
     /// <inheritdoc/>
-    public async Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
-    {
-        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
-        if (!schema.HasSchemaMetadata())
-        {
-            return json;
-        }
+    public Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json) =>
+        Release(eventStore, eventStoreNamespace, schema, identifier, json, static (handler, address, subject, value) => handler.Release(address.Store, address.Namespace, subject, value));
 
-        using var scope = ReleaseKeys.BeginScope();
-        var result = (json.DeepClone() as JsonObject)!;
-        await HandleActionFor(schema, identifier, result!, SchemaMetadataActionFailed.ReleaseAction, async (h, id, token) => await h.Release(eventStore, keysNamespace, id, token), releaseAddress: (eventStore, keysNamespace));
-        return await ReleaseKeys.Complete(() => result);
-    }
+    /// <inheritdoc/>
+    public Task<JsonObject> ReleaseWithFallback(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, string fallbackIdentifier, JsonObject json) =>
+        Release(eventStore, eventStoreNamespace, schema, identifier, json, (handler, address, subject, value) => handler.ReleaseWithFallback(address.Store, address.Namespace, subject, fallbackIdentifier, value));
 
     /// <inheritdoc/>
     public async Task<StatusedRelease> ReleaseWithStatus(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
@@ -476,6 +469,26 @@ public partial class JsonSchemaMetadataManager(
 
         logger.UnsupportedReferencedMetadata();
         return own.ToArray();
+    }
+
+    async Task<JsonObject> Release(
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        JsonSchema schema,
+        string identifier,
+        JsonObject json,
+        Func<IJsonSchemaMetadataValueHandler, (EventStoreName Store, EventStoreNamespaceName Namespace), string, JsonNode, Task<JsonNode>> release)
+    {
+        if (!schema.HasSchemaMetadata())
+        {
+            return json;
+        }
+
+        var address = (eventStore, BranchScope.KeysNamespaceOf(eventStoreNamespace));
+        using var scope = ReleaseKeys.BeginScope();
+        var result = (json.DeepClone() as JsonObject)!;
+        await HandleActionFor(schema, identifier, result, SchemaMetadataActionFailed.ReleaseAction, (handler, subject, value) => release(handler, address, subject, value), releaseAddress: address);
+        return await ReleaseKeys.Complete(() => result);
     }
 
     Task HandleActionFor(

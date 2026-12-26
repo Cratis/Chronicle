@@ -76,6 +76,19 @@ public interface IJsonSchemaMetadataManager
     Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json);
 
     /// <summary>
+    /// Release JSON whose recorded identifier can be wrong from schema metadata rules.
+    /// </summary>
+    /// <param name="eventStore"><see cref="EventStoreName"/> the value belongs to.</param>
+    /// <param name="eventStoreNamespace"><see cref="EventStoreNamespaceName"/> the value belongs to.</param>
+    /// <param name="schema"><see cref="JsonSchema"/> that represents the object.</param>
+    /// <param name="identifier">Identifier the values are recorded under.</param>
+    /// <param name="fallbackIdentifier">Identifier to use for a value the key of the recorded one exists for, is not erased and cannot open.</param>
+    /// <param name="json">JSON to release rules for.</param>
+    /// <returns>Released version of the JSON.</returns>
+    Task<JsonObject> ReleaseWithFallback(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, string fallbackIdentifier, JsonObject json) =>
+        Release(eventStore, eventStoreNamespace, schema, identifier, json);
+
+    /// <summary>
     /// Releases display content and reports confirmed erased paths in that content, not an erasure audit.
     /// </summary>
     /// <param name="eventStore">The event store.</param>
