@@ -358,6 +358,17 @@ internal sealed class ReadModels(
             eventSourceId: request.ReadModelKey,
             eventTypes: reducerContext.EventTypes);
 
+        // Without any events the instance was never created, and there is nothing for the reducer to fold.
+        if (reducerEvents.Count == 0)
+        {
+            return new GetInstanceByKeyResponse
+            {
+                ReadModel = "null",
+                ProjectedEventsCount = 0,
+                LastHandledEventSequenceNumber = EventSequenceNumber.Unavailable
+            };
+        }
+
         var reduceResult = await ReduceWithConnectedClient(
             reducerContext.ReducerId,
             reducerContext.ConnectionId,
@@ -371,7 +382,7 @@ internal sealed class ReadModels(
         {
             return new GetInstanceByKeyResponse
             {
-                ReadModel = "{}",
+                ReadModel = "null",
                 ProjectedEventsCount = (ulong)reducerEvents.Count,
                 LastHandledEventSequenceNumber = reduceResult.ObserverResult.LastSuccessfulObservation
             };
