@@ -20,7 +20,6 @@ namespace Cratis.Chronicle.Observation.Jobs.for_RetryFailedPartition.when_comple
 
 public class and_the_subscriber_returns_an_unknown_answer : for_HandleEventsForPartition.given.a_client_without_page_delivery
 {
-    // A test silo creates one grain only, and the job step already has one.
     readonly TestKitSilo _retrySilo = new();
     TestableRetryFailedPartition _retry;
     readonly JsonSerializerOptions _serializerOptions = new();
@@ -67,6 +66,8 @@ public class and_the_subscriber_returns_an_unknown_answer : for_HandleEventsForP
 
         var jobTypes = Substitute.For<IJobTypes>();
         jobTypes.GetFor(Arg.Any<Type>()).Returns(Result<JobType, IJobTypes.GetForError>.Success(new JobType("RetryFailedPartition")));
+
+        // A test silo creates one grain only, and the job step already has one.
         _retrySilo.AddProbe(_ => _observer);
         _retrySilo.AddService(_storage);
         _retrySilo.AddService(jobTypes);
