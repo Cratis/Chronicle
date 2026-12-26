@@ -49,7 +49,7 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
         _stateStorage.State = _stateStorage.State with { FailedPartitionCount = 1 };
     }
 
-    protected async Task<TestableReplayObserverPartition> StartReplay(bool wildcard, bool stepAlreadyCounted = false, bool failProofWrite = false, ObserverFilters? filters = null)
+    protected async Task<TestableReplayObserverPartition> StartReplay(bool wildcard, bool stepAlreadyCounted = false, bool failProofWrite = false, ObserverFilters? filters = null, bool queued = false)
     {
         if (!_subscribed)
         {
@@ -66,11 +66,22 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
         }
 
         var jobId = JobId.New();
+        var precedingJob = queued ? JobId.New() : jobId;
         _stepId = JobStepId.New();
         ReplayObserverPartitionRequest? request = null;
         _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(Arg.Do<ReplayObserverPartitionRequest>(value => request = value))
-            .Returns(Result<JobId, StartJobError>.Success(jobId));
-        await _observer.ReplayPartition(_partition);
+            .Returns(Result<JobId, StartJobError>.Success(precedingJob), Result<JobId, StartJobError>.Success(jobId));
+        if (queued)
+        {
+            await _observer.ReplayPartitionTo(_partition, EventSequenceNumber.First);
+            var epoch = request!.OwnershipEpoch;
+            await _observer.ReplayPartition(_partition);
+            await _observer.PartitionReplayed(_partition, EventSequenceNumber.First, EventSequenceNumber.First, [], epoch, precedingJob);
+        }
+        else
+        {
+            await _observer.ReplayPartition(_partition);
+        }
         request.ShouldNotBeNull();
         PartitionIsHeld.ShouldBeTrue();
 
@@ -120,6 +131,7 @@ public class an_observer_and_a_partition_replay_job : for_Observer.given.an_obse
 
         // Keep an independent snapshot for the observer's storage read: it must not see the job's unwritten state.
         var persisted = Snapshot(state);
+        if (queued) _jobStorage.GetJob(jobId).Returns(_ => Catch<JobState, JobStorageError>.Success(persisted));
         _jobStorage.Read<JobStateWithLastHandledEvent>(jobId).Returns(_ => Catch<JobStateWithLastHandledEvent, JobStorageError>.Success(persisted));
         var job = await jobSilo.CreateGrainAsync<TestableReplayObserverPartition>(jobId.Value, new JobKey(_observerKey.EventStore, _observerKey.Namespace));
         job.WriteStateForTesting = async written =>

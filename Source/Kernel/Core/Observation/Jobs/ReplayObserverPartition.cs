@@ -287,7 +287,7 @@ public class ReplayObserverPartition(
 
     async Task PersistReplayProof()
     {
-        if (!(State.HandledAllEvents && State.AllReadEventsAcknowledged)) return;
+        if (!State.HandledAllEvents) return;
 
         // A selected or empty replay may not report event types, so its stored result must prove it finished.
         await WriteState();

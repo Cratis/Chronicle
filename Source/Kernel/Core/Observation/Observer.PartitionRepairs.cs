@@ -89,7 +89,7 @@ public partial class Observer
     {
         var jobs = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs;
         var read = await jobs.Read<JobStateWithLastHandledEvent>(jobId);
-        return read.TryGetResult(out var proof) && proof.HandledAllEvents && proof.AllReadEventsAcknowledged;
+        return read.TryGetResult(out var proof) && proof.HandledAllEvents;
     }
 
     void SettlePartitionRepairs(Key partition, ReplayObserverPartitionRequest request, ulong epoch, JobId jobId, bool finished)
