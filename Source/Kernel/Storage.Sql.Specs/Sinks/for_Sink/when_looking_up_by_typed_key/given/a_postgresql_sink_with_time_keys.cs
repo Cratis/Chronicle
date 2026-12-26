@@ -72,10 +72,15 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
         _sink = _harness.CreateSink(definition);
         if (zone is not null)
         {
-            await Execute($"DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET timezone = %L', current_database(), '{zone}'); END $$");
-            await using var connection = new NpgsqlConnection(_harness.ConnectionString);
-            NpgsqlConnection.ClearPool(connection);
+            await SetDatabaseTimeZone(zone);
         }
+    }
+
+    protected async Task SetDatabaseTimeZone(string zone)
+    {
+        await Execute($"DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET timezone = %L', current_database(), '{zone}'); END $$");
+        await using var connection = new NpgsqlConnection(_harness.ConnectionString);
+        NpgsqlConnection.ClearPool(connection);
     }
 
     static JsonSchema Schema() => JsonSchema.FromJson(
