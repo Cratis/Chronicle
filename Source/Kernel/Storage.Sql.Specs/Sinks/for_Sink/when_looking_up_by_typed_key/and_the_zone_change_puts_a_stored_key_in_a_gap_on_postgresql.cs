@@ -25,14 +25,8 @@ public class and_the_zone_change_puts_a_stored_key_in_a_gap_on_postgresql(Postgr
         _stored = await Stored();
     }
 
-    [Fact]
-    public void should_identify_the_read_model_and_zone_when_refusing_the_key()
-    {
-        Assert.NotNull(_error);
-        _error.GetType().Name.ShouldEqual("DateTimeKeyNotInTimeZone");
-        Assert.Contains("time-keys", _error.Message, StringComparison.Ordinal);
-        Assert.Contains("Europe/Oslo", _error.Message, StringComparison.Ordinal);
-    }
-
+    [Fact] public void should_refuse_the_key() => _error.ShouldBeOfExactType<DateTimeKeyNotInTimeZone>();
+    [Fact] public void should_name_the_read_model() => _error!.Message.ShouldContain("time-keys");
+    [Fact] public void should_name_the_time_zone() => _error!.Message.ShouldContain("Europe/Oslo");
     [Fact] public void should_leave_both_rows_unchanged() => _stored.ShouldEqual("0:G:0;0:G:0");
 }

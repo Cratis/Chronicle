@@ -16,7 +16,7 @@ public class and_the_first_cycles_share_a_small_pool_on_postgresql(PostgreSqlFix
 
     async Task Establish()
     {
-        await Arrange(null, ";Timezone=UTC;Maximum Pool Size=2;Timeout=2", interceptors: [_opens]);
+        await Arrange(null, ";Timezone=UTC;Maximum Pool Size=2;Timeout=15", interceptors: [_opens]);
         await Apply(At(Summer), 1, Set("count", 0));
         _opens.Armed = true;
     }

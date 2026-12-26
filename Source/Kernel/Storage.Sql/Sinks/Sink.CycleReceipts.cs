@@ -6,6 +6,7 @@ using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 using Cratis.Chronicle.Storage.Sql.Schema;
 using Microsoft.EntityFrameworkCore;
@@ -190,7 +191,7 @@ public partial class Sink
             {
                 try
                 {
-                    await database.OpenConnectionAsync();
+                    await SqlConnectionOpenRetry.Open(database);
                 }
                 catch when (!ensured)
                 {
