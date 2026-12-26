@@ -17,7 +17,7 @@ public class when_an_ended_import_has_been_begun_again : given.an_import_retenti
 
     async Task Establish()
     {
-        _import = await Import(ImportState.Completed, _time.Now);
+        _import = await Import(ImportState.Failed, LongAgo);
         await _imports.AddChunk(new StagedImportChunk(_import, 0, 0, 0, [], []));
         var ended = await _imports.Get(_import);
         _grains[_import].Get().Returns(async _ =>
@@ -34,12 +34,12 @@ public class when_an_ended_import_has_been_begun_again : given.an_import_retenti
 
     async Task Because() => await _retention.Sweep();
 
-    [Fact] async Task should_keep_the_staging_of_the_new_import() => (await _imports.GetChunkSummaries(_import)).Count().ShouldEqual(1);
+    [Fact] async Task should_keep_only_the_staging_of_the_new_import() => (await _imports.GetChunkSummaries(_import)).Select(_ => _.ChunkIndex).ShouldContainOnly(1);
 
     async Task BeginAgain()
     {
         await _imports.Remove(_import);
         await _imports.Save(new ImportRecord(_import, EventSequenceId.Log, OnInvalidEvent.Reject, _time.Now) { State = ImportState.Staging });
-        await _imports.AddChunk(new StagedImportChunk(_import, 0, 0, 0, [], []));
+        await _imports.AddChunk(new StagedImportChunk(_import, 1, 0, 0, [], []));
     }
 }
