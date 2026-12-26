@@ -99,6 +99,15 @@ public class and_the_postgresql_session_has_daylight_saving_on_postgresql(Postgr
         command.CommandText = $"ALTER DATABASE \"{connection.Database}\" SET timezone = '{zone}'";
 #pragma warning restore CA2100
         await command.ExecuteNonQueryAsync();
+        command.CommandText = """
+            CREATE TABLE typed_keys (
+                id timestamp without time zone PRIMARY KEY,
+                count integer,
+                "__lastHandledEventSequenceNumber" bigint,
+                __initialized boolean NOT NULL DEFAULT TRUE
+            )
+            """;
+        await command.ExecuteNonQueryAsync();
         NpgsqlConnection.ClearPool(connection);
     }
 }
