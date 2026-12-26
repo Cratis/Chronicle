@@ -97,7 +97,7 @@ public class a_pull_service : Federation.given.certificates
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
 
         _converter = Substitute.For<IExpandoObjectConverter>();
-        _converter.ToJsonObject(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject { ["value"] = 1 });
+        _converter.ToJsonObjectWithEnumerationValues(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject { ["value"] = 1 });
 
         _metadata = Substitute.For<IJsonSchemaMetadataManager>();
         _metadata.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>())
