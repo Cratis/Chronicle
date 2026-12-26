@@ -17,8 +17,8 @@ internal static class SqlCompositeKeyLookup
     /// <param name="encoding">The requested v1 encoding.</param>
     /// <param name="legacyId">The requested legacy id.</param>
     /// <param name="ambiguous">Whether the legacy id loses part boundaries.</param>
-    /// <returns>The outcome, the id to load when found and whether the row was matched by its stamp.</returns>
-    internal static (CompositeKeyLookupOutcome Outcome, string? IdToLoad, bool ByStamp) Decide(
+    /// <returns>The outcome and the id to load when found.</returns>
+    internal static (CompositeKeyLookupOutcome Outcome, string? IdToLoad) Decide(
         IEnumerable<Candidate> candidates,
         string encoding,
         string legacyId,
@@ -26,14 +26,14 @@ internal static class SqlCompositeKeyLookup
     {
         var rows = candidates.ToArray();
         var stamped = rows.FirstOrDefault(_ => string.Equals(_.Stamp, encoding, StringComparison.Ordinal));
-        if (stamped is not null) return (CompositeKeyLookupOutcome.Found, stamped.Id, true);
+        if (stamped is not null) return (CompositeKeyLookupOutcome.Found, stamped.Id);
 
         var legacy = rows.FirstOrDefault(_ => string.Equals(_.Id, legacyId, StringComparison.Ordinal));
-        if (legacy is null) return (CompositeKeyLookupOutcome.NotFound, null, false);
-        if (CompositeKeyEncoding.IsEncoded(legacy.Stamp)) return (CompositeKeyLookupOutcome.KeyCollision, null, false);
+        if (legacy is null) return (CompositeKeyLookupOutcome.NotFound, null);
+        if (CompositeKeyEncoding.IsEncoded(legacy.Stamp)) return (CompositeKeyLookupOutcome.KeyCollision, null);
         return ambiguous
-            ? (CompositeKeyLookupOutcome.AmbiguousLegacyKey, null, false)
-            : (CompositeKeyLookupOutcome.Found, legacy.Id, false);
+            ? (CompositeKeyLookupOutcome.AmbiguousLegacyKey, null)
+            : (CompositeKeyLookupOutcome.Found, legacy.Id);
     }
 
     /// <summary>

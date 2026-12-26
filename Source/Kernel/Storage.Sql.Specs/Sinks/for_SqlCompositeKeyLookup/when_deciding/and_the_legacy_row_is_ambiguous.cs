@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks.for_SqlCompositeKeyLookup.when_deci
 
 public class and_the_legacy_row_is_ambiguous : Specification
 {
-    (CompositeKeyLookupOutcome Outcome, string? IdToLoad, bool ByStamp) _result;
+    (CompositeKeyLookupOutcome Outcome, string? IdToLoad) _result;
     void Because() => _result = SqlCompositeKeyLookup.Decide([new() { Id = "legacy" }], "~k1:requested", "legacy", true);
     [Fact] void should_report_ambiguity() => _result.Outcome.ShouldEqual(CompositeKeyLookupOutcome.AmbiguousLegacyKey);
     [Fact] void should_not_load_a_row() => _result.IdToLoad.ShouldBeNull();
