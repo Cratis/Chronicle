@@ -70,12 +70,12 @@ public static class CompositeKeyEncoding
     /// Determines whether the legacy, underscore-joined id of a key can collide with the id of another key.
     /// </summary>
     /// <param name="parts">The parts of the key by name.</param>
-    /// <returns>True if any part contains an underscore, is null or empty, is a time, date and time or date and time with offset, or is a date whose text in the current culture differs from its invariant text, false if not.</returns>
+    /// <returns>True if any part contains an underscore, is null or empty, is a time, date and time or date and time with offset, or is a date while the current culture uses another short date pattern than the invariant culture or writes the date differently, false if not.</returns>
     /// <remarks>
     /// The legacy id holds the text of each part. For <see cref="TimeOnly"/> that text has no seconds, and for <see cref="DateTime"/> and
     /// <see cref="DateTimeOffset"/> it has no fractions of a second. The type decides, not the value: a key without seconds can still match
     /// the id of a key that had them. For <see cref="DateOnly"/> the text follows the current culture, which can drop the century or the era, so
-    /// only the invariant text is known to identify one date.
+    /// only the invariant short date pattern and the invariant text together are known to identify one date.
     /// </remarks>
     public static bool IsLegacyIdAmbiguous(IEnumerable<KeyValuePair<string, object?>> parts) =>
         parts.Any(part =>
@@ -87,7 +87,9 @@ public static class CompositeKeyEncoding
             }
 
             var text = value?.ToString();
-            if (value is DateOnly date && !string.Equals(text, date.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+            if (value is DateOnly date &&
+                (!string.Equals(CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern, CultureInfo.InvariantCulture.DateTimeFormat.ShortDatePattern, StringComparison.Ordinal) ||
+                !string.Equals(text, date.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)))
             {
                 return true;
             }

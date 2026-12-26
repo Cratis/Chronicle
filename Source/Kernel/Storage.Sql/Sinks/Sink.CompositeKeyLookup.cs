@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
+using System.Globalization;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Storage.Sinks;
@@ -25,22 +26,28 @@ public partial class Sink
         var ambiguous = CompositeKeyEncoding.IsLegacyIdAmbiguous(parts);
         await using var scope = await OpenScope(_tableName);
         var context = scope.DbContext;
+        var stampQueryable = CanQueryCompositeKeyStamp(context, encoding);
+        var keyName = context.Columns.Single(_ => _.IsKey).Name;
 
         for (var attempt = 0; attempt < CompositeKeyLoadAttempts; attempt++)
         {
             var decision = await DecideCompositeKey(context, encoding, legacyId, ambiguous);
             if (decision.Outcome != CompositeKeyLookupOutcome.Found) return new(decision.Outcome, null);
-            var entity = decision.ByStamp
-                ? await LoadStampedRow(context, decision.IdToLoad!, encoding)
+            var entity = decision.ByStamp || stampQueryable
+                ? await LoadRow(context, decision.IdToLoad!, encoding, decision.ByStamp)
                 : await context.Entries.AsNoTracking().FirstOrDefaultAsync(BuildIdPredicate(context, decision.IdToLoad!));
 
-            // The row's key column holds the flattened or encoded id. The requested parts are the key that was
-            // matched, so restore them as the key property instead of splitting the stored string.
-            if (entity is not null) return CompositeKeyLookupResult.Found(Materialize(entity, rebuildCompositeKey: false, knownKey: parts));
-            if (!decision.ByStamp) return CompositeKeyLookupResult.NotFound;
+            // The row can change after it was matched. The database may also compare ids ignoring case, so only a row
+            // with exactly the decided id is the one that was matched.
+            if (entity is not null && string.Equals(Convert.ToString(entity[keyName], CultureInfo.InvariantCulture), decision.IdToLoad, StringComparison.Ordinal))
+            {
+                // The row's key column holds the flattened or encoded id. The requested parts are the key that was
+                // matched, so restore them as the key property instead of splitting the stored string.
+                return CompositeKeyLookupResult.Found(Materialize(entity, rebuildCompositeKey: false, knownKey: parts));
+            }
 
-            // The stamped row changed after it was matched. Stamping follows the committed write, so the same key
-            // may just have been written again without its stamp yet. Decide again from the start.
+            // The matched row changed or is gone. Stamping follows the committed write, so the same key may just have
+            // been written again without its stamp yet. Decide again from the start.
         }
 
         // Out of attempts. No instance is returned from here, but a row that is gone is still not found.
@@ -84,20 +91,30 @@ public partial class Sink
         return SqlCompositeKeyLookup.Decide(candidates, encoding, legacyId, ambiguous);
     }
 
-    static async Task<DynamicReadModelEntity?> LoadStampedRow(ReadModelDbContext context, string id, string encoding)
+    static async Task<DynamicReadModelEntity?> LoadRow(ReadModelDbContext context, string id, string encoding, bool byStamp)
     {
         var helper = context.GetService<ISqlGenerationHelper>();
         var table = helper.DelimitIdentifier(context.TableName);
         var keyColumn = helper.DelimitIdentifier(context.Columns.Single(_ => _.IsKey).Name);
-        var stamp = helper.DelimitIdentifier(SqlCompositeKeyShadow.ColumnName);
+        var stamp = $"t.{helper.DelimitIdentifier(SqlCompositeKeyShadow.ColumnName)}";
+
+        // Only the mapped columns: results are matched to properties by name ignoring case, so a leftover column that
+        // differs only in case could otherwise be read in place of the mapped one.
+        var columns = string.Join(", ", context.Model.FindEntityType(context.TableName)!.GetProperties().Select(_ => $"t.{helper.DelimitIdentifier(_.GetColumnName())}"));
 
         // SQL Server's default collation ignores case, which would accept the stamp of another key.
         var collation = context.Database.GetDatabaseType() == DatabaseType.SqlServer ? " COLLATE Latin1_General_100_BIN2" : string.Empty;
 
-        // One statement, so the row that is returned is the row that carries the stamp.
-        var sql = $"SELECT t.* FROM {table} t WHERE t.{keyColumn} = {{0}} AND t.{stamp}{collation} = {{1}}";
+        // A row matched by its stamp must still carry it. A row matched by its legacy id must not carry another key's stamp.
+        var condition = byStamp
+            ? $"{stamp}{collation} = {{1}}"
+            : $"({stamp} IS NULL OR {stamp}{collation} = {{1}} OR {stamp}{collation} NOT LIKE {{2}})";
+        object[] values = byStamp ? [id, encoding] : [id, encoding, $"{CompositeKeyEncoding.Prefix}%"];
+
+        // One statement, so the row that is returned is the row that satisfies the condition.
+        var sql = $"SELECT {columns} FROM {table} t WHERE t.{keyColumn} = {{0}} AND {condition}";
 #pragma warning disable EF1002 // Only delimited identifiers and a fixed collation are interpolated. Values use SQL parameters.
-        var rows = await ShadowColumns.Access(context, SqlCompositeKeyShadow.ColumnName, () => context.Entries.FromSqlRaw(sql, id, encoding).AsNoTracking().ToListAsync());
+        var rows = await ShadowColumns.Access(context, SqlCompositeKeyShadow.ColumnName, () => context.Entries.FromSqlRaw(sql, values).AsNoTracking().ToListAsync());
 #pragma warning restore EF1002
         return rows.SingleOrDefault();
     }
