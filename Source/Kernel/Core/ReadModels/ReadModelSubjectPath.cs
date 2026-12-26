@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 
@@ -19,6 +21,8 @@ internal static class ReadModelSubjectPath
     /// The separator between the property names of a path.
     /// </summary>
     public const char Separator = '/';
+
+    static readonly ConditionalWeakTable<JsonSchema, ConcurrentDictionary<string, IReadOnlyList<string>>> _protectedPaths = new();
 
     /// <summary>
     /// Gets whether a key addresses a nested property.
@@ -102,7 +106,10 @@ internal static class ReadModelSubjectPath
     /// <param name="rootProperty">The name of the top-level property.</param>
     /// <param name="schema">The schema of the top-level property.</param>
     /// <returns>The paths; only the name of the property itself when it is protected as a whole.</returns>
-    public static IReadOnlyList<string> GetProtectedPaths(string rootProperty, JsonSchema schema)
+    public static IReadOnlyList<string> GetProtectedPaths(string rootProperty, JsonSchema schema) =>
+        _protectedPaths.GetOrCreateValue(schema).GetOrAdd(rootProperty, FindProtectedPaths, schema);
+
+    static IReadOnlyList<string> FindProtectedPaths(string rootProperty, JsonSchema schema)
     {
         var paths = new List<string>();
 

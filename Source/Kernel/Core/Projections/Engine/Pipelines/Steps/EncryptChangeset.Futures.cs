@@ -37,36 +37,6 @@ public partial class EncryptChangeset
         await EncryptProtectedValuesForChildren(schema, identifier, changeset.Changes);
     }
 
-    static List<PropertyDifference> UpdateFutureSubjects(
-        JsonSchema schema,
-        ProjectionEventContext context,
-        string identifier,
-        string eventSubject)
-    {
-        var state = (IDictionary<string, object?>)context.Changeset.CurrentState;
-        state.TryGetValue(WellKnownProperties.Subject, out var currentSubjectValue);
-        state.TryGetValue(WellKnownProperties.Subjects, out var currentSubjectsValue);
-        var currentSubjects = ReadModelSubjects.From(currentSubjectsValue);
-        var updatedSubjects = new Dictionary<string, string>(currentSubjects, StringComparer.Ordinal);
-        UpdateSubjectsForChanges(schema, context.Changeset.Changes, eventSubject, currentSubjectValue as string ?? identifier, updatedSubjects);
-        if (updatedSubjects.Count > 0)
-        {
-            state[WellKnownProperties.Subjects] = ReadModelSubjects.ToExpandoObject(updatedSubjects);
-        }
-        else
-        {
-            state.Remove(WellKnownProperties.Subjects);
-        }
-
-        var differences = new List<PropertyDifference>();
-        if (!SubjectsEqual(currentSubjects, updatedSubjects))
-        {
-            AddSubjectDifferences(currentSubjects, updatedSubjects, differences);
-        }
-
-        return differences;
-    }
-
     static void ProtectFutureDifferences(JsonSchema schema, ProjectionEventContext context, ExpandoObject snapshot)
     {
         var changes = (IList<Change>)context.Changeset.Changes;
@@ -95,5 +65,36 @@ public partial class EncryptChangeset
         }
 
         return new PropertyDifference(difference.PropertyPath, difference.Original, protectedValue, difference.ArrayIndexers);
+    }
+
+    List<PropertyDifference> UpdateFutureSubjects(
+        JsonSchema schema,
+        ProjectionEventContext context,
+        string identifier,
+        string eventSubject)
+    {
+        var state = (IDictionary<string, object?>)context.Changeset.CurrentState;
+        state.TryGetValue(WellKnownProperties.Subject, out var currentSubjectValue);
+        state.TryGetValue(WellKnownProperties.Subjects, out var currentSubjectsValue);
+        var currentSubjects = ReadModelSubjects.From(currentSubjectsValue);
+        var updatedSubjects = new Dictionary<string, string>(currentSubjects, StringComparer.Ordinal);
+        var currentSubject = currentSubjectValue as string;
+        UpdateSubjectsForChanges(schema, context.Changeset.Changes, eventSubject, currentSubject ?? identifier, updatedSubjects, NestedSubjectsFor(context, currentSubject));
+        if (updatedSubjects.Count > 0)
+        {
+            state[WellKnownProperties.Subjects] = ReadModelSubjects.ToExpandoObject(updatedSubjects);
+        }
+        else
+        {
+            state.Remove(WellKnownProperties.Subjects);
+        }
+
+        var differences = new List<PropertyDifference>();
+        if (!SubjectsEqual(currentSubjects, updatedSubjects))
+        {
+            AddSubjectDifferences(currentSubjects, updatedSubjects, differences);
+        }
+
+        return differences;
     }
 }

@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 
@@ -21,11 +22,13 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 /// <param name="objectComparer">The <see cref="IObjectComparer"/> for computing property differences.</param>
 /// <param name="eventStore">The <see cref="EventStoreName"/> this step belongs to.</param>
 /// <param name="eventStoreNamespace">The <see cref="EventStoreNamespaceName"/> this step belongs to.</param>
+/// <param name="clusterReleases">The <see cref="IClusterReleases"/> that decide whether the subject of a nested property may be recorded; without them it is not.</param>
 public partial class EncryptChangeset(
     IReadModelsCompliance readModelsCompliance,
     IObjectComparer objectComparer,
     EventStoreName eventStore,
-    EventStoreNamespaceName eventStoreNamespace) : ICanPerformProjectionPipelineStep, ICanProtectFutureChangesets
+    EventStoreNamespaceName eventStoreNamespace,
+    IClusterReleases? clusterReleases = null) : ICanPerformProjectionPipelineStep, ICanProtectFutureChangesets
 {
     /// <inheritdoc/>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
@@ -61,7 +64,7 @@ public partial class EncryptChangeset(
         var eventSubject = context.IsJoin
             ? SubjectFor(context.Event)
             : identifier;
-        UpdateSubjectsForChanges(schema, context.Changeset.Changes, eventSubject, defaultSubject, updatedSubjects);
+        UpdateSubjectsForChanges(schema, context.Changeset.Changes, eventSubject, defaultSubject, updatedSubjects, NestedSubjectsFor(context, currentSubject));
 
         var subjectsChanged = !SubjectsEqual(currentSubjects, updatedSubjects);
         if (updatedSubjects.Count > 0)
@@ -167,7 +170,8 @@ public partial class EncryptChangeset(
         IEnumerable<Change> changes,
         string subject,
         string defaultSubject,
-        IDictionary<string, string> subjects)
+        IDictionary<string, string> subjects,
+        NestedSubjects nestedSubjects)
     {
         foreach (var change in changes)
         {
@@ -176,27 +180,27 @@ public partial class EncryptChangeset(
                 case PropertiesChanged<ExpandoObject> propertiesChanged:
                     foreach (var difference in propertiesChanged.Differences)
                     {
-                        UpdateSubjectForProperty(schema, difference.PropertyPath, subject, defaultSubject, subjects);
+                        UpdateSubjectForProperty(schema, difference.PropertyPath, subject, defaultSubject, subjects, nestedSubjects);
                     }
                     break;
 
                 case ChildAdded childAdded:
-                    UpdateSubjectForProperty(schema, childAdded.ChildrenProperty, subject, defaultSubject, subjects);
+                    UpdateSubjectForProperty(schema, childAdded.ChildrenProperty, subject, defaultSubject, subjects, nestedSubjects);
                     break;
 
                 case NestedCleared nestedCleared:
-                    UpdateSubjectForProperty(schema, nestedCleared.NestedProperty, subject, defaultSubject, subjects);
+                    UpdateSubjectForProperty(schema, nestedCleared.NestedProperty, subject, defaultSubject, subjects, nestedSubjects);
                     break;
 
                 case Joined joined:
-                    UpdateSubjectsForChanges(schema, joined.Changes, subject, defaultSubject, subjects);
+                    UpdateSubjectsForChanges(schema, joined.Changes, subject, defaultSubject, subjects, nestedSubjects);
                     break;
 
                 case ResolvedJoin resolvedJoin:
                     var resolvedSubject = resolvedJoin.Source is AppendedEvent resolvedEvent
                         ? SubjectFor(resolvedEvent)
                         : subject;
-                    UpdateSubjectsForChanges(schema, resolvedJoin.Changes, resolvedSubject, defaultSubject, subjects);
+                    UpdateSubjectsForChanges(schema, resolvedJoin.Changes, resolvedSubject, defaultSubject, subjects, nestedSubjects);
                     break;
             }
         }
@@ -207,7 +211,8 @@ public partial class EncryptChangeset(
         PropertyPath propertyPath,
         string subject,
         string defaultSubject,
-        IDictionary<string, string> subjects)
+        IDictionary<string, string> subjects,
+        NestedSubjects nestedSubjects)
     {
         var rootProperty = propertyPath.Segments.FirstOrDefault()?.Value;
         if (rootProperty is null ||
@@ -217,6 +222,19 @@ public partial class EncryptChangeset(
             return;
         }
 
+        if (KeepsNestedSubjects(rootProperty, subject, defaultSubject, subjects, nestedSubjects) &&
+            ReadModelSubjectPath.GetProtectedPaths(rootProperty, propertySchema) is var protectedPaths &&
+            protectedPaths.Any(ReadModelSubjectPath.IsNested))
+        {
+            UpdateNestedSubjects(ReadModelSubjectPath.From(propertyPath), protectedPaths, subject, defaultSubject, subjects);
+            return;
+        }
+
+        SetSubject(rootProperty, subject, defaultSubject, subjects);
+    }
+
+    static void SetSubject(string rootProperty, string subject, string defaultSubject, IDictionary<string, string> subjects)
+    {
         if (subject == defaultSubject)
         {
             subjects.Remove(rootProperty);

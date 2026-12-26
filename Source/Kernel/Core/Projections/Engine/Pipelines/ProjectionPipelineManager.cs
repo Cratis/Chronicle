@@ -404,7 +404,7 @@ public partial class ProjectionPipelineManager(
     {
         var replayScopedStorage = new ReplayScopedEventSequenceStorage(namespaceStorage.GetEventSequence(projection.EventSequenceId));
         var futuresTracker = new ProjectionFuturesTracker(_time);
-        var encryptChangeset = new EncryptChangeset(readModelsCompliance, objectComparer, eventStore, @namespace);
+        var encryptChangeset = new EncryptChangeset(readModelsCompliance, objectComparer, eventStore, @namespace, clusterReleases);
         var decryptInitialState = new DecryptInitialState(readModelsCompliance, eventStore, @namespace);
 
         // Match the persisted grain's identity, and do not overwrite its readings with an isolated rebuild's futures.

@@ -11,6 +11,7 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
@@ -36,6 +37,7 @@ public class two_subjects_writing_one_read_model : Specification
     protected IProjection _projection;
     protected JsonSchema _schema;
     protected ObjectComparer _objectComparer;
+    protected IClusterReleases _releases;
 
     protected virtual string SchemaJson => """
         {
@@ -74,7 +76,9 @@ public class two_subjects_writing_one_read_model : Specification
             NullLogger<JsonSchemaMetadataManager>.Instance);
         _compliance = new ReadModelsCompliance(manager, new ExpandoObjectConverter(new TypeFormats()));
         _objectComparer = new ObjectComparer();
-        _step = new EncryptChangeset(_compliance, _objectComparer, "test-store", "test-namespace");
+        _releases = Substitute.For<IClusterReleases>();
+        _releases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.NestedReadModelSubjects, 1)], 0, 0));
+        _step = new EncryptChangeset(_compliance, _objectComparer, "test-store", "test-namespace", _releases);
         _projection = Substitute.For<IProjection>();
         _projection.TargetReadModelSchema.Returns(_schema);
     }
