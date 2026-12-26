@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Releases;
@@ -32,6 +33,18 @@ public class when_storing_more_futures_than_the_pending_cap : given.a_store_futu
         await Store(Cap + 1, enabled: true, atTheFloor: true);
 
         await _projectionFutures.Received(1).EnforcePendingCap(_projection.EventSequenceId);
+        _tracker.HasPending.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task should_store_the_replayed_future_without_enforcing_the_cap()
+    {
+        _event = _event with { Context = _event.Context with { ObservationState = EventObservationState.Replay } };
+        _context = _context with { Event = _event };
+
+        await Store(Cap + 1, enabled: true, atTheFloor: true);
+
+        await _projectionFutures.DidNotReceive().EnforcePendingCap(_projection.EventSequenceId);
         _tracker.HasPending.ShouldBeTrue();
     }
 

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Diagnostics;
@@ -85,12 +86,17 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
             _logger.StoredFuture(future.Id, future.ProjectionId);
         }
 
-        await EnforcePendingCap(projection, pending);
+        await EnforcePendingCap(projection, pending, context.Event.Context.ObservationState);
         return context;
     }
 
-    async Task EnforcePendingCap(IProjection projection, int pending)
+    async Task EnforcePendingCap(IProjection projection, int pending, EventObservationState observationState)
     {
+        if (observationState.HasFlag(EventObservationState.Replay))
+        {
+            return;
+        }
+
         if (Parking is not { ParkingEnabled: true } parking || pending <= parking.PendingCap || !ProjectionFutureParkingFloor.IsReached(ClusterReleases))
         {
             return;
