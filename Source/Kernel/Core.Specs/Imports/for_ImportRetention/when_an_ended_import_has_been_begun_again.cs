@@ -8,8 +8,8 @@ using Cratis.Chronicle.Storage.Imports;
 namespace Cratis.Chronicle.Imports.for_ImportRetention;
 
 /// <summary>
-/// The sweep reads every import first. Before it reaches one of them, another silo can remove that import and a client can
-/// begin a new one with the same identifier.
+/// The sweep reads every import first. While it works on one of them, another silo can remove that import and a client can
+/// begin a new one with the same identifier, also after the import has answered that it ended.
 /// </summary>
 public class when_an_ended_import_has_been_begun_again : given.an_import_retention
 {
@@ -19,10 +19,22 @@ public class when_an_ended_import_has_been_begun_again : given.an_import_retenti
     {
         _import = await Import(ImportState.Completed, _time.Now);
         await _imports.AddChunk(new StagedImportChunk(_import, 0, 0, 0, [], []));
-        _grains[_import].Get().Returns(new ImportRecord(_import, EventSequenceId.Log, OnInvalidEvent.Reject, _time.Now) { State = ImportState.Staging });
+        var ended = await _imports.Get(_import);
+        _grains[_import].Get().Returns(async _ =>
+        {
+            await BeginAgain();
+            return ended;
+        });
     }
 
     async Task Because() => await _retention.Sweep();
 
     [Fact] async Task should_keep_the_staging_of_the_new_import() => (await _imports.GetChunkSummaries(_import)).Count().ShouldEqual(1);
+
+    async Task BeginAgain()
+    {
+        await _imports.Remove(_import);
+        await _imports.Save(new ImportRecord(_import, EventSequenceId.Log, OnInvalidEvent.Reject, _time.Now) { State = ImportState.Staging });
+        await _imports.AddChunk(new StagedImportChunk(_import, 0, 0, 0, [], []));
+    }
 }

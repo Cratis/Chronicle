@@ -25,6 +25,9 @@ public class an_import_retention : Specification
     protected IStorage _storage;
     protected IEventStoreStorage _eventStoreStorage;
     protected ImportRetention _retention;
+    protected Exception? _nextWriteFailure;
+    IGrainFactory _grainFactory;
+    IOptions<ChronicleOptions> _options;
     ILifecycleObserver _lifecycleObserver;
 
     protected virtual TimeSpan SweepInterval => TimeSpan.FromMinutes(15);
@@ -44,10 +47,10 @@ public class an_import_retention : Specification
         _storage.GetEventStores().Returns([(EventStoreName)EventStore]);
         _storage.GetEventStore(EventStore).Returns(_eventStoreStorage);
 
-        var grainFactory = Substitute.For<IGrainFactory>();
-        grainFactory.GetGrain<IImport>(Arg.Any<string>(), Arg.Any<string?>()).Returns(call => _grains[ImportKey.Parse(call.ArgAt<string>(0)).ImportId]);
-        var options = new ChronicleOptions { Imports = new() { RetentionSweepInterval = SweepInterval } };
-        _retention = new(_storage, grainFactory, Options.Create(options), NullLogger<ImportRetention>.Instance, _time);
+        _grainFactory = Substitute.For<IGrainFactory>();
+        _grainFactory.GetGrain<IImport>(Arg.Any<string>(), Arg.Any<string?>()).Returns(call => _grains[ImportKey.Parse(call.ArgAt<string>(0)).ImportId]);
+        _options = Options.Create(new ChronicleOptions { Imports = new() { RetentionSweepInterval = SweepInterval } });
+        _retention = new(_storage, _grainFactory, _options, NullLogger<ImportRetention>.Instance, _time);
     }
 
     void Destroy() => _retention.Dispose();
@@ -60,6 +63,31 @@ public class an_import_retention : Specification
         _grains[id] = Substitute.For<IImport>();
         _grains[id].Get().Returns(record);
         return id;
+    }
+
+    /// <summary>
+    /// Creates an activation of the real import grain, holding what storage holds now.
+    /// </summary>
+    protected async Task<Import> Activate(ImportId id)
+    {
+        var grainState = new ImportGrainState { Record = await _imports.Get(id) };
+        var state = Substitute.For<IPersistentState<ImportGrainState>>();
+        state.State.Returns(grainState);
+        state.WriteStateAsync().Returns(_ => Write(grainState));
+        state.ClearStateAsync().Returns(_ => _imports.Remove(id));
+        var grain = new Import(state, _grainFactory, _storage, _options, NullLogger<Import>.Instance, _time);
+        typeof(Import)
+            .GetField("_key", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(grain, new ImportKey(EventStore, Namespace, id));
+        return grain;
+    }
+
+    Task Write(ImportGrainState grainState)
+    {
+        if (_nextWriteFailure is not { } failure) return _imports.Save(grainState.Record!);
+
+        _nextWriteFailure = null;
+        return Task.FromException(failure);
     }
 
     protected Task StartWithTheSilo()
