@@ -53,7 +53,9 @@ public partial class InMemorySink
         }
 
         var keyedWrite = new KeyedWrite(key, keyValue, IsRejectedWatermarkWrite(keyValue, eventSequenceNumber, mode), mode);
-        var state = changeset.InitialState.Clone();
+        // The initial state of a changeset has its protected values released, so an existing row is built from what
+        // is stored. Values the changes do not write would otherwise be stored in plain text.
+        var state = (staged.Current(keyValue) ?? changeset.InitialState).Clone();
         if (changes.Any(change => change is Joined or ChildRemovedFromAll))
         {
             StageKeyedChanges(staged, keyedWrite, changes, state);
