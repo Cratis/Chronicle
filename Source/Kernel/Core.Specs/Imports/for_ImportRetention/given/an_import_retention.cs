@@ -17,9 +17,13 @@ namespace Cratis.Chronicle.Imports.for_ImportRetention.given;
 
 public class an_import_retention : Specification
 {
+    protected const string EventStore = "store";
+    protected const string Namespace = "namespace";
     protected readonly SettableTime _time = new() { Now = DateTimeOffset.UtcNow };
     protected readonly ImportsStorage _imports = new();
     protected readonly Dictionary<ImportId, IImport> _grains = [];
+    protected IStorage _storage;
+    protected IEventStoreStorage _eventStoreStorage;
     protected ImportRetention _retention;
     ILifecycleObserver _lifecycleObserver;
 
@@ -29,24 +33,21 @@ public class an_import_retention : Specification
 
     void Establish()
     {
-        const string EventStore = "store";
-        const string Namespace = "namespace";
-
         var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
         namespaceStorage.Imports.Returns(_imports);
         var namespaces = Substitute.For<INamespaceStorage>();
         namespaces.GetAll().Returns([new NamespaceState(Namespace, DateTimeOffset.UnixEpoch)]);
-        var eventStoreStorage = Substitute.For<IEventStoreStorage>();
-        eventStoreStorage.Namespaces.Returns(namespaces);
-        eventStoreStorage.GetNamespace(Namespace).Returns(namespaceStorage);
-        var storage = Substitute.For<IStorage>();
-        storage.GetEventStores().Returns([(EventStoreName)EventStore]);
-        storage.GetEventStore(EventStore).Returns(eventStoreStorage);
+        _eventStoreStorage = Substitute.For<IEventStoreStorage>();
+        _eventStoreStorage.Namespaces.Returns(namespaces);
+        _eventStoreStorage.GetNamespace(Namespace).Returns(namespaceStorage);
+        _storage = Substitute.For<IStorage>();
+        _storage.GetEventStores().Returns([(EventStoreName)EventStore]);
+        _storage.GetEventStore(EventStore).Returns(_eventStoreStorage);
 
         var grainFactory = Substitute.For<IGrainFactory>();
         grainFactory.GetGrain<IImport>(Arg.Any<string>(), Arg.Any<string?>()).Returns(call => _grains[ImportKey.Parse(call.ArgAt<string>(0)).ImportId]);
         var options = new ChronicleOptions { Imports = new() { RetentionSweepInterval = SweepInterval } };
-        _retention = new(storage, grainFactory, Options.Create(options), NullLogger<ImportRetention>.Instance, _time);
+        _retention = new(_storage, grainFactory, Options.Create(options), NullLogger<ImportRetention>.Instance, _time);
     }
 
     void Destroy() => _retention.Dispose();
