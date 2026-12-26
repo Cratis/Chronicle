@@ -359,7 +359,7 @@ public class ReadModelMigrator(
         {
             foreach (var column in dateTimeColumns)
             {
-                column.ColumnType = "TIMESTAMPTZ";
+                column.ColumnType = "TIMESTAMP";
             }
         }
     }
