@@ -26,6 +26,7 @@ public class and_an_event_was_appended_before_the_observer_subscribed : given.a_
 
     [Fact] void should_have_an_accepted_walk() => _walkAccepted.ShouldBeTrue();
     [Fact] void should_have_left_the_partition_out_of_the_walk() => _skippedByWalk.ShouldContain((Key)Partition);
+    [Fact] void should_have_resolved_the_failure() => _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
     [Fact] void should_not_have_seen_the_event_when_recovering() => _catchUpsStartedByTheRecovery.ShouldEqual(0);
     [Fact] void should_handle_or_own_the_skipped_event() => IsHandledOrOwned(9UL).ShouldBeTrue();
 }

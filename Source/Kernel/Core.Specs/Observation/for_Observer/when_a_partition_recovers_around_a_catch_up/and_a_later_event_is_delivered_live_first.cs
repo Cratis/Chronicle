@@ -23,6 +23,7 @@ public class and_a_later_event_is_delivered_live_first : given.a_failing_partiti
     Task Because() => _observer.Handle((Key)Partition, [_log[^1]]);
 
     [Fact] void should_have_left_the_partition_out_of_the_walk() => _skippedByWalk.ShouldContain((Key)Partition);
+    [Fact] void should_have_resolved_the_failure() => _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
     [Fact] void should_handle_or_own_the_later_event() => IsHandledOrOwned(13UL).ShouldBeTrue();
     [Fact] void should_handle_or_own_the_skipped_event() => IsHandledOrOwned(9UL).ShouldBeTrue();
 }

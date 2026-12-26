@@ -25,5 +25,6 @@ public class and_it_recovers_during_the_walk : given.a_failing_partition_during_
 
     [Fact] void should_have_an_accepted_walk() => _walkAccepted.ShouldBeTrue();
     [Fact] void should_have_left_the_partition_out_of_the_walk() => _skippedByWalk.ShouldContain((Key)Partition);
+    [Fact] void should_have_resolved_the_failure() => _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
     [Fact] void should_handle_or_own_the_skipped_event() => IsHandledOrOwned(9UL).ShouldBeTrue();
 }
