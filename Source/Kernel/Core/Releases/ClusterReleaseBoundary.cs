@@ -89,6 +89,14 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
 
     /// <summary>
+    /// The first release that reads stored DateTime keys from both PostgreSQL column types.
+    /// </summary>
+    /// <remarks>
+    /// Set this number when the reader is released. Use the lowest prerelease so CI images built before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion PostgreSqlDateTimeKeys = new(19, 276, 6, "0");
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>

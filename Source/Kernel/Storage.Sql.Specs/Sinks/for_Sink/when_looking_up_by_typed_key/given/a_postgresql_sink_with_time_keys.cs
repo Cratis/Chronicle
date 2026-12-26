@@ -51,8 +51,19 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
 
     protected static ChildRemovedFromAll RemoveChild(string id) => new("children", "id", id, ArrayIndexers.NoIndexers);
 
-    protected async Task Arrange(string? zone, string connectionOptions = "", ILogger<SqlSink>? logger = null, Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[]? interceptors = null)
+    protected async Task Arrange(
+        string? zone,
+        string connectionOptions = "",
+        ILogger<SqlSink>? logger = null,
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[]? interceptors = null,
+        IPostgreSqlDateTimeColumnGate? dateTimeColumnGate = null)
     {
+        if (dateTimeColumnGate is null)
+        {
+            dateTimeColumnGate = Substitute.For<IPostgreSqlDateTimeColumnGate>();
+            dateTimeColumnGate.IsReached().Returns(true);
+        }
+
         var definition = new ReadModelDefinition(
             "time-keys",
             "time_keys",
@@ -68,6 +79,7 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
         {
             Fixture = fixture,
             ConnectionOptions = connectionOptions,
+            DateTimeColumnGate = dateTimeColumnGate,
             Logger = logger ?? Substitute.For<ILogger<SqlSink>>(),
             Interceptors = interceptors ?? [_capture]
         };

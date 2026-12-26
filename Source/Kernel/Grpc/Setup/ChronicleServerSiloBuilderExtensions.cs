@@ -375,6 +375,7 @@ public static class ChronicleServerSiloBuilderExtensions
     {
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IGrainInterfacePropertiesProvider, KernelReleaseInterfaceProperties>());
         services.TryAddSingleton<IClusterReleases, ClusterReleases>();
+        services.TryAddSingleton<IPostgreSqlDateTimeColumnGate, PostgreSqlDateTimeColumnFloor>();
     }
 
     /// <summary>
