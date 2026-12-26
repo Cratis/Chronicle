@@ -24,5 +24,5 @@ public class an_unsubscribed_projection : for_Observer.given.an_observer
     protected int StartedReplays => _jobsManager.ReceivedCalls().Count(call =>
         call.GetMethodInfo().Name == nameof(IJobsManager.Start) && call.GetArguments().OfType<ReplayObserverRequest>().Any());
 
-    protected Task Subscribe() => _observer.Subscribe<NullObserverSubscriber>(ObserverType.Projection, [EventType.Unknown], SiloAddress.Zero);
+    protected Task Subscribe() => _observer.Subscribe<NullObserverSubscriber>(_definitionStorage.State.Type, [EventType.Unknown], SiloAddress.Zero);
 }
