@@ -31,7 +31,7 @@ public partial class Sink
     {
         var table = ActiveTableName;
         var direct = changeset.Changes.Where(change => change is not Joined and not ChildRemovedFromAll).ToArray();
-        if (!SinkClaims.Supports(mode) || direct.Length == 0 || changeset.HasBeenRemoved() || !await EnsureClaimsTable(table))
+        if (!CanClaim(mode, changeset, direct) || !await EnsureClaimsTable(table))
         {
             return new(await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode), SinkClaimOutcome.NotStored);
         }
@@ -168,51 +168,31 @@ public partial class Sink
         }
     }
 
+    static bool CanClaim(SinkWriteMode mode, IChangeset<AppendedEvent, ExpandoObject> changeset, Change[] direct) =>
+        SinkClaims.Supports(mode) && direct.Length > 0 && !changeset.HasBeenRemoved();
+
     object ClaimKey(ReadModelDbContext context, Key key)
     {
-        var id = GetIdString(key);
-        return LookupById(context, id).Key ?? id;
+        var column = context.Columns.Single(column => column.IsKey);
+        var value = key.Value is ExpandoObject ? GetIdString(key) : key.Value;
+        return KeyColumnValues.For(column, value, context.Database.GetDatabaseType())
+            ?? throw new InvalidOperationException("A claim requires a read model key.");
     }
 
     async Task<DirectWriteOutcome> ApplyClaimedCycle(CycleWrite write, Change[] direct, object key, string token)
     {
-        var context = write.Scope.DbContext;
-        var column = new SinkClaimsColumn(context);
-        var appended = await column.Append(key, token);
-        if (appended is not (0 or 1))
+        var column = new SinkClaimsColumn(write.Scope.DbContext);
+        var acquisition = await AcquireClaim(column, key, token);
+        if (acquisition == ClaimAcquisition.AlreadyClaimed)
         {
-            throw new InvalidOperationException("The claim append returned an unexpected row count.");
+            return DirectWriteOutcome.AlreadyClaimed;
         }
 
-        var expectingInsert = appended == 0;
-        if (expectingInsert)
-        {
-            var stored = await column.Read(key);
-            if (stored.Exists)
-            {
-                if (stored.Claims?.Contains(token, StringComparison.Ordinal) == true)
-                {
-                    return DirectWriteOutcome.AlreadyClaimed;
-                }
-
-                // The row appeared (or the token was released) after the append. Try to lock it again.
-                throw new ClaimRowAppeared();
-            }
-        }
-
+        var expectingInsert = acquisition == ClaimAcquisition.ExpectingInsert;
         var outcome = await ApplyJoinsThenDirectChanges(write, direct, expectingInsert);
         if (outcome != DirectWriteOutcome.Written)
         {
-            if (!expectingInsert)
-            {
-                await column.Replace([key], [token]);
-            }
-            else if ((await column.Read(key)).Exists)
-            {
-                // A join can also have touched a row that was inserted after the first check.
-                throw new ClaimRowAppeared();
-            }
-
+            await FinishWithoutClaim(column, key, token, expectingInsert);
             return outcome;
         }
 
@@ -221,16 +201,71 @@ public partial class Sink
             throw new InvalidOperationException("The claimed write could not stamp the inserted row.");
         }
 
+        await RemoveStaleClaims(column, key, token);
+        return DirectWriteOutcome.ClaimedWritten;
+    }
+
+    static async Task<ClaimAcquisition> AcquireClaim(SinkClaimsColumn column, object key, string token)
+    {
+        switch (await column.Append(key, token))
+        {
+            case 1:
+                return ClaimAcquisition.Locked;
+            case 0:
+                break;
+            default:
+                throw new InvalidOperationException("The claim append returned an unexpected row count.");
+        }
+
+        var stored = await column.Read(key);
+        if (!stored.Exists)
+        {
+            return ClaimAcquisition.ExpectingInsert;
+        }
+
+        if (stored.Claims?.Contains(token, StringComparison.Ordinal) == true)
+        {
+            return ClaimAcquisition.AlreadyClaimed;
+        }
+
+        // The row appeared (or the token was released) after the append. Try to lock it again.
+        throw new ClaimRowAppeared();
+    }
+
+    static async Task FinishWithoutClaim(SinkClaimsColumn column, object key, string token, bool expectingInsert)
+    {
+        if (!expectingInsert)
+        {
+            await column.Replace([key], [token]);
+        }
+        else if ((await column.Read(key)).Exists)
+        {
+            // A join can also have touched a row that was inserted after the first check.
+            throw new ClaimRowAppeared();
+        }
+    }
+
+    static async Task RemoveStaleClaims(SinkClaimsColumn column, object key, string token)
+    {
         var row = await column.Read(key);
-        var stale = SinkClaims.Stale(row.Claims, token).ToArray();
-        foreach (var group in stale.Chunk(16))
+        if (row.Claims?.Contains(token, StringComparison.Ordinal) != true)
+        {
+            throw new InvalidOperationException("The read model row did not retain the claim.");
+        }
+
+        foreach (var group in SinkClaims.Stale(row.Claims, token).Chunk(16))
         {
             await column.Replace([key], group);
         }
-
-        return DirectWriteOutcome.ClaimedWritten;
     }
 
     [LoggerMessage(LogLevel.Warning, "The claim column or cycle receipt schema is unavailable for table {Table}. Applying changes without claims.")]
     static partial void ClaimUnavailable(ILogger logger, string table);
+
+    enum ClaimAcquisition
+    {
+        Locked = 0,
+        ExpectingInsert = 1,
+        AlreadyClaimed = 2
+    }
 }

@@ -28,6 +28,8 @@ internal sealed class SinkClaimsColumn(ReadModelDbContext context)
 
     string Column => _sql.DelimitIdentifier(SinkClaims.Column);
 
+    string OrdinalColumn => context.Database.IsSqlServer() ? $"{Column} COLLATE Latin1_General_100_BIN2" : Column;
+
     string Key => _sql.DelimitIdentifier(context.Columns.Single(column => column.IsKey).Name);
 
     string Concat => context.Database.IsSqlServer() ? "+" : "||";
@@ -112,18 +114,18 @@ internal sealed class SinkClaimsColumn(ReadModelDbContext context)
     }
 
     internal Task<int> Append(object key, string token) => context.Database.ExecuteSqlRawAsync(
-        $"UPDATE {Table} SET {Column} = COALESCE({Column}, '') {Concat} {{0}} WHERE {Key} = @key0 AND ({Column} IS NULL OR {Column} NOT LIKE {{1}})",
+        $"UPDATE {Table} SET {Column} = COALESCE({Column}, '') {Concat} {{0}} WHERE {Key} = @key0 AND ({Column} IS NULL OR {OrdinalColumn} NOT LIKE {{1}})",
         token, $"%{token}%", KeyParameter(key, 0));
 
     internal async Task<(bool Exists, string? Claims)> Read(object key)
     {
-        var rows = await context.Database.SqlQueryRaw<string?>($"SELECT {Column} AS {_sql.DelimitIdentifier("Value")} FROM {Table} WHERE {Key} = @key0", KeyParameter(key, 0)).ToListAsync();
+        var rows = await context.Database.SqlQueryRaw<string>($"SELECT COALESCE({Column}, '') AS {_sql.DelimitIdentifier("Value")} FROM {Table} WHERE {Key} = @key0", KeyParameter(key, 0)).ToListAsync();
         return rows.Count == 0 ? (false, null) : (true, rows[0]);
     }
 
     internal Task Replace(object[] keys, string[] tokens)
     {
-        var edited = Column;
+        var edited = OrdinalColumn;
         for (var i = 0; i < tokens.Length; i++)
         {
             edited = string.Create(CultureInfo.InvariantCulture, $"REPLACE({edited}, {{{i}}}, '')");

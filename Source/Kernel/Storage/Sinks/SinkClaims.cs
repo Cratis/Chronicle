@@ -40,14 +40,16 @@ internal static class SinkClaims
         var eventEnd = token.LastIndexOf('.');
         foreach (var entry in stored.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
-            if ((entry.EndsWith(".m", StringComparison.Ordinal) || entry.EndsWith(".p", StringComparison.Ordinal)) &&
-                entry.AsSpan().StartsWith(token.AsSpan(0, ownerEnd + 1), StringComparison.Ordinal) &&
-                !entry.AsSpan().StartsWith(token.AsSpan(0, eventEnd + 1), StringComparison.Ordinal))
+            var sameOwner = entry.AsSpan().StartsWith(token.AsSpan(0, ownerEnd + 1), StringComparison.Ordinal);
+            var sameEvent = entry.AsSpan().StartsWith(token.AsSpan(0, eventEnd + 1), StringComparison.Ordinal);
+            if (IsMainOrParent(entry) && sameOwner && !sameEvent)
             {
                 yield return $"{entry};";
             }
         }
     }
+
+    static bool IsMainOrParent(string entry) => entry.EndsWith(".m", StringComparison.Ordinal) || entry.EndsWith(".p", StringComparison.Ordinal);
 
     static string Digest(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }
