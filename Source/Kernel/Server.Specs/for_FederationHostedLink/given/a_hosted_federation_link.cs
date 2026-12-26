@@ -384,7 +384,7 @@ public class a_hosted_federation_link : Specification
         storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
 
         var converter = Substitute.For<IExpandoObjectConverter>();
-        converter.ToJsonObject(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject { ["value"] = 1 });
+        converter.ToJsonObjectWithEnumerationValues(Arg.Any<System.Dynamic.ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject { ["value"] = 1 });
 
         return new FederationPullService(
             caller,

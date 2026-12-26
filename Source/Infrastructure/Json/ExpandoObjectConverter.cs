@@ -21,7 +21,9 @@ namespace Cratis.Chronicle.Json;
 public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectConverter
 {
     readonly JsonSerializerOptions? _jsonSerializerOptions;
+    readonly bool _enumerationsAsValues;
     readonly StringConversionKinds _stringKinds = new(typeFormats);
+    ExpandoObjectConverter? _writingEnumerationValues;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ExpandoObjectConverter"/> class with provider-specific serializer options.
@@ -34,6 +36,13 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         _jsonSerializerOptions = jsonSerializerOptions;
     }
 
+    ExpandoObjectConverter(ITypeFormats typeFormats, JsonSerializerOptions? jsonSerializerOptions, bool enumerationsAsValues)
+        : this(typeFormats)
+    {
+        _jsonSerializerOptions = jsonSerializerOptions;
+        _enumerationsAsValues = enumerationsAsValues;
+    }
+
     enum PropertyPresence
     {
         Missing = 0,
@@ -42,6 +51,10 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
     }
 
     JsonSerializerOptions SerializerOptions => _jsonSerializerOptions ?? Globals.JsonSerializerOptions;
+
+    /// <inheritdoc/>
+    public JsonObject ToJsonObjectWithEnumerationValues(ExpandoObject expandoObject, JsonSchema schema) =>
+        (_enumerationsAsValues ? this : _writingEnumerationValues ??= new(typeFormats, _jsonSerializerOptions, true)).ToJsonObject(expandoObject, schema);
 
     /// <inheritdoc/>
     public JsonObject ToJsonObject(ExpandoObject expandoObject, JsonSchema schema)
