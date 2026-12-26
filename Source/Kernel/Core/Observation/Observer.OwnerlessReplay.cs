@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Observation.Reducers;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Recommendations;
 using Cratis.Chronicle.Releases;
@@ -374,6 +375,16 @@ public partial class Observer
         }
 
         await observerServiceClient.SettleWritesFor(new(_observerKey, Definition.Type), partition).WaitAsync(_ownerlessReplayTimeout, _clock);
+        if (job?.Request.ToSequenceNumber is null || job.Request.ToSequenceNumber == EventSequenceNumber.Max)
+        {
+            var eligibility = await PartitionRebuildEligibility.For(_observerKey, storage, clusterReleases).WaitAsync(_ownerlessReplayTimeout, _clock);
+            if (eligibility.IsEligible)
+            {
+                await FailThenRemoveOwnerlessReplayHold(partition, epoch, EventSequenceNumber.First, job, rebuildsReadModel: true);
+                return;
+            }
+        }
+
         var readModel = await eventStore.ReadModels.Get(reducer.ReadModel);
         var sink = await eventStore.GetNamespace(_observerKey.Namespace).Sinks.GetWithoutProvisioning(readModel);
         var position = await sink.GetLastHandledPosition(partition).WaitAsync(_ownerlessReplayTimeout, _clock);
@@ -403,7 +414,7 @@ public partial class Observer
         return others.FirstOrDefault(_ => _ != _observerKey.ObserverId.Value);
     }
 
-    async Task FailThenRemoveOwnerlessReplayHold(Key partition, ulong? epoch, EventSequenceNumber resumeAt, StoredReplay? job)
+    async Task FailThenRemoveOwnerlessReplayHold(Key partition, ulong? epoch, EventSequenceNumber resumeAt, StoredReplay? job, bool rebuildsReadModel = false)
     {
         // Without a stored job the failure carries no replay epoch, so only this activation knows it was already counted.
         if (epoch is not null &&
@@ -429,9 +440,11 @@ public partial class Observer
         var attemptBefore = LastAttemptOn(partition);
         try
         {
-            var context = new PartitionFailureContext(ReplayEpoch: job?.Epoch, ReplayUpTo: upTo)
+            // The retry only rebuilds the read model when the failure carries a replay epoch, and a token can keep it from being recorded.
+            var replayEpoch = job?.Epoch ?? (rebuildsReadModel ? new ReplayEpoch(Guid.NewGuid()) : null);
+            var context = new PartitionFailureContext(ReplayEpoch: replayEpoch, ReplayUpTo: upTo)
             {
-                RecoveryToken = RetryStartReplayedBy(partition, job),
+                RecoveryToken = rebuildsReadModel ? null : RetryStartReplayedBy(partition, job),
                 ReplayJobId = job?.Id
             };
             await PartitionFailed(partition, resumeAt, _replayDidNotReport, string.Empty, FailureKind.Unknown, null, null, context);

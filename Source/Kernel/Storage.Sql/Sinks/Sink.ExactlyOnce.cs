@@ -159,6 +159,7 @@ public partial class Sink
         var table = ActiveTableName;
         await using var scope = await OpenScope(table);
         var context = scope.DbContext;
+        EnsureKeyCanBeUsed(context, id);
         context.Database.AutoSavepointsEnabled = false;
         var positions = PositionsOf(context, table);
         var strategy = context.Database.CreateExecutionStrategy();

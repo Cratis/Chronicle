@@ -49,6 +49,12 @@ public record ObserverSubscriberResult([Id(0)] ObserverSubscriberState State, [I
     public WebhookGoneDelivery? WebhookGone { get; init; }
 
     /// <summary>
+    /// Gets what the subscriber did with the partition rebuild the delivery belonged to.
+    /// </summary>
+    [Id(9)]
+    public PartitionRebuildAnswer Rebuild { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether the <see cref="ObserverSubscriberResult"/> indicates that any event was successfully handled.
     /// </summary>
     public bool HandledAnyEvents => LastSuccessfulObservation != EventSequenceNumber.Unavailable;

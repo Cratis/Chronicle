@@ -73,6 +73,11 @@ public partial class Sink
         var nonJoinedChanges = write.Changeset.Changes
             .Where(c => c is not Joined and not ChildRemovedFromAll)
             .ToArray();
+        if (write.Changeset.HasBeenRemoved() || nonJoinedChanges.Length > 0)
+        {
+            EnsureKeyCanBeUsed(write.Scope.DbContext, write.Id);
+        }
+
         var outcome = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, async () =>
         {
             if (claim is not { } position)
