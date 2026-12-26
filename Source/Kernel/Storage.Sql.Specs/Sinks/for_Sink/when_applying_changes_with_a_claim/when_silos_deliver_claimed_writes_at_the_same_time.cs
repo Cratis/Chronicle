@@ -123,7 +123,8 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
 #pragma warning disable EF1002 // Only a specification-owned table identifier is interpolated.
             await context.Database.SqlQueryRaw<int>($"SELECT 1 AS {Quote("Value")} FROM {Quote(TableName)}").ToListAsync();
 #pragma warning restore EF1002
-            await Assert.ThrowsAnyAsync<DbException>(() => Deliver(_sink, "row", claim, Set(("x", 2))).WaitAsync(TimeSpan.FromSeconds(10)));
+            var failure = await Catch.Exception(async () => await Deliver(_sink, "row", claim, Set(("x", 2))).WaitAsync(TimeSpan.FromSeconds(10)));
+            (failure is DbException).ShouldBeTrue();
             await transaction.RollbackAsync();
         }
 

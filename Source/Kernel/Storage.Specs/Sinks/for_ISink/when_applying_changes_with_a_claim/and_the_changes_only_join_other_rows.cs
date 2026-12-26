@@ -23,6 +23,7 @@ public abstract class and_the_changes_only_join_other_rows<THarness> : given.a_c
     {
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(1), 1, SinkWriteMode.Always);
         var changes = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
+        changes.InitialState.Returns(new ExpandoObject());
         changes.Changes.Returns(new Change[] { new Joined(new ExpandoObject(), 1, "count", ArrayIndexers.NoIndexers, [new PropertiesChanged<ExpandoObject>(new ExpandoObject(), [new PropertyDifference("count", 1, 2)])]) });
         var claim = Claim();
         _outcome = (await _sink.ApplyChangesWithClaim(_key, changes, 10, SinkWriteMode.Always, claim)).Outcome;
@@ -30,7 +31,15 @@ public abstract class and_the_changes_only_join_other_rows<THarness> : given.a_c
         _count = await CurrentCount();
     }
 
-    [Fact] void should_apply_the_join() => _count.ShouldEqual(2);
-    [Fact] void should_report_that_no_claim_was_stored() => _outcome.ShouldEqual(SinkClaimOutcome.NotStored);
-    [Fact] void should_not_record_a_keyed_claim() => _held.ShouldBeFalse();
+    /// <summary>Verifies that the sink can apply the join.</summary>
+    [Fact]
+    public void should_apply_the_join() => _count.ShouldEqual(2);
+
+    /// <summary>Verifies that the sink can report that no claim was stored.</summary>
+    [Fact]
+    public void should_report_that_no_claim_was_stored() => _outcome.ShouldEqual(SinkClaimOutcome.NotStored);
+
+    /// <summary>Verifies that the sink can not record a keyed claim.</summary>
+    [Fact]
+    public void should_not_record_a_keyed_claim() => _held.ShouldBeFalse();
 }

@@ -11,6 +11,7 @@ namespace Cratis.Chronicle.Storage.Sinks.for_ISink.when_applying_changes_with_a_
 /// <summary>
 /// A sink that predates claims uses the ordinary write and preserves the immediate option.
 /// </summary>
+[PerFactSpecificationLifecycle]
 public class and_the_sink_does_not_support_claims : Specification
 {
     /// <summary>

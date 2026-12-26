@@ -23,8 +23,19 @@ public abstract class and_the_event_is_redelivered<THarness> : given.a_claimed_c
         _count = await CurrentCount();
     }
 
-    [Fact] void should_record_the_first_delivery() => _first.ShouldEqual(SinkClaimOutcome.Stored);
-    [Fact] void should_skip_the_retry() => _retry.ShouldEqual(SinkClaimOutcome.AlreadyClaimed);
-    [Fact] void should_keep_the_claim() => _held.ShouldBeTrue();
-    [Fact] void should_keep_the_original_value() => _count.ShouldEqual(1);
+    /// <summary>Verifies that the sink can record the first delivery.</summary>
+    [Fact]
+    public void should_record_the_first_delivery() => _first.ShouldEqual(SinkClaimOutcome.Stored);
+
+    /// <summary>Verifies that the sink can skip the retry.</summary>
+    [Fact]
+    public void should_skip_the_retry() => _retry.ShouldEqual(SinkClaimOutcome.AlreadyClaimed);
+
+    /// <summary>Verifies that the sink can keep the claim.</summary>
+    [Fact]
+    public void should_keep_the_claim() => _held.ShouldBeTrue();
+
+    /// <summary>Verifies that the sink can keep the original value.</summary>
+    [Fact]
+    public void should_keep_the_original_value() => _count.ShouldEqual(1);
 }

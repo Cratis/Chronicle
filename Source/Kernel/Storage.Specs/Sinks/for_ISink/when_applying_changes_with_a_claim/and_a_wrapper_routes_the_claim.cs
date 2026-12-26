@@ -14,14 +14,16 @@ namespace Cratis.Chronicle.Storage.Sinks.for_ISink.when_applying_changes_with_a_
 /// <summary>
 /// The wrappers keep the claim with the sink they actually write to.
 /// </summary>
+[PerFactSpecificationLifecycle]
 public class and_a_wrapper_routes_the_claim : Specification
 {
     static readonly Key _key = "row";
     static readonly SinkWriteClaim _claim = new(new("projection", "events"), "partition", 1, null, SinkClaimedWrite.Main);
     readonly IChangeset<AppendedEvent, ExpandoObject> _changes = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
 
+    /// <summary>Verifies that the sink can write and release only in the overlay container.</summary>
     [Fact]
-    async Task should_write_and_release_only_in_the_overlay_container()
+    public async Task should_write_and_release_only_in_the_overlay_container()
     {
         var own = Substitute.For<ISink>();
         var origin = Substitute.For<ISink>();
@@ -39,8 +41,9 @@ public class and_a_wrapper_routes_the_claim : Specification
         origin.ReceivedCalls().Any(call => call.GetMethodInfo().Name is nameof(ISink.ApplyChangesWithClaim) or nameof(ISink.HasClaim) or nameof(ISink.ReleaseClaims)).ShouldBeFalse();
     }
 
+    /// <summary>Verifies that the sink can return the snapshot inner outcome.</summary>
     [Fact]
-    async Task should_return_the_snapshot_inner_outcome()
+    public async Task should_return_the_snapshot_inner_outcome()
     {
         var inner = Substitute.For<ISink>();
         var snapshots = Substitute.For<ISnapshotBranches>();

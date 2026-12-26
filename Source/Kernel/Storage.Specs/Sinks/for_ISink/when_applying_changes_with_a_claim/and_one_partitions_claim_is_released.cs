@@ -26,7 +26,15 @@ public abstract class and_one_partitions_claim_is_released<THarness> : given.a_c
         _count = await CurrentCount();
     }
 
-    [Fact] void should_apply_the_released_delivery() => _released.ShouldEqual(SinkClaimOutcome.Stored);
-    [Fact] void should_skip_the_other_delivery() => _retained.ShouldEqual(SinkClaimOutcome.AlreadyClaimed);
-    [Fact] void should_keep_the_value_of_the_released_delivery() => _count.ShouldEqual(3);
+    /// <summary>Verifies that the sink can apply the released delivery.</summary>
+    [Fact]
+    public void should_apply_the_released_delivery() => _released.ShouldEqual(SinkClaimOutcome.Stored);
+
+    /// <summary>Verifies that the sink can skip the other delivery.</summary>
+    [Fact]
+    public void should_skip_the_other_delivery() => _retained.ShouldEqual(SinkClaimOutcome.AlreadyClaimed);
+
+    /// <summary>Verifies that the sink can keep the value of the released delivery.</summary>
+    [Fact]
+    public void should_keep_the_value_of_the_released_delivery() => _count.ShouldEqual(3);
 }

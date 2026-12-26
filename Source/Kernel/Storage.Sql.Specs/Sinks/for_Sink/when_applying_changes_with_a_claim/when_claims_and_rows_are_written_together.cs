@@ -14,6 +14,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_applying_changes_with
 /// Runs the durable claimed-write contract through the database sink.
 /// </summary>
 /// <typeparam name="THarness">The database supplying the sink.</typeparam>
+[PerFactSpecificationLifecycle]
 public abstract class when_claims_and_rows_are_written_together<THarness> : a_cycle_with_failure_injection<THarness>
     where THarness : ISqlSinkHarness
 {
@@ -29,15 +30,17 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
         Change[] changes = [KeyedFromJoin("joinId", "match", ("x", 3)), Set(("x", 4))];
         _capture.FailNextCommitBeforeSending();
 
-        await Assert.ThrowsAsync<TimeoutException>(() => Deliver(_sink, "row", claim, changes));
+        var failure = await Catch.Exception(async () => await Deliver(_sink, "row", claim, changes));
+
+        failure.ShouldBeOfExactType<TimeoutException>();
         (await Row("row")).ShouldBeNull();
         (await _sink.HasClaim("row", claim)).ShouldBeFalse();
         Convert.ToInt32((await Row("join"))!["x"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(1);
 
         (await Deliver(_sink, "row", claim, changes)).Outcome.ShouldEqual(SinkClaimOutcome.Stored);
         (await _sink.HasClaim("row", claim)).ShouldBeTrue();
-        (await Row("row"))!["x"].ShouldNotBeNull();
-        (await Row("join"))!["x"].ShouldNotBeNull();
+        Convert.ToInt32((await Row("row"))!["x"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(4);
+        Convert.ToInt32((await Row("join"))!["x"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(3);
     }
 
     /// <summary>

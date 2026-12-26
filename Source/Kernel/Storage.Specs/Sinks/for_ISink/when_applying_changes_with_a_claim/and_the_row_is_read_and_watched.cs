@@ -21,7 +21,7 @@ public abstract class and_the_row_is_read_and_watched<THarness> : given.a_claime
 
     async Task Because()
     {
-        using var subscription = _sink.ObserveInstances().Subscribe(page => _pages.Writer.TryWrite(page.ToArray()));
+        using var subscription = _sink.ObserveInstances().Subscribe(page => _pages.Writer.TryWrite(page.ToArray()), error => _pages.Writer.TryComplete(error));
         await NextPage();
         await Deliver(Claim(), 1);
         _written = await NextPage();
@@ -31,9 +31,17 @@ public abstract class and_the_row_is_read_and_watched<THarness> : given.a_claime
         _next = await NextPage();
     }
 
-    [Fact] void should_not_return_claims() => _row.ContainsKey("__claims").ShouldBeFalse();
-    [Fact] void should_not_emit_claims() => ((IDictionary<string, object?>)_written.Single()).ContainsKey("__claims").ShouldBeFalse();
-    [Fact] void should_emit_the_next_change_instead_of_the_release() => Convert.ToInt32(((IDictionary<string, object?>)_next.Single())["count"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(2);
+    /// <summary>Verifies that the sink can not return claims.</summary>
+    [Fact]
+    public void should_not_return_claims() => _row.ContainsKey("__claims").ShouldBeFalse();
+
+    /// <summary>Verifies that the sink can not emit claims.</summary>
+    [Fact]
+    public void should_not_emit_claims() => ((IDictionary<string, object?>)_written.Single()).ContainsKey("__claims").ShouldBeFalse();
+
+    /// <summary>Verifies that the sink can emit the next change instead of the release.</summary>
+    [Fact]
+    public void should_emit_the_next_change_instead_of_the_release() => Convert.ToInt32(((IDictionary<string, object?>)_next.Single())["count"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(2);
 
     Task<ExpandoObject[]> NextPage() => _pages.Reader.ReadAsync().AsTask().WaitAsync(_deadline);
 }

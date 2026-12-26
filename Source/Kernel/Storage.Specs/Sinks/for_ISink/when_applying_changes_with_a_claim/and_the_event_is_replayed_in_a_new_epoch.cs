@@ -20,6 +20,11 @@ public abstract class and_the_event_is_replayed_in_a_new_epoch<THarness> : given
         _count = await CurrentCount();
     }
 
-    [Fact] void should_accept_the_new_epoch() => _replayed.ShouldEqual(SinkClaimOutcome.Stored);
-    [Fact] void should_apply_the_replayed_value() => _count.ShouldEqual(2);
+    /// <summary>Verifies that the sink can accept the new epoch.</summary>
+    [Fact]
+    public void should_accept_the_new_epoch() => _replayed.ShouldEqual(SinkClaimOutcome.Stored);
+
+    /// <summary>Verifies that the sink can apply the replayed value.</summary>
+    [Fact]
+    public void should_apply_the_replayed_value() => _count.ShouldEqual(2);
 }

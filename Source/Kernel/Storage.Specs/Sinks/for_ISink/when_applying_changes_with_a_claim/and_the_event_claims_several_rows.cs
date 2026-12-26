@@ -35,5 +35,7 @@ public abstract class and_the_event_claims_several_rows<THarness> : given.a_clai
         _retried = outcomes.ToArray();
     }
 
-    [Fact] void should_allow_both_rows_to_be_written_again() => _retried.ShouldEqual(new[] { SinkClaimOutcome.Stored, SinkClaimOutcome.Stored });
+    /// <summary>Verifies that the sink can allow both rows to be written again.</summary>
+    [Fact]
+    public void should_allow_both_rows_to_be_written_again() => _retried.ShouldEqual(new[] { SinkClaimOutcome.Stored, SinkClaimOutcome.Stored });
 }

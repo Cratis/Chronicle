@@ -22,7 +22,15 @@ public abstract class and_the_event_also_writes_the_parent<THarness> : given.a_c
         _count = await CurrentCount();
     }
 
-    [Fact] void should_record_the_parent_write() => _parent.ShouldEqual(SinkClaimOutcome.Stored);
-    [Fact] void should_keep_the_main_claim() => _mainHeld.ShouldBeTrue();
-    [Fact] void should_apply_the_parent_changes() => _count.ShouldEqual(2);
+    /// <summary>Verifies that the sink can record the parent write.</summary>
+    [Fact]
+    public void should_record_the_parent_write() => _parent.ShouldEqual(SinkClaimOutcome.Stored);
+
+    /// <summary>Verifies that the sink can keep the main claim.</summary>
+    [Fact]
+    public void should_keep_the_main_claim() => _mainHeld.ShouldBeTrue();
+
+    /// <summary>Verifies that the sink can apply the parent changes.</summary>
+    [Fact]
+    public void should_apply_the_parent_changes() => _count.ShouldEqual(2);
 }
