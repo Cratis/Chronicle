@@ -22,8 +22,8 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 {
     readonly JsonSerializerOptions? _jsonSerializerOptions;
     readonly bool _enumerationsAsValues;
-    ExpandoObjectConverter? _writingEnumerationValues;
     readonly StringConversionKinds _stringKinds = new(typeFormats);
+    ExpandoObjectConverter? _writingEnumerationValues;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ExpandoObjectConverter"/> class with provider-specific serializer options.
@@ -52,7 +52,6 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
     JsonSerializerOptions SerializerOptions => _jsonSerializerOptions ?? Globals.JsonSerializerOptions;
 
-    /// <inheritdoc/>
     /// <inheritdoc/>
     public JsonObject ToJsonObjectWithEnumerationValues(ExpandoObject expandoObject, JsonSchema schema) =>
         (_enumerationsAsValues ? this : _writingEnumerationValues ??= new(typeFormats, _jsonSerializerOptions, true)).ToJsonObject(expandoObject, schema);

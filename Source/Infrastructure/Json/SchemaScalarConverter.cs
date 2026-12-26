@@ -19,6 +19,7 @@ static class SchemaScalarConverter
     /// </summary>
     /// <param name="value">The value to convert.</param>
     /// <param name="schemaProperty">The <see cref="JsonSchema"/> of the value.</param>
+    /// <param name="enumerationsAsValues">Whether an integer enumeration is written as the integer instead of the name of its member.</param>
     /// <returns>The <see cref="JsonNode"/>, or null when the value is null or does not match what the schema declares.</returns>
     public static JsonNode? ToJsonNode(object? value, JsonSchema schemaProperty, bool enumerationsAsValues = false)
     {
