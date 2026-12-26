@@ -982,11 +982,6 @@ public partial class HandleEventsForObserver(
         (bool Page, HashSet<Key>? PartitionsToSkip) delivery = default)
     {
         var page = delivery.Page;
-        var handledCount = EventCount.Zero;
-        if (eventObserverResult.LastSuccessfulObservation.IsActualValue)
-        {
-            handledCount = handledEvents.Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
-        }
 
         switch (eventObserverResult.State)
         {
@@ -1019,7 +1014,6 @@ public partial class HandleEventsForObserver(
                     partition,
                     eventObserverResult,
                     handledEvents,
-                    handledCount,
                     lastSuccessfullyHandledEventSequenceNumber,
                     cancellationToken,
                     page);
@@ -1128,20 +1122,18 @@ public partial class HandleEventsForObserver(
         Key partition,
         ObserverSubscriberResult eventObserverResult,
         AppendedEvent[] handledEvents,
-        EventCount handledCount,
         EventSequenceNumber lastSuccessfullyHandledEventSequenceNumber,
         CancellationToken cancellationToken,
         bool page = false)
     {
         LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
-        var lastEventSequenceNumberAttempted = EventSequenceNumber.Unavailable;
+        var claimedHandledEvents = eventObserverResult.HandledAnyEvents;
+        eventObserverResult = eventObserverResult with { LastSuccessfulObservation = FailedDelivery.LastHandled(eventObserverResult.LastSuccessfulObservation, handledEvents) };
+        var lastEventSequenceNumberAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, handledEvents);
+        var handledCount = EventCount.Zero;
         if (eventObserverResult.HandledAnyEvents)
         {
-            var failedEvent = handledEvents.FirstOrDefault(e => e.Context.SequenceNumber > eventObserverResult.LastSuccessfulObservation);
-            lastEventSequenceNumberAttempted = failedEvent is not null
-                ? failedEvent.Context.SequenceNumber
-                : eventObserverResult.LastSuccessfulObservation.Next();
-
+            handledCount = handledEvents.Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
             if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
             {
                 return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
@@ -1149,9 +1141,11 @@ public partial class HandleEventsForObserver(
 
             lastSuccessfullyHandledEventSequenceNumber = eventObserverResult.LastSuccessfulObservation;
         }
-        else
+        else if (claimedHandledEvents && !Advanced(await TryInvokeOnActivation(() => Task.FromResult(State.LastSuccessfullyHandledEventSequenceNumber))))
         {
-            lastEventSequenceNumberAttempted = handledEvents[0].Context.SequenceNumber;
+            // Recording handled events tells whether the run was closed in the meantime. There is nothing to record here, so it is
+            // asked for directly: a closed run must not report a failure.
+            return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
         }
 
         if (eventObserverResult.FailedAt.IsActualValue && eventObserverResult.FailedPartition is not null)
