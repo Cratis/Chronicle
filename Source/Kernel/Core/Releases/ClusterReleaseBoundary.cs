@@ -89,6 +89,17 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
 
     /// <summary>
+    /// Gets the first release that stores the compliance subject of a nested read model property under its path (#4589).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo knows only the subject of a top-level property, so it reads a nested value that belongs to somebody else as
+    /// empty. Path keys are therefore introduced only while every silo runs a release at or after this one; the releases can differ.
+    /// The lowest prerelease of 19.277.0 is used, so that the prerelease images continuous integration builds before the release also
+    /// reach it.
+    /// </remarks>
+    public static readonly SemanticVersion NestedReadModelSubjects = new(19, 277, 0, "0");
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>
