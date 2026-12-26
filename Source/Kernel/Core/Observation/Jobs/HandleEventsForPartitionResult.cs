@@ -35,6 +35,12 @@ public record HandleEventsForPartitionResult(EventSequenceNumber LastHandledEven
     public bool AllReadEventsAcknowledged { get; init; }
 
     /// <summary>
+    /// Gets whether the step rebuilt the partition's read model from its first event and replaced the stored one, or
+    /// removed it when no event was left. A step from an older version never sets it.
+    /// </summary>
+    public bool ReadModelReplaced { get; init; }
+
+    /// <summary>
     /// Gets the event types the step read.
     /// </summary>
     public IEnumerable<EventType> EventTypesRead { get; init; } = [];

@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 /// <param name="Id">The link id.</param>
 [Command]
-[Cratis.Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.AdministratorOperations)]
+[Cratis.Arc.Authorization.Authorize(Policy = WellKnownAuthorizationPolicies.Administrator)]
 [BelongsTo(WellKnownServices.Federation)]
 public record RevokeFederationLink(string Id)
 {

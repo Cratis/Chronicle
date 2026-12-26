@@ -335,8 +335,14 @@ public partial class Observer
             var lastAttempt = failedWithoutPosition.LastAttempt;
             if (HasLostItsCatchUp(failedWithoutPosition) && Definition.Type is ObserverType.Projection or ObserverType.Reducer)
             {
-                // Replaying one partition does not rebuild its read model, so the failure is the only sign that it can be wrong.
-                logger.PartitionNeedsReplayOfTheWholeObserver(partition);
+                // Unless the replay replaced the read model, the failure is the only sign that it can be wrong.
+                // Replaying one partition of a projection never does.
+                if (Definition.Type == ObserverType.Projection ||
+                    !await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred, mustReplaceReadModel: true) ||
+                    !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
+                {
+                    logger.PartitionNeedsReplayOfTheWholeObserver(partition);
+                }
             }
             else if (!await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred) ||
                 !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
