@@ -108,6 +108,7 @@ public partial class Observer
         }
 
         foreach (var partition in _startsWithoutJob.Keys.Where(_ => !_ownerlessCatchUps.Contains(_)).ToArray()) _startsWithoutJob.Remove(partition);
+        ForgetReplaysOfReleasedCatchUps(state);
 
         _holdsToSettle.Clear();
         if (toSettle.Length == 0) return taken;
@@ -283,12 +284,13 @@ public partial class Observer
 
             var delivered = await PartitionsLiveObserverCatchUpsDeliverTo(claims.Keys, jobs);
             if (delivered.Count > 0) logger.WaitingForCatchUpThatDeliversToOwnerlessHolds(delivered.Count);
+            var pass = new SettlingPass();
             foreach (var (partition, claim) in claims.Where(_ => !delivered.Contains(_.Key)))
             {
-                await TrySettleOwnerlessCatchUp(partition, claim, jobs, ownership);
+                await TrySettleOwnerlessCatchUp(partition, claim, jobs, ownership, pass);
             }
 
-            if (_holdsToSettle.Count > 0) ScheduleSettlingOfOwnerlessCatchUps(IsCatchUpOwnershipUnchanged(ownership) ? TimeSpan.Zero : _settlingRetryDelay);
+            if (_holdsToSettle.Count > 0) ScheduleSettlingOfOwnerlessCatchUps(IsCatchUpOwnershipUnchanged(ownership) && !pass.LooksAgainLater ? TimeSpan.Zero : _settlingRetryDelay);
         }
 #pragma warning disable CA1031 // Whatever can not be read now leaves the partition held.
         catch (Exception exception)
@@ -351,11 +353,11 @@ public partial class Observer
         return next;
     }
 
-    async Task TrySettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration, int Handovers) ownership)
+    async Task TrySettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration, int Handovers) ownership, SettlingPass pass)
     {
         try
         {
-            await SettleOwnerlessCatchUp(partition, claim, jobs, ownership);
+            await SettleOwnerlessCatchUp(partition, claim, jobs, ownership, pass);
         }
 #pragma warning disable CA1031 // One partition that can not be settled must not keep the others waiting.
         catch (Exception exception)
@@ -365,7 +367,7 @@ public partial class Observer
         }
     }
 
-    async Task SettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration, int Handovers) ownership)
+    async Task SettleOwnerlessCatchUp(Key partition, PartitionClaim? claim, IEnumerable<JobState> jobs, (int Epoch, int Registration, int Handovers) ownership, SettlingPass pass)
     {
         if (!CanSettleOwnerlessCatchUp(partition)) return;
         if (Failures.IsFailed(partition))
@@ -384,7 +386,7 @@ public partial class Observer
 
         if (_lostObserverCatchUps.TryGetValue(partition, out var lost) && _shadowClaims.ClaimFor(partition)?.Epoch == lost.Epoch)
         {
-            await RestartOwnerlessCatchUp(partition, lost.Position, ownership);
+            await RestartOwnerlessCatchUp(partition, lost.Position, ownership, pass);
             return;
         }
 
@@ -400,7 +402,7 @@ public partial class Observer
             return;
         }
 
-        await RestartOwnerlessCatchUp(partition, request.FromSequenceNumber, ownership);
+        await RestartOwnerlessCatchUp(partition, request.FromSequenceNumber, ownership, pass);
     }
 
     async Task StoreLostCatchUp(Key partition)
@@ -424,7 +426,7 @@ public partial class Observer
         _lostCatchUpsNotStored.Remove(partition);
     }
 
-    async Task RestartOwnerlessCatchUp(Key partition, EventSequenceNumber fromSequenceNumber, (int Epoch, int Registration, int Handovers) ownership)
+    async Task RestartOwnerlessCatchUp(Key partition, EventSequenceNumber fromSequenceNumber, (int Epoch, int Registration, int Handovers) ownership, SettlingPass pass)
     {
         Skips.ProbedFrom(partition, fromSequenceNumber);
         var heldBack = HeldBackRangeFrom(partition, fromSequenceNumber);
@@ -450,6 +452,8 @@ public partial class Observer
                 await FailCatchUpThatCanNotStart(partition, fromSequenceNumber);
                 return;
             }
+
+            if (await ReplayedInsteadOfCaughtUp(partition, fromSequenceNumber, ownership, pass)) return;
 
             var before = PartitionCatchUpClaim(State, partition)?.Epoch;
             try
@@ -524,6 +528,7 @@ public partial class Observer
     {
         _ownerlessCatchUps.Remove(partition);
         _startsWithoutJob.Remove(partition);
+        _replaysOfLostCatchUps.Remove(partition);
         if (!State.CatchingUpPartitions.Remove(partition)) return;
         _partitionHoldsVersion++;
         QueueRecoveriesReleasedByCatchUp();

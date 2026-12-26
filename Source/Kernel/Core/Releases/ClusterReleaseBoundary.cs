@@ -89,6 +89,16 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
 
     /// <summary>
+    /// The first release that rebuilds the read model of a reducer when it replays one partition.
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo reduces the replayed events onto the stored row, so a partition is replayed in place of a lost catch-up only
+    /// while every silo runs one release at or after this one. The lowest prerelease of 19.276.1 is used, so that the prerelease
+    /// images continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion PartitionRebuild = new(19, 276, 1, "0");
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>

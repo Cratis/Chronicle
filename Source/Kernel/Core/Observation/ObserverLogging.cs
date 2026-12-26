@@ -255,6 +255,12 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Settling partitions held for a catch-up without an outstanding job failed. They stay held and the next routing tries again")]
     internal static partial void SettlingOwnerlessCatchUpsFailed(this ILogger<Observer> logger, Exception exception);
 
+    [LoggerMessage(LogLevel.Information, "Replaying partition {Partition} of reducer {ObserverKey} to rebuild its read model, because its catch-up from {Position} was lost and the read model can already have events from there on")]
+    internal static partial void ReplayingPartitionInsteadOfLostCatchUp(this ILogger<Observer> logger, ObserverKey observerKey, Key partition, EventSequenceNumber position);
+
+    [LoggerMessage(LogLevel.Warning, "The catch-up of partition {Partition} of reducer {ObserverKey} was lost and starts again from {Position}. The partition is not replayed, because {Reason}. Events the read model already has may be counted twice. Replay the whole observer to correct it")]
+    internal static partial void CatchingUpReducerThatMayHaveReducedEvents(this ILogger<Observer> logger, ObserverKey observerKey, Key partition, EventSequenceNumber position, string reason);
+
     [LoggerMessage(LogLevel.Information, "Observer {ObserverId} releases partition {Partition}, which its observer-wide catch-up had registered, because that catch-up has no outstanding job. The observer has not moved past where it started, so the next catch-up covers the partition")]
     internal static partial void ReleasingHoldRegisteredByObserverCatchUp(this ILogger<Observer> logger, ObserverId observerId, Key partition);
 

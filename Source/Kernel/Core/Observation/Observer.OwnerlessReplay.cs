@@ -363,6 +363,13 @@ public partial class Observer
 
         if (other is not null)
         {
+            // The events its lost catch-up had not handled still have to reach the partition.
+            if (HoldForLostCatchUpAgain(partition, refused: true))
+            {
+                await WriteStateAsync();
+                return;
+            }
+
             logger.ReleasingOwnerlessReplayOfSharedReadModel(partition, reducer.ReadModel, other);
             await RemoveOwnerlessReplayHold(partition);
             return;
@@ -522,6 +529,7 @@ public partial class Observer
     {
         _failuresCountedForReplays.Remove(partition);
         _countsRemovedForReplay.Remove(partition);
+        _replaysOfLostCatchUps.Remove(partition);
         if (!State.ReplayingPartitions.Remove(partition)) return;
         _partitionHoldsVersion++;
         RecordedHandlingState();

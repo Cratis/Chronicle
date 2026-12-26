@@ -104,6 +104,11 @@ public partial class Observer
             }
 
             if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
+            if (HoldForLostCatchUpAgain(partition, refused: true))
+            {
+                await WriteStateAsync();
+                return;
+            }
 
             State.ReplayingPartitions.Remove(partition);
             RecordedHandlingState();
@@ -123,6 +128,8 @@ public partial class Observer
 
     async Task ReleaseReplayAtRetainedCursor()
     {
+        // A replay of the observer that did not run has not covered what the lost catch-ups left behind either.
+        foreach (var partition in _replaysOfLostCatchUps.Keys.ToArray()) HoldForLostCatchUpAgain(partition, refused: false);
         Skips.Reset();
         _pendingPartitionReplays.Clear();
         _countsRemovedForReplay.Clear();

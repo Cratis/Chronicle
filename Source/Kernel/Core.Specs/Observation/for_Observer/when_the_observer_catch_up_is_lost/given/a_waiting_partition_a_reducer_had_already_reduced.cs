@@ -18,7 +18,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_the_observer_catch_up_i
 /// <summary>
 /// The catch-up reduced and stored the waiting event before it was lost, and the partition has one more event after it.
 /// </summary>
-public class a_waiting_partition_a_reducer_had_already_reduced : a_partition_waiting_for_the_observer_catch_up
+public class a_waiting_partition_a_reducer_had_already_reduced : a_reducer_partition_waiting_for_the_observer_catch_up
 {
     /// <summary>
     /// Only two distinct events exist. Counting the reduced one again is the existing limit tracked in #4254, not a desired result.
@@ -29,8 +29,11 @@ public class a_waiting_partition_a_reducer_had_already_reduced : a_partition_wai
     protected long _countBeforeTheLoss;
     protected long _countAfterTheCatchUp;
     static readonly AppendedEvent[] _eventsOfThePartition = [EventAt(_waitingEvent), EventAt(_nextEvent)];
-    InMemorySink _sink;
-    ReducerPipeline _pipeline;
+    ReadModelDefinition _definition;
+    IReadModelsCompliance _compliance;
+    InMemorySink _readModels;
+
+    protected override bool CursorHasMoved => false;
 
     protected IEnumerable<TRequest> Started<TRequest>() => _jobsManager.ReceivedCalls()
         .SelectMany(_ => _.GetArguments())
@@ -38,7 +41,7 @@ public class a_waiting_partition_a_reducer_had_already_reduced : a_partition_wai
 
     async Task Establish()
     {
-        var definition = new ReadModelDefinition(
+        _definition = new ReadModelDefinition(
             "counter",
             "Counters",
             "Counter",
@@ -50,14 +53,14 @@ public class a_waiting_partition_a_reducer_had_already_reduced : a_partition_wai
             new Dictionary<ReadModelGeneration, JsonSchema> { { (ReadModelGeneration)1, new JsonSchema() } },
             []);
 
-        var compliance = Substitute.For<IReadModelsCompliance>();
-        compliance.Apply(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<ExpandoObject>())
+        _compliance = Substitute.For<IReadModelsCompliance>();
+        _compliance.Apply(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[4]));
-        compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
+        _compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<ExpandoObject>())
             .Returns(callInfo => Task.FromResult((ExpandoObject)callInfo[3]));
 
-        _sink = new InMemorySink(definition, new TypeFormats());
-        _pipeline = new ReducerPipeline(definition, _sink, new ObjectComparer(), compliance, "store", "namespace", () => Task.CompletedTask);
+        _readModels = new InMemorySink(_definition, new TypeFormats());
+        _sink = _readModels;
 
         await Reduce([EventAt(_waitingEvent)]);
         _countBeforeTheLoss = StoredCount();
@@ -75,6 +78,17 @@ public class a_waiting_partition_a_reducer_had_already_reduced : a_partition_wai
         _countAfterTheCatchUp = StoredCount();
     }
 
+    /// <summary>
+    /// Reduces what a replay of the partition reads, starting from nothing and replacing the stored read model.
+    /// </summary>
+    /// <param name="start">The position the started replay was requested from.</param>
+    /// <returns>Awaitable task.</returns>
+    protected Task ReplayThePartitionFrom(EventSequenceNumber start)
+    {
+        _readModels = new InMemorySink(_definition, new TypeFormats());
+        return CatchUpThePartitionFrom(start);
+    }
+
     static AppendedEvent EventAt(EventSequenceNumber sequenceNumber) =>
         new(EventContext.EmptyWithEventSourceId(_waitingPartition) with { EventType = event_type, SequenceNumber = sequenceNumber }, new ExpandoObject());
 
@@ -86,7 +100,9 @@ public class a_waiting_partition_a_reducer_had_already_reduced : a_partition_wai
         return Task.FromResult(new ReducerSubscriberResult(ObserverSubscriberResult.Ok(events.Last().Context.SequenceNumber), state));
     }
 
-    Task Reduce(AppendedEvent[] events) => _pipeline.Reduce(new ReducerContext(events, _waitingPartition), CountEvents, createNotification: false);
+    Task Reduce(AppendedEvent[] events) =>
+        new ReducerPipeline(_definition, _readModels, new ObjectComparer(), _compliance, "store", "namespace", () => Task.CompletedTask)
+            .Reduce(new ReducerContext(events, _waitingPartition), CountEvents, createNotification: false);
 
-    long StoredCount() => Convert.ToInt64(((IDictionary<string, object?>)_sink.Collection[_waitingPartition.Value])["count"]);
+    long StoredCount() => Convert.ToInt64(((IDictionary<string, object?>)_readModels.Collection[_waitingPartition.Value])["count"]);
 }

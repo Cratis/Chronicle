@@ -272,6 +272,7 @@ public partial class Observer
         State.CatchingUpPartitions.Clear();
         _ownerlessCatchUps.Clear();
         _startsWithoutJob.Clear();
+        _replaysOfLostCatchUps.Clear();
         ResetRegisteredCatchUp();
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
@@ -313,6 +314,7 @@ public partial class Observer
     {
         if (IsRetired || _removed) return;
         _countsRemovedForReplay.Remove(partition);
+        _replaysOfLostCatchUps.Remove(partition);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         var replayReach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         Skips.Completing(partition, replayReach);
@@ -514,6 +516,7 @@ public partial class Observer
     {
         _ownerlessCatchUps.Remove(partition);
         _startsWithoutJob.Remove(partition);
+        _replaysOfLostCatchUps.Remove(partition);
         if (!State.CatchingUpPartitions.Remove(partition)) return;
         _partitionHoldsVersion++;
         QueueRecoveriesReleasedByCatchUp();
@@ -549,7 +552,7 @@ public partial class Observer
         catch
         {
             // Once granted, StartPartitionReplay settles the hold, including when no epoch could be stamped.
-            if (!holdGranted && _shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay)
+            if (!holdGranted && !HoldForLostCatchUpAgain(partition, refused: false) && _shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay)
             {
                 State.ReplayingPartitions.Remove(partition);
                 _partitionHoldsVersion++;
