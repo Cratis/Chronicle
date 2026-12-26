@@ -65,7 +65,7 @@ public class and_the_active_job_has_buffered_old_content : given.an_observer_wit
     {
         _readModelRevision = revision;
         var id = _jobIds[request];
-        var state = new JobStateWithLastHandledEvent { Id = id, Request = request, HandledAllEvents = true };
+        var state = new JobStateWithLastHandledEvent { Id = id, Request = request, HandledAllEvents = true, AllReadEventsAcknowledged = true };
         _jobStorage.GetJob(id).Returns(Catch<JobState, JobError>.Success(state));
         _jobStorage.Read<JobStateWithLastHandledEvent>(id).Returns(Catch<JobStateWithLastHandledEvent, JobError>.Success(state));
         await _observer.PartitionReplayed(request.Key, EventSequenceNumber.First, EventSequenceNumber.First, [], request.OwnershipEpoch, id);

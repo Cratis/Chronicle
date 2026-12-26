@@ -1594,6 +1594,7 @@ public partial class Observer(
             }
 
             await ResumeJobs(recovery);
+            await RecoverSubscribedPartitionRepairs(recovery);
             if (IsRecoverySuperseded(recovery))
             {
                 return;

@@ -19,8 +19,8 @@ public partial class Observer
     readonly Dictionary<Key, PartitionRepairState> _runningPartitionRepairs = [];
     readonly Dictionary<PartitionRepairState, RepairWait> _waitingPartitionRepairs = [];
 
-    bool CanStartPartitionRepairs => CanGrantClaims() && Definition.IsReplayable && _subscription.IsSubscribed &&
-        !IsQuarantined && !State.IsReplaying && State.RunningState != ObserverRunningState.Replaying;
+    bool CanStartPartitionRepairs => CanGrantClaims() && Definition.IsReplayable && HasLiveSubscription &&
+        !IsWithoutClient && !IsQuarantined && !IsObserverReplaying();
 
     bool HasStartablePartitionRepairs => CanStartPartitionRepairs && PartitionsWithQueuedReplay().Any(partition =>
         !State.ReplayingPartitions.Contains(partition) && !IsHeldByCatchUp(partition) && NextPartitionRepair(partition) is not null);
@@ -38,6 +38,10 @@ public partial class Observer
     PartitionRepairState[]? PartitionRepairsSnapshot() => _partitionRepairs.Count == 0 ? null : _partitionRepairs.ToArray();
 
     bool HasQueuedPartitionReplay(Key partition) => _partitionRepairs.Any(repair => repair.Partition == partition);
+
+    bool HasPartitionRepairBeforeLiveDelivery(Key partition) => Definition.IsReplayable && _partitionRepairs.Any(repair =>
+        repair.Partition == partition && repair.Coverage is not null &&
+        _waitingPartitionRepairs.GetValueOrDefault(repair) != RepairWait.Unproved);
 
     Key[] PartitionsWithQueuedReplay() => _partitionRepairs.Select(repair => repair.Partition).Distinct().ToArray();
 
@@ -71,7 +75,7 @@ public partial class Observer
     }
 
     PartitionRepairState? NextPartitionRepair(Key partition) => _runningPartitionRepairs.ContainsKey(partition) ? null :
-        _partitionRepairs.Find(repair => repair.Partition == partition &&
+        _partitionRepairs.Find(repair => repair.Partition == partition && repair.Coverage is not null &&
         (!_waitingPartitionRepairs.TryGetValue(repair, out var wait) || wait switch
         {
             RepairWait.FailedPartition => !Failures.TryGet(partition, out _),
@@ -85,7 +89,7 @@ public partial class Observer
     {
         var jobs = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs;
         var read = await jobs.Read<JobStateWithLastHandledEvent>(jobId);
-        return read.TryGetResult(out var proof) && proof.HandledAllEvents;
+        return read.TryGetResult(out var proof) && proof.HandledAllEvents && proof.AllReadEventsAcknowledged;
     }
 
     void SettlePartitionRepairs(Key partition, ReplayObserverPartitionRequest request, ulong epoch, JobId jobId, bool finished)
@@ -132,6 +136,7 @@ public partial class Observer
 
     enum RepairWait
     {
+        None,
         Unproved,
         FailedPartition,
         Quarantine

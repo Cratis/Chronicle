@@ -42,7 +42,8 @@ public class a_partition_with_replay_requests : given.an_observer_replaying_a_pa
         {
             Id = id,
             Request = request,
-            HandledAllEvents = handledAll
+            HandledAllEvents = handledAll,
+            AllReadEventsAcknowledged = handledAll
         }));
         await _observer.PartitionReplayed(_partition, EventSequenceNumber.First,
             handledAll ? EventSequenceNumber.First : EventSequenceNumber.Unavailable, [], request.OwnershipEpoch, id);

@@ -52,7 +52,7 @@ public class and_another_partition_advanced_the_cursor : given.an_observer_with_
 
         // The selected-type job reads into the live-delivery hold, so it reports coverage only below that hold.
         var id = _jobIds[1];
-        var state = new JobStateWithLastHandledEvent { Id = id, Request = _followUp, HandledAllEvents = true };
+        var state = new JobStateWithLastHandledEvent { Id = id, Request = _followUp, HandledAllEvents = true, AllReadEventsAcknowledged = true };
         _jobStorage.GetJob(id).Returns(Catch<JobState, JobError>.Success(state));
         _jobStorage.Read<JobStateWithLastHandledEvent>(id).Returns(Catch<JobStateWithLastHandledEvent, JobError>.Success(state));
         await _observer.PartitionReplayed(_partition, EventSequenceNumber.Unavailable, _followUp.HeldBackFrom - 1UL, [], _followUp.OwnershipEpoch, id);

@@ -7,7 +7,7 @@ using Cratis.Chronicle.Observation.Jobs;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_replaying_a_partition_again;
 
-public class and_the_active_job_is_refused : given.an_observer
+public class and_the_active_job_is_refused : given.an_observer_with_subscription_for_specific_event_type
 {
     static readonly Key _partition = "mutated-source";
     readonly List<ReplayObserverPartitionRequest> _starts = [];

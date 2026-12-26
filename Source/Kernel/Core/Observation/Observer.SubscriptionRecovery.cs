@@ -157,6 +157,10 @@ public partial class Observer
         return true;
     }
 
+    Task RecoverSubscribedPartitionRepairs(int recovery) => IsRecoverySuperseded(recovery)
+        ? Task.CompletedTask
+        : DrainCatchUpPartitionReplays();
+
     async Task RecoverReconciledSubscription(bool allowQuarantinedWebhook, Func<bool> cannotReconcile)
     {
         // Keep the current state through awaited setup so failure callbacks can still establish quarantine.

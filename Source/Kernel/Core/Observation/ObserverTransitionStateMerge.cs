@@ -29,6 +29,7 @@ internal static class ObserverTransitionStateMerge
             LastHandledEventSequenceNumber = MergePosition(handed.LastHandledEventSequenceNumber, recorded.LastHandledEventSequenceNumber, returned.LastHandledEventSequenceNumber, replayStarted),
             TailEventSequenceNumber = MergePosition(handed.TailEventSequenceNumber, recorded.TailEventSequenceNumber, returned.TailEventSequenceNumber, replayStarted),
             InFlightPartitions = MergeInFlightPartitions(handed, recorded, returned),
+            PartitionRepairs = recorded.PartitionRepairs,
             HandledEventCount = hookOwnsHandledCounts ? returned.HandledEventCount : recorded.HandledEventCount,
             HandledEventCountPerEventType = hookOwnsHandledCounts ? returned.HandledEventCountPerEventType : recorded.HandledEventCountPerEventType
         };

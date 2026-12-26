@@ -24,6 +24,24 @@ public class ends_without_covering_the_request : a_partition_with_replay_request
         _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
     }
 
+    [Fact]
+    public async Task should_not_restart_an_unproved_completion_until_requested_again()
+    {
+        await _observer.ReplayPartitionTo(_partition, EventSequenceNumber.First);
+        await _observer.ReplayPartition(_partition);
+        await Complete(0);
+        await Complete(1, handledAll: false);
+        await _observer.RunWatchdogAsync();
+        await _observer.RunWatchdogAsync();
+
+        _stateStorage.State.PartitionRepairs!.Single().Partition.ShouldEqual(_partition);
+        _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
+        _starts.Count.ShouldEqual(2);
+
+        await _observer.ReplayPartition(_partition);
+        _starts.Count.ShouldEqual(3);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

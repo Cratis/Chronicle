@@ -17,7 +17,7 @@ public class loses_its_activation_between_grant_and_start : a_partition_with_rep
         await _observer.ReplayPartitionTo(_partition, EventSequenceNumber.First);
         await _observer.ReplayPartition(_partition);
         _loseStartAnswer = true;
-        await Catch.Exception(() => Complete(0));
+        (await Catch.Exception(() => Complete(0))).ShouldBeOfExactType<TimeoutException>();
         _loseStartAnswer = false;
         await Crash();
     }

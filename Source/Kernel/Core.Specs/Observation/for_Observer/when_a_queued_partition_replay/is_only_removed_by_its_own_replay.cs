@@ -18,8 +18,9 @@ public class is_only_removed_by_its_own_replay : a_partition_with_replay_request
         await Complete(0);
         await _observer.ReplayPartition(_partition);
         await _observer.ReplayPartition(_partition);
-        await _observer.ReplayPartitionTo(_partition, _heldBack);
         await Complete(1);
+        await _observer.ReplayPartitionTo(_partition, _heldBack);
+        _stateStorage.State.PartitionRepairs!.Length.ShouldEqual(2);
         await Complete(2);
         await Complete(3);
 

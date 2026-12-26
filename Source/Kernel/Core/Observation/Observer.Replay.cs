@@ -394,7 +394,15 @@ public partial class Observer
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.
         var heldBackFrom = replayReach.IsActualValue ? replayReach.Next() : EventSequenceNumber.First;
-        if (hasFollowUp && await StartPendingPartitionReplay(partition, heldBackFrom)) return;
+        if (hasFollowUp)
+        {
+            if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
+            if (_shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay && State.ReplayingPartitions.Remove(partition))
+            {
+                _partitionHoldsVersion++;
+                await WriteStateAsync();
+            }
+        }
 
         // Empty partial replays report the position before held-back delivery when known; otherwise preserve the legacy fallback.
         await StartCatchupJobIfNeeded(partition, replayReach, fromStartWhenNothingRead: true);
@@ -484,11 +492,13 @@ public partial class Observer
         _ownerlessReplays.Remove(partition);
         _unconfirmedReplayStarts.Remove(partition);
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
-        onHoldGranted?.Invoke();
         if (_runningPartitionRepairs.ContainsKey(partition) && epochs[partition] is null)
         {
+            ShadowHandOverPartition(partition, ClaimHolderKind.PartitionReplay);
+            if (State.ReplayingPartitions.Remove(partition)) _partitionHoldsVersion++;
             throw new InvalidOperationException("The observer could not persist its partition repair claim.");
         }
+        onHoldGranted?.Invoke();
         ForgetPartitionReplayRetryStarts(partition);
 
         // An earlier replay may have ended without reporting. Its id must not make this replay's completion look replaced
@@ -534,6 +544,7 @@ public partial class Observer
 
     async Task DrainCatchUpPartitionReplays()
     {
+        if (!CanStartPartitionRepairs) return;
         foreach (var partition in PartitionsWithQueuedReplay())
         {
             await DrainCatchUpPartitionReplay(partition);

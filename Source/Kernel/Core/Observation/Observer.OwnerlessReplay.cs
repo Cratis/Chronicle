@@ -424,7 +424,8 @@ public partial class Observer
             countedFor == epoch &&
             Failures.TryGet(partition, out var counted))
         {
-            await StoreFailureThenRemoveOwnerlessReplayHold(partition, counted);
+            await StoreFailureThenRemoveOwnerlessReplayHold(partition, counted,
+                () => SettleInterruptedPartitionRepairs(partition, epoch, job, counted));
             return;
         }
 
@@ -464,7 +465,17 @@ public partial class Observer
             return;
         }
 
+        Failures.TryGet(partition, out var failure);
+        SettleInterruptedPartitionRepairs(partition, epoch, job, failure);
         await RemoveOwnerlessReplayHold(partition);
+    }
+
+    void SettleInterruptedPartitionRepairs(Key partition, ulong? epoch, StoredReplay? job, FailedPartition? failure)
+    {
+        if (epoch is { } stamped && job is not null && failure?.ReplayEpoch == job.Epoch && HoldsReplay(partition, stamped))
+        {
+            SettlePartitionRepairs(partition, job.Request, stamped, job.Id, finished: false);
+        }
     }
 
     /// <summary>
