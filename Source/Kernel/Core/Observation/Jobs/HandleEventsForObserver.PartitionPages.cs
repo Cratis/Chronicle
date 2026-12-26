@@ -55,22 +55,23 @@ public partial class HandleEventsForObserver
             .Select(batch => (Batch: batch, Result: page.Result.Results.TryGetValue(batch.Partition, out var result)
                 ? result
                 : ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not answer for the partition")))
+            .Select(_ => (_.Batch, _.Result, LastHandled: _.Result.State is ObserverSubscriberState.Failed
+                ? FailedDelivery.LastHandled(_.Result.LastSuccessfulObservation, [.. _.Batch.Events])
+                : _.Result.LastSuccessfulObservation))
             .OrderBy(_ => _.Result.State == ObserverSubscriberState.Ok ? 1 : 0)
-            .ThenBy(_ => _.Result.LastSuccessfulObservation.IsActualValue ? _.Result.LastSuccessfulObservation.Value : ulong.MaxValue)
+            .ThenBy(_ => _.LastHandled.IsActualValue ? _.LastHandled.Value : ulong.MaxValue)
             .ToList();
 
-        foreach (var (batch, result) in settled)
+        foreach (var (batch, result, _) in settled)
         {
             var handledEvents = batch.Events.ToArray();
             if (result.State is ObserverSubscriberState.Failed)
             {
-                var handledCount = result.HandledAnyEvents ? handledEvents.Count(_ => _.Context.SequenceNumber <= result.LastSuccessfulObservation) : 0;
                 var (failedResult, last) = await HandleFailedSubscriberResult(
                     currentState,
                     batch.Partition,
                     result,
                     handledEvents,
-                    (EventCount)(ulong)handledCount,
                     lastSuccessfullyHandledEventSequenceNumber,
                     cancellationToken);
                 lastSuccessfullyHandledEventSequenceNumber = last;
