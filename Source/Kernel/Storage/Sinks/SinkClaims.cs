@@ -1,0 +1,53 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Cratis.Chronicle.Storage.Sinks;
+
+internal static class SinkClaims
+{
+    internal const string Column = "__claims";
+
+    internal static bool Supports(SinkWriteMode mode) => mode is SinkWriteMode.Always or SinkWriteMode.OnlyWhenAdvancingWatermark;
+
+    internal static string Token(SinkWriteClaim claim)
+    {
+        var projection = claim.Writer.ProjectionId.Value;
+        var sequence = claim.Writer.EventSequenceId.Value;
+        var value = claim.Partition.Value;
+        var partition = value is IDictionary<string, object?> parts
+            ? CompositeKeyEncoding.Encode(parts.OrderBy(part => part.Key, StringComparer.Ordinal)
+                .SelectMany(part => new KeyValuePair<string, object?>[] { new("partition", part.Key), new("partition", part.Value) }))
+            : CompositeKeyEncoding.Encode([new("partition", value)]);
+        var shape = value is IDictionary<string, object?> ? 'c' : 's';
+        var owner = Digest(string.Create(CultureInfo.InvariantCulture, $"{projection.Length}:{projection}{sequence.Length}:{sequence}{shape}{partition}"));
+        var epoch = claim.ReplayEpoch?.Value.ToString("N") ?? "-";
+        var kind = claim.Write.FutureId is { } future ? $"f{Digest(future)}" : claim.Write.Kind;
+        return string.Create(CultureInfo.InvariantCulture, $"{owner}.{claim.SequenceNumber.Value}.{epoch}.{kind};");
+    }
+
+    internal static IEnumerable<string> Stale(string? stored, string token)
+    {
+        if (stored is null)
+        {
+            yield break;
+        }
+
+        var ownerEnd = token.IndexOf('.');
+        var eventEnd = token.LastIndexOf('.');
+        foreach (var entry in stored.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if ((entry.EndsWith(".m", StringComparison.Ordinal) || entry.EndsWith(".p", StringComparison.Ordinal)) &&
+                entry.AsSpan().StartsWith(token.AsSpan(0, ownerEnd + 1), StringComparison.Ordinal) &&
+                !entry.AsSpan().StartsWith(token.AsSpan(0, eventEnd + 1), StringComparison.Ordinal))
+            {
+                yield return $"{entry};";
+            }
+        }
+    }
+
+    static string Digest(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+}

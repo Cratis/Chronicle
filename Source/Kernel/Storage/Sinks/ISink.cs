@@ -286,6 +286,37 @@ public interface ISink
         SinkWriteResult.Applied(await ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode));
 
     /// <summary>
+    /// Apply changes and, when supported, record a claim on the keyed row with the write.
+    /// </summary>
+    /// <param name="key">The key of the read model to upsert.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
+    /// <param name="mode">The write mode.</param>
+    /// <param name="claim">The identity of the requested write.</param>
+    /// <param name="immediately">Whether the write must bypass bulk buffering.</param>
+    /// <returns>The write and claim outcomes.</returns>
+    async Task<SinkClaimResult> ApplyChangesWithClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, SinkWriteClaim claim, bool immediately = false) =>
+        new(immediately
+            ? await ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
+            : await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode), SinkClaimOutcome.NotStored);
+
+    /// <summary>
+    /// Check whether the keyed row holds the claim.
+    /// </summary>
+    /// <param name="key">The row to check.</param>
+    /// <param name="claim">The claim to check for.</param>
+    /// <returns>True if the claim is stored on the row.</returns>
+    Task<bool> HasClaim(Key key, SinkWriteClaim claim) => Task.FromResult(false);
+
+    /// <summary>
+    /// Remove the specified claims from the specified rows without changing the read models.
+    /// </summary>
+    /// <param name="keys">The keys of the rows to release claims from.</param>
+    /// <param name="claims">The claims to release.</param>
+    /// <returns>A task that represents the release.</returns>
+    Task ReleaseClaims(IReadOnlyCollection<Key> keys, IReadOnlyCollection<SinkWriteClaim> claims) => Task.CompletedTask;
+
+    /// <summary>
     /// Apply a root-join cycle and record its event position atomically.
     /// </summary>
     /// <param name="key">Key of the read model to upsert.</param>
