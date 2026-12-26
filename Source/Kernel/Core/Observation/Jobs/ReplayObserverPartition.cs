@@ -208,7 +208,9 @@ public class ReplayObserverPartition(
                     request.EventTypes)
                 {
                     ReaderScope = request.ReaderScope,
-                    ReplayEpoch = new ReplayEpoch(JobId.Value)
+                    ReplayEpoch = new ReplayEpoch(JobId.Value),
+                    OwnershipEpoch = request.OwnershipEpoch,
+                    RebuildsReadModel = true
                 })
         }.ToImmutableList();
     }

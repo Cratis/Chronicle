@@ -23,6 +23,8 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="EventsDelivered">The number of events delivered.</param>
 /// <param name="BytesDelivered">The number of content bytes delivered.</param>
 /// <param name="Throttled">The number of pulls that were throttled.</param>
+/// <param name="Audiences">The audiences the grant is limited to. Empty means no limit.</param>
+/// <param name="ProtectedEventTypes">The event types that may carry protected values over the link. Empty means none.</param>
 [ReadModel]
 [BelongsTo(WellKnownServices.Federation)]
 [Authorize(Policy = WellKnownAuthorizationPolicies.Administrator)]
@@ -38,7 +40,9 @@ public record FederationGrantInformation(
     DateTimeOffset? LastPull,
     ulong EventsDelivered,
     ulong BytesDelivered,
-    ulong Throttled)
+    ulong Throttled,
+    IEnumerable<string>? Audiences = null,
+    IEnumerable<string>? ProtectedEventTypes = null)
 {
     /// <summary>
     /// Gets all producer grants.
@@ -49,7 +53,7 @@ public record FederationGrantInformation(
     public static async Task<IEnumerable<FederationGrantInformation>> AllGrants(IFederationRegistry registry, IFederationStatus status)
     {
         var grants = await registry.GetGrants();
-        return grants.Select(grant =>
+        return [.. grants.Select(grant =>
         {
             var live = status.GetLink(grant.Id);
             return new FederationGrantInformation(
@@ -64,7 +68,9 @@ public record FederationGrantInformation(
                 live.LastPull,
                 live.EventsDelivered,
                 live.BytesDelivered,
-                live.Throttled);
-        }).ToArray();
+                live.Throttled,
+                grant.Audiences ?? [],
+                grant.ProtectedEventTypes ?? []);
+        })];
     }
 }

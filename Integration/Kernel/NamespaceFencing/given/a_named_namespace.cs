@@ -10,7 +10,6 @@ using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
-using Orleans.Hosting;
 
 using Client = global::Cratis.Chronicle;
 using KernelConfiguration = KernelCore::Cratis.Chronicle.Configuration;

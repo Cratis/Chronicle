@@ -75,14 +75,11 @@ public record ContributeToEventStoreSubscription(
             EventStoreSubscriptionGenerationValidation.ValidatePins(types);
 
             // Getting a store registers it, so a source that does not exist yet is refused before it is looked up.
-            if (!await storage.HasEventStore(EventStore))
-            {
-                throw new EventTypeGenerationNotRegisteredForObserver(types[0]);
-            }
+            var source = await storage.FindRegistered(EventStore) ?? throw new EventTypeGenerationNotRegisteredForObserver(types[0]);
 
             foreach (var pin in types.Distinct())
             {
-                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(EventStore).EventTypes, pin);
+                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(source).EventTypes, pin);
                 await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(TargetEventStore).EventTypes, pin);
             }
         }

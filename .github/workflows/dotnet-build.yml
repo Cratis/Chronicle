@@ -105,13 +105,14 @@ jobs:
     if: needs.already-ran.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    # The repository's default token is read-only. Non-PR runs push the development image
-    # the integration shards pull, so this job asks for package write access explicitly.
+    # The repository's default token is read-only, and so is the token of a pull request from a fork.
+    # The development image the integration shards load travels as a run artifact, so nothing here pushes.
     permissions:
       contents: read
-      packages: write
+      packages: read
     outputs:
       chronicle-image: ${{ steps.export-image.outputs.image }}
+      chronicle-image-artifact: ${{ steps.export-image.outputs.artifact }}
       build-version: ${{ steps.export-build-version.outputs.version }}
 
     steps:
@@ -221,14 +222,6 @@ jobs:
           restore-keys: |
             dotnet-obj-cache-${{ hashFiles('**/*.csproj', '**/Directory.*.props', '**/Directory.*.targets') }}-
 
-      - name: Login to GitHub Docker Registry
-        if: github.event_name != 'pull_request' || inputs.integration_requested
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Add GitHub Package Registry to NuGet
         run: |
           dotnet nuget update source github --username cratis --password ${{ secrets.GITHUB_TOKEN }} --store-password-in-clear-text || \
@@ -300,14 +293,28 @@ jobs:
             -o Source/Kernel/Server/out
           docker build -t "${{ env.CRATIS_CHRONICLE_LOCAL_IMAGE }}" -f Docker/Local/Dockerfile .
 
-      - name: Push development Docker image
+      # The shards load this image instead of pulling it, so a pull request from a fork, whose token cannot
+      # push to the registry, runs the same matrix as one from a branch of this repository.
+      - name: Save development Docker image
         if: (github.event_name != 'pull_request' || inputs.integration_requested) && github.actor != 'dependabot[bot]'
-        run: docker push ${{ env.CRATIS_CHRONICLE_LOCAL_IMAGE }}
+        run: docker save "${{ env.CRATIS_CHRONICLE_LOCAL_IMAGE }}" | zstd -T0 -3 -o chronicle-image.tar.zst
+
+      - name: Upload development Docker image
+        if: (github.event_name != 'pull_request' || inputs.integration_requested) && github.actor != 'dependabot[bot]'
+        uses: actions/upload-artifact@v7
+        with:
+          name: chronicle-image
+          path: chronicle-image.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Export image
         if: github.event_name != 'pull_request' || inputs.integration_requested
         id: export-image
-        run: echo "image=${{ env.CRATIS_CHRONICLE_LOCAL_IMAGE }}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "image=${{ env.CRATIS_CHRONICLE_LOCAL_IMAGE }}" >> "$GITHUB_OUTPUT"
+          echo "artifact=chronicle-image" >> "$GITHUB_OUTPUT"
 
       - name: Save obj cache
         if: github.event_name != 'pull_request' && steps.restore-obj.outputs.cache-hit != 'true'
@@ -1156,6 +1163,7 @@ jobs:
       # the Docker image still comes from dotnet-build.
       build-output-artifact: build-output-development
       chronicle-image: ${{ needs.dotnet-build.outputs.chronicle-image }}
+      chronicle-image-artifact: ${{ needs.dotnet-build.outputs.chronicle-image-artifact }}
       # Every storage backend nightly and on dispatch; labeled hot-core PRs also use all providers.
       all-providers: ${{ github.event_name != 'pull_request' || inputs.all_providers }}
       # Only a requested pull-request run narrows the lanes; every other event runs them all.
