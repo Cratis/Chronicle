@@ -1,0 +1,39 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using System.Dynamic;
+
+namespace Cratis.Chronicle.Storage.Sinks.for_ISink.when_applying_changes_with_a_claim;
+
+/// <summary>
+/// The claim and its release must be invisible to readers and watchers.
+/// </summary>
+/// <typeparam name="THarness">The provider supplying the sink.</typeparam>
+public abstract class and_the_row_is_read_and_watched<THarness> : given.a_claimed_counter<THarness>
+    where THarness : ISinkHarness, new()
+{
+    static readonly TimeSpan _deadline = TimeSpan.FromSeconds(30);
+
+    readonly System.Threading.Channels.Channel<ExpandoObject[]> _pages = System.Threading.Channels.Channel.CreateUnbounded<ExpandoObject[]>();
+    IDictionary<string, object?> _row;
+    ExpandoObject[] _written;
+    ExpandoObject[] _next;
+
+    async Task Because()
+    {
+        using var subscription = _sink.ObserveInstances().Subscribe(page => _pages.Writer.TryWrite(page.ToArray()));
+        await NextPage();
+        await Deliver(Claim(), 1);
+        _written = await NextPage();
+        _row = (await _sink.FindOrDefault(_key))!;
+        await _sink.ReleaseClaims([_key], [Claim()]);
+        await _sink.ApplyChanges(_key, ChangesetSettingCountTo(2), 11, SinkWriteMode.Always);
+        _next = await NextPage();
+    }
+
+    [Fact] void should_not_return_claims() => _row.ContainsKey("__claims").ShouldBeFalse();
+    [Fact] void should_not_emit_claims() => ((IDictionary<string, object?>)_written.Single()).ContainsKey("__claims").ShouldBeFalse();
+    [Fact] void should_emit_the_next_change_instead_of_the_release() => Convert.ToInt32(((IDictionary<string, object?>)_next.Single())["count"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(2);
+
+    Task<ExpandoObject[]> NextPage() => _pages.Reader.ReadAsync().AsTask().WaitAsync(_deadline);
+}
