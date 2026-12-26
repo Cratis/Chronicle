@@ -58,7 +58,7 @@ public class a_failing_partition_during_a_catch_up_walk : an_observer_with_a_pag
             .Returns(call =>
             {
                 var events = call.Arg<IEnumerable<AppendedEvent>>().ToArray();
-                _deliveredToPartition.AddRange(events.Where(_ => _.Context.EventSourceId == Partition).Select(_ => _.Context.SequenceNumber.Value));
+                _deliveredToPartition.AddRange(events.Where(_ => _.Context.EventSourceId.Value == Partition).Select(_ => _.Context.SequenceNumber.Value));
                 return ObserverSubscriberResult.Ok(events[^1].Context.SequenceNumber);
             });
         _jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult<IImmutableList<JobState>>(
