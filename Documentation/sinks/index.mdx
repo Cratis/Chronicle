@@ -176,10 +176,13 @@ see [Exact decimal values](../events/schema-representation#exact-decimal-values)
 
 Once every server runs a release that can read both PostgreSQL column types, new `DateTime` columns
 use `timestamp with time zone` (`timestamptz`). This applies when creating or replaying a read model
-and when adding a column. The value is an instant, not a stored time zone or offset. Two keys with the
-same local clock time in a repeated hour stay distinct. Chronicle reads these values as UTC; if you
-query the table directly, PostgreSQL displays them in your session's time zone. SQL Server and SQLite
-are unchanged.
+and when adding a column. The value is an instant, not a stored time zone or offset. Chronicle reads
+these values as UTC; if you query the table directly, PostgreSQL displays them in your session's time
+zone. SQL Server and SQLite are unchanged.
+
+The first release that reads both types still refuses repeated-hour keys before writing if its session
+isn't in UTC. Two keys with the same local clock time in a repeated hour work as distinct keys only once
+every server runs this release or later.
 
 Chronicle does not convert existing `timestamp without time zone` columns. They still hold local times
 in the session time zone used when writing. A legacy `DateTime` key in a repeated hour cannot be written,
