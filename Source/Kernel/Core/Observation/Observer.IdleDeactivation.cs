@@ -102,7 +102,13 @@ public partial class Observer
         DelayDeactivation(TimeSpan.FromSeconds(Math.Max(_watchdogIntervalSeconds, 1) * 3));
     }
 
-    // A replay without a job is stored and starts at the next subscribe, so it does not need the activation meanwhile.
+    /// <summary>
+    /// Finds out whether the observer has a replay that only waits for a subscriber.
+    /// </summary>
+    /// <remarks>
+    /// A replay without a job is stored and starts at the next subscribe, so it does not need the activation meanwhile.
+    /// </remarks>
+    /// <returns>Awaitable task.</returns>
     async Task LookForAReplayWaitingForASubscriber() =>
         _replayWaitsForSubscriber =
             _idleDeactivationAfter > TimeSpan.Zero &&

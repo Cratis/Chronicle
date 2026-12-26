@@ -66,7 +66,12 @@ public partial class Observer
 
     bool NobodyOwnsPartOfTheState => !State.IsReplaying && NothingButAReplayIsOwned;
 
-    // A replay waiting for a subscriber starts once a standby takes over, so it must not keep the standby waiting.
+    /// <summary>
+    /// Gets whether nobody owns part of the state, apart from a replay of the whole observer.
+    /// </summary>
+    /// <remarks>
+    /// A replay waiting for a subscriber starts once a standby takes over, so it must not keep the standby waiting.
+    /// </remarks>
     bool NothingButAReplayIsOwned =>
         !HoldsCursorAheadOfTail &&
         State.ReplayingPartitions.Count == 0 &&
