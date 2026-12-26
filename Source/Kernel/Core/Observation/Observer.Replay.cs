@@ -130,7 +130,12 @@ public partial class Observer
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         var claim = _shadowClaims.ClaimFor(partition);
         var hasRepair = claim is { Holder: ClaimHolderKind.PartitionReplay } && HasRepairForClaim(partition, claim.Epoch.Value);
-        if (hasRepair && (ownershipEpoch is null || jobId == JobId.NotSet)) return;
+        if (hasRepair && (ownershipEpoch is null || jobId == JobId.NotSet))
+        {
+            RepairOwnerlessReplayLater(partition, claim!.Epoch.Value);
+            return;
+        }
+
         var request = hasRepair || (ReaderScope.IsWildcard && replayedEventTypes.Length > 0)
             ? await GetReplayRequest(jobId) as ReplayObserverPartitionRequest
             : null;
@@ -330,6 +335,7 @@ public partial class Observer
         if (coveringEpoch is null && _shadowClaims.ClaimFor(partition) is { Holder: ClaimHolderKind.PartitionReplay } claim &&
             HasRepairForClaim(partition, claim.Epoch.Value))
         {
+            RepairOwnerlessReplayLater(partition, claim.Epoch.Value);
             return;
         }
 
@@ -603,7 +609,8 @@ public partial class Observer
         var granted = false;
         try
         {
-            await StartPartitionReplay(partition, coverage, heldBackFrom, () =>
+            var request = coverage.RetainOtherCounts ? coverage : coverage with { EventTypes = Definition.EventTypes.ToArray() };
+            await StartPartitionReplay(partition, request, heldBackFrom, () =>
             {
                 granted = true;
                 onHoldGranted?.Invoke();

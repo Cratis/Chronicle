@@ -76,7 +76,10 @@ public partial class Observer
     public Task ReleaseRefusedPartitionReplay(Key partition, EventSequenceNumber heldBackFrom) => ReleaseRefusedPartitionReplay(partition, heldBackFrom, null);
 
     /// <inheritdoc/>
-    public async Task ReleaseRefusedPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, ulong? ownershipEpoch)
+    public Task ReleaseRefusedPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, ulong? ownershipEpoch) =>
+        ReleaseRefusedPartitionReplay(partition, heldBackFrom, ownershipEpoch, retryOnWatchdog: false);
+
+    async Task ReleaseRefusedPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, ulong? ownershipEpoch, bool retryOnWatchdog)
     {
         if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || !State.ReplayingPartitions.Contains(partition)) return;
@@ -103,8 +106,8 @@ public partial class Observer
                 await QuarantineRefusedPartitionWithoutPosition(partition);
             }
 
-            AbandonRunningPartitionRepair(partition, refused: true);
-            if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
+            AbandonRunningPartitionRepair(partition, retryOnWatchdog ? RepairWait.NotStarted : null);
+            if (!retryOnWatchdog && await StartPendingPartitionReplay(partition, heldBackFrom)) return;
 
             State.ReplayingPartitions.Remove(partition);
             RecordedHandlingState();
@@ -125,7 +128,8 @@ public partial class Observer
     async Task ReleaseReplayAtRetainedCursor()
     {
         Skips.Reset();
-        ForgetQueuedPartitionReplays();
+        // The full replay displaced running jobs, but did not settle any of their stored requests.
+        _runningPartitionRepairs.Clear();
         _countsRemovedForReplay.Clear();
         ForgetFullReplayRetryStarts();
         _retryStartsCoveredByReplay.Clear();

@@ -52,6 +52,7 @@ public partial class Observer
         !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&
         !HasStartablePartitionRepairs &&
+        !HasPartitionRepairWaitingForWatchdog &&
         State.CatchingUpPartitions.Count == 0 &&
         _pendingCatchUpAcquisition is null &&
         !Failures.HasFailedPartitions &&

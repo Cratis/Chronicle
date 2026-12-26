@@ -99,7 +99,7 @@ public partial class Observer
         if (error == StartJobError.NotAdmitted)
         {
             logger.OwnerlessReplayDidNotRun(partition);
-            await ReleaseRefusedPartitionReplay(partition, heldBackFrom, epoch);
+            await ReleaseRefusedPartitionReplay(partition, heldBackFrom, epoch, retryOnWatchdog: true);
             return;
         }
 
@@ -216,7 +216,7 @@ public partial class Observer
         if (job is null && hold.HeldBackFrom is { } heldBackFrom)
         {
             logger.OwnerlessReplayDidNotRun(partition);
-            await ReleaseRefusedPartitionReplay(partition, heldBackFrom, hold.Epoch);
+            await ReleaseRefusedPartitionReplay(partition, heldBackFrom, hold.Epoch, retryOnWatchdog: true);
         }
         else if (job is null)
         {
@@ -237,7 +237,7 @@ public partial class Observer
         if (!job.WasEverPrepared())
         {
             logger.OwnerlessReplayDidNotRun(partition);
-            await ReleaseRefusedPartitionReplay(partition, request.HeldBackFrom, epoch);
+            await ReleaseRefusedPartitionReplay(partition, request.HeldBackFrom, epoch, retryOnWatchdog: true);
             return;
         }
 

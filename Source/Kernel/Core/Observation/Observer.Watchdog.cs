@@ -61,6 +61,7 @@ public partial class Observer
 
     async Task Watchdog()
     {
+        var deferredReplays = _waitingPartitionRepairs.Where(entry => entry.Value == RepairWait.NotStarted).Select(entry => entry.Key).ToArray();
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         KeepWhileOwed();
         await SettleStaleRecord();
@@ -83,6 +84,13 @@ public partial class Observer
         if (!await RecoverIfStuck()) await NudgeStalledJobs();
         await RepairOwnerlessReplays(CancellationToken.None);
         await RecheckUnconfirmedReplayStarts();
+
+        // Recovery above may have attempted a start. Only re-enable requests already waiting when this tick began.
+        foreach (var repair in deferredReplays)
+        {
+            if (_waitingPartitionRepairs.GetValueOrDefault(repair) == RepairWait.NotStarted) _waitingPartitionRepairs.Remove(repair);
+        }
+
         await DrainCatchUpPartitionReplays();
         await FlushDebouncedProgressState();
         await ReconcileAlertsIfNeeded();

@@ -16,6 +16,7 @@ public class a_partition_with_replay_requests : given.an_observer_replaying_a_pa
     protected readonly List<(ReplayObserverPartitionRequest Request, JobId Id)> _starts = [];
 
     protected bool _loseStartAnswer;
+    protected Func<ReplayObserverPartitionRequest, JobId, StartJobError?>? _startError;
 
     void Establish() => _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(Arg.Any<ReplayObserverPartitionRequest>())
         .Returns(call =>
@@ -23,9 +24,10 @@ public class a_partition_with_replay_requests : given.an_observer_replaying_a_pa
             var request = call.Arg<ReplayObserverPartitionRequest>();
             var id = JobId.New();
             _starts.Add((request, id));
-            return _loseStartAnswer
-                ? Task.FromException<Result<JobId, StartJobError>>(new TimeoutException())
-                : Task.FromResult(Result<JobId, StartJobError>.Success(id));
+            if (_loseStartAnswer) return Task.FromException<Result<JobId, StartJobError>>(new TimeoutException());
+            return Task.FromResult(_startError?.Invoke(request, id) is { } error
+                ? Result<JobId, StartJobError>.Failed(error)
+                : Result<JobId, StartJobError>.Success(id));
         });
 
     protected async Task ReturnToRouting()

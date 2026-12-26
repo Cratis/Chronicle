@@ -72,7 +72,7 @@ public partial class Observer
             return SuspectedSkipReason.HeldBackWhilePreparingCatchUp;
         }
 
-        if (State.ReplayingPartitions.Contains(partition) || HasQueuedPartitionReplay(partition))
+        if (State.ReplayingPartitions.Contains(partition) || HasPartitionRepairBeforeLiveDelivery(partition))
         {
             return SuspectedSkipReason.HeldBackWhileReplaying;
         }

@@ -22,6 +22,7 @@ public class ends_without_covering_the_request : a_partition_with_replay_request
 
         _starts.Count.ShouldEqual(2);
         _stateStorage.State.ReplayingPartitions.ShouldNotContain(_partition);
+        _stateStorage.State.PartitionRepairs.ShouldBeNull();
     }
 
     [Fact]
