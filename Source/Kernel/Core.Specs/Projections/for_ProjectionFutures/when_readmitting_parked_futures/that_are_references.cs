@@ -23,6 +23,26 @@ public class that_are_references : given.a_parking_futures_grain
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_remove_a_parked_copy_of_an_event_that_is_already_pending(bool explicitlyRequested)
+    {
+        var parked = Reference(1);
+        var pending = Reference(1);
+        await Park(parked);
+        await _persisted.Save(_projectionId, pending);
+        var grain = await Activate();
+
+        var result = explicitlyRequested
+            ? await grain.Readmit([parked.Id], _currentSequence)
+            : await grain.ReadmitNext(1, ReadmitSource.Automatic, _currentSequence);
+
+        result.ShouldEqual(new ReadmitResult(0, 1, 0));
+        (await Pending()).Single().Id.ShouldEqual(pending.Id);
+        (await Parked()).ShouldBeEmpty();
+    }
+
+    [Theory]
     [InlineData(1, 10, 10, 1)]
     [InlineData(10, 2, 10, 2)]
     [InlineData(10, 10, 3, 2)]

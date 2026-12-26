@@ -249,6 +249,32 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
         _logger.Entries.Count(entry => entry.Message.Contains("Could not read the parked futures")).ShouldEqual(expectedWarnings);
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(10, true)]
+    public async Task should_check_again_quickly_when_a_later_pass_does_not_finish(int batchSize, bool stopAtTimeLimit)
+    {
+        await Park(new[] { Future(1), Future(2) }.Select(WithIdInOrder).ToArray());
+        await Activate(batchSize: batchSize);
+        await Check(batchSize == 1 ? 3 : 1);
+        NextCheckIsDueIn().ShouldEqual(_reprobeInterval);
+
+        if (stopAtTimeLimit)
+        {
+            _keys.GetErasureForRelease(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
+                .Returns(_ =>
+                {
+                    _clock.Advance(TimeSpan.FromSeconds(5));
+                    return Task.FromResult<EncryptionKeyErasure?>(null);
+                });
+        }
+
+        _clock.Advance(_reprobeInterval);
+        await Check(1);
+
+        NextCheckIsDueIn().ShouldEqual(TimeSpan.FromSeconds(1));
+    }
+
     [Fact]
     public async Task should_continue_in_the_next_turn_after_five_seconds()
     {

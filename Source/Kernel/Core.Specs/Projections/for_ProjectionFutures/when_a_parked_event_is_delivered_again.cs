@@ -49,8 +49,10 @@ public class when_a_parked_event_is_delivered_again : given.a_parking_futures_gr
         (await Parked()).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task should_keep_both_rows_if_removal_fails_and_remove_the_parked_one_on_replay_retry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_keep_both_rows_if_removal_fails_and_remove_the_parked_one_on_retry_without_the_replay_flag(bool pinned)
     {
         var parked = Reference(1);
         await Park(parked);
@@ -67,13 +69,13 @@ public class when_a_parked_event_is_delivered_again : given.a_parking_futures_gr
         var grain = await Activate(persisted: persisted);
         var replayed = ReplayedFuture();
 
-        (await Catch.Exception(() => grain.AddFuture(replayed))).ShouldBeOfExactType<InvalidOperationException>();
+        (await Catch.Exception(() => AddWithContent(grain, replayed, pinned))).ShouldBeOfExactType<InvalidOperationException>();
 
         (await Pending()).Single().Id.ShouldEqual(replayed.Id);
         (await Parked()).Single().Future.Id.ShouldEqual(parked.Id);
 
         failRemoval = false;
-        (await grain.AddFuture(ReplayedFuture())).ShouldEqual(1);
+        (await AddWithContent(grain, Future(1), pinned)).ShouldEqual(1);
 
         (await Pending()).Single().Id.ShouldEqual(replayed.Id);
         (await Parked()).ShouldBeEmpty();
