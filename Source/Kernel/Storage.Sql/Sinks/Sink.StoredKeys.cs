@@ -38,6 +38,7 @@ public partial class Sink
     /// <param name="zone">The time zone of the session.</param>
     /// <returns>The tracked rows.</returns>
     /// <exception cref="DateTimeKeyInRepeatedHour">The key of a row falls in a repeated hour.</exception>
+    /// <exception cref="DateTimeKeyNotInTimeZone">The stored key does not exist in the session time zone.</exception>
     List<DynamicReadModelEntity> TrackByStoredKey(ReadModelDbContext context, IEnumerable<DynamicReadModelEntity> rows, TimeZoneInfo zone)
     {
         var name = _columns.First(column => column.IsKey).Name;
@@ -49,7 +50,7 @@ public partial class Sink
                 throw new DateTimeKeyInRepeatedHour(_readModelIdentifier, zone.Id);
             }
 
-            return (Row: row, Key: TimeZoneInfo.ConvertTimeToUtc(local, zone));
+            return (Row: row, Key: StoredLocalKeyToUtc(local, zone));
         }).ToArray();
 
         return [.. keyed.Select(entry => TrackWithKey(context, entry.Row, entry.Key))];
@@ -72,6 +73,16 @@ public partial class Sink
 
     object KeyFromStored(ReadModelDbContext context, object stored) =>
         stored is DateTime { Kind: DateTimeKind.Unspecified } local && ReadsKeyAsLocalTime(context) && SessionTimeZone(context) is { } zone
-            ? TimeZoneInfo.ConvertTimeToUtc(local, zone)
+            ? StoredLocalKeyToUtc(local, zone)
             : stored;
+
+    DateTime StoredLocalKeyToUtc(DateTime local, TimeZoneInfo zone)
+    {
+        if (zone.IsInvalidTime(local))
+        {
+            throw new DateTimeKeyNotInTimeZone(_readModelIdentifier, zone.Id);
+        }
+
+        return TimeZoneInfo.ConvertTimeToUtc(local, zone);
+    }
 }

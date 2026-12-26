@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
@@ -26,10 +28,12 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// is 30 s for Npgsql, SqlClient and Microsoft.Data.Sqlite, the execution strategies give up after at most 6 retries
 /// with a delay of at most 30 s each, and a server drops transactions whose connection is gone.
 /// </remarks>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The receipt gate only uses WaitAsync and Release; no wait handle is allocated.")]
 public partial class Sink
 {
     static readonly long _sweepIntervalTicks = (long)TimeSpan.FromSeconds(60).TotalMilliseconds;
     readonly ConcurrentQueue<Guid> _finishedReceipts = new();
+    readonly SemaphoreSlim _receiptTableGate = new(1, 1);
     int _receiptTableEnsured;
 
     /// <summary>
@@ -117,7 +121,7 @@ public partial class Sink
     {
         if (!SinkCycleReceiptSchema.IsVerify(cycleContext))
         {
-            await EnsureCycleReceiptTable();
+            await EnsureCycleReceiptTableInMigrate(cycleContext);
             return;
         }
 
@@ -143,7 +147,60 @@ public partial class Sink
         await SinkCycleReceiptSchema.Validate(context);
     }
 
-    async Task EnsureCycleReceiptTable()
+    async Task EnsureCycleReceiptTableInMigrate(ReadModelDbContext context)
+    {
+        if (Volatile.Read(ref _receiptTableEnsured) == 1)
+        {
+            return;
+        }
+
+        var database = context.Database;
+        var reopen = database.GetDbConnection().State == ConnectionState.Open;
+        if (reopen && database.CurrentTransaction is not null)
+        {
+            // Preserve the transaction and do not wait for the gate while holding its connection.
+            await EnsureCycleReceiptSchema();
+            return;
+        }
+
+        if (reopen)
+        {
+            // Waiting cycles must leave their pool slots available for the schema scope.
+            await database.CloseConnectionAsync();
+        }
+
+        var ensured = false;
+        try
+        {
+            await _receiptTableGate.WaitAsync();
+            try
+            {
+                await EnsureCycleReceiptSchema();
+            }
+            finally
+            {
+                _receiptTableGate.Release();
+            }
+
+            ensured = true;
+        }
+        finally
+        {
+            if (reopen)
+            {
+                try
+                {
+                    await database.OpenConnectionAsync();
+                }
+                catch when (!ensured)
+                {
+                    // Preserve the original failure if the cycle connection cannot be restored either.
+                }
+            }
+        }
+    }
+
+    async Task EnsureCycleReceiptSchema()
     {
         if (Volatile.Read(ref _receiptTableEnsured) == 1)
         {
