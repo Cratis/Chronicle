@@ -29,7 +29,7 @@ public partial class EventSequence
             if (BranchScope.IsScoped(_eventSequenceKey.Namespace) && observer.Type is ObserverType.Projection or ObserverType.Reducer)
             {
                 // One observer that cannot be asked does not keep the others from being asked.
-                await AskForReplay(grain, _eventSequenceKey.Namespace);
+                await AskForReplay(grain, observer.Identifier, _eventSequenceKey.Namespace);
                 continue;
             }
 
