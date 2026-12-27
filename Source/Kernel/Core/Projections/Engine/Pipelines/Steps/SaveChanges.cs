@@ -112,8 +112,12 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         // Fold only the property-only prefix. A later property update may address a child
         // created by an earlier queued save, so moving it into the main write would run it
         // before that child exists. Structural saves retain their separate, ordered writes.
+        // So does a change inside a collection the event adds a child to or removes one from: one write cannot
+        // do both, so the main changeset would drop the change, and it would be acknowledged without being saved.
+        var collectionsWithChildOperations = context.Changeset.Changes.GetCollectionPathsWithChildOperations();
         var pendingSaves = context.PendingFutureSaves
-            .TakeWhile(p => p.Changeset.Changes.All(c => c is PropertiesChanged<ExpandoObject>))
+            .TakeWhile(p => p.Changeset.Changes.All(c => c is PropertiesChanged<ExpandoObject> change &&
+                !change.Differences.Any(difference => difference.ConflictsWithChildOperation(collectionsWithChildOperations))))
             .Where(p => Equals(p.Key.Value, context.Key.Value))
             .ToArray();
         foreach (var pendingSave in pendingSaves)
