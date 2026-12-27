@@ -33,7 +33,7 @@ After key deletion, reading an event still returns its sequence number and unpro
 
 This mechanism is called crypto-shredding: the ciphertext stays in the immutable log, but its decryption key is destroyed. It depends on deleting all usable copies of the key; [key-store erasure guarantees](key-store-erasure-guarantees.md) explain the storage-specific limits. These values apply to event reads, delivery to client reducers and reactors and to webhooks, and [read model reads](read-models.mdx#gdpr-erasure). In-kernel processing and exports retain the original empty markers.
 
-A zero ID or date returned for an erased person is not a real ID or date. Make the protected property nullable if you need to recognize an unavailable value. A normal read cannot distinguish a zero placeholder from a genuine zero, and a non-nullable enum that has no member with value `0` still cannot be read after erasure. An explicit .NET sequence read can additionally report confirmed erased paths.
+A zero ID or date returned for an erased person is not a real ID or date. Make the protected property nullable if you need to recognize an unavailable value. In a list of concepts, an erased item gets the value for the non-nullable type, even when the item type is nullable. A normal read cannot distinguish a zero placeholder from a genuine zero, and a non-nullable enum that has no member with value `0` still cannot be read after erasure. An explicit .NET sequence read can additionally report confirmed erased paths.
 
 ### Opt in to erased paths in .NET
 

@@ -44,7 +44,9 @@ public class when_releasing_values_for_the_client : Specification
         var options = client.Options.JsonSerializerOptions;
         var optionalModel = (optionalType is null ? typeof(OptionalReferences<>) : typeof(Values<>)).MakeGenericType(optionalType ?? type);
         await Verify(requiredModel ?? typeof(Values<>).MakeGenericType(type), original, erased, options);
-        await Verify(optionalModel, original, optionalErased, options);
+
+        // The schema of a list of concepts does not say that an item can be null, so an erased item gets the zero value.
+        await Verify(optionalModel, original, optionalErased, options, requiredModel is null ? null : erased);
     }
 
     [Theory]
@@ -81,7 +83,7 @@ public class when_releasing_values_for_the_client : Specification
         [ComplianceJsonSchemaExtensions.ComplianceKey] = new ComplianceSchemaMetadata[] { new(ComplianceMetadataType.PII.Value, string.Empty) }
     };
 
-    static async Task Verify(Type model, string original, string erased, JsonSerializerOptions options)
+    static async Task Verify(Type model, string original, string erased, JsonSerializerOptions options, string? erasedItem = null)
     {
         var schema = SchemaFor(model);
         Mark(schema.Properties["value"]);
@@ -94,7 +96,7 @@ public class when_releasing_values_for_the_client : Specification
         var page = (await fixture.ReadForClient(options, live, erasedEvent)).ToArray();
 
         Read(page[0].Content).ShouldEqual(Read(payload.ToJsonString()));
-        Read(page[1].Content).ShouldEqual(Read($$$"""{"value":{{{erased}}},"items":[{{{erased}}}],"nested":{"value":{{{erased}}}}}"""));
+        Read(page[1].Content).ShouldEqual(Read($$$"""{"value":{{{erased}}},"items":[{{{erasedItem ?? erased}}}],"nested":{"value":{{{erased}}}}}"""));
 
         string Read(string json) => JsonSerializer.Serialize(JsonSerializer.Deserialize(json, model, options), model, options);
     }
