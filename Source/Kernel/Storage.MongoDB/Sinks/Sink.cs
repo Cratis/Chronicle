@@ -146,7 +146,7 @@ public partial class Sink(
     readonly ConcurrentDictionary<string, Key> _prefetchedCacheKeys = new();
     readonly ConcurrentDictionary<string, ExpandoObject> _bulkStateCache = new();
     readonly ConcurrentDictionary<string, Key> _bulkKeysByCacheKey = new();
-    readonly BulkStateChildIndex _bulkChildIndex = new();
+    readonly BulkStateChildIndex _bulkChildIndex = new(converter.TimeOfDayFormat);
     readonly BulkStateCacheUsage _bulkCacheUsage = new();
     readonly BulkStateCacheMetrics? _bulkCacheMetrics;
 
@@ -1433,7 +1433,7 @@ public partial class Sink(
         await SettleGuardedBulkReads();
         if (_isBulkMode)
         {
-            foreach (var cacheKey in _bulkChildIndex.Find(childPropertyPath, childValue, _bulkStateCache, converter.TimeOfDayFormat))
+            foreach (var cacheKey in _bulkChildIndex.Find(childPropertyPath, childValue, _bulkStateCache))
             {
                 if (_bulkKeysByCacheKey.TryGetValue(cacheKey, out var rootKey))
                 {

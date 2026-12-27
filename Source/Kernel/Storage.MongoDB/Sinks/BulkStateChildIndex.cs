@@ -17,7 +17,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// next <see cref="Find"/> re-indexes it. Every candidate is then confirmed against the current document, so a
 /// stale bucket entry can never produce an answer the scan over the cache would not.
 /// </remarks>
-sealed class BulkStateChildIndex
+/// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
+sealed class BulkStateChildIndex(TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date)
 {
     readonly object _lock = new();
     readonly ConcurrentDictionary<string, byte> _dirty = new();
@@ -63,9 +64,8 @@ sealed class BulkStateChildIndex
     /// <param name="path">The property path.</param>
     /// <param name="value">The value to look for.</param>
     /// <param name="cache">The cache the index describes.</param>
-    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>The matching cache keys, in the enumeration order of the cache.</returns>
-    public IReadOnlyList<string> Find(PropertyPath path, object value, ConcurrentDictionary<string, ExpandoObject> cache, TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date)
+    public IReadOnlyList<string> Find(PropertyPath path, object value, ConcurrentDictionary<string, ExpandoObject> cache)
     {
         lock (_lock)
         {
@@ -109,7 +109,7 @@ sealed class BulkStateChildIndex
             return existing;
         }
 
-        var built = new PathIndex(path.Segments.ToArray());
+        var built = new PathIndex(path.Segments.ToArray(), timeOfDayFormat);
         foreach (var (cacheKey, document) in cache)
         {
             built.Index(cacheKey, document);
@@ -119,7 +119,7 @@ sealed class BulkStateChildIndex
         return built;
     }
 
-    sealed class PathIndex(IPropertyPathSegment[] segments)
+    sealed class PathIndex(IPropertyPathSegment[] segments, TimeOfDayFormat timeOfDayFormat)
     {
         readonly Dictionary<string, HashSet<string>> _buckets = [];
         readonly Dictionary<string, string[]> _bucketsByCacheKey = [];
@@ -130,7 +130,7 @@ sealed class BulkStateChildIndex
         {
             Remove(cacheKey);
             var keys = BulkStateValueMatch.ExtractLeafValues(document, Segments)
-                .SelectMany(BulkStateValueMatch.BucketKeys)
+                .SelectMany(value => BulkStateValueMatch.BucketKeys(value, timeOfDayFormat))
                 .Distinct()
                 .ToArray();
             if (keys.Length == 0)
@@ -167,7 +167,7 @@ sealed class BulkStateChildIndex
         }
 
         public IEnumerable<string> Candidates(object value) =>
-            BulkStateValueMatch.BucketKeys(value)
+            BulkStateValueMatch.BucketKeys(value, timeOfDayFormat)
                 .Where(_buckets.ContainsKey)
                 .SelectMany(key => _buckets[key])
                 .Distinct();

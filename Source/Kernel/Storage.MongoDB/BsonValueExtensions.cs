@@ -179,7 +179,7 @@ public static class BsonValueExtensions
                 return new BsonDateTime(actualValue.ToDateTime(new TimeOnly(12, 0)));
 
             case TimeOnly actualValue when timeOfDayFormat == TimeOfDayFormat.Text:
-                return new BsonString(actualValue.ToTimeSpan().ToString(TimeOnlyTextFormat, CultureInfo.InvariantCulture));
+                return new BsonString(FormatTimeOfDay(actualValue));
 
             case TimeOnly actualValue:
                 return new BsonDateTime(BsonUtils.ToMillisecondsSinceEpoch(DateTime.UnixEpoch + actualValue.ToTimeSpan()));
@@ -440,6 +440,14 @@ public static class BsonValueExtensions
         // (e.g. IReadOnlyList<ConceptAs<string>>) previously persisted empty to MongoDB.
         return value.ToBsonValue(timeOfDayFormat);
     }
+
+    /// <summary>
+    /// Formats a time of day as the text stored in BSON.
+    /// </summary>
+    /// <param name="value">The time of day.</param>
+    /// <returns>The stored text.</returns>
+    internal static string FormatTimeOfDay(TimeOnly value) =>
+        value.ToTimeSpan().ToString(TimeOnlyTextFormat, CultureInfo.InvariantCulture);
 
     static bool TryConvertNullPrimitive(Type targetType, out object? result)
     {

@@ -1,0 +1,32 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Storage.MongoDB.Sinks.for_BulkStateChildIndex.given;
+
+namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_BulkStateChildIndex;
+
+public class when_finding_times_stored_as_text : an_index_over_a_cache
+{
+    const string StoredTime = "08:30:00.1230001";
+    static readonly TimeOnly _time = new TimeOnly(8, 30).Add(TimeSpan.FromTicks(1_230_001));
+
+    void Establish()
+    {
+        index = new(TimeOfDayFormat.Text);
+        Put("typed", Doc(("children", Items(Doc(("at", _time))))));
+        Put("text", Doc(("children", Items(Doc(("at", StoredTime))))));
+    }
+
+    [Theory]
+    [InlineData(true, 0L, true)]
+    [InlineData(false, 0L, true)]
+    [InlineData(false, 1L, false)]
+    void should_find_the_cached_occurrences_of_the_exact_time(bool lookupAsText, long extraTicks, bool matches)
+    {
+        object lookup = lookupAsText ? StoredTime : _time.Add(TimeSpan.FromTicks(extraTicks));
+        string[] expected = matches ? ["text", "typed"] : [];
+
+        Find("children.at", lookup).Order(StringComparer.Ordinal).ShouldEqual(expected);
+    }
+}

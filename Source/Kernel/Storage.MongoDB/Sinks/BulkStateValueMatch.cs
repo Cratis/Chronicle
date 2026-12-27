@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections;
 using System.Dynamic;
 using System.Globalization;
 using Cratis.Chronicle.Concepts.ReadModels;
@@ -17,6 +18,7 @@ static class BulkStateValueMatch
 {
     const string CompositeBucket = "composite";
     const string NullBucket = "\0null";
+    const int MaximumCompositeDepth = 64;
 
     /// <summary>
     /// Gets whether the document holds the target value at the path, descending through child collections and nested objects.
@@ -60,13 +62,19 @@ static class BulkStateValueMatch
     /// Gets the bucket keys a value is indexed and probed under. Two values for which <see cref="ValuesAreEqual"/> holds always share a bucket key.
     /// </summary>
     /// <param name="value">The value.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> the read model stores times of day in.</param>
     /// <returns>The bucket keys.</returns>
-    public static IEnumerable<string> BucketKeys(object value)
+    public static IEnumerable<string> BucketKeys(object value, TimeOfDayFormat timeOfDayFormat = TimeOfDayFormat.Date)
     {
         if (value is IDictionary<string, object?>)
         {
             yield return CompositeBucket;
             yield break;
+        }
+
+        if (timeOfDayFormat == TimeOfDayFormat.Text)
+        {
+            value = NormalizeTimeOfDay(value);
         }
 
         yield return $"s:{value.ToString() ?? NullBucket}";
@@ -102,12 +110,20 @@ static class BulkStateValueMatch
     {
         if (value is IDictionary<string, object?>)
         {
-            return targetValue is IDictionary<string, object?> && KeyValueEquality.AreEqual(value, targetValue);
+            return targetValue is IDictionary<string, object?> && (timeOfDayFormat == TimeOfDayFormat.Text
+                ? TextCompositeValuesAreEqual(value, targetValue)
+                : KeyValueEquality.AreEqual(value, targetValue));
+        }
+
+        if (timeOfDayFormat == TimeOfDayFormat.Text)
+        {
+            value = NormalizeTimeOfDay(value);
+            targetValue = NormalizeTimeOfDay(targetValue);
         }
 
         return targetValue is not IDictionary<string, object?> &&
             (value.Equals(targetValue) ||
-             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, timeOfDayFormat == TimeOfDayFormat.Text ? KeptWithTimeOfDayAsText : KeptMilliseconds)));
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, KeptMilliseconds)));
     }
 
     /// <summary>
@@ -168,6 +184,50 @@ static class BulkStateValueMatch
 
                 break;
         }
+    }
+
+    static object NormalizeTimeOfDay(object value) => TimeValues.Unwrap(value) is TimeOnly time
+        ? BsonValueExtensions.FormatTimeOfDay(time)
+        : value;
+
+    static bool TextCompositeValuesAreEqual(object value, object targetValue) =>
+        TryNormalizeCompositeValue(value, 0, out var normalized) &&
+        TryNormalizeCompositeValue(targetValue, 0, out var normalizedTarget) &&
+        KeyValueEquality.AreEqual(normalized, normalizedTarget);
+
+    static bool TryNormalizeCompositeValue(object? value, int depth, out object? normalized)
+    {
+        normalized = value;
+        // Reject overly deep or cyclic keys, as structural key equality does.
+        if (depth > MaximumCompositeDepth) return false;
+
+        switch (value)
+        {
+            case IDictionary<string, object?> members:
+                var result = new Dictionary<string, object?>(members.Count, StringComparer.Ordinal);
+                foreach (var (name, member) in members)
+                {
+                    if (!TryNormalizeCompositeValue(member, depth + 1, out var normalizedMember)) return false;
+                    result.Add(name, normalizedMember);
+                }
+                normalized = result;
+                break;
+
+            case IList items:
+                var normalizedItems = new object?[items.Count];
+                for (var index = 0; index < items.Count; index++)
+                {
+                    if (!TryNormalizeCompositeValue(items[index], depth + 1, out normalizedItems[index])) return false;
+                }
+                normalized = normalizedItems;
+                break;
+
+            case not null:
+                normalized = NormalizeTimeOfDay(value);
+                break;
+        }
+
+        return true;
     }
 
     static long KeptWithTimeOfDayAsText(object time) => time is TimeOnly timeOfDay ? timeOfDay.Ticks : KeptMilliseconds(time);
