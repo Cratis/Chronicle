@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using MongoDB.Bson;
+using context = Cratis.Chronicle.MongoDB.Integration.Sinks.for_Sink.when_the_container_is_removed_while_its_format_is_known.and_it_is_written_twice.context;
 
 namespace Cratis.Chronicle.MongoDB.Integration.Sinks.for_Sink.when_the_container_is_removed_while_its_format_is_known;
 
