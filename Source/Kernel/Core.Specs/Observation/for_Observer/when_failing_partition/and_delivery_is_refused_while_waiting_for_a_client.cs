@@ -25,7 +25,8 @@ public class and_delivery_is_refused_while_waiting_for_a_client : given.an_obser
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            await _observer.PartitionFailed(Partition, 42UL, ["refused"], string.Empty, FailureKind.Handling, null, null, new PartitionFailureContext { IsRefusalOnly = true });
+            var failure = _failedPartitionsState.Partitions.Single();
+            await _observer.PartitionFailed(Partition, 42UL, ["refused"], string.Empty, FailureKind.Handling, failure.Id, failure.Deferral?.Id, new PartitionFailureContext { IsRefusalOnly = true });
         }
     }
 
