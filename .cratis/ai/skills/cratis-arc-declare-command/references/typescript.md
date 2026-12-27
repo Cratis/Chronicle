@@ -157,7 +157,7 @@ Bind it with `commandContext()`; that is the only way to get the `CommandContext
 
 ## Access and pipeline extensions
 
-Use `@authorize()` for authenticated access, `@roles('dispatcher', 'supervisor')` for a role gate (any listed role), `@authorize('DispatchPolicy')` for a named policy, or the options form `@authorize({ policy, roles, schemes })` to combine them. Use `@allowAnonymous()` only for deliberately public work. See `cratis-arc-authorize-request` (where installed) for host configuration. Put preflight rules in a command validator (`cratis-arc-validate-command`), not `provide()`.
+Use `@authorize()` for authenticated access, `@roles('dispatcher', 'supervisor')` for a role gate (any listed role), `@authorize('DispatchPolicy')` for a named policy, or the options form `@authorize({ policy, roles, schemes })` to combine them. Use `@allowAnonymous()` only for deliberately public work. See `cratis-arc-authorize-request` (where installed) for host configuration. Put preflight rules in a command validator (`cratis-arc-validation-typescript`), not `provide()`.
 
 For application-wide infrastructure, register the filter service, then use the matching builder stage:
 

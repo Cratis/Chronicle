@@ -80,7 +80,7 @@ internal sealed class ProtectedValueRelease(
         }
         catch (EncryptionKeyUnwrapFailed failure)
         {
-            throw new EncryptionKeyUnrecoverable(1, failure);
+            throw new EncryptionKeyUnrecoverable(1, failure) { RevisionWasRecorded = true };
         }
     }
 

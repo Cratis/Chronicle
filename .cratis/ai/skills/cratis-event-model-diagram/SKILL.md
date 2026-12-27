@@ -53,9 +53,9 @@ When code disagrees with an accepted model, draw the model and report drift sepa
 - **`tf` infers one arrow** from the nearest earlier-declared frame in a *different* lane. Several `tf evt` frames after a `cmd` therefore each get an arrow from that command, a `tf rmo` after an event is fed by it, and a `tf ui` after a read model shows it. The first frame never gets one.
 - **`rf` infers no arrow.** Use it to start an independent flow.
 - **`->>` lists sources explicitly.** A `tf` frame with sources gets one arrow per matching earlier frame and no inferred arrow. The syntax also accepts `rf` with sources, but use `tf` for connections so the arrows survive different publishing renderers.
-- **Some mistakes fail silently.** A `->>` to a frame declared later, to a number that no frame has, or written with other digits (`1` for frame `01`) draws no arrow and raises no rendering error, but still suppresses a `tf` frame's inferred arrow. An unmatched `[[DataName]]` contributes no data. Syntax errors and duplicate frame numbers stop the render.
-- **Namespaces add lanes.** `Module.Name` (exactly one dot) puts the frame in its own lane labelled `UI/A: Module`, `C/RM: Module` or `Stream: Module` and shows only `Name` in the box. Every namespaced frame gets a separate lane, even within one module, so a namespaced `tf` frame links from the frame declared just before it. A name with two or more dots is not namespaced: it stays in the plain lane and shows the full dotted name.
-- **Render and validator checks differ.** The language validator accepts explicit sources only as `cmd` ← `ui` or `pcr`, `evt` ← `cmd`, `rmo` ← `evt`, `pcr` ← `rmo` and `ui` ← `rmo`. There is no event-to-processor exception: explicit event fan-in, including Studio's export, renders but fails that validator. If it must pass, draw one branch per event with `rf evt` followed by `tf pcr` of the same processor.
+- **Some mistakes fail silently.** A `->>` to a frame declared later, to a number that no frame has, or written with other digits (`1` for frame `01`) draws no arrow and does not stop the render (Mermaid 13 only warns), but still suppresses a `tf` frame's inferred arrow. An unmatched `[[DataName]]` contributes no data. Syntax errors and duplicate frame numbers stop the render.
+- **Namespaces add lanes.** `Module.Name` (exactly one dot) puts the frame in its own lane labelled `UI/A: Module`, `C/RM: Module` or `Stream: Module` and shows only `Name` in the box. Mermaid 12 opens a separate lane for every namespaced frame, so a namespaced `tf` frame links from the frame declared just before it; Mermaid 13 uses one lane per band and namespace, so check a namespaced `tf` frame's inferred arrow in the target renderer. A name with two or more dots is not namespaced: it stays in the plain lane and shows the full dotted name.
+- **Render and validator checks differ.** The language validator accepts explicit sources only as `cmd` ← `ui` or `pcr`, `evt` ← `cmd`, `rmo` ← `evt`, `pcr` ← `rmo` and `ui` ← `rmo`. There is no event-to-processor exception: explicit event fan-in, including Studio's export, renders (Mermaid 13 adds a warning) but fails that validator. If it must pass, draw one branch per event with `rf evt` followed by `tf pcr` of the same processor.
 
 ## Default path
 
@@ -99,8 +99,8 @@ A frame line is `tf|rf <number> <type> <Name>`, then optional `->> <number>` sou
 | `->> <number>` (repeatable) | Explicit arrows from earlier matching frames | A read model fed by events or a later consumer of a read model; event fan-in only if validator compliance is not required |
 | `data DataName { … }` | Defines a named block; `{` ends its line and `}` stands on its own line | Multiline values or values shared by frames |
 | `[[DataName]]` | Shows the matching block's lines in the frame instead of inline data | Display a named data block |
-| Inline `{ … }` | Shows the text in the box; leave a space before `}` because the renderer drops the preceding character | Short, single-line example values |
-| Inline `"…"` | Parses, but the renderer extracts braces, not quoted text as such | Avoid; use brace data for visible values |
+| Inline `{ … }` | Shows the text in the box; leave a space before `}` because Mermaid 12 drops the preceding character | Short, single-line example values |
+| Inline `"…"` | Mermaid 13 draws the quoted text; Mermaid 12 extracts only brace text | Avoid; use brace data for visible values |
 | Inline `'…'` | Same as double quotes | Avoid; use brace data for visible values |
 | `%% text` | Comment | Section headers, passive markers |
 | `// text` | Line comment | Prefer `%%` for Mermaid comments |

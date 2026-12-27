@@ -155,7 +155,7 @@ The matcher receives the row value, the filter value and the locale. Use the ret
     dataKey="id" mobileLayout="cards" mobileBreakpoint={480}>
 ```
 
-Card parts (`cards`, `card`, `cardLabel`, `cardValue`, `cardControls`, `cardStatus`) are styled through `pt`. DataPage has no mobile cards.
+Card parts (`cards`, `card`, `cardLabel`, `cardValue`, `cardControls`, `cardStatus`) are styled through `pt`. DataPage takes the same `mobileLayout` and `mobileBreakpoint`.
 
 ## Provider texts and icons
 

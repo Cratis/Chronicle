@@ -77,6 +77,8 @@ Arc never starts a server span: the host's HTTP instrumentation does, and Arc's 
 | `cratis.arc.query.subscribe` | The lifetime of an observable subscription | `cratis.arc.query.name`, `query_name`, `cratis.correlation_id` |
 | `cratis.arc.identity.resolve` | Identity details provider resolution | `cratis.correlation_id` |
 
+Every admitted request also tags the active span with `cratis.tenant`, `cratis.rehearsal` (absent for production) and `cratis.selection.elevated`, and each audited action adds a `cratis.audit` span event.
+
 Observable emissions start no span; they are counted. `command_type` and `query_name` are deprecated duplicates of the canonical keys; build on the `cratis.arc.*` keys.
 
 | Metric (meter `Cratis.Arc`) | Kind | Attributes |

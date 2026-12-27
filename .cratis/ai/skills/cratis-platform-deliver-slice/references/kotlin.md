@@ -107,7 +107,7 @@ class IssuePermitRules : FluentModelValidator<IssuePermit>(IssuePermit::class.ja
   is the class simple name, so renaming the class changes it. Set `id` before the first event is stored.
 - **Input validation** — a top-level, no-argument `FluentModelValidator` with literal member names
   (shared with the client), Jakarta Bean Validation on fields, or a `CommandValidator` bean for
-  server-only rules (`cratis-arc-validate-command`). Fluent length rules such as `notEmpty()` need a
+  server-only rules (`cratis-arc-validation-kotlin` where installed). Fluent length rules such as `notEmpty()` need a
   `String`, collection or array member; validate a concept with a concept validator.
 - **Values for `handle`** — a read model registered with Chronicle may be a plain `handle` parameter; Arc
   loads it by the command key (a non-null parameter refuses the command when the instance is missing).

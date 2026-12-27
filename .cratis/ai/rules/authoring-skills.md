@@ -43,7 +43,7 @@ A skill teaches one task; add one only when existing skills cannot complete it. 
 
 ## Rules
 
-- Keep `general.md` within 5,200 bytes, only what every session needs. Add another rule only for a task-independent constraint, as short imperatives with reasons and a backtick pointer to the teaching skill.
+- Keep `general.md` within 5,300 bytes, only what every session needs. Add another rule only for a task-independent constraint, as short imperatives with reasons and a backtick pointer to the teaching skill.
 - Scope other rules with narrow `applyTo` and `paths` globs, plus `profile` when only some repositories need them; never widen a rule scoped to its own file (`general.md` reads it on demand).
 - Ship a machine-checkable constraint as that check, with a one-line pointer at most.
 

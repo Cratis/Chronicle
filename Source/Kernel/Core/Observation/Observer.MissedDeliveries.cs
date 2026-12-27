@@ -71,7 +71,12 @@ public partial class Observer
     {
         var before = previous ?? State.NextEventSequenceNumber;
         if (candidate <= before) return candidate;
-        var outstanding = _heldBackDeliveries.Where(_ => _.Key != partition).Select(_ => _.Value.First);
+
+        // The retry of a failed partition reads what is held back from its start, so it does not limit the other partitions. The range
+        // stays in the ledger for when the failure is cleared without a retry; unless the ledger is persisted, only the cursor remembers it.
+        var outstanding = _heldBackDeliveries
+            .Where(_ => _.Key != partition && !(HeldBackPersistenceAllowed && RetryReadsFrom(_.Key, _.Value.First)))
+            .Select(_ => _.Value.First);
         foreach (var pending in outstanding.Where(_ => _.IsActualValue && _ >= before))
         {
             if (pending < candidate) candidate = pending;
@@ -182,6 +187,31 @@ public partial class Observer
         return true;
     }
 
+    /// <summary>
+    /// Gets whether the retry of a failed partition reads its events from a position, so the observer-wide cursor can move past them.
+    /// </summary>
+    /// <param name="partition">The partition the events belong to.</param>
+    /// <param name="first">The first event not delivered yet.</param>
+    /// <returns>True if the partition has failed and its retry starts at or before the event.</returns>
+    bool RetryReadsFrom(Key partition, EventSequenceNumber first) =>
+        Failures.TryGet(partition, out var failure) && RetryStartOf(failure) is { IsActualValue: true } start && first >= start;
+
+    /// <summary>
+    /// Queues what is held back for the failed partitions, for when their failures are cleared without the retry that would have read it.
+    /// </summary>
+    /// <remarks>
+    /// The cursor may have moved past these events while the retry owned them. It is moved back in the same write that precedes the
+    /// removal of the failures, so a restart or a catch-up that starts before the repair reads them as well.
+    /// </remarks>
+    void QueueHeldBackDeliveriesOfFailedPartitions()
+    {
+        foreach (var (partition, range) in _heldBackDeliveries.Where(_ => Failures.IsFailed(_.Key)))
+        {
+            QueueMissedDelivery(partition, range.First);
+            RewindCursorTo(range.First);
+        }
+    }
+
     void QueueUnownedHeldBackDeliveries()
     {
         foreach (var (partition, range) in _heldBackDeliveries.Where(_ => !PartitionHasPendingWork(_.Key)))
@@ -209,7 +239,8 @@ public partial class Observer
         if (_discardNoticeFirsts.Count > 0 && !CanRepairMissedDeliveries())
         {
             // A notice that cannot be repaired now has nothing durable but the cursor: hold it at the discarded range, so a restart reads it.
-            foreach (var noticed in _discardNoticeFirsts.Values) RewindCursorTo(noticed);
+            // The retry of a failed partition reads its own events, so holding the cursor for them would only repeat the other partitions' events.
+            foreach (var noticed in _discardNoticeFirsts.Where(_ => !RetryReadsFrom(_.Key, _.Value)).Select(_ => _.Value)) RewindCursorTo(noticed);
             if (!CannotWriteState()) await WriteStateAsync();
             return;
         }
@@ -226,6 +257,7 @@ public partial class Observer
             // persisted first: if the catch-up fails and the silo restarts, recovery must not resume beyond the undelivered range.
             if (_isPreparingCatchup && !_preparingCatchUpHandedOver && (_preparingCatchUpFrom is not { } from || first >= from))
             {
+                if (RetryReadsFrom(partition, first)) continue;
                 RewindCursorTo(first);
                 await WriteStateAsync();
                 continue;
