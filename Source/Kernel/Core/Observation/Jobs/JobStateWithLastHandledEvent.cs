@@ -47,6 +47,11 @@ public class JobStateWithLastHandledEvent : JobState
     public bool AllReadEventsAcknowledged { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the partition replay step replaced the stored read model with a rebuilt one.
+    /// </summary>
+    public bool ReadModelReplaced { get; set; }
+
+    /// <summary>
     /// Gets or sets the event types read by the partition replay step.
     /// </summary>
     public IEnumerable<EventType> EventTypesRead { get; set; } = [];
