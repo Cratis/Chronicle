@@ -34,6 +34,9 @@ public class a_sink_choosing_its_time_mode : sink_collections_over_a_substituted
     /// <summary>Gets whether the fixture should invalidate its known format after a refusal, as the factory does.</summary>
     protected virtual bool ObserveRefusals => false;
 
+    /// <summary>Gets the kind of observer that writes the read model.</summary>
+    protected virtual ReadModelObserverType ObserverType => ReadModelObserverType.Projection;
+
     void Establish()
     {
         var readModel = new ReadModelDefinition(
@@ -42,7 +45,7 @@ public class a_sink_choosing_its_time_mode : sink_collections_over_a_substituted
             "Thing",
             ReadModelOwner.Client,
             ReadModelSource.Code,
-            ReadModelObserverType.Projection,
+            ObserverType,
             ReadModelObserverIdentifier.Unspecified,
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema> { { ReadModelGeneration.First, JsonSchema.FromType<Model>() } },
