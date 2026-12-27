@@ -252,6 +252,13 @@ public partial class SinkCollections(
                     throw;
                 }
             }
+
+            // A server can also stop after claiming a replay that wrote nothing. That never becomes the read model, so there
+            // is nothing to wait for, and nothing an empty primary collection could hide.
+            if (!await CollectionHasDocuments(PromotingCollectionName) && !await CollectionExists(_names.Primary))
+            {
+                return false;
+            }
         }
 
         // The format known so far is that of a missing container, whichever server put the rebuilt one in place.

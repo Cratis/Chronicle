@@ -19,11 +19,13 @@ public class and_the_end_is_repeated_with_times_as_text(ReplicaSetMongoDBFixture
     TimeOfDayFormat _before;
     Exception? _error;
     TimeOfDayFormat _afterTheFailure;
+    string? _liveAfterTheFailure;
     TimeOfDayFormat _afterwards;
     string? _live;
 
     [Fact] public void should_find_dates_before_the_end() => _before.ShouldEqual(TimeOfDayFormat.Date);
-    [Fact] public void should_fail_the_first_end() => _error.ShouldNotBeNull();
+    [Fact] public void should_fail_the_first_end_on_its_last_rename() => ((MongoCommandException)_error!).CodeName.ShouldEqual("NamespaceNotFound");
+    [Fact] public void should_put_the_earlier_read_model_back() => _liveAfterTheFailure.ShouldEqual("before");
     [Fact] public void should_find_dates_again_after_the_failure() => _afterTheFailure.ShouldEqual(TimeOfDayFormat.Date);
     [Fact] public void should_make_the_rebuilt_collection_live() => _live.ShouldEqual("replayed");
     [Fact] public void should_find_text_once_it_is_live() => _afterwards.ShouldEqual(TimeOfDayFormat.Text);
@@ -52,6 +54,7 @@ public class and_the_end_is_repeated_with_times_as_text(ReplicaSetMongoDBFixture
         };
         _error = await Catch.Exception(() => collections.EndReplay(Context));
         _afterTheFailure = await collections.ResolveFormat();
+        _liveAfterTheFailure = await VersionIn(LiveName);
 
         await collections.EndReplay(Context);
         _afterwards = await collections.ResolveFormat();
