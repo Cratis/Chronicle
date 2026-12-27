@@ -30,24 +30,28 @@ using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Core.Servers;
 using SinkFailure = Cratis.Chronicle.Storage.Sinks.FailedPartition;
 
-namespace Cratis.Chronicle.Observation.Reducers.for_ReducerPipeline;
+namespace Cratis.Chronicle.Observation.Reducers.for_ReducerPipeline.when_a_write_covering_several_events_fails.given;
 
-[PerFactSpecificationLifecycle]
-public class when_a_write_covering_several_events_fails : for_Observer.given.an_observer
+public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
 {
     const string Affected = "affected";
     const string Count = "count";
+    protected static readonly Key _affected = new(Affected, ArrayIndexers.NoIndexers);
     static readonly EventStoreName _eventStore = "test-store";
     static readonly EventStoreNamespaceName _namespace = "test-namespace";
-    static readonly Key _affected = new(Affected, ArrayIndexers.NoIndexers);
     static readonly RenderArgs<BsonDocument> _render = new(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry);
+    protected readonly ReplayContext _replay = new(new("test-read-model", ReadModelGeneration.First), "test-model", "test-model-old", DateTimeOffset.UtcNow);
+    protected Sink _sink;
+    protected ReducerPipeline _pipeline;
+    protected ISinkWrites _writes;
+    protected bool _refuseImmediateWrite;
     readonly BsonDocument _stored = new() { { "_id", Affected }, { Count, 1 }, { WellKnownProperties.LastHandledEventSequenceNumber, 9L } };
-    readonly ReplayContext _replay = new(new("test-read-model", ReadModelGeneration.First), "test-model", "test-model-old", DateTimeOffset.UtcNow);
-    Sink _sink;
-    ReducerPipeline _pipeline;
-    ISinkWrites _writes;
     bool _rejectWrites = true;
-    bool _refuseImmediateWrite;
+
+    protected ulong RetryFrom { get; private set; }
+    protected long WatermarkAfterFailure { get; private set; }
+    protected long WatermarkAfterRetry => _stored[WellKnownProperties.LastHandledEventSequenceNumber].ToInt64();
+    protected int CountAfterRetry => _stored[Count].ToInt32();
 
     void Establish()
     {
@@ -99,79 +103,23 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
         _pipeline = new ReducerPipeline(readModel, _sink, new ObjectComparer(), compliance, _eventStore, _namespace, () => Task.CompletedTask, true);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task should_retry_from_the_first_event_when_a_replay_flush_reports_the_failure(bool severalUpdates)
-    {
-        await _sink.BeginReplay(_replay);
-        await _pipeline.Reduce(Context(_affected, 10, 3), Fold, createNotification: false);
-        if (severalUpdates)
-        {
-            await _pipeline.Reduce(Context(_affected, 13, 3), Fold, createNotification: false);
-        }
-
-        await VerifyRetry(await _sink.EndReplay(_replay));
-    }
-
-    [Fact]
-    public async Task should_retry_from_the_first_event_when_another_partition_reports_the_failure()
-    {
-        _writes.MaxBatchSize.Returns(2);
-        await _sink.BeginBulk();
-        var page = await _pipeline.ReducePage([Context(_affected, 10, 3)], FoldPage, createNotification: false);
-        page.FailedPartitions.ShouldBeEmpty();
-
-        var failure = await Assert.ThrowsAsync<ReducerSinkWriteFailed>(() => _pipeline.Reduce(Context("other", 13, 1), Fold, createNotification: false));
-
-        await VerifyRetry(failure.FailedPartitions);
-    }
-
-    [Fact]
-    public async Task should_retry_from_the_first_event_when_an_independent_page_write_fails()
-    {
-        var page = await _pipeline.ReducePage([Context(_affected, 10, 3)], FoldPage, createNotification: false);
-
-        await VerifyRetry(page.FailedPartitions);
-    }
-
-    [Fact]
-    public async Task should_retry_from_the_first_event_when_an_immediate_write_is_refused()
-    {
-        _refuseImmediateWrite = true;
-
-        // Open a window after reading the document so the guard has no cached watermark and writes immediately.
-        var failure = await Assert.ThrowsAsync<ReducerSinkWriteFailed>(() => _pipeline.Reduce(Context(_affected, 10, 3), async (events, previous) =>
-        {
-            await _sink.BeginBulk();
-            return await Fold(events, previous);
-        }, createNotification: false));
-
-        _refuseImmediateWrite = false;
-        await VerifyRetry(failure.FailedPartitions);
-    }
-
-    async Task VerifyRetry(IEnumerable<SinkFailure> failures)
+    protected async Task Retry(IEnumerable<SinkFailure> failures)
     {
         await _observer.PartitionsFailed(failures.ToArray());
-        var retryFrom = _failedPartitionsState.Partitions.Single(partition => partition.Partition == _affected).EffectiveRetryStart.Value;
-        retryFrom.ShouldEqual(10UL);
-        _stored[WellKnownProperties.LastHandledEventSequenceNumber].ToInt64().ShouldEqual(9L);
+        RetryFrom = _failedPartitionsState.Partitions.Single(partition => partition.Partition == _affected).EffectiveRetryStart.Value;
+        WatermarkAfterFailure = _stored[WellKnownProperties.LastHandledEventSequenceNumber].ToInt64();
 
         _rejectWrites = false;
-        await _pipeline.Reduce(Context(_affected, retryFrom, 3), Fold, createNotification: false);
+        await _pipeline.Reduce(Context(_affected, RetryFrom, 3), Fold, createNotification: false);
         await _sink.EndBulk();
-
-        _stored[Count].ToInt32().ShouldEqual(4);
-        _stored[WellKnownProperties.LastHandledEventSequenceNumber].ToInt64().ShouldEqual(12L);
     }
 
-    static ReducerContext Context(Key key, ulong first, int count) =>
+    protected static ReducerContext Context(Key key, ulong first, int count) =>
         new([.. Enumerable.Range(0, count).Select(index => new AppendedEvent(EventContext.From(
             _eventStore, _namespace, EventType.Unknown, EventSourceType.Default, (string)key.Value,
             EventStreamType.All, EventStreamId.Default, first + (ulong)index, CorrelationId.NotSet), new ExpandoObject()))], key);
 
-    static Task<ReducerSubscriberResult> Fold(IEnumerable<AppendedEvent> events, ExpandoObject? previous)
+    protected static Task<ReducerSubscriberResult> Fold(IEnumerable<AppendedEvent> events, ExpandoObject? previous)
     {
         var count = previous is not null && ((IDictionary<string, object?>)previous).TryGetValue(Count, out var value)
             ? Convert.ToInt32(value)
@@ -181,7 +129,7 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
         return Task.FromResult(new ReducerSubscriberResult(new(ObserverSubscriberState.Ok, events.Last().Context.SequenceNumber, [], string.Empty), state));
     }
 
-    static async Task<IReadOnlyDictionary<Key, ReducerSubscriberResult>> FoldPage(IReadOnlyList<ReducerPagePartition> partitions)
+    protected static async Task<IReadOnlyDictionary<Key, ReducerSubscriberResult>> FoldPage(IReadOnlyList<ReducerPagePartition> partitions)
     {
         var results = new Dictionary<Key, ReducerSubscriberResult>();
         foreach (var partition in partitions)
