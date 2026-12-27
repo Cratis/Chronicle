@@ -25,6 +25,8 @@ public class a_pipeline_whose_write_conflicts : Specification
 
     protected virtual int ConflictsBeforeSucceeding => 1;
 
+    protected virtual FailedPartition? FailureDrainedByFirstAttempt => null;
+
     void Establish()
     {
         var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
@@ -43,7 +45,7 @@ public class a_pipeline_whose_write_conflicts : Specification
             []));
         projection.GetOperationTypeFor(Arg.Any<EventType>()).Returns(ProjectionOperationType.None);
 
-        _step = new ConflictingStep(ConflictsBeforeSucceeding);
+        _step = new ConflictingStep(ConflictsBeforeSucceeding, FailureDrainedByFirstAttempt);
         _pipeline = new ProjectionPipeline(
             projection,
             Substitute.For<ISink>(),
@@ -65,7 +67,8 @@ public class a_pipeline_whose_write_conflicts : Specification
     /// A step standing in for the whole read-modify-write: it builds a fresh changeset on every attempt and reports a conflict as the sink does.
     /// </summary>
     /// <param name="conflictsBeforeSucceeding">How many attempts conflict before one succeeds.</param>
-    protected sealed class ConflictingStep(int conflictsBeforeSucceeding) : ICanPerformProjectionPipelineStep
+    /// <param name="failureDrainedByFirstAttempt">A failed write handed out during the first attempt only.</param>
+    protected sealed class ConflictingStep(int conflictsBeforeSucceeding, FailedPartition? failureDrainedByFirstAttempt) : ICanPerformProjectionPipelineStep
     {
         public List<IChangeset<AppendedEvent, ExpandoObject>> Changesets { get; } = [];
 
@@ -76,6 +79,11 @@ public class a_pipeline_whose_write_conflicts : Specification
             var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
             Changesets.Add(changeset);
             Contexts.Add(context);
+            if (Changesets.Count == 1 && failureDrainedByFirstAttempt is not null)
+            {
+                context.AddFailedPartition(failureDrainedByFirstAttempt);
+            }
+
             if (Changesets.Count <= conflictsBeforeSucceeding)
             {
                 throw new SinkWriteConflictException(new Key("source", ArrayIndexers.NoIndexers));
