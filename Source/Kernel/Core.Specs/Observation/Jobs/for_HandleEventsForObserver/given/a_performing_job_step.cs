@@ -42,6 +42,7 @@ public class a_performing_job_step : Specification
     protected EventSequenceNumber _startSequenceNumber = EventSequenceNumber.Unavailable;
     protected readonly List<HandledBatch> _handledBatches = [];
     protected readonly List<Key> _deferredPartitions = [];
+    protected readonly FailedPartitions _storedFailedPartitions = new();
 
     protected virtual ReadModelsConfiguration CreateReadModelsConfig() => new();
 
@@ -74,6 +75,7 @@ public class a_performing_job_step : Specification
     {
         var eventStoreStorage = Substitute.For<Storage.IEventStoreStorage>();
         var namespaceStorage = Substitute.For<Storage.IEventStoreNamespaceStorage>();
+        namespaceStorage.FailedPartitions.GetFor(Arg.Any<ObserverId?>()).Returns(_ => _storedFailedPartitions);
         _eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
         _eventTypesStorage = EventTypesWithCachedDefinitions();
 
