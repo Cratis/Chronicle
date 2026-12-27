@@ -12,6 +12,7 @@ using Cratis.Chronicle.Storage.Changes;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using EngineProjection = Cratis.Chronicle.Projections.Engine.IProjection;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_Sink.when_applying_changes_immediately;
 
@@ -68,6 +69,6 @@ public class and_a_waiting_change_is_saved_while_another_writer_flushes_a_failin
         var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), @event, new ExpandoObject());
         var context = new ProjectionEventContext(_futureKey, @event, changeset, ProjectionOperationType.None, NeedsInitialState: false);
         context.AddPendingFutureSave(_futureKey, ChangesFrom(2000), _waiting);
-        return await _step.Perform(Substitute.For<IProjection>(), context);
+        return await _step.Perform(Substitute.For<EngineProjection>(), context);
     }
 }
