@@ -463,6 +463,14 @@ public partial class Sink(
 
         var drain = await DrainBulk();
         var drainedBatches = new HashSet<BulkBatch>(drain.Batches);
+        var partition = PartitionFor(key, changeset);
+        if (drain.Batches.Any(batch => batch.HasFailed(partition)))
+        {
+            // The observer replays a failed partition from its earliest failed event, so this event comes again.
+            // Writing it now would apply it twice.
+            return SinkWriteResult.Applied(TakeBulkFailures(drainedBatches));
+        }
+
         SinkWriteResult result;
         try
         {
@@ -472,7 +480,7 @@ public partial class Sink(
         {
             EvictBulkState(key);
             var error = exception.WriteError;
-            result = SinkWriteResult.Applied([new FailedPartition(PartitionFor(key, changeset), eventSequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
+            result = SinkWriteResult.Applied([new FailedPartition(partition, eventSequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
         }
 
         // Claim only on a returning path. Exceptional exits leave the drained outcomes
@@ -2096,12 +2104,12 @@ public partial class Sink(
     {
         lock (_bulkLock)
         {
-            if (batch.HasOutcome)
+            if (batch.Outcome is not null)
             {
                 return;
             }
 
-            batch.HasOutcome = true;
+            batch.Outcome = outcome;
             _unreportedBulkOutcomes.Add(batch, outcome);
             _bulkWindowHasFailedWrites |= outcome.Failures.Length > 0 || outcome.Error is not null;
             _inFlight.Remove(batch);
@@ -2544,7 +2552,9 @@ public partial class Sink(
     {
         public Dictionary<Key, (EventSequenceNumber SequenceNumber, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public bool HasOutcome { get; set; }
+        public BulkOutcome? Outcome { get; set; }
+
+        public bool HasFailed(Key partition) => Outcome?.Failures.Any(failure => failure.EventSourceId == partition) == true;
     }
 
     sealed record BulkOutcome(FailedPartition[] Failures, Exception? Error);
