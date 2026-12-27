@@ -921,6 +921,8 @@ public interface IEventSequence
     /// <param name="options">Optional <see cref="ImportOptions"/>; the import keeps what it was begun with for invalid events.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
     /// <returns>The <see cref="IEventImport"/>, continuing after the events the kernel already holds.</returns>
+    /// <exception cref="ImportCouldNotBegin">The import does not exist, or imports into another event sequence.</exception>
+    /// <exception cref="Contracts.Queries.QueryFailed">The kernel refused to read the import.</exception>
     /// <exception cref="ImportsNotSupported">This event sequence does not support importing.</exception>
     Task<IEventImport> BeginImport(ImportId importId, ImportOptions? options = default, CancellationToken cancellationToken = default) => throw new ImportsNotSupported();
 }

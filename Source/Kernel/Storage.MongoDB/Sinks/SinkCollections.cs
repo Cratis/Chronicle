@@ -29,7 +29,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// Every destructive operation - clearing, dropping and renaming - is guarded by <see cref="SinkCollectionGuards"/>, so it only
 /// ever touches the collection this sink owns in its current lifecycle phase, and fails loudly otherwise.
 /// </remarks>
-public class SinkCollections(
+public partial class SinkCollections(
     ReadModelDefinition readModel,
     IMongoDatabase database,
     ILogger<SinkCollections>? logger,
@@ -229,24 +229,52 @@ public class SinkCollections(
     /// creates an empty primary collection in its place (#7293).
     /// </summary>
     /// <returns>True when there was a promotion to finish; false when nothing was done.</returns>
+    /// <exception cref="SinkCollectionOperationRefused">What has the name of a claimed collection is not a collection.</exception>
     /// <remarks>
     /// Nothing has checked who owns the replay names when a read model is first used, so the promoting collection may be
-    /// another read model's own. It is left alone then, and the refusal is logged.
+    /// another read model's own. It is left alone then, and the refusal is logged. Another server may also be in the middle
+    /// of its renames, so nothing is done before it has had the time to finish them, or to put the read model back.
     /// </remarks>
     internal async Task<bool> FinishInterruptedPromotion()
     {
-        if (!await IsPromotionInterrupted()) return false;
+        if (!await IsPromotionInterrupted() || !await OwnsReplayNames()) return false;
 
-        try
+        var promoting = await Describe(PromotingCollectionName);
+        if (promoting is { Exists: true, Id: null })
         {
-            await EnsureReplayNamesAreOwned();
-        }
-        catch (SinkCollectionOperationRefused)
-        {
-            return false;
+            // Without an identity, as a view, it cannot be followed through a rename, and looking again gives the same answer.
+            Guard(SinkCollectionOperation.Rename, PromotingCollectionName, () => throw new SinkCollectionOperationRefused(
+                SinkCollectionOperation.Rename,
+                PromotingCollectionName,
+                "it has no UUID, so it cannot be recognized as a rebuilt read model"));
         }
 
-        await PublishInterruptedPromotion();
+        if (promoting.Id is { } claimed && await StaysClaimed(claimed))
+        {
+            try
+            {
+                await TryFinishFor(claimed);
+            }
+            catch (Exception exception) when (exception is SinkCollectionOperationRefused or MongoCommandException { Code: NamespaceNotFound })
+            {
+                // The other server put the read model back after all, which leaves nothing to finish.
+                if (!await CollectionExists(_names.Primary))
+                {
+                    throw;
+                }
+            }
+
+            // A server can also stop after claiming a replay that wrote nothing. That never becomes the read model, so there
+            // is nothing to wait for. A replay claimed after this check is not hidden for good: the server that claimed it
+            // moves an empty primary collection aside, and if it stops first, the end of that replay is refused.
+            if (!await CollectionHasDocuments(PromotingCollectionName) && !await CollectionExists(_names.Primary))
+            {
+                return false;
+            }
+        }
+
+        // The format known so far is that of a missing container, whichever server put the rebuilt one in place.
+        ForgetFormat();
         return true;
     }
 
@@ -254,16 +282,14 @@ public class SinkCollections(
     /// <returns>A task that completes when the shadow is ready.</returns>
     internal async Task ClearValidatedReplay()
     {
-        // The rebuilt collection of a promotion that was cut short after moving the primary aside is the only copy that
-        // can be read. Put it in place, so the read model is there while this replay runs.
-        if (await IsPromotionInterrupted())
-        {
-            await PublishInterruptedPromotion();
-        }
+        await RecoverUnfinishedPromotion();
 
-        // A promotion that was cut short before the primary was moved aside leaves the claimed collection behind. It
-        // belongs to a replay that is being superseded, and left there it would make this replay's own claim fail.
-        await DropIfExists(PromotingCollectionName);
+        // A promotion that was cut short leaves the claimed collection behind. It belongs to a replay that is being superseded,
+        // so it goes - unless there is no read model, which is what it then tells every silo.
+        if (await CollectionExists(_names.Primary) || !await CollectionHasDocuments(PromotingCollectionName))
+        {
+            await DropIfExists(PromotingCollectionName);
+        }
 
         // Clear what this replay owns: the replay shadow. Should the mode have been changed underneath this call, the
         // collection resolved would be the primary, and the guard refuses rather than wiping the live read model.
@@ -274,6 +300,9 @@ public class SinkCollections(
 
         // What was applied to the read model before is not in the rebuilt documents, so none of it may suppress an event of the replay.
         await new AppliedLedger(database).Clear(readModel.Identifier);
+
+        // The new replay has a claim of its own. What was moved aside and could not be put back is remembered until the new replay is promoted.
+        _claimed = null;
     }
 
     /// <summary>
@@ -421,187 +450,6 @@ public class SinkCollections(
         }
     }
 
-    async Task PromoteReplayCollection(Chronicle.Storage.ReadModels.ReplayContext context)
-    {
-        // Only perform the rename swap when the replay collection contains documents. If the
-        // replay produced zero writes (e.g. the job's PrepareSteps observed no keys yet because
-        // the event index hadn't caught up), renaming main → revert without a populated
-        // replacement would wipe the existing read model — turning a transient race into
-        // permanent data loss. Leaving main untouched in that case correctly treats the empty
-        // replay as a no-op.
-        if (!await CollectionHasDocuments(ReplayCollectionName))
-        {
-            await DropIfExists(ReplayCollectionName);
-            await RepairPrimary(context);
-            return;
-        }
-
-        Guard(SinkCollectionOperation.Rename, _names.Primary, () => SinkCollectionGuards.ThrowIfCannotMovePrimaryAside(_names, context.RevertContainerName));
-
-        // A rename keeps the identity of a collection. Reading it before the claim makes it known even when another
-        // server finishes this promotion right after the claim.
-        var claimed = await CollectionUuid(ReplayCollectionName);
-        if (!await TryClaimReplayCollection())
-        {
-            return;
-        }
-
-        // From the claim until the last rename the read model may be without a primary collection, and another server can
-        // take this promotion for one that was cut short and finish it. The primary is then the claimed collection, and
-        // must not be moved aside.
-        if (!await IsStillToBePromoted(claimed))
-        {
-            return;
-        }
-
-        var primary = await CollectionUuid(_names.Primary);
-        if (primary is not null)
-        {
-            if (primary.Equals(claimed))
-            {
-                return;
-            }
-
-            try
-            {
-                await Rename(_names.Primary, context.RevertContainerName);
-            }
-            catch
-            {
-                // Hand the replay back so that a later end of the replay can still promote it - but only when the
-                // promoting collection is still the one this promotion claimed, never another replay's. A refused
-                // hand-back is logged by the guard; the failure that got us here is the one rethrown.
-                try
-                {
-                    await ThrowIfPromotingCollectionChanged(claimed);
-                    await Rename(PromotingCollectionName, ReplayCollectionName);
-                }
-                catch (SinkCollectionOperationRefused)
-                {
-                }
-
-                throw;
-            }
-        }
-
-        if (!await IsStillToBePromoted(claimed))
-        {
-            return;
-        }
-
-        try
-        {
-            await Rename(PromotingCollectionName, _names.Primary);
-        }
-        catch (MongoCommandException exception) when (IsNamespaceConflict(exception))
-        {
-            if (!await IsPrimary(claimed))
-            {
-                throw;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Checks whether the claimed collection is still waiting to be promoted.
-    /// </summary>
-    /// <param name="claimed">The identity of the claimed collection.</param>
-    /// <returns>True when it is; false when another server already made it the primary.</returns>
-    /// <exception cref="SinkCollectionOperationRefused">The claimed collection is neither waiting nor the primary.</exception>
-    async Task<bool> IsStillToBePromoted(BsonValue? claimed)
-    {
-        // A rename moves the collection in one step, so when it is not found under the first name it is under the second.
-        if (claimed?.Equals(await CollectionUuid(PromotingCollectionName)) == true) return true;
-        if (await IsPrimary(claimed)) return false;
-
-        await ThrowIfPromotingCollectionChanged(claimed);
-        return true;
-    }
-
-    /// <summary>
-    /// Makes sure the read model has a primary collection when the end of a replay is repeated and the replay collection
-    /// is gone: the rebuilt collection if it is still there, otherwise the one this replay moved aside.
-    /// </summary>
-    /// <param name="context">The context of the replay, which knows the exact name of the collection it moved aside.</param>
-    /// <returns>A task that completes when there is nothing left to repair.</returns>
-    async Task RepairPrimary(Chronicle.Storage.ReadModels.ReplayContext context)
-    {
-        var revert = context.RevertContainerName.Value;
-        var names = await ExistingAmong(_names.Primary, PromotingCollectionName, revert);
-        if (names.Contains(_names.Primary)) return;
-
-        if (names.Contains(PromotingCollectionName))
-        {
-            await PublishInterruptedPromotion();
-            return;
-        }
-
-        if (names.Contains(revert) && await TryRenameToPrimary(revert))
-        {
-            _logger.PreviousCollectionPutBack(readModel.Identifier, _names.Primary, revert);
-        }
-    }
-
-    async Task PublishInterruptedPromotion()
-    {
-        try
-        {
-            if (await TryRenameToPrimary(PromotingCollectionName))
-            {
-                _logger.InterruptedPromotionFinished(readModel.Identifier, _names.Primary);
-            }
-        }
-        finally
-        {
-            // The format known so far is that of a missing container, and the rebuilt one may hold the other.
-            ForgetFormat();
-        }
-    }
-
-    /// <summary>
-    /// Renames a collection to the primary. When another server got there first, the primary exists and that is enough.
-    /// </summary>
-    /// <param name="source">The collection to rename.</param>
-    /// <returns>True when this call performed the rename.</returns>
-    async Task<bool> TryRenameToPrimary(string source)
-    {
-        try
-        {
-            await Rename(source, _names.Primary);
-            return true;
-        }
-        catch (MongoCommandException exception) when (IsNamespaceConflict(exception))
-        {
-            if (!await CollectionExists(_names.Primary))
-            {
-                throw;
-            }
-
-            return false;
-        }
-    }
-
-    async Task<bool> IsPromotionInterrupted()
-    {
-        var names = await ExistingAmong(_names.Primary, PromotingCollectionName);
-        return !names.Contains(_names.Primary) && names.Contains(PromotingCollectionName);
-    }
-
-    async Task<bool> IsPrimary(BsonValue? claimed) =>
-        claimed?.Equals(await CollectionUuid(_names.Primary)) == true;
-
-    async Task<IReadOnlyCollection<string>> ExistingAmong(params string[] names)
-    {
-        using var cursor = await database.ListCollectionNamesAsync(new ListCollectionNamesOptions { Filter = CollectionNameFilter.MatchingAny(names) });
-        return await cursor.ToListAsync();
-    }
-
-    async Task ThrowIfPromotingCollectionChanged(BsonValue? claimed)
-    {
-        var current = await CollectionUuid(PromotingCollectionName);
-        Guard(SinkCollectionOperation.Rename, PromotingCollectionName, () => SinkCollectionGuards.ThrowIfPromotingCollectionChanged(_names, claimed, current));
-    }
-
     async Task Clear(IMongoCollection<BsonDocument> collection, bool isReplaying)
     {
         var name = collection.CollectionNamespace.CollectionName;
@@ -610,13 +458,21 @@ public class SinkCollections(
         await (writes ?? UnfencedSinkWrites.Instance).DeleteMany(collection, FilterDefinition<BsonDocument>.Empty);
     }
 
-    async Task Rename(string source, string target)
+    async Task Rename(string source, string target, bool dropTarget = false)
     {
         SinkProvenanceNames.EnsureNotReserved(source);
         SinkProvenanceNames.EnsureNotReserved(target);
         await GuardGenerations(SinkCollectionOperation.Rename, source);
         await GuardGenerations(SinkCollectionOperation.Rename, target);
-        await database.RenameCollectionAsync(source, target);
+        try
+        {
+            await database.RenameCollectionAsync(source, target, new RenameCollectionOptions { DropTarget = dropTarget });
+        }
+        finally
+        {
+            // Another container has the name now, also when the server renamed it but the answer was lost, and it may hold the other format.
+            ForgetFormat();
+        }
     }
 
     SinkCollectionOperationRefused ReplayNotAdmitted() =>
@@ -664,31 +520,45 @@ public class SinkCollections(
     /// claim, two silos could each move the main collection aside, and the second would move away the
     /// collection the first had just promoted.
     /// </summary>
+    /// <param name="replaceLeftover">
+    /// Whether to replace a claimed collection that a cut-short promotion left behind, in the same rename. It is older than
+    /// this replay, but it may be the only sign that the read model is missing, so it never goes before the new claim is there.
+    /// </param>
     /// <returns>True when this call claimed the replay collection and must promote it.</returns>
-    async Task<bool> TryClaimReplayCollection()
+    async Task<bool> TryClaimReplayCollection(bool replaceLeftover)
     {
-        for (var attempt = 0; attempt < 2; attempt++)
+        try
         {
-            try
-            {
-                await Rename(ReplayCollectionName, PromotingCollectionName);
-                return true;
-            }
-            catch (MongoCommandException exception) when (IsNamespaceConflict(exception))
-            {
-                if (!await CollectionExists(ReplayCollectionName))
-                {
-                    // Another silo claimed it first and is promoting it.
-                    return false;
-                }
-
-                // The replay collection is still here, so what is in the way is a claimed collection a
-                // cut-short promotion left behind. It is older than this replay - drop it and claim again.
-                await DropIfExists(PromotingCollectionName);
-            }
+            await Rename(ReplayCollectionName, PromotingCollectionName, replaceLeftover);
+            return true;
         }
+        catch (MongoCommandException exception) when (IsNamespaceConflict(exception))
+        {
+            // Another silo claimed it first and is promoting it, or an empty replay does not replace what is claimed.
+            return false;
+        }
+    }
 
-        return false;
+    /// <summary>
+    /// Whether the replay is neither waiting to be promoted nor claimed. One listing, because a silo can hand the replay back between two.
+    /// </summary>
+    /// <returns>True when there is nothing left of the replay.</returns>
+    async Task<bool> ReplayIsGone()
+    {
+        var names = await ExistingAmong(ReplayCollectionName, PromotingCollectionName);
+        return names.Count == 0;
+    }
+
+    async Task<bool> IsPromotionInterrupted()
+    {
+        var names = await ExistingAmong(_names.Primary, PromotingCollectionName);
+        return !names.Contains(_names.Primary) && names.Contains(PromotingCollectionName);
+    }
+
+    async Task<IReadOnlyCollection<string>> ExistingAmong(params string[] names)
+    {
+        using var cursor = await database.ListCollectionNamesAsync(new ListCollectionNamesOptions { Filter = CollectionNameFilter.MatchingAny(names) });
+        return await cursor.ToListAsync();
     }
 
     async Task<bool> CollectionExists(string name)
@@ -705,12 +575,15 @@ public class SinkCollections(
         return collections.Count > 0 ? collections[0] : null;
     }
 
-    async Task<BsonValue?> CollectionUuid(string name)
+    async Task<BsonValue?> CollectionUuid(string name) => (await Describe(name)).Id;
+
+    async Task<(bool Exists, BsonValue? Id)> Describe(string name)
     {
         var listed = await Listed(name);
-        return listed is not null && listed.TryGetValue("info", out var info) && info.AsBsonDocument.TryGetValue("uuid", out var uuid)
+        var id = listed is not null && listed.TryGetValue("info", out var info) && info.AsBsonDocument.TryGetValue("uuid", out var uuid)
             ? uuid
             : null;
+        return (listed is not null, id);
     }
 
     async Task<bool> CollectionHasDocuments(string name) =>

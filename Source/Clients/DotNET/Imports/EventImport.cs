@@ -5,6 +5,7 @@ using System.Reactive.Linq;
 using System.Text;
 using Cratis.Chronicle.Contracts.Commands;
 using Cratis.Chronicle.Contracts.Imports;
+using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.EventSequences;
 using Grpc.Core;
 
@@ -73,8 +74,11 @@ public sealed class EventImport(
     /// <inheritdoc/>
     public IObservable<ImportProgress> Progress => _service
         .ObserveImport(new() { EventStore = _eventStore, Namespace = _namespace, ImportId = ImportId.Value })
-        .Where(_ => _.Data is not null)
-        .Select(_ => _.Data.ToProgress());
+        .Select(_ => _.EnsureSuccess())
+
+        // A response with no data has a default payload with an empty import ID.
+        .Where(_ => _.ImportId != Guid.Empty)
+        .Select(_ => _.ToProgress());
 
     /// <inheritdoc/>
     public Task Add(IEnumerable<EventForEventSourceId> events, CancellationToken cancellationToken = default) =>

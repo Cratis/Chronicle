@@ -76,6 +76,18 @@ public interface IJsonSchemaMetadataManager
     Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json);
 
     /// <summary>
+    /// Releases content leniently and reports where unavailable protected values were blanked.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="schema">The content schema.</param>
+    /// <param name="identifier">The subject identifier.</param>
+    /// <param name="json">The protected content.</param>
+    /// <returns>The released content and its blanked paths. Paths can contain personal data; never log them.</returns>
+    async Task<(JsonObject Value, IReadOnlyList<string> BlankedPaths)> ReleaseReportingBlankedPaths(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json) =>
+        (await Release(eventStore, eventStoreNamespace, schema, identifier, json), []);
+
+    /// <summary>
     /// Releases display content and reports confirmed erased paths in that content, not an erasure audit.
     /// </summary>
     /// <param name="eventStore">The event store.</param>

@@ -509,8 +509,18 @@ public partial class Sink(
             return await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
         }
 
+        var partition = PartitionFor(key, changeset);
         var drain = await DrainBulk();
         var drainedBatches = new HashSet<BulkBatch>(drain.Batches);
+        var ownFailures = drain.Batches.SelectMany(batch => batch.FailuresOf(partition)).ToArray();
+        if (ownFailures.Length > 0)
+        {
+            // The observer replays a failed partition from its earliest failed event, so this event comes again.
+            // Writing it now would apply it twice.
+            var otherFailures = TakeBulkFailures(drainedBatches).Where(failure => failure.EventSourceId != partition);
+            return SinkWriteResult.Applied([.. otherFailures, FailureOfSkippedWrite(ownFailures, changeset, RetryStartFor(changeset, eventSequenceNumber))]);
+        }
+
         var captured = new StrongBox<SinkTimeMode>();
         SinkWriteResult result;
         try
@@ -521,7 +531,7 @@ public partial class Sink(
         {
             EvictBulkState(key, captured.Value ?? CurrentMode);
             var error = exception.WriteError;
-            result = SinkWriteResult.Applied([new FailedPartition(PartitionFor(key, changeset), RetryStartFor(changeset, eventSequenceNumber)) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
+            result = SinkWriteResult.Applied([new FailedPartition(partition, RetryStartFor(changeset, eventSequenceNumber)) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
         }
 
         // Claim only on a returning path. Exceptional exits leave the drained outcomes
@@ -627,6 +637,32 @@ public partial class Sink(
 
     static Key PartitionFor(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset) =>
         changeset.Incoming is { } incoming ? (Key)incoming.Context.EventSourceId : key;
+
+    /// <summary>
+    /// Gets the failure to report for a write that was skipped because its partition has failed. It is reported even when
+    /// the same failure has been handed out already: a writer that is told nothing takes the skipped write for written.
+    /// </summary>
+    /// <remarks>
+    /// The observer counts a failure that is reported twice as two attempts. The partition then waits one step longer for its
+    /// retry and reaches its retry limit one attempt earlier, which is better than losing the failure.
+    /// </remarks>
+    /// <param name="failures">The failures of the partition.</param>
+    /// <param name="changeset">The changeset that was not written.</param>
+    /// <param name="retryStart">The first event the write covers: the event being handled, or the first one a reducer folded.</param>
+    /// <returns>The <see cref="FailedPartition"/> to report.</returns>
+    static FailedPartition FailureOfSkippedWrite(FailedPartition[] failures, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber retryStart)
+    {
+        var earliest = failures.MinBy(failure => failure.EventSequenceNumber.Value)!;
+
+        // The partition has to be retried from the skipped event when that comes first. A waiting change is saved by a later event,
+        // of another partition or its own. Its partition has handled the events in between, so it is not taken further back.
+        var isChangeOfTheEvent = changeset.Incoming is not { } incoming || incoming.Context.SequenceNumber == retryStart;
+        return earliest with
+        {
+            EventSequenceNumber = isChangeOfTheEvent && retryStart < earliest.EventSequenceNumber ? retryStart : earliest.EventSequenceNumber,
+            OutcomeUnknown = failures.Any(failure => failure.OutcomeUnknown)
+        };
+    }
 
     void InvalidatePrefetchBeforeJoin(IChangeset<AppendedEvent, ExpandoObject> changeset, SinkTimeMode timeMode)
     {
@@ -1472,12 +1508,25 @@ public partial class Sink(
     /// <inheritdoc/>
     public async Task LeaveReplay()
     {
+        // Before the flush below, which would create the read model's collection anew and hide that it is missing.
+        var replayCollections = collections as SinkCollections;
+        if (replayCollections is not null)
+        {
+            await replayCollections.EnsureReadModelIsInPlace();
+        }
+
         // Whatever is still held back belongs to a replay that has been promoted without it. Writing it to the replay
         // collection would lose it, so it goes to the read model's own collection once replay mode is left.
         var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: false, leaveReplay: true)).ToArray();
         if (failedPartitions.Length > 0)
         {
             logger.LeavingReplayWithFailedPartitions(readModel.Identifier, failedPartitions.Length, failedPartitions.Count(partition => partition.OutcomeUnknown));
+        }
+
+        // After the flush, so that no position the replay recorded is left.
+        if (replayCollections is not null)
+        {
+            await replayCollections.ForgetPositionsOfUnpromotedReplay();
         }
     }
 
@@ -2198,12 +2247,12 @@ public partial class Sink(
     {
         lock (_bulkLock)
         {
-            if (batch.HasOutcome)
+            if (batch.Outcome is not null)
             {
                 return;
             }
 
-            batch.HasOutcome = true;
+            batch.Outcome = outcome;
             _unreportedBulkOutcomes.Add(batch, outcome);
             _bulkWindowHasFailedWrites |= outcome.Failures.Length > 0 || outcome.Error is not null;
             _inFlight.Remove(batch);
@@ -2249,6 +2298,15 @@ public partial class Sink(
         }
     }
 
+    /// <summary>
+    /// Takes the failures of batches, so each is handed out once.
+    /// </summary>
+    /// <remarks>
+    /// Whoever takes them reports all of them, whether or not another writer still waits for the same batch.
+    /// </remarks>
+    /// <param name="batches">The batches to take the failures of.</param>
+    /// <param name="logErrors">Whether to log batches with an unknown outcome.</param>
+    /// <returns>The failures.</returns>
     List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, bool logErrors = false)
     {
         var failures = new List<FailedPartition>();
@@ -2779,7 +2837,9 @@ public partial class Sink(
     {
         public Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public bool HasOutcome { get; set; }
+        public BulkOutcome? Outcome { get; set; }
+
+        public IEnumerable<FailedPartition> FailuresOf(Key partition) => Outcome?.Failures.Where(failure => failure.EventSourceId == partition) ?? [];
     }
 
     sealed record BulkOutcome(FailedPartition[] Failures, Exception? Error);

@@ -26,6 +26,8 @@ The read model type must be registered. Pass the read model instance's key, whic
 
 <ChronicleClientTabs snippet="read-models/getting-snapshots/basic" />
 
+An empty result means there are no snapshots for the key. If the kernel refuses the request, the .NET client throws `QueryFailed` with any reason the kernel gave.
+
 ## Bounded snapshots
 
 Pass a `ReadModelSnapshotRange` to limit the number of snapshots returned or to select part of the history:
