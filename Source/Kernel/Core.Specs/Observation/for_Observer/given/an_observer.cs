@@ -193,7 +193,7 @@ public class an_observer : Specification
     ClusterReleaseSummary ClusterSummary()
     {
         if (HeldBackFloorIsReached) return new ClusterReleaseSummary([(ClusterReleaseBoundary.HeldBackDeliveries, 1)], 0, 0);
-        if (DormantFloorIsReached) return new ClusterReleaseSummary([(new SemanticVersion(19, 173, 0), 1)], 0, 0);
+        if (DormantFloorIsReached) return new ClusterReleaseSummary([(new SemanticVersion(19, 178, 0), 1)], 0, 0);
         return new ClusterReleaseSummary([(new SemanticVersion(19, 172, 0), 1), (new SemanticVersion(19, 173, 0), 1)], 0, 0);
     }
 

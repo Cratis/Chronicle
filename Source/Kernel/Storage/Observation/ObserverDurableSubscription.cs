@@ -19,6 +19,10 @@ namespace Cratis.Chronicle.Storage.Observation;
 /// The registrations of other client connections the subscription replaced, oldest first, that take over when the targets leave.
 /// Null when there are none, and for a record written before they were recorded.
 /// </param>
+/// <param name="AlertLifecycleId">
+/// The <see cref="ObserverState.AlertLifecycleId"/> of the subscription the record describes, taken when it was recorded.
+/// A record whose stamp differs from the state is outdated. Null for a record written before it was recorded.
+/// </param>
 [GenerateSerializer]
 [Alias("Cratis.Chronicle.Storage.Observation.ObserverDurableSubscription")]
 public record ObserverDurableSubscription(
@@ -26,4 +30,5 @@ public record ObserverDurableSubscription(
     [Id(1)] bool DeliversPages,
     [Id(2)] ObserverDurableSubscriptionFilters? Filters,
     [Id(3)] IReadOnlyList<ObserverDurableSubscriptionTarget> Targets,
-    [Id(4)] IReadOnlyList<ObserverDurableSubscriptionStandby>? Standbys = null);
+    [Id(4)] IReadOnlyList<ObserverDurableSubscriptionStandby>? Standbys = null,
+    [Id(5)] Guid? AlertLifecycleId = null);
