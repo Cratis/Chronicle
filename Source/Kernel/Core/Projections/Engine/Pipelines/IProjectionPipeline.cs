@@ -79,6 +79,12 @@ public interface IProjectionPipeline
     /// <returns>The failed or unknown partitions.</returns>
     Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => EndBulk();
 
+    /// <summary>Gives the pipeline back failures whose report did not complete.</summary>
+    /// <param name="failures">The failed partitions to report again.</param>
+    void ReturnFailures(IEnumerable<FailedPartition> failures)
+    {
+    }
+
     /// <summary>
     /// Gets a counter that changes whenever the pipeline does work (handles events, prepares pages, enters replay or bulk).
     /// </summary>

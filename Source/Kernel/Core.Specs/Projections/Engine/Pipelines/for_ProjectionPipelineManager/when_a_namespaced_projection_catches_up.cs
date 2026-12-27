@@ -25,6 +25,6 @@ public class when_a_namespaced_projection_catches_up : given.a_pipeline_manager
 
     [Fact] void should_begin_a_window_on_the_sink() => _sink.Received(1).BeginBulk();
     [Fact] void should_resume_a_window_on_the_sink() => _sink.Received(1).ResumeBulk();
-    [Fact] void should_flush_the_sink() => _sink.Received(1).FlushBulk();
-    [Fact] void should_end_the_window_on_the_sink() => _sink.Received(1).EndBulk();
+    [Fact] void should_flush_the_sink() => _sink.Received(1).FlushBulk(Arg.Any<ProjectionId>());
+    [Fact] void should_end_the_window_on_the_sink() => _sink.Received(1).EndBulk(Arg.Any<ProjectionId>());
 }

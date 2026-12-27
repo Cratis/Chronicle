@@ -430,6 +430,12 @@ public interface ISink
     /// <returns>The partitions whose writes failed during the final flush.</returns>
     Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context);
 
+    /// <summary>Ends replay and takes failures for the given owner and unnamed writes.</summary>
+    /// <param name="context">The replay being ended.</param>
+    /// <param name="owner">The projection ending the replay.</param>
+    /// <returns>The failures that could be taken.</returns>
+    Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context, ProjectionId owner) => EndReplay(context);
+
     /// <summary>
     /// Stop writing to the replay container for a replay that another silo has already ended and promoted.
     /// </summary>
@@ -439,6 +445,11 @@ public interface ISink
     /// </remarks>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     Task LeaveReplay() => Task.CompletedTask;
+
+    /// <summary>Leaves replay without consuming failures of other projections.</summary>
+    /// <param name="owner">The projection leaving replay.</param>
+    /// <returns>Awaitable task.</returns>
+    Task LeaveReplay(ProjectionId owner) => LeaveReplay();
 
     /// <summary>
     /// Remove a read model occurrence container from the sink.

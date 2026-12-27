@@ -1580,10 +1580,15 @@ public partial class Sink(
     /// recorded, abandons the rebuilt collection instead.
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
+    public Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context) => EndReplayFor(context, owner: null);
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context, ProjectionId owner) => EndReplayFor(context, owner);
+
+    async Task<IEnumerable<FailedPartition>> EndReplayFor(ReplayContext context, ProjectionId? owner)
     {
         var replayCollections = collections as SinkCollections;
-        var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: true, replayCollections)).ToArray();
+        var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: true, replayCollections, owner: owner)).ToArray();
 
         if (failedPartitions.Length > 0)
         {
@@ -1611,11 +1616,16 @@ public partial class Sink(
     }
 
     /// <inheritdoc/>
-    public async Task LeaveReplay()
+    public Task LeaveReplay() => LeaveReplayFor(owner: null);
+
+    /// <inheritdoc/>
+    public Task LeaveReplay(ProjectionId owner) => LeaveReplayFor(owner);
+
+    async Task LeaveReplayFor(ProjectionId? owner)
     {
         // Whatever is still held back belongs to a replay that has been promoted without it. Writing it to the replay
         // collection would lose it, so it goes to the read model's own collection once replay mode is left.
-        var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: false, leaveReplay: true)).ToArray();
+        var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: false, leaveReplay: true, owner: owner)).ToArray();
         if (failedPartitions.Length > 0)
         {
             logger.LeavingReplayWithFailedPartitions(readModel.Identifier, failedPartitions.Length, failedPartitions.Count(partition => partition.OutcomeUnknown));

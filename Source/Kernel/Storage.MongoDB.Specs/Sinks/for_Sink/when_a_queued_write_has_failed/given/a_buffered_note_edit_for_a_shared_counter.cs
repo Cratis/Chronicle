@@ -79,8 +79,8 @@ public class a_buffered_note_edit_for_a_shared_counter(MongoDBFixture fixture) :
 
     protected Task HandleImmediately(AppendedEvent @event) => HandleAtWriteBoundary(@event, async context =>
     {
-        var failures = await Sink.ApplyChangesImmediately(context.Key, context.Changeset, context.Event.Context.SequenceNumber, SinkWriteMode.Always);
-        foreach (var failure in failures) context.AddFailedPartition(failure);
+        var result = await Sink.ApplyChangesFor(context.SinkEvent!, context.Key, context.Changeset, context.Event.Context.SequenceNumber, SinkWriteMode.Always, immediately: true);
+        foreach (var failure in result.FailedPartitions) context.AddFailedPartition(failure);
         return true;
     });
 

@@ -85,6 +85,9 @@ public record ProjectionEventContext(
     /// </summary>
     public IEnumerable<FailedPartition> FailedPartitions => _failedPartitions;
 
+    /// <summary>Gets the sink event for this delivery attempt, when the sink names its writes.</summary>
+    public SinkEvent? SinkEvent { get; init; }
+
     /// <summary>
     /// Gets the collection of pending future saves that must be applied after the main changeset save.
     /// </summary>
@@ -230,6 +233,16 @@ public record ProjectionEventContext(
     /// </summary>
     /// <param name="failedPartition">The <see cref="FailedPartition"/> to add.</param>
     public void AddFailedPartition(FailedPartition failedPartition) => _failedPartitions.Add(failedPartition);
+
+    /// <summary>Records the sink event's failure once, from the earliest known start for its delivery partition.</summary>
+    /// <param name="failure">The failure supplied by the event when it ended.</param>
+    internal void AddSinkEventFailure(FailedPartition failure)
+    {
+        var ownFailures = _failedPartitions.Where(candidate => Equals(candidate.EventSourceId.Value, failure.EventSourceId.Value)).Append(failure).ToArray();
+        var earliest = ownFailures.OrderBy(candidate => candidate.EventSequenceNumber.Value).ThenBy(candidate => candidate.IsRefusalOnly).First();
+        _failedPartitions.RemoveAll(candidate => Equals(candidate.EventSourceId.Value, failure.EventSourceId.Value));
+        _failedPartitions.Add(earliest with { OutcomeUnknown = ownFailures.Any(candidate => candidate.OutcomeUnknown) });
+    }
 
     /// <summary>
     /// Records parents that held a child this event removed from every parent.

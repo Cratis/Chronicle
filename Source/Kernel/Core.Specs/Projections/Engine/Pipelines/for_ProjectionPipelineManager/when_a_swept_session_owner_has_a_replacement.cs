@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Storage.Graphs;
 using Cratis.Chronicle.Storage.Sinks;
 
@@ -30,8 +31,8 @@ public class when_a_swept_session_owner_has_a_replacement : given.a_silo_sweepin
         FailedPartition[] ended = [new("source", 42UL)];
         originalGraphSink.FlushBulk().Returns(flushed);
         originalGraphSink.EndBulk().Returns(ended);
-        _liveSink.FlushBulk().Returns(flushed);
-        _liveSink.EndBulk(Arg.Any<CancellationToken>()).Returns(ended);
+        _liveSink.FlushBulk(Arg.Any<ProjectionId>()).Returns(flushed);
+        _liveSink.EndBulk(Arg.Any<ProjectionId>(), Arg.Any<CancellationToken>()).Returns(ended);
 
         await original.BeginBulk();
         FindBinding().ShouldEqual(original);

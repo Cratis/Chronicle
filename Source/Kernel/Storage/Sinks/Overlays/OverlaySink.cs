@@ -498,11 +498,17 @@ public class OverlaySink(
     /// <remarks>
     /// Once the rebuilt container is the rehearsal's or branch's own, the removals the replay recorded join the ones it had.
     /// </remarks>
-    public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
+    public Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context) => EndReplayFor(context, owner: null);
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context, ProjectionId owner) => EndReplayFor(context, owner);
+
+    async Task<IEnumerable<FailedPartition>> EndReplayFor(ReplayContext context, ProjectionId? owner)
     {
         try
         {
-            var failed = await own.EndReplay(OwnContext(context));
+            var ownContext = OwnContext(context);
+            var failed = owner is null ? await own.EndReplay(ownContext) : await own.EndReplay(ownContext, owner);
             await _tombstones.TakeFrom(_replayTombstones);
             return failed;
         }
@@ -513,11 +519,17 @@ public class OverlaySink(
     }
 
     /// <inheritdoc/>
-    public async Task LeaveReplay()
+    public Task LeaveReplay() => LeaveReplayFor(owner: null);
+
+    /// <inheritdoc/>
+    public Task LeaveReplay(ProjectionId owner) => LeaveReplayFor(owner);
+
+    async Task LeaveReplayFor(ProjectionId? owner)
     {
         try
         {
-            await own.LeaveReplay();
+            if (owner is null) await own.LeaveReplay();
+            else await own.LeaveReplay(owner);
         }
         finally
         {

@@ -40,7 +40,7 @@ public class and_an_isolated_pipeline_was_used : given.a_materializing_pipeline_
     [Fact] async Task should_begin_shared_changeset_replay() => await _sharedChangesets.Received(1).BeginReplay(_readModel.ContainerName);
     [Fact] async Task should_end_shared_changeset_replay() => await _sharedChangesets.Received(1).EndReplay(_readModel.ContainerName);
     [Fact] async Task should_notify_the_live_sink_of_replay() => await _liveSink.Received(1).BeginReplay(_replay);
-    [Fact] async Task should_notify_the_live_sink_when_replay_ends() => await _liveSink.Received(1).EndReplay(_replay);
+    [Fact] async Task should_notify_the_live_sink_when_replay_ends() => await _liveSink.Received(1).EndReplay(_replay, Arg.Any<ProjectionId>());
     [Fact] async Task should_store_both_live_changesets() => await _sharedChangesets.Received(2).Save(_readModel.ContainerName, Arg.Any<Key>(), Arg.Any<EventType>(), Arg.Any<EventSequenceNumber>(), Arg.Any<CorrelationId>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>());
     [Fact] void should_write_the_first_live_value() => ((IDictionary<string, object?>)_saved.Single().Value)["oldName"].ShouldEqual("live-first");
     [Fact] void should_write_the_second_live_value() => ((IDictionary<string, object?>)_saved.Single().Value)["newName"].ShouldEqual("live-second");

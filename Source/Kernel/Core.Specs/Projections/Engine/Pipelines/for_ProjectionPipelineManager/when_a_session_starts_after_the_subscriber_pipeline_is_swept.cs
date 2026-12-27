@@ -5,6 +5,7 @@ using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Storage.ReadModels;
@@ -50,18 +51,18 @@ public class when_a_session_starts_after_the_subscriber_pipeline_is_swept : give
                 buffer.Add(call.Arg<EventSequenceNumber>());
                 return SinkWriteResult.Applied([]);
             });
-        _liveSink.FlushBulk().Returns(_ =>
+        _liveSink.FlushBulk(Arg.Any<ProjectionId>()).Returns(_ =>
         {
             Drain();
             return new BulkFlushResult(window, []);
         });
-        _liveSink.EndBulk().Returns(_ =>
+        _liveSink.EndBulk(Arg.Any<ProjectionId>()).Returns(_ =>
         {
             Drain();
             open = false;
             return [];
         });
-        _liveSink.EndReplay(_replay).Returns(_ =>
+        _liveSink.EndReplay(_replay, Arg.Any<ProjectionId>()).Returns(_ =>
         {
             inReplay = false;
             return [];

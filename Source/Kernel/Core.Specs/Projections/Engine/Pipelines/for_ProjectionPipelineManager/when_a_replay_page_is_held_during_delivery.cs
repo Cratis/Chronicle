@@ -5,6 +5,7 @@ using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.for_ProjectionPipelineManager;
@@ -34,7 +35,7 @@ public class when_a_replay_page_is_held_during_delivery : given.a_silo_sweeping_
             await finishWrite.Task.WaitAsync(_deadline, TimeProvider.System);
             return SinkWriteResult.Applied([]);
         });
-        sink.EndReplay(_replay).Returns(async _ =>
+        sink.EndReplay(_replay, Arg.Any<ProjectionId>()).Returns(async _ =>
         {
             atEnd.SetResult();
             await finishEnd.Task.WaitAsync(_deadline, TimeProvider.System);

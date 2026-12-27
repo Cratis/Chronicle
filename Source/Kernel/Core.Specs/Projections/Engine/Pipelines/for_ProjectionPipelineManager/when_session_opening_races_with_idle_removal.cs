@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.for_ProjectionPipelineManager;
@@ -34,8 +35,8 @@ public class when_session_opening_races_with_idle_removal : given.a_silo_sweepin
             atBegin.SetResult();
             return finishBegin.Task;
         });
-        _liveSink.FlushBulk().Returns(new BulkFlushResult(window, []));
-        _liveSink.EndBulk(Arg.Any<CancellationToken>()).Returns(async _ =>
+        _liveSink.FlushBulk(Arg.Any<ProjectionId>()).Returns(new BulkFlushResult(window, []));
+        _liveSink.EndBulk(Arg.Any<ProjectionId>(), Arg.Any<CancellationToken>()).Returns(async _ =>
         {
             atEnd.SetResult();
             await finishEnd.Task.WaitAsync(_deadline, TimeProvider.System);

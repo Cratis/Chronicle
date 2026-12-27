@@ -87,7 +87,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             return context;
         }
 
-        await ApplyPendingFutureSaves(context, pendingSavesToFold);
+        if (!await ApplyPendingFutureSaves(context, pendingSavesToFold)) return context;
         if (context.ChildJoinMappings.Count > 0 && !HasFailedOwnPartition(context.FailedPartitions, context.Changeset, context.Key))
         {
             await SaveChildJoinParents(projection, context);
@@ -219,7 +219,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             context.AddFailedPartition(failedPartition);
         }
 
-        if (HasFailedOwnPartition(failedPartitions, context.Changeset, context.Key))
+        if (result.IsRefused || FailureOfWrite(context, failedPartitions, context.Changeset, context.Key) is not null)
         {
             return false;
         }
@@ -313,6 +313,11 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
 
         // A buffered write answers before it is made. Waiting changes are saved after this write and removed when that succeeds,
         // so its outcome has to be known first.
+        if (context.SinkEvent is { } sinkEvent)
+        {
+            return await _sink.ApplyChangesFor(sinkEvent, context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode, immediately: context.HasPendingFutureSaves);
+        }
+
         return context.HasPendingFutureSaves
             ? await _sink.ApplyChangesImmediatelyWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
             : await _sink.ApplyChangesWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
@@ -328,9 +333,9 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         return await ApplyToSink(projection, context);
     }
 
-    async Task ApplyPendingFutureSaves(ProjectionEventContext context, PendingFutureSave[] foldedSaves)
+    async Task<bool> ApplyPendingFutureSaves(ProjectionEventContext context, PendingFutureSave[] foldedSaves)
     {
-        if (!context.HasPendingFutureSaves) return;
+        if (!context.HasPendingFutureSaves) return true;
 
         var failedKeys = new HashSet<object>();
         var foldedSet = new HashSet<PendingFutureSave>(foldedSaves);
@@ -339,29 +344,40 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             // Later changes for this root were computed from the earlier queued state.
             // Keep them persisted for retry rather than applying them without that state.
             if (failedKeys.Contains(pendingSave.Key.Value)) continue;
-            if (!await ApplyPendingFutureSave(context, pendingSave))
-            {
-                failedKeys.Add(pendingSave.Key.Value);
-            }
+            var (applied, refused) = await ApplyPendingFutureSave(context, pendingSave);
+            if (refused) return false;
+            if (!applied) failedKeys.Add(pendingSave.Key.Value);
         }
+
+        return true;
     }
 
-    async Task<bool> ApplyPendingFutureSave(ProjectionEventContext context, PendingFutureSave pendingSave)
+    async Task<(bool Applied, bool Refused)> ApplyPendingFutureSave(ProjectionEventContext context, PendingFutureSave pendingSave)
     {
-        var failedPartitions = (await _sink.ApplyChangesImmediately(pendingSave.Key, pendingSave.Changeset, context.Event.Context.SequenceNumber, SinkWriteMode.Always)).ToArray();
+        var result = context.SinkEvent is { } sinkEvent
+            ? await _sink.ApplyChangesFor(sinkEvent, pendingSave.Key, pendingSave.Changeset, context.Event.Context.SequenceNumber, SinkWriteMode.Always, immediately: true)
+            : SinkWriteResult.Applied((await _sink.ApplyChangesImmediately(pendingSave.Key, pendingSave.Changeset, context.Event.Context.SequenceNumber, SinkWriteMode.Always)).ToArray());
+        var failedPartitions = result.FailedPartitions;
         foreach (var failedPartition in failedPartitions)
         {
             context.AddFailedPartition(failedPartition);
         }
 
-        if (FailureOfOwnPartition(failedPartitions, pendingSave.Changeset, pendingSave.Key) is { } failure)
+        if (result.IsRefused) return (false, true);
+        if (FailureOfWrite(context, failedPartitions, pendingSave.Changeset, pendingSave.Key) is { } failure)
         {
-            FailEvent(context, failure);
-            return false;
+            if (context.SinkEvent is null) FailEvent(context, failure);
+            return (false, context.SinkEvent is not null);
         }
 
         await ResolveSavedFuture(pendingSave);
-        return true;
+        return (true, false);
+    }
+
+    static FailedPartition? FailureOfWrite(ProjectionEventContext context, IEnumerable<FailedPartition> failures, IChangeset<AppendedEvent, ExpandoObject> changeset, Key key) =>
+        context.SinkEvent is { } sinkEvent
+            ? failures.FirstOrDefault(failure => Equals(failure.EventSourceId.Value, sinkEvent.Partition.Value))
+            : FailureOfOwnPartition(failures, changeset, key);
     }
 
     async Task ResolveSavedFutures(IEnumerable<PendingFutureSave> pendingSaves)

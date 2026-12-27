@@ -146,7 +146,7 @@ public partial class ProjectionPipeline(
         // returned for the observer to record and retry, and the replay is over regardless.
         try
         {
-            return (await sink.EndReplay(context)).ToArray();
+            return (await sink.EndReplay(context, projection.Identifier)).ToArray();
         }
         finally
         {
@@ -167,7 +167,7 @@ public partial class ProjectionPipeline(
 
         try
         {
-            await sink.LeaveReplay();
+            await sink.LeaveReplay(projection.Identifier);
         }
         finally
         {
@@ -199,7 +199,7 @@ public partial class ProjectionPipeline(
     public async Task<BulkFlushResult> FlushBulk()
     {
         await EnsureProvenance();
-        return usesBulkWindow ? await sink.FlushBulk() : new BulkFlushResult(null, []);
+        return usesBulkWindow ? await sink.FlushBulk(projection.Identifier) : new BulkFlushResult(null, []);
     }
 
     /// <inheritdoc/>
@@ -208,7 +208,7 @@ public partial class ProjectionPipeline(
         await EnsureProvenance();
         ClearPreparedPage();
         Volatile.Write(ref _bulkOpen, false);
-        return usesBulkWindow ? await sink.EndBulk() : [];
+        return usesBulkWindow ? await sink.EndBulk(projection.Identifier) : [];
     }
 
     /// <inheritdoc/>
@@ -217,8 +217,11 @@ public partial class ProjectionPipeline(
         await EnsureProvenance();
         ClearPreparedPage();
         Volatile.Write(ref _bulkOpen, false);
-        return usesBulkWindow ? await sink.EndBulk(cancellationToken) : [];
+        return usesBulkWindow ? await sink.EndBulk(projection.Identifier, cancellationToken) : [];
     }
+
+    /// <inheritdoc/>
+    public void ReturnFailures(IEnumerable<FailedPartition> failures) => sink.ReturnFailures(projection.Identifier, failures);
 
     /// <inheritdoc/>
     public async Task<ProjectionEventContext> Handle(AppendedEvent @event)
@@ -294,32 +297,45 @@ public partial class ProjectionPipeline(
 
     async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event)
     {
-        var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
+        using var sinkEvent = await sink.BeginEvent(projection.Identifier, @event.Context.EventSourceId, @event.Context.SequenceNumber, sharesDocuments: !projection.IsEventSourceKeyed);
+        ProjectionEventContext? context = null;
+        try
         {
-            OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
-            GenerationDelivery = projection.GenerationDelivery,
-        };
+            context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
+            {
+                OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
+                GenerationDelivery = projection.GenerationDelivery,
+                SinkEvent = sinkEvent
+            };
 
-        foreach (var step in steps)
-        {
-            try
+            if (sinkEvent?.IsRefused != true)
             {
-                context = await step.Perform(projection, context);
-            }
-            catch (Exception ex)
-            {
-                logger.ErrorPerformingStep(ex, step.GetType(), @event.Context.SequenceNumber);
-                // The failing step shares this context's failure list even when it made a record copy.
-                var failedPartitions = context.FailedPartitions.ToArray();
-                if (failedPartitions.Length > 0)
+                foreach (var step in steps)
                 {
-                    throw new ProjectionHandlingException(ex, failedPartitions);
+                    try
+                    {
+                        context = await step.Perform(projection, context);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.ErrorPerformingStep(ex, step.GetType(), @event.Context.SequenceNumber);
+                        throw;
+                    }
                 }
-
-                throw;
             }
         }
+        catch (Exception ex)
+        {
+            // A step may already have collected failures before it threw. End can also reveal an earlier failed write.
+            var ended = sinkEvent?.End();
+            if (ended is not null && context is null) throw new ProjectionHandlingException(ex, [ended]);
+            if (ended is not null) context!.AddSinkEventFailure(ended);
+            var failedPartitions = context?.FailedPartitions.ToArray() ?? [];
+            if (failedPartitions.Length > 0) throw new ProjectionHandlingException(ex, failedPartitions);
+            throw;
+        }
 
-        return context;
+        if (sinkEvent?.End() is { } refused) context!.AddSinkEventFailure(refused);
+        return context!;
     }
 }

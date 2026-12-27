@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
@@ -46,7 +47,7 @@ public class and_the_sink_reports_failed_partitions : Specification
 
         _context = new(new ReadModelType("id", ReadModelGeneration.First), "things", "things-revert", DateTimeOffset.UtcNow);
         _sink = Substitute.For<ISink>();
-        _sink.EndReplay(_context).Returns(Task.FromResult<IEnumerable<FailedPartition>>([_failedPartition]));
+        _sink.EndReplay(_context, Arg.Any<ProjectionId>()).Returns(Task.FromResult<IEnumerable<FailedPartition>>([_failedPartition]));
         _changesetStorage = Substitute.For<IChangesetStorage>();
         _replayScopedCache = Substitute.For<IReplayScopedCache>();
 

@@ -486,6 +486,15 @@ public partial class Sink
         public bool IsDropped => Refusal is not null;
 
         /// <inheritdoc/>
+        public override bool IsRefused
+        {
+            get
+            {
+                lock (sink._bulkLock) return IsDropped;
+            }
+        }
+
+        /// <inheritdoc/>
         public override FailedPartition? End() => sink.CloseEvent(this, isReported: true);
 
         /// <inheritdoc/>

@@ -27,6 +27,9 @@ public abstract class SinkEvent(Key partition, EventSequenceNumber position) : I
     /// </summary>
     public EventSequenceNumber Position { get; } = position;
 
+    /// <summary>Gets whether the sink has refused the event before it can be handled.</summary>
+    public virtual bool IsRefused => false;
+
     /// <summary>
     /// Ends the event and tells whether it has to be handled again.
     /// </summary>

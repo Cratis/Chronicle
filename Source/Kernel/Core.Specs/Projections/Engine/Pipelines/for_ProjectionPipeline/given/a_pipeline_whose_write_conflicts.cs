@@ -5,6 +5,7 @@ using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
@@ -20,6 +21,9 @@ public class a_pipeline_whose_write_conflicts : Specification
 {
     protected ProjectionPipeline _pipeline;
     protected ConflictingStep _step;
+    protected ISink _sink;
+
+    protected virtual bool IsEventSourceKeyed => true;
 
     protected virtual bool SupportsFencedGlobalWrites => true;
 
@@ -31,7 +35,8 @@ public class a_pipeline_whose_write_conflicts : Specification
     {
         var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.SupportsFencedGlobalWrites.Returns(SupportsFencedGlobalWrites);
-        projection.IsEventSourceKeyed.Returns(true);
+        projection.Identifier.Returns(new ProjectionId("test-projection"));
+        projection.IsEventSourceKeyed.Returns(IsEventSourceKeyed);
         projection.ReadModel.Returns(new ReadModelDefinition(
             "test-read-model",
             "TestReadModel",
@@ -46,9 +51,10 @@ public class a_pipeline_whose_write_conflicts : Specification
         projection.GetOperationTypeFor(Arg.Any<EventType>()).Returns(ProjectionOperationType.None);
 
         _step = new ConflictingStep(ConflictsBeforeSucceeding, FailureDrainedByFirstAttempt);
+        _sink = Substitute.For<ISink>();
         _pipeline = new ProjectionPipeline(
             projection,
-            Substitute.For<ISink>(),
+            _sink,
             Substitute.For<IChangesetStorage>(),
             Substitute.For<IObjectComparer>(),
             [_step],
