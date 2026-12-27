@@ -41,6 +41,8 @@ public class and_an_earlier_replay_without_an_epoch_was_stopped : given.an_unsub
         _outcome = await _observer.RequestReplay();
         await Crash();
         await Subscribe();
+        await _observer.RunWatchdogAsync();
+        await _observer.RunWatchdogAsync();
     }
 
     [Fact] void should_report_the_replay_as_pending() => _outcome.ShouldEqual(ReplayRequestOutcome.Pending);

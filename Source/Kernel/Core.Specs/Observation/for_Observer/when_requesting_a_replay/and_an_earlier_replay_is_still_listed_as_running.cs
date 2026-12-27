@@ -38,6 +38,7 @@ public class and_an_earlier_replay_is_still_listed_as_running : given.an_unsubsc
     {
         await _observer.RequestReplay();
         await Subscribe();
+        await _observer.RunWatchdogAsync();
         _startedWhileDraining = StartedReplays;
         await _observer.ReplayCancelled(null, _runningJob);
         await _observer.Replayed(42UL);
@@ -46,7 +47,7 @@ public class and_an_earlier_replay_is_still_listed_as_running : given.an_unsubsc
         await _observer.RunWatchdogAsync();
     }
 
-    [Fact] async Task should_stop_the_earlier_one() => await _jobsManager.Received(1).Stop(_runningJob);
+    [Fact] async Task should_not_stop_the_earlier_one_before_deleting() => await _jobsManager.DidNotReceive().Stop(_runningJob);
     [Fact] async Task should_delete_the_earlier_one() => await _jobsManager.Received(1).Delete(_runningJob);
     [Fact] void should_not_start_a_replay_beside_it() => _startedWhileDraining.ShouldEqual(0);
     [Fact] void should_keep_the_request_when_the_earlier_one_reports() => _stateAfterItsReports.IsReplaying.ShouldBeTrue();

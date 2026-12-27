@@ -39,6 +39,8 @@ public class and_the_server_is_lost_while_the_replay_is_starting : given.an_unsu
     {
         await _observer.RequestReplay();
         await Subscribe();
+        await _observer.RunWatchdogAsync();
+        await _observer.RunWatchdogAsync();
         await Crash();
         await Subscribe();
     }

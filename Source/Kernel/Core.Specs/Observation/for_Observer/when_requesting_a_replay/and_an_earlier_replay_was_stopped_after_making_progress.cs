@@ -39,6 +39,8 @@ public class and_an_earlier_replay_was_stopped_after_making_progress : given.an_
     {
         await _observer.RequestReplay();
         await Subscribe();
+        await _observer.RunWatchdogAsync();
+        await _observer.RunWatchdogAsync();
     }
 
     [Fact] void should_start_a_new_replay() => StartedReplays.ShouldEqual(1);
