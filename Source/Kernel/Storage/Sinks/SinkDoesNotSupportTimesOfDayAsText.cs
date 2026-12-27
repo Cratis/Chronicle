@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.Storage.Sinks;
 /// <param name="readModel">The read model that requested the format.</param>
 /// <param name="sinkType">The type of the sink that does not support the format.</param>
 public class SinkDoesNotSupportTimesOfDayAsText(ReadModelIdentifier readModel, SinkTypeId sinkType)
-    : Exception($"Read model '{readModel}' keeps times of day as text, which the '{sinkType}' sink does not support. Remove [TimesOfDayAsText], or store the read model in a sink that supports it.")
+    : CannotKeepTimesOfDayAsText($"Read model '{readModel}' keeps times of day as text, which the '{sinkType}' sink does not support. Remove [TimesOfDayAsText], or store the read model in a sink that supports it.")
 {
     /// <summary>
     /// Gets the read model that requested the format.

@@ -24,7 +24,7 @@ public interface ISinks
     /// </summary>
     /// <param name="readModel">The read model requesting the format.</param>
     /// <returns>A task that completes if the sink supports the format.</returns>
-    /// <exception cref="SinkDoesNotSupportTimesOfDayAsText">The sink cannot keep times of day as text.</exception>
+    /// <exception cref="CannotKeepTimesOfDayAsText">The sink cannot keep times of day as text.</exception>
     /// <exception cref="UnknownSink">The resolved sink type is not registered.</exception>
     /// <exception cref="UnknownSinkName">The named sink is not configured.</exception>
     /// <exception cref="SinkConfigurationIsForAnotherKindOfReadModel">The named sink does not serve this kind of read model.</exception>

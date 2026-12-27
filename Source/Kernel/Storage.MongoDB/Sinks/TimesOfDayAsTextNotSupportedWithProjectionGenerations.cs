@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
@@ -10,4 +11,4 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// </summary>
 /// <param name="readModel">The identifier of the read model.</param>
 public class TimesOfDayAsTextNotSupportedWithProjectionGenerations(ReadModelIdentifier readModel)
-    : Exception($"Read model '{readModel}' stores times of day as text, which is not supported while projection generations are enabled.");
+    : CannotKeepTimesOfDayAsText($"Read model '{readModel}' keeps times of day as text, which cannot be combined with projection generations (features.projectionGenerations). Turn one of them off.");

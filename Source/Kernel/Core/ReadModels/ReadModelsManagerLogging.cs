@@ -17,4 +17,10 @@ internal static partial class ReadModelsManagerLogging
         ReadModelIdentifier other,
         ReadModelContainerName otherContainer,
         string collection);
+
+    [LoggerMessage(LogLevel.Warning, "Read model '{ReadModel}' in event store '{EventStore}' now keeps times of day as text, but a container written before still holds them without the digits below a millisecond. Replay the read model to convert it. The replay must write at least one document; until then the container keeps its format")]
+    internal static partial void TimesOfDayAreKeptAsTextFromNowOn(this ILogger<ReadModelsManager> logger, string eventStore, ReadModelIdentifier readModel);
+
+    [LoggerMessage(LogLevel.Warning, "Read model '{ReadModel}' in event store '{EventStore}' no longer keeps times of day as text, but a container written before still holds text. Replay the read model to convert it; its times of day then lose the digits below a millisecond. The replay must write at least one document; until then the container keeps its format")]
+    internal static partial void TimesOfDayAreNoLongerKeptAsText(this ILogger<ReadModelsManager> logger, string eventStore, ReadModelIdentifier readModel);
 }

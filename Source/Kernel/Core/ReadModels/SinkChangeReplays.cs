@@ -23,7 +23,8 @@ namespace Cratis.Chronicle.ReadModels;
 /// Represents an implementation of <see cref="ISinkChangeReplays"/>.
 /// </summary>
 /// <remarks>
-/// A read model moved to another sink finds its new store empty while its observers are already caught up, so it is rebuilt the
+/// A read model moved to another sink finds its new store empty while its observers are already caught up, and one that stores its
+/// times of day in another way keeps its container in the old format until a replay replaces it. Both are rebuilt the
 /// way a changed projection or reducer definition is: a full replay when the definition evolution policy allows one, and a
 /// replay recommendation when it does not or the observer refuses it - for a global projection, say, or during generation
 /// initialization. The replays go through replay recommendations, which are durable and recorded only once per observer.
@@ -34,7 +35,7 @@ namespace Cratis.Chronicle.ReadModels;
 /// <param name="logger">The <see cref="ILogger"/>.</param>
 public class SinkChangeReplays(IGrainFactory grainFactory, IStorage storage, IOptions<ChronicleOptions> options, ILogger<SinkChangeReplays> logger) : ISinkChangeReplays
 {
-    const string Description = "Read model sink has changed.";
+    const string Description = "The sink of the read model, or the way it stores times of day, has changed.";
 
     /// <inheritdoc/>
     public async Task<SinkChangeReplay> Request(EventStoreName eventStore, ReadModelIdentifier readModel)

@@ -14,6 +14,7 @@ using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Sinks;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.Providers;
@@ -102,6 +103,11 @@ public class ReadModelsManager(
             failure = KernelRegistrationOutcome.Failed;
             changed = await ApplyDefinitions(incoming, clientTelemetry);
         }
+        catch (CannotKeepTimesOfDayAsText exception)
+        {
+            clientTelemetry?.Outcome(RegistrationKind.ReadModels, KernelRegistrationOutcome.Refused);
+            throw RefusalFor(exception);
+        }
         catch
         {
             clientTelemetry?.Outcome(RegistrationKind.ReadModels, failure);
@@ -121,7 +127,14 @@ public class ReadModelsManager(
         definition = RefinedAgainstStored(WithResolvedSink(definition));
         EnsureSinglePublisher([definition]);
         ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced([definition], State.ReadModels, allowContainerChange: true));
-        await ApplyDefinitions([definition]);
+        try
+        {
+            await ApplyDefinitions([definition]);
+        }
+        catch (CannotKeepTimesOfDayAsText exception)
+        {
+            throw RefusalFor(exception);
+        }
     }
 
     /// <inheritdoc/>
@@ -136,6 +149,9 @@ public class ReadModelsManager(
     static bool SameSink(SinkDefinition first, SinkDefinition second) =>
         string.Equals(first.Type.Value, second.Type.Value, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(first.Name.Value.Trim(), second.Name.Value.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    // A status is what brings the reason to the client; other exceptions reach it without their message.
+    static RpcException RefusalFor(CannotKeepTimesOfDayAsText exception) => new(new Status(StatusCode.FailedPrecondition, exception.Message));
 
     ReadModelDefinition[] PrepareDefinitions(IEnumerable<ReadModelDefinition> definitions)
     {
@@ -185,6 +201,7 @@ public class ReadModelsManager(
         var readModels = State.ReadModels.ToList();
         var modified = new List<ReadModelDefinition>();
         var sinkChanges = new List<ReadModelIdentifier>();
+        var formatChanges = new List<ReadModelDefinition>();
         foreach (var definition in definitions)
         {
             _completed.Remove(definition.Identifier);
@@ -192,6 +209,12 @@ public class ReadModelsManager(
             if (existing is not null && !SameSink(existing.Sink, definition.Sink))
             {
                 sinkChanges.Add(definition.Identifier);
+            }
+            else if (TimesOfDayAsTextPreflight.ChangesFormat(existing, definition))
+            {
+                // The container keeps its format until a replay replaces it, so the read model is rebuilt as one with a new sink is.
+                sinkChanges.Add(definition.Identifier);
+                formatChanges.Add(definition);
             }
 
             if (existing is not null)
@@ -224,6 +247,11 @@ public class ReadModelsManager(
         if (modified.Count > 0)
         {
             await Persist(readModels, modified);
+        }
+
+        foreach (var definition in formatChanges)
+        {
+            ReportFormatChange(definition);
         }
 
         foreach (var definition in definitions)
@@ -265,7 +293,20 @@ public class ReadModelsManager(
         var (store, refreshedNamespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
         definitions = DefinitionsNeedingRegistration(definitions, refreshedNamespaces);
         await ReadModelDefinitionProvenance.EnsureDestinations(store, provenance, eventStore, definitions, refreshedNamespaces, _sinkConfigurations);
+        await TimesOfDayAsTextPreflight.Ensure(store, definitions, refreshedNamespaces);
         return definitions;
+    }
+
+    void ReportFormatChange(ReadModelDefinition definition)
+    {
+        if (definition.TimesOfDay == TimeOfDayFormat.Text)
+        {
+            _logger.TimesOfDayAreKeptAsTextFromNowOn(this.GetPrimaryKeyString(), definition.Identifier);
+        }
+        else
+        {
+            _logger.TimesOfDayAreNoLongerKeptAsText(this.GetPrimaryKeyString(), definition.Identifier);
+        }
     }
 
     ReadModelDefinition[] DefinitionsNeedingRegistration(ReadModelDefinition[] definitions, NamespaceState[] namespaces)

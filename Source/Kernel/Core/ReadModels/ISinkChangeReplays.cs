@@ -7,7 +7,8 @@ using Cratis.Chronicle.Concepts.ReadModels;
 namespace Cratis.Chronicle.ReadModels;
 
 /// <summary>
-/// Defines how the observers filling a read model are replayed into a sink the read model moved to.
+/// Defines how the observers filling a read model are replayed into a sink the read model moved to, or into a container that
+/// stores its times of day in another way.
 /// </summary>
 /// <remarks>
 /// Replaying is split in two so it survives a crash: <see cref="Request"/> records a durable replay recommendation for every

@@ -30,7 +30,7 @@ public interface ISinkFactory
     /// <param name="readModel">The read model requesting the format.</param>
     /// <param name="sink">The resolved sink configuration.</param>
     /// <returns>A task that completes if the sink supports the format.</returns>
-    /// <exception cref="SinkDoesNotSupportTimesOfDayAsText">The sink cannot keep times of day as text.</exception>
+    /// <exception cref="CannotKeepTimesOfDayAsText">The sink cannot keep times of day as text.</exception>
     Task EnsureCanKeepTimesOfDayAsText(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, SinkName sink) =>
         Task.FromException(new SinkDoesNotSupportTimesOfDayAsText(readModel.Identifier, TypeId));
 
