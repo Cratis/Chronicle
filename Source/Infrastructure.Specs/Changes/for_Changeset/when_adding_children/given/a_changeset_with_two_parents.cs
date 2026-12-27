@@ -33,6 +33,9 @@ public class a_changeset_with_two_parents : Specification
     protected static ArrayIndexers GrandchildOf(string parent, string child, string grandchild) =>
         new([.. ChildOf(parent, child).All, new ArrayIndexer(_grandchildrenProperty, _idProperty, grandchild)]);
 
+    protected static ArrayIndexers UnidentifiedGrandchildOf(string parent, string child) =>
+        new([.. ChildOf(parent, child).All, new ArrayIndexer(_grandchildrenProperty, PropertyPath.NotSet, "event")]);
+
     protected static PropertyMapper<object, ExpandoObject> SetName(string name) => (_, target, indexers) =>
     {
         _nameProperty.SetValue(target, name, indexers);
