@@ -29,7 +29,7 @@ public class and_the_read_model_is_read : given.a_replay_that_holds_times_as_tex
         await _sink.FindByCompositeKey(_timeKey);
     }
 
-    [Fact] void should_look_up_the_last_handled_position_by_a_date() => _filters[0].ShouldContain("ISODate");
-    [Fact] void should_look_up_the_instance_by_a_date() => _filters[1].ShouldContain("ISODate");
-    [Fact] void should_look_up_the_composite_key_by_a_date() => _filters[2].ShouldContain("ISODate");
+    [Fact] void should_look_up_the_last_handled_position_by_a_date() => _filters[0].ShouldContain("$date");
+    [Fact] void should_look_up_the_instance_by_a_date() => _filters[1].ShouldContain("$date");
+    [Fact] void should_look_up_the_composite_key_by_a_date() => _filters[2].ShouldContain("$date");
 }
