@@ -214,6 +214,16 @@ public partial class Observer
     }
 
     /// <summary>
+    /// Records that the observer has been routed since its replay ended, whatever routed it.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The watchdog can route the observer before a failed report comes again. Routing it once more would take a working queue
+    /// subscription down.
+    /// </remarks>
+    async Task SettleRoutingAfterReplay() => (await GetStates()).OfType<Replay>().First().IsRoutingOwed = false;
+
+    /// <summary>
     /// Guards a full replay request, refusing before progress is reset, replay is entered or a job is started.
     /// </summary>
     /// <returns>True when the observer can replay; false when it is retired, removed or not replayable.</returns>
