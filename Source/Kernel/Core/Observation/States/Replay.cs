@@ -150,6 +150,14 @@ public class Replay(
             : async toStart => toStart with { OwnershipEpoch = await claims.GrantObserverWideBeforeStart(ClaimHolderKind.ObserverReplay, EventSequenceNumber.First) };
         var observer = StateMachine as Observer;
         IReadOnlyDictionary<Key, Guid?>? coveredStarts = null;
+        // A definition change replaces its replays itself, before the replay state is entered. Without event types there is
+        // nothing to compare a paused replay with, unless the observer reads every type.
+        var hasEventTypes = state.SubscribesToAllEvents || request.EventTypes.Any();
+        if (changeId is null && hasEventTypes && !await ReplaceOutdatedPausedReplays(request))
+        {
+            return JobId.NotSet;
+        }
+
         var replayJobId = await jobsManager.StartOrResumeObserverJobReportingDrops<IReplayObserver, ReplayObserverRequest>(
             logger,
             () => request,
@@ -185,5 +193,59 @@ public class Replay(
         if (coveredStarts is not null) observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
         if (_startedReplayJob && replayJobId != JobId.NotSet) observer?.ClearCatchUpSkips();
         return replayJobId;
+    }
+
+    /// <summary>
+    /// Deletes the paused replays of a client observer that no longer fit the event types its client now asks for.
+    /// </summary>
+    /// <param name="request">The request a replay would be started with now.</param>
+    /// <returns>True if no such replay is left, false if one is kept for now and nothing may be resumed or started.</returns>
+    async Task<bool> ReplaceOutdatedPausedReplays(ReplayObserverRequest request)
+    {
+        if (request.ObserverType is not (ObserverType.Reactor or ObserverType.Reducer)) return true;
+
+        var outdated = await GetOutdatedPausedReplays(request);
+        if (outdated.Length == 0) return true;
+
+        try
+        {
+            // Asked before anything is deleted: while a replay may not be started, the paused one is all there is.
+            await GenerationInitializationReplay.EnsureStartAllowed(storage, observerKey, request.ObserverType);
+        }
+        catch (GenerationInitializationReplayNotSupported refusal)
+        {
+            logger.KeepingOutdatedPausedReplay(refusal);
+            return false;
+        }
+
+        var observer = StateMachine as Observer;
+        if (observer?.TryRecordPausedReplayReplacement() == false)
+        {
+            logger.HoldingBackPausedReplayReplacement();
+            return false;
+        }
+
+        foreach (var job in outdated)
+        {
+            logger.StartingPausedReplayAgain(job.Id);
+            observer?.DiscardPausedReplay(job.Id);
+            await jobsManager.Delete(job.Id);
+        }
+
+        // A delete can fail without saying so, so a replacement only starts once the earlier replay is gone.
+        return (await GetOutdatedPausedReplays(request)).Length == 0;
+    }
+
+    async Task<JobState[]> GetOutdatedPausedReplays(ReplayObserverRequest request)
+    {
+        var claims = StateMachine as IObserverOwnershipClaims;
+        return (await jobsManager.GetOutstandingJobsOf<IReplayObserver>())
+            .Where(job =>
+                job.Status is JobStatus.Stopped or JobStatus.Removing &&
+                job.Request is ReplayObserverRequest paused &&
+                paused.ObserverKey == observerKey &&
+                claims?.IsObsolete(paused) != true &&
+                PausedReplay.IsOutdated(paused, request))
+            .ToArray();
     }
 }

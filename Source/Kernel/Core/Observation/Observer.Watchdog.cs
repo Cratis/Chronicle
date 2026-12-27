@@ -344,6 +344,7 @@ public partial class Observer
         if (!State.IsReplaying)
         {
             _replayRestarts.Reset();
+            _replayReplacements.Reset();
         }
 
         // Routing defers an explicitly typed replay with no event types, so a deferred replay owns no job yet.

@@ -21,6 +21,9 @@ namespace Cratis.Chronicle.Observation;
 
 internal static partial class ObserverLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Replay {JobId} of observer {ObserverId} could not be stopped when its client left; the observer disconnects and the replay goes on")]
+    internal static partial void FailedStoppingReplayForPause(this ILogger<Observer> logger, JobId jobId, ObserverId observerId, Exception exception);
+
     [LoggerMessage(LogLevel.Information, "New client {ObserverType} observer '{ObserverId}' saved its initial position {StartPosition} with sequence tail {Tail}")]
     internal static partial void ObserverFirstPositioned(this ILogger<Observer> logger, ObserverId observerId, ObserverType observerType, ulong startPosition, ulong tail);
 

@@ -1503,20 +1503,18 @@ public partial class Observer(
         };
 
     /// <summary>
-    /// Stops all non-replay observer jobs that are currently preparing or running so they can be resumed when the observer reconnects.
-    /// Replay jobs are excluded because they are managed independently of the observer's subscription lifecycle.
+    /// Stops all observer jobs that are currently preparing or running so they can be resumed when the observer reconnects.
+    /// A full replay that can not be stopped goes on running, so that the observer still disconnects.
     /// </summary>
     async Task PauseJobs()
     {
         var allJobs = await _jobsManager.GetUnfinishedJobs();
 
-        // Explicitly do not pause replay jobs.
         var pauseTasks = allJobs
             .Where(job => job is { Request: IObserverJobRequest observerJobRequest } &&
-                          observerJobRequest is not ReplayObserverRequest &&
                           ShouldPauseJob(job.Status) &&
                           observerJobRequest.ObserverKey == _observerKey)
-            .Select(job => _jobsManager.Stop(job.Id));
+            .Select(job => job.Request is ReplayObserverRequest ? StopReplayForPause(job.Id) : _jobsManager.Stop(job.Id));
         await Task.WhenAll(pauseTasks);
         return;
 
