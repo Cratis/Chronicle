@@ -21,6 +21,8 @@ public class when_validating : Specification
     [InlineData("Sta ging")]
     [InlineData("Staging~1")]
     [InlineData("abcdefghijklmnopqrstuvwxyz0123456")]
+    [InlineData("Staging\n")]
+    [InlineData("Production\n")]
     void should_refuse_a_name_outside_the_pattern(string? name) => RehearsalName.IsValid(name).ShouldBeFalse();
 
     [Theory]

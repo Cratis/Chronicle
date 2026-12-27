@@ -61,8 +61,9 @@ Import the following helpers from `@cratis/chronicle`. For `const p = DispatchCo
 - Only for a separately approved new lifecycle, `await store.pii.allowNewEncryptionKeyFor(technicianId)` lifts the fence for future provisioning. It cannot restore previously protected values.
 - To redact event content rather than destroy a subject key, use `await store.eventLog.redact(result.sequenceNumber, reason)` or `await store.eventLog.redactForEventSource(orderId, reason, [DispatchContactRecorded])`. Omitting the type list targets the source without a type filter. Do not put personal values in the reason.
 
+Read erased property paths with `getFromSequenceNumberWithErasedProperties` on the event sequence. Do not infer erasure from empty values: empty erasure metadata is not proof that nothing was erased.
+
 ## Not supported in this SDK
 
 - Custom compliance metadata providers: use the property/type decorators and verify the registered schema instead.
-- Application event reads returning erased property paths: do not infer erasure from empty values. If path evidence is required, delegate the read to an owning service with a path-aware SDK.
-- Per-append causation property retention policy: configure `events.causationPropertyRetention` on the kernel (`Omit` rather than `Retain` for future causation property values). Handle historical and downstream copies separately.
+- Per-append causation property retention policy: configure `events.causationPropertyRetention` on the kernel (`Omit` rather than `Retain` for future causation property values). Handle historical and downstream copies separately. To keep only request URLs out, pass `causationRequestDetails: 'routeTemplateOnly'` to each `withRequestCausation` call; its default stores the path and query string.

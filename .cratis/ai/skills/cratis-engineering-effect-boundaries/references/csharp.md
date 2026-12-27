@@ -50,4 +50,4 @@ var result = await sequence.AppendOnce(slotId, new SlotReserved(reservationId), 
 
 ## Arc command results
 
-`ToCommandResult()` maps append errors to `ExceptionMessages`, constraint and concurrency violations to `ValidationResults`, and preserves the correlation ID. It does not carry key conflicts or the append's `IsRetryable` flag: handle both on the original result before mapping. Check the command result's `IsSuccess`, `IsRetryable` and `IsMissingHandler`; never turn a retryable failure into authorization denial or success.
+`ToCommandResult()` maps append errors to `ExceptionMessages`, constraint and concurrency violations to `ValidationResults`, and preserves the correlation ID. A transient refusal (`IsRetryable`) becomes a retryable command result with the kernel's `RetryAfter` (HTTP 503 with `Retry-After`) unless the append also reported violations. Idempotency-key conflicts are not carried: check them on the original result before mapping. Check the command result's `IsSuccess`, `IsRetryable` and `IsMissingHandler`; never turn a retryable failure into authorization denial or success.

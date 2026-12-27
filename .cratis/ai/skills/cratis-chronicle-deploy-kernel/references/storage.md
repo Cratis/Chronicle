@@ -48,7 +48,11 @@ SQL Server storage.
 
 ## MongoDB-compatible services
 
-Use MongoDB itself, as a replica set. A service that only speaks the MongoDB
+Use MongoDB itself, as a replica set. On a sharded cluster, never shard
+Chronicle's own collections: the unique indexes that keep sequence numbers and
+constraints unique do not hold across shards, and the kernel does not check.
+
+A service that only speaks the MongoDB
 API must at least implement **change streams** and **index collation**. Both
 are required, and neither wire compatibility nor having both proves that the
 service can run the kernel. DocumentDB is not

@@ -250,6 +250,8 @@ Orleans reactivates the grains of a stopped node on remaining nodes, but Chronic
 
 Mixed versions need compatible grain calls. Follow the [source-release requirements](#supported-source-releases) and check for release-specific exceptions; a new major requires every node stopped first. Do not rely on moving a grain back to an old node that lacks what the new version added. To roll back, stop every node before starting the previous version, and restore the database backup if its schema is no longer compatible.
 
+Do not start an older version once all nodes run the new one, not even a single node. Some releases begin writing a newer storage format as soon as every node supports it, and an older version cannot read what was written that way. Chronicle does not always stop such a node from joining, so update the image version everywhere it is configured, including autoscaling templates. Before going back to an older version, check the rollback notes for the releases in between. If the newer format has been written, the older version needs the backup from before the upgrade, and events appended after that backup are lost.
+
 A separate [`--migrate-only` step](configuration/sql-schema-operations.md) applies versioned migrations, but nodes still create dynamic tables on first use, including in Verify mode. Chronicle neither limits migrations to the newest node nor enforces an expand-then-contract sequence, where additive changes precede removal of old structures. Removing or renaming a column can break nodes still running the old version. Keep overlapping releases additive, or stop the cluster for the change. Chronicle does not downgrade schemas; recovery requires a backup.
 
 ## See also

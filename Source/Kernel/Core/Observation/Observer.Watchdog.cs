@@ -71,7 +71,7 @@ public partial class Observer
             return;
         }
 
-        if (await RelinquishOwnershipIfMoved()) return;
+        if (await RelinquishOwnershipNowIfMoved()) return;
         ArmOwedWake();
 
         if (_webhookProbe is not null || _armWebhookProbe) await ReconcileWebhookProbe();

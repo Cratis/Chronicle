@@ -4,12 +4,14 @@
 using System.Reactive.Subjects;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.EventSequences.Mutations;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.EventStores;
 using Cratis.Types;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Storage.Sql.Cluster;
 
@@ -29,6 +31,7 @@ namespace Cratis.Chronicle.Storage.Sql.Cluster;
 /// <param name="converter">The schema-aware content converter.</param>
 /// <param name="loggerFactory">Optional <see cref="ILoggerFactory"/> for the storage created for each event store.</param>
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
+/// <param name="options">The <see cref="ChronicleOptions"/> that say whether changesets are stored; they are not when omitted.</param>
 public class ClusterStorage(
     IDatabase database,
     IInstancesOf<ISinkFactory> sinkFactories,
@@ -36,7 +39,8 @@ public class ClusterStorage(
     JsonSerializerOptions jsonSerializerOptions,
     Json.IExpandoObjectConverter converter,
     ILoggerFactory? loggerFactory = null,
-    IEventSequenceMutationDigestKeys? mutationDigestKeys = null) : IClusterStorage, IDisposable
+    IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
+    IOptions<ChronicleOptions>? options = null) : IClusterStorage, IDisposable
 {
     readonly Subject<IEnumerable<EventStoreName>> _eventStoresSubject = new();
 
@@ -76,7 +80,7 @@ public class ClusterStorage(
     /// <inheritdoc/>
     public IEventStoreStorage CreateStorageForEventStore(EventStoreName eventStore, SinksFactory sinksFactory)
     {
-        return new EventStoreStorage(eventStore, database, sinkFactories, jobsStorage, jsonSerializerOptions, converter, loggerFactory, mutationDigestKeys);
+        return new EventStoreStorage(eventStore, database, sinkFactories, jobsStorage, jsonSerializerOptions, converter, loggerFactory, mutationDigestKeys, options);
     }
 
     /// <inheritdoc/>

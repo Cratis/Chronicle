@@ -64,7 +64,8 @@ public class a_page_subscriber : for_ReducerObserverSubscriber.given.a_subscribe
     protected static ReadModelChangeNotification ChangeFor(string partition) =>
         new(partition, new JsonObject(), new ReadModelChangeContext(ReadModelChangeType.Modified, 1UL, DateTimeOffset.UtcNow, CorrelationId.NotSet));
 
-    protected async Task Deliver() => _result = await _subscriber.OnNextPartitions(Batches, new ObserverSubscriberContext(new ConnectedClient { ConnectionId = "connection" }));
+    protected async Task Deliver(IReadOnlyList<ObserverPartitionBatch>? batches = null) =>
+        _result = await _subscriber.OnNextPartitions(batches ?? Batches, new ObserverSubscriberContext(new ConnectedClient { ConnectionId = "connection" }));
 
     protected ObserverSubscriberResult ResultFor(string partition) => _result.Results[(Key)partition];
 }

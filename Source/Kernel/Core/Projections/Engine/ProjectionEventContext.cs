@@ -156,6 +156,11 @@ public record ProjectionEventContext(
     internal bool IsReplayRetry { get; init; }
 
     /// <summary>
+    /// Gets the dispatch that gives the event to the subscriptions of a projection.
+    /// </summary>
+    internal ProjectionDispatch Dispatch { get; } = new();
+
+    /// <summary>
     /// Gets whether the event's original changeset contains writes beyond its keyed parent work.
     /// </summary>
     internal bool HasMainChanges => Changeset.HasChanges &&

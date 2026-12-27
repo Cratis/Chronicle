@@ -21,7 +21,7 @@ The host setup reads each key from the environment first, then from the applicat
 | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | Comma-separated exporter names; when set, the signal exports only if the list contains `otlp` |
 | `OTEL_TRACES_SAMPLER` | `always_on`, `always_off`, `traceidratio`, or one of them prefixed with `parentbased_`; wins over a sampler set in `ConfigureTracing`; other values keep the SDK's sampler |
 | `OTEL_TRACES_SAMPLER_ARG` | Ratio from 0 to 1 for `traceidratio`; any other value fails at startup |
-| `OTEL_PROPAGATORS` | Comma-separated `tracecontext` and `baggage` (both by default) or `none`; other names install nothing. Not a blanket switch: see Propagation |
+| `OTEL_PROPAGATORS` | Comma-separated `tracecontext` and `baggage` (both by default) or `none`; other names are ignored, so a list without `tracecontext` stops trace context. Not a blanket switch: see Propagation |
 | `OTEL_SDK_DISABLED` | `true` turns every OpenTelemetry provider in the service collection into a no-op, including providers added after the Cratis setup |
 | `OTEL_METRIC_EXPORT_INTERVAL`, `OTEL_METRIC_EXPORT_TIMEOUT` | Metric reader interval and timeout in milliseconds (60000 and 30000 unless set), used when metrics export. The interval applies only when positive; the timeout accepts zero |
 | `OTEL_BLRP_MAX_QUEUE_SIZE`, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_EXPORT_TIMEOUT` | Log batch processor; positive values only, and the batch size never exceeds the queue size |

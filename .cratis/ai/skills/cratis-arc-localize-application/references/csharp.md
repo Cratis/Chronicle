@@ -55,7 +55,7 @@ The selection sets `CultureInfo.CurrentUICulture` for the request only. Formatti
 
 A job, reactor or email that must produce translated text itself uses the same catalogs, not `.resx`:
 
-- `cratis-l10n build --catalog-output path/to/catalog.json` writes a portable catalog of the frontend messages. Ship it with the backend.
+- `cratis-l10n build --catalog-output path/to/catalog.json` writes a portable catalog of the frontend messages instead of the browser loaders, so run it as a separate command next to the ordinary `build`. Ship the catalog with the backend. The portable catalog refuses `date`, `time`, `number, percent`, `selectordinal` and `plural offset:`; keep messages the server renders to plain text, `number`, `plural` and `select`.
 - `MessageCatalog.Load(stream)` (`Cratis.Arc.Localization`, at most 1 MiB) returns an immutable catalog to share. `catalog.Render(messageId, arguments, culture)` returns `CatalogMessage(Text, Locale)` or null when no layer has the ID; it reads no ambient culture, so pass the recipient's culture explicitly. The invariant culture starts at the application default.
 
 ## Specs

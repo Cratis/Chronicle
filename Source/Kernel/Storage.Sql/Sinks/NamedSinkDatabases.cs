@@ -90,7 +90,11 @@ public class NamedSinkDatabases(IServiceProvider serviceProvider)
     Database Create(ChronicleOptions kernel, SinkConfiguration configuration)
     {
         var options = Options.Create(OptionsFor(kernel, configuration));
-        var readModelMigrator = new ReadModelMigrator(new TableMigrator<ReadModelDbContext>(Logger<TableMigrator<ReadModelDbContext>>(), options), Logger<ReadModelMigrator>(), options);
+        var readModelMigrator = new ReadModelMigrator(
+            serviceProvider.GetService<IPostgreSqlDateTimeColumnGate>(),
+            new TableMigrator<ReadModelDbContext>(Logger<TableMigrator<ReadModelDbContext>>(), options),
+            Logger<ReadModelMigrator>(),
+            options);
         var provider = new NamedSinkServiceProvider(serviceProvider, options, readModelMigrator);
         return new Database(
             provider,

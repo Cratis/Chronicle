@@ -19,5 +19,6 @@ public class with_a_third_casing_of_a_source_registered_twice : given.a_subscrib
     [Fact] void should_fail_the_partition() => _result.State.ShouldEqual(ObserverSubscriberState.Failed);
     [Fact] void should_list_the_other_registered_casing() => string.Join('\n', _result.ExceptionMessages).ShouldContain("'ORDERS'");
     [Fact] void should_say_which_name_to_use() => string.Join('\n', _result.ExceptionMessages).ShouldContain("exactly as the event store the events come from: 'Orders'");
+    [Fact] void should_say_what_to_do_with_a_subscription_that_was_replaced() => string.Join('\n', _result.ExceptionMessages).ShouldContain("remove this one");
     [Fact] void should_not_acknowledge_the_event() => _result.LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
 }

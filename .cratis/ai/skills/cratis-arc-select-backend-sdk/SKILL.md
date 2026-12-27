@@ -11,7 +11,7 @@ An Arc backend SDK runs application operations inside the service that owns the 
 
 Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
 
-If no reference exists for the service's language, there is no Arc backend SDK for it: call the owning service over HTTP instead of adapting another language's reference.
+A missing reference means this install lacks guidance, not necessarily that the language lacks an SDK. Check released packages and documentation. If no backend SDK is released for the service's language, call the owning service over HTTP instead of adapting another language's reference.
 
 ## Default path: prove one command
 

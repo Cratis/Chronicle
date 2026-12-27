@@ -58,8 +58,9 @@ Chronicle compiles every snippet into **one** generated file:
   (`InspectionRecordedOnce`), or wrap the snippet's types in a block-scoped
   namespace (`namespace InspectionExample { … }`). A file-scoped namespace
   (`namespace X;`) does not compile there.
-- Usings are merged for all snippets. A `using` that makes a name ambiguous
-  breaks other snippets. Importing `Microsoft.AspNetCore.Http`, for example,
+- Usings are merged across snippets, except under `dynamic-consistency-boundary/`,
+  `event-sources/` and `projections/graph/`, whose usings stay inside the page
+  namespace. A merged `using` that makes a name ambiguous breaks other snippets. Importing `Microsoft.AspNetCore.Http`, for example,
   makes Chronicle's `[Tags]` ambiguous. Use an alias (`using HttpContext =
   Microsoft.AspNetCore.Http.HttpContext;`) or qualify the name.
 - A statement snippet may use a type that another snippet declares. It

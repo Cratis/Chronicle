@@ -15,7 +15,7 @@ Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Nod
 
 1. Identify the service or worker that will append, read, or observe events. Add the application client to that project's dependencies. Let it supply its compatible wire contracts; do not independently override them.
 2. Resolve dependencies and compile or load the client entry point. This checks the package selection, not the connection. For connection setup, use `cratis-chronicle-connect-application`.
-3. Exercise the **required operation** against the intended kernel in a disposable namespace. For a writer, check the append result; for an observer, verify delivery of a test event. If the operation is rejected, check the client/kernel pairing before deploying.
+3. Exercise the **required operation** against the intended kernel in a disposable namespace. For a writer, check the append result; for an observer, verify delivery of a test event. If the operation reads projected state, use a bounded wait to verify the expected read-model value separately: append success does not prove projection completion. If the operation is rejected, check the client/kernel pairing before deploying.
 
 ## Selection catalog
 

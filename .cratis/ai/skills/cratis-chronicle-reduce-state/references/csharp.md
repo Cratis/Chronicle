@@ -177,7 +177,7 @@ public record AccountBalance(decimal Balance, int RejectedWithdrawals)
 - It is called once per event source of each delivered page and returns the next state, or `null` to remove.
 - Exactly one batch method per reducer, and never together with per-event methods.
 - For invalid input call `events.Fail(entry.Context, exception)`; for a temporary condition call `events.Defer(entry.Context, TimeSpan.FromSeconds(5))`, then return without publishing tentative state. Pass `entry.Context.EventSourceId` instead to mark the partition at its first entry. An absent partition throws; when delivery cannot defer (including a local fold), deferral is reported as failure.
-- `context.Origin` distinguishes `Live`, `CatchUp`, `Replay`, `Retry` and `Unknown`; `context.IsReplay` is a convenience. `context.Partitions`, `EventCount`, `FirstSequenceNumber` and `LastSequenceNumber` describe the page, not just `events`. Use `context.Deadline` (nullable) and `context.CancellationToken` for delivery limits; `ObserverId`, `EventStore`, `Namespace` and `EventSequenceId` identify the subscription.
+- `context.Origin` distinguishes `Live`, `CatchUp`, `Replay`, `Retry` and `Unknown`; `context.IsReplay` is a convenience. `context.Partitions`, `EventCount`, `FirstSequenceNumber` and `LastSequenceNumber` describe the page, not just `events`. Use `context.Deadline` (nullable) and `context.CancellationToken` for delivery limits; the token is also cancelled when the client shuts down, so pass it to every awaited call. Also, `ObserverId`, `EventStore`, `Namespace` and `EventSequenceId` identify the subscription.
 
 ## Replay hooks
 

@@ -193,7 +193,7 @@ public class an_observer : Specification
     ClusterReleaseSummary ClusterSummary()
     {
         if (HeldBackFloorIsReached) return new ClusterReleaseSummary([(ClusterReleaseBoundary.HeldBackDeliveries, 1)], 0, 0);
-        if (DormantFloorIsReached) return new ClusterReleaseSummary([(new SemanticVersion(19, 173, 0), 1)], 0, 0);
+        if (DormantFloorIsReached) return new ClusterReleaseSummary([(new SemanticVersion(19, 178, 0), 1)], 0, 0);
         return new ClusterReleaseSummary([(new SemanticVersion(19, 172, 0), 1), (new SemanticVersion(19, 173, 0), 1)], 0, 0);
     }
 
@@ -201,7 +201,7 @@ public class an_observer : Specification
     {
         _observersConfig = CreateObserversConfig();
         _clusterReleases = Substitute.For<IClusterReleases>();
-        _clusterReleases.Summarize().Returns(ClusterSummary());
+        _clusterReleases.Summarize().Returns(_ => ClusterSummary());
         _configurationProvider = Substitute.For<IConfigurationForObserverProvider>();
         _configurationProvider.GetFor(Arg.Any<string>()).Returns(_observersConfig);
         _subscriber = Substitute.For<IObserverSubscriber>();
