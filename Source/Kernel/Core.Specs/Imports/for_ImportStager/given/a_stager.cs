@@ -50,6 +50,7 @@ public class a_stager : Specification
         _import.Get().Returns(_ => _record);
         _import.EnsureAcceptsChunks().Returns(_ => new ImportOperationResult(_record));
         _import.ChunkStaged(Arg.Any<ImportChunkSummary>()).Returns(true);
+        _import.RemoveChunkCheckedForAnotherSequence(Arg.Any<int>()).Returns(call => _imports.RemoveChunk(_key.ImportId, call.Arg<int>()));
         var grainFactory = Substitute.For<IGrainFactory>();
         grainFactory.GetGrain<IImport>((string)_key, null).Returns(_import);
         _stager = new(grainFactory, storage, Options.Create(_options));
@@ -76,10 +77,14 @@ public class a_stager : Specification
         _import.EnsureAcceptsChunks().Returns(ImportOperationResult.Refused(_record, $"Import '{_key.ImportId}' is {state} and accepts no more chunks."));
     }
 
-    protected async Task BeginAgain()
+    protected void MakeEventTypePublic() =>
+        _eventTypes.GetFor(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration?>())
+            .Returns(new EventTypeSchema(new EventType("known", 1), EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema(), EventTypeVisibility.Public));
+
+    protected async Task BeginAgain(EventSequenceId? eventSequenceId = null)
     {
         await _imports.Remove(_key.ImportId);
-        _record = new(_key.ImportId, _record.EventSequenceId, _record.OnInvalid, _record.Created.AddDays(1));
+        _record = new(_key.ImportId, eventSequenceId ?? _record.EventSequenceId, _record.OnInvalid, _record.Created.AddDays(1));
     }
 
     protected async Task<StagedImportChunk?> ReadChunkBeforeBeginningAgain()

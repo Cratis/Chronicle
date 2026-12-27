@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Imports;
 /// Defines an import session, keyed by <see cref="ImportKey"/>. It owns the import's state; staging and the commit
 /// do their work elsewhere and report here.
 /// </summary>
-[Version(3)]
+[Version(4)]
 public interface IImport : IGrainWithStringKey
 {
     /// <summary>
@@ -43,6 +43,19 @@ public interface IImport : IGrainWithStringKey
     /// <param name="summary">The <see cref="ImportChunkSummary"/>.</param>
     /// <returns>True when the chunk belongs to the import; false when the chunk was refused and removed.</returns>
     Task<bool> ChunkStaged(ImportChunkSummary summary);
+
+    /// <summary>
+    /// Removes a staged chunk whose events were checked for another event sequence than the one the import targets, so
+    /// the chunk can be staged again. It does nothing to any other chunk, or once the import accepts no more chunks.
+    /// </summary>
+    /// <remarks>
+    /// An import that is begun again with the same identifier can target another event sequence than the import a chunk
+    /// was checked for. The import compares the stored chunk with its own record and removes it in the same call, so a
+    /// chunk that was staged again in the meantime is kept.
+    /// </remarks>
+    /// <param name="chunkIndex">The index of the chunk.</param>
+    /// <returns>Awaitable task.</returns>
+    Task RemoveChunkCheckedForAnotherSequence(int chunkIndex);
 
     /// <summary>
     /// Closes staging, checks the counts the client declares and starts the commit.

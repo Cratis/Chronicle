@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Imports;
 
 namespace Cratis.Chronicle.Storage.Imports;
@@ -14,14 +15,23 @@ namespace Cratis.Chronicle.Storage.Imports;
 /// <param name="EventsReceived">How many events the chunk carried, staged or rejected.</param>
 /// <param name="Events">The staged events, in the order received.</param>
 /// <param name="Rejections">The events of the chunk that were rejected while staging.</param>
+/// <param name="EventSequenceId">The event sequence the events were checked for, or null for a chunk staged before this was recorded.</param>
 public record StagedImportChunk(
     ImportId ImportId,
     int ChunkIndex,
     long FirstEventIndex,
     int EventsReceived,
     IEnumerable<StagedImportEvent> Events,
-    IEnumerable<ImportRejection> Rejections)
+    IEnumerable<ImportRejection> Rejections,
+    EventSequenceId? EventSequenceId = null)
 {
+    /// <summary>
+    /// Tells whether the events of the chunk were checked for a given event sequence.
+    /// </summary>
+    /// <param name="eventSequenceId">The <see cref="Concepts.EventSequences.EventSequenceId"/> the import targets.</param>
+    /// <returns>False when the chunk is known to have been checked for another event sequence; otherwise true.</returns>
+    public bool WasCheckedFor(EventSequenceId eventSequenceId) => EventSequenceId is null || EventSequenceId == eventSequenceId;
+
     /// <summary>
     /// Gets the summary of the chunk.
     /// </summary>

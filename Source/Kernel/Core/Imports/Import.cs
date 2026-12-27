@@ -101,6 +101,15 @@ public class Import(
     }
 
     /// <inheritdoc/>
+    public async Task RemoveChunkCheckedForAnotherSequence(int chunkIndex)
+    {
+        if (Record is not { } record || !record.State.AcceptsChunks()) return;
+
+        var chunk = await ImportStorage.GetChunk(_key.ImportId, chunkIndex);
+        if (chunk?.WasCheckedFor(record.EventSequenceId) == false) await ImportStorage.RemoveChunk(_key.ImportId, chunkIndex);
+    }
+
+    /// <inheritdoc/>
     public Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents) => Complete(expectedChunks, expectedEvents, null);
 
     /// <inheritdoc/>
