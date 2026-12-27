@@ -10,6 +10,8 @@ using Cratis.Monads;
 using Microsoft.Extensions.Logging.Abstractions;
 using Polly.Registry;
 
+using IProjectionsManager = Cratis.Chronicle.Projections.IProjectionsManager;
+
 namespace Cratis.Chronicle.ReadModels.for_ReadModelAnnouncer.given;
 
 public class a_cluster_with_two_servers : Specification
