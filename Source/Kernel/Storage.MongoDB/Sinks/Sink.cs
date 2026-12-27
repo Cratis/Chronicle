@@ -517,7 +517,7 @@ public partial class Sink(
         {
             EvictBulkState(key, captured.Value ?? CurrentMode);
             var error = exception.WriteError;
-            result = SinkWriteResult.Applied([new FailedPartition(PartitionFor(key, changeset), eventSequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
+            result = SinkWriteResult.Applied([new FailedPartition(PartitionFor(key, changeset), RetryStartFor(changeset, eventSequenceNumber)) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
         }
 
         // Claim only on a returning path. Exceptional exits leave the drained outcomes
