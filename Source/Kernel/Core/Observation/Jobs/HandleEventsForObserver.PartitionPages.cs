@@ -14,6 +14,14 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// </content>
 public partial class HandleEventsForObserver
 {
+    static ulong GetSettlingPosition(ObserverSubscriberResult result, EventSequenceNumber lastHandled, AppendedEvent[] events) => result.State switch
+    {
+        ObserverSubscriberState.Failed when result.FailedAt.IsActualValue && result.FailedPartition is not null => result.FailedAt.Value,
+        ObserverSubscriberState.Failed => FailedDelivery.Position(lastHandled, events).Value,
+        ObserverSubscriberState.Disconnected => events[0].Context.SequenceNumber.Value,
+        _ => lastHandled.IsActualValue ? lastHandled.Value : ulong.MaxValue
+    };
+
     async Task<(JobStepResult? Result, EventSequenceNumber LastSuccessfullyHandledEventSequenceNumber)> HandlePartitionPage(
         HandleEventsForObserverState currentState,
         AppendedEvent[] events,
@@ -98,14 +106,6 @@ public partial class HandleEventsForObserver
 
         return (null, lastSuccessfullyHandledEventSequenceNumber);
     }
-
-    static ulong GetSettlingPosition(ObserverSubscriberResult result, EventSequenceNumber lastHandled, AppendedEvent[] events) => result.State switch
-    {
-        ObserverSubscriberState.Failed when result.FailedAt.IsActualValue && result.FailedPartition is not null => result.FailedAt.Value,
-        ObserverSubscriberState.Failed => FailedDelivery.Position(lastHandled, events).Value,
-        ObserverSubscriberState.Disconnected => events[0].Context.SequenceNumber.Value,
-        _ => lastHandled.IsActualValue ? lastHandled.Value : ulong.MaxValue
-    };
 
     async Task<Catch<(ObserverPageResult Result, ObserverPartitionBatch[] Batches), OneOf.Types.None>> TryHandlePartitionPage(
         List<ObserverPartitionBatch> batches,
