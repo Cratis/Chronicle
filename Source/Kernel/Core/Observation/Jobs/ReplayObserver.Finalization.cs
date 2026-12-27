@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -37,6 +38,18 @@ public partial class ReplayObserver
     Exception? _lastFinalizationFailure;
     ReplayCouldNotBeEnded? _hold;
 
+    /// <summary>
+    /// Gets a value indicating whether the job had no steps, so it completes without having begun the replay on any silo.
+    /// </summary>
+    /// <remarks>
+    /// Only a reducer that replays a step per partition can have no steps, when no partition has any of its events. Its read
+    /// model is still rebuilt, as an empty one: what an earlier definition or replay left in it does not fit an observer that
+    /// continues from the first event.
+    /// </remarks>
+    bool NeverBeganReplay => Request.ObserverType == ObserverType.Reducer &&
+        State.Progress.TotalSteps == 0 &&
+        !State.StatusChanges.Any(change => change.Status is JobStatus.StartingSteps or JobStatus.Running);
+
     static bool MayTryAgain(int attempt, long started) =>
         attempt < MaximumFinalizationAttempts && Stopwatch.GetElapsedTime(started) < _finalizationBudget;
 
@@ -46,6 +59,13 @@ public partial class ReplayObserver
         if (!ReleasesAbandonedReplayAtRetainedCursor)
         {
             return await EndReactorReplay(promote);
+        }
+
+        if (promote && NeverBeganReplay)
+        {
+            // Nothing is promoted yet, so if this fails the job fails and the observer's watchdog starts a new replay.
+            await OnBeforeStartingJobSteps();
+            _gauge.Release();
         }
 
         var started = Stopwatch.GetTimestamp();
