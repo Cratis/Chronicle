@@ -4,6 +4,7 @@
 using System.Net;
 using System.Reflection;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Sinks;
 using MongoDB.Bson;

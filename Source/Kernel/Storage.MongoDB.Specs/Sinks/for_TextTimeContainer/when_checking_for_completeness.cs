@@ -17,5 +17,5 @@ public class when_checking_for_completeness : Specification
     [Fact] void should_refuse_the_index_without_the_validator() => Check(TimeOfDayFormat.Date, _marked).ShouldBeOfExactType<IncompleteTextTimeContainer>();
 
     static Exception Check(TimeOfDayFormat format, BsonDocument[] indexes) =>
-        Catch.Exception(() => TextTimeContainer.ThrowIfIncomplete("things", format, indexes));
+        Catch.Exception(() => TextTimeContainer.ThrowIfIncomplete("things", format, indexes))!;
 }
