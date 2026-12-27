@@ -31,6 +31,9 @@ public class a_sink_choosing_its_time_mode : sink_collections_over_a_substituted
     protected readonly Key _secondKey = new("second", ArrayIndexers.NoIndexers);
     internal SinkTimeModes _modes;
 
+    /// <summary>Gets whether the fixture should invalidate its known format after a refusal, as the factory does.</summary>
+    protected virtual bool ObserveRefusals => false;
+
     void Establish()
     {
         var readModel = new ReadModelDefinition(
@@ -60,6 +63,10 @@ public class a_sink_choosing_its_time_mode : sink_collections_over_a_substituted
             var expando = new ExpandoObjectConverter(formats, format);
             var converter = new MongoDBConverter(expando, formats, readModel, NullLogger<MongoDBConverter>.Instance, format);
             ISinkWrites writes = format == TimeOfDayFormat.Text ? new TextTimeSinkWrites() : UnfencedSinkWrites.Instance;
+            if (ObserveRefusals)
+            {
+                writes = new RefusalObservingSinkWrites(writes, _ => _collections.ForgetFormat());
+            }
             var changesets = new ChangesetConverter(readModel, converter, _collections, expando, NullLogger<ChangesetConverter>.Instance, writes);
             return new(converter, expando, changesets, writes);
         }
