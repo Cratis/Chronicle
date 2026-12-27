@@ -361,6 +361,7 @@ public partial class Observer(
         // re-persist the old cursor after the resetter wipes storage. This uses the same seal as observer removal,
         // without deleting any persisted definition here.
         _removed = true;
+        ClearCatchUpSkips();
         ReleaseGauge();
         DeactivateOnIdle();
     }
@@ -490,6 +491,7 @@ public partial class Observer(
             // The deletion can commit and then throw. Seal this activation before attempting it so neither
             // callbacks nor deactivation can recreate the record. Reactivation consults authoritative storage.
             _removed = true;
+            ClearCatchUpSkips();
             _stateWritingSuspended = true;
             ReleaseGauge();
             try
@@ -660,6 +662,8 @@ public partial class Observer(
         SupersedeRecoveryAfterQuarantine();
         var wasHeldByClient = IsHeldByClient;
         _subscription = ObserverSubscription.Unsubscribed;
+        // Pausing is not discarding: a reconnect can resume a job that already left these keys out.
+        if (_settlingCatchUpSkips.Count == 0 && !_catchUpSkips.Values.Any(_ => _.HandedOut || _.CarriedFrom is not null)) ClearCatchUpSkips();
         InvalidateLagGauge();
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
@@ -1276,6 +1280,7 @@ public partial class Observer(
         ReleaseOwedWake();
         _isPreparingCatchup = false;
         NotePreparationEnded();
+        ClearCatchUpSkips();
         _catchupRecoveryAttempts = 0;
         _subscription = ObserverSubscription.Unsubscribed;
         InvalidateLagGauge();

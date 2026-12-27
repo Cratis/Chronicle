@@ -48,6 +48,7 @@ public partial class Observer
         SupersedeRecoveryAfterQuarantine();
         _webhookRetirement = retirement;
         _alertDisposition = AlertDisposition.Retired;
+        ClearCatchUpSkips();
         ChangeAlertState();
         await WriteStateAsync();
         ScheduleAlertReportTurn();

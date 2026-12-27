@@ -27,7 +27,7 @@ public partial class Observer
     /// <summary>
     /// The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
     /// </summary>
-    (EventSequenceNumber From, EventSequenceNumber Through)? _lastCatchUpCoverage;
+    (EventSequenceNumber From, EventSequenceNumber Through, HashSet<Key> ExcludedPartitions)? _lastCatchUpCoverage;
 
     /// <summary>
     /// Gets whether the held-back ledger is persisted; a mixed-release cluster keeps today's memory-only ledger (#4583).
@@ -44,7 +44,8 @@ public partial class Observer
         {
             // The queue does not await this notice, so it can arrive after the spill's own catch-up round already read the range.
             // Rewinding then would start a second reader for events that round delivered.
-            if (_lastCatchUpCoverage is { } coverage && coverage.From <= delivery.First && coverage.Through >= delivery.Last) continue;
+            if (_lastCatchUpCoverage is { } coverage && coverage.From <= delivery.First && coverage.Through >= delivery.Last &&
+                !coverage.ExcludedPartitions.Contains(delivery.Partition)) continue;
 
             // At or beyond the cursor, the observer-wide catch-up that follows every spill reads the range itself; a partition job
             // as well would deliver it twice. Only a range the cursor already passed needs a repair of its own.
@@ -220,7 +221,7 @@ public partial class Observer
                 continue;
             }
 
-            if (State.InFlightPartitions.Contains(partition) || MissedDeliveryAlreadyOwned(partition)) continue;
+            if (State.InFlightPartitions.Contains(partition) || HasCatchUpSkip(partition) || MissedDeliveryAlreadyOwned(partition)) continue;
 
             // Reserved before anything is awaited, so exactly one path owns the partition's repair.
             _repairingMissedDeliveries.Add(partition);

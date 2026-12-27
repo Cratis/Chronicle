@@ -448,6 +448,7 @@ public partial class Observer
             if (!IsRetired)
             {
                 _alertDisposition = AlertDisposition.Retired;
+                ClearCatchUpSkips();
                 ChangeAlertState();
             }
 

@@ -15,9 +15,31 @@ public partial class Observer
     CatchUpSkipRound? _catchUpSkipRound;
     bool _recordingCatchUpSkips;
 
-    void BeginRecordingCatchUpSkips(EventSequenceNumber from)
+    CatchUpSkipRound BeginRecordingCatchUpSkips(EventSequenceNumber from)
     {
-        // A superseded handover must not settle the new walk's keys. Return its detached work before stamping the new round.
+        CarryCatchUpSkips();
+        var round = new CatchUpSkipRound(from);
+        _catchUpSkipRound = round;
+        _recordingCatchUpSkips = true;
+        foreach (var failure in Failures.Partitions)
+        {
+            _catchUpSkips.TryAdd(failure.Partition, new(null, null, false));
+        }
+
+        return round;
+    }
+
+    void AbandonCatchUpSkipRound(CatchUpSkipRound? round)
+    {
+        if (round is null || !ReferenceEquals(round, _catchUpSkipRound)) return;
+        CarryCatchUpSkips();
+        _catchUpSkipRound = null;
+        _recordingCatchUpSkips = false;
+    }
+
+    void CarryCatchUpSkips()
+    {
+        // A superseded handover must not settle the new walk's keys. Return its detached work first.
         foreach (var (partition, unsettledFrom) in _settlingCatchUpSkips)
         {
             _catchUpSkips.Add(partition, new(unsettledFrom, null, false));
@@ -30,14 +52,24 @@ public partial class Observer
             if (unsettledFrom is null) _catchUpSkips.Remove(partition);
             else _catchUpSkips[partition] = new(unsettledFrom, null, false);
         }
-
-        _catchUpSkipRound = new(from);
-        _recordingCatchUpSkips = true;
-        foreach (var failure in Failures.Partitions)
-        {
-            _catchUpSkips.TryAdd(failure.Partition, new(null, null, false));
-        }
     }
+
+    /// <summary>
+    /// Forgets skipped events when the observer is taken out of use or the events will be read from the beginning.
+    /// </summary>
+    internal void ClearCatchUpSkips()
+    {
+        _catchUpSkips.Clear();
+        _settlingCatchUpSkips.Clear();
+        _catchUpSkipRound = null;
+        _recordingCatchUpSkips = false;
+    }
+
+    bool HasCatchUpSkip(Key partition) => _settlingCatchUpSkips.ContainsKey(partition) ||
+        (_catchUpSkips.TryGetValue(partition, out var skip) && (skip.HandedOut || skip.CarriedFrom is not null));
+
+    HashSet<Key> CatchUpCoverageExclusions() =>
+        [.. _catchUpSkips.Where(_ => _.Value.HandedOut || _.Value.CarriedFrom is not null).Select(_ => _.Key), .. _settlingCatchUpSkips.Keys];
 
     /// <summary>
     /// Remembers stored failures handed out while catch-up is preparing or running.
@@ -121,7 +153,7 @@ public partial class Observer
                 if (!first.IsActualValue || first > through) return true;
                 starting = true;
                 var result = await TryStartCatchupJob(partition, from);
-                if (result.TryGetResult(out var started)) return started;
+                if (result is bool started) return started;
                 messages = ["Could not start catch-up for a partition skipped by the catch-up walk"];
             }
             else
@@ -137,7 +169,12 @@ public partial class Observer
         }
 
         if (!ReferenceEquals(round, _catchUpSkipRound) || (!starting && CatchUpSkipHasOwner(partition))) return true;
-        if (starting) ReleaseCatchUpHold(partition);
+        if (!IsObserverLive() || _isFastForwarding) return false;
+        if (starting)
+        {
+            if (Failures.IsFailed(partition) || State.ReplayingPartitions.Contains(partition)) return true;
+            ReleaseCatchUpHold(partition);
+        }
         await PartitionFailed(partition, from, messages, stackTrace);
         await DrainCatchUpPartitionReplay(partition, from);
         return true;
