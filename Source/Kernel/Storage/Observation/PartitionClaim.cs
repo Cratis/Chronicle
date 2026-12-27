@@ -18,4 +18,11 @@ namespace Cratis.Chronicle.Storage.Observation;
 /// <param name="PendingWork">The pending partition work.</param>
 [GenerateSerializer]
 [Alias("Cratis.Chronicle.Storage.Observation.PartitionClaim")]
-public record PartitionClaim([Id(0)] Key Partition, [Id(1)] ClaimHolderKind Holder, [Id(2)] JobId? Job, [Id(3)] ClaimEpoch Epoch, [Id(4)] EventSequenceNumber ResumePosition, [Id(5)] IReadOnlyList<PendingPartitionWork> PendingWork);
+public record PartitionClaim([Id(0)] Key Partition, [Id(1)] ClaimHolderKind Holder, [Id(2)] JobId? Job, [Id(3)] ClaimEpoch Epoch, [Id(4)] EventSequenceNumber ResumePosition, [Id(5)] IReadOnlyList<PendingPartitionWork> PendingWork)
+{
+    /// <summary>
+    /// Gets when the partition can be rebuilt after taking its replay claim away from a missing job.
+    /// </summary>
+    [Id(6)]
+    public DateTimeOffset? WaitsUntil { get; init; }
+}

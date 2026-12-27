@@ -220,8 +220,8 @@ public partial class Observer
     /// runs before this one: then the retry, which rebuilds the read model from every event, stands in for both.
     /// </remarks>
     bool HasWaitedLongEnoughForStart(Key partition, ReplayHold start) =>
-        _replaysOfLostCatchUps.TryGetValue(partition, out var replay) && !replay.Refused &&
-        _clock.GetElapsedTime(start.WaitingSince) >= _longestWaitForReplayStart;
+        (start.TookClaimAway || (_replaysOfLostCatchUps.TryGetValue(partition, out var replay) && !replay.Refused)) &&
+        _clock.GetElapsedTime(start.WaitingSince) >= start.WaitDuration;
 
     /// <summary>
     /// Gives the hold of a replay a new claim, so that a job of the start that gave no answer can no longer run or store anything.
@@ -235,10 +235,9 @@ public partial class Observer
     /// </remarks>
     async Task TakeClaimFromLateStart(Key partition, ReplayHold start)
     {
-        IReadOnlyDictionary<Key, ulong?> epochs;
         try
         {
-            epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
+            await TryTakeClaimForReplayWait(partition);
         }
         catch
         {
@@ -250,15 +249,59 @@ public partial class Observer
 
             throw;
         }
+    }
 
-        if (epochs[partition] is { } epoch && HoldsReplay(partition, epoch))
+    async Task BeginOwnerlessReplayWait(Key partition)
+    {
+        try
         {
-            _unconfirmedReplayStarts[partition] = new(epoch) { WaitingSince = _clock.GetTimestamp(), Reported = true, TookClaimAway = true };
+            if (await TryTakeClaimForReplayWait(partition)) return;
+        }
+        catch
+        {
+            // The grant may have changed the epoch in memory without storing it.
+            RepairOwnerlessReplayLater(partition, PartitionReplayEpoch(partition)?.Value);
+            throw;
+        }
+
+        KeepOwnerlessReplayHoldForNow(partition, PartitionReplayEpoch(partition)?.Value, "ClaimNotStored");
+    }
+
+    async Task<bool> TryTakeClaimForReplayWait(Key partition)
+    {
+        var until = _clock.GetUtcNow() + _longestWaitForReplayStart;
+        var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition(), until);
+        if (epochs[partition] is not { } epoch || !HoldsReplay(partition, epoch)) return false;
+
+        _unconfirmedReplayStarts[partition] = new(epoch) { WaitingSince = _clock.GetTimestamp(), Reported = true, TookClaimAway = true };
+        logger.WaitingToRebuildAfterMissingReplayJob(partition, until);
+        return true;
+    }
+
+    // Convert the stored deadline into an elapsed-time wait once per activation. A clock change must not extend it.
+    void RestoreOwnerlessReplayWaits()
+    {
+        if (!_claimsTrusted) return;
+
+        var now = _clock.GetUtcNow();
+        var timestamp = _clock.GetTimestamp();
+        foreach (var claim in State.PartitionClaims ?? [])
+        {
+            if (claim is not { Holder: ClaimHolderKind.PartitionReplay, WaitsUntil: { } until } || !HoldsReplay(claim.Partition, claim.Epoch.Value)) continue;
+
+            var remaining = until - now;
+            _unconfirmedReplayStarts[claim.Partition] = new(claim.Epoch.Value)
+            {
+                WaitingSince = timestamp,
+                WaitDuration = remaining > _longestWaitForReplayStart ? _longestWaitForReplayStart : remaining,
+                Reported = true,
+                TookClaimAway = true
+            };
         }
     }
 
     /// <summary>
-    /// Checks whether a partition is held without the claim of the replay start that gave no answer.
+    /// Checks whether a partition is held after taking the claim away from the missing replay job.
     /// </summary>
     /// <param name="partition">The partition.</param>
     /// <returns>True during that wait, false otherwise.</returns>

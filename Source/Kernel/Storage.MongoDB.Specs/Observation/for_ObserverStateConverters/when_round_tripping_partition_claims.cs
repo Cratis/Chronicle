@@ -20,7 +20,7 @@ public class when_round_tripping_partition_claims : Specification
         PartitionClaims =
         [
             new("partition", ClaimHolderKind.PartitionCatchUp, null, new(3), 42, []),
-            new("other", ClaimHolderKind.PartitionReplay, new(Guid.NewGuid()), new(6), 47, [])
+            new("other", ClaimHolderKind.PartitionReplay, new(Guid.NewGuid()), new(6), 47, []) { WaitsUntil = new(2026, 1, 1, 0, 5, 0, TimeSpan.Zero) }
         ],
         ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, new(Guid.NewGuid()), new(7), 50, []),
         OwnershipRevision = new(7)
@@ -29,10 +29,14 @@ public class when_round_tripping_partition_claims : Specification
     void Because()
     {
         var document = _state.ToMongoDB().ToBsonDocument();
+        var claimsElement = BsonClassMap.LookupClassMap(typeof(ObserverState)).GetMemberMap(nameof(ObserverState.PartitionClaims)).ElementName;
+        var waitElement = BsonClassMap.LookupClassMap(typeof(PartitionClaim)).GetMemberMap(nameof(PartitionClaim.WaitsUntil)).ElementName;
+        document[claimsElement].AsBsonArray[0].AsBsonDocument.Remove(waitElement);
         _result = BsonSerializer.Deserialize<ObserverState>(document).ToKernel();
         _legacy = BsonSerializer.Deserialize<ObserverState>((KernelObserverState.Empty with { Identifier = "legacy" }).ToMongoDB().ToBsonDocument()).ToKernel();
     }
 
+    [Fact] void should_keep_the_wait_and_read_a_claim_without_the_field() => _result.PartitionClaims.Select(_ => _.WaitsUntil).ShouldEqual(_state.PartitionClaims.Select(_ => _.WaitsUntil));
     [Fact] void should_keep_both_partitions() => _result.PartitionClaims.Select(claim => claim.Partition).ShouldEqual(_state.PartitionClaims.Select(claim => claim.Partition));
     [Fact] void should_keep_the_kinds() => _result.PartitionClaims.Select(claim => claim.Holder).ShouldEqual(_state.PartitionClaims.Select(claim => claim.Holder));
     [Fact] void should_keep_null_and_non_null_jobs() => _result.PartitionClaims.Select(claim => claim.Job).ShouldEqual(_state.PartitionClaims.Select(claim => claim.Job));

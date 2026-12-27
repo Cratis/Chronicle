@@ -18,7 +18,7 @@ public class with_partition_claims : given.an_observer_state_storage
         PartitionClaims =
         [
             new("partition", ClaimHolderKind.PartitionCatchUp, null, new(3), 42, []),
-            new("other", ClaimHolderKind.PartitionReplay, new(Guid.NewGuid()), new(6), 47, [])
+            new("other", ClaimHolderKind.PartitionReplay, new(Guid.NewGuid()), new(6), 47, []) { WaitsUntil = new(2026, 1, 1, 0, 5, 0, TimeSpan.Zero) }
         ],
         ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, new(Guid.NewGuid()), new(7), 50, []),
         OwnershipRevision = new(7)
@@ -32,6 +32,7 @@ public class with_partition_claims : given.an_observer_state_storage
         _legacy = await _storage.Get("legacy");
     }
 
+    [Fact] void should_keep_waits_and_claims_without_waits() => _saved.PartitionClaims.Select(_ => _.WaitsUntil).ShouldEqual(_state.PartitionClaims.Select(_ => _.WaitsUntil));
     [Fact] void should_keep_partitions() => _saved.PartitionClaims.Select(claim => claim.Partition).ShouldEqual(_state.PartitionClaims.Select(claim => claim.Partition));
     [Fact] void should_keep_kinds() => _saved.PartitionClaims.Select(claim => claim.Holder).ShouldEqual(_state.PartitionClaims.Select(claim => claim.Holder));
     [Fact] void should_keep_null_and_non_null_jobs() => _saved.PartitionClaims.Select(claim => claim.Job).ShouldEqual(_state.PartitionClaims.Select(claim => claim.Job));

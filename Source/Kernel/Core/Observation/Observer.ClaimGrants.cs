@@ -45,7 +45,10 @@ public partial class Observer : IObserverOwnershipClaims
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitionsBeforeStart(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition)
+    public Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitionsBeforeStart(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition) =>
+        GrantPartitionsBeforeStart(partitions, holder, resumePosition, null);
+
+    async Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitionsBeforeStart(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition, DateTimeOffset? waitsUntil)
     {
         var keys = partitions.ToArray();
         var set = holder == ClaimHolderKind.PartitionReplay ? State.ReplayingPartitions : State.CatchingUpPartitions;
@@ -64,7 +67,7 @@ public partial class Observer : IObserverOwnershipClaims
             ClaimEpoch? epoch = null;
             GuardShadowClaims(() =>
             {
-                ReportShadowDivergences(_shadowClaims.Grant(partition, holder, null, resumePosition));
+                ReportShadowDivergences(_shadowClaims.Grant(partition, holder, null, resumePosition, waitsUntil));
                 epoch = _shadowClaims.ClaimFor(partition)?.Epoch;
             });
             return (new ObserverJobScope(holder, partition), epoch);
