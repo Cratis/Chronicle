@@ -18,7 +18,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Changesets;
 /// <param name="eventStore">The name of the event store.</param>
 /// <param name="namespace">The name of the namespace.</param>
 /// <param name="database">The <see cref="IDatabase"/> to use for storage operations.</param>
-public class ChangesetStorage(EventStoreName eventStore, EventStoreNamespaceName @namespace, IDatabase database) : IChangesetStorage
+/// <param name="enabled">Whether changesets are stored. Beginning a replay removes those already stored either way.</param>
+public class ChangesetStorage(EventStoreName eventStore, EventStoreNamespaceName @namespace, IDatabase database, bool enabled = true) : IChangesetStorage
 {
     /// <inheritdoc/>
     public async Task BeginReplay(ReadModelContainerName readModel)
@@ -42,6 +43,8 @@ public class ChangesetStorage(EventStoreName eventStore, EventStoreNamespaceName
         CorrelationId correlationId,
         IChangeset<AppendedEvent, ExpandoObject> changeset)
     {
+        if (!enabled) return;
+
         await using var scope = await database.Namespace(eventStore, @namespace);
         var entity = ChangesetConverters.ToSql(readModel, readModelKey, eventType, sequenceNumber, correlationId, changeset);
         await scope.DbContext.Changesets.AddAsync(entity);
