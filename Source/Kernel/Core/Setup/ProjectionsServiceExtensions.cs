@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Projections.Generations.Enablement;
 using Cratis.Chronicle.Generations.Admission;
 using Cratis.Chronicle.Generations.Enablement;
 using Cratis.Chronicle.Projections;
+using Cratis.Chronicle.ReadModels;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -36,6 +37,9 @@ public static class ProjectionsServiceExtensions
         siloBuilder.Services.TryAddTransient<ILegacyMaterializations, LegacyMaterializations>();
         siloBuilder.AddGrainService<ProjectionsService>();
         siloBuilder.ConfigureServices(_ => _.AddSingleton<IProjectionsServiceClient, ProjectionsServiceClient>());
+        siloBuilder.Services.TryAddSingleton<IProjectionsServiceOnSilo, ProjectionsServiceOnSilo>();
+        siloBuilder.Services.TryAddSingleton<IReadModelAnnouncer, ReadModelAnnouncer>();
+        siloBuilder.Services.TryAddSingleton<IAnnouncedReadModels, AnnouncedReadModels>();
 
         // Based on https://devblogs.microsoft.com/dotnet/building-resilient-cloud-services-with-dotnet-8/#custom-resilience-pipeline-and-dynamic-reloads
         siloBuilder.Services.Configure<ResilientProjectionsServiceOptions>(

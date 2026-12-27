@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.Federation.given;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
@@ -13,6 +14,7 @@ using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
+using Microsoft.Extensions.Logging;
 using Orleans.TestKit;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModelsManager.given;
@@ -26,9 +28,11 @@ public class a_read_models_manager : Specification
     protected INamespaces _namespacesGrain;
     protected IProjectionPipelineManager _projectionPipelines;
     protected ISinkChangeReplays _sinkChangeReplays;
+    protected IReadModelAnnouncer _announcer;
     protected IReadModelSinkProvenance _provenance;
     protected IReadModelDefinitionsStorage _readModelsStorage;
     protected INamespaceStorage _namespacesStorage;
+    protected readonly CapturingLogger<ReadModelsManager> _logger = new();
 
     protected static readonly EventStoreName _eventStore = "some-event-store";
 
@@ -66,12 +70,16 @@ public class a_read_models_manager : Specification
         _sinkChangeReplays.Request(Arg.Any<EventStoreName>(), Arg.Any<ReadModelIdentifier>())
             .Returns(call => new SinkChangeReplay(call.ArgAt<EventStoreName>(0), call.ArgAt<ReadModelIdentifier>(1), []));
         _silo.AddService(_sinkChangeReplays);
+        _announcer = Substitute.For<IReadModelAnnouncer>();
+        _announcer.Announce(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<ReadModelIdentifier>>()).Returns([]);
+        _silo.AddService(_announcer);
+        _silo.AddService<ILogger<ReadModelsManager>>(_logger);
 
         _silo.StorageManager.GetStorage<ReadModelsManagerState>(typeof(ReadModelsManager).FullName!).State = new() { ReadModels = PersistedDefinitions };
         _manager = await _silo.CreateGrainAsync<ReadModelsManager>(_eventStore.Value);
     }
 
-    protected static ProjectionDefinition ProjectionTargeting(ProjectionId identifier, ReadModelIdentifier readModel) => new(
+    protected internal static ProjectionDefinition ProjectionTargeting(ProjectionId identifier, ReadModelIdentifier readModel) => new(
         ProjectionOwner.Client,
         Concepts.EventSequences.EventSequenceId.Log,
         identifier,

@@ -11,6 +11,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Observation.Placement;
 using Cratis.Chronicle.Projections;
+using Cratis.Chronicle.ReadModels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Orleans.Providers;
@@ -34,6 +35,7 @@ namespace Cratis.Chronicle.Observation.Reducers.Clients;
 /// <param name="options">The telemetry configuration.</param>
 /// <param name="configurationProvider">The <see cref="IConfigurationForObserverProvider"/> holding the kernel's page maximums, read for every delivery.</param>
 /// <param name="storage">The <see cref="Storage.IStorage"/>, for finding out whether production's reducer handled what a rehearsal saw.</param>
+/// <param name="announcedReadModels">The <see cref="IAnnouncedReadModels"/> telling when the read model's definition changed; only the refresh interval does when omitted.</param>
 [ConnectedObserverPlacement]
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.Reducers)]
 public partial class ReducerObserverSubscriber(
@@ -43,7 +45,8 @@ public partial class ReducerObserverSubscriber(
     TimeProvider? timeProvider = null,
     IOptions<ChronicleOptions>? options = null,
     IConfigurationForObserverProvider? configurationProvider = null,
-    Storage.IStorage? storage = null) : Grain<ReducerDefinition>, IReducerObserverSubscriber, IReducerPageObserverSubscriber
+    Storage.IStorage? storage = null,
+    IAnnouncedReadModels? announcedReadModels = null) : Grain<ReducerDefinition>, IReducerObserverSubscriber, IReducerPageObserverSubscriber
 {
     /// <summary>
     /// How long a built pipeline - and the sink it resolved the target read model's definition to - is
@@ -69,6 +72,7 @@ public partial class ReducerObserverSubscriber(
     IReducerPipeline? _pipeline;
     IProjectionChangesetNotifier _changesetNotifier = default!;
     DateTimeOffset _pipelineBuiltAt = DateTimeOffset.MinValue;
+    long _comparedAnnouncement;
 
     /// <summary>
     /// Gets the limit on warnings about impossible observations.
@@ -316,7 +320,27 @@ public partial class ReducerObserverSubscriber(
         {
             await HandlePipeline();
         }
+
+        await FollowAnnouncedReadModel();
         return true;
+    }
+
+    /// <summary>
+    /// Rebuilds the pipeline when this server was told that the read model's definition is another than the one the pipeline was
+    /// built from. Compared once per announcement, and noted only after the rebuild, so a failed rebuild is tried again.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    async Task FollowAnnouncedReadModel()
+    {
+        if (announcedReadModels is null || !announcedReadModels.TryGet(_key.EventStore, State.ReadModel, out var announcement, out var definition)) return;
+        if (announcement == _comparedAnnouncement) return;
+
+        if (!ReadModelDefinitions.AreEqual(_pipeline?.ReadModel, definition))
+        {
+            await HandlePipeline();
+        }
+
+        _comparedAnnouncement = announcement;
     }
 
     ReducerDelegate CreateReducerDelegate(ReducerContext reduction, ConnectedClient client, ObserverSubscriberContext context, TaskCompletionSource<ObserverSubscriberResult> completion) =>

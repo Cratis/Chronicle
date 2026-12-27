@@ -25,6 +25,7 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="projectionPipelines"><see cref="IProjectionPipelineManager"/> for managing projection pipelines.</param>
 /// <param name="watchGates"><see cref="IProjectionWatchGates"/> that tell whether a projection is watched.</param>
 /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
+/// <param name="announcedReadModels">The <see cref="IAnnouncedReadModels"/> of this server; nothing is announced when omitted.</param>
 [ImplicitChannelSubscription]
 public class ProjectionsService(
     GrainId grainId,
@@ -33,12 +34,16 @@ public class ProjectionsService(
     IEngineProjectionsManager projections,
     IProjectionPipelineManager projectionPipelines,
     IProjectionWatchGates watchGates,
-    ILoggerFactory loggerFactory) : GrainService(grainId, silo, loggerFactory), IProjectionsService
+    ILoggerFactory loggerFactory,
+    IAnnouncedReadModels? announcedReadModels = null) : GrainService(grainId, silo, loggerFactory), IProjectionsService
 {
     /// <inheritdoc/>
     public async Task<Result<ProjectionRegistrationError>> Register(EventStoreName eventStore, IEnumerable<ProjectionDefinition> definitions)
     {
         var definitionList = definitions.ToList();
+
+        // Taken before the definitions are read, so an overlapping registration that read older ones never replaces newer ones.
+        var ticket = announcedReadModels?.Begin() ?? 0;
         var readModelDefinitions = await grainFactory.GetReadModelsManager(eventStore).GetDefinitions();
         var namespaces = grainFactory.GetGrain<INamespaces>(eventStore);
         var allNamespaces = (await namespaces.GetAll()).ToList();
@@ -48,6 +53,7 @@ public class ProjectionsService(
             : definitionList;
 
         EvictProjectionPipelines(eventStore, registeredDefinitions, allNamespaces);
+        announcedReadModels?.Set(ticket, eventStore, readModelDefinitions);
         return result;
     }
 

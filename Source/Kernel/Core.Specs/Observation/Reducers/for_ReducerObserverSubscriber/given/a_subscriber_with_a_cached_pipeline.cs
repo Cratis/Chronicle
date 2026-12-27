@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Observation.given;
 using Cratis.Chronicle.Projections;
+using Cratis.Chronicle.ReadModels;
 using Microsoft.Extensions.Logging;
 using Orleans.Core;
 using Orleans.TestKit;
@@ -27,6 +28,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
     protected DeliveryClock _clock;
     protected TestKitSilo _silo;
     protected IConfigurationForObserverProvider _configuration;
+    protected readonly AnnouncedReadModels _announced = new();
     protected readonly ObserverSubscriberKey _key = new("the-reducer", "the-store", "the-namespace", EventSequenceId.Log, "the-partition", string.Empty);
 
     async Task Establish()
@@ -49,6 +51,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
             return callCount == 1 ? _firstPipeline : _secondPipeline;
         });
         silo.AddService(_pipelineFactory);
+        silo.AddService<IAnnouncedReadModels>(_announced);
 
         _mediator = Substitute.For<IReducerMediator>();
         _mediator.When(_ => _.OnNext(

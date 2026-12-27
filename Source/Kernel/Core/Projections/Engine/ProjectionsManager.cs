@@ -247,13 +247,21 @@ public partial class ProjectionsManager(
             ? EventStoreNamespaceName.NotSet
             : @namespace;
         await provenance.EnsureReadable(eventStore, sinkNamespace, readModel);
-        if (TryGet(eventStore, @namespace, id, out var current) && current.DefinitionFingerprint == fingerprint) return current;
+        var readModelFingerprint = ReadModelFingerprintFor(readModel);
+        if (_registrations.TryGetValue((eventStore, id), out var registered) &&
+            registered.Matches(fingerprint, readModelFingerprint) &&
+            TryGet(eventStore, @namespace, id, out var current) &&
+            current.DefinitionFingerprint == fingerprint)
+        {
+            return current;
+        }
+
         var projection = await projectionFactory.Create(eventStore, @namespace, definition, readModel);
         lock (_publication)
         {
             if (revision != _evictionRevision) return projection;
-            if (_registrations.TryGetValue((eventStore, id), out var previous) && previous.Fingerprint != fingerprint) _cache.Remove(eventStore, id);
-            _registrations[(eventStore, id)] = new(definition, fingerprint, ReadModelFingerprintFor(readModel));
+            if (_registrations.TryGetValue((eventStore, id), out var previous) && !previous.Matches(fingerprint, readModelFingerprint)) _cache.Remove(eventStore, id);
+            _registrations[(eventStore, id)] = new(definition, fingerprint, readModelFingerprint);
             _cache.Store(eventStore, @namespace, id, projection);
         }
 

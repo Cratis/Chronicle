@@ -143,7 +143,7 @@ public partial class ProjectionPipelineManager(
         var sinkNamespace = projection.Graph is null && projection.Scope == ProjectionScope.Global ? EventStoreNamespaceName.NotSet : @namespace;
         await EnsureProvenance(eventStore, sinkNamespace, projection);
         var key = KeyHelper.Combine(eventStore, @namespace, projection.Identifier);
-        if (_pipelines.TryGetValue(key, out var pipeline) && pipeline.Fingerprint == projection.DefinitionFingerprint)
+        if (_pipelines.TryGetValue(key, out var pipeline) && pipeline.IsFor(projection))
         {
             return pipeline.Pipeline;
         }
@@ -202,7 +202,7 @@ public partial class ProjectionPipelineManager(
         MaterializationGenerationCapabilities.ThrowIfCannotBuild(projection, generation);
         await EnsureProvenance(eventStore, @namespace, projection);
         var key = GenerationKey(eventStore, @namespace, generation);
-        if (_pipelines.TryGetValue(key, out var pipeline) && pipeline.Fingerprint == projection.DefinitionFingerprint)
+        if (_pipelines.TryGetValue(key, out var pipeline) && pipeline.IsFor(projection))
         {
             return pipeline.Pipeline;
         }

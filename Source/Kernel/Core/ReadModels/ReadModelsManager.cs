@@ -29,16 +29,18 @@ namespace Cratis.Chronicle.ReadModels;
 /// <param name="sinkConfigurations">The <see cref="ISinkConfigurations"/> a named sink must be known to; none configured when omitted.</param>
 /// <param name="sinkChangeReplays">The <see cref="ISinkChangeReplays"/> rebuilding a read model moved to another sink; no rebuild when omitted.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>
-/// <param name="logger">Optional logger for existing replay container collisions.</param>
+/// <param name="logger">Optional logger for existing replay container collisions and for servers that do not answer an announcement.</param>
+/// <param name="announcer">The <see cref="IReadModelAnnouncer"/> telling every server about a changed definition; only this server knows it when omitted.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ReadModelsManager)]
-public class ReadModelsManager(
+public partial class ReadModelsManager(
     IProjectionPipelineManager projectionPipelines,
     IStorage storage,
     IReadModelSinkProvenance provenance,
     ISinkConfigurations? sinkConfigurations = null,
     ISinkChangeReplays? sinkChangeReplays = null,
     IRegistrationTelemetry? telemetry = null,
-    ILogger<ReadModelsManager>? logger = null) : Grain<ReadModelsManagerState>, IReadModelsManager
+    ILogger<ReadModelsManager>? logger = null,
+    IReadModelAnnouncer? announcer = null) : Grain<ReadModelsManagerState>, IReadModelsManager
 {
     readonly ILogger<ReadModelsManager> _logger = logger ?? NullLogger<ReadModelsManager>.Instance;
     readonly ISinkConfigurations _sinkConfigurations = sinkConfigurations ?? DefaultSinkConfigurations.Instance;
@@ -77,6 +79,9 @@ public class ReadModelsManager(
         }
 
         if (batch.Length == 0 || _completed.Count == 0) return false;
+
+        // A change some server has not answered yet is announced again by the next registration, so let it through.
+        if (batch.Any(_ => _pendingAnnouncements.ContainsKey(_.Identifier))) return false;
 
         var eventStore = (EventStoreName)this.GetPrimaryKeyString();
         var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
@@ -178,12 +183,14 @@ public class ReadModelsManager(
 
         if (!definitions.Any())
         {
+            await AnnouncePending(TimeSpan.Zero);
             return false;
         }
 
         using var applying = RegistrationTelemetry.StartPhase(registrationTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Applying);
         var readModels = State.ReadModels.ToList();
         var modified = new List<ReadModelDefinition>();
+        var changed = new List<ReadModelIdentifier>();
         var sinkChanges = new List<ReadModelIdentifier>();
         foreach (var definition in definitions)
         {
@@ -201,6 +208,7 @@ public class ReadModelsManager(
                 _pendingEvictions.Add(definition.Identifier);
                 if (ReadModelDefinitions.AreEqual(existing, definition)) continue;
                 readModels.Remove(existing);
+                changed.Add(definition.Identifier);
             }
 
             readModels.Add(definition);
@@ -211,19 +219,25 @@ public class ReadModelsManager(
         // before the new sink is stored: a crash before the store leaves the old sink stored, so the next registration finds the
         // change again and records the same replays once more - recording is idempotent - and a crash after it leaves them recorded.
         // The new sink is never stored without its replays. They cannot run yet: the pipelines read the sink from the read model
-        // grains, which only learn the new definition below.
-        var sinkChangeReplaysToStart = new List<SinkChangeReplay>();
+        // grains, which only learn the new definition below, and other servers hold pipelines for the old sink until they are told.
+        var replays = new Dictionary<ReadModelIdentifier, SinkChangeReplay>();
         foreach (var identifier in sinkChanges)
         {
             if (sinkChangeReplays is not null)
             {
-                sinkChangeReplaysToStart.Add(await sinkChangeReplays.Request(this.GetPrimaryKeyString(), identifier));
+                replays[identifier] = await sinkChangeReplays.Request(this.GetPrimaryKeyString(), identifier);
             }
         }
 
         if (modified.Count > 0)
         {
             await Persist(readModels, modified);
+            foreach (var identifier in changed)
+            {
+                NoteChange(identifier, replays.GetValueOrDefault(identifier));
+            }
+
+            WatchPendingAnnouncements();
         }
 
         foreach (var definition in definitions)
@@ -238,11 +252,9 @@ public class ReadModelsManager(
             _pendingEvictions.Remove(identifier);
         }
 
-        // Now the read model grains know the new sink and the pipelines bound to the old one are gone, the recorded replays run.
-        foreach (var replay in sinkChangeReplaysToStart)
-        {
-            await sinkChangeReplays!.Start(replay);
-        }
+        // Now the read model grains know the new sink and this server's pipelines bound to the old one are gone. The recorded
+        // replays run once every other server has dropped its own as well: a replay handled there would fill the old sink.
+        await AnnounceApplied(definitions);
 
         foreach (var definition in definitions)
         {
