@@ -38,7 +38,6 @@ public class and_the_state_save_times_out : given.a_new_client_observer
         _error = await Catch.Exception(() => subscribing.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System));
     }
 
-    // The save stays unconfirmed until every fact has run.
     void Destroy() => _release.TrySetResult();
 
     [Fact] void should_report_that_the_save_outcome_is_unknown() => _error.ShouldBeOfExactType<ObserverStateSaveOutcomeUnknown>();
