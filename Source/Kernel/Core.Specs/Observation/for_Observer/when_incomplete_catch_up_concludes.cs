@@ -145,8 +145,9 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
     [Fact]
     public async Task should_leave_the_cursor_unchanged_and_allow_a_retry_after_a_read_error()
     {
-        _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(_ =>
-            Task.FromException<Catch<JobStateWithLastHandledEvent, JobStorageError>>(new InvalidOperationException()), _ => Task.FromResult(Incomplete(new IncompletePartition(partition, 10UL, 10UL))));
+        _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(
+            _ => Task.FromException<Catch<JobStateWithLastHandledEvent, JobStorageError>>(new InvalidOperationException()),
+            _ => Task.FromResult(Incomplete(new IncompletePartition(partition, 10UL, 10UL))));
 
         var error = await Cratis.Specifications.Catch.Exception(() => _observer.CaughtUp(_job, 12UL, EventSequenceNumber.Unavailable));
         error.ShouldBeOfExactType<InvalidOperationException>();
