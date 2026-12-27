@@ -224,7 +224,7 @@ public record AppendedEvent(
             }
         }
 
-        var released = await EventSequenceQuerying.ReleaseCompliance(appendedEvents, storage, eventStore, eventCompliance);
+        var released = await EventSequenceQuerying.ReleaseCompliance(appendedEvents, storage, eventStore, eventCompliance, normalizeForClient: true);
         return released.ToApi(jsonSerializerOptions);
     }
 

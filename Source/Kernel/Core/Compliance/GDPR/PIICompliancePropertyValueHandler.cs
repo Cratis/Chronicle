@@ -138,7 +138,11 @@ public class PIICompliancePropertyValueHandler(
 
     /// <inheritdoc/>
     public async Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
-        (await ReleaseValue(value, encrypted => ReleaseEncrypted((eventStore, eventStoreNamespace, identifier), encrypted, true), () => Task.FromResult(false))).Value;
+        (await ReleaseReportingBlankedValue(eventStore, eventStoreNamespace, identifier, value)).Value;
+
+    /// <inheritdoc/>
+    public Task<(JsonNode Value, bool Blanked)> ReleaseReportingBlankedValue(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
+        ReleaseValue(value, encrypted => ReleaseEncrypted((eventStore, eventStoreNamespace, identifier), encrypted, true), () => Task.FromResult(true));
 
     static async Task<JsonNode?> PreserveUnwrapFailure(Func<Task<JsonNode?>> release)
     {
