@@ -29,6 +29,7 @@ internal static class ClosesStreamConstraintDefinitionExtensions
         if (definition.EventStreamIdFrom is not null)
         {
             if (!definition.Dimensions.HasFlag(ClosedStreamDimensions.EventStreamId)) return false;
+            if (context.WasBlanked(definition.EventStreamIdFrom)) return false;
             var value = new PropertyPath(definition.EventStreamIdFrom).GetValue(context.Content, ArrayIndexers.NoIndexers)?.ToString();
             if (string.IsNullOrEmpty(value)) return false;
             streamId = value;

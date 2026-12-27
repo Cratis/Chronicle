@@ -24,6 +24,11 @@ public class faultable_observer_state_storage : IStorage<ObserverState>, IStorag
     /// </summary>
     public ObserverState? Persisted { get; private set; }
 
+    /// <summary>
+    /// Gets or sets what looks at the state of every write before it succeeds or fails.
+    /// </summary>
+    public Action<ObserverState>? Writing { get; set; }
+
     public void FailNextWriteOf(ObserverRunningState runningState, Exception failure)
     {
         _failNextWriteOf = runningState;
@@ -40,6 +45,7 @@ public class faultable_observer_state_storage : IStorage<ObserverState>, IStorag
 
     public Task WriteStateAsync()
     {
+        Writing?.Invoke(State);
         if (_failNextWrite is { } failure)
         {
             _failNextWrite = null;

@@ -2,11 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reactive.Linq;
-using System.Text.Json;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
@@ -49,7 +49,7 @@ internal sealed class MaterializedReadModels(
             schema,
             instances);
 
-        var instancesAsJson = releasedInstances.Select(instance => JsonSerializer.Serialize(instance.WithoutInitializationState(schema))).ToList();
+        var instancesAsJson = releasedInstances.Select(instance => ReleasedClientValues.Serialize(instance.WithoutInitializationState(schema), schema)).ToList();
         binding.Lease.Check();
         return new()
         {
@@ -97,7 +97,7 @@ internal sealed class MaterializedReadModels(
                             state.schema,
                             instances);
 
-                        var instancesAsJson = releasedInstances.Select(instance => JsonSerializer.Serialize(instance.WithoutInitializationState(state.schema))).ToList();
+                        var instancesAsJson = releasedInstances.Select(instance => ReleasedClientValues.Serialize(instance.WithoutInitializationState(state.schema), state.schema)).ToList();
                         try
                         {
                             var (_, totalCount) = await state.binding.GetInstances(state.skip, request.PageSize);

@@ -10,7 +10,11 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Reducers.Clients;
+using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Schemas.for_JsonSchemaMetadataManager;
+using Cratis.Chronicle.Schemas.for_JsonSchemaMetadataManager.given;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.ReadModels;
 
 namespace Cratis.Chronicle.Services.ReadModels.for_ReadModels.when_getting_instance_by_key;
@@ -18,8 +22,9 @@ namespace Cratis.Chronicle.Services.ReadModels.for_ReadModels.when_getting_insta
 public class and_read_model_is_from_reducer : given.all_dependencies
 {
     GetInstanceByKeyResponse _result = null!;
+    JsonElement _deliveredContent;
 
-    void Establish()
+    async Task Establish()
     {
         _readModelDefinition = _readModelDefinition with
         {
@@ -31,7 +36,15 @@ public class and_read_model_is_from_reducer : given.all_dependencies
         var observer = Substitute.For<IObserver>();
         _grainFactory.GetGrain<IObserver>(Arg.Any<string>()).Returns(observer);
 
-        var reducerEventType = new EventType("my-event", 1);
+        var reducerEventType = ClientReleaseFixture.Type;
+        var schema = when_releasing_values_for_the_client.SchemaFor(typeof(Registered));
+        when_releasing_values_for_the_client.Mark(schema.Properties["reference"]);
+        var fixture = new ClientReleaseFixture(schema);
+        _service = CreateService(Substitute.For<IReadModelSinkProvenance>(), fixture.Compliance);
+        var types = Substitute.For<IEventTypesStorage>();
+        _eventStoreStorage.EventTypes.Returns(types);
+        types.GetFor(Arg.Any<IEnumerable<EventType>>()).Returns([fixture.Registration]);
+        types.GetDefinition(reducerEventType.Id).Returns(new EventTypeDefinition(reducerEventType.Id, EventTypeOwner.Client, false, [new(reducerEventType.Generation, schema)], []));
         observer.GetSubscription().Returns(new ObserverSubscription(
             "my-reducer",
             new ObserverKey("my-reducer", "test-store", "test-namespace", "event-log"),
@@ -44,9 +57,8 @@ public class and_read_model_is_from_reducer : given.all_dependencies
         var eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
         var cursor = Substitute.For<IEventCursor>();
         cursor.MoveNext().Returns(true, false);
-        cursor.Current.Returns([
-            new AppendedEvent(EventContext.EmptyWithEventSourceId("read-model-key") with { SequenceNumber = 42 }, new ExpandoObject())
-        ]);
+        var stored = await fixture.Store(new() { ["reference"] = Guid.NewGuid() }, "read-model-key", 42, erased: true);
+        cursor.Current.Returns([stored]);
         eventSequenceStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: "read-model-key", eventTypes: Arg.Any<IEnumerable<EventType>>())
             .Returns(cursor);
         _namespaceStorage.GetEventSequence("event-log").Returns(eventSequenceStorage);
@@ -65,6 +77,8 @@ public class and_read_model_is_from_reducer : given.all_dependencies
                 Arg.Any<TaskCompletionSource<ReducerSubscriberResult>>()))
             .Do(call =>
             {
+                var operation = call.Arg<ReduceOperation>();
+                _deliveredContent = JsonSerializer.SerializeToElement(operation.Events.Single().Content);
                 var state = new ExpandoObject();
                 ((IDictionary<string, object?>)state)["name"] = "FromReducer";
                 var tcs = call.Arg<TaskCompletionSource<ReducerSubscriberResult>>();
@@ -93,7 +107,10 @@ public class and_read_model_is_from_reducer : given.all_dependencies
         ReadModelKey = "read-model-key"
     });
 
+    [Fact] void should_deliver_a_readable_reference() => _deliveredContent.GetProperty("reference").GetGuid().ShouldEqual(Guid.Empty);
     [Fact] void should_return_reduced_read_model_json() => JsonSerializer.Deserialize<JsonElement>(_result.ReadModel).GetProperty("name").GetString().ShouldEqual("FromReducer");
     [Fact] void should_return_processed_event_count() => _result.ProjectedEventsCount.ShouldEqual(1UL);
     [Fact] void should_return_last_handled_sequence_number() => _result.LastHandledEventSequenceNumber.ShouldEqual(42UL);
+
+    public record Registered(Guid Reference);
 }

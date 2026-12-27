@@ -531,7 +531,7 @@ public class BranchMerger(
                     scopes[context.EventSourceId] = Expect(expected[context.EventSourceId]);
                 }
 
-                var released = await content.Release(@event);
+                var (released, _) = await content.Release(@event);
                 var schema = await schemas.FindStoredSchemaFor(context.EventType);
                 events.Add(new EventToAppend(
                     context.EventSourceType,

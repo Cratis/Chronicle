@@ -15,6 +15,7 @@ using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
@@ -48,6 +49,7 @@ namespace Cratis.Chronicle.Services.ReadModels;
 /// <param name="jsonSerializerOptions">The JSON serializer options.</param>
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
 /// <param name="provenance">The database provenance coordinator.</param>
+/// <param name="eventCompliance">Releases the stored events before sending them to a client reducer.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>
 internal sealed class ReadModels(
     IGrainFactory grainFactory,
@@ -62,6 +64,7 @@ internal sealed class ReadModels(
     JsonSerializerOptions jsonSerializerOptions,
     INamespaceCasing namespaceCasing,
     IReadModelSinkProvenance provenance,
+    IEventCompliance eventCompliance,
     IRegistrationTelemetry? telemetry = null) : IReadModels
 {
     /// <summary>
@@ -250,7 +253,7 @@ internal sealed class ReadModels(
             schema,
             instances);
 
-        var instancesAsJson = releasedInstances.Select(instance => JsonSerializer.Serialize(instance.WithoutInitializationState(schema))).ToList();
+        var instancesAsJson = releasedInstances.Select(instance => ReleasedClientValues.Serialize(instance.WithoutInitializationState(schema), schema)).ToList();
         binding.Lease.Check();
         return new()
         {
@@ -343,7 +346,7 @@ internal sealed class ReadModels(
 
             return new GetInstanceByKeyResponse
             {
-                ReadModel = releasedReadModel.ToJsonString(jsonSerializerOptions),
+                ReadModel = ReleasedClientValues.Normalize(releasedReadModel, immediateSchema).ToJsonString(jsonSerializerOptions),
                 ProjectedEventsCount = (ulong)result.ProjectedEventsCount,
                 LastHandledEventSequenceNumber = result.LastHandledEventSequenceNumber,
                 StreamScoped = streamScoped
@@ -386,7 +389,7 @@ internal sealed class ReadModels(
 
         return new GetInstanceByKeyResponse
         {
-            ReadModel = expandoObjectConverter.ToJsonObject(decrypted, readModelSchema).ToJsonString(jsonSerializerOptions),
+            ReadModel = ReleasedClientValues.Normalize(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema), readModelSchema).ToJsonString(jsonSerializerOptions),
             ProjectedEventsCount = (ulong)reducerEvents.Count,
             LastHandledEventSequenceNumber = reduceResult.ObserverResult.LastSuccessfulObservation
         };
@@ -461,7 +464,7 @@ internal sealed class ReadModels(
                     readModelSchema,
                     reduceResult.ReadModelState);
 
-                reducedReadModels.Add(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema).ToJsonString(jsonSerializerOptions));
+                reducedReadModels.Add(ReleasedClientValues.Normalize(expandoObjectConverter.ToJsonObject(decrypted, readModelSchema), readModelSchema).ToJsonString(jsonSerializerOptions));
             }
 
             return new GetAllInstancesResponse
@@ -617,7 +620,7 @@ internal sealed class ReadModels(
                 {
                     Namespace = namespaceName,
                     ModelKey = readModelKey,
-                    ReadModel = decrypted.ToJsonString(jsonSerializerOptions),
+                    ReadModel = ReleasedClientValues.Normalize(decrypted, schema).ToJsonString(jsonSerializerOptions),
                     Removed = change.ChangeType == Concepts.ReadModels.ReadModelChangeType.Removed,
                     ChangeType = change.ChangeType switch
                     {
@@ -725,7 +728,7 @@ internal sealed class ReadModels(
 
         return new GetInstanceByKeyResponse
         {
-            ReadModel = jsonObject.ToJsonString(jsonSerializerOptions),
+            ReadModel = ReleasedClientValues.Normalize(jsonObject, schema).ToJsonString(jsonSerializerOptions),
             ProjectedEventsCount = 0,
             LastHandledEventSequenceNumber = instance.GetLastHandledEventSequenceNumber()
         };
@@ -755,7 +758,7 @@ internal sealed class ReadModels(
             jsonObject[WellKnownProperties.LastHandledEventSequenceNumber] = JsonValue.Create(lastHandled.Value);
         }
 
-        return jsonObject.ToJsonString(jsonSerializerOptions);
+        return ReleasedClientValues.Normalize(jsonObject, schema).ToJsonString(jsonSerializerOptions);
     }
 
     async Task<Concepts.ReadModels.ReadModelDefinition> WaitForReadModelDefinition(IReadModel readModel, ReadModelIdentifier readModelIdentifier, CancellationToken cancellationToken)
@@ -837,16 +840,20 @@ internal sealed class ReadModels(
         string eventStoreName,
         string namespaceName,
         Key partition,
-        IEnumerable<AppendedEvent> events,
+        IReadOnlyList<AppendedEvent> events,
         ExpandoObject? initialState)
     {
+        var eventTypes = storage.GetEventStore(eventStoreName).EventTypes;
+        var schemas = new Dictionary<EventType, Concepts.EventTypes.EventTypeSchema>();
+        await eventTypes.EnsureSchemasFor(schemas, events);
+        var released = await eventCompliance.ReleaseForExternalObserver(events, schemas);
         var tcs = new TaskCompletionSource<ReducerSubscriberResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         reducerMediator.OnNext(
             reducerId,
             connectionId,
             eventStoreName,
             namespaceName,
-            new ReduceOperation(partition, events, initialState),
+            new ReduceOperation(partition, released, initialState),
             tcs);
 
         var reduceResult = await tcs.Task;
