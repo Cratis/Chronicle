@@ -64,6 +64,10 @@ public class ClusterStorage(
     public Task<IEnumerable<EventStoreName>> GetEventStores() => GetEventStores(CancellationToken.None);
 
     /// <inheritdoc/>
+    public Task<NamespaceDatabaseComparison> CompareNamespaceDatabases(EventStoreName first, EventStoreName second, EventStoreNamespaceName @namespace) =>
+        NamespaceDatabases.Compare(database, first, second, @namespace);
+
+    /// <inheritdoc/>
     public async Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName)
     {
         var stores = (await GetEventStores()).Concat(await DiscoverEventStores(CancellationToken.None));

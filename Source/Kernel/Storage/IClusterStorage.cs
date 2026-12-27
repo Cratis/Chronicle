@@ -18,6 +18,14 @@ public interface IClusterStorage : Generations.IGenerationFloorDiscovery
     /// <returns>Collection of <see cref="EventStoreName"/>.</returns>
     Task<IEnumerable<EventStoreName>> GetEventStores();
 
+    /// <summary>Compares the physical databases opened by two event store names in one namespace, without provisioning either.</summary>
+    /// <param name="first">The first event store name.</param>
+    /// <param name="second">The second event store name.</param>
+    /// <param name="namespace">The namespace in both event stores.</param>
+    /// <returns>Whether the databases are the same, different, or cannot be identified with certainty.</returns>
+    Task<NamespaceDatabaseComparison> CompareNamespaceDatabases(EventStoreName first, EventStoreName second, EventStoreNamespaceName @namespace) =>
+        Task.FromResult(NamespaceDatabaseComparison.Unknown);
+
     /// <summary>Verifies exclusive ownership of the physical rehearsal database.</summary>
     /// <param name="eventStore">The rehearsal's event store.</param>
     /// <param name="namespace">The scoped rehearsal namespace.</param>

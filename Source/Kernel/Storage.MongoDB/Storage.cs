@@ -76,6 +76,10 @@ public class Storage(
     }
 
     /// <inheritdoc/>
+    public Task<NamespaceDatabaseComparison> CompareNamespaceDatabases(EventStoreName first, EventStoreName second, EventStoreNamespaceName @namespace) =>
+        NamespaceDatabases.Compare(database, first, second, @namespace);
+
+    /// <inheritdoc/>
     public async Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
         await RehearsalDatabaseOwnership.Verify(database, options.Value, await GetEventStores(), eventStore, @namespace, databaseName);
 

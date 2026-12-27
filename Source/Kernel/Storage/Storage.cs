@@ -56,6 +56,10 @@ public class Storage(
     public async Task<IEnumerable<EventStoreName>> GetEventStores() => (await clusterStorage.GetEventStores()).Where(IsListed);
 
     /// <inheritdoc/>
+    public Task<NamespaceDatabaseComparison> CompareNamespaceDatabases(EventStoreName first, EventStoreName second, EventStoreNamespaceName @namespace) =>
+        clusterStorage.CompareNamespaceDatabases(first, second, @namespace);
+
+    /// <inheritdoc/>
     public Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
         clusterStorage.VerifyRehearsalDatabaseOwnership(eventStore, @namespace, databaseName);
 
