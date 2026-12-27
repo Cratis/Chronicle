@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -56,31 +57,14 @@ public partial class HandleEventsForPartition
     {
         if (options?.Value.ReadModels.GuardSinkWritesOnWatermark == false || sinkProvenance is null) return null;
 
-        var isReducer = subscription.SubscriberType.IsAssignableTo(typeof(IReducerObserverSubscriber));
-
         var observer = currentState.ObserverKey;
         var eventStore = storage.GetEventStore(observer.EventStore);
-        ReadModelDefinition readModel;
-        var scope = ProjectionScope.Namespaced;
-        string? fingerprint = null;
-        if (isReducer)
-        {
-            if (!await eventStore.Reducers.Has(observer.ObserverId.Value)) return null;
-            var definition = await eventStore.Reducers.Get(observer.ObserverId.Value);
-            readModel = await _grainFactory.GetGrain<IReadModel>(new ReadModelGrainKey(definition.ReadModel, observer.EventStore)).GetDefinition();
-        }
-        else
-        {
-            if (projectionFactory is null || !await eventStore.Projections.Has(observer.ObserverId)) return null;
-            var definition = await eventStore.Projections.Get(observer.ObserverId);
-            readModel = await _grainFactory.GetGrain<IReadModel>(new ReadModelGrainKey(definition.ReadModel, observer.EventStore)).GetDefinition();
-            var projection = await projectionFactory.Create(observer.EventStore, observer.Namespace, definition, readModel);
-            if (!projection.IsEventSourceKeyed || projection.SupportsFencedGlobalWrites || projection.Graph is not null) return null;
-            scope = projection.Scope;
-            fingerprint = projection.DefinitionFingerprint;
-            readModel = projection.ReadModel;
-        }
+        var target = subscription.SubscriberType.IsAssignableTo(typeof(IReducerObserverSubscriber))
+            ? await ResolveReducerTarget(observer, eventStore)
+            : await ResolveProjectionTarget(observer, eventStore);
+        if (target is not { } resolved) return null;
 
+        var (readModel, scope, fingerprint) = resolved;
         var sinkNamespace = scope == ProjectionScope.Global ? EventStoreNamespaceName.NotSet : observer.Namespace;
         await sinkProvenance.EnsureReadable(observer.EventStore, sinkNamespace, readModel);
         var sink = await eventStore.GetNamespace(sinkNamespace).Sinks.GetFor(readModel);
@@ -92,4 +76,25 @@ public partial class HandleEventsForPartition
             _ => new(null, null)
         };
     }
+
+    async Task<(ReadModelDefinition ReadModel, ProjectionScope Scope, string? Fingerprint)?> ResolveReducerTarget(ObserverKey observer, IEventStoreStorage eventStore)
+    {
+        if (!await eventStore.Reducers.Has(observer.ObserverId.Value)) return null;
+        var definition = await eventStore.Reducers.Get(observer.ObserverId.Value);
+        return (await GetReadModel(definition.ReadModel, observer), ProjectionScope.Namespaced, null);
+    }
+
+    async Task<(ReadModelDefinition ReadModel, ProjectionScope Scope, string? Fingerprint)?> ResolveProjectionTarget(ObserverKey observer, IEventStoreStorage eventStore)
+    {
+        if (projectionFactory is null || !await eventStore.Projections.Has(observer.ObserverId)) return null;
+        var definition = await eventStore.Projections.Get(observer.ObserverId);
+        var readModel = await GetReadModel(definition.ReadModel, observer);
+        var projection = await projectionFactory.Create(observer.EventStore, observer.Namespace, definition, readModel);
+        return projection.IsEventSourceKeyed && !projection.SupportsFencedGlobalWrites && projection.Graph is null
+            ? (projection.ReadModel, projection.Scope, projection.DefinitionFingerprint)
+            : null;
+    }
+
+    Task<ReadModelDefinition> GetReadModel(ReadModelIdentifier identifier, ObserverKey observer) =>
+        _grainFactory.GetGrain<IReadModel>(new ReadModelGrainKey(identifier, observer.EventStore)).GetDefinition();
 }
