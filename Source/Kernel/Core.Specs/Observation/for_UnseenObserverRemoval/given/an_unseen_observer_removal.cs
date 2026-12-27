@@ -11,6 +11,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Imports.for_Import.given;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.InMemory.Observation.Reducers;
 using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Metrics;
@@ -33,6 +34,8 @@ public abstract class an_unseen_observer_removal : Specification
     protected readonly Dictionary<string, IObserver> _grains = [];
     protected readonly Dictionary<EventStoreNamespaceName, Storage.InMemory.Observation.ObserverStateStorage> _states = [];
     protected readonly List<string> _removed = [];
+    protected readonly ReducerDefinitionsStorage _reducerDefinitions = new();
+    protected readonly IObserverRemover _remover = Substitute.For<IObserverRemover>();
     protected UnseenObserverRemoval _removal;
     protected ObserverRemovalResult _removalResult = ObserverRemovalResult.Removed;
     protected int _removeCalls;
@@ -71,6 +74,7 @@ public abstract class an_unseen_observer_removal : Specification
         var eventStoreStorage = Substitute.For<IEventStoreStorage>();
         eventStoreStorage.Namespaces.Returns(namespaces);
         eventStoreStorage.Observers.Returns(observerDefinitions);
+        eventStoreStorage.Reducers.Returns(_reducerDefinitions);
         foreach (var (name, namespaceStorage) in _namespaceStorages)
         {
             eventStoreStorage.GetNamespace(name).Returns(namespaceStorage);
@@ -85,8 +89,7 @@ public abstract class an_unseen_observer_removal : Specification
         _grainFactory.GetGrain<IObserver>(Arg.Any<string>(), Arg.Any<string?>()).Returns(call => _grains[call.ArgAt<string>(0)]);
         _grainFactory.GetGrain<IJobsManager>(0, Arg.Any<string?>()).Returns(jobsManager);
 
-        var remover = Substitute.For<IObserverRemover>();
-        remover.Remove(Arg.Any<EventStoreName>(), Arg.Any<ObserverId>(), Arg.Any<EventSequenceId>()).Returns(async call =>
+        _remover.RemoveUnseen(Arg.Any<EventStoreName>(), Arg.Any<ObserverId>(), Arg.Any<EventSequenceId>()).Returns(async call =>
         {
             _removeCalls++;
             if (_removalGate is not null)
@@ -105,7 +108,7 @@ public abstract class an_unseen_observer_removal : Specification
         _removal = new(
             storage,
             _grainFactory,
-            remover,
+            _remover,
             Options.Create(Configuration),
             NullLogger<UnseenObserverRemoval>.Instance,
             Substitute.For<IMeter<UnseenObserverRemoval>>(),

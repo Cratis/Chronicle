@@ -252,6 +252,7 @@ public sealed class ClientReducerSubscription(
                         filters: definition.Filters,
                         generationDelivery: definition.GenerationDelivery);
                 }
+                await RestoreMissingDefinition(definition);
                 await RecordObserver();
             }
             catch (ObserverServedByAnotherTransport)
@@ -383,12 +384,23 @@ public sealed class ClientReducerSubscription(
                     filters: definition.Filters);
             }
 
+            await RestoreMissingDefinition(definition);
             await RecordObserver();
             _subscribed = true;
         }
         catch (ObserverServedByAnotherTransport)
         {
             WaitForWebhook();
+        }
+    }
+
+    async Task RestoreMissingDefinition(ReducerDefinition definition)
+    {
+        // Explicit removal can delete the shared definition as this connection subscribes.
+        var reducers = storage.GetEventStore(observerKey.EventStore).Reducers;
+        if (!await reducers.Has(definition.Identifier))
+        {
+            await reducers.Save(definition);
         }
     }
 
