@@ -323,12 +323,6 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "The client {ConnectionId} that was superseded by a later registration is no longer connected. Dropping its registration.")]
     internal static partial void SupersededClientDisconnected(this ILogger<Observer> logger, ConnectionId connectionId);
 
-    [LoggerMessage(LogLevel.Information, "The client {ConnectionId} that was superseded by a later registration is connected but no longer observes. Dropping its registration.")]
-    internal static partial void SupersededClientStoppedObserving(this ILogger<Observer> logger, ConnectionId connectionId);
-
-    [LoggerMessage(LogLevel.Warning, "Could not ask whether the client {ConnectionId} still observes. It is taken to observe.")]
-    internal static partial void AskingWhetherClientStoppedObservingFailed(this ILogger<Observer> logger, Exception exception, ConnectionId connectionId);
-
     [LoggerMessage(LogLevel.Debug, "Client {ConnectionId} disconnected; subscribed to {SubscribedConnectionIds}: {Outcome}")]
     internal static partial void ClientDisconnectedFromObserver(this ILogger<Observer> logger, ConnectionId connectionId, string subscribedConnectionIds, string outcome);
 
