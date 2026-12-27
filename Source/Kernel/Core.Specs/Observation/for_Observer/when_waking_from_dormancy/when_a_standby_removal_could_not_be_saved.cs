@@ -27,7 +27,7 @@ public class when_a_standby_removal_could_not_be_saved : given.a_dormant_client_
     async Task Because()
     {
         await Wake();
-        _connectedClients.HasStoppedObserving(_client.ConnectionId, Arg.Any<ObserverKey>()).Returns(true);
+        _observerStreams.HasStoppedObserving(_client.ConnectionId, Arg.Any<ObserverKey>()).Returns(true);
         _faultable.FailNextWrite(new InvalidOperationException());
         _error = await Catch.Exception(() => _observer.UnsubscribeIfMatchesClient(_client.ConnectionId));
         _recordedAfterFailure = (_faultable.Persisted!.DurableSubscription!.Standbys ?? []).Select(standby => standby.ConnectionId).ToArray();

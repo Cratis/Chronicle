@@ -12,7 +12,7 @@ public class when_a_recorded_client_still_observes : given.a_dormant_client_obse
 
     async Task Because()
     {
-        _connectedClients.HasStoppedObserving(_client.ConnectionId, Arg.Any<ObserverKey>()).Returns(false);
+        _observerStreams.HasStoppedObserving(_client.ConnectionId, Arg.Any<ObserverKey>()).Returns(false);
         await Wake();
         await FinishWake();
     }

@@ -12,7 +12,7 @@ public class when_asking_whether_a_client_observes_fails : given.a_dormant_clien
 
     async Task Because()
     {
-        _connectedClients.HasStoppedObserving(_client.ConnectionId, Arg.Any<ObserverKey>()).Returns(Task.FromException<bool>(new TimeoutException()));
+        _observerStreams.HasStoppedObserving(_client.ConnectionId, Arg.Any<ObserverKey>()).Returns(Task.FromException<bool>(new TimeoutException()));
         await Wake();
         await FinishWake();
     }

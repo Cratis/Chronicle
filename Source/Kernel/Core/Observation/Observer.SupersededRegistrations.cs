@@ -272,11 +272,15 @@ public partial class Observer
     }
 
     /// <summary>
-    /// Asks the silo holding a client's stream whether it has ended while the client stayed connected.
+    /// Asks whether a client's stream for this observer has ended while the client stayed connected.
     /// </summary>
     /// <param name="silo">The <see cref="SiloAddress"/> the client was subscribed from.</param>
     /// <param name="connectionId">The connection of the client.</param>
-    /// <returns>True only when the silo says so. A cluster that cannot all answer, or a question that fails, says false.</returns>
+    /// <returns>True only when every active silo says so. A cluster that cannot all answer, or a question that fails, says false.</returns>
+    /// <remarks>
+    /// The recorded silo is asked first, so a client that still observes there costs one call. It is not proof on its own:
+    /// a replacement stream of the connection can be on another silo without having been recorded.
+    /// </remarks>
     async Task<bool> HasStoppedObserving(SiloAddress silo, ConnectionId connectionId)
     {
         if (!StoppedObservingFloor.IsReached(clusterReleases))
@@ -286,7 +290,21 @@ public partial class Observer
 
         try
         {
-            return await GrainFactory.GetConnectedClients(silo).HasStoppedObserving(connectionId, _observerKey);
+            if (!await GrainFactory.GetObserverStreams(silo).HasStoppedObserving(connectionId, _observerKey))
+            {
+                return false;
+            }
+
+            var hosts = await GrainFactory.GetGrain<IManagementGrain>(0).GetHosts(onlyActive: true);
+            foreach (var other in hosts.Keys.Where(other => !other.Equals(silo)))
+            {
+                if (!await GrainFactory.GetObserverStreams(other).HasStoppedObserving(connectionId, _observerKey))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
         catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
         {

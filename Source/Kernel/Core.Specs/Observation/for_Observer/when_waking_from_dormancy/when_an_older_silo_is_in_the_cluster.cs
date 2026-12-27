@@ -12,11 +12,11 @@ public class when_an_older_silo_is_in_the_cluster : given.a_dormant_client_obser
 
     async Task Because()
     {
-        _connectedClients.HasStoppedObserving(_client.ConnectionId, Arg.Any<ObserverKey>()).Returns(true);
+        _observerStreams.HasStoppedObserving(_client.ConnectionId, Arg.Any<ObserverKey>()).Returns(true);
         await Wake();
         await FinishWake();
     }
 
     [Fact] async Task should_hand_the_observer_to_the_client() => (await _observer.IsSubscribed()).ShouldBeTrue();
-    [Fact] void should_not_ask_whether_the_client_observes() => _connectedClients.DidNotReceive().HasStoppedObserving(Arg.Any<ConnectionId>(), Arg.Any<ObserverKey>());
+    [Fact] void should_not_ask_whether_the_client_observes() => _observerStreams.DidNotReceive().HasStoppedObserving(Arg.Any<ConnectionId>(), Arg.Any<ObserverKey>());
 }

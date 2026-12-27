@@ -89,10 +89,10 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
 
     /// <summary>
-    /// The first release whose client registry can tell whether a client stream for an observer has ended (#7287).
+    /// The first release where a silo can tell whether it holds a client stream for an observer (#7287).
     /// </summary>
     /// <remarks>
-    /// An earlier silo cannot answer, and the registry of an earlier silo is placed elsewhere for a newer call. The lowest
+    /// An earlier silo does not host <see cref="Clients.IObserverStreams"/>, so it cannot answer for its streams. The lowest
     /// prerelease of 19.278.0 is used, so that the prerelease images continuous integration builds before the release also reach it.
     /// </remarks>
     public static readonly SemanticVersion StoppedObserving = new(19, 278, 0, "0");

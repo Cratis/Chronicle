@@ -1,9 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-namespace Cratis.Chronicle.Clients.for_ConnectedClients.when_asking_whether_an_observer_was_left;
+namespace Cratis.Chronicle.Clients.for_ObserverStreams.when_asking_whether_a_client_stopped_observing;
 
-public class from_another_silo : given.a_registry_for_a_silo
+public class from_another_silo : given.the_streams_of_a_silo
 {
     bool _result;
 
