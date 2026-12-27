@@ -45,11 +45,11 @@ public class when_joining_in_a_large_container(context context) : MongoDBGiven<c
 
         async Task Because()
         {
+            TextWithContainerHint = await Measure("text, hint on the container index", ContainerName, IndexName);
+            TextWithJoinHint = await Measure("text, hint on a reserved join index", ContainerName, ReservedJoinIndex);
             DateWithoutIndex = await Measure("date, no index (today)", DateContainer, null);
             await CreateAuthorIndex(DateContainer, DeclaredIndex);
             DateWithDeclaredIndex = await Measure("date, declared index (today)", DateContainer, null);
-            TextWithContainerHint = await Measure("text, hint on the container index", ContainerName, IndexName);
-            TextWithJoinHint = await Measure("text, hint on a reserved join index", ContainerName, ReservedJoinIndex);
 
             JoinHintInDateContainer = await Catch.Exception(() => Container(DateContainer).UpdateManyAsync(
                 ByAuthor(1),

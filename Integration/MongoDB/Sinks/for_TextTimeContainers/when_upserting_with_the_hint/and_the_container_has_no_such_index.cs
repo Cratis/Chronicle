@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using context = Cratis.Chronicle.MongoDB.Integration.Sinks.for_TextTimeContainers.when_upserting_with_the_hint.and_the_container_has_no_such_index.context;
@@ -31,5 +32,8 @@ public class and_the_container_has_no_such_index(context context) : MongoDBGiven
     [Fact] void should_refuse_a_new_document() => Context.NewDocument.Message.ShouldContain("hint");
     [Fact] void should_refuse_an_existing_document() => Context.ExistingDocument.Message.ShouldContain("hint");
     [Fact] void should_refuse_a_bulk_write() => Context.Bulk.Message.ShouldContain("hint");
+    [Fact] void should_recognize_the_refused_new_document_as_a_missing_hint() => TimeFormatRefusal.IsMissingHint(Context.NewDocument).ShouldBeTrue();
+    [Fact] void should_recognize_the_refused_existing_document_as_a_missing_hint() => TimeFormatRefusal.IsMissingHint(Context.ExistingDocument).ShouldBeTrue();
+    [Fact] void should_recognize_the_refused_bulk_write_as_a_missing_hint() => TimeFormatRefusal.IsMissingHint(Context.Bulk).ShouldBeTrue();
     [Fact] void should_leave_the_documents_as_they_were() => Context.Documents.ShouldContainOnly(new BsonDocument { { "_id", "existing" }, { "at", "before" } });
 }
