@@ -88,8 +88,8 @@ public partial class Observer
         return candidate;
     }
 
-    bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
-        IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
+    bool PartitionHasPendingWork(Key partition, bool ignoreCatchUpHold = false) => Failures.IsFailed(partition) ||
+        (!ignoreCatchUpHold && IsHeldByCatchUp(partition)) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
     Storage.Observation.HeldBackPartition[]? HeldBackSnapshot()
     {

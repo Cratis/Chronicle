@@ -78,7 +78,7 @@ public partial class Observer
         // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
         var heldBeforeReading = IsHeldByCatchUp(partition);
         if (await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber)) await WriteStateAsync();
-        if (!IsPartitionProgressRun(subscription, run) || (!heldBeforeReading && PartitionHasPendingWork(partition))) return;
+        if (!IsPartitionProgressRun(subscription, run) || PartitionHasPendingWork(partition, heldBeforeReading)) return;
 
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.FailingPartitionRecovered(partition);
