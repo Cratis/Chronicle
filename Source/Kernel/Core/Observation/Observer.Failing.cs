@@ -73,6 +73,7 @@ public partial class Observer
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.FailingPartitionRecovered(partition);
         var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        RecordCatchUpSkipReach(partition, reach);
         if (!reach.IsActualValue && retryStart is { IsActualValue: true } start)
         {
             await StartCatchupJobFromRetryStart(partition, start);

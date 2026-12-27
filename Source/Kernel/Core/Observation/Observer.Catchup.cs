@@ -203,6 +203,7 @@ public partial class Observer
         ReleaseCatchUpHold(partition);
         HandleNewLastHandledEventForPartition(partition, lastHandledEventSequenceNumber);
         var through = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        RecordCatchUpSkipReach(partition, through);
         CompleteHeldBackDelivery(partition, through);
         if (!await DrainCatchUpPartitionReplay(partition, through.IsActualValue ? through.Next() : EventSequenceNumber.First))
         {
@@ -441,6 +442,7 @@ public partial class Observer
         RememberConcludedCatchUpJob(jobId);
         var epoch = _catchUpOwnershipEpoch;
         var subscription = _subscription;
+        var skipRound = _catchUpSkipRound;
         BeginCatchUpConclusion();
         bool? concluded;
         try
@@ -464,9 +466,13 @@ public partial class Observer
         _preparingCatchUpFrom = null;
         _preparingCatchUpHandedOver = true;
 
-        Skips.RoundConcluded(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+        var walkEnd = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        Skips.RoundConcluded(walkEnd);
         Skips.PreparationEnded();
+        var canSettleSkips = ReferenceEquals(skipRound, _catchUpSkipRound);
+        if (canSettleSkips) _recordingCatchUpSkips = false;
         await DrainCatchUpPartitionReplays();
+        if (canSettleSkips) await SettleCatchUpSkips(skipRound, walkEnd, lastScannedEventSequenceNumber.IsActualValue);
         QueueUnownedHeldBackDeliveries();
         await EvaluateAndRepairMissedDeliveries();
         Skips.ClearJobReported();
@@ -808,6 +814,7 @@ public partial class Observer
                 await CatchUpConclusionsApplied();
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
+                BeginRecordingCatchUpSkips(request.FromEventSequenceNumber);
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };
@@ -952,15 +959,18 @@ public partial class Observer
             });
     }
 
-    async Task StartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber)
+    async Task StartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber) =>
+        await TryStartCatchupJob(partition, nextEventSequenceNumber);
+
+    async Task<Result<bool, StartJobError>> TryStartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber)
     {
         // A replay may have taken the partition while the catch-up probe was awaiting storage.
-        if (State.ReplayingPartitions.Contains(partition)) return;
-        if (IsRetired || _removed || _isFastForwarding) return;
+        if (State.ReplayingPartitions.Contains(partition)) return false;
+        if (IsRetired || _removed || _isFastForwarding) return false;
         if (IsWithoutClient)
         {
             DeferringPartitionCatchUpWithoutClient(logger, partition);
-            return;
+            return false;
         }
 
         logger.StartingCatchUpForPartition(partition, nextEventSequenceNumber);
@@ -969,9 +979,10 @@ public partial class Observer
         // The hold and claim are persisted before the job starts, so admission finds the claim the job is stamped with.
         using var start = BeginPartitionJobStart();
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionCatchUp, nextEventSequenceNumber);
-        if (PartitionJobStartAbandoned()) return;
-        await _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
+        if (PartitionJobStartAbandoned()) return false;
+        var started = await _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
             new(_observerKey, Definition.Type, partition, nextEventSequenceNumber, Definition.EventTypes) { ReaderScope = ReaderScope, OwnershipEpoch = epochs[partition] });
+        return started.Match<Result<bool, StartJobError>>(_ => true, error => error);
     }
 
     bool PartitionJobStartAbandoned() => IsRetired || _removed || !_observerExists;
@@ -1064,31 +1075,32 @@ public partial class Observer
     /// registered event types, and a redacted event has none of them. Looking for more than the jobs read would start a
     /// job that reads nothing, which looks again and starts the next one, without end.
     /// </remarks>
-    async Task<Result<bool, GetSequenceNumberError>> NeedsCatchup(Key partition, EventSequenceNumber fromSequenceNumber)
+    async Task<Result<bool, GetSequenceNumberError>> NeedsCatchup(Key partition, EventSequenceNumber fromSequenceNumber) =>
+        (await NextEventForPartitionCatchUp(partition, fromSequenceNumber))
+            .Match<Result<bool, GetSequenceNumberError>>(number => number.IsActualValue, error => error);
+
+    async Task<Result<EventSequenceNumber, GetSequenceNumberError>> NextEventForPartitionCatchUp(Key partition, EventSequenceNumber fromSequenceNumber)
     {
         var next = await NextEventFrom(partition, fromSequenceNumber, _subscription.EventTypes);
-        if (!State.SubscribesToAllEvents || !next.TryGetResult(out var first) || !first.IsActualValue) return IsAnythingLeft(next);
+        if (!State.SubscribesToAllEvents || !next.TryGetResult(out var first) || !first.IsActualValue) return next;
 
         try
         {
             next = await NextEventFrom(partition, fromSequenceNumber, await GetEventTypes());
             if (next.TryGetError(out var error) && error != GetSequenceNumberError.NotFound) return error;
-            if (next.TryGetResult(out var firstOfKnownType) && firstOfKnownType == first) return true;
+            if (next.TryGetResult(out var firstOfKnownType) && firstOfKnownType == first) return first;
 
             // The first event is redacted, or its type was registered on another silo a moment ago and the list held here is
             // older. The job reads with the same list and would pass over that event, even when an event of a known type comes
             // after it. Reloading affects the whole event store, so it is kept for this case.
             storage.GetEventStore(_observerKey.EventStore).EventTypes.Invalidate(EventTypeId.Unknown);
-            return IsAnythingLeft(await NextEventFrom(partition, fromSequenceNumber, await GetEventTypes()));
+            return await NextEventFrom(partition, fromSequenceNumber, await GetEventTypes());
         }
         catch (Exception exception)
         {
             logger.CouldNotLookUpRegisteredEventsForPartitionCatchUp(exception, partition);
             return GetSequenceNumberError.StorageError;
         }
-
-        static Result<bool, GetSequenceNumberError> IsAnythingLeft(Result<EventSequenceNumber, GetSequenceNumberError> lookup) =>
-            lookup.Match<Result<bool, GetSequenceNumberError>>(number => number.IsActualValue, error => error);
     }
 
     Task<Result<EventSequenceNumber, GetSequenceNumberError>> NextEventFrom(Key partition, EventSequenceNumber fromSequenceNumber, IEnumerable<EventType> eventTypes) =>
