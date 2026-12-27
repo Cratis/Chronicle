@@ -50,7 +50,8 @@ A person works with a client they signed in to Direct from a browser.
 **May**
 
 - Read issues, journeys, gates and evidence.
-- File, comment on and label issues the person asked about.
+- File, comment on and label issues the person asked about, and set assignees on them with `direct_issue_update`.
+- Close or reopen an issue with `direct_issue_close` or `direct_issue_reopen` only when the person's own journey delivered it and Direct shows it published or exempted and verified or waived, or it is a verified duplicate or obsolete; comment the reason first. A merged pull request with the issue still open is expected.
 - Put a question in the person's Direct Inbox with `direct_question_ask` when it must outlive the conversation.
 - Answer a waiting question (`direct_question_answer`) or supply a gate explanation (`direct_gate_explain`), only with the answer or reason the person gave, because both are recorded as the person's own. A submitted explanation is not a pass; read `direct_gate_latest` for the outcome.
 - Ask Direct to start governed work with `direct_journey_start`, only when the person asks for that. When the request exceeds what the person may admit, nothing starts and the tool returns a link for an eligible person to approve.
@@ -59,4 +60,5 @@ A person works with a client they signed in to Direct from a browser.
 
 - Claim work. `direct_work_claim`, `direct_work_heartbeat`, `direct_work_release` and `direct_work_report` need a one-time proof or a live claim, which signing in does not provide. Seeing them listed is not an offer of work.
 - Deliver. The default for an implementation request is to hand the work to Direct: start the journey, or tell the person to start it in Direct. Make local edits only when the person explicitly wants them made in this session; then commit locally and hand the branch to the person without fetching, pushing or opening a pull request.
-- Assign, edit, close or reopen an issue. Direct offers no tool for these: skip the GitHub self-assignment step and ask the person when one is needed.
+- Edit an issue's title, body or comments: issues are append-only.
+- Record a release or exempt one (`direct_release_record`, `direct_release_exempt`): release evidence and exemptions are the person's attestation.

@@ -30,7 +30,7 @@ The Cratis pull request policy check and the installed `cratis-check-pr.mjs` enf
 
 - `(#n)` ends the bullet that fully delivers a verified same-repository issue. Use it only when closure is authorized. After it come only more issue references, closing emphasis, sentence punctuation or `<br>`.
 - Write one reference per issue: `(#12) (#13)`, never `(#12, #13)`, which closes nothing.
-- Never put `(#n)` in the summary, a heading or an HTML comment, or use the pull request's own number. The release parser can recognize `(#n)` elsewhere in published prose, so do not rely on misplaced references to keep an issue open.
+- Never put `(#n)` in the summary, a heading or an HTML comment, or use the pull request's own number (guidance; the check cannot see it). The release parser can recognize `(#n)` elsewhere in published prose, so do not rely on misplaced references to keep an issue open.
 - `(part of #n)`, `(see #n)` and `see #n` keep the issue open. Put them at the end of the bullet by convention; the check does not enforce their position.
 - `(Owner/Repo#n)` names another repository and closes nothing here.
 - Never use a closing or linking keyword before an issue number, cross-repository reference or issue URL: `Close`, `Closes`, `Closed`, `Fix`, `Fixes`, `Fixed`, `Resolve`, `Resolves`, `Resolved`, `Ref`, `Refs`, `References`.

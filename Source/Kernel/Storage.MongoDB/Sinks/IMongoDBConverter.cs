@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using MongoDB.Bson;
@@ -13,6 +14,11 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// </summary>
 public interface IMongoDBConverter
 {
+    /// <summary>
+    /// Gets the <see cref="Concepts.ReadModels.TimeOfDayFormat"/> the read model stores times of day in.
+    /// </summary>
+    TimeOfDayFormat TimeOfDayFormat => TimeOfDayFormat.Date;
+
     /// <summary>
     /// Convert a <see cref="PropertyPath"/> and <see cref="ArrayIndexers"/> to a MongoDB property.
     /// </summary>

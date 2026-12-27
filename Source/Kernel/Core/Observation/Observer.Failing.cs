@@ -201,7 +201,9 @@ public partial class Observer
         if (Failures.HasFailedPartitions)
         {
             logger.ClearingFailedPartitions(Failures.Partitions.Count());
+            QueueHeldBackDeliveriesOfFailedPartitions();
             await DiscardFailedPartitions(AlertClearedReason.Cleared);
+            await RepairMissedDeliveries();
         }
 
         ScheduleAlertReport();

@@ -5,7 +5,7 @@ Assume `alias Cratis.Chronicle.{ReadModels, Projections, Observers}`. Read optio
 
 | Need | Call and result |
 |---|---|
-| Keyed fold | `ReadModels.get(Route, id)` returns a struct or nil inside `{:ok, ...}`. `ReadModels.get_instance_by_key_raw(Route, id)` also reports `last_handled` and `stream_scoped`; it is not an append guard. |
+| Keyed fold | `ReadModels.get(Route, id)` returns a struct or nil inside `{:ok, ...}`. For a read that a decision depends on, use `DecisionReads` (below); `get_instance_by_key_raw` is internal (`@doc false`). |
 | Session | `ReadModels.get(Route, id, session_id: sid)` then `ReadModels.dehydrate_session(Route, id, sid)` to release the session. |
 | Bounded history | `ReadModels.all(Route, event_count: 200)` bounds input events, not rows. Without the bound, materialized models read stored instances from the sink. |
 | Stored page | `ReadModels.query(Route, page: 1, page_size: 20)` returns `instances` and `total_count`; pages start at zero, size defaults to 50. `filter: [driver: "Lee"], sort: {:visits, :desc}, max_scan: 500` scans client-side before paging; the default scan cap is 10,000, and exceeding it returns `{:error, {:scan_limit_exceeded, max_scan}}`, never a partial answer. A filter or sort field the model lacks returns `{:error, {:unknown_field, field}}`. Use the sink for large searches. |

@@ -27,7 +27,7 @@ admission check.
 | 1 | an email belongs to one member | email on `MemberRegistered` | append-time constraint, whole sequence | `constraint UniqueMemberEmail` | enforced | second registrant rejected with the fixed message |
 | 2 | one active enrollment per member and course | courseId + memberId | append-time constraint | composite `unique … released by` | enforced | racing enrollments: one rejected |
 | 3 | an enrollment is recorded once | enrollment stream history | append-time constraint | `unique event MemberEnrolled` | enforced | append rejected either way; the target tells a true retry (same operation key, same payload: return the original outcome) from a conflicting request on the same stream (different payload: reject) |
-| 4 | enrollments never exceed capacity | count over enrollment streams + course capacity | **not in the model** | `reads CourseAvailability` + `require … message "The course is full"` as stated intent; slice `description` + `STATE.md` | recorded (NOT enforced) | concurrent enrollments can overbook; the enrollment-to-course fan-in cannot be guarded, so the target decides a redesign (§3 options a/b) |
+| 4 | enrollments never exceed capacity | count over enrollment streams + course capacity | **not in the model** | `reads CourseAvailability` + `require … message "The course is full"` as stated intent; slice `description` + `STATE.md` | recorded (NOT enforced) | concurrent enrollments can overbook; the enrollment-to-course fan-in cannot be guarded, so redesign it ([count limit](#limit-a-count-across-event-sources) or §3 options a/b) |
 
 Status describes how the model treats the requirement:
 - `enforced`: a supported construct the model declares covers the rule and every write path
@@ -81,7 +81,8 @@ later facts of a type the view handles, appended for the read's own key.
 Retain absence/conflict specifications and verify whether the selected renderer preserves protection.
 Semantic Host/executor support has separate severity and outside-append limits. A payload-keyed
 fan-in such as the course-capacity example remains refused; the preamble is not a
-blanket admission of arbitrary projections.
+blanket admission of arbitrary projections. A count limit can often be remodeled so that it is
+admitted: see [Limit a count across event sources](#limit-a-count-across-event-sources).
 
 For a model without opt-in or a refused shape, write stated intent and mark it unenforced.
 - `reads <View> as x by …` plus `require <expr over x> message "…"` on the command (the
@@ -120,6 +121,61 @@ A read with joins, children, nested sources or **event-property routing** (fan-i
 Before claiming protection in a hand-authored application, check that the actual Arc Chronicle adapter, Chronicle client, server and storage provider are compatible, separately from any Stage scaffold; prove the read/append race on the selected target. `ARCCHR0040` is advice about parameter style, not evidence of protection.
 
 **Stage-rendered applications:** Keep the scaffold-managed dependencies and check that Stage admits the modeled read. Arc's support for a hand-authored read does not prove the renderer can lower the same shape. Never infer protection from `.play` `reads` + `require` alone or weaken the rule to render.
+
+### Limit a count across event sources
+
+A member may hold at most three loans, but each loan is recorded on its item. Do not count the
+item events through a payload key (`PLAY0781`, reason `payload-key`), and do not key that view
+by `$eventSourceId`: it then counts per item. Let one command record a fact on each source, and
+count the member's own facts:
+
+```play excerpt
+command BorrowItem
+  itemId   ItemId identifier
+  memberId MemberId
+  reads ItemLoan as item by itemId
+  reads MemberLoans as loans by memberId
+  validate
+    require item.onLoan == false
+      message "The item is already on loan"
+    require loans.active < 3
+      message "A member may hold at most three loans"
+  produces ItemBorrowed
+    for itemId
+    memberId = memberId
+  produces LoanTaken
+    for memberId
+    itemId = itemId
+
+projection MemberLoansProjection => MemberLoans
+  no automap
+  from MemberRegistered
+    id     = $eventSourceId
+    active = 0
+  from LoanTaken
+    increment active
+  from LoanReturned
+    decrement active
+  remove with MemberRemoved
+```
+
+- When two borrows for the same member decide at the same time, the second returns `Conflict` /
+  `DecisionStateChanged` and records neither fact. The caller sends it again for a new decision.
+  Two borrows for different members and different items do not conflict.
+- Only commands that make the read and require the limit are guarded. A reaction, an import or
+  another command that appends `LoanTaken` can exceed it.
+- A protected read refuses a missing row, so the registration fact must create it with
+  `active = 0`.
+- Protect the count itself: one registration per member and per item, no member removal while
+  loans are active, no item removal while it is on loan, and a return only by the borrower.
+  A return records `ItemReturned` on the item and `LoanReturned` on the member, also in one command.
+- Loans recorded only on items before this change are not counted; backfilling the member facts
+  is separate work.
+- The reference evaluator runs this model and its race. That does not prove a target: check that
+  Stage admits it, and prove the race on the target.
+
+The Screenplay command documentation has the complete model with specifications, under
+"Limit a count across many event sources".
 
 ## 4. Concurrency scenarios
 For each enforced or recorded rule write three short scenarios:

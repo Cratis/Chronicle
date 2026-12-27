@@ -184,6 +184,7 @@ public partial class Observer
     async Task<bool> DeliverLiveGap(LiveHandoff handoff, bool hasLiveAdmission)
     {
         var start = State.NextEventSequenceNumber;
+        handoff.Start = start;
         var tail = await _eventSequence.GetTailSequenceNumber().WaitAsync(handoff.Deadline);
         if (!IsCurrentLiveHandoff(handoff)) return false;
         if (!tail.IsActualValue || start > tail) return true;
@@ -337,6 +338,8 @@ public partial class Observer
         public TaskCompletionSource Complete { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public CancellationToken Deadline { get; set; }
+
+        public EventSequenceNumber Start { get; set; } = EventSequenceNumber.Unavailable;
 
         public IEnumerable<(EventSourceId Partition, AppendedEvent[] Events)> RemainingRuns { get; set; } = [];
 
