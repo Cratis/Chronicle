@@ -41,6 +41,12 @@ public partial class Observer
     /// <param name="jobId">The job being deleted.</param>
     internal void DiscardPausedReplay(JobId jobId) => _discardedPausedReplays.Add(jobId);
 
+    /// <summary>
+    /// Forgets that a paused replay job was to be deleted, because it is still there and can be resumed. A later cancellation of it counts again.
+    /// </summary>
+    /// <param name="jobId">The job that was not deleted.</param>
+    internal void KeepPausedReplay(JobId jobId) => _discardedPausedReplays.Remove(jobId);
+
     async Task StopReplayForPause(JobId jobId)
     {
         try

@@ -233,7 +233,13 @@ public class Replay(
         }
 
         // A delete can fail without saying so, so a replacement only starts once the earlier replay is gone.
-        return (await GetOutdatedPausedReplays(request)).Length == 0;
+        var remaining = await GetOutdatedPausedReplays(request);
+        foreach (var job in remaining)
+        {
+            observer?.KeepPausedReplay(job.Id);
+        }
+
+        return remaining.Length == 0;
     }
 
     async Task<JobState[]> GetOutdatedPausedReplays(ReplayObserverRequest request)
