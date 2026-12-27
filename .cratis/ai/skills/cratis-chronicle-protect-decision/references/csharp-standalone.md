@@ -45,6 +45,17 @@ Use the configured `Cratis.Chronicle` client with discovered event and model typ
 - A reactor that decides on detached reads returns `new EventsWithDecisionReads(events, guardedBy: [read])` (`Cratis.Chronicle.EventSequences`; at least one read). Chronicle appends the events guarded by those reads; on conflict the handler fails and is redelivered, so it reads again and can suppress the duplicate.
 - A refused read throws `DecisionReadRefused`; its `Reason` (`DecisionReadRefusalReason`, table below) names the cause. That is not a racing append. On conflict `GetDecisionConflicts` identifies the model and key; conflicting event type and position are optional, especially when several reads share a predicate.
 
+### Hierarchical models
+
+`Admit<T>()` accepts two hierarchies; older clients refuse both. Every routing key below is empty or `$eventSourceId` unless stated.
+
+- **Nested objects:** a root keyed by its source may hold nested objects at any depth.
+- **Direct child collections:** only when the root maps no events, properties or nested objects of its own. The parent key is the source; a child key may also be a plain event property path. Keep one key per event type and use an event type in only one collection. A child may hold nested objects.
+
+Everything else is refused: a root with its own events and a child collection, grandchildren, a collection inside a nested object, a join at any level, an all-events mapping on a child or nested object, a graph, and any hierarchy in a stream-scoped read. For a parent with its own events, project the children into a separate model without root events and append their events to the parent's source.
+
+Upgrade **every** kernel node to at least the client's version before relying on a hierarchical read. The client checks only the node it is connected to, and an older node can return a cleared nested object as still set while the guard passes.
+
 ### Refusal reasons
 
 `Admit` and `Describe` report shape reasons without contacting the kernel; a read can add the runtime ones. Fix the cause; never fall back to a stored view.
@@ -52,7 +63,7 @@ Use the configured `Cratis.Chronicle` client with discovered event and model typ
 | `Reason` | Cause and fix |
 | --- | --- |
 | `Reducer`, `ReducerDependencies`, `ReducerFilters`, `ReducerGeneration` | The model is reduced and the reducer is not admitted: it is not a discovered reducer class, has constructor dependencies beyond `ILogger<T>`, filters its events, or a handled event's declared generation is unavailable or was revised to another generation. |
-| `AmbiguousProjection`, `NotEventLog`, `Join`, `Hierarchy`, `OpenEndedEventTypes`, `Derivatives`, `FromEventProperty` | Projection shape: not exactly one projection for the model, another sequence, a join, children or nested models, all-events subscription, derived event types, or routing by an event property. Give the decision its own flat event-log projection. |
+| `AmbiguousProjection`, `NotEventLog`, `Join`, `Hierarchy`, `OpenEndedEventTypes`, `Derivatives`, `FromEventProperty` | Projection shape: not exactly one projection for the model, another sequence, a join, a hierarchy outside the [admitted shapes](#hierarchical-models), all-events subscription, derived event types, or routing by an event property. Give the decision its own flat event-log projection. |
 | `NotEventSourceKeyed`, `KeyConversion`, `NoEventTypes`, `UnsupportedEventTypeId` | The model is not keyed by the raw event source ID, its key schema converts the ID to another type, or there is no finite encodable set of event types to guard. |
 | `InvalidKey` | The key must be one event source ID: not empty, not a wildcard, no `#`, no surrounding whitespace. For a `Guid`-keyed model pass canonical lowercase `D` form; source IDs are assumed to have been written in that form. |
 | `FoldIncomplete`, `ReducerDispatchIncomplete` | The fold did not reach the latest matching event, or the reducer did not dispatch every fetched event. Do not decide on the partial state; read again. |

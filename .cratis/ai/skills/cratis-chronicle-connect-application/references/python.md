@@ -46,7 +46,7 @@ def check_production_uri(uri: str) -> list[str]:
     return problems
 ```
 
-- Accepted shape: `chronicle://[<client-id>:<client-secret>@]<host>[:<port>][/][?skipTlsValidation=<true|false>]`; the port defaults to `35000`. One host and client credentials only: `chronicle+srv://`, several hosts, an `apiKey`, any `auth` or any other query parameter is rejected, never ignored.
+- Accepted shape: `chronicle://[<client-id>:<client-secret>@]<host>[:<port>][/][?skipTlsValidation=<true|false>]`; the port defaults to `35000`. One host and client credentials only: `chronicle+srv://`, several hosts, a nonempty `apiKey`, any `auth` or any unknown query parameter is rejected. An empty `apiKey` is treated as absent.
 - An IPv6 host must be bracketed (`[::1]:35000`).
 - Every parser error derives from `ConnectionStringError` (a `ValueError`); classify by subclass (`UnsupportedSchemeError`, `MissingHostError`, `InvalidHostError`, `InvalidPortError`, `IncompleteCredentialsError`, `InvalidCredentialsEncodingError`, `AmbiguousAuthenticationError`, `UnsupportedOptionError`, `MalformedConnectionStringError`), never by message. None is transient.
 - Report the parsed options or the error class, never the input: `str(options)` masks the secret and error messages carry no input.

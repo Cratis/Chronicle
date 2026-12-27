@@ -105,5 +105,5 @@ type TicketMessage = ChatMessage & { ticketId?: string; failed?: boolean };
 ```
 
 - Pass only the strings to change; the rest keep their English defaults. Braced placeholders (`{name}`, `{minutes}`) are substituted.
-- The provider's messages do not localize chat; `labels` does.
+- The provider's `messages` do not localize chat; its `catalog` does, and `labels` override individual strings.
 - `pt` adds attributes to the panel parts; it cannot replace the back or close click handlers.
