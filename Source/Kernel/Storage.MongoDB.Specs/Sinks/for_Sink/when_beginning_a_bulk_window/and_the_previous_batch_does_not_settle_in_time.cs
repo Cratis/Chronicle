@@ -3,8 +3,6 @@
 
 using Cratis.Chronicle.Storage.Sinks;
 
-using Cratis.Chronicle.Storage.Sinks;
-
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_Sink.when_beginning_a_bulk_window;
 
 public class and_the_previous_batch_does_not_settle_in_time : given.a_sink_with_gated_bulk_writes
