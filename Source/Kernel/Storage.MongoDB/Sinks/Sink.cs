@@ -1088,12 +1088,16 @@ public partial class Sink(
         var closing = await BeginClosing(closeReplayAdmission: false, cancellationToken);
         try
         {
-            if (_bulkWindowIsReplay || collections is SinkCollections { ReplayWasRefused: true })
+            lock (_bulkLock)
             {
-                collections.AbandonReplay();
-            }
+                // A drain must not detach the replay queue after the route has changed.
+                if (_bulkWindowIsReplay || collections is SinkCollections { ReplayWasRefused: true })
+                {
+                    collections.AbandonReplay();
+                }
 
-            StartBulkWindow(isReplay: false, resume);
+                StartBulkWindow(isReplay: false, resume);
+            }
         }
         finally
         {
@@ -2384,7 +2388,10 @@ public partial class Sink(
 
             // Only the marks that exist now can belong to operations in this snapshot; a mark added afterwards
             // belongs to a delete still queued and must survive the flush.
-            var batch = new BulkBatch(_queuedMode!, [.. _bulkOperations], new(_bulkOperationMetadata), [.. _bulkPendingDeletes], _inFlight.Select(batch => batch.Completion.Task).ToArray(), new HashSet<WriteModel<BsonDocument>>(_guardedBulkUpserts));
+            var batch = new BulkBatch(_queuedMode!, [.. _bulkOperations], new(_bulkOperationMetadata), [.. _bulkPendingDeletes], _inFlight.Select(batch => batch.Completion.Task).ToArray(), new HashSet<WriteModel<BsonDocument>>(_guardedBulkUpserts))
+            {
+                Collection = Collection
+            };
             ClearBulkOperations();
             _inFlight.Add(batch);
             return batch;
@@ -2404,7 +2411,7 @@ public partial class Sink(
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await batch.TimeMode.Writes.BulkWrite(Collection, remaining, batch.GuardedUpserts, cancellationToken).WaitAsync(cancellationToken);
+                await batch.TimeMode.Writes.BulkWrite(batch.Collection ?? Collection, remaining, batch.GuardedUpserts, cancellationToken).WaitAsync(cancellationToken);
                 break;
             }
             catch (MongoBulkWriteException<BsonDocument> ex)
@@ -2431,7 +2438,7 @@ public partial class Sink(
                     break;
                 }
 
-                var reasons = ReportBulkWriteErrors(ex, remainingIndexes, batch.Metadata);
+                var reasons = ReportBulkWriteErrors(ex, remainingIndexes, batch);
                 FailOperations(batch, remainingIndexes, _noOperations, reasons, ex.WriteConcernError is not null);
                 break;
             }
@@ -2456,8 +2463,21 @@ public partial class Sink(
 
         try
         {
-            // Only ask the server. CaptureMode, SwitchState and DrainBulk wait for in-flight batches, and this batch is one.
-            var format = await modes.FindFormatAgain().AsTask().WaitAsync(cancellationToken);
+            Task<TimeOfDayFormat?> lookup;
+            lock (_bulkLock)
+            {
+                // The current route cannot explain a refusal from another container.
+                if (batch.Collection is { } target &&
+                    (collections is SinkCollections { ReplayWasRefused: true } || !Equals(target.CollectionNamespace, Collection.CollectionNamespace)))
+                {
+                    return null;
+                }
+
+                // Only ask the server. CaptureMode and DrainBulk would wait for this batch.
+                lookup = modes.FindFormatAgain().AsTask();
+            }
+
+            var format = await lookup.WaitAsync(cancellationToken);
             return format == batch.TimeMode.Format ? null : format;
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -2478,7 +2498,7 @@ public partial class Sink(
     /// <param name="format">The format the container holds now.</param>
     void FailFromRefusedOperation(BulkBatch batch, MongoBulkWriteException exception, List<int> sentIndexes, TimeOfDayFormat format)
     {
-        ReportBulkWriteErrors(exception, sentIndexes, batch.Metadata);
+        ReportBulkWriteErrors(exception, sentIndexes, batch);
         var reason = $"MongoDB refused the write, as the container now holds times of day as {format} and not as {batch.TimeMode.Format}; the partition is retried";
         var failedOffset = exception.WriteErrors.Count > 0 ? exception.WriteErrors[0].Index : 0;
         if (failedOffset < 0 || failedOffset >= sentIndexes.Count) failedOffset = 0;
@@ -2530,7 +2550,7 @@ public partial class Sink(
         List<int> remainingIndexes)
     {
         (remaining, remainingIndexes) = SkipResubmitted(batch, exception, remaining, remainingIndexes);
-        var reasons = ReportBulkWriteErrors(exception, remainingIndexes, batch.Metadata);
+        var reasons = ReportBulkWriteErrors(exception, remainingIndexes, batch);
 
         if (!CanResumeAfter(exception, remaining))
         {
@@ -2621,7 +2641,7 @@ public partial class Sink(
     /// </summary>
     /// <param name="exception">The <see cref="MongoBulkWriteException"/> the write raised.</param>
     /// <param name="remainingIndexes">Indexes into the flushed batch of the operations that were sent, in the order they were sent.</param>
-    /// <param name="metadata">The partition and retry position for each operation in the flushed batch.</param>
+    /// <param name="batch">The collection, partitions and retry positions of the write.</param>
     /// <returns>The <see cref="BulkWriteFailureReasons"/> for the write.</returns>
     /// <remarks>
     /// Only codes and the server's messages are used. The error details document and the exception itself are left
@@ -2630,15 +2650,15 @@ public partial class Sink(
     BulkWriteFailureReasons ReportBulkWriteErrors(
         MongoBulkWriteException exception,
         List<int> remainingIndexes,
-        Dictionary<int, BulkOperationMetadata> metadata)
+        BulkBatch batch)
     {
-        var collection = collections.GetCollection().CollectionNamespace?.CollectionName ?? readModel.ContainerName.Value;
+        var collection = (batch.Collection ?? Collection).CollectionNamespace?.CollectionName ?? readModel.ContainerName.Value;
         var byOperation = new Dictionary<int, string>();
         var first = string.Empty;
 
         foreach (var error in exception.WriteErrors)
         {
-            var (operationIndex, reason) = ReportWriteError(collection, error, remainingIndexes, metadata);
+            var (operationIndex, reason) = ReportWriteError(collection, error, remainingIndexes, batch.Metadata);
             byOperation.TryAdd(operationIndex, reason);
             if (first.Length == 0)
             {
@@ -2889,6 +2909,11 @@ public partial class Sink(
         Task[] Predecessors,
         IReadOnlySet<WriteModel<BsonDocument>> GuardedUpserts)
     {
+        /// <summary>
+        /// Gets the collection the queue belonged to when the batch detached. Page writes use the current route instead.
+        /// </summary>
+        public IMongoCollection<BsonDocument>? Collection { get; init; }
+
         public Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
         public List<FailedPartition> RefusedEvents { get; } = [];
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
