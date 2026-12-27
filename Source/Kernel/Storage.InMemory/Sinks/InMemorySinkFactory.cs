@@ -30,6 +30,10 @@ public class InMemorySinkFactory(ITypeFormats typeFormats, ISinkProvenanceCache?
     public bool SupportsFlatCompositeKeys => true;
 
     /// <inheritdoc/>
+    public Task EnsureCanKeepTimesOfDayAsText(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, SinkName sink) =>
+        Task.CompletedTask;
+
+    /// <inheritdoc/>
     public ISinkProvenanceStorage GetProvenance(EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, ReadModelContainerName? containerName = null) =>
         sink.IsDefault ? _cache.Bind((typeof(InMemorySinkFactory), eventStore, @namespace), () => _provenance.GetOrAdd((eventStore, @namespace), _ => new())) : throw new SinkTypeDoesNotSupportNamedConfigurations(TypeId, sink);
 

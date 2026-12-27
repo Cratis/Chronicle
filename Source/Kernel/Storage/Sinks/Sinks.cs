@@ -71,6 +71,14 @@ public class Sinks(
     }
 
     /// <inheritdoc/>
+    public Task EnsureCanKeepTimesOfDayAsText(ReadModelDefinition readModel)
+    {
+        var resolved = _configurations.ResolveFor(readModel, graph: SinkConfigurationRules.IsGraph(readModel.Sink.Type));
+        ThrowIfUnknownSink(resolved.Type);
+        return _factories[resolved.Type].EnsureCanKeepTimesOfDayAsText(eventStoreName, eventStoreNamespaceName, readModel, resolved.Name);
+    }
+
+    /// <inheritdoc/>
     public bool HasType(SinkTypeId typeId) => _factories.ContainsKey(typeId);
 
     /// <inheritdoc/>
@@ -95,6 +103,7 @@ public class Sinks(
     }
 
     static bool SameDefinition(ReadModelDefinition first, ReadModelDefinition second) =>
+        first.TimesOfDay == second.TimesOfDay &&
         first.Schemas.Count == second.Schemas.Count &&
         first.Schemas.All(pair => second.Schemas.TryGetValue(pair.Key, out var schema) && pair.Value.ToJson() == schema.ToJson()) &&
         first.Indexes.SequenceEqual(second.Indexes);

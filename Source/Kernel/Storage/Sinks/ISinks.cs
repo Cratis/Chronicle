@@ -20,6 +20,18 @@ public interface ISinks
     bool SupportsFlatCompositeKeys(ReadModelDefinition readModel) => false;
 
     /// <summary>
+    /// Checks that the read model's sink can keep times of day as text.
+    /// </summary>
+    /// <param name="readModel">The read model requesting the format.</param>
+    /// <returns>A task that completes if the sink supports the format.</returns>
+    /// <exception cref="SinkDoesNotSupportTimesOfDayAsText">The sink cannot keep times of day as text.</exception>
+    /// <exception cref="UnknownSink">The resolved sink type is not registered.</exception>
+    /// <exception cref="UnknownSinkName">The named sink is not configured.</exception>
+    /// <exception cref="SinkConfigurationIsForAnotherKindOfReadModel">The named sink does not serve this kind of read model.</exception>
+    Task EnsureCanKeepTimesOfDayAsText(ReadModelDefinition readModel) =>
+        Task.FromException(new SinkDoesNotSupportTimesOfDayAsText(readModel.Identifier, readModel.Sink.Type));
+
+    /// <summary>
     /// Check if there is a <see cref="ISink"/> of a specific <see cref="SinkTypeId"/> and <see cref="SinkConfigurationId"/>  registered in the system.
     /// </summary>
     /// <param name="typeId"><see cref="SinkTypeId"/> to check for.</param>

@@ -35,6 +35,9 @@ public class SnapshotSinks(ISinks inner, EventStoreNamespaceName origin, Func<IE
     public bool SupportsFlatCompositeKeys(ReadModelDefinition readModel) => inner.SupportsFlatCompositeKeys(readModel);
 
     /// <inheritdoc/>
+    public Task EnsureCanKeepTimesOfDayAsText(ReadModelDefinition readModel) => inner.EnsureCanKeepTimesOfDayAsText(readModel);
+
+    /// <inheritdoc/>
     public bool HasType(SinkTypeId typeId) => inner.HasType(typeId);
 
     /// <inheritdoc/>

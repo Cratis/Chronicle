@@ -76,6 +76,9 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
     public bool SupportsFlatCompositeKeys(ReadModelDefinition readModel) => Own.SupportsFlatCompositeKeys(readModel);
 
     /// <inheritdoc/>
+    public Task EnsureCanKeepTimesOfDayAsText(ReadModelDefinition readModel) => Own.EnsureCanKeepTimesOfDayAsText(readModel);
+
+    /// <inheritdoc/>
     public bool HasType(SinkTypeId typeId) => Own.HasType(typeId);
 
     /// <inheritdoc/>
