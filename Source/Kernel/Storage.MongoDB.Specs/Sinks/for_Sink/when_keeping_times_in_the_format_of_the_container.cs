@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage.ReadModels;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_Sink;
 

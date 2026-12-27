@@ -43,5 +43,5 @@ public class when_writing_in_bulk : given.a_text_time_container_collection
     [Fact] void should_send_the_given_models() => _attempts[0].SequenceEqual(_requests, ReferenceEqualityComparer.Instance).ShouldBeTrue();
     [Fact] void should_continue_past_the_rejected_guarded_upsert() => _attempts[1].SequenceEqual(_requests.Skip(1), ReferenceEqualityComparer.Instance).ShouldBeTrue();
     [Fact] void should_hint_every_write() => new[] { _guarded.Hint, _many.Hint, _replace.Hint, _delete.Hint, _deleteMany.Hint }.All(hint => hint == TextTimeContainer.IndexName).ShouldBeTrue();
-    [Fact] void should_bypass_the_validator() => _bypass.All(bypass => bypass == true).ShouldBeTrue();
+    [Fact] void should_bypass_the_validator() => _bypass.TrueForAll(bypass => bypass == true).ShouldBeTrue();
 }
