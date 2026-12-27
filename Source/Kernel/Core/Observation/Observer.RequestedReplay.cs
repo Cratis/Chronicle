@@ -12,6 +12,11 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    /// <summary>
+    /// Gets whether a requested replay is stored and still without a job.
+    /// </summary>
+    internal bool HasRequestedReplayWaiting => ObserverJobScope.HasRequestedReplayWaiting(State);
+
     /// <inheritdoc/>
     public async Task<ReplayRequestOutcome> RequestReplay()
     {
@@ -63,11 +68,6 @@ public partial class Observer
 
         return State.RunningState == ObserverRunningState.Replaying ? ReplayRequestOutcome.Started : ReplayRequestOutcome.Pending;
     }
-
-    /// <summary>
-    /// Gets whether a requested replay is stored and still without a job.
-    /// </summary>
-    internal bool HasRequestedReplayWaiting => ObserverJobScope.HasRequestedReplayWaiting(State);
 
     /// <summary>
     /// Gets whether a replay job was not started for the requested replay that is waiting for its job.

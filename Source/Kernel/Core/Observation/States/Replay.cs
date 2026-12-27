@@ -151,11 +151,11 @@ public class Replay(
         return false;
     }
 
-    async Task<IReadOnlyCollection<JobState>> GetReplaysPredatingTheRequest(Observer observer) =>
-        [.. (await jobsManager.GetOutstandingJobsOf<IReplayObserver>()).Where(job =>
-            job.Request is ReplayObserverRequest replay &&
-            replay.ObserverKey == observerKey &&
-            observer.PredatesRequestedReplay(replay))];
+    async Task<IReadOnlyCollection<JobState>> GetReplaysPredatingTheRequest(Observer observer)
+    {
+        var jobs = await jobsManager.GetOutstandingJobsOf<IReplayObserver>();
+        return [.. jobs.Where(job => job.Request is ReplayObserverRequest replay && replay.ObserverKey == observerKey && observer.PredatesRequestedReplay(replay))];
+    }
 
     async Task RemoveHandledCounts(ObserverId observerId)
     {
