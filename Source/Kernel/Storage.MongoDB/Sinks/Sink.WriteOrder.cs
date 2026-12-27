@@ -31,7 +31,7 @@ public partial class Sink
         var options = guarded
             ? destination.Options with { DrainedBatches = destination.Options.DrainedBatches ?? [] }
             : destination.Options;
-        var context = new ChangesetWriteContext(destination.Key, destination.EventSequenceNumber, DirectWrites, RemoveChildFromAll);
+        var context = new ChangesetWriteContext(destination.Key, destination.EventSequenceNumber, DirectWritesFor(options.TimeMode), childRemoved => RemoveChildFromAll(childRemoved, options.TimeMode));
         var currentPlan = plan;
         var failures = new List<FailedPartition>();
         var acceptDirectWrites = !plan.ShouldSuppressRootUpdateAfterRootLevelJoin;
@@ -58,7 +58,7 @@ public partial class Sink
             }
 
             // The first direct write advances the watermark. Later runs belong to that same accepted event.
-            currentPlan = PlanWrite(destination.Key, changeset) with { IsUpsert = false };
+            currentPlan = PlanWrite(destination.Key, changeset, options.TimeMode) with { IsUpsert = false };
         }
         return failures;
     }

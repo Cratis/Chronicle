@@ -25,13 +25,20 @@ internal static class ObserverTransitionStateMerge
         var hookOwnsHandledCounts = HookOwnsHandledCounts(handed, returned);
         return returned with
         {
-            NextEventSequenceNumber = MergePosition(handed.NextEventSequenceNumber, recorded.NextEventSequenceNumber, returned.NextEventSequenceNumber, replayStarted),
+            NextEventSequenceNumber = MergeNext(handed.NextEventSequenceNumber, recorded.NextEventSequenceNumber, returned.NextEventSequenceNumber, replayStarted),
             LastHandledEventSequenceNumber = MergePosition(handed.LastHandledEventSequenceNumber, recorded.LastHandledEventSequenceNumber, returned.LastHandledEventSequenceNumber, replayStarted),
             TailEventSequenceNumber = MergePosition(handed.TailEventSequenceNumber, recorded.TailEventSequenceNumber, returned.TailEventSequenceNumber, replayStarted),
             InFlightPartitions = MergeInFlightPartitions(handed, recorded, returned),
             HandledEventCount = hookOwnsHandledCounts ? returned.HandledEventCount : recorded.HandledEventCount,
             HandledEventCountPerEventType = hookOwnsHandledCounts ? returned.HandledEventCountPerEventType : recorded.HandledEventCountPerEventType
         };
+    }
+
+    static EventSequenceNumber MergeNext(EventSequenceNumber handed, EventSequenceNumber recorded, EventSequenceNumber returned, bool replayStarted)
+    {
+        // Moved back while the hook waited: an event before the position the hook was handed still has to be delivered.
+        var movedBack = !replayStarted && recorded.IsActualValue && handed.IsActualValue && recorded < handed;
+        return movedBack && returned > recorded ? recorded : MergePosition(handed, recorded, returned, replayStarted);
     }
 
     static EventSequenceNumber MergePosition(EventSequenceNumber handed, EventSequenceNumber recorded, EventSequenceNumber returned, bool replayStarted)

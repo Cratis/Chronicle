@@ -77,7 +77,7 @@ public partial class Observer
             return SuspectedSkipReason.HeldBackWhileReplaying;
         }
 
-        return IsHeldByCatchUp(partition) ? SuspectedSkipReason.HeldBackWhileCatchingUp : null;
+        return IsHeldByCatchUp(partition) || HasCatchUpSkip(partition) ? SuspectedSkipReason.HeldBackWhileCatchingUp : null;
     }
 
     bool CanHoldBackForCatchUpOrReplay(Key partition) =>
@@ -149,21 +149,6 @@ public partial class Observer
 
     void SeedSuspectedSkipOwnership() =>
         Skips.SeedJobOwned(State.InFlightPartitions.Concat(State.CatchingUpPartitions).Concat(State.ReplayingPartitions).ToArray());
-
-    /// <summary>
-    /// Moves the observer's last handled event on for a partition, remembering how far the position moved so a later
-    /// discard of another partition's event can be put in context.
-    /// </summary>
-    /// <param name="partition">The partition whose job reported the event.</param>
-    /// <param name="lastHandledEvent">The last handled event.</param>
-    void HandleNewLastHandledEventForPartition(Key partition, EventSequenceNumber lastHandledEvent)
-    {
-        var before = State.NextEventSequenceNumber;
-        CompleteHeldBackDelivery(partition, lastHandledEvent);
-        HandleNewLastHandledEvent(lastHandledEvent);
-        State = State with { NextEventSequenceNumber = CursorBeforePending(partition, State.NextEventSequenceNumber, before) };
-        Skips.Advanced(partition, before, State.NextEventSequenceNumber);
-    }
 
     void ReportSuspectedSkip(Key partition, EventSequenceNumber first, int count, SuspectedSkipReason reason)
     {

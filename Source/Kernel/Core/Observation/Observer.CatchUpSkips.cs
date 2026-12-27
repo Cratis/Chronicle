@@ -1,0 +1,321 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Storage.Observation;
+
+namespace Cratis.Chronicle.Observation;
+
+public partial class Observer
+{
+    CatchUpSkipRound? _catchUpSkipRound;
+
+    enum PartitionCatchUpStart
+    {
+        Deferred = 0,
+        OwnedByReplay = 1,
+        Started = 2,
+        Failed = 3,
+    }
+
+    /// <summary>
+    /// Forgets skipped events when the observer is taken out of use or the events will be read from the beginning.
+    /// </summary>
+    internal void ClearCatchUpSkips() => _catchUpSkipRound = null;
+
+    static EventSequenceNumber FirstUnsettledEvent(CatchUpSkipRound round, CatchUpSkip skip) => skip.Reach?.Next() ?? round.From;
+
+    CatchUpSkipRound BeginRecordingCatchUpSkips(EventSequenceNumber from)
+    {
+        var round = new CatchUpSkipRound(from);
+        _catchUpSkipRound = round;
+        foreach (var failure in Failures.Partitions)
+        {
+            round.Skips.TryAdd(failure.Partition, default);
+        }
+
+        return round;
+    }
+
+    Task AbandonCatchUpSkipRound(CatchUpSkipRound? round) => FinishCatchUpSkips(round);
+
+    bool HasCatchUpSkip(Key partition) => _catchUpSkipRound?.Skips.GetValueOrDefault(partition).HandedOut == true;
+
+    HashSet<Key> CatchUpCoverageExclusions() => _catchUpSkipRound is { } round
+        ? [.. round.Skips.Where(_ => _.Value.HandedOut).Select(_ => _.Key)]
+        : [];
+
+    /// <summary>
+    /// Remembers stored failures handed out while catch-up is preparing or running.
+    /// </summary>
+    /// <param name="failed">The failed partitions in the list being returned.</param>
+    /// <remarks>
+    /// Operator retry and production catch-up use the same list. If one reads before recovery and the walk reads
+    /// after it, settlement can deliver an event twice. This is accepted rather than changing the grain contract.
+    /// </remarks>
+    void RecordCatchUpSkips(IEnumerable<Key> failed)
+    {
+        if (_catchUpSkipRound is not { Concluding: false } round) return;
+        foreach (var partition in failed)
+        {
+            var skip = round.Skips.GetValueOrDefault(partition);
+            round.Skips[partition] = skip with { HandedOut = true };
+        }
+    }
+
+    void RecordCatchUpSkipReach(Key partition, EventSequenceNumber reach)
+    {
+        if (reach.IsActualValue && _catchUpSkipRound is { } round &&
+            round.Skips.TryGetValue(partition, out var skip) && (skip.Reach is null || reach > skip.Reach))
+        {
+            round.Skips[partition] = skip with { Reach = reach };
+        }
+    }
+
+    async Task FinishCatchUpSkips(CatchUpSkipRound? round, EventSequenceNumber? through = null)
+    {
+        if (round is null || !ReferenceEquals(round, _catchUpSkipRound)) return;
+
+        var settlement = round.Settlement ??= SettleCatchUpSkips(round, through);
+        try
+        {
+            await settlement;
+        }
+        catch
+        {
+            // The conclusion cannot advance if the durable handoff failed. Keep its keys for a later retry.
+            if (ReferenceEquals(round.Settlement, settlement)) round.Settlement = null;
+            throw;
+        }
+    }
+
+    async Task SettleCatchUpSkips(CatchUpSkipRound round, EventSequenceNumber? through)
+    {
+        round.Concluding = true;
+        foreach (var partition in round.Skips.Keys.ToArray())
+        {
+            if (!ReferenceEquals(round, _catchUpSkipRound)) return;
+            await SettleCatchUpSkip(round, partition, through);
+            round.Skips.Remove(partition);
+        }
+
+        if (ReferenceEquals(round, _catchUpSkipRound)) ClearCatchUpSkips();
+    }
+
+    EventSequenceNumber PendingCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber? through, bool releasedOwnClaim = false)
+    {
+        if (!CanSettleCatchUpSkips() || !ReferenceEquals(round, _catchUpSkipRound) ||
+            !round.Skips.TryGetValue(partition, out var skip) || !skip.HandedOut || CatchUpSkipHasOwner(partition, releasedOwnClaim))
+        {
+            return EventSequenceNumber.Unavailable;
+        }
+
+        var from = FirstUnsettledEvent(round, skip);
+
+        return IsPassedByObserver(from, through) ? from : EventSequenceNumber.Unavailable;
+    }
+
+    /// <summary>
+    /// Checks whether nothing but a settlement will read a position of a skipped partition.
+    /// </summary>
+    /// <param name="position">The position to check.</param>
+    /// <param name="through">The furthest event the round read, if it concluded with one.</param>
+    /// <returns>True if the round read past the position, or if other work moved the observer past it.</returns>
+    /// <remarks>
+    /// A round that ends at a fixed event can conclude behind a cursor that live delivery of other partitions has moved on, and
+    /// an abandoned round does not move the cursor at all.
+    /// </remarks>
+    bool IsPassedByObserver(EventSequenceNumber position, EventSequenceNumber? through) =>
+        (through is { IsActualValue: true } end && position <= end) ||
+        (State.NextEventSequenceNumber.IsActualValue && position < State.NextEventSequenceNumber);
+
+    async Task SettleCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber? through)
+    {
+        while (PendingCatchUpSkip(round, partition, through) is { IsActualValue: true } from)
+        {
+            string[] messages;
+            var stackTrace = string.Empty;
+            var starting = false;
+            var waitingForClient = false;
+            var claimed = false;
+            ulong? ownershipEpoch = null;
+            try
+            {
+                var next = await NextEventForPartitionCatchUp(partition, from);
+                if (PendingCatchUpSkip(round, partition, through) != from) continue;
+                if (next.TryGetResult(out var first))
+                {
+                    if (!first.IsActualValue || !IsPassedByObserver(first, through)) return;
+                    starting = true;
+                    var result = await TryStartCatchupJob(partition, from, epoch =>
+                    {
+                        claimed = true;
+                        ownershipEpoch = epoch;
+                    });
+                    if (result is PartitionCatchUpStart.Started or PartitionCatchUpStart.OwnedByReplay) return;
+
+                    // Both refusal and deferral are rechecked for an owner below. Deferral alone is not
+                    // evidence that a job was refused, or that the client is missing.
+                    waitingForClient = IsWithoutClient;
+                    messages = result == PartitionCatchUpStart.Deferred
+                        ? ["Catch-up could not start yet for a partition skipped by the catch-up walk"]
+                        : ["Could not start catch-up for a partition skipped by the catch-up walk"];
+                }
+                else
+                {
+                    if (next.TryGetError(out var error) && error == GetSequenceNumberError.NotFound) return;
+                    messages = ["Could not look up events for a partition skipped by the catch-up walk"];
+                }
+            }
+            catch (Exception exception)
+            {
+                waitingForClient = starting && IsWithoutClient;
+                messages = [exception.Message];
+                stackTrace = exception.StackTrace ?? string.Empty;
+            }
+
+            if (!CanSettleCatchUpSkips() || !ReferenceEquals(round, _catchUpSkipRound)) return;
+            if (starting)
+            {
+                if (Failures.IsFailed(partition) || IsPartitionReplaying(partition)) return;
+                if (claimed && !TryReleaseSkipCatchUp(partition, ownershipEpoch)) return;
+            }
+
+            if (PendingCatchUpSkip(round, partition, through, releasedOwnClaim: claimed) != from) continue;
+            if (waitingForClient)
+            {
+                await DeferSkippedPartition(round, partition, from, through, claimed ? ownershipEpoch : null, claimed);
+                return;
+            }
+
+            // Use the same guarded failure-write path as missed-delivery repair.
+            await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, settlesCatchUpSkip: true);
+
+            // A replay can call back through its subscriber. Its start must not hold the conclusion open.
+            if (_pendingPartitionReplays.ContainsKey(partition))
+            {
+                this.ScheduleInSeparateTurn(() => DrainCatchUpPartitionReplay(partition, from));
+            }
+
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Releases the hold and claim a settlement took for a catch-up that did not start.
+    /// </summary>
+    /// <param name="partition">The skipped partition.</param>
+    /// <param name="epoch">The epoch of the claim the settlement took.</param>
+    /// <returns>False if a newer catch-up claims the partition, which then keeps both.</returns>
+    bool TryReleaseSkipCatchUp(Key partition, ulong? epoch)
+    {
+        // The ledger has a newer claim before the write that saves it, so the state alone can not tell.
+        if (IsHeldByNewerClaim(partition, epoch) ||
+            (_shadowClaims.ClaimFor(partition) is { Holder: ClaimHolderKind.PartitionCatchUp } current && current.Epoch.Value > epoch))
+        {
+            return false;
+        }
+
+        ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
+
+        // A failed write leaves the claim in the state too, where a retried conclusion would take it for an owner.
+        State = State with
+        {
+            PartitionClaims = State.PartitionClaims?.Where(_ => _.Partition != partition || _.Holder != ClaimHolderKind.PartitionCatchUp).ToArray()
+        };
+        ReleaseCatchUpHold(partition);
+        return true;
+    }
+
+    async Task DeferSkippedPartition(
+        CatchUpSkipRound round,
+        Key partition,
+        EventSequenceNumber from,
+        EventSequenceNumber? through,
+        ulong? releasedEpoch,
+        bool releasedOwnClaim)
+    {
+        var config = await GetRetryConfiguration();
+        var now = DateTimeOffset.UtcNow;
+        var delay = TimeSpan.FromSeconds(Math.Max(config.MaximumBackoffDelay, _minimumRetryReminderPeriod.TotalSeconds));
+        await RecordPartitionDeferral(
+            partition,
+            new(Guid.NewGuid(), PartitionDeferralReason.WaitingForClient, now, now + delay, ResumeFrom: from),
+            null,
+            null,
+            default,
+            false,
+            pendingCatchUpSkip: () => IsHeldByNewerClaim(partition, releasedEpoch)
+                ? EventSequenceNumber.Unavailable
+                : PendingCatchUpSkip(round, partition, through, releasedOwnClaim));
+    }
+
+    /// <summary>
+    /// Remembers what is held of a partition's failure before a settlement changes it.
+    /// </summary>
+    /// <param name="partition">The skipped partition.</param>
+    /// <returns>Puts the failure back as it was, or removes one the settlement added.</returns>
+    Action RememberFailureBeforeSettlement(Key partition)
+    {
+        var count = State.FailedPartitionCount;
+        if (!Failures.TryGet(partition, out var failure))
+        {
+            return () =>
+            {
+                if (Failures.TryGet(partition, out var added)) _pendingRetryReminders.Remove(added.Id);
+                Failures.Remove(partition);
+                State = State with { FailedPartitionCount = count };
+                ChangeAlertState();
+            };
+        }
+
+        var attempts = failure.Attempts.ToArray();
+        var attemptsBeforeBudgetReset = failure.AttemptsBeforeBudgetReset;
+        var retryStart = failure.RetryStart;
+        var recoveryCursor = failure.RecoveryCursor;
+        var deferral = failure.Deferral;
+        var isQuarantined = failure.IsQuarantined;
+        var webhookDisposition = failure.WebhookDisposition;
+        var webhookRecoveryId = failure.WebhookRecoveryId;
+        return () =>
+        {
+            failure.Attempts = attempts;
+            failure.AttemptsBeforeBudgetReset = attemptsBeforeBudgetReset;
+            failure.RetryStart = retryStart;
+            failure.RecoveryCursor = recoveryCursor;
+            failure.Deferral = deferral;
+            failure.IsQuarantined = isQuarantined;
+            failure.WebhookDisposition = webhookDisposition;
+            failure.WebhookRecoveryId = webhookRecoveryId;
+            ChangeAlertState();
+        };
+    }
+
+    void ThrowIfSkippedPartitionRecoveryWasNotStored(Key partition, bool stored)
+    {
+        // An observer that lost its definition stops the conclusion itself; the new owner reads the events.
+        if (!stored && CanSettleCatchUpSkips()) throw new SkippedPartitionRecoveryNotStored(partition, _observerKey);
+    }
+
+    bool CanSettleCatchUpSkips() => IsObserverLive() && KeyOwnsDefinition && !_isFastForwarding && !IsObserverReplaying();
+
+    bool CatchUpSkipHasOwner(Key partition, bool releasedOwnClaim) =>
+        Failures.IsFailed(partition) || State.CatchingUpPartitions.Contains(partition) || (!releasedOwnClaim && HasPartitionCatchUpClaim(partition)) ||
+        State.RunningState == ObserverRunningState.Replaying || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
+
+    readonly record struct CatchUpSkip(EventSequenceNumber? Reach, bool HandedOut);
+
+    sealed class CatchUpSkipRound(EventSequenceNumber from)
+    {
+        public EventSequenceNumber From { get; } = from;
+
+        public Dictionary<Key, CatchUpSkip> Skips { get; } = [];
+
+        public bool Concluding { get; set; }
+
+        public Task? Settlement { get; set; }
+    }
+}

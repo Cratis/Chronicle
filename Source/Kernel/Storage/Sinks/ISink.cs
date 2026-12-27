@@ -39,6 +39,16 @@ public interface ISink
     bool IsInBulkMode => false;
 
     /// <summary>
+    /// Gets whether the sink keeps a time of day as text with every digit, in a store that otherwise keeps fewer.
+    /// </summary>
+    /// <remarks>
+    /// The number <see cref="KeptTime"/> gives for such a time of day counts in a finer unit than the one the same store gives
+    /// otherwise, so texts made from the two must not be mistaken for each other. A sink that wraps another must pass on the
+    /// answer of the one it wraps.
+    /// </remarks>
+    bool KeepsTimeOfDayAsText => false;
+
+    /// <summary>
     /// Tells whether this sink can commit the requested write and its applied position together, so a redelivered event
     /// is not applied twice and a retried partition is not lost.
     /// </summary>
@@ -349,18 +359,32 @@ public interface ISink
     Task ResumeReplay(ReplayContext context);
 
     /// <summary>
-    /// End replay state.
+    /// End replay state and put the rebuilt read model in place.
     /// </summary>
+    /// <remarks>
+    /// Returning means that the rebuilt read model is live, or that the replay wrote nothing to put in place. That holds
+    /// for every process ending the same replay, also when another process does the work: the caller then forgets the
+    /// replay, and what is unfinished at that point cannot be tried again.
+    /// <para>
+    /// Throwing means that the read model from before the replay is live, or that the outcome is unknown. Calling it again
+    /// with the same context must be safe, and must finish the replay or confirm that it is finished.
+    /// </para>
+    /// </remarks>
     /// <param name="context">The <see cref="ReplayContext"/> for the replay.</param>
     /// <returns>The partitions whose writes failed during the final flush.</returns>
     Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context);
 
     /// <summary>
-    /// Stop writing to the replay container for a replay that another silo has already ended and promoted.
+    /// Stop writing to the replay container for a replay that was abandoned or that another silo has already ended and promoted.
     /// </summary>
     /// <remarks>
     /// A sink that keeps its replay state per process stays in replay mode until it is told otherwise, sending every
     /// later write to a container that nothing reads. Sinks without a replay container have nothing to leave.
+    /// <para>
+    /// The read model is served again once this returns. A sink that cannot put a read model in place, either the rebuilt
+    /// one or the one from before the replay, must throw: the observer then stays in replay instead of continuing on a read
+    /// model that is missing. What only the abandoned replay applied must not hide an event from the read model that is live.
+    /// </para>
     /// </remarks>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     Task LeaveReplay() => Task.CompletedTask;
