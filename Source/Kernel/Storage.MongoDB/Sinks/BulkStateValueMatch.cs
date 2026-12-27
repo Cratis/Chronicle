@@ -198,6 +198,7 @@ static class BulkStateValueMatch
     static bool TryNormalizeCompositeValue(object? value, int depth, out object? normalized)
     {
         normalized = value;
+
         // Reject overly deep or cyclic keys, as structural key equality does.
         if (depth > MaximumCompositeDepth) return false;
 
