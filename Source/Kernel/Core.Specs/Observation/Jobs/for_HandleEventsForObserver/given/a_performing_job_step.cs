@@ -41,6 +41,7 @@ public class a_performing_job_step : Specification
     protected EventSourceId? _eventSourceIdFilter;
     protected EventSequenceNumber _startSequenceNumber = EventSequenceNumber.Unavailable;
     protected readonly List<HandledBatch> _handledBatches = [];
+    protected readonly List<Key> _deferredPartitions = [];
 
     protected virtual ReadModelsConfiguration CreateReadModelsConfig() => new();
 
@@ -111,6 +112,13 @@ public class a_performing_job_step : Specification
         _observer = Substitute.For<IObserver>();
         _observer.GetEventTypes().Returns(EventTypeSet.Empty);
         _observer.GetSubscription().Returns(subscription);
+        _observer.GetFailedPartitionKeys().Returns(_ => _deferredPartitions.ToArray());
+        _observer
+            .When(_ => _.PartitionDeferred(Arg.Any<Key>(), Arg.Any<PartitionDeferral>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>()))
+            .Do(call => _deferredPartitions.Add(call.ArgAt<Key>(0)));
+        _observer
+            .When(_ => _.PartitionDeferred(Arg.Any<Key>(), Arg.Any<PartitionDeferral>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>(), Arg.Any<PartitionFailureContext>()))
+            .Do(call => _deferredPartitions.Add(call.ArgAt<Key>(0)));
         _observerSubscriber = Substitute.For<ISomeObserverType>();
         _observerSubscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(call =>
