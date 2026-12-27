@@ -9,8 +9,8 @@ using Cratis.Chronicle.Concepts.Keys;
 namespace Cratis.Chronicle.Observation.for_Observer.when_a_healthy_event_is_delivered_live_while_a_partition_has_failed;
 
 /// <summary>
-/// The partition failed at event 2 and the queue reports that it discarded event 1. The retry starts at event 2, so only the
-/// observer's cursor can keep event 1 from being skipped.
+/// The partition failed at event 2 and the queue reports that it discarded event 1. A catch-up leaves the failed
+/// partition out, so only an earlier start of its retry can keep event 1 from being skipped.
 /// </summary>
 public class and_a_discard_below_the_retry_start_is_reported_while_routing_catches_up_again : given.a_healthy_event_delivered_live_after_the_first_lap
 {
@@ -55,5 +55,6 @@ public class and_a_discard_below_the_retry_start_is_reported_while_routing_catch
 
     [Fact] void should_report_the_discard_while_preparing() => _reported.ShouldBeTrue();
     [Fact] void should_have_moved_past_the_discarded_event() => _cursorWhenReported.ShouldEqual((EventSequenceNumber)5UL);
-    [Fact] void should_hold_the_cursor_at_the_discarded_event() => _cursorAfterReport.ShouldEqual((EventSequenceNumber)1UL);
+    [Fact] void should_retry_from_the_discarded_event() => _failedPartitionsStorage.State.Partitions.Single().EffectiveRetryStart.ShouldEqual((EventSequenceNumber)1UL);
+    [Fact] void should_leave_the_cursor() => _cursorAfterReport.ShouldEqual((EventSequenceNumber)5UL);
 }

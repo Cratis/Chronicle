@@ -1,8 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Releases;
 
 namespace Cratis.Chronicle.Observation;
@@ -221,15 +224,88 @@ public partial class Observer
         }
     }
 
+    /// <summary>
+    /// Moves the retry of each failed partition back to the discarded event it would otherwise start after.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Nothing else delivers the event: a catch-up of the observer leaves failed partitions out, and so does live delivery. An event
+    /// whose earlier start could not be stored stays queued, and is tried again by the next repair.
+    /// </remarks>
+    async Task RetryFailedPartitionsFromDiscardedDeliveries()
+    {
+        foreach (var partition in _discardNoticeFirsts.Keys.ToArray())
+        {
+            if (CannotWriteState()) return;
+            if (TryGetDiscardBeforeRetry(partition, out _, out _)) await RetryFromDiscardedDelivery(partition);
+        }
+    }
+
+    /// <summary>
+    /// Finds the discarded event of a failed partition that is before the start of its retry.
+    /// </summary>
+    /// <param name="partition">The partition the event belongs to.</param>
+    /// <param name="failure">The failure of the partition.</param>
+    /// <param name="first">The first event not delivered yet.</param>
+    /// <returns>True if there is such an event. A lost catch-up is left out: only a replay recovers it, and that reads every event.</returns>
+    bool TryGetDiscardBeforeRetry(Key partition, [NotNullWhen(true)] out FailedPartition? failure, [NotNullWhen(true)] out EventSequenceNumber? first)
+    {
+        failure = null;
+        return _missedDeliveries.TryGetValue(partition, out first) &&
+            _discardNoticeFirsts.TryGetValue(partition, out var noticed) && first <= noticed &&
+            Failures.TryGet(partition, out failure) && !HasLostItsCatchUp(failure) && !RetryReadsFrom(partition, first);
+    }
+
+    async Task RetryFromDiscardedDelivery(Key partition)
+    {
+        await _alertMutationLock.WaitAsync();
+        try
+        {
+            if (IsRetired || _removed || !TryGetDiscardBeforeRetry(partition, out var failure, out var first)) return;
+
+            // The new token makes a retry that already runs outdated: it did not read the event, so it must not clear the failure.
+            WarnAboutLegacyRetryStart(failure);
+            var previous = failure.RetryStart;
+            failure.RetryStart = new(first, Guid.NewGuid());
+            var stored = false;
+            try
+            {
+                if (CanScheduleFailedPartitionRetries() && CanBeRetried(failure)) await EnsureFailedPartitionRetryWakeup(failure);
+                stored = await WriteFailedPartitions();
+            }
+            catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+            {
+                logger.RetryFromDiscardedDeliveryNotStored(partition, first, exception.GetType().Name);
+            }
+            finally
+            {
+                if (!stored) failure.RetryStart = previous;
+            }
+
+            if (!stored) return;
+            logger.RetryingFromDiscardedDelivery(partition, first);
+            _discardNoticeFirsts.Remove(partition);
+            _missedDeliveries.Remove(partition);
+        }
+        finally
+        {
+            _alertMutationLock.Release();
+        }
+    }
+
     bool MissedDeliveryAlreadyOwned(Key partition)
     {
         if (!PartitionHasPendingWork(partition)) return false;
+
+        // The retry of the partition starts after this event, so nothing owns it until that start is moved back.
+        if (TryGetDiscardBeforeRetry(partition, out _, out _)) return true;
         _missedDeliveries.Remove(partition);
         return true;
     }
 
     async Task RepairMissedDeliveries()
     {
+        if (_discardNoticeFirsts.Count > 0) await RetryFailedPartitionsFromDiscardedDeliveries();
         if (_resumingFromDormancy)
         {
             await RewindInterruptedDormantResume();

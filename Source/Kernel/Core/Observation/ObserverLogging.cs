@@ -213,6 +213,12 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Keeping the failure of partition {Partition}; the retry that succeeded was started for an earlier failure and does not cover it")]
     internal static partial void OutdatedRetryDidNotRecoverPartition(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Information, "Retrying partition {Partition} from event {EventSequenceNumber}; the event was not delivered, and the retry would have started after it")]
+    internal static partial void RetryingFromDiscardedDelivery(this ILogger<Observer> logger, Key partition, EventSequenceNumber eventSequenceNumber);
+
+    [LoggerMessage(LogLevel.Warning, "Could not store that the retry of partition {Partition} starts from the undelivered event {EventSequenceNumber}: {ErrorType}; the next repair tries again")]
+    internal static partial void RetryFromDiscardedDeliveryNotStored(this ILogger<Observer> logger, Key partition, EventSequenceNumber eventSequenceNumber, string errorType);
+
     [LoggerMessage(LogLevel.Debug, "Failing partition {Partition} has partially recovered. Last successfully handled event was {LastEventSequenceNumber}")]
     internal static partial void FailingPartitionPartiallyRecovered(this ILogger<Observer> logger, Key partition, EventSequenceNumber lastEventSequenceNumber);
 
