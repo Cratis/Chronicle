@@ -1,7 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Monads;
 
 namespace Cratis.Chronicle.Storage.Sql.Jobs.for_jobs_storage.when_round_tripping;
 
@@ -14,9 +18,13 @@ public class incomplete_catch_up_partitions : given.a_jobs_database
 
     async Task Because()
     {
-        _withPartition = await RoundTripJob(new JobStateWithLastHandledEvent { IncompletePartitions = [_partition] });
-        _empty = await RoundTripJob(new JobStateWithLastHandledEvent { IncompletePartitions = [] });
-        _legacy = await RoundTripJob(new JobStateWithLastHandledEvent { IncompletePartitions = [] }, nameof(JobStateWithLastHandledEvent.IncompletePartitions));
+        var request = new CatchUpObserverRequest(new("observer", "event-store", "namespace", EventSequenceId.Log), ObserverType.Reactor, 10UL, []);
+        _jobTypes.GetRequestClrTypeFor(Arg.Any<JobType>())
+            .Returns(Result.Success<Type, IJobTypes.GetRequestClrTypeForError>(typeof(CatchUpObserverRequest)));
+
+        _withPartition = await RoundTripJob(new JobStateWithLastHandledEvent { Request = request, IncompletePartitions = [_partition] });
+        _empty = await RoundTripJob(new JobStateWithLastHandledEvent { Request = request, IncompletePartitions = [] });
+        _legacy = await RoundTripJob(new JobStateWithLastHandledEvent { Request = request, IncompletePartitions = [] }, nameof(JobStateWithLastHandledEvent.IncompletePartitions));
     }
 
     [Fact] void should_keep_the_incomplete_partition() => _withPartition.IncompletePartitions.ShouldEqual(_partition);
