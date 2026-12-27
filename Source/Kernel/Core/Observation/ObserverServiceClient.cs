@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.ExceptionServices;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Storage.Sinks;
 using Orleans.Runtime.Services;
 
 namespace Cratis.Chronicle.Observation;
@@ -121,14 +123,29 @@ public class ObserverServiceClient(IGrainFactory grainFactory, IServiceProvider 
         ObserverDetails observerDetails,
         bool replay)
     {
-        var results = await Task.WhenAll(silos.Select(async silo =>
-            KeyValuePair.Create(silo.Key, await silo.Value.FlushFor(observerDetails, replay))));
-        if (results.Length == 0)
+        if (silos.Count == 0)
         {
             throw new ObserverFlushFailed();
         }
 
-        return results.ToDictionary(result => result.Key, result => result.Value);
+        var pending = silos.Select(async silo =>
+            KeyValuePair.Create(silo.Key, await silo.Value.FlushFor(observerDetails, replay))).ToArray();
+        try
+        {
+            var results = await Task.WhenAll(pending);
+            return results.ToDictionary(result => result.Key, result => result.Value);
+        }
+        catch (BulkWindowHasFailedWrites error) when (error.GetType() == typeof(BulkWindowHasFailedWrites))
+        {
+            // A marked window only stands on its own if no other silo failed to answer or cancelled.
+            var otherFailure = pending.SelectMany(task => task.Exception?.InnerExceptions.AsEnumerable() ?? [])
+                .FirstOrDefault(failure => failure.GetType() != typeof(BulkWindowHasFailedWrites));
+            if (otherFailure is not null) ExceptionDispatchInfo.Throw(otherFailure);
+
+            var cancelled = Array.Find(pending, task => task.IsCanceled);
+            if (cancelled is not null) await cancelled;
+            throw;
+        }
     }
 
     /// <summary>
