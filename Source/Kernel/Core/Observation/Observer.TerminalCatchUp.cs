@@ -7,7 +7,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Storage.Observation;
-using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -94,24 +93,6 @@ public partial class Observer
             _checkingTerminalCatchUp = false;
             _terminalCatchUpCheck = null;
             checkedClaim.TrySetResult();
-        }
-    }
-
-    async Task AcknowledgeUnstampedCatchUp(JobId jobId, JobStateWithLastHandledEvent job)
-    {
-        // An adopted legacy job may have a named claim but no epoch on its request. Keep a receipt on the
-        // terminal row so a late callback after reactivation cannot re-add its list. Write before release.
-        job.UnstampedCatchUpSettled = true;
-        try
-        {
-            var saved = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.Save(jobId, job);
-            saved.RethrowError();
-            if (!saved.IsSuccess) throw new InvalidOperationException($"Could not acknowledge terminal catch-up job {jobId}.");
-        }
-        catch
-        {
-            job.UnstampedCatchUpSettled = false;
-            throw;
         }
     }
 

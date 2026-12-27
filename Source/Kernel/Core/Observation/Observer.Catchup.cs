@@ -555,8 +555,8 @@ public partial class Observer
 
             var request = job?.Request as CatchUpObserverRequest;
             if (IgnoresStaleRelease(ClaimHolderKind.ObserverCatchUp, null, request?.OwnershipEpoch, jobId)) return null;
-            if (storedConclusion is null && (job?.UnstampedCatchUpSettled == true ||
-                (claim is null && request is { OwnershipEpoch: not null } && IsObsolete(request)))) return null;
+            // Without an epoch, an older job's late callback may deliver again after reactivation; this activation still deduplicates it.
+            if (storedConclusion is null && claim is null && request is { OwnershipEpoch: not null } && IsObsolete(request)) return null;
             if (job is null || job.IncompletePartitionsOverflowed)
             {
                 if (job is null) logger.CatchUpConclusionJobNotFound(jobId, _observerKey);
@@ -564,20 +564,14 @@ public partial class Observer
                 // Rewind before releasing the claim (which persists state). A crash after release must leave the range to the next walk.
                 if (from.IsActualValue) RewindCursorTo(from);
                 _walkingEveryPartition = true;
-                if (storedConclusion is { IncompletePartitionsOverflowed: true, UnstampedCatchUpSettled: false, Request: CatchUpObserverRequest { OwnershipEpoch: null } })
-                {
-                    await WriteStateAsync();
-                    await AcknowledgeUnstampedCatchUp(jobId, storedConclusion);
-                    if (claim != _shadowClaims.ObserverWide || CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
-                }
             }
         }
 
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
-        var incomplete = job is { UnstampedCatchUpSettled: false } ? job.IncompletePartitions : null;
-        var retainClaimDuringSettlement = !lastScannedEventSequenceNumber.IsActualValue && job is { IncompletePartitionsOverflowed: false } &&
-            (incomplete is { Count: > 0 } || job.UnstampedCatchUpSettled);
+        var incomplete = job?.IncompletePartitions;
+        var retainClaimDuringSettlement = !lastScannedEventSequenceNumber.IsActualValue &&
+            job is { IncompletePartitionsOverflowed: false } && incomplete is { Count: > 0 };
         if (retainClaimDuringSettlement) _terminalCatchUpFence = claim;
         else if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
         if (!lastScannedEventSequenceNumber.IsActualValue && jobId != JobId.NotSet && CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
@@ -640,11 +634,6 @@ public partial class Observer
             // Intermediate claim/deferral writes still name this job. After a crash the list can be read again,
             // and any partition already given its own durable owner is left to that owner.
             if (claim != _shadowClaims.ObserverWide) return null;
-            if (storedConclusion is { UnstampedCatchUpSettled: false, Request: CatchUpObserverRequest { OwnershipEpoch: null } })
-            {
-                await AcknowledgeUnstampedCatchUp(jobId, storedConclusion);
-                if (claim != _shadowClaims.ObserverWide || CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
-            }
             if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
         }
 

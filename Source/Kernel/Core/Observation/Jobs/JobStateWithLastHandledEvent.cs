@@ -78,11 +78,6 @@ public class JobStateWithLastHandledEvent : JobState
     public bool IncompletePartitionsOverflowed { get; set; }
 
     /// <summary>
-    /// Gets or sets whether the observer settled a terminal catch-up that had no ownership epoch in its request.
-    /// </summary>
-    public bool UnstampedCatchUpSettled { get; set; }
-
-    /// <summary>
     /// Gets or sets a value indicating whether the replay walks the whole sequence in one step instead of one step per partition.
     /// </summary>
     public bool ReplayedInOneSweep { get; set; }
