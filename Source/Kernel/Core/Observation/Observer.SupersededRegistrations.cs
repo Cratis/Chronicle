@@ -72,15 +72,12 @@ public partial class Observer
         }
     }
 
-    bool DropSupersededRegistration(ConnectionId connectionId)
+    void DropSupersededRegistration(ConnectionId connectionId)
     {
-        if (_supersededRegistrations.RemoveAll(registration => registration.ConnectionId == connectionId) == 0)
+        if (_supersededRegistrations.RemoveAll(registration => registration.ConnectionId == connectionId) > 0)
         {
-            return false;
+            _supersededRegistrationsVersion++;
         }
-
-        _supersededRegistrationsVersion++;
-        return true;
     }
 
     void ForgetSupersededRegistrations()
