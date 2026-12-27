@@ -474,8 +474,8 @@ public class CacheEncryptionKeyStorage(
             {
                 if (pair is not null)
                 {
-                    // An ordinary load may have finished first with a newer key that another silo created.
-                    if (!isAhead || !_latestPairs.TryGetValue(scope, out _)) CachePair(scope, pair);
+                    // Another silo can create a key between two loads that overlap, so a load ahead keeps the newest of them.
+                    if (!isAhead || !_latestPairs.TryGetValue(scope, out var cached) || pair.Revision.Value > cached.Revision.Value) CachePair(scope, pair);
                 }
                 else if (!isAhead)
                 {

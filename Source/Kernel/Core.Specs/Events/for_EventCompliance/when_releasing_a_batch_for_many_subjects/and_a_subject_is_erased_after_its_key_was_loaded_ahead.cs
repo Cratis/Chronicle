@@ -13,7 +13,7 @@ public class and_a_subject_is_erased_after_its_key_was_loaded_ahead : given.a_ba
 
     void Establish()
     {
-        _readFence = subject => Task.FromResult(_erased && subject == SubjectAt(0) ? new EncryptionKeyErasure(_pair.Revision, [], false, 1) : null);
+        _readFence = subject => Task.FromResult(_erased && subject == SubjectAt(0) ? new EncryptionKeyErasure(_pair.Revision, [_pair.Key.Fingerprint], false, 1) : null);
         _onKeyRead = subject =>
         {
             if (subject != SubjectAt(1)) return;
