@@ -106,7 +106,7 @@ internal static class ReleasedClientValues
 
     static bool IsEmptyObject(object value) => value is JsonObject { Count: 0 } or IDictionary<string, object?> { Count: 0 };
 
-    static bool IsEmptyString(object value) => value is "" || value is JsonValue node && node.TryGetValue<string>(out var text) && text is "";
+    static bool IsEmptyString(object value) => value is "" || (value is JsonValue node && node.TryGetValue<string>(out var text) && text is "");
 
     static bool TryPlaceholder(JsonSchema schema, JsonSchema actual, out string? replacement)
     {

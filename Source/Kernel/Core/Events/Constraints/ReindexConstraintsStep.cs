@@ -62,7 +62,6 @@ public partial class ReindexConstraintsStep(
     /// <param name="personalProperties">The event's top-level properties that carry personal data.</param>
     /// <param name="beforeClaim">Receives the claimed index value before the update.</param>
     /// <param name="blanked">The paths where release blanked unavailable values.</param>
-
     /// <returns>Awaitable task.</returns>
     internal static async Task ReindexEvent(
         UniqueConstraintDefinition definition,
@@ -91,8 +90,8 @@ public partial class ReindexConstraintsStep(
         }
 
         var context = ConstraintPersonalData.ContextFor(@event, content, personalProperties ?? [], [validator]);
-
         context.BlankedPaths = blanked ?? [];
+
         // A blanked or genuinely empty input must not create a claim. Removals still run.
         if (StoredConstraintEventContent.CannotClaim(definition, context))
         {
