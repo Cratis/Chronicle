@@ -44,6 +44,8 @@ public partial class ConstraintIndexReplay
                     count++;
                 }
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
             return (true, count);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested && _operationPosition is null && StorageErrorClassifier?.IsTransient(error) is false)

@@ -193,6 +193,9 @@ To use these keys, the session needs a time zone without daylight saving, for ex
 column in rows already stored, not only the key, holds the local time of the old zone. Replay every read model
 in that database that has a `DateTime` property, so its rows are stored again.
 
+If a stored key falls in an hour skipped by the current session time zone, Chronicle refuses to use it and
+reports the read model and time zone. If the zone was changed, replay the read model.
+
 If Chronicle cannot resolve the name of the session time zone, it logs a warning and does not refuse any
 key. A second write to the same `DateTime` key then fails with a duplicate key error.
 

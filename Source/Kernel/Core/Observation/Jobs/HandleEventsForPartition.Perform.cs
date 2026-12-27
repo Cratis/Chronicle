@@ -242,6 +242,10 @@ public partial class HandleEventsForPartition
             if (outcome.Result is { } stopped) return stopped;
             if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
         }
+        else
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
 
         LogHandledAll(plan.State, progress.LastHandled);
         return JobStepResult.Succeeded(CreateResult(progress.LastHandled) with
