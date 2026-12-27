@@ -32,7 +32,7 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
     /// <summary>
     /// Gets the release every silo runs when the observer wakes.
     /// </summary>
-    protected virtual Concepts.System.SemanticVersion ReleaseWhenWaking => new(19, 173, 0);
+    protected virtual Concepts.System.SemanticVersion ReleaseWhenWaking => new(19, 178, 0);
 
     protected override Observers CreateObserversConfig() => new()
     {
