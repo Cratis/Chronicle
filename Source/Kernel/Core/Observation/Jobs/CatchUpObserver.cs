@@ -37,7 +37,8 @@ public class CatchUpObserver(
     readonly Dictionary<JobStepId, EventSequenceNumber> _incompleteStepProgress = [];
 
     /// <inheritdoc/>
-    // Retention can still remove a job created more than seven days ago. If it does, the observer repeats catch-up from its old cursor.
+    // Retention can still remove a job created more than seven days ago. If that happens before the observer has read the list, the
+    // observer keeps its cursor, and events of the listed partitions that lie before it are not read again.
     protected override bool KeepAfterCompleted => State.IncompletePartitions is { Count: > 0 } || State.IncompletePartitionsOverflowed;
 
     /// <inheritdoc/>
