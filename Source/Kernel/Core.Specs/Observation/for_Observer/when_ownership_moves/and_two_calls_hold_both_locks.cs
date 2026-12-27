@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_ownership_moves;
@@ -15,7 +14,7 @@ public class and_two_calls_hold_both_locks : given.an_observer_with_controlled_p
 
     async Task Because()
     {
-        _writes.BeforeWrite = () => _write.Invoke();
+        _writes.BeforeWrite = _write.Invoke;
 
         // The first call holds the state write lock, the second the alert lock while it waits for the first.
         var holdingStateWrite = _observer.GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, 0UL);
