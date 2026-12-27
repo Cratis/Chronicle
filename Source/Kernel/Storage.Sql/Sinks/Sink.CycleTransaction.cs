@@ -210,7 +210,7 @@ public partial class Sink
                     // The database lost the table after this sink created it, such as after a restore.
                     tableRepaired = true;
                     Volatile.Write(ref _receiptTableEnsured, 0);
-                    await EnsureCycleReceiptTable();
+                    await EnsureCycleReceiptTableInMigrate(context);
                 }
                 catch (Exception exception) when (!repaired && ShadowColumns.IsMissingColumn(exception))
                 {

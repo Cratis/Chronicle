@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Imports;
 /// Defines an import session, keyed by <see cref="ImportKey"/>. It owns the import's state; staging and the commit
 /// do their work elsewhere and report here.
 /// </summary>
-[Version(2)]
+[Version(3)]
 public interface IImport : IGrainWithStringKey
 {
     /// <summary>
@@ -135,8 +135,24 @@ public interface IImport : IGrainWithStringKey
     Task<bool> FailIfStalled();
 
     /// <summary>
-    /// Removes the import and anything left of its staging, when it ended longer ago than the staging retention.
+    /// Removes the import and anything left of its staging, when it ended longer ago than the staging retention without
+    /// starting its commit.
     /// </summary>
+    /// <remarks>
+    /// An import that completed, or that failed once its commit had started, is kept: beginning it again returns it, so the
+    /// events it committed are not appended again.
+    /// </remarks>
     /// <returns>True when it was removed.</returns>
     Task<bool> RemoveIfExpired();
+
+    /// <summary>
+    /// Discards what an ended import no longer needs: the import itself when <see cref="RemoveIfExpired"/> would remove it,
+    /// otherwise the chunks left in its staging. It does nothing to an import that has not ended.
+    /// </summary>
+    /// <remarks>
+    /// The import decides from its own record and acts in the same call, so staging belonging to an import begun again with
+    /// the same identifier is never removed.
+    /// </remarks>
+    /// <returns>True when the import was removed.</returns>
+    Task<bool> DiscardIfEnded();
 }
