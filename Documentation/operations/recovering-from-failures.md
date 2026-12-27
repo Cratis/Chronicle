@@ -70,7 +70,7 @@ An observer that can not be replayed has only one way out: the `ClearFailedParti
 
 ### Replay one partition of a reducer
 
-Replaying one partition of a reducer rebuilds the read model of that partition from its first event. Readers see the old read model until the replay is done, and then the rebuilt one. If the partition has no events left to reduce, the read model is removed.
+Replaying one partition of a reducer rebuilds the read model of that partition from its first event. Readers see the old read model until the replay is done, and then the rebuilt one. If the partition has no events left to reduce, the read model is removed. If the replay job is missing, the partition waits five minutes before the retry rebuilds its read model; after a restart it waits only for the remaining time if the end of the wait was stored, or starts a new wait if that end is missing.
 
 This requires that:
 
