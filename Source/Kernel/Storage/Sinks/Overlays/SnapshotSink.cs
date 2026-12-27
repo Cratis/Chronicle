@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
@@ -163,6 +164,23 @@ public class SnapshotSink(
         await PreserveForBranches(key, changeset, eventSequenceNumber, SinkWriteMode.ExactlyOnceRootJoins);
         return await inner.ApplyRootJoinChanges(key, changeset, eventSequenceNumber, writer);
     }
+
+    /// <inheritdoc/>
+    public ValueTask<SinkEvent?> BeginEvent(ProjectionId owner, Key partition, EventSequenceNumber position, bool sharesDocuments) =>
+        inner.BeginEvent(owner, partition, position, sharesDocuments);
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesFor(SinkEvent sinkEvent, Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, bool immediately)
+    {
+        await PreserveForBranches(key, changeset, eventSequenceNumber, mode);
+        var result = await inner.ApplyChangesFor(sinkEvent, key, changeset, eventSequenceNumber, mode, immediately);
+
+        // Only the root-join cycle reports a superseded write through this sink; a refusal must always reach the caller.
+        return mode == SinkWriteMode.ExactlyOnceRootJoins ? result : result with { IsSuperseded = false };
+    }
+
+    /// <inheritdoc/>
+    public void ReturnFailures(IEnumerable<FailedPartition> failures) => inner.ReturnFailures(failures);
 
     /// <inheritdoc/>
     public Task BeginBulk() => inner.BeginBulk();

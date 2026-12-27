@@ -5,6 +5,7 @@ using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
@@ -308,6 +309,53 @@ public interface ISink
     /// </remarks>
     Task<SinkWriteResult> ApplyRootJoinChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, ProjectionSinkWriter writer) =>
         ApplyChangesWithResult(key, changeset, eventSequenceNumber, SinkWriteMode.ExactlyOnceRootJoins);
+
+    /// <summary>
+    /// Begin handling an event, before anything is read or written for it.
+    /// </summary>
+    /// <param name="owner">The projection handling the event.</param>
+    /// <param name="partition">The partition the event is delivered for.</param>
+    /// <param name="position">The sequence number of the event.</param>
+    /// <param name="sharesDocuments">Whether several partitions of the projection can write the same read model instance.</param>
+    /// <returns>The event to name in its writes, or null when the sink does not need to know.</returns>
+    /// <remarks>
+    /// Only a sink that queues writes needs this. MongoDB does, and refuses an event that started after a queued write that is
+    /// rejected. It queues for one projection at a time: a second one makes it write what is queued, which this call waits for.
+    /// SQL, in-memory and graph sinks write every change straight away and use the default implementation.
+    /// </remarks>
+    ValueTask<SinkEvent?> BeginEvent(ProjectionId owner, Key partition, EventSequenceNumber position, bool sharesDocuments) => ValueTask.FromResult<SinkEvent?>(null);
+
+    /// <summary>
+    /// Apply changes that belong to an event started with <see cref="BeginEvent"/>.
+    /// </summary>
+    /// <param name="sinkEvent">The event the changes belong to.</param>
+    /// <param name="key">Key of the read model to upsert.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
+    /// <param name="mode">The <see cref="SinkWriteMode"/> to apply the changes with.</param>
+    /// <param name="immediately">Whether the changes must be written before the call returns, instead of being queued.</param>
+    /// <returns>The write result, which is refused when the event has to be handled again.</returns>
+    /// <remarks>
+    /// The event can differ from the one that caused the changes, as when a waiting change is saved by a later event.
+    /// MongoDB reports a failure for the event named here, as that is the one being delivered. SQL, in-memory and graph sinks
+    /// never refuse an event and ignore it.
+    /// </remarks>
+    Task<SinkWriteResult> ApplyChangesFor(SinkEvent sinkEvent, Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, bool immediately) =>
+        immediately
+            ? ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
+            : ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
+
+    /// <summary>
+    /// Give back failures that could not be reported to their observer, so they are not lost.
+    /// </summary>
+    /// <param name="failures">The failures the observer did not accept.</param>
+    /// <remarks>
+    /// MongoDB hands each of them out once more with the next failures it reports, unless its partition has been retried since.
+    /// SQL, in-memory and graph sinks report a failure to the one who wrote, so they have nothing to keep.
+    /// </remarks>
+    void ReturnFailures(IEnumerable<FailedPartition> failures)
+    {
+    }
 
     /// <summary>
     /// Begin bulk operation mode.

@@ -7,6 +7,7 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Dynamic;
@@ -408,6 +409,43 @@ public class OverlaySink(
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> ApplyChangesImmediately(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
         Write(key, changeset, eventSequenceNumber, mode, (target, changes, writeMode) => own.ApplyChangesImmediately(target, changes, eventSequenceNumber, writeMode));
+
+    /// <inheritdoc/>
+    public ValueTask<SinkEvent?> BeginEvent(ProjectionId owner, Key partition, EventSequenceNumber position, bool sharesDocuments) =>
+        own.BeginEvent(owner, partition, position, sharesDocuments);
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesFor(SinkEvent sinkEvent, Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, bool immediately)
+    {
+        var failures = new List<FailedPartition>();
+        try
+        {
+            await Write(
+                key,
+                changeset,
+                eventSequenceNumber,
+                mode,
+                async (target, changes, writeMode) =>
+                {
+                    var result = await own.ApplyChangesFor(sinkEvent, target, changes, eventSequenceNumber, writeMode, immediately);
+                    var failed = result.FailedPartitions.ToArray();
+                    failures.AddRange(failed);
+
+                    // Leaves the write here, as a refused removal must not be recorded as made.
+                    if (result.IsRefused) throw new SinkWriteRefused(sinkEvent.Partition, sinkEvent.Position);
+                    return failed;
+                });
+        }
+        catch (SinkWriteRefused)
+        {
+            return SinkWriteResult.Refused(failures);
+        }
+
+        return SinkWriteResult.Applied(failures);
+    }
+
+    /// <inheritdoc/>
+    public void ReturnFailures(IEnumerable<FailedPartition> failures) => own.ReturnFailures(failures);
 
     /// <inheritdoc/>
     public Task BeginBulk() => own.BeginBulk();
