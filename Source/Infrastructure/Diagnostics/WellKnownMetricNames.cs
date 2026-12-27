@@ -92,6 +92,12 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="ObserverStateDirectWrites"/>.</summary>
     public const string ObserverStateDirectWritesUnit = "{write}";
 
+    /// <summary>Client observers initially positioned on a sequence with existing events.</summary>
+    public const string ObserverFirstPositions = "cratis.chronicle.observer.first_positions";
+
+    /// <summary>Unit of <see cref="ObserverFirstPositions"/>.</summary>
+    public const string ObserverFirstPositionsUnit = "{observer}";
+
     /// <summary>Number of partitions quarantined.</summary>
     public const string ObserverPartitionsQuarantined = "cratis.chronicle.observer.partitions_quarantined";
 

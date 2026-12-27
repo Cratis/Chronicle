@@ -21,6 +21,9 @@ namespace Cratis.Chronicle.Observation;
 
 internal static partial class ObserverLogMessages
 {
+    [LoggerMessage(LogLevel.Information, "New client {ObserverType} observer '{ObserverId}' saved its initial position {StartPosition} with sequence tail {Tail}")]
+    internal static partial void ObserverFirstPositioned(this ILogger<Observer> logger, ObserverId observerId, ObserverType observerType, ulong startPosition, ulong tail);
+
     [LoggerMessage(LogLevel.Warning, "Replay of partition {Partition} did not run; releasing the partition so catch-up takes over")]
     internal static partial void OwnerlessReplayDidNotRun(this ILogger<Observer> logger, Key partition);
 
