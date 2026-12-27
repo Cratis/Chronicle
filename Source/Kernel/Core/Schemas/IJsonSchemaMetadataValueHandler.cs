@@ -71,6 +71,17 @@ public interface IJsonSchemaMetadataValueHandler
     Task<JsonNode> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value);
 
     /// <summary>
+    /// Releases content leniently and reports where unavailable protected values were blanked.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="identifier">The subject identifier.</param>
+    /// <param name="value">The protected content.</param>
+    /// <returns>The released content and whether it was blanked.</returns>
+    async Task<(JsonNode Value, bool Blanked)> ReleaseReportingBlankedValue(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
+        (await Release(eventStore, eventStoreNamespace, identifier, value), false);
+
+    /// <summary>
     /// Releases a value and reports confirmed erasure without inferring it from an empty value or a failure.
     /// </summary>
     /// <param name="eventStore">The event store.</param>

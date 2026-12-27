@@ -15,12 +15,14 @@ public interface IWebhooks
     /// <param name="targetUrl">The <see cref="WebhookTargetUrl"/>.</param>
     /// <param name="configure">The <see cref="Action{T}"/> for configuring the <see cref="WebhookDefinition"/>.</param>
     /// <returns>Awaitable task.</returns>
+    /// <remarks>A refusal from the kernel is only logged.</remarks>
     Task Register(WebhookId webhookId, WebhookTargetUrl targetUrl, Action<IWebhookDefinitionBuilder> configure);
 
     /// <summary>
     /// Get all registered webhook definitions for this event store.
     /// </summary>
     /// <returns>A collection of <see cref="WebhookDefinition"/>.</returns>
+    /// <exception cref="Contracts.Queries.QueryFailed">The kernel fails or refuses the query.</exception>
     Task<IEnumerable<WebhookDefinition>> GetAll();
 
     /// <summary>

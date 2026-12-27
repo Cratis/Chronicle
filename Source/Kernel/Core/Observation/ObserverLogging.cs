@@ -96,6 +96,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} failure details: {ExceptionMessages}. StackTrace: {StackTrace}")]
     internal static partial void PartitionFailureDetails(this ILogger<Observer> logger, Key partition, IEnumerable<string> exceptionMessages, string stackTrace);
 
+    [LoggerMessage(LogLevel.Information, "Catch-up for partition {Partition} from {SequenceNumber} is waiting for the client")]
+    internal static partial void PartitionCatchUpWaitingForClient(this ILogger<Observer> logger, Key partition, EventSequenceNumber sequenceNumber);
+
     [LoggerMessage(LogLevel.Information, "Manual retry overrides deferral for partition {Partition}: {Reason} until {Deadline}")]
     internal static partial void PartitionDeferralOverridden(this ILogger<Observer> logger, Key partition, PartitionDeferralReason reason, DateTimeOffset deadline);
 
@@ -367,6 +370,12 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Replay job restarted {Attempts} times without a live job in between. The next restart is held back for {Delay}.")]
     internal static partial void WatchdogRestartingReplayWithBackoff(this ILogger<Observer> logger, int attempts, TimeSpan delay);
+
+    [LoggerMessage(LogLevel.Error, "The replay of observer {ObserverId} (event store {EventStore}, namespace {Namespace}) failed. Failed replays in a row: {Count}, the last one in job {JobId}: {Reason} The observer handles no live events meanwhile. The next replay starts at {NextReplay} at the earliest; to start it sooner, replay the observer.")]
+    internal static partial void ReplayFailedAndObserverIsHeld(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, int count, JobId jobId, string reason, string nextReplay);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read the failed replays of the observer. The next replay is held back only for the restarts this activation remembers.")]
+    internal static partial void FailedReplaysNotRead(this ILogger<Observer> logger, Exception exception);
 
     [LoggerMessage(LogLevel.Warning, "Watchdog detected that the catch-up job is missing while observer has catching-up partitions. Re-routing observer (observer {ObserverId}, event store {EventStore}, namespace {Namespace}).")]
     internal static partial void WatchdogCatchupJobMissing(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
