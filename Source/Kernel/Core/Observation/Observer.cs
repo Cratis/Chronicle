@@ -266,7 +266,6 @@ public partial class Observer(
 
         await _failureReads.Read(failures.ReadStateAsync);
         ActivationCheckpoint("read failures", cancellationToken);
-        SeedDiscardedDeliveries();
         await RestoreDeliveryFences();
         ActivationCheckpoint("restore delivery fences", cancellationToken);
 

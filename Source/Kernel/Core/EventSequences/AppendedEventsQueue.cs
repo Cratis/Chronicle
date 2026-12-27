@@ -51,7 +51,6 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
 
     static readonly TimeSpan _catchupTriggerRetryBaseDelay = TimeSpan.FromMilliseconds(200);
     static readonly TimeSpan _catchupTriggerRetryMaxDelay = TimeSpan.FromSeconds(5);
-    static readonly TimeSpan[] _discardNoticeRetryDelays = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
     static readonly TimeSpan _catchupTriggerWarningBudget = TimeSpan.FromMinutes(2);
 
     readonly ITaskFactory _taskFactory;
@@ -1259,44 +1258,18 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
 
     async Task NotifyDiscardedLiveDeliveries(IObserver observer, ObserverKey observerKey, IReadOnlyList<AppendedEvent> events)
     {
-        var discarded = events
-            .GroupBy(_ => _.Context.EventSourceId)
-            .Select(group => new DiscardedLiveDelivery(group.Key, group.Min(_ => _.Context.SequenceNumber)!, group.Max(_ => _.Context.SequenceNumber)!))
-            .ToArray();
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                await observer.LiveDeliveriesDiscarded(discarded);
-                return;
-            }
-            catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
-            {
-                if (attempt >= _discardNoticeRetryDelays.Length || !await WaitBeforeNextDiscardNotice(_discardNoticeRetryDelays[attempt]))
-                {
-                    // The catch-up trigger still re-reads from the persisted cursor. An event the cursor has already passed is not read
-                    // again by that, so say which ones they are.
-                    foreach (var delivery in discarded)
-                    {
-                        Observe(() => _logger.DiscardedLiveDeliveriesNotNotified(observerKey, delivery.Partition, delivery.First, ex));
-                    }
-
-                    return;
-                }
-            }
-        }
-    }
-
-    async Task<bool> WaitBeforeNextDiscardNotice(TimeSpan delay)
-    {
         try
         {
-            await Task.Delay(delay, CatchupTimeProvider, _catchupCancellationToken);
-            return true;
+            var discarded = events
+                .GroupBy(_ => _.Context.EventSourceId)
+                .Select(group => new DiscardedLiveDelivery(group.Key, group.Min(_ => _.Context.SequenceNumber)!, group.Max(_ => _.Context.SequenceNumber)!))
+                .ToArray();
+            await observer.LiveDeliveriesDiscarded(discarded);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
         {
-            return false;
+            // The catch-up trigger still re-reads from the persisted cursor; only the guard against a concurrent cursor move is lost.
+            Observe(() => _logger.DiscardedLiveDeliveriesNotNotified(observerKey, ex));
         }
     }
 

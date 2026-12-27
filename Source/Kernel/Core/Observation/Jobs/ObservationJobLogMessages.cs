@@ -61,9 +61,6 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Error, "Could not notify observer that replay completed; replay or recovery must be retried")]
     internal static partial void ReplayCompletionNotificationFailed(this ILogger<ReplayObserver> logger, Exception exception);
 
-    [LoggerMessage(LogLevel.Debug, "Could not read which partitions observer {ObserverId} holds deliveries back for; it reads them again after the replay")]
-    internal static partial void HeldBackPartitionsNotRead(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
-
     [LoggerMessage(LogLevel.Information, "CatchUpObserver reader scope [{ScopeEventTypes}] is narrower than the request's event types; also enumerating keys for [{MissingEventTypes}]")]
     internal static partial void CatchUpScopeNarrowerThanRequest(this ILogger<IJob> logger, string scopeEventTypes, string missingEventTypes);
 

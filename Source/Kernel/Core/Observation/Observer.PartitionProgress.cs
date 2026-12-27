@@ -104,8 +104,8 @@ public partial class Observer
 
     void RecordPartitionResult(Key partition, EventSequenceNumber lastHandled, PartitionReadStart? start = null)
     {
-        SettleDiscardNotice(partition, start?.Position, lastHandled);
         CompleteHeldBackDelivery(partition, lastHandled);
+        SettleDiscardNotice(partition, start?.Position, lastHandled);
         if (RecordLastHandledEvent(lastHandled)) RememberPartitionReadRange(partition, start, lastHandled);
     }
 

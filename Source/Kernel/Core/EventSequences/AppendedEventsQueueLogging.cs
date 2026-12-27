@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Microsoft.Extensions.Logging;
 
@@ -55,8 +54,8 @@ internal static partial class AppendedEventsQueueLogMessages
     [LoggerMessage(LogLevel.Debug, "Live backlog for observer {ObserverKey} spans more than {Limit} partition runs; spilling it to catch-up")]
     internal static partial void SpillingFragmentedObserverToCatchup(this ILogger<AppendedEventsQueue> logger, ObserverKey observerKey, int limit);
 
-    [LoggerMessage(LogLevel.Warning, "Could not tell observer {ObserverKey} that live delivery of partition {Partition} from event {SequenceNumber} was discarded; catch-up still re-reads from its persisted cursor, but replay the partition if that is past the event")]
-    internal static partial void DiscardedLiveDeliveriesNotNotified(this ILogger<AppendedEventsQueue> logger, ObserverKey observerKey, Key partition, EventSequenceNumber sequenceNumber, Exception exception);
+    [LoggerMessage(LogLevel.Warning, "Could not tell observer {ObserverKey} which live deliveries were discarded; catch-up still re-reads from its persisted cursor")]
+    internal static partial void DiscardedLiveDeliveriesNotNotified(this ILogger<AppendedEventsQueue> logger, ObserverKey observerKey, Exception exception);
 
     [LoggerMessage(LogLevel.Debug, "Live delivery gate is saturated; spilling observer {ObserverKey} to catch-up instead of waiting for a place")]
     internal static partial void SpillingSaturatedObserverToCatchup(this ILogger<AppendedEventsQueue> logger, ObserverKey observerKey);

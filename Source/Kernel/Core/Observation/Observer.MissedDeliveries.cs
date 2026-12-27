@@ -48,7 +48,6 @@ public partial class Observer
     public async Task LiveDeliveriesDiscarded(IReadOnlyList<DiscardedLiveDelivery> discarded)
     {
         if (IsRetired || _removed) return;
-        var stored = false;
         foreach (var delivery in discarded.Where(_ => _.First.IsActualValue))
         {
             // The queue does not await this notice, so it can arrive after the spill's own catch-up round already read the range.
@@ -68,30 +67,9 @@ public partial class Observer
                 ? noticed
                 : delivery.First;
             QueueMissedDelivery(delivery.Partition, delivery.First);
-            stored |= HoldBackDiscardedDelivery(delivery);
         }
 
-        // Stored before the repair starts, and once for the whole notice: a catch-up or a retry that began after the event may hold the
-        // partition for a while, and an activation that ends meanwhile would otherwise take the only record of the event with it (#7336).
-        if (stored && !CannotWriteState()) await WriteStateAsync();
         await RepairMissedDeliveries();
-    }
-
-    /// <summary>
-    /// Adds a discarded delivery to what is stored as held back for its partition, which is one range however often it is reported.
-    /// </summary>
-    /// <param name="delivery">The discarded delivery.</param>
-    /// <returns>True if that changed what is to be stored.</returns>
-    bool HoldBackDiscardedDelivery(DiscardedLiveDelivery delivery)
-    {
-        if (!HeldBackPersistenceAllowed) return false;
-        var held = _heldBackDeliveries.TryGetValue(delivery.Partition, out var before);
-        var first = held && before.First < delivery.First ? before.First : delivery.First;
-        var last = held && before.Last > delivery.Last ? before.Last : delivery.Last;
-        if (held && before == (first, last)) return false;
-        _heldBackDeliveries[delivery.Partition] = (first, last);
-        _heldBackLedgerVersion++;
-        return true;
     }
 
     /// <summary>
@@ -142,26 +120,6 @@ public partial class Observer
         }
     }
 
-    /// <summary>
-    /// Treats a stored range behind the cursor as a discarded delivery again, unless the work that owns its partition reads it.
-    /// </summary>
-    /// <remarks>
-    /// Where a read of the previous activation started is only known from the claim or the failure it belongs to. When neither says
-    /// that the range was read, it is read once more, because an event may be handled twice but not lost (#7336).
-    /// </remarks>
-    void SeedDiscardedDeliveries()
-    {
-        foreach (var (partition, range) in _heldBackDeliveries.Where(_ => _.Value.First < State.NextEventSequenceNumber))
-        {
-            if (RetryReadsFrom(partition, range.First)) continue;
-            if (PartitionCatchUpClaim(State, partition) is { ResumePosition.IsActualValue: true } claim && claim.ResumePosition <= range.First) continue;
-            _discardNoticeFirsts[partition] = range.First;
-
-            // A partition without other work is queued by the first repair. The start of a retry is only moved for a queued one.
-            if (Failures.IsFailed(partition)) QueueMissedDelivery(partition, range.First);
-        }
-    }
-
     bool RememberHeldBackDeliveries(Key partition, IEnumerable<AppendedEvent> events)
     {
         // Legacy replay handover has its own persisted held-back position and is intentionally unchanged.
@@ -182,7 +140,6 @@ public partial class Observer
 
         // A report does not say where its reader started, so it never clears a discarded event: an outdated retry may have started after it.
         if (_missedDeliveries.TryGetValue(partition, out var missed) && missed <= through && !IsDiscarded(partition, missed)) _missedDeliveries.Remove(partition);
-        if (_discardNoticeFirsts.TryGetValue(partition, out var noticed) && noticed <= through) return false;
         if (!_heldBackDeliveries.TryGetValue(partition, out var range) || through < range.First) return false;
         if (through >= range.Last)
         {
@@ -224,8 +181,8 @@ public partial class Observer
     {
         if (heldBack is not { } range || !_heldBackDeliveries.TryGetValue(partition, out var current) || current.First != range.First) return;
         var queued = _missedDeliveries.GetValueOrDefault(partition, from);
-        SettleDiscardNotice(partition, from, range.Last);
         CompleteHeldBackDelivery(partition, range.Last);
+        SettleDiscardNotice(partition, from, range.Last);
 
         // Storage was not asked about anything before the position it was asked from.
         if (queued < from) QueueMissedDelivery(partition, queued);
@@ -495,7 +452,6 @@ public partial class Observer
 
         if (_missedDeliveries.TryGetValue(partition, out var missed) && missed <= noticed && start <= missed) _missedDeliveries.Remove(partition);
         ForgetDiscardNotice(partition);
-        if (_heldBackDeliveries.TryGetValue(partition, out var range) && start <= range.First) CompleteHeldBackDelivery(partition, through);
     }
 
     /// <summary>
@@ -507,20 +463,6 @@ public partial class Observer
         foreach (var partition in _discardNoticeFirsts.Keys.Where(_ => !coverage.LeftOut.Contains(_)).ToArray())
         {
             SettleDiscardNotice(partition, coverage.From, coverage.Through);
-        }
-    }
-
-    /// <summary>
-    /// Forgets what is held back for the partitions a replay of the whole observer read, as far as it read each of them.
-    /// </summary>
-    /// <param name="replayedPartitions">The partitions the replay handled successfully from their first event, and how far.</param>
-    void ForgetHeldBackDeliveriesCoveredByReplay(IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions)
-    {
-        foreach (var partition in _heldBackDeliveries.Keys.Union(_discardNoticeFirsts.Keys).ToArray())
-        {
-            if (!replayedPartitions.TryGetValue(partition, out var through)) continue;
-            SettleDiscardNotice(partition, EventSequenceNumber.First, through);
-            CompleteHeldBackDelivery(partition, through);
         }
     }
 
