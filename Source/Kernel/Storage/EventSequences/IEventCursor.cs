@@ -19,6 +19,7 @@ public interface IEventCursor : IDisposable
     /// <summary>
     /// Move to the next part in the cursor.
     /// </summary>
-    /// <returns>True if can move next, false if not.</returns>
+    /// <returns>True if it moved, false only when there are no more events.</returns>
+    /// <exception cref="OperationCanceledException">The read was cancelled.</exception>
     Task<bool> MoveNext();
 }
