@@ -72,6 +72,12 @@ internal static class ObserverInformationConverters
                 : ObserverQuarantineReason.None,
             ReplayingPartitions = ListPartitions(state.ReplayingPartitions),
             ReplayingPartitionCount = state.ReplayingPartitions.Count,
+            PartitionsWaitingForRebuild = (state.PartitionClaims ?? [])
+                .Where(claim => claim is { Holder: ClaimHolderKind.PartitionReplay, WaitsUntil: not null } && state.ReplayingPartitions.Contains(claim.Partition))
+                .Select(claim => new PartitionWaitingForRebuild(claim.Partition.ToString(), claim.WaitsUntil!.Value))
+                .OrderBy(wait => wait.Partition, StringComparer.Ordinal)
+                .Take(MaxListedPartitions)
+                .ToArray(),
             CatchingUpPartitions = ListPartitions(state.CatchingUpPartitions),
             CatchingUpPartitionCount = state.CatchingUpPartitions.Count
         };

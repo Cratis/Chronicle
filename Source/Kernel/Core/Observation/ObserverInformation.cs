@@ -59,6 +59,11 @@ public record ObserverInformation(
     public int ReplayingPartitionCount { get; init; }
 
     /// <summary>
+    /// Gets the partitions waiting to rebuild because their replay job is missing, limited to the first 100 in key order.
+    /// </summary>
+    public IEnumerable<PartitionWaitingForRebuild> PartitionsWaitingForRebuild { get; init; } = [];
+
+    /// <summary>
     /// Gets the partitions the observer is catching up, limited to the first 100 in key order.
     /// </summary>
     public IEnumerable<string> CatchingUpPartitions { get; init; } = [];
