@@ -47,6 +47,7 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
     ReducerPipeline _pipeline;
     ISinkWrites _writes;
     bool _rejectWrites = true;
+    bool _refuseImmediateWrite;
 
     void Establish()
     {
@@ -72,6 +73,14 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
         _writes.UpdateOne(collection, Arg.Any<FilterDefinition<BsonDocument>>(), Arg.Any<UpdateDefinition<BsonDocument>>(), Arg.Any<UpdateOptions>())
             .Returns(call =>
             {
+                if (_refuseImmediateWrite)
+                {
+                    var connection = new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017)));
+                    var error = (WriteError)Activator.CreateInstance(typeof(WriteError), BindingFlags.Instance | BindingFlags.NonPublic, null,
+                        [ServerErrorCategory.Uncategorized, 121, "Document validation failed", new BsonDocument()], null)!;
+                    throw new MongoWriteException(connection, error, null, null);
+                }
+
                 Store(call.ArgAt<UpdateDefinition<BsonDocument>>(2));
                 return new UpdateResult.Acknowledged(1, 1, null);
             });
@@ -124,6 +133,22 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
         var page = await _pipeline.ReducePage([Context(_affected, 10, 3)], FoldPage, createNotification: false);
 
         await VerifyRetry(page.FailedPartitions);
+    }
+
+    [Fact]
+    public async Task should_retry_from_the_first_event_when_an_immediate_write_is_refused()
+    {
+        _refuseImmediateWrite = true;
+
+        // Open a window after reading the document so the guard has no cached watermark and writes immediately.
+        var failure = await Assert.ThrowsAsync<ReducerSinkWriteFailed>(() => _pipeline.Reduce(Context(_affected, 10, 3), async (events, previous) =>
+        {
+            await _sink.BeginBulk();
+            return await Fold(events, previous);
+        }, createNotification: false));
+
+        _refuseImmediateWrite = false;
+        await VerifyRetry(failure.FailedPartitions);
     }
 
     async Task VerifyRetry(IEnumerable<SinkFailure> failures)
