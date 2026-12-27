@@ -21,6 +21,7 @@ import os
 from statistics import median
 import subprocess
 import sys
+import tempfile
 import unittest
 
 SCRIPT_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
@@ -122,6 +123,35 @@ class for_inherited_storage_specs(unittest.TestCase):
         self.assertEqual({"mssql"}, _databases_of(parity))
         self.assertEqual(1, len(parity))
         self.assertTrue(all("and_competing_inserts_arrive" in entry["filter"] for entry in parity))
+
+
+class for_classes_no_job_would_run(unittest.TestCase):
+    """A class that matches no filter never runs, and a green run does not show it."""
+
+    @staticmethod
+    def _check(attribute):
+        with tempfile.TemporaryDirectory() as root:
+            os.mkdir(os.path.join(root, "for_Things"))
+            for name, test in (("counted", "[Fact]"), ("other", attribute)):
+                with open(os.path.join(root, "for_Things", f"{name}.cs"), "w", encoding="utf-8") as file:
+                    file.write(f"namespace Specs.for_Things;\n\npublic class {name}\n{{\n    {test}\n    public void should_run() {{ }}\n}}\n")
+            # What a sharded namespace gets: only the class with a counted fact.
+            return matrix.check_nothing_is_left_out({"for_Things": [("1of1", "FullyQualifiedName~Specs.for_Things.counted.")]}, root)
+
+    def test_a_class_that_is_not_counted_fails_the_run_by_name(self):
+        for attribute in ("[Theory]", "[OldKernelFact]", '[Fact(DisplayName = "Named")]'):
+            with self.subTest(attribute=attribute), self.assertRaisesRegex(ValueError, r"Specs\.for_Things\.other"):
+                self._check(attribute)
+
+    def test_an_always_skipped_class_is_listed(self):
+        self.assertEqual(["Specs.for_Things.other: every test is always skipped"], self._check('[Fact(Skip = "Does not work")]'))
+
+    def test_the_run_lists_the_always_skipped_client_specs(self):
+        completed = subprocess.run([sys.executable, SCRIPT], cwd=REPOSITORY_ROOT, capture_output=True, text=True, check=True)
+        for namespace in ("for_Reactors", "for_Reducers"):
+            self.assertIn(
+                f"{namespace}.when_appending_event.and_not_waiting_for_observer_to_be_active: every test is always skipped",
+                completed.stderr)
 
 
 class for_generating_the_matrix(unittest.TestCase):

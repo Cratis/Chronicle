@@ -23,12 +23,18 @@ fully-qualified names are mutually exclusive as substrings, so each test is
 owned by exactly one shard -- never double-run, never dropped. (A class that is
 a dotted ancestor of another, e.g. a genuine nested type, is folded into the
 same shard so the substring filter still owns it exactly once.)
+
+A class whose tests are all written another way, such as ``[Theory]`` or a fact
+attribute of our own, has no counted fact and may match no filter. The script
+fails and names such a class, because a green run would not show that it is
+missing (#7335).
 """
 
 import argparse
 import json
 import os
 import re
+import sys
 from collections import defaultdict
 
 CLIENT_ROOT = "Integration/Client"
@@ -76,6 +82,13 @@ CONFIG_RESTRICTED = (
 # The Neo4j lane of GraphProjections that runs with a database per namespace: Neo4j Enterprise, under its Evaluation Agreement (Cratis/Chronicle#5739).
 GRAPH_ENTERPRISE_SHARD = "enterprise"
 GRAPH_ENTERPRISE_IMAGE = "neo4j:5-enterprise"
+
+# Client namespaces this matrix leaves out on purpose, and what runs them instead.
+OUTSIDE_THE_MATRIX = {
+    # The injected startup specs need neither a runtime configuration nor Docker.
+    "for_ContainerStartup": "runs with the specs in dotnet-build.yml",
+    "for_OldKernelOccurrences": "opt-in and run by hand, see its README",
+}
 
 # Number of parallel shards per namespace. Any namespace not listed here runs as
 # a single job. Tuned from observed CI wall-clock: Projections (617 facts) was
@@ -129,6 +142,9 @@ _TOP_LEVEL_TYPE_RE = re.compile(
     r"^(?:public |internal |sealed |abstract |static |partial )*(?:class|record)\s+([A-Za-z_]\w*)",
     re.MULTILINE,
 )
+# Every test attribute, counted or not, with its arguments up to the end of the line: [Fact], [Theory], [OldKernelFact], [Fact(Skip = "...")].
+_TEST_ATTRIBUTE_RE = re.compile(r"^\s*\[(?:\w+\.)*\w*(?:Fact|Theory)(?:Attribute)?\b(.*)$", re.MULTILINE)
+_SKIPPED_RE = re.compile(r"\bSkip\s*=")
 
 
 def _read(path):
@@ -267,9 +283,48 @@ def _solo_units(suite):
     """Map each namespace the suite runs to its list of (shard_label, test_filter)."""
     spec = SUITES[suite]
     if suite == "client":
-        # The injected startup specs need neither a runtime configuration nor Docker.
-        return {name: _shards_for(name) for name in _namespaces_with_facts() if name != "for_ContainerStartup"}
+        return {name: _shards_for(name) for name in _namespaces_with_facts() if name not in OUTSIDE_THE_MATRIX}
     return {name: [("all", f"FullyQualifiedName~{spec['prefix']}{name}.")] for name in _directories(spec["root"])}
+
+
+def _test_classes(root):
+    """Yield (path, fully-qualified name, whether every test is always skipped) for every spec class under a root."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in ("bin", "obj"))
+        for filename in sorted(filenames):
+            if not filename.endswith(".cs"):
+                continue
+            path = os.path.join(dirpath, filename)
+            text = _read(path)
+            tests = _TEST_ATTRIBUTE_RE.findall(text)
+            if not tests:
+                continue
+            namespace = _NAMESPACE_RE.search(text)
+            declaring_type = _TOP_LEVEL_TYPE_RE.search(text)
+            name = f"{namespace.group(1)}.{declaring_type.group(1)}" if namespace and declaring_type else ""
+            yield path, name, all(_SKIPPED_RE.search(arguments) for arguments in tests)
+
+
+def check_nothing_is_left_out(units, root=CLIENT_ROOT):
+    """Return the classes left out for a known reason, as printable lines; raise if any other class matches no filter."""
+    filters = [part.removeprefix("FullyQualifiedName~")
+               for shards in units.values() for _, test_filter in shards for part in test_filter.split("|")]
+    known, unknown = [], []
+    for path, name, always_skipped in _test_classes(root):
+        if any(part in f"{name}." for part in filters):
+            continue
+        namespace = os.path.relpath(path, root).split(os.sep)[0]
+        if namespace in OUTSIDE_THE_MATRIX:
+            known.append(f"{name or path}: {OUTSIDE_THE_MATRIX[namespace]}")
+        elif always_skipped:
+            known.append(f"{name or path}: every test is always skipped")
+        else:
+            unknown.append(name or path)
+    if unknown:
+        raise ValueError(
+            "client: no job would run " + ", ".join(unknown) + ". Give each class at least one plain [Fact], "
+            "or name its namespace in OUTSIDE_THE_MATRIX with what runs it")
+    return known
 
 
 def _check_member_can_be_batched(suite, name, units):
@@ -424,6 +479,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
+        if args.suite == "client":
+            # Standard output is the matrix, so the list goes to standard error.
+            for line in check_nothing_is_left_out(_solo_units("client")):
+                print(f"Not in the matrix: {line}", file=sys.stderr)
         include = build_include(args.suite, selected_databases(args), BATCHES, args.namespaces)
     except ValueError as error:
         parser.error(str(error))
