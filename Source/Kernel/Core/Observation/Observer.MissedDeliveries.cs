@@ -38,9 +38,9 @@ public partial class Observer
     bool _heldBackPersistenceStarted;
 
     /// <summary>
-    /// The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
+    /// What the last accepted observer-wide catch-up round proved it read.
     /// </summary>
-    (EventSequenceNumber From, EventSequenceNumber Through)? _lastCatchUpCoverage;
+    CatchUpCoverage? _lastCatchUpCoverage;
 
     /// <summary>
     /// Gets whether to persist the held-back ledger. The release check only controls starting persistence.
@@ -57,11 +57,12 @@ public partial class Observer
         {
             // The queue does not await this notice, so it can arrive after the spill's own catch-up round already read the range.
             // Rewinding then would start a second reader for events that round delivered.
-            if (_lastCatchUpCoverage is { } coverage && coverage.From <= delivery.First && coverage.Through >= delivery.Last) continue;
+            if (_lastCatchUpCoverage?.Reads(delivery) == true) continue;
 
             // At or beyond the cursor, the observer-wide catch-up that follows every spill reads the range itself; a partition job
-            // as well would deliver it twice. Only a range the cursor already passed needs a repair of its own.
-            if (delivery.First >= State.NextEventSequenceNumber) continue;
+            // as well would deliver it twice. Only a range the cursor already passed needs a repair of its own, or one of a failed
+            // partition that the catch-up leaves out and whose retry starts later.
+            if (delivery.First >= State.NextEventSequenceNumber && !IsLeftToALaterRetry(delivery)) continue;
 
             // Repaired per partition: the observer-wide cursor is neither rewound nor held back, or the observer-wide catch-up
             // would read through partitions already delivered live and deliver them twice (#6809). The partition job's claim is
@@ -76,6 +77,15 @@ public partial class Observer
 
         await RepairMissedDeliveries();
     }
+
+    /// <summary>
+    /// Gets whether neither the observer-wide catch-up nor the retry of its failed partition reads a discarded delivery.
+    /// </summary>
+    /// <param name="delivery">The discarded delivery.</param>
+    /// <returns>True if nothing reads it. A partition that failed during the catch-up was read by it up to the failure.</returns>
+    bool IsLeftToALaterRetry(DiscardedLiveDelivery delivery) =>
+        Failures.IsFailed(delivery.Partition) && !RetryReadsFrom(delivery.Partition, delivery.First) &&
+        (_preparingCatchUpFrom is null || _leftOutOfCatchUp.Contains(delivery.Partition));
 
     EventSequenceNumber CursorBeforePending(Key partition, EventSequenceNumber candidate, EventSequenceNumber? previous = null)
     {
@@ -291,6 +301,9 @@ public partial class Observer
 
             if (!stored) return;
             logger.RetryingFromDiscardedDelivery(partition, first);
+
+            // An earlier event may have been reported during the write, and the stored start does not cover it.
+            if (_missedDeliveries.TryGetValue(partition, out var pending) && pending < first) return;
             ForgetDiscardNotice(partition);
             _missedDeliveries.Remove(partition);
         }
@@ -445,5 +458,13 @@ public partial class Observer
             ForgetPartitionProgress();
             State = State with { NextEventSequenceNumber = first };
         }
+    }
+
+    /// <summary>
+    /// The range an observer-wide catch-up read, and the partitions it left out because they had failed.
+    /// </summary>
+    sealed record CatchUpCoverage(EventSequenceNumber From, EventSequenceNumber Through, IReadOnlySet<Key> LeftOut)
+    {
+        public bool Reads(DiscardedLiveDelivery delivery) => From <= delivery.First && Through >= delivery.Last && !LeftOut.Contains(delivery.Partition);
     }
 }

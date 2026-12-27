@@ -39,6 +39,11 @@ public partial class Observer
     /// Where the observer-wide catch-up being prepared reads from; null until the request is stamped.
     /// </summary>
     EventSequenceNumber? _preparingCatchUpFrom;
+
+    /// <summary>
+    /// The partitions that had failed when the latest observer-wide catch-up was stamped, which it leaves out.
+    /// </summary>
+    HashSet<Key> _leftOutOfCatchUp = [];
     bool _preparingCatchUpHandedOver;
     JobId _registeredCatchUpJob = JobId.NotSet;
     int _catchUpRegistrationVersion;
@@ -471,7 +476,7 @@ public partial class Observer
         // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
         if (_preparingCatchUpFrom is { } roundFrom && FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber) is { IsActualValue: true } through)
         {
-            _lastCatchUpCoverage = (roundFrom, through);
+            _lastCatchUpCoverage = new(roundFrom, through, _leftOutOfCatchUp);
         }
 
         _preparingCatchUpFrom = null;
@@ -821,6 +826,7 @@ public partial class Observer
                 await CatchUpConclusionsApplied();
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
+                _leftOutOfCatchUp = [.. Failures.Partitions.Select(_ => _.Partition)];
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };
