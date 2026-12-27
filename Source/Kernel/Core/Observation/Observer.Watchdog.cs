@@ -71,7 +71,7 @@ public partial class Observer
             return;
         }
 
-        if (await RelinquishOwnershipIfMoved()) return;
+        if (await RelinquishOwnershipNowIfMoved()) return;
         ArmOwedWake();
 
         if (_webhookProbe is not null || _armWebhookProbe) await ReconcileWebhookProbe();
@@ -341,6 +341,11 @@ public partial class Observer
             return false;
         }
 
+        if (!State.IsReplaying)
+        {
+            _replayRestarts.Reset();
+        }
+
         // Routing defers an explicitly typed replay with no event types, so a deferred replay owns no job yet.
         // An observer already in Replay can still own one, so a missing job is recovered through Routing.
         if (State.IsReplaying &&
@@ -358,6 +363,15 @@ public partial class Observer
                 job.Request is ReplayObserverRequest req &&
                 req.ObserverKey == _observerKey &&
                 job.IsLive(now));
+
+            if (!hasRunningReplayJob && _replayRestarts.IsDue(StalledJobsTimeProvider.GetUtcNow()))
+            {
+                await HoldReplayBackAfterFailedReplays();
+                if (IsQuarantined)
+                {
+                    return false;
+                }
+            }
 
             if (hasRunningReplayJob)
             {

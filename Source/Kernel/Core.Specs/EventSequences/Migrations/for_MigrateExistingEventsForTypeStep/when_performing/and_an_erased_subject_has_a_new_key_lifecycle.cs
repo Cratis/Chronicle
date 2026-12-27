@@ -26,7 +26,7 @@ public class and_an_erased_subject_has_a_new_key_lifecycle : given.protected_eve
 
     async Task Because() => await Perform();
 
-    [Fact] void should_complete_the_migration() => _result.TryGetException(out _).ShouldBeFalse();
+    [Fact] void should_complete_the_migration() => (_result.TryGetException(out _) || _result.GetResult().TryGetError(out _)).ShouldBeFalse();
     [Fact] void should_replace_both_events() => _stored.Values.All(generations => generations.ContainsKey(2)).ShouldBeTrue();
     [Fact] void should_migrate_the_old_value_as_erased() => _migrationInputs[0].ShouldEqual(string.Empty);
     [Fact] async Task should_release_the_old_target_as_erased() => (await _manager.ReleaseStrict(Store, Namespace, _targetSchema, Subject, Target(1)))["renamed"]!.GetValue<string>().ShouldEqual(string.Empty);

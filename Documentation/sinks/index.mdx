@@ -86,6 +86,22 @@ Chronicle returns read models as JSON and materializes them with `System.Text.Js
 
 Use the convention registration in [Get started](/chronicle/get-started/) when your own driver queries need to map a type onto Chronicle's stored element names.
 
+## Nested identifiers in direct MongoDB queries
+
+Chronicle stores the identifier of a child document as `_id`, just like the identifier of the read model itself. A child list that Chronicle wrote as a whole before version 19.238.0 can still hold the identifier under its property name: `Id`, or `id` with the camel case naming policy. One collection, and even one list, can therefore hold both names.
+
+This only affects queries you make with the MongoDB driver. Chronicle's read model APIs return the identifier for either name. A direct query that expects one name gets no identifier for children stored under the other, or an error, depending on the class map.
+
+Until you have replayed the read model, accept both names. Use types of your own for the direct query, so the extra property does not become part of the read model Chronicle writes. These shipment and parcel types are illustrative:
+
+<ChronicleClientTabs snippet="sinks/index/nested-identifiers" />
+
+`Id` returns the identifier whichever name it was stored under, and `WithParcel` searches both. With the camel case naming policy, use `[BsonElement("id")]` instead. Filters and aggregations you write by hand need both paths too, such as `Parcels._id` and `Parcels.Id`.
+
+To move older lists to `_id`, first deploy a reader that accepts `_id`, then [replay the projection or reducer](../concepts/observers.mdx#replay-and-definition-changes). A replay builds the read model in a separate collection and swaps it in when it completes, so your query sees the new names all at once.
+
+Two cases keep the property name after a replay: a child type that declares no `Id` property but still carries an `id` value, and a child holding a value that does not fit its schema.
+
 ## SQL Sink
 
 The SQL sink gives each read model type its own table, with columns derived from the read model's schema:
@@ -93,7 +109,16 @@ The SQL sink gives each read model type its own table, with columns derived from
 - Each scalar property becomes a typed column, and the read model key becomes the table's primary key.
 - Each collection and nested object becomes a single JSON column — `jsonb` on PostgreSQL, `nvarchar(max)` on SQL Server, and `TEXT` on SQLite.
 
-A composite key uses a legacy primary-key value with its parts joined by `_`. When enumerating instances, the sink reconstructs the key object only when that value is unambiguous and matches the declared types; otherwise the instance is returned without its key and the Kernel logs a warning. The sink also attempts to store an encoded key in an internal shadow column for exact composite-key lookups. That encoding does not replace the primary-key format, which can still collide as tracked in [#5335](https://github.com/Cratis/Chronicle/issues/5335).
+A composite key uses a legacy primary-key value with its parts joined by `_`. When enumerating instances, the sink reconstructs the key object only when that value is unambiguous and matches the declared types; otherwise the instance is returned without its key and the Kernel logs a warning. A `TimeOnly`, `DateTime` or `DateTimeOffset` part of a reconstructed key can lack its seconds or fractions of a second, as described below. The sink also attempts to store an encoded key in an internal shadow column for exact composite-key lookups. That encoding does not replace the primary-key format, which can still collide as tracked in [#5335](https://github.com/Cratis/Chronicle/issues/5335).
+
+The primary-key value holds a `TimeOnly` part without its seconds, and a `DateTime` or `DateTimeOffset` part without its fractions of a second. When a row has no encoded key, an exact lookup with such a part returns `AmbiguousLegacyKey` instead of an instance, even when only one instance ever used that value. Rows written before the encoded key was introduced have none until the next event for that key. A replay makes the lookups work again, unless another key shares the same primary-key value (see the first limit below), the encoded key is longer than 850 characters or the read model has its own `__compositeKey` property. A row never gets a usable encoded key in the last two cases.
+
+A Kernel you host yourself with a culture other than the invariant one also returns `AmbiguousLegacyKey` for a `DateOnly` part when the row has no encoded key and the culture does not use the invariant short date format or writes the date differently.
+
+Two limits remain until #5335 is resolved:
+
+- Two keys that share a primary-key value are stored in the same row, and a replay cannot separate them.
+- The text of a date or a number depends on the culture of the Kernel process. The Chronicle Server always uses the invariant culture; a Kernel you host yourself must keep the same culture for a database with composite keys.
 
 A read model whose identifier is spelled `ID` (or any casing other than `Id` or `id`) gets a key column spelled exactly like the property. Tables created by earlier releases keep the synthesized `Id` key they were created with, and the sink reads their layout once, when it first uses the table.
 
@@ -174,27 +199,75 @@ see [Exact decimal values](../events/schema-representation#exact-decimal-values)
 
 ### DateTime keys and daylight saving on PostgreSQL
 
-PostgreSQL stores a `DateTime` key as the local time of the session's time zone. When clocks go back, one
-hour repeats, so two different instants are stored as the same value. Chronicle therefore refuses a
-`DateTime` key that falls in the repeated hour: the row cannot be written, looked up by its key or removed,
-and a join or child removal that reaches such a row is refused too. The partition fails with an error that
-names the read model and the session time zone. Listing and querying rows keeps working.
+Version 19.276.6 is the first release that can read both PostgreSQL column types. Once every server runs
+that version or later, new `DateTime` columns use `timestamp with time zone` (`timestamptz`). This applies when creating or replaying a read model
+and when adding a column. The value is an instant, not a stored time zone or offset. Chronicle reads
+these values as UTC; if you query the table directly, PostgreSQL displays them in your session's time
+zone. SQL Server and SQLite are unchanged.
 
-UTC and other zones without daylight saving are not affected, and neither are SQL Server or SQLite.
+Version 19.276.6 still refuses repeated-hour keys before writing if its session
+isn't in UTC. Two keys with the same local clock time in a repeated hour work as distinct keys only once
+every server runs a release that creates `timestamptz` columns.
 
-Earlier versions could store any `DateTime` key once, but a second write to the same key failed. Outside the
-repeated hour, later writes now work. Inside it, every keyed use is refused, including the first write.
+Chronicle does not convert existing `timestamp without time zone` columns. They still hold local times
+in the session time zone used when writing. A legacy `DateTime` key in a repeated hour cannot be written,
+looked up by key, or removed. A join or child removal that reaches such a row also fails before writing.
+The error names the read model and session time zone. Listing rows still works. If a stored key falls
+in an hour skipped by the current session time zone, or Chronicle cannot resolve that zone, it refuses
+to use the legacy key and reports the read model and zone. If a refused key belongs to a waiting child
+event, the event's own change may already have been saved when the partition fails
+([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
 
-If the refused key belongs to a waiting child event, the event's own change may already have been saved
-when the partition fails ([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
+Until every server runs version 19.276.6 or later, new tables still use the old type. Those tables keep it until you replay the read
+model. Once any table has the new type, do not go back to a version before 19.276.6.
 
-To use these keys, the session needs a time zone without daylight saving, for example by adding
-`Timezone=UTC` to the sink's PostgreSQL connection string. Do not change only the zone: every `DateTime`
-column in rows already stored, not only the key, holds the local time of the old zone. Replay every read model
-in that database that has a `DateTime` property, so its rows are stored again.
+Old tables already written in UTC can stay as they are if their session remains in UTC. Do not just
+change an existing sink's session time zone: that changes how Chronicle interprets the local times
+already stored.
 
-If Chronicle cannot resolve the name of the session time zone, it logs a warning and does not refuse any
-key. A second write to the same `DateTime` key then fails with a duplicate key error.
+#### Converting a read model that cannot be replayed
+
+Use this only if you know which time zone wrote every value in the column. Stop Chronicle and back up
+the table before making changes. PostgreSQL silently chooses an instant for a repeated or missing local
+time. Check each legacy `DateTime` column, including the key, before converting it. This example checks
+`recorded_at` in `public.measurements`, which was written in `Europe/Oslo`. Substitute your table, row
+identifier, column and original time zone.
+
+```sql
+WITH local_values AS (
+    SELECT id, recorded_at AS wall_time,
+           recorded_at AT TIME ZONE 'Europe/Oslo' AS nearby_instant
+    FROM public.measurements
+    WHERE isfinite(recorded_at)
+)
+SELECT id, wall_time,
+       CASE matching.instants WHEN 0 THEN 'missing hour' ELSE 'repeated hour' END AS problem
+FROM local_values
+CROSS JOIN LATERAL (
+    SELECT count(DISTINCT candidate) AS instants
+    FROM generate_series(nearby_instant - interval '24 hours',
+                         nearby_instant + interval '24 hours', interval '1 hour') AS samples(sample)
+    CROSS JOIN LATERAL (
+        SELECT (wall_time AT TIME ZONE 'UTC') -
+               ((sample AT TIME ZONE 'Europe/Oslo') - (sample AT TIME ZONE 'UTC')) AS candidate
+    ) AS possible
+    WHERE candidate AT TIME ZONE 'Europe/Oslo' = wall_time
+) AS matching
+WHERE matching.instants <> 1;
+```
+
+This check tries the UTC offsets on both sides of a daylight-saving transition. Do not run the conversion
+if the check returns any rows: resolve those values from a trusted source first. With Chronicle still
+stopped, convert each checked column using its original zone, not the current session zone:
+
+```sql
+ALTER TABLE public.measurements
+    ALTER COLUMN recorded_at TYPE timestamptz
+    USING recorded_at AT TIME ZONE 'Europe/Oslo';
+```
+
+The statement takes an exclusive lock and can rewrite the table. Verify the resulting instants before
+restarting Chronicle.
 
 ### Enabling the SQL Sink
 

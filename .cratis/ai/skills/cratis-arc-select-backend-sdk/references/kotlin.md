@@ -102,7 +102,7 @@ data class TaskView(val id: String, val title: String) {
 }
 ```
 
-The JSON supplies `title`; Spring supplies the repository bean, and the validator bean rejects a blank title before `handle` runs. The returned value is the client reply. No controller is required. Commands, read models and their invocation methods must be public top-level declarations; a model mistake surfaces as an `ARCKSP` compiler error. `@AllowAnonymous` is for this local proof and does not bypass a host security chain: in a real feature keep the service’s authorization policy and send the required credentials.
+The JSON supplies `title`; Spring supplies the repository bean, and the validator bean rejects a blank title before `handle` runs. The returned value is the client reply. No controller is required. Command and read-model types must be public top-level declarations, and their invocation methods must be public. A model mistake surfaces as an `ARCKSP` compiler error. `@AllowAnonymous` is for this local proof and does not bypass a host security chain: in a real feature keep the service’s authorization policy and send the required credentials.
 
 Start the `@SpringBootApplication` class with `runApplication<TaskApplication>(*args)` via `./gradlew bootRun`.
 

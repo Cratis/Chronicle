@@ -178,6 +178,7 @@ public class Replay(
             stampBeforeStart,
             claims is null ? null : claims.IsObsolete);
         if (coveredStarts is not null) observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
+        if (_startedReplayJob && replayJobId != JobId.NotSet) observer?.ClearCatchUpSkips();
         return replayJobId;
     }
 }

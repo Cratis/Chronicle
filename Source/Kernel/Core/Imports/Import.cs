@@ -61,7 +61,7 @@ public class Import(
         }
 
         state.State.Record = new ImportRecord(_key.ImportId, eventSequenceId, onInvalid, _time.GetUtcNow());
-        await state.WriteStateAsync();
+        await WriteState();
         logger.ImportBegun(_key.ImportId, eventSequenceId);
         return new(Record);
     }
@@ -83,17 +83,37 @@ public class Import(
     /// <inheritdoc/>
     public async Task<bool> ChunkStaged(ImportChunkSummary summary)
     {
-        if (Record is null) return false;
-        if (!Record.State.AcceptsChunks())
+        if (Record is { } record)
         {
-            // Counts are taken from staging when the import completes, so a chunk that completion counted is kept; any
-            // other chunk arrived after the import closed and would never be committed or removed.
-            return Record.State is ImportState.Validating or ImportState.Committing && summary.ChunkIndex < Record.ExpectedChunks;
+            if (record.State.AcceptsChunks())
+            {
+                if (!summary.WasCheckedFor(record.EventSequenceId))
+                {
+                    // Dropped before the import records it, so neither progress nor completion counts it afterwards.
+                    await RemoveChunkCheckedForAnotherSequence(summary.ChunkIndex);
+                    return false;
+                }
+
+                state.State.Record = record with { State = ImportState.Staging, LastActivity = _time.GetUtcNow() };
+                await WriteState();
+                return true;
+            }
+
+            // Completion took its counts from staging, so keep a counted chunk for validation or commit.
+            if (record.State is ImportState.Validating or ImportState.Committing && summary.ChunkIndex < record.ExpectedChunks) return true;
         }
 
-        state.State.Record = Record with { State = ImportState.Staging, LastActivity = _time.GetUtcNow() };
-        await state.WriteStateAsync();
-        return true;
+        await ImportStorage.RemoveChunk(_key.ImportId, summary.ChunkIndex);
+        return false;
+    }
+
+    /// <inheritdoc/>
+    public async Task RemoveChunkCheckedForAnotherSequence(int chunkIndex)
+    {
+        if (Record is not { } record || !record.State.AcceptsChunks()) return;
+
+        var chunk = await ImportStorage.GetChunk(_key.ImportId, chunkIndex);
+        if (chunk?.WasCheckedFor(record.EventSequenceId) == false) await ImportStorage.RemoveChunk(_key.ImportId, chunkIndex);
     }
 
     /// <inheritdoc/>
@@ -141,7 +161,7 @@ public class Import(
         }
 
         state.State.Record = Record with { State = ImportState.Validating };
-        await state.WriteStateAsync();
+        await WriteState();
 
         var started = await grainFactory.GetJobsManager(_key.EventStore, _key.Namespace)
             .Start<IImportEvents, ImportEventsRequest>(new(_key.ImportId) { Caller = caller, Admission = admission });
@@ -173,7 +193,7 @@ public class Import(
         }
 
         state.State.Record = Record with { State = ImportState.Abandoned, FailureReason = reason, LastActivity = _time.GetUtcNow() };
-        await state.WriteStateAsync();
+        await WriteState();
         await ImportStorage.RemoveChunks(_key.ImportId);
         logger.ImportAbandoned(_key.ImportId, reason);
         return new(Record);
@@ -200,7 +220,7 @@ public class Import(
             FailureReason = $"{all.Length} events of the import would break a constraint. Nothing was committed.",
             LastActivity = _time.GetUtcNow()
         };
-        await state.WriteStateAsync();
+        await WriteState();
         await ImportStorage.RemoveChunks(_key.ImportId);
         logger.ImportFailed(_key.ImportId, Record.FailureReason!);
     }
@@ -210,7 +230,7 @@ public class Import(
     {
         if (Record is null || Record.State != ImportState.Validating) return;
         state.State.Record = Record with { State = ImportState.Committing, CommitStartedAt = committedFrom.Value, LastActivity = _time.GetUtcNow() };
-        await state.WriteStateAsync();
+        await WriteState();
     }
 
     /// <inheritdoc/>
@@ -239,7 +259,7 @@ public class Import(
             CommittedRanges = ranges,
             LastActivity = _time.GetUtcNow()
         };
-        await state.WriteStateAsync();
+        await WriteState();
     }
 
     /// <inheritdoc/>
@@ -247,7 +267,7 @@ public class Import(
     {
         if (Record is null || Record.State != ImportState.Committing) return;
         state.State.Record = Record with { State = ImportState.Completed, LastActivity = _time.GetUtcNow() };
-        await state.WriteStateAsync();
+        await WriteState();
         await ImportStorage.RemoveChunks(_key.ImportId);
         logger.ImportCompleted(_key.ImportId, Record.EventsCommitted, Record.AlreadyAppended, Record.RejectedCount);
     }
@@ -257,7 +277,7 @@ public class Import(
     {
         if (Record?.State.IsTerminal() != false) return;
         state.State.Record = Record with { State = ImportState.Failed, FailureReason = reason, LastActivity = _time.GetUtcNow() };
-        await state.WriteStateAsync();
+        await WriteState();
 
         // A failed import is never committed again, so its staging, which may hold personal data in plaintext, goes.
         await ImportStorage.RemoveChunks(_key.ImportId);
@@ -283,17 +303,49 @@ public class Import(
     public async Task<bool> RemoveIfExpired()
     {
         if (Record?.State.IsTerminal() != true) return false;
+
+        // Beginning an import again returns the one that exists. Without the record, an application that repeats an import
+        // would append every event without an idempotency key again. From the start of the commit, events may be in the log.
+        if (Record.State == ImportState.Completed || Record.CommitStartedAt is not null) return false;
         if (_time.GetUtcNow() - Record.LastActivity <= options.Value.Imports.StagingRetention) return false;
 
         // Clearing the state removes the record and every chunk left of it; the identifier can then be begun afresh.
-        await state.ClearStateAsync();
+        await DeactivateOnFailure(state.ClearStateAsync);
         state.State.Record = null;
         return true;
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> DiscardIfEnded()
+    {
+        if (Record?.State.IsTerminal() != true) return false;
+        if (await RemoveIfExpired()) return true;
+
+        // An ended import never needs its staging. A chunk written while it ended is removed here, in the same turn as the
+        // check, so no import begun again with this identifier can have staged it.
+        await ImportStorage.RemoveChunks(_key.ImportId);
+        return false;
     }
 
     static bool IsRepeatedCompletion(ImportRecord record, int expectedChunks, long expectedEvents) =>
         record.State is ImportState.Validating or ImportState.Committing or ImportState.Completed &&
         record.ExpectedChunks == expectedChunks && record.ExpectedEvents == expectedEvents;
+
+    Task WriteState() => DeactivateOnFailure(state.WriteStateAsync);
+
+    async Task DeactivateOnFailure(Func<Task> persist)
+    {
+        try
+        {
+            await persist();
+        }
+        catch
+        {
+            // The record was changed before it was stored, so this activation must not answer from it again.
+            DeactivateOnIdle();
+            throw;
+        }
+    }
 
     async Task<bool> CommitJobMayResume()
     {
@@ -316,7 +368,7 @@ public class Import(
             ExpectedEvents = expectedEvents,
             LastActivity = _time.GetUtcNow()
         };
-        await state.WriteStateAsync();
+        await WriteState();
         await ImportStorage.RemoveChunks(_key.ImportId);
         logger.ImportFailed(_key.ImportId, reason);
         return ImportOperationResult.Refused(Record, reason);

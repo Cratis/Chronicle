@@ -14,7 +14,7 @@ arc = Arc("Library", packages=["library"], options=ArcOptions(tenancy=TenancyOpt
 | `"header"` (default) | `x-cratis-tenant-id` (`header=` renames) |
 | `"query"` | `tenantId` (`query_parameter=`) |
 | `"claim"` | the authenticated caller's `tenant_id` claim (`claim_type=`) |
-| `"subdomain"` | first label of the host under `base_domain` (required), else the header |
+| `"subdomain"` | the single label directly before `base_domain` (required); bare, nested or unrelated hosts fall back to the header |
 | `"fixed"` / `"development"` | always `tenant_id` (default `development`) |
 | a function | `(TenantRequest) -> str \| None` (`headers`, `query`, `host`, `principal`) |
 

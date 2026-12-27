@@ -68,7 +68,7 @@ Every executable gate:
 - Reports how many subjects it checked and fails when that count is zero or below the expected floor.
 - Names the class and the offending member in its failure message.
 - Records a reason for every exemption, with a check that fails when the exemption is no longer needed (the `guards-and-fuses` rule, installed with every profile).
-- Runs with the repository's normal gates, never as a separate command someone must remember. Where the managed Cratis quality gate runs locally, an override cannot add a gate, so put the check inside what it already runs (build, specification run, lint) or wire the script into CI (see `cratis-engineering-ci-gates`).
+- Runs with the repository's normal gates, never as a separate command someone must remember. Where the managed Cratis quality gate runs locally, a project override cannot add a gate (only a replacement configuration through `CRATIS_HOOKS_GATES` can), so put the check inside what it already runs (build, specification run, lint) or wire the script into CI (see `cratis-engineering-ci-gates`).
 
 ### Proof options
 
