@@ -15,6 +15,7 @@ public partial class Observer
     ObserverSubscription? _durableSubscriptionSource;
     ObserverDurableSubscription? _durableSubscriptionRecorded;
     int _durableSubscriptionRecordedVersion;
+    Guid _durableSubscriptionLifecycleId;
     bool _forgottenDurableSubscriptionIsPending;
     ObserverDurableSubscription? _sharedBinding;
 
@@ -58,7 +59,7 @@ public partial class Observer
                 {
                     _durableSubscriptionSource = _subscription;
                     _durableSubscriptionRecordedVersion = _supersededRegistrationsVersion;
-                    var durable = _subscription.ToDurable();
+                    var durable = _subscription.ToDurable() is { } current ? current with { AlertLifecycleId = _durableSubscriptionLifecycleId } : null;
                     _durableSubscriptionRecorded = durable is not null && DurableStandbys() is { } standbys
                         ? durable with { Standbys = standbys }
                         : durable;
@@ -123,8 +124,18 @@ public partial class Observer
     /// <summary>
     /// Makes the next state writes record the subscription the activation holds.
     /// </summary>
+    /// <remarks>
+    /// The record is stamped with the lifecycle as it is now. A state write must never refresh the stamp: the lifecycle is
+    /// renewed and saved before the subscription it belongs to is installed, while the record still describes the one before.
+    /// </remarks>
     void RecordDurableSubscription()
     {
+        if (_durableSubscriptionLifecycleId != _alertLifecycleId)
+        {
+            _durableSubscriptionLifecycleId = _alertLifecycleId;
+            _durableSubscriptionSource = null;
+        }
+
         _durableSubscriptionStance = DurableSubscriptionStance.Record;
         _forgottenDurableSubscriptionIsPending = false;
         AbandonStaleRecord();
