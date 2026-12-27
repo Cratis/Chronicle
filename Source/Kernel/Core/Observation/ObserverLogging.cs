@@ -186,7 +186,10 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Restored the retry reminders of {Count} failed partitions whose follow-up write was lost")]
     internal static partial void FailedPartitionRetryWakeupsRestored(this ILogger<Observer> logger, int count);
 
-    [LoggerMessage(LogLevel.Warning, "Could not confirm a retry wakeup write for failed partition episode {Episode}: {ErrorType}")]
+    [LoggerMessage(LogLevel.Warning, "Did not store a failure of partition {Partition} at event sequence number {EventSequenceNumber} for observer {ObserverId}, because the definition of the observer has moved to another event sequence")]
+    internal static partial void FailureNotStoredForMovedDefinition(this ILogger<Observer> logger, Key partition, EventSequenceNumber eventSequenceNumber, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not confirm the write of a retry wakeup or retry token for failed partition episode {Episode}: {ErrorType}")]
     internal static partial void RetryWakeupWriteFailed(this ILogger<Observer> logger, FailedPartitionId episode, string errorType);
 
     [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} position {Cursor} is ahead of the confirmed tail {ConfirmedTail} of event sequence {EventSequenceId}; expected next {ExpectedNext}. Holding delivery in quarantine; the log may have been restored or truncated. Clear the quarantine to continue from {ExpectedNext}, then replay if the sink reflects events no longer in the log")]
@@ -255,7 +258,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "The replay did not prove coverage of the current failure for partition {Partition}. The partition stays failed and needs another full replay")]
     internal static partial void PartitionNeedsAnotherFullReplay(this ILogger<Observer> logger, Key partition);
 
-    [LoggerMessage(LogLevel.Warning, "Partition {Partition} was replayed but stays failed, because events it missed earlier can be absent from its read model and replaying one partition does not rebuild it. Replay the whole observer to clear the failure")]
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} was replayed but stays failed, because events it missed earlier can be absent from its read model and this replay did not prove that it was rebuilt. Replay the whole observer to clear the failure")]
     internal static partial void PartitionNeedsReplayOfTheWholeObserver(this ILogger<Observer> logger, Key partition);
 
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is not starting catch up job because it is a failing partition")]

@@ -25,14 +25,19 @@ public partial class Observer
     long _heldBackLedgerPersistedVersion;
 
     /// <summary>
+    /// A transition hook can return a State from before the held-back list was first written.
+    /// </summary>
+    bool _heldBackPersistenceStarted;
+
+    /// <summary>
     /// The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
     /// </summary>
     (EventSequenceNumber From, EventSequenceNumber Through)? _lastCatchUpCoverage;
 
     /// <summary>
-    /// Gets whether the held-back ledger is persisted; a mixed-release cluster keeps today's memory-only ledger (#4583).
+    /// Gets whether to persist the held-back ledger. The release check only controls starting persistence.
     /// </summary>
-    bool HeldBackPersistenceAllowed => HeldBackDeliveryFloor.IsReached(clusterReleases);
+    bool HeldBackPersistenceAllowed => _heldBackPersistenceStarted || State.HeldBackDeliveries is not null || HeldBackDeliveryFloor.IsReached(clusterReleases);
 
     bool HeldBackLedgerNeedsPersistence => HeldBackPersistenceAllowed && _heldBackLedgerVersion != _heldBackLedgerPersistedVersion;
 
@@ -80,12 +85,18 @@ public partial class Observer
     bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
         IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
-    Storage.Observation.HeldBackPartition[]? HeldBackSnapshot() => !HeldBackPersistenceAllowed ? null : _heldBackDeliveries.Select(_ => new Storage.Observation.HeldBackPartition(_.Key, _.Value.First, _.Value.Last)).ToArray();
+    Storage.Observation.HeldBackPartition[]? HeldBackSnapshot()
+    {
+        if (!HeldBackPersistenceAllowed) return null;
+        _heldBackPersistenceStarted = true;
+        return _heldBackDeliveries.Select(_ => new Storage.Observation.HeldBackPartition(_.Key, _.Value.First, _.Value.Last)).ToArray();
+    }
 
     void SeedHeldBackDeliveries()
     {
-        if (!HeldBackPersistenceAllowed) return;
-        foreach (var held in State.HeldBackDeliveries ?? [])
+        if (State.HeldBackDeliveries is not { } stored) return;
+        _heldBackPersistenceStarted = true;
+        foreach (var held in stored)
         {
             _heldBackDeliveries[held.Partition] = (held.First, held.Last);
         }

@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Observation.Webhooks;
@@ -72,7 +73,16 @@ public partial class Observer
         if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.FailingPartitionRecovered(partition);
-        await StartCatchupJobIfNeeded(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+        var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        if (!reach.IsActualValue && retryStart is { IsActualValue: true } start)
+        {
+            await StartCatchupJobFromRetryStart(partition, start);
+        }
+        else
+        {
+            await StartCatchupJobIfNeeded(partition, reach);
+        }
+
         EvaluateSuspectedSkips();
     }
 
@@ -242,6 +252,22 @@ public partial class Observer
     static TimeSpan GetRetryReminderPeriod(TimeSpan retryDelay) =>
         retryDelay > _minimumRetryReminderPeriod ? retryDelay : _minimumRetryReminderPeriod;
 
+    async Task StartCatchupJobFromRetryStart(Key partition, EventSequenceNumber retryStart)
+    {
+        // The retry read nothing, so an event stored at or after its start while the partition was failed is only found from there.
+        var ownership = Skips.OwnershipTicket(partition);
+        try
+        {
+            await ProbeAndStartCatchupJobFrom(partition, retryStart);
+        }
+        finally
+        {
+            Skips.Release(partition, ownership);
+        }
+
+        await EvaluateAndRepairMissedDeliveries();
+    }
+
     async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartition(Key partition, Action? onJobStarted = null, FailedPartitionId? failureId = null)
     {
         await using var admission = await AdmitRehearsalObserverStart();
@@ -325,18 +351,41 @@ public partial class Observer
         Guid? deferralId,
         PartitionFailureContext context)
     {
-        // An activation that does not own the definition is not the observer that failed; it records nothing.
-        if (IsRetired || _removed || !KeyOwnsDefinition)
+        if (!await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context))
         {
-            return;
+            logger.FailureNotStoredForMovedDefinition(partition, sequenceNumber, _observerId);
+        }
+    }
+
+    async Task<bool> TryRecordPartitionFailure(
+        Key partition,
+        EventSequenceNumber sequenceNumber,
+        IEnumerable<string> exceptionMessages,
+        string exceptionStackTrace,
+        FailureKind kind,
+        FailedPartitionId? episodeId,
+        Guid? deferralId,
+        PartitionFailureContext context)
+    {
+        // An activation that does not own the definition is not the observer that failed; it records nothing.
+        if (IsRetired || _removed)
+        {
+            return true;
         }
 
+        // False means only that the failure was not stored because the definition moved to another event sequence.
+        if (!KeyOwnsDefinition)
+        {
+            return false;
+        }
+
+        var stored = true;
         var quarantineObserver = false;
         TimeSpan? retryDelayToRegister = null;
         await _alertMutationLock.WaitAsync();
         try
         {
-            if (IsRetired || !IsCurrentRecovery(partition, episodeId, deferralId)) return;
+            if (IsRetired || !IsCurrentRecovery(partition, episodeId, deferralId)) return IsRetired || KeyOwnsDefinition;
 
             // A 410 reported against an earlier alert lifecycle (e.g. from a job step that outlived a re-registration)
             // must not retire the current registration, but the delivery still failed and is handled as an ordinary failure.
@@ -388,9 +437,9 @@ public partial class Observer
             if (webhook && context.Policy == WebhookDeliveryFailurePolicy.ParkPartition && context.WebhookGone is { } gone)
             {
                 ResetWebhookProbeBudget(failure, gone.LifecycleId);
-                await SaveFailedPartition(partition);
+                var retirementFailureStored = await SaveFailedPartition(partition);
                 await CommitWebhookRetirement(gone.Retirement);
-                return;
+                return retirementFailureStored;
             }
 
             if (!IsQuarantined)
@@ -445,7 +494,7 @@ public partial class Observer
                     await RegisterRetryWakeupWithFallback(failure.Id, ArmFailedPartitionWakeup, () => RegisterPartitionRetryWakeup(failure.Id, fallbackDelay));
                 }
 
-                await SaveFailedPartition(partition);
+                stored = await SaveFailedPartition(partition);
                 if (retryDelayToRegister is { } pendingDelay)
                 {
                     _pendingRetryReminders[failure.Id] = pendingDelay;
@@ -464,7 +513,7 @@ public partial class Observer
                 // Fence old reports before the partition write. A crash between the two writes reports whichever
                 // partition level actually committed. Reports alone are coalesced, never these source writes.
                 await WriteStateAsync();
-                await WriteFailedPartitions();
+                stored = await WriteFailedPartitions();
             }
         }
         finally
@@ -479,6 +528,8 @@ public partial class Observer
             ArmWebhookProbeAfterFailure();
             await TransitionTo<QuarantinedObserver>();
         }
+
+        return stored;
     }
 
     Task<Observers> GetRetryConfiguration() =>
@@ -553,12 +604,17 @@ public partial class Observer
     /// Writes a single failed partition to storage, leaving the others as they are.
     /// </summary>
     /// <param name="partition">The partition to write.</param>
-    /// <returns>Awaitable task.</returns>
-    async Task SaveFailedPartition(Key partition)
+    /// <returns>False if the write was refused because this activation does not own the definition, otherwise true.</returns>
+    async Task<bool> SaveFailedPartition(Key partition)
     {
-        if (!KeyOwnsDefinition || !Failures.TryGet(partition, out var failure))
+        if (!KeyOwnsDefinition)
         {
-            return;
+            return false;
+        }
+
+        if (!Failures.TryGet(partition, out var failure))
+        {
+            return true;
         }
 
         // This bypasses the failed partitions storage provider, so it checks ownership against storage the way the
@@ -570,7 +626,7 @@ public partial class Observer
         catch (ObserverKeyDoesNotMatchDefinition)
         {
             await RelinquishOwnershipIfMoved();
-            return;
+            return false;
         }
 
         failure.ObserverId = _observerId;
@@ -578,6 +634,7 @@ public partial class Observer
         await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).FailedPartitions.Save(_observerId, onlyThisPartition);
         Failures.MarkPersisted(onlyThisPartition);
         PublishFailedPartitionsGauge();
+        return true;
     }
 
     async Task RegisterRetryReminder(FailedPartition failure)
@@ -771,6 +828,7 @@ public partial class Observer
         var identity = RetryWakeupIdentity.For(failedPartition);
         var acquiredRequest = request;
         var excludedObsoleteJob = false;
+        var stampRefused = false;
         var jobId = await _jobsManager.StartOrResumeObserverJobReportingDrops<IRetryFailedPartition, RetryFailedPartitionRequest>(
             logger,
             () => request,
@@ -789,7 +847,7 @@ public partial class Observer
                 acquiredRequest = (RetryFailedPartitionRequest)job.Request;
                 return Task.CompletedTask;
             },
-            canStart: () => CanStillStartRecovery(failedPartition));
+            canStart: CanStartCurrentRequest);
 
         if (excludedObsoleteJob)
         {
@@ -813,6 +871,10 @@ public partial class Observer
         var coversFailure = await SettleRetryWakeup(failedPartition.Partition, identity, jobId == JobId.NotSet ? null : acquiredRequest, tick);
         return (jobId, coversFailure);
 
+        bool CanStartCurrentRequest() =>
+            !stampRefused && KeyOwnsDefinition && CanStillStartRecovery(failedPartition) &&
+            Failures.TryGet(request.Key, out var current) && AcquiredRetryCoversFailure(current, acquiredRequest);
+
         bool IsObsolete(IObserverJobRequest candidate)
         {
             var obsolete = candidate is RetryFailedPartitionRequest retry && IsObsoleteRetryStart(retry);
@@ -826,13 +888,33 @@ public partial class Observer
             await _alertMutationLock.WaitAsync();
             try
             {
-                if (!IsStillFailing(failedPartition) || RetryWakeupIdentity.For(failedPartition) != identity || !StampLegacyRetryStart(failedPartition)) return toStart;
+                if (!CanStartCurrentRequest() || RetryWakeupIdentity.For(failedPartition) != identity) return toStart;
+                if (StampLegacyRetryStart(failedPartition) is not { } token) return toStart;
+
+                stampRefused = true;
+                try
+                {
+                    // A refused write stores no token, also when the definition has moved back before anyone looked.
+                    if (!await WriteFailedPartitions()) return toStart;
+                    stampRefused = false;
+                }
+                catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+                {
+                    logger.RetryWakeupWriteFailed(failedPartition.Id, exception.GetType().Name);
+                    return toStart;
+                }
+                finally
+                {
+                    if (stampRefused) UndoLegacyRetryStart(failedPartition, token);
+                }
+
+                // Do not move the request or the wakeup to the new identity until the stamp is stored.
                 var previous = identity;
                 identity = RetryWakeupIdentity.For(failedPartition);
                 tick?.Follow(previous, identity);
-                acquiredRequest = toStart with { RecoveryToken = failedPartition.RetryStart!.Token };
-                await WriteFailedPartitions();
-                return acquiredRequest;
+                var stampedRequest = toStart with { RecoveryToken = token };
+                acquiredRequest = stampedRequest;
+                return stampedRequest;
             }
             finally
             {
