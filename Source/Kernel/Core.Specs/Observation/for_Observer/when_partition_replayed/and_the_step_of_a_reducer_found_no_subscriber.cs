@@ -13,12 +13,12 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_partition_replayed;
 /// A user replays one event source of a reducer. The step finds no subscriber and stops before reading event 8, and the job
 /// reports the replay as over. The read model keeps what it had: what is lost is the rebuild that was asked for, not the data.
 /// </summary>
-public class and_the_step_of_a_reducer_found_no_subscriber : given.an_observer_with_its_jobs
+public class and_the_step_of_a_reducer_found_no_subscriber : for_Observer.given.an_observer_with_its_jobs
 {
     static readonly EventSequenceNumber _unread = 8UL;
     static readonly EventSequenceNumber _appendedDuringReplay = 10UL;
 
-    given.a_partition_replay_job_run _job;
+    for_Observer.given.a_partition_replay_job_run _job;
     ReplayObserverPartitionRequest _request;
     JobStepResult _stopped;
     bool _stoppedWithoutReading;
