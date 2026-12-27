@@ -38,6 +38,9 @@ internal static partial class HandleEventsForPartitionLogging
     [LoggerMessage(LogLevel.Warning, "HandleEventsForPartition job step for partition {Partition} successfully handled {EventCount} events, but failed handling event at event sequence number {FailedEventSequenceNumber}. Last successfully handled event sequence number is {LastHandledEventSequenceNumber}")]
     internal static partial void FailedHandlingEvents(this ILogger<HandleEventsForPartition> logger, Key partition, EventCount eventCount, EventSequenceNumber failedEventSequenceNumber, EventSequenceNumber lastHandledEventSequenceNumber);
 
+    [LoggerMessage(LogLevel.Warning, "The subscriber answered with an unknown state {State} for partition {Partition}")]
+    internal static partial void SubscriberAnsweredWithUnknownState(this ILogger<HandleEventsForPartition> logger, Key partition, ObserverSubscriberState state);
+
     [LoggerMessage(LogLevel.Warning, "HandleEventsForPartition job step for partition {Partition} failed handling events due to disconnection. Last successfully handled event sequence number is {LastHandledEventSequenceNumber}")]
     internal static partial void EventHandlerDisconnected(this ILogger<HandleEventsForPartition> logger, Key partition, EventSequenceNumber lastHandledEventSequenceNumber);
 
