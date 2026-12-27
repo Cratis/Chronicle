@@ -207,8 +207,11 @@ public partial class Observer
         CompleteHeldBackDelivery(partition, through);
         var subscription = _subscription;
         var run = _partitionProgressRun;
+
+        // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
+        var heldBeforeReading = IsHeldByCatchUp(partition);
         await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
-        if (!IsPartitionProgressRun(subscription, run) || IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition))
+        if (!IsPartitionProgressRun(subscription, run) || (!heldBeforeReading && IsHeldByCatchUp(partition)) || State.ReplayingPartitions.Contains(partition))
         {
             await WriteStateAsync();
             return;
