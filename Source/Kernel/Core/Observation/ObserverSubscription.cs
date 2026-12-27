@@ -124,6 +124,12 @@ public record ObserverSubscription(
     /// <see cref="IUnpartitionedObserverSubscriber"/> gets <see cref="ObserverSubscriberKey.AllPartitions"/> in
     /// place of the partition and therefore a single activation for the whole observer; every other subscriber
     /// keeps the partition and therefore an activation per event source.
+    /// <para>
+    /// A <see cref="IsCollapsingProjection">projection that collapses event sources</see> leaves the silo address out.
+    /// Its writes are serialized by a lock in the process of its single activation, and a job that is already running
+    /// holds the subscription it started with. With the address in the key, subscribing again from another silo would
+    /// give live delivery and that job an activation each, writing the same documents behind different locks.
+    /// </para>
     /// </remarks>
     public ObserverSubscriberKey GetSubscriberKeyFor(Key partition, SiloAddress siloAddress)
     {
@@ -140,6 +146,6 @@ public record ObserverSubscription(
             ObserverKey.Namespace,
             ObserverKey.EventSequenceId,
             eventSourceId,
-            siloAddress.ToParsableString());
+            (IsCollapsingProjection ? SiloAddress.Zero : siloAddress).ToParsableString());
     }
 }

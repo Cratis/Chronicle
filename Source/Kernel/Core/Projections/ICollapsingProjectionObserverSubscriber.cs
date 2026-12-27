@@ -17,8 +17,10 @@ namespace Cratis.Chronicle.Projections;
 /// <see cref="Cratis.Chronicle.Projections.Engine.Pipelines.ProjectionHandleLock"/>. That lock lives in the
 /// process, so the partitions must not be spread across silos: being
 /// <see cref="IUnpartitionedObserverSubscriber">unpartitioned</see> collapses them onto one activation, which
-/// Orleans keeps single cluster wide. The projection therefore does not scale out across silos - a deliberate
-/// trade, and not a new limit, since the coarse lock already serialized the whole projection within a silo.
+/// Orleans keeps single cluster wide. <see cref="ObserverSubscription.GetSubscriberKeyFor"/> leaves the silo address
+/// out of its key, so the activation is the same whichever silo subscribed it. The projection therefore does not
+/// scale out across silos - a deliberate trade, and not a new limit, since the coarse lock already serialized the
+/// whole projection within a silo.
 /// </remarks>
 [Version(1)]
 public interface ICollapsingProjectionObserverSubscriber : IObserverPageSubscriber, IAmOwnedByKernel, IUnpartitionedObserverSubscriber;
