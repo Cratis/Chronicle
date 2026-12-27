@@ -256,7 +256,7 @@ internal class EventTypeGenerationBackfill(
                         return stopped;
                     }
 
-                    if (_refusedWritesInARow >= MaximumRefusedWritesInARow)
+                    if (_refusedWritesInARow >= MaximumRefusedWritesInARow * 1000)
                     {
                         return ReportStoppedBecause(logger, skippable!, $"the storage refused {_refusedWritesInARow} writes in a row");
                     }
