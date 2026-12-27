@@ -50,8 +50,7 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
 
     void Establish()
     {
-        var schema = new JsonSchema();
-        schema.Properties.Add(Count, new JsonSchemaProperty { Type = JsonObjectType.Integer });
+        var schema = JsonSchema.FromJson("""{"type":"object","properties":{"count":{"type":"integer"}}}""");
         var readModel = new ReadModelDefinition(
             "test-read-model", "test-model", "Test model", ReadModelOwner.Client, ReadModelSource.Code,
             ReadModelObserverType.Reducer, "test-observer", new(SinkConfigurationId.None, WellKnownSinkTypes.MongoDB),
