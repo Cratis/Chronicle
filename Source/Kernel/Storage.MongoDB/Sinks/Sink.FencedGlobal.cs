@@ -27,7 +27,7 @@ public partial class Sink
             return await FindOrDefault(key);
         }
 
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         var filter = Builders<BsonDocument>.Filter.Eq("_id", timeMode.Converter.ToBsonValue(key));
         for (var attempt = 0; attempt < MaxStampAttempts; attempt++)
         {

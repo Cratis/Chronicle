@@ -22,7 +22,7 @@ public partial class Sink
     /// <inheritdoc/>
     public async Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark)
     {
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
 
         // Flush accepted operations before replacing. Keep their outcome ledger for EndBulk, including
         // failures belonging to other keys. Evicting a cache alone would leave buffered Always writes alive.
@@ -66,11 +66,11 @@ public partial class Sink
     }
 
     /// <inheritdoc/>
-    public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance)
+    public async Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance)
     {
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         var target = JoinFilterTarget.ForRoot(timeMode.Converter, joinOnProperty, joinValue, () => { });
-        return Task.FromResult(!target.HasNoValue && target.Matches(ToReplacement(key, instance, timeMode)));
+        return !target.HasNoValue && target.Matches(ToReplacement(key, instance, timeMode));
     }
 
     static bool IsDuplicateId(MongoWriteException exception) =>

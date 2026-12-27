@@ -17,7 +17,7 @@ public partial class Sink
     /// <exception cref="ReadModelPrimaryIsChanging">Promotion prevents a reliable answer; the caller can retry.</exception>
     public async Task<LastHandledPosition> GetLastHandledPosition(Key key)
     {
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
 
         // Only a stored position counts, so the writes held back are settled first. Their outcomes stay
         // unclaimed for the observer that owns them.

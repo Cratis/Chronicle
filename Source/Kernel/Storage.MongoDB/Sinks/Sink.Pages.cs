@@ -18,7 +18,7 @@ public partial class Sink : ISinkPages
     /// <inheritdoc/>
     public async Task<IReadOnlyList<ExpandoObject?>> FindPage(IReadOnlyList<Key> keys)
     {
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         if (_isBulkMode)
         {
             return await FindOneByOne(keys, timeMode);
@@ -37,11 +37,12 @@ public partial class Sink : ISinkPages
     public async Task<IEnumerable<FailedPartition>> ApplyPage(IReadOnlyList<SinkPageWrite> pageWrites)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
-        var timeMode = CaptureMode();
         if (_isBulkMode || writes.IsInBatch)
         {
             return await ApplyOneByOne(pageWrites);
         }
+
+        var timeMode = await CaptureMode();
 
         var page = new PageOperations();
         var failures = new List<FailedPartition>();

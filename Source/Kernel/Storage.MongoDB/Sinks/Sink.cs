@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Dynamic;
+using System.Runtime.CompilerServices;
 using System.Reactive.Linq;
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
@@ -208,7 +209,7 @@ public partial class Sink(
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
 
     /// <inheritdoc/>
-    public bool KeepsTimeOfDayAsText => CaptureMode().Format == TimeOfDayFormat.Text;
+    public bool KeepsTimeOfDayAsText => CurrentMode.Format == TimeOfDayFormat.Text;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -216,13 +217,16 @@ public partial class Sink(
     /// </remarks>
     public long KeptTime(object time) => time is DateTime dateTime
         ? new BsonDateTime(dateTime).MillisecondsSinceEpoch
-        : BulkStateValueMatch.Kept(time, CaptureMode().Format);
+        : BulkStateValueMatch.Kept(time, CurrentMode.Format);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => collections.EnsureProvenance();
 
     /// <inheritdoc/>
     public bool IsInBulkMode => _isBulkMode;
+
+    /// <summary>Gets the choice of time mode from the format of the container. Without it the constructor's collaborators are used.</summary>
+    internal SinkTimeModes? TimeModes { get; init; }
 
     /// <summary>Registers this sink with the shared bulk cache gauges on creation.</summary>
     internal BulkStateCacheMetrics? BulkCacheMetrics
@@ -246,12 +250,12 @@ public partial class Sink(
     /// </summary>
     /// <param name="keys">The page's root keys.</param>
     /// <returns>A task representing the read-only prefetch.</returns>
-    public Task PrefetchPage(IEnumerable<Key> keys)
+    public async Task PrefetchPage(IEnumerable<Key> keys)
     {
-        if (!_isBulkMode) return Task.CompletedTask;
-        var timeMode = CaptureMode();
+        if (!_isBulkMode) return;
+        var timeMode = await CaptureMode();
         ClearPrefetchPage();
-        return _pagePrefetch.Prefetch(Collection, keys, (key, instance) => SeedPrefetchedState(key, instance, timeMode));
+        await _pagePrefetch.Prefetch(Collection, keys, (key, instance) => SeedPrefetchedState(key, instance, timeMode));
     }
 
     /// <summary>
@@ -292,7 +296,7 @@ public partial class Sink(
     }
 
     /// <inheritdoc/>
-    public Task<ExpandoObject?> FindOrDefault(Key key) => FindOrDefaultUsing(key, CaptureMode());
+    public async Task<ExpandoObject?> FindOrDefault(Key key) => await FindOrDefaultUsing(key, await CaptureMode());
 
     async Task<ExpandoObject?> FindOrDefaultUsing(Key key, SinkTimeMode timeMode)
     {
@@ -323,10 +327,10 @@ public partial class Sink(
 
     /// <inheritdoc/>
     /// <exception cref="ReadModelPrimaryIsChanging">Promotion prevents a reliable answer; the caller can retry.</exception>
-    public Task<ExpandoObject?> FindInPrimaryOrDefault(Key key)
+    public async Task<ExpandoObject?> FindInPrimaryOrDefault(Key key)
     {
-        var timeMode = CaptureMode();
-        return WithPrimaryRetry(async () =>
+        var timeMode = await CaptureMode();
+        return await WithPrimaryRetry(async () =>
         {
             var documents = await ReadPrimary(FilterForKey(key, timeMode), 0);
             var instance = documents.SingleOrDefault();
@@ -456,7 +460,7 @@ public partial class Sink(
         !writes.IsInBatch &&
         mode == SinkWriteMode.OnlyWhenAdvancingWatermark &&
         eventSequenceNumber.IsActualValue &&
-        !_bulkWatermarks.ContainsKey(SinkCacheKey.For(CaptureMode().Converter.ToBsonValue(key)));
+        !_bulkWatermarks.ContainsKey(SinkCacheKey.For(CurrentMode.Converter.ToBsonValue(key)));
 
     /// <inheritdoc/>
     public async Task<IEnumerable<FailedPartition>> ApplyChangesImmediately(
@@ -479,14 +483,15 @@ public partial class Sink(
 
         var drain = await DrainBulk();
         var drainedBatches = new HashSet<BulkBatch>(drain.Batches);
+        var captured = new StrongBox<SinkTimeMode>();
         SinkWriteResult result;
         try
         {
-            result = await ApplyChangesCore(key, changeset, eventSequenceNumber, mode, drainedBatches);
+            result = await ApplyChangesCore(key, changeset, eventSequenceNumber, mode, drainedBatches, captured);
         }
         catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null)
         {
-            EvictBulkState(key, CaptureMode());
+            EvictBulkState(key, captured.Value ?? CurrentMode);
             var error = exception.WriteError;
             result = SinkWriteResult.Applied([new FailedPartition(PartitionFor(key, changeset), eventSequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
         }
@@ -501,11 +506,13 @@ public partial class Sink(
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
         SinkWriteMode mode,
-        HashSet<BulkBatch>? drainedBatches = null)
+        HashSet<BulkBatch>? drainedBatches = null,
+        StrongBox<SinkTimeMode>? captured = null)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
+        if (captured is not null) captured.Value = timeMode;
         var partition = PartitionFor(key, changeset);
         var options = new SinkWriteOptions(timeMode, await ResolveExactlyOnce(changeset, eventSequenceNumber, mode), drainedBatches, partition);
         if (options.Mode == SinkWriteMode.FencedGlobal)
@@ -1449,7 +1456,7 @@ public partial class Sink(
     /// <inheritdoc/>
     public async Task<Option<Key>> TryFindRootKeyByChildValue(PropertyPath childPropertyPath, object childValue)
     {
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         await SettleGuardedBulkReads();
         if (_isBulkMode)
         {
@@ -1514,7 +1521,7 @@ public partial class Sink(
     /// </remarks>
     public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
     {
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         if (_isBulkMode)
         {
             // Failures of the flushed batch stay in the ledger until the window drains, where they are reported.
@@ -1544,7 +1551,7 @@ public partial class Sink(
     /// <inheritdoc/>
     public async Task<IReadOnlyCollection<Key>> FindKeysHoldingChild(ChildRemovedFromAll childRemoved)
     {
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         await SettleGuardedBulkReads();
         var (keys, cachedIdentities) = CollectCachedChildHolders(childRemoved, timeMode);
 
@@ -1726,7 +1733,7 @@ public partial class Sink(
         string containerName = occurrence ?? readModel.ContainerName;
         var collection = collections.GetCollection(containerName);
         var request = new PageRequest(collection, containerName, occurrence is null, skip, take, visibility);
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         return await (occurrence is null ? WithPrimaryRetry(() => ReadPrimaryInstances(request, timeMode)) : ReadInstances(request, timeMode));
     }
 
@@ -1804,7 +1811,7 @@ public partial class Sink(
     {
         var collection = request.Collection;
         var containerName = request.ContainerName;
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         if (!request.IsPrimary)
         {
             return await ReadPage(request, timeMode, cancellationToken);
@@ -2529,7 +2536,9 @@ public partial class Sink(
 
     IMongoCollection<BsonDocument> Collection => collections.GetCollection();
 
-    SinkTimeMode CaptureMode() => _fixedMode;
+    SinkTimeMode CurrentMode => TimeModes?.Current ?? _fixedMode;
+
+    ValueTask<SinkTimeMode> CaptureMode() => TimeModes is { } modes ? modes.Capture() : new(_fixedMode);
 
     SinkMultiDocumentWrites DirectWritesFor(SinkTimeMode timeMode) => _directWrites.GetOrAdd(
         timeMode,

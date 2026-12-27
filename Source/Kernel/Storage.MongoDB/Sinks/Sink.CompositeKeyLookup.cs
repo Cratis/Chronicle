@@ -11,16 +11,16 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 public partial class Sink
 {
     /// <inheritdoc/>
-    public Task<CompositeKeyLookupResult> FindByCompositeKey(Key key)
+    public async Task<CompositeKeyLookupResult> FindByCompositeKey(Key key)
     {
-        var timeMode = CaptureMode();
-        if (timeMode.Converter.ToBsonValue(key) is not BsonDocument id) return Task.FromResult(CompositeKeyLookupResult.NotFound);
+        var timeMode = await CaptureMode();
+        if (timeMode.Converter.ToBsonValue(key) is not BsonDocument id) return CompositeKeyLookupResult.NotFound;
         var permutations = CompositeKeyPermutations.For(id);
         var filter = permutations.Count > 0
             ? Builders<BsonDocument>.Filter.In("_id", permutations)
             : CompositeKeyFieldFilter(id);
         if (permutations.Count == 0) logger.CompositeKeyCollectionScan(readModel.ContainerName, id.ElementCount);
-        return WithPrimaryRetry(async () =>
+        return await WithPrimaryRetry(async () =>
         {
             var documents = await ReadPrimary(filter, 2);
             return documents.Count switch

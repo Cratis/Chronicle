@@ -16,7 +16,7 @@ public partial class Sink
     /// <inheritdoc/>
     public async Task<Option<Key>> TryFindRootKeyByChildValueInRoot(PropertyPath childPropertyPath, object childValue, Key rootKey)
     {
-        var timeMode = CaptureMode();
+        var timeMode = await CaptureMode();
         await SettleGuardedBulkReads();
         var rootId = ConvertScopedRootKey(rootKey, timeMode);
 
