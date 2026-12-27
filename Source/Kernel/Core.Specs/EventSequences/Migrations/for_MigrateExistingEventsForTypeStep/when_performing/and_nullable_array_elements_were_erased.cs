@@ -22,7 +22,7 @@ public class and_nullable_array_elements_were_erased : given.protected_events
 
     async Task Because() => await Perform();
 
-    [Fact] void should_complete_the_migration() => _result.TryGetException(out _).ShouldBeFalse();
+    [Fact] void should_complete_the_migration() => (_result.TryGetException(out _) || _result.GetResult().TryGetError(out _)).ShouldBeFalse();
     [Fact] void should_replace_both_events() => _stored.Values.All(generations => generations.ContainsKey(2)).ShouldBeTrue();
     [Fact] void should_preserve_erased_element_positions() => ((object?[])((IDictionary<string, object?>)_plaintextEvents[0])["numbers"]!).ShouldContainOnly(null, null);
     [Fact] void should_release_active_array_elements() => ((object?[])((IDictionary<string, object?>)_plaintextEvents[1])["numbers"]!).ShouldContainOnly(42, 7);

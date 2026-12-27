@@ -57,7 +57,7 @@ Await each execution before recording success. Let `Execute` create and dispose 
 | --- | --- |
 | `!IsAuthorized` | Authorization did not succeed; inspect `AuthorizationFailureReason` privately. Use `GetRefusal()` to distinguish a recognized denial from an unclassified failure. |
 | `!IsValid` | The input or a rule was rejected; read each finding’s `Reason`, `Members` and `ReasonDetail`. |
-| `IsRetryable` | A temporary refusal: the same command can succeed later. |
+| `IsRetryable` | A temporary refusal: send the same command again after `RetryAfter` when it is set (at most one hour), with bounded attempts. It is false when a permanent failure accompanies the refusal, when the command already committed a write or its commit outcome is unknown, and when operations that ran were not fully compensated. In the last two cases reconcile before sending the command again. |
 | `IsMissingHandler` | No handler is registered. A deployment fault, not a domain refusal. |
 | `HasExceptions` | Inspect `ErrorCode`, `ExceptionMessages` and `ExceptionStackTrace` privately; log the correlation ID, not raw diagnostics to the client. |
 

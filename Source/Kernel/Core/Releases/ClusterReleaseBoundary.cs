@@ -27,7 +27,7 @@ public static class ClusterReleaseBoundary
     /// <remarks>
     /// Dormant observers are released and woken only while every silo of the cluster runs one release at or after this one.
     /// </remarks>
-    public static readonly SemanticVersion DormantObservers = new(19, 173, 0);
+    public static readonly SemanticVersion DormantObservers = new(19, 178, 0);
 
     /// <summary>
     /// Gets the first release that writes protected values with a verifiable managed-key identity (#4619).
@@ -87,6 +87,14 @@ public static class ClusterReleaseBoundary
     /// prerelease images continuous integration builds before the release also reach it.
     /// </remarks>
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
+
+    /// <summary>
+    /// The first release that reads stored DateTime keys from both PostgreSQL column types.
+    /// </summary>
+    /// <remarks>
+    /// The lowest prerelease, so CI images built before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion PostgreSqlDateTimeKeys = new(19, 276, 6, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.

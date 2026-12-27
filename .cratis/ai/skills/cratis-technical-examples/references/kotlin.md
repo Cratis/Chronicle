@@ -184,7 +184,7 @@ sample extract for code that must compile.
    `io.cratis:arc-chronicle-spring-boot-starter`,
    `io.cratis:arc-openapi-spring-boot-starter`,
    `io.cratis:arc-observability-spring-boot-starter`,
-   `io.cratis:arc-rxjava3`.
+   `io.cratis:arc-rxjava3` (from 7.28.0).
 3. Paste the example unchanged and run `gradle compileKotlin`.
 
 Done when it compiles against the published artifact. Delete the scratch

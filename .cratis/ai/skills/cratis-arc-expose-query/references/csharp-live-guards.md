@@ -4,7 +4,7 @@
 
 ## Emission guards
 
-The initial authorization filter runs when the subscription opens; do not rely on that verdict alone for long-lived access. `IGuardObservableQueryEmission` runs before every delivery, including snapshots, after interception. Arc discovers it.
+The initial authorization filter runs when the subscription opens; do not rely on that verdict alone for long-lived access. `IGuardObservableQueryEmission` runs before every delivery, including snapshots, after interception. Arc discovers it. On the hub (WebSocket and SSE) it runs while the connection's output is held, so a slow guard delays other subscriptions' frames and keep-alive pings on that connection: prefer a fast local cache and pass the guard context's `CancellationToken` to I/O.
 
 ```csharp
 public class RequireActiveSession(ISessions sessions) : IGuardObservableQueryEmission

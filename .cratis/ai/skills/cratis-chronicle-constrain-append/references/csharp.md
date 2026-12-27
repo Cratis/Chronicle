@@ -1,5 +1,5 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-constrain-append/references/csharp.md -->
-# Append constraints in C#
+# Append constraints with the C# client
 
 ## Contents
 
@@ -50,7 +50,7 @@ public class DepotCodeRule : IConstraint
 }
 ```
 
-Specify each claiming type once, selecting property paths (not computed expressions) in tuple order. Map the same order on a value-specific remover. No constrained properties present means no replacement. Runtime type mappings can use `u.On(eventType, new[] { "Depot", "Code" })`, `u.RemovedWith(removalType, new[] { "Site", "ExternalCode" })` or `u.RemovedWith(removalType)` with registered `EventType` values. Missing paths fail definition. A dedicated property definition without `WithName` uses its owner identity; without an owner supply the name.
+Specify each claiming type once, selecting property paths (not computed expressions) in tuple order. Map the same order on a value-specific remover. A claiming event with every constrained property null releases the owner's claim in the default `PerEventSource` mode; in `PerValue` it changes nothing. A remover's properties count only in `PerValue`: otherwise it releases the claim whatever value it names. Runtime type mappings can use `u.On(eventType, new[] { "Depot", "Code" })`, `u.RemovedWith(removalType, new[] { "Site", "ExternalCode" })` or `u.RemovedWith(removalType)` with registered `EventType` values. Missing paths fail definition. A dedicated property definition without `WithName` uses its owner identity; without an owner supply the name.
 
 A definition class only declares. The analyzers report a violation as a build error: `CHR0017`, `CHR0018` and `CHR0020`; their meanings are in the `cratis-code-review` (where installed) skill, `references/csharp-diagnostics.md`.
 
