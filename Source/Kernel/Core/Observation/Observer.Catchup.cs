@@ -607,7 +607,7 @@ public partial class Observer
 
             if (incomplete is { Count: > 0 })
             {
-                var from = (job.Request as CatchUpObserverRequest)?.FromEventSequenceNumber ?? incomplete.Min(partition => partition.StartEventSequenceNumber);
+                var from = (job.Request as CatchUpObserverRequest)?.FromEventSequenceNumber ?? incomplete.Min(partition => partition.StartEventSequenceNumber)!;
                 skipRound = AddIncompleteCatchUpPartitions(jobId, from, incomplete);
             }
             else if (job.IncompletePartitions is null)
