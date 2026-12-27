@@ -29,7 +29,7 @@ public class and_the_report_comes_again_after_its_state_could_not_be_saved : giv
         _eventSequence.GetTailSequenceNumber().Returns((EventSequenceNumber)42UL);
         await _observer.Replay();
         _faultable.FailNextWrite(new InvalidOperationException("storage unavailable"));
-        _firstReport = await Catch.Exception(() => _observer.Replayed(42UL, null, _replayJob));
+        _firstReport = await Cratis.Specifications.Catch.Exception(() => _observer.Replayed(42UL, null, _replayJob));
     }
 
     async Task Because() => await _observer.Replayed(42UL, null, _replayJob);
