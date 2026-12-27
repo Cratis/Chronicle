@@ -63,7 +63,7 @@ public class and_the_appended_copy_is_released_with_inherited_protection : given
     async Task should_release_and_classify_the_stored_constraint_input()
     {
         var content = new StoredConstraintEventContent(EventStore, EventStoreNamespace, _eventTypesStorage, _metadataManager, _converter, _schemaCache);
-        var released = await content.Release(_appended);
+        var (released, _) = await content.Release(_appended);
         _converter.ToJsonObject(released, _own)["name"]!.GetValue<string>().ShouldEqual(Marker);
         (await content.PersonalPropertiesOf(_appended)).ShouldContain("name");
     }

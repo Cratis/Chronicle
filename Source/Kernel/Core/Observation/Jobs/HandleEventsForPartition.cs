@@ -283,12 +283,19 @@ public partial class HandleEventsForPartition(
 
     async Task<AppendedEvent[]> DecryptEvents(IEnumerable<AppendedEvent> events)
     {
-        var strict = _deliverySubscription.SubscriberType.GetSubscriptionKind() == ObserverSubscriptionKind.EventStoreSubscription;
+        var kind = _deliverySubscription.SubscriberType.GetSubscriptionKind();
+        var external = kind.UsesClientReleaseValues();
+        var strict = kind == ObserverSubscriptionKind.EventStoreSubscription;
         if (_generationDelivery == EventGenerationDelivery.Pinned)
         {
             var release = eventGenerationRelease ?? throw new EventGenerationDeliveryNotSupported();
-            return strict
-                ? await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events))
+            if (strict)
+            {
+                return await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events));
+            }
+
+            return external
+                ? await release.ReleaseForExternalObserver(_generationEventStore, _generationPins, _eventTypeSchemas, events)
                 : await release.Release(_generationEventStore, _generationPins, _eventTypeSchemas, events);
         }
 
@@ -300,8 +307,13 @@ public partial class HandleEventsForPartition(
             await _eventTypes.EnsureSchemasFor(_eventTypeSchemas, eventsToDecrypt);
         }
 
-        return strict
-            ? await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas))
+        if (strict)
+        {
+            return await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas));
+        }
+
+        return external
+            ? await eventCompliance.ReleaseForExternalObserver(eventsToDecrypt, _eventTypeSchemas)
             : await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
     }
 }

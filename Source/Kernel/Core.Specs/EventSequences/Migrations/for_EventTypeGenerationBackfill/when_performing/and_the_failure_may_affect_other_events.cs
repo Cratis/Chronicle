@@ -64,6 +64,7 @@ public class and_the_failure_may_affect_other_events : given.a_backfill
         _migrationFailure = () => new EncryptionKeyErased("subject", new EncryptionKeyErasure(1, [], false));
 
         await AssertStopped(nameof(EncryptionKeyErased));
+        ErrorMessages.ShouldContain(message => message.Contains("could not be tied to one event", StringComparison.Ordinal));
     }
 
     static SchemaMetadataActionFailed Wrap(Exception cause) => new(SchemaMetadataActionFailed.ReleaseAction, "property", "owner", cause);

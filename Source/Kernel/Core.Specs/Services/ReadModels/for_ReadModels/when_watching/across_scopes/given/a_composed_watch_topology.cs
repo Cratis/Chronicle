@@ -5,6 +5,7 @@ using System.Reactive.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Schemas;
 using Grpc.Core;
@@ -69,7 +70,8 @@ public class a_composed_watch_topology : for_ReadModels.given.all_dependencies
             _materializedReadModels,
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
-            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>());
+            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
+            Substitute.For<IEventCompliance>());
         _service = _readModels;
     }
 

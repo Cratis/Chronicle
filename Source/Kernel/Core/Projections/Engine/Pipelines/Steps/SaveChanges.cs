@@ -7,6 +7,7 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
@@ -119,8 +120,12 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         // Fold only the property-only prefix. A later property update may address a child
         // created by an earlier queued save, so moving it into the main write would run it
         // before that child exists. Structural saves retain their separate, ordered writes.
+        // So does a change the main changeset would drop, as it would be acknowledged without being saved.
+        var collectionsWithChildOperations = context.Changeset.Changes.GetCollectionPathsWithChildOperations();
+        var childrenAdded = context.Changeset.Changes.OfType<ChildAdded>().ToArray();
         var pendingSaves = context.PendingFutureSaves
-            .TakeWhile(p => p.Changeset.Changes.All(c => c is PropertiesChanged<ExpandoObject>))
+            .TakeWhile(p => p.Changeset.Changes.All(c => c is PropertiesChanged<ExpandoObject> change &&
+                !change.Differences.Any(difference => IsLostWhenFolded(difference, collectionsWithChildOperations, childrenAdded))))
             .Where(p => Equals(p.Key.Value, context.Key.Value))
             .ToArray();
         foreach (var pendingSave in pendingSaves)
@@ -133,10 +138,60 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         return pendingSaves;
     }
 
-    static bool HasFailedOwnPartition(IEnumerable<FailedPartition> failedPartitions, IChangeset<AppendedEvent, ExpandoObject> changeset, Key key)
+    /// <summary>
+    /// Checks whether the main changeset would drop a difference, or give it to the wrong child.
+    /// </summary>
+    /// <remarks>
+    /// One write cannot add a child to a collection, or remove one from it, and change another child in it, so the changeset drops
+    /// that change. A change to the child being added becomes part of it instead. The changeset finds that child by collection
+    /// and key only, so a child with the same key beneath another parent would get the change. It also sets the property on the
+    /// added child itself, so a change to a child further down in it would end up there.
+    /// </remarks>
+    /// <param name="difference">The difference of the waiting change.</param>
+    /// <param name="collectionsWithChildOperations">The collections the event adds children to or removes them from.</param>
+    /// <param name="childrenAdded">The children the event adds.</param>
+    /// <returns>True if the change has to be saved on its own.</returns>
+    static bool IsLostWhenFolded(PropertyDifference difference, ISet<PropertyPath> collectionsWithChildOperations, ChildAdded[] childrenAdded)
+    {
+        if (!difference.ConflictsWithChildOperation(collectionsWithChildOperations)) return false;
+
+        var indexers = difference.ArrayIndexers.All.ToArray();
+        var receiver = childrenAdded.FirstOrDefault(child => indexers.Any(indexer =>
+            indexer.ArrayProperty == child.ChildrenProperty &&
+            indexer.IdentifierProperty == child.IdentifiedByProperty &&
+            Equals(indexer.Identifier, child.Key)));
+        return receiver?.ArrayIndexers.All.All(indexers.Contains) != true || CollectionHolding(difference) != receiver.ChildrenProperty;
+    }
+
+    static PropertyPath CollectionHolding(PropertyDifference difference)
+    {
+        var segments = difference.PropertyPath.Segments.ToArray();
+        return PropertyPath.CreateFrom(segments[..(Array.FindLastIndex(segments, segment => segment is ArrayProperty) + 1)]);
+    }
+
+    static bool HasFailedOwnPartition(IEnumerable<FailedPartition> failedPartitions, IChangeset<AppendedEvent, ExpandoObject> changeset, Key key) =>
+        FailureOfOwnPartition(failedPartitions, changeset, key) is not null;
+
+    static FailedPartition? FailureOfOwnPartition(IEnumerable<FailedPartition> failedPartitions, IChangeset<AppendedEvent, ExpandoObject> changeset, Key key)
     {
         var ownPartition = changeset.Incoming is { } incoming ? incoming.Context.EventSourceId.Value : key.Value;
-        return failedPartitions.Any(failure => Equals(failure.EventSourceId.Value, ownPartition) || Equals(failure.EventSourceId.Value, key.Value));
+        return failedPartitions.FirstOrDefault(failure => Equals(failure.EventSourceId.Value, ownPartition) || Equals(failure.EventSourceId.Value, key.Value));
+    }
+
+    /// <summary>
+    /// Fails the event that found a waiting change which could not be saved. The sink names the partition the change came from, and
+    /// that partition has already handled its event: the change stays stored, and only a retry of this event saves it.
+    /// </summary>
+    /// <param name="context">The <see cref="ProjectionEventContext"/> for the event.</param>
+    /// <param name="failure">The failure of the waiting change.</param>
+    static void FailEvent(ProjectionEventContext context, FailedPartition failure)
+    {
+        var partition = (Key)context.Event.Context.EventSourceId;
+        var sequenceNumber = context.Event.Context.SequenceNumber;
+        if (context.FailedPartitions.All(failed => !Equals(failed.EventSourceId.Value, partition.Value) || failed.EventSequenceNumber > sequenceNumber))
+        {
+            context.AddFailedPartition(failure with { EventSourceId = partition, EventSequenceNumber = sequenceNumber });
+        }
     }
 
     bool NothingToSave(ProjectionEventContext context)
@@ -161,7 +216,7 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     {
         _logger.SavingResult(context.Event.Context.SequenceNumber);
 
-        var result = await ApplyMainChanges(projection, context, pendingSavesToFold);
+        var result = await ApplyMainChanges(projection, context);
         var failedPartitions = result.FailedPartitions;
 
         // A bulk flush may report partitions other than this event's. Every one is recorded, but only a failure
@@ -222,23 +277,22 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     /// </summary>
     /// <param name="projection">The projection being handled.</param>
     /// <param name="context">The event context holding the changeset.</param>
-    /// <param name="foldedFutureSaves">Future saves already folded into the changeset.</param>
     /// <returns>The outcome reported by the sink.</returns>
-    Task<SinkWriteResult> ApplyMainChanges(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    Task<SinkWriteResult> ApplyMainChanges(IProjection projection, ProjectionEventContext context)
     {
         var gateIsOpen = WatchGate.IsOpen;
         var canDiscoverParents = gateIsOpen || AnyoneWatching is not null;
         if (canDiscoverParents && ChangesetChildRemovals.HasChildRemovalsFromAll(context.Changeset))
         {
             return gateIsOpen
-                ? RecordAffectedParentsThenApply(projection, context, foldedFutureSaves)
-                : CheckForWatchersThenApply(projection, context, foldedFutureSaves);
+                ? RecordAffectedParentsThenApply(projection, context)
+                : CheckForWatchersThenApply(projection, context);
         }
 
-        return ApplyToSink(projection, context, foldedFutureSaves);
+        return ApplyToSink(projection, context);
     }
 
-    async Task<SinkWriteResult> CheckForWatchersThenApply(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    async Task<SinkWriteResult> CheckForWatchersThenApply(IProjection projection, ProjectionEventContext context)
     {
         bool watching;
         try
@@ -252,11 +306,11 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         }
 
         return watching
-            ? await RecordAffectedParentsThenApply(projection, context, foldedFutureSaves)
-            : await ApplyToSink(projection, context, foldedFutureSaves);
+            ? await RecordAffectedParentsThenApply(projection, context)
+            : await ApplyToSink(projection, context);
     }
 
-    async Task<SinkWriteResult> ApplyToSink(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    async Task<SinkWriteResult> ApplyToSink(IProjection projection, ProjectionEventContext context)
     {
         var mode = await WriteModeFor(projection, context);
         if (mode == SinkWriteMode.ExactlyOnceRootJoins)
@@ -264,19 +318,21 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             return await _sink.ApplyRootJoinChanges(context.Key, context.Changeset, context.Event.Context.SequenceNumber, new(projection.Identifier, projection.EventSequenceId));
         }
 
-        return foldedFutureSaves.Length > 0
+        // A buffered write answers before it is made. Waiting changes are saved after this write and removed when that succeeds,
+        // so its outcome has to be known first.
+        return context.HasPendingFutureSaves
             ? await _sink.ApplyChangesImmediatelyWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
             : await _sink.ApplyChangesWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
     }
 
-    async Task<SinkWriteResult> RecordAffectedParentsThenApply(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    async Task<SinkWriteResult> RecordAffectedParentsThenApply(IProjection projection, ProjectionEventContext context)
     {
         foreach (var removal in context.Changeset.Changes.OfType<ChildRemovedFromAll>())
         {
             context.AddAffectedParentKeys(await _sink.FindKeysHoldingChild(removal));
         }
 
-        return await ApplyToSink(projection, context, foldedFutureSaves);
+        return await ApplyToSink(projection, context);
     }
 
     async Task ApplyPendingFutureSaves(ProjectionEventContext context, PendingFutureSave[] foldedSaves)
@@ -305,8 +361,9 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             context.AddFailedPartition(failedPartition);
         }
 
-        if (HasFailedOwnPartition(failedPartitions, pendingSave.Changeset, pendingSave.Key))
+        if (FailureOfOwnPartition(failedPartitions, pendingSave.Changeset, pendingSave.Key) is { } failure)
         {
+            FailEvent(context, failure);
             return false;
         }
 

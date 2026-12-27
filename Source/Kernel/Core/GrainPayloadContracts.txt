@@ -504,6 +504,7 @@ enum Cratis.Chronicle.Concepts.Observation.PartitionDeferralReason : int
   RequestedByObserver = 4
   RetryAfter = 2
   RetryBackoff = 3
+  WaitingForClient = 5
 enum Cratis.Chronicle.Concepts.Observation.PartitionRecoveryOutcome : int
   Accepted = 4
   ObserverQuarantined = 2
