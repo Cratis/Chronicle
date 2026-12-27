@@ -58,9 +58,10 @@ public partial class ExpandoObjectConverter
 
     object? ConvertFormattedValueFromJson(JsonNode jsonNode, JsonSchema schemaProperty)
     {
+        Type? targetType = null;
         try
         {
-            var targetType = typeFormats.GetTypeForFormat(ConverterSchemas.FormatOf(schemaProperty));
+            targetType = typeFormats.GetTypeForFormat(ConverterSchemas.FormatOf(schemaProperty));
             return SchemaScalarConverter.FromFormattedJsonValue(jsonNode.AsValue(), targetType);
         }
         catch (Exception ex) when (
@@ -68,9 +69,11 @@ public partial class ExpandoObjectConverter
             jsonNode.AsValue().TryGetValue<string>(out _) &&
             ex is FormatException or InvalidCastException or InvalidOperationException or OverflowException)
         {
+            // A released date or time is held as text, which its reader does not accept.
             // An encrypted value (or the empty marker returned after crypto-shredding) deliberately cannot
             // be parsed as the plaintext formatted type. Keep it opaque for the compliance manager.
-            return jsonNode.GetValue<string>();
+            var text = jsonNode.GetValue<string>();
+            return targetType is null ? text : SchemaScalarConverter.FromReleasedDateText(text, targetType) ?? text;
         }
     }
 

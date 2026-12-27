@@ -5,6 +5,7 @@ using System.Dynamic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Json;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.EventSequences.Migrations;
@@ -49,6 +50,6 @@ internal static class GenerationContentConversion
     /// <param name="value">The loss-checked converted plaintext value.</param>
     /// <returns>The released JSON representation, without a CLR-backed scalar.</returns>
     internal static JsonNode? ToReleasedValue(JsonNode value) => value.GetValueKind() == JsonValueKind.String
-        ? JsonValue.Create(value.ToString())
+        ? JsonValue.Create(ProtectedValueCodec.PlainTextOf(value))
         : JsonNode.Parse(value.ToString());
 }

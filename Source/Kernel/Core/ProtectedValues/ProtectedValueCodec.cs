@@ -151,7 +151,7 @@ public static class ProtectedValueCodec
     /// A node created from a CLR value such as a Guid or a date is a JSON string, but its <see cref="JsonNode.ToString"/>
     /// includes the quotes. A node parsed from JSON does not include them, so the two are made the same here.
     /// </remarks>
-    static string PlainTextOf(JsonNode value) =>
+    internal static string PlainTextOf(JsonNode value) =>
         value.GetValueKind() == JsonValueKind.String && !value.AsValue().TryGetValue<string>(out _)
             ? JsonNode.Parse(value.ToJsonString())!.ToString()
             : value.ToString();

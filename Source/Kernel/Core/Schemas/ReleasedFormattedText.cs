@@ -8,10 +8,12 @@ using Cratis.Chronicle.ProtectedValues;
 namespace Cratis.Chronicle.Schemas;
 
 /// <summary>
-/// Reads released identifiers, dates, times and locations that an earlier version protected as quoted JSON text.
+/// Reads released identifiers, dates and times that an earlier version protected as quoted JSON text.
 /// </summary>
 internal static class ReleasedFormattedText
 {
+    const int MaxDepth = 8;
+
     /// <summary>
     /// Removes the JSON quotes from a released value whose format can never contain them.
     /// </summary>
@@ -22,7 +24,7 @@ internal static class ReleasedFormattedText
     internal static JsonNode WithoutQuotes(JsonNode released, JsonSchema schema)
     {
         if (released is not JsonValue scalar || !scalar.TryGetValue<string>(out var text) ||
-            text.Length < 2 || text[0] != '"' || text[^1] != '"' || !CanNotContainQuotes(schema))
+            text.Length < 2 || text[0] != '"' || text[^1] != '"' || !CanNotContainQuotes(schema, 0))
         {
             return released;
         }
@@ -44,7 +46,19 @@ internal static class ReleasedFormattedText
         }
     }
 
-    static bool CanNotContainQuotes(JsonSchema schema) =>
-        (schema.Format ?? schema.ActualTypeSchema.Format)?.TrimEnd('?').ToLowerInvariant() is
-            "guid" or "uuid" or "date-time" or "date-time-offset" or "date" or "time" or "duration" or "uri";
+    static bool CanNotContainQuotes(JsonSchema schema, int depth)
+    {
+        if (depth > MaxDepth) return false;
+        if (schema.Format is { } format) return IsFormatWithoutQuotes(format);
+        if (schema.HasReference && schema.Reference is { } reference) return CanNotContainQuotes(reference, depth + 1);
+
+        // A union only rules quotes out when every branch that can hold a value does.
+        var branches = schema.AnyOf.Concat(schema.OneOf).Where(branch => branch.Type != JsonObjectType.Null).ToArray();
+        return branches.Length > 0
+            ? Array.TrueForAll(branches, branch => CanNotContainQuotes(branch, depth + 1))
+            : schema.AllOf.Any(part => CanNotContainQuotes(part, depth + 1));
+    }
+
+    static bool IsFormatWithoutQuotes(string format) =>
+        format.TrimEnd('?').ToLowerInvariant() is "guid" or "uuid" or "date-time" or "date-time-offset" or "date" or "time";
 }
