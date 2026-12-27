@@ -42,7 +42,7 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
     static readonly Key _affected = new(Affected, ArrayIndexers.NoIndexers);
     static readonly RenderArgs<BsonDocument> _render = new(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry);
     readonly BsonDocument _stored = new() { { "_id", Affected }, { Count, 1 }, { WellKnownProperties.LastHandledEventSequenceNumber, 9L } };
-    readonly ReplayContext _replay = new("test-read-model", "test-model", "test-model-old", DateTimeOffset.UtcNow);
+    readonly ReplayContext _replay = new(new("test-read-model", ReadModelGeneration.First), "test-model", "test-model-old", DateTimeOffset.UtcNow);
     Sink _sink;
     ReducerPipeline _pipeline;
     ISinkWrites _writes;
