@@ -146,7 +146,7 @@ public partial class Sink(
     readonly ConcurrentDictionary<string, Key> _prefetchedCacheKeys = new();
     readonly ConcurrentDictionary<string, ExpandoObject> _bulkStateCache = new();
     readonly ConcurrentDictionary<string, Key> _bulkKeysByCacheKey = new();
-    readonly BulkStateChildIndex _bulkChildIndex = new();
+    readonly BulkStateChildIndex _bulkChildIndex = new(converter.TimeOfDayFormat);
     readonly BulkStateCacheUsage _bulkCacheUsage = new();
     readonly BulkStateCacheMetrics? _bulkCacheMetrics;
 
@@ -207,7 +207,7 @@ public partial class Sink(
     /// </remarks>
     public long KeptTime(object time) => time is DateTime dateTime
         ? new BsonDateTime(dateTime).MillisecondsSinceEpoch
-        : BulkStateValueMatch.KeptMilliseconds(time);
+        : BulkStateValueMatch.Kept(time, converter.TimeOfDayFormat);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => collections.EnsureProvenance();
@@ -1627,7 +1627,7 @@ public partial class Sink(
         var pathSegments = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments).ToArray();
         foreach (var (cacheKey, cachedState) in _bulkStateCache)
         {
-            if (BulkStateValueMatch.TryFindValueInDocument(cachedState, pathSegments, 0, childRemoved.Key) && _bulkKeysByCacheKey.TryGetValue(cacheKey, out var cachedKey))
+            if (BulkStateValueMatch.TryFindValueInDocument(cachedState, pathSegments, 0, childRemoved.Key, converter.TimeOfDayFormat) && _bulkKeysByCacheKey.TryGetValue(cacheKey, out var cachedKey))
             {
                 // The cached write key may carry child array indexers; the parent document is identified by its root key only.
                 yield return cachedKey with { ArrayIndexers = ArrayIndexers.NoIndexers };
@@ -2471,7 +2471,7 @@ public partial class Sink(
                 // Dirty parents own queued writes that MongoDB cannot answer yet; preserve their state in place.
                 foreach (var (cacheKey, state) in _bulkStateCache)
                 {
-                    if (CachedChildRemoval.Remove(state, childRemoved))
+                    if (CachedChildRemoval.Remove(state, childRemoved, converter.TimeOfDayFormat))
                     {
                         _bulkCacheUsage.Record(cacheKey, state);
                     }

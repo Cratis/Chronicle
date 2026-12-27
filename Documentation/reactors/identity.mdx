@@ -13,6 +13,14 @@ Choose an explicit id before deploying a reactor that performs side effects. You
 
 For a reactor that is already deployed, use its current stored id. If that id is `MyApp.Orders.SendWelcomeEmail`, pin that exact value before moving or renaming the class. Replacing it with a friendlier name creates a new identity, even though the declaration is now explicit.
 
+## Declare an intentional rename
+
+On a .NET reactor class, use `[FormerlyKnownAs("id")]` with the exact previous stored id. The declaration lets the client report the former reactor's progress and whether it is still subscribed, even when both names differ and the old clients are still running. It does not move any position or turn the new id into an alias. To keep the old position, pin the old id with `[Reactor("id")]` instead.
+
+<ChronicleClientTabs snippet="reactors/identity/formerly-known-as" />
+
+The default `Warn` policy reports the finding and proceeds. A deployment using `Fail` refuses the declared rename while the old reactor is still subscribed, and also refuses if the declared rename is found after the old one disconnects. Review the [discovery report](../clients/dotnet/discovery-report.md) before proceeding with an intentional new id.
+
 ## Why side effects run again
 
 By default, a new observer catches up from the beginning of its event sequence as ordinary observation, not replay. Its handlers can repeat historical notifications or external writes. `OnceOnly` excludes replay, so it does not suppress this initial catch-up. If a genuinely new reactor should ignore history, use [StartAtTail](start-at-tail) for its first registration. See [What OnceOnly guarantees](once-only.mdx#what-it-does-and-does-not-guarantee) before relying on either marker.
@@ -31,4 +39,4 @@ If the old observer is genuinely abandoned, stop all clients that subscribe to i
 
 Removal affects the whole event store, across namespaces, and refuses while the observer is running or subscribed anywhere. See [Removing an observer](../concepts/observers.mdx#removing-an-observer).
 
-For a C# deployment, check the [.NET discovery diagnostics](../clients/dotnet/discovery-report.md) before registration for likely identity changes. Investigate each finding against the stored observer: a rolling deployment can hide a rename while the old instance is still subscribed.
+For a C# deployment, check the [.NET discovery diagnostics](../clients/dotnet/discovery-report.md) before registration for likely identity changes. Without a former-id declaration, the heuristic can miss a rename during a rolling deployment while the old instance is still subscribed.

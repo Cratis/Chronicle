@@ -151,11 +151,15 @@ setup do
   Application.put_env(:dispatch, Dispatch.Arc, mongodb: [server: url, database: database])
   Cratis.Arc.Application.refresh(Dispatch.Arc)
   start_supervised!({Cratis.Arc.MongoDB, application: Dispatch.Arc})
-  on_exit(fn -> Cratis.Arc.MongoDB.Test.drop_databases(Dispatch.Arc, database, ["north"]) end)
+  on_exit(fn ->
+    {:ok, pid} = Cratis.Arc.MongoDB.Supervisor.start_link(Dispatch.Arc)
+    Cratis.Arc.MongoDB.Test.drop_databases(Dispatch.Arc, database, ["north"])
+    Supervisor.stop(pid)
+  end)
 end
 ```
 
-`put_env` replaces the whole Arc entry of the test environment, so merge in any other keys the specs need; `refresh/1` makes Arc read the changed configuration. `drop_databases/3` drops the default database and those of the listed tenants. `Cratis.Arc.MongoDB.Test.available?(url)` tells whether a server answers, for skipping these specs when none runs; `Cratis.Arc.MongoDB.Test.connect(url)` returns a ready driver connection for checking what was stored.
+`put_env` replaces the whole Arc entry of the test environment, so merge in any other keys the specs need; `refresh/1` makes Arc read the changed configuration. `drop_databases/3` drops the default database and those of the listed tenants, and does nothing unless the MongoDB processes run; ExUnit stops supervised children before `on_exit`, so start them again there. `Cratis.Arc.MongoDB.Test.available?(url)` tells whether a server answers, for skipping these specs when none runs; `Cratis.Arc.MongoDB.Test.connect(url)` returns a ready driver connection for checking what was stored.
 
 ## Not supported in this SDK
 

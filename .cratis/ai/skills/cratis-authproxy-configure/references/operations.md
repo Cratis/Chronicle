@@ -35,7 +35,7 @@ The proxy encrypts its session cookie, its sign-in cookies and every token it is
 | Azure Blob Storage | The proxy runs on Azure and no volume should be managed. | `DataProtection:Store` = `AzureBlob`, `DataProtection:AzureBlob:BlobUri` |
 | Redis | Redis is already running, or the proxy runs outside Azure. | `DataProtection:Store` = `Redis`, `DataProtection:Redis:ConnectionString` |
 
-- With no path and no store, the key ring is neither persisted nor shared. That is acceptable only on a developer machine.
+- With no path and no store, ASP.NET Core uses its per-machine default, which replicas do not share and a replaced container loses. That is acceptable only on a developer machine.
 - Azure Blob Storage authenticates with the managed or workload identity of the proxy; there is no secret to configure. The container must exist, and the identity needs read and write access to the blob.
 
 ## Behind an ingress or load balancer
@@ -92,8 +92,9 @@ Outside the `LocalDevelopment` profile a signed hop requires an HTTPS backend UR
 ```
 
 - `TrustedCertificateAuthoritiesPath` is optional. When set, it replaces the system roots for backend hosts.
+- A configured client certificate is also offered to the HTTPS hosts of `Link:ExchangeUrl`, `SignIn:NotifyUrl`, `Invite:StageUrl` and `Invite:ExchangeUrl`, even without signing or `RequireTlsOnIdentityHops`. Matching is by hostname only: give an endpoint that must not receive the certificate its own hostname.
 - `BackendTls:RequireTlsOnIdentityHops: true` requires HTTPS on every hop that carries identity, also without signing. It defaults to `false`.
-- `Profile: LocalDevelopment` lets a signed hop use plain HTTP and no client certificate. It never belongs in a deployed environment.
+- `Profile: LocalDevelopment` lets a signed hop use plain HTTP and no client certificate; with `RequireTlsOnIdentityHops`, plain HTTP only to a loopback address. It never belongs in a deployed environment.
 
 ## Replace the built-in pages
 
@@ -107,7 +108,7 @@ The proxy ships pages for provider selection, tenant selection and errors. To re
 | `403.html` | The application's identity verdict refused the person. |
 | `no-organization.html` | A signed-in person belongs to no tenant. |
 | `tenant-not-found.html` | Tenant verification did not confirm the tenant. |
-| `service-unavailable.html` | The tenants endpoint could not answer. |
+| `service-unavailable.html` | A `Required` service or the tenants endpoint could not answer. |
 
 ## Telemetry
 

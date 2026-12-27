@@ -361,6 +361,7 @@ public partial class Observer(
         // re-persist the old cursor after the resetter wipes storage. This uses the same seal as observer removal,
         // without deleting any persisted definition here.
         _removed = true;
+        _pendingFirstPosition = null;
         ReleaseGauge();
         DeactivateOnIdle();
     }
@@ -486,6 +487,7 @@ public partial class Observer(
             // The deletion can commit and then throw. Seal this activation before attempting it so neither
             // callbacks nor deactivation can recreate the record. Reactivation consults authoritative storage.
             _removed = true;
+            _pendingFirstPosition = null;
             _stateWritingSuspended = true;
             ReleaseGauge();
             try
@@ -576,15 +578,16 @@ public partial class Observer(
         PublishFailedPartitionsGauge();
         await PositionAtForkPointWhenNew(storageWasReset);
         await ApplyPendingStartAtTail(storageWasReset);
-        await BeginAlertLifecycle();
-        if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
-        {
-            await LeaveQuarantineForSubscription();
-        }
-
-        _subscriptionSetupFailed = true;
         try
         {
+            // The lifecycle is renewed for this subscription, so a failure from here on leaves the earlier one outdated.
+            await BeginAlertLifecycle();
+            if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
+            {
+                await LeaveQuarantineForSubscription();
+            }
+
+            _subscriptionSetupFailed = true;
             await SetUpAllEventsSubscription<TObserverSubscriber>(type, siloAddress, subscriberArgs, isReplayable);
             await RecoverAfterSubscribing(leavesQuarantine: !HoldsCursorAheadOfTail);
             _subscriptionSetupFailed = await GetCurrentState() is CatchingUpInFlight;
@@ -692,6 +695,7 @@ public partial class Observer(
             {
                 LogClientDisconnected(connectionId, "not a current target, dropping any superseded registration");
                 DropSupersededRegistration(connectionId);
+                await PersistClientDeparture(connectionId);
                 return;
             }
 
@@ -704,6 +708,7 @@ public partial class Observer(
                     Arguments = remaining[0].ConnectedClient,
                     Targets = remaining
                 };
+                await PersistClientDeparture(connectionId);
                 return;
             }
 
@@ -718,6 +723,7 @@ public partial class Observer(
         {
             LogClientDisconnected(connectionId, "not the subscribed client, dropping any superseded registration");
             DropSupersededRegistration(connectionId);
+            await PersistClientDeparture(connectionId);
             return;
         }
 
@@ -727,6 +733,7 @@ public partial class Observer(
             // identifier says nothing about it. Only the registration that connection superseded can go.
             LogClientDisconnected(connectionId, "not served by a connected client, dropping any superseded registration");
             DropSupersededRegistration(connectionId);
+            await PersistClientDeparture(connectionId);
             return;
         }
 
@@ -736,6 +743,7 @@ public partial class Observer(
             // promotion unsubscribes the observer itself when no standby is left (#7151).
             LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
             DropSupersededRegistration(connectionId);
+            await PersistClientDeparture(connectionId);
             return;
         }
 
@@ -1107,6 +1115,7 @@ public partial class Observer(
     {
         await _stateReads.Read(ReadStateAsync);
         var storageWasReset = State.Identifier == ObserverId.Unspecified;
+        if (storageWasReset) _pendingFirstPosition = null;
         State = State with { Identifier = _observerId };
         if (IsQuarantined)
         {
@@ -1213,6 +1222,7 @@ public partial class Observer(
             PublishFailedPartitionsGauge();
             await PositionAtForkPointWhenNew(storageWasReset);
             await ApplyPendingStartAtTail(storageWasReset);
+            await CaptureInitialPosition<TObserverSubscriber>(storageWasReset, type);
             var clearingWebhookRetirement = State.WebhookRetirement is not null;
             if (!clearingWebhookRetirement) await BeginAlertLifecycle();
             var webhookSubscription = typeof(IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber));
@@ -1342,7 +1352,7 @@ public partial class Observer(
             _observerKey,
             [],
             typeof(TObserverSubscriber),
-            siloAddress,
+            GetSubscriptionAddress<TObserverSubscriber>(siloAddress),
             subscriberArgs,
             isReplayable)
         {
@@ -1387,7 +1397,7 @@ public partial class Observer(
                 _observerKey,
                 EventTypeSet.From(eventTypes),
                 typeof(TObserverSubscriber),
-                siloAddress,
+                GetSubscriptionAddress<TObserverSubscriber>(siloAddress),
                 subscriberArgs,
                 isReplayable,
                 filters)

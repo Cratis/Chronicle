@@ -120,7 +120,7 @@ Use the production image for anything other people or systems reach. Resolve `cr
 
 ## Configuration catalog
 
-Every bindable setting, grouped by JSON object. Consult the [option index](references/kernel-options.md) for meanings and value sets before overriding one. Arrays use `[]`; named entries use `*`.
+Common settings, by JSON object; tuning keys (`scheduledAppends.*`, `histograms.*`) are in the option classes. See the [option index](references/kernel-options.md) before overriding one. Arrays use `[]`; named entries use `*`.
 
 - `Root`: `port`, `bindTimeout`, `healthCheckEndpoint`, `maxReceiveMessageSize`, `maxSendMessageSize`, `strictEventTypeSchemaEventStores`.
 - `health`: `port`, `tls`, `exclusive`.
@@ -173,6 +173,7 @@ Every bindable setting, grouped by JSON object. Consult the [option index](refer
 - `authentication`: `enabled`, `enforceAdministratorPolicyForOperations`, `enforceDestructiveOperations`, `enforceStoreEntitlements`, `authority`, `audience`, `requireHttpsMetadata`, `defaultAdminUsername`, `initialAdminSetupToken`, `defaultAdminPassword` (development image only).
 - `authentication.eventStoreAccess[]`: `issuer`, `subject`, `isClient`, `eventStore`, `allEventStores`, `namespace`, `access`.
 - `authentication.externalAdministratorClaim`: `type`, `value`.
+- `authentication.externalApplicationClaim`: `type`, `value`.
 - `authentication.adminUser`: `username`, `password`, `email`, `requirePasswordChangeOnFirstLogin`.
 - `authentication.signInThrottling`: `maxFailedAttempts`, `maxFailedAttemptsPerUsername`, `windowSeconds`, `lockoutSeconds`, `maxTrackedEntries`.
 - `authentication.http`: `mode`.

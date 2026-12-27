@@ -38,7 +38,7 @@ A service is an entry under `Cratis:AuthProxy:Services` with a `Backend`, a `Fro
 
 ## Several services behind one sign-in
 
-With more than one service, each request has to name its service. Pick one way per service:
+With more than one service, each request has to name its service, except that one service without `Hosts` and `PathPrefix` can set `"Default": true` to receive the rest. Pick one way per service:
 
 | Way | Declare | Use when |
 |---|---|---|
@@ -88,7 +88,7 @@ A request authenticated by the proxy session has the `Authorization` header the 
 | To call a downstream API as the signed-in person (Microsoft Graph, another API through the on-behalf-of flow) | `"AccessToken": { "Scopes": [ "api://reporting/access_as_user" ] }` |
 | A non-bearer `Authorization` header the caller sent, unchanged | `"CallerAuthorizationHeader": "Forward"`. It never lets a bearer token through beside the session cookie. |
 
-With `AccessToken` the proxy obtains a token for the backend's audience and forwards it as `Authorization: Bearer <token>`. It requires `Scopes` or `Resource`, a `Backend` on the service, and an OIDC provider that issues refresh tokens (request `offline_access`).
+With `AccessToken` the proxy obtains a token for the backend's audience and forwards it as `Authorization: Bearer <token>`. It requires `Scopes` or `Resource`, a `Backend` on the service, and a provider that issues refresh tokens: OIDC (request `offline_access`), or OAuth with `"KeepTokens": true`. An OAuth token keeps the permissions granted at sign-in; the proxy does not send `Scopes` or `Resource` to that provider.
 
 ## Machine callers
 
