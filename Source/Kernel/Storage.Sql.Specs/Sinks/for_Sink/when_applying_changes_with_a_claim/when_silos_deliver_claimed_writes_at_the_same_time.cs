@@ -101,9 +101,16 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
         // Other specifications run in this process; only failures raised while making these deliveries count.
         var delivering = new AsyncLocal<bool> { Value = true };
         var deadlocks = 0;
+        static bool IsDeadlock(Exception exception) => exception switch
+        {
+            PostgresException postgres => string.Equals(postgres.SqlState, PostgresErrorCodes.DeadlockDetected, StringComparison.Ordinal),
+            SqlException sql => sql.Number == 1205,
+            _ => false
+        };
+
         void Observe(object? sender, FirstChanceExceptionEventArgs thrown)
         {
-            if (delivering.Value && thrown.Exception is PostgresException { SqlState: PostgresErrorCodes.DeadlockDetected } or SqlException { Number: 1205 })
+            if (delivering.Value && IsDeadlock(thrown.Exception))
             {
                 Interlocked.Increment(ref deadlocks);
             }
