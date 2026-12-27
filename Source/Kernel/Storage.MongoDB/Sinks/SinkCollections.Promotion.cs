@@ -122,7 +122,7 @@ public partial class SinkCollections
             }
 
             var claimed = await CollectionUuid(PromotingCollectionName);
-            if (claimed is not null && claimed.Equals(_claimed))
+            if (claimed?.Equals(_claimed) == true)
             {
                 // Claimed by this silo when the replay was ended before. A silo ends one replay of an observer at a time, so nobody is promoting it now.
                 await PromoteClaimed(context, claimed);
@@ -459,7 +459,7 @@ public partial class SinkCollections
             return ReadModelPlacement.Promoted;
         }
 
-        if (moved.Original is not null && moved.Original.Equals(primary.Id))
+        if (moved.Original?.Equals(primary.Id) == true)
         {
             return ReadModelPlacement.InPlace;
         }
