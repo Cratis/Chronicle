@@ -65,7 +65,7 @@ public class BackfillEventTypeGenerationsStep(
 
             return await backfill.Perform(jobStepKey.Scope, jobStepKey.Namespace, eventTypeId, logger, cancellationToken);
         }
-        catch (OperationCanceledException exception) when (exception.CancellationToken == cancellationToken && cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
         }
