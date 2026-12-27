@@ -1,12 +1,14 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Arc.EntityFrameworkCore.Concepts;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Choreography.Storage.Sql;
+using Cratis.Chronicle.Concepts.Keys;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,10 +33,13 @@ public class a_jobs_database : Specification, IDisposable
 
         _jobTypes = Substitute.For<IJobTypes>();
         _jobTypes.GetClrTypeFor(Arg.Any<JobType>()).Returns(Result.Success<Type, IJobTypes.GetClrTypeForError>(typeof(IJob)));
+        var services = new ServiceCollection()
+            .AddSingleton(new JsonSerializerOptions { Converters = { new KeyJsonConverter() } })
+            .BuildServiceProvider();
         _storage = new SqlJobsStorage(
             _jobTypes,
             Options.Create(new SqlJobsStorageOptions { OptionsResolver = (_, _) => BuildOptions() }),
-            new ServiceCollection().BuildServiceProvider()).GetFor("the-event-store", "the-namespace");
+            services).GetFor("the-event-store", "the-namespace");
     }
 
     protected async Task<TState> RoundTripStep<TState>(TState state, params string[] missing)
