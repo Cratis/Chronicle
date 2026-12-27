@@ -303,6 +303,7 @@ public partial class Observer
     /// <param name="lastScannedEventSequenceNumber">The last event the replay read, handled or excluded by the observer's filters.</param>
     /// <param name="jobId">The job that ran the replay, when it is known.</param>
     /// <param name="replayedWildcard">Whether the completed job read with wildcard scope.</param>
+    /// <param name="start">Where the job started reading, when this activation started it.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// Live delivery holds back a partition while it is replaying, so the replay marker must come down however the
@@ -375,8 +376,9 @@ public partial class Observer
         }
 
         var sameRun = IsPartitionProgressRun(subscription, run) && invalidations == _partitionProgressInvalidations;
-        var allTypesReplayed = ReaderScope.IsWildcard ? replayedWildcard :
-            Definition.EventTypes.All(observed => replayedEventTypes.Any(replayed => replayed == observed));
+        var allTypesReplayed = ReaderScope.IsWildcard
+            ? replayedWildcard
+            : Definition.EventTypes.All(observed => replayedEventTypes.Any(replayed => replayed == observed));
         RecordPartitionResult(partition, lastHandledEventSequenceNumber, sameRun && allTypesReplayed ? start : null);
         if (sameRun) await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
         await WriteStateAsync();

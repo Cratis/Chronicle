@@ -67,7 +67,7 @@ public partial class Observer
 
     void RememberPartitionReadRange(Key partition, PartitionReadStart? start, EventSequenceNumber end)
     {
-        if (start is null || !start.Position.IsActualValue || end < start.Position || end < State.NextEventSequenceNumber || !IsCurrentReadStart(start)) return;
+        if (start?.Position.IsActualValue != true || end < start.Position || end < State.NextEventSequenceNumber || !IsCurrentReadStart(start)) return;
         var first = start.Position;
         if (_partitionReadRanges.TryGetValue(partition, out var old) && IsCurrentReadStart(old.Start) &&
             first <= old.End.Next() && old.Start.Position <= end.Next())

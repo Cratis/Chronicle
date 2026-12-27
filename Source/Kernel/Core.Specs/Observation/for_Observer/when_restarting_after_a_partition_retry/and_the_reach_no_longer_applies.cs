@@ -19,6 +19,10 @@ public class and_the_reach_no_longer_applies : given.a_retry_and_an_event_the_ob
     {
         _events.Append(44, partition.Value.ToString()!);
         await Retry();
+
+        // Leaves nothing to catch up, so no job the change would start holds back the event when it is offered again.
+        _events.Redact(_undelivered.Value);
+        _events.Redact(44);
         switch (change)
         {
             case "failure":
