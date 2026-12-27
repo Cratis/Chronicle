@@ -19,7 +19,6 @@ public class and_the_row_holds_a_claim_on_postgresql(PostgreSqlFixture fixture) 
         var claim = new SinkWriteClaim(new("time-keys", "events"), "one", 2UL, null, SinkClaimedWrite.Main);
 
         var replay = new ReplayContext(new ReadModelType("time-keys", ReadModelGeneration.First), "time_keys", "time_keys-revert", DateTimeOffset.UtcNow);
-        // The replay table is created with both the instant key column and the claim column.
         await _sink.BeginReplay(replay);
         var first = await Deliver(claim, 2);
         var second = await Deliver(claim, 3);
