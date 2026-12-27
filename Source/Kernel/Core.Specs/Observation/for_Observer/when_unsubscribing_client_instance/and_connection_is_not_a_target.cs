@@ -20,6 +20,7 @@ public class and_connection_is_not_a_target : given.an_observer
         _secondClient = new ConnectedClient { ConnectionId = "b-connection", Version = "1.0.0" };
         await _observer.Subscribe<NullObserverSubscriber>(ObserverType.Reactor, [_eventType], SiloAddress.Zero, _firstClient);
         await _observer.Subscribe<NullObserverSubscriber>(ObserverType.Reactor, [_eventType], SiloAddress.Zero, _secondClient);
+        _storageStats.ResetCounts();
     }
 
     async Task Because()
@@ -30,4 +31,5 @@ public class and_connection_is_not_a_target : given.an_observer
 
     [Fact] async Task should_still_be_subscribed() => (await _observer.IsSubscribed()).ShouldBeTrue();
     [Fact] void should_keep_all_targets() => _subscription.Targets.Count.ShouldEqual(2);
+    [Fact] void should_not_write_the_unchanged_subscription() => _storageStats.Writes.ShouldEqual(0);
 }
