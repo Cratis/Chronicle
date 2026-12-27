@@ -14,10 +14,12 @@ using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using AppendedEvent = Cratis.Chronicle.Concepts.Events.AppendedEvent;
+using EventType = Cratis.Chronicle.Concepts.Events.EventType;
 
 namespace Cratis.Chronicle.ReadModelExplorer;
 
@@ -133,7 +135,7 @@ internal static class ReadModelSnapshotReader
             }
 
             var displayedEvents = history.UsesPinnedDelivery
-                ? await eventCompliance.Release(events, history.EventTypeSchemas)
+                ? await eventCompliance.ReleaseForExternalObserver(events, history.EventTypeSchemas)
                 : events.ToArray();
 
             snapshots.Add(new ReadModelSnapshot(
@@ -142,7 +144,7 @@ internal static class ReadModelSnapshotReader
                 Serialize(state, history.ReadModelDefinition, expandoObjectConverter, jsonSerializerOptions),
                 displayedEvents.Select(appendedEvent => PublicEventContentRedactor.Redact(appendedEvent, jsonSerializerOptions)).Select(appendedEvent => new Event(
                     appendedEvent.Context.ToApi(),
-                    JsonSerializer.Serialize(appendedEvent.Content, jsonSerializerOptions)))));
+                    SerializeEvent(appendedEvent, history.EventTypeSchemas, jsonSerializerOptions)))));
         }
 
         return snapshots;
@@ -293,14 +295,24 @@ internal static class ReadModelSnapshotReader
             .GroupBy(appendedEvent => appendedEvent.Context.CorrelationId)
             .Select(group => (group.Key, group.OrderBy(appendedEvent => appendedEvent.Context.SequenceNumber).ToList()));
 
+    static string SerializeEvent(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> schemas, JsonSerializerOptions options)
+    {
+        var content = schemas.TryGetValue(@event.Context.EventType, out var schema)
+            ? ReleasedClientValues.Normalize(@event.Content, schema.Schema)
+            : @event.Content;
+        return JsonSerializer.Serialize(content, options);
+    }
+
     static string Serialize(
         ExpandoObject state,
         Concepts.ReadModels.ReadModelDefinition readModelDefinition,
         IExpandoObjectConverter expandoObjectConverter,
-        JsonSerializerOptions jsonSerializerOptions) =>
-        JsonSerializer.Serialize(
-            expandoObjectConverter.ToJsonObject(state, readModelDefinition.GetSchemaForLatestGeneration()),
-            jsonSerializerOptions);
+        JsonSerializerOptions jsonSerializerOptions)
+    {
+        var schema = readModelDefinition.GetSchemaForLatestGeneration();
+        var json = expandoObjectConverter.ToJsonObject(state, schema);
+        return ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions);
+    }
 
     /// <summary>
     /// The events behind one read model instance, with what is needed to project them.

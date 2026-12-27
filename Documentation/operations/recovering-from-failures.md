@@ -91,6 +91,33 @@ Chronicle warns when it first holds the job and then at most once an hour while 
 
 The stored step check is not a dispatch barrier. A start call already in flight can reach a step after the check. Generation initialization can also begin between the replacement check and the new job's admission check. Neither window is bounded by the observer watchdog interval.
 
+### A finished replay that could not be put in place
+
+A replay of a projection or reducer builds the new read model beside the one your application reads. When every event is handled, Chronicle exchanges the two. If the exchange fails, or Chronicle cannot confirm in time that it succeeded, it tries again, up to three times in all. What happens then depends on whether the exchange had started:
+
+| The exchange | What Chronicle does | What you do |
+|---|---|---|
+| Never started, because the last writes of the replay could not be stored | The read model from before the replay stays in place, and the observer continues from the position it had then. Chronicle logs an error and [recommends a new replay](/chronicle/concepts/observers/). | Fix the cause, then perform the recommended replay. |
+| Started, but Chronicle could not confirm that it succeeded | The observer stays in replay and handles no events, because Chronicle does not know which read model is in place. Continuing could count events twice. The replay job is marked `Failed`. Chronicle starts a new replay by itself while a client is connected. If replays keep failing, it waits longer before each new one, up to one hour. For every failed replay, it logs an error with the reason and the earliest time of the next one. | Fix the cause. The next replay then puts the read model in place, and the observer catches up with the events that arrived in the meantime. To avoid waiting for it, replay the observer yourself. |
+
+No event is skipped in either case.
+
+Once Chronicle could not confirm an exchange, only a replay that succeeds releases the observer. If the next replay fails for another reason, or you remove its job, the observer stays in replay and Chronicle starts another one.
+
+Chronicle keeps the failed job for seven days. If another replay fails in that time, the observer is held again, even if a replay has succeeded in between. The same can happen after a replay that had no events to handle, if Chronicle could not remove the failed job afterwards. Chronicle cannot always tell that the read model in place matches the observer's position, so it waits for a replay that succeeds.
+
+If a server stops just after the exchange, let the replay job continue before you do anything with it. If you remove the job instead, Chronicle no longer knows that the read models were exchanged, and the observer can continue from its old position and count events twice. If the job cannot continue, replay the observer again instead of removing the job.
+
+If a server stops after the exchange but before the observer has stored its new position, and a later replay fails, the observer can also continue from its old position. Replay it once more to repair the read model.
+
+During a rolling upgrade, a server that still runs an earlier version does not know that an exchange was left unconfirmed. It can release the observer at its old position. If a replay fails during the upgrade, replay the observer when every server runs the new version.
+
+The pauses also hold after a server restart: Chronicle counts the failed replay jobs, which stay stored for seven days. A restart, or a client that connects again, starts one replay at once.
+
+While the read model from before the replay is still in place, a change to the projection or reducer that caused the replay does not show for older events until a replay succeeds.
+
+A graph projection writes to the live graph during a replay and removes what is out of date at the end. If that last step fails, the outdated nodes and relationships stay until a replay succeeds. A reactor has no read model to exchange.
+
 ## From application code
 
 A client can also retry a failed reactor partition or clear its quarantine programmatically. See [Retry one reactor partition from a client](/chronicle/troubleshooting/#retry-one-reactor-partition-from-a-client).

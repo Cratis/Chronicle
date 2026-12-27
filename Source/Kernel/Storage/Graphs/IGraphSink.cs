@@ -126,6 +126,10 @@ public interface IGraphSink
     /// <summary>
     /// End a replay: sweep every element of the owner that was not written during the replay.
     /// </summary>
+    /// <remarks>
+    /// Returning means that the sweep is done. Calling it again with the same context after it has thrown must be safe and
+    /// must finish the sweep. Until then the graph holds the rebuilt elements next to the ones that should have been swept.
+    /// </remarks>
     /// <param name="owner">The <see cref="ProjectionId"/> that replayed.</param>
     /// <param name="context">The <see cref="ReplayContext"/> for the replay.</param>
     /// <returns>The partitions whose writes failed during the final flush.</returns>

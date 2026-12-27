@@ -20,5 +20,6 @@ public interface IIdentityManager
     /// affects every event and read model that refers to the identity, as the name is resolved
     /// from the identity itself and not stored with what refers to it.
     /// </remarks>
+    /// <exception cref="Contracts.Commands.CommandFailed">The kernel fails or refuses the command.</exception>
     Task Rename(string subject, string name);
 }
