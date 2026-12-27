@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.given;
 public sealed class RecordingObserverLogger : ILogger<Observer>
 {
     readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
+    readonly ConcurrentQueue<(string? EventName, IReadOnlyDictionary<string, object?> Fields)> _information = new();
 
     /// <summary>
     /// Gets or sets a predicate on the formatted message. When it returns true for a message, logging it throws.
@@ -43,6 +44,14 @@ public sealed class RecordingObserverLogger : ILogger<Observer>
     /// </summary>
     public IEnumerable<string> SuspectedSkipWarnings => Warnings.Where(_ => _.Contains("may have skipped", StringComparison.Ordinal));
 
+    /// <summary>
+    /// Gets the structured fields of the information events with the given name.
+    /// </summary>
+    /// <param name="eventName">The event name.</param>
+    /// <returns>The recorded fields.</returns>
+    public IEnumerable<IReadOnlyDictionary<string, object?>> StructuredInformation(string eventName) =>
+        _information.Where(_ => _.EventName == eventName).Select(_ => _.Fields);
+
     /// <inheritdoc/>
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
@@ -60,5 +69,9 @@ public sealed class RecordingObserverLogger : ILogger<Observer>
         }
 
         _entries.Enqueue((logLevel, message));
+        if (logLevel == LogLevel.Information && state is IEnumerable<KeyValuePair<string, object?>> fields)
+        {
+            _information.Enqueue((eventId.Name, fields.ToDictionary(_ => _.Key, _ => _.Value)));
+        }
     }
 }
