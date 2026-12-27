@@ -4,6 +4,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Storage.Sinks;
@@ -85,7 +86,7 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
             {
                 Arm();
                 firstLocked.TrySetResult();
-                await bothLocked.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                await WaitForTheOtherDelivery(bothLocked.Task);
             }
             else
             {
@@ -96,12 +97,34 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
         Arm();
         _capture.Clear();
 
-        var left = Deliver(_sink, "a", a, KeyedFromJoin("joinId", "b", ("x", 4)), AddChild("left"));
-        await firstLocked.Task.WaitAsync(TimeSpan.FromSeconds(20));
-        var right = Deliver(other, "b", b, KeyedFromJoin("joinId", "a", ("x", 5)), AddChild("right"));
-        var results = await Task.WhenAll(left, right).WaitAsync(TimeSpan.FromSeconds(30));
+        // EF reports no failed command when the victim learns of the deadlock while reading a result, so watch what the provider throws.
+        // Other specifications run in this process; only failures raised while making these deliveries count.
+        var delivering = new AsyncLocal<bool> { Value = true };
+        var deadlocks = 0;
+        void Observe(object? sender, FirstChanceExceptionEventArgs thrown)
+        {
+            if (delivering.Value && thrown.Exception is PostgresException { SqlState: PostgresErrorCodes.DeadlockDetected } or SqlException { Number: 1205 })
+            {
+                Interlocked.Increment(ref deadlocks);
+            }
+        }
 
-        // EF reports no failed command when the victim learns of the deadlock while reading a result, so look for its lost transaction.
+        SinkClaimResult[] results;
+        AppDomain.CurrentDomain.FirstChanceException += Observe;
+        try
+        {
+            var left = Deliver(_sink, "a", a, KeyedFromJoin("joinId", "b", ("x", 4)), AddChild("left"));
+            await firstLocked.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            var right = Deliver(other, "b", b, KeyedFromJoin("joinId", "a", ("x", 5)), AddChild("right"));
+            results = await Task.WhenAll(left, right).WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= Observe;
+            delivering.Value = false;
+        }
+
+        deadlocks.ShouldBeGreaterThan(0);
         ClaimingTransactions().Except(CommittedTransactions()).ShouldNotBeEmpty();
         CommittedUpdatesWithoutClaimColumn().ShouldEqual(4);
         results.Select(result => result.Outcome).ShouldEqual([SinkClaimOutcome.Stored, SinkClaimOutcome.Stored]);
@@ -148,6 +171,19 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
         (await Deliver(_sink, "existing", claim, Set(("x", 2)))).Outcome.ShouldEqual(SinkClaimOutcome.Stored);
         Convert.ToInt32((await Row("existing"))!["x"], CultureInfo.InvariantCulture).ShouldEqual(2);
         (await _sink.HasClaim("existing", claim)).ShouldBeTrue();
+    }
+
+    static async Task WaitForTheOtherDelivery(Task locked)
+    {
+        try
+        {
+            await locked.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        catch (TimeoutException)
+        {
+            // A timeout would be retried, and that retry could be mistaken for the other delivery.
+            throw new InvalidOperationException("The other delivery never locked its row.");
+        }
     }
 
     HashSet<Guid?> CommittedTransactions() =>

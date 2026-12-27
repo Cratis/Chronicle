@@ -19,6 +19,8 @@ public abstract class and_the_row_is_read_and_watched<THarness> : given.a_claime
     IDictionary<string, object?> _row;
     ExpandoObject[] _written;
     ExpandoObject[] _next;
+    bool _claimedBeforeRelease;
+    bool _claimedAfterRelease;
     bool _releasedAnEmission;
 
     async Task Because()
@@ -31,7 +33,9 @@ public abstract class and_the_row_is_read_and_watched<THarness> : given.a_claime
         await Deliver(Claim(), 1);
         _written = await NextPage();
         _row = (await _sink.FindOrDefault(_key))!;
+        _claimedBeforeRelease = await _sink.HasClaim(_key, Claim());
         await _sink.ReleaseClaims([_key], [Claim()]);
+        _claimedAfterRelease = await _sink.HasClaim(_key, Claim());
         _releasedAnEmission = await WaitForReleaseEmission();
         await _sink.ApplyChanges(_key, ChangesetSettingCountTo(2), 11, SinkWriteMode.Always);
         _next = await NextPage();
@@ -48,6 +52,10 @@ public abstract class and_the_row_is_read_and_watched<THarness> : given.a_claime
     /// <summary>Verifies that the sink can emit the next change instead of the release.</summary>
     [Fact]
     public void should_emit_the_next_change_instead_of_the_release() => Convert.ToInt32(((IDictionary<string, object?>)_next.Single())["count"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(2);
+
+    /// <summary>Verifies that there was a claim to release.</summary>
+    [Fact]
+    public void should_release_a_stored_claim() => (_claimedBeforeRelease && !_claimedAfterRelease).ShouldBeTrue();
 
     /// <summary>Does not emit a change when only the claim is released.</summary>
     [Fact]

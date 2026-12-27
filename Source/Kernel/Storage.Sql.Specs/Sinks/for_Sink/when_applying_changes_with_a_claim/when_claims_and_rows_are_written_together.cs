@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_applying_changes_in_one_transaction.given;
+using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_applying_changes_with_a_claim;
 
@@ -45,6 +46,23 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
         (await _sink.HasClaim("row", claim)).ShouldBeTrue();
         Convert.ToInt32((await Row("row"))!["x"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(4);
         Convert.ToInt32((await Row("join"))!["x"], System.Globalization.CultureInfo.InvariantCulture).ShouldEqual(3);
+    }
+
+    /// <summary>
+    /// A provider failure can quote the row it refused, so a claimed write reports it without that text.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    [Fact]
+    public async Task should_not_expose_the_row_key_when_the_provider_refuses_the_write()
+    {
+        const string rowKey = "sensitive-row-key";
+        await Deliver(_sink, "seed", Claim("seed", 1), Set(("x", 1)));
+        _capture.FailNextCommitBeforeSending(new PostgresException($"Refused {rowKey}", "ERROR", "ERROR", PostgresErrorCodes.CheckViolation));
+
+        var failure = await Catch.Exception(async () => await Deliver(_sink, rowKey, Claim("event", 2), Set(("x", 2))));
+
+        failure.ShouldBeOfExactType<SinkClaimTransactionFailed>();
+        failure.ToString().Contains(rowKey, StringComparison.Ordinal).ShouldBeFalse();
     }
 
     /// <summary>

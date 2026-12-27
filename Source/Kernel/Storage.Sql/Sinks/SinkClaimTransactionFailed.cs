@@ -18,21 +18,22 @@ internal sealed class SinkClaimTransactionFailed : DbException
     /// Initializes a new instance of the <see cref="SinkClaimTransactionFailed"/> class.
     /// </summary>
     /// <param name="failure">The original failure, used only to capture safe diagnostics.</param>
+    /// <remarks>
+    /// A timeout stays visible as a new inner <see cref="TimeoutException"/>, because the kind of failure decides whether
+    /// the observer is retried or treated as unable to handle the event.
+    /// </remarks>
     internal SinkClaimTransactionFailed(Exception failure)
-        : this(ProviderCode(failure), new SqlStorageErrorClassifier().IsTransient(failure))
+        : this(Describe(failure), new SqlStorageErrorClassifier().IsTransient(failure), HasTimeout(failure))
     {
     }
 
-    SinkClaimTransactionFailed((string? State, int? Number) code, bool isTransient)
-        : base(code switch
-        {
-            ({ } state, _) => $"The read model claim transaction failed (SQLSTATE {state}).",
-            (_, { } number) => string.Create(CultureInfo.InvariantCulture, $"The read model claim transaction failed (error {number})."),
-            _ => "The read model claim transaction failed."
-        })
+    SinkClaimTransactionFailed(ProviderFailure provider, bool isTransient, bool timedOut)
+        : base(
+            $"The read model claim transaction failed ({provider.Description}).",
+            timedOut ? new TimeoutException("The read model claim transaction timed out.") : null)
     {
-        SqlState = code.State;
-        Number = code.Number;
+        SqlState = provider.State;
+        Number = provider.Number;
         IsTransient = isTransient;
     }
 
@@ -47,12 +48,35 @@ internal sealed class SinkClaimTransactionFailed : DbException
     /// </summary>
     internal int? Number { get; }
 
-    static (string? State, int? Number) ProviderCode(Exception failure) => failure switch
+    static ProviderFailure Describe(Exception failure)
     {
-        PostgresException postgres => (postgres.SqlState, null),
-        SqlException sql => (null, sql.Number),
-        SqliteException sqlite => (null, sqlite.SqliteErrorCode),
-        { InnerException: { } inner } => ProviderCode(inner),
-        _ => (null, null)
+        for (var current = failure; current is not null; current = current.InnerException)
+        {
+            var type = current.GetType().Name;
+            switch (current)
+            {
+                case PostgresException postgres:
+                    var constraint = string.IsNullOrEmpty(postgres.ConstraintName) ? string.Empty : $", constraint {postgres.ConstraintName}";
+                    return new($"{type}, SQLSTATE {postgres.SqlState}{constraint}", postgres.SqlState, null);
+
+                case SqlException sql:
+                    return new(string.Create(CultureInfo.InvariantCulture, $"{type}, error {sql.Number}"), null, sql.Number);
+
+                case SqliteException sqlite:
+                    return new(string.Create(CultureInfo.InvariantCulture, $"{type}, error {sqlite.SqliteErrorCode}, extended error {sqlite.SqliteExtendedErrorCode}"), null, sqlite.SqliteErrorCode);
+            }
+        }
+
+        return new(failure.GetType().Name, null, null);
+    }
+
+    static bool HasTimeout(Exception? failure) => failure switch
+    {
+        null => false,
+        TimeoutException => true,
+        AggregateException aggregate => aggregate.InnerExceptions.Any(HasTimeout),
+        _ => HasTimeout(failure.InnerException)
     };
+
+    readonly record struct ProviderFailure(string Description, string? State, int? Number);
 }

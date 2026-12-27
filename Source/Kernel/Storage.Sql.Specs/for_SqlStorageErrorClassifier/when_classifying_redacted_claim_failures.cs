@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.given;
 using Cratis.Chronicle.Storage.Sql.Sinks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -17,17 +18,21 @@ public class when_classifying_redacted_claim_failures : Specification
     readonly SqlStorageErrorClassifier _classifier = new();
     SinkClaimTransactionFailed _transient;
     SinkClaimTransactionFailed _permanent;
+    SinkClaimTransactionFailed _sqlServer;
+    SinkClaimTransactionFailed _timedOut;
     bool _originalTransient;
     bool _originalPermanent;
 
     void Because()
     {
-        var transient = new DbUpdateException($"Updating {RowKey}", new SqliteException($"Busy writing {RowKey}", 5));
-        var permanent = new DbUpdateException($"Updating {RowKey}", new PostgresException($"Duplicate key {RowKey}", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation));
+        var transient = new DbUpdateException($"Updating {RowKey}", new SqliteException($"Busy writing {RowKey}", 5, 517));
+        var permanent = new DbUpdateException($"Updating {RowKey}", new PostgresException($"Duplicate key {RowKey}", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, constraintName: "PK_rows"));
         _originalTransient = _classifier.IsTransient(transient);
         _originalPermanent = _classifier.IsTransient(permanent);
         _transient = new SinkClaimTransactionFailed(transient);
         _permanent = new SinkClaimTransactionFailed(permanent);
+        _sqlServer = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", a_sql_server_error.WithNumbers(2627)));
+        _timedOut = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", new NpgsqlException($"Reading {RowKey}", new TimeoutException($"Waiting for {RowKey}"))));
     }
 
     /// <summary>Retains a SQLite busy failure's retry classification.</summary>
@@ -48,9 +53,28 @@ public class when_classifying_redacted_claim_failures : Specification
     [Fact]
     public void should_keep_the_sqlstate() => _permanent.SqlState.ShouldEqual(PostgresErrorCodes.UniqueViolation);
 
-    /// <summary>Does not retain either exception's row key or its provider exception.</summary>
+    /// <summary>Retains the SQL Server error number.</summary>
+    [Fact]
+    public void should_keep_the_sql_server_error_number() => _sqlServer.Number.ShouldEqual(2627);
+
+    /// <summary>Retains what identifies a SQLite failure.</summary>
+    [Fact]
+    public void should_describe_the_sqlite_failure() => _transient.Message.ShouldContain("SqliteException, error 5, extended error 517");
+
+    /// <summary>Retains what identifies a PostgreSQL failure.</summary>
+    [Fact]
+    public void should_describe_the_postgresql_failure() => _permanent.Message.ShouldContain("PostgresException, SQLSTATE 23505, constraint PK_rows");
+
+    /// <summary>Retains the timeout that tells an unanswered write from one that was refused.</summary>
+    [Fact]
+    public void should_keep_the_timeout() => _timedOut.InnerException.ShouldBeOfExactType<TimeoutException>();
+
+    /// <summary>Does not report a timeout for a write the database refused.</summary>
+    [Fact]
+    public void should_not_report_a_refused_write_as_a_timeout() => _permanent.InnerException.ShouldBeNull();
+
+    /// <summary>Does not retain any row key, including through an inner exception.</summary>
     [Fact]
     public void should_not_expose_row_keys() =>
-        new[] { _transient, _permanent }.ShouldEachConformTo(failure =>
-            !failure.Message.Contains(RowKey, StringComparison.Ordinal) && failure.InnerException is null);
+        new[] { _transient, _permanent, _sqlServer, _timedOut }.ShouldEachConformTo(failure => !failure.ToString().Contains(RowKey, StringComparison.Ordinal));
 }
