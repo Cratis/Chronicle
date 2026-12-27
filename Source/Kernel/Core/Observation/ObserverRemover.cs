@@ -4,10 +4,12 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Observation.Reducers;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation;
@@ -34,7 +36,18 @@ public class ObserverRemover(
     IObserverDefinitionsCacheClient definitionsCacheClient) : IObserverRemover
 {
     /// <inheritdoc/>
-    public async Task<ObserverRemovalResult> Remove(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId)
+    public Task<ObserverRemovalResult> Remove(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId) =>
+        Remove(eventStore, observerId, eventSequenceId, removeReducerDefinition: true);
+
+    /// <inheritdoc/>
+    public Task<ObserverRemovalResult> RemoveUnseen(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId) =>
+        Remove(eventStore, observerId, eventSequenceId, removeReducerDefinition: false);
+
+    async Task<ObserverRemovalResult> Remove(
+        EventStoreName eventStore,
+        ObserverId observerId,
+        EventSequenceId eventSequenceId,
+        bool removeReducerDefinition)
     {
         var eventStoreStorage = storage.GetEventStore(eventStore);
         var namespaces = (await grainFactory.GetGrain<INamespaces>(eventStore).GetAll()).ToArray();
@@ -48,9 +61,24 @@ public class ObserverRemover(
         }
 
         var isRegistered = await eventStoreStorage.Observers.Has(observerId);
-        if (!isRegistered && !await HasStateInAnyNamespace(eventStore, observerId, namespaces))
+        ReducerId reducerId = observerId.Value;
+        ReducerDefinition? reducer = null;
+        if (removeReducerDefinition && await eventStoreStorage.Reducers.Has(reducerId))
         {
-            return ObserverRemovalResult.NotFound;
+            reducer = await eventStoreStorage.Reducers.Get(reducerId);
+        }
+
+        if (!isRegistered)
+        {
+            if (reducer is null && !await HasStateInAnyNamespace(eventStore, observerId, namespaces))
+            {
+                return ObserverRemovalResult.NotFound;
+            }
+
+            if (reducer is not null && reducer.EventSequenceId != EventSequenceId.Unspecified && !string.IsNullOrEmpty(reducer.EventSequenceId.Value))
+            {
+                eventSequenceId = reducer.EventSequenceId;
+            }
         }
 
         var guardResult = await EvaluateGuard(eventStore, observerId, eventSequenceId, namespaces);
@@ -70,13 +98,43 @@ public class ObserverRemover(
         await eventStoreStorage.Observers.Delete(observerId);
         await definitionsCacheClient.Invalidate(eventStore, observerId);
 
+        if (reducer is not null)
+        {
+            await DeleteReducerDefinition(eventStoreStorage.Reducers, reducer, eventStore, observerId, eventSequenceId, namespaces);
+        }
+
         logger.RemovedObserver(observerId, eventStore);
         return ObserverRemovalResult.Removed;
     }
 
-    /// <inheritdoc/>
-    public Task<ObserverRemovalResult> RemoveUnseen(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId) =>
-        Remove(eventStore, observerId, eventSequenceId);
+    async Task DeleteReducerDefinition(
+        IReducerDefinitionsStorage reducers,
+        ReducerDefinition definition,
+        EventStoreName eventStore,
+        ObserverId observerId,
+        EventSequenceId eventSequenceId,
+        EventStoreNamespaceName[] namespaces)
+    {
+        await reducers.Delete(definition.Identifier);
+
+        // A subscription can start after the guard. Registration also checks for the definition after subscribing.
+        foreach (var @namespace in namespaces)
+        {
+            var observer = grainFactory.GetGrain<IObserver>(new ObserverKey(observerId, eventStore, @namespace, eventSequenceId));
+            if (!await observer.IsSubscribed())
+            {
+                continue;
+            }
+
+            if (!await reducers.Has(definition.Identifier))
+            {
+                await reducers.Save(definition);
+                logger.RestoredReducerDefinitionAfterRemoval(observerId, eventStore, @namespace);
+            }
+
+            return;
+        }
+    }
 
     async Task<bool> HasStateInAnyNamespace(EventStoreName eventStore, ObserverId observerId, IEnumerable<EventStoreNamespaceName> namespaces)
     {
