@@ -121,7 +121,11 @@ public partial class Observer
         try
         {
             if (IsRetired || _removed || (IsQuarantined && pendingCatchUpSkip is null) ||
-                !IsCurrentRecovery(partition, episodeId, expectedDeferralId)) return;
+                !IsCurrentRecovery(partition, episodeId, expectedDeferralId))
+            {
+                return;
+            }
+
             if (pendingCatchUpSkip is not null && !pendingCatchUpSkip().IsActualValue) return;
 
             var exists = Failures.TryGet(partition, out var failure);

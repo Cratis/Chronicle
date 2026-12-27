@@ -113,6 +113,7 @@ public partial class Observer
         }
 
         var from = FirstUnsettledEvent(round, skip);
+
         // An abandoned or unbounded round did not advance the cursor. Repair only a position passed by other work.
         var owesSkip = through is { IsActualValue: true }
             ? from <= through
@@ -144,6 +145,7 @@ public partial class Observer
                         ownershipEpoch = epoch;
                     });
                     if (result is PartitionCatchUpStart.Started or PartitionCatchUpStart.OwnedByReplay) return;
+
                     // Both refusal and deferral are rechecked for an owner below. Deferral alone is not
                     // evidence that a job was refused, or that the client is missing.
                     waitingForClient = IsWithoutClient;
@@ -180,6 +182,7 @@ public partial class Observer
 
             // Use the same guarded failure-write path as missed-delivery repair.
             await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, deferQuarantine: true);
+
             // A replay can call back through its subscriber. Its start must not hold the conclusion open.
             if (_pendingPartitionReplays.ContainsKey(partition))
             {

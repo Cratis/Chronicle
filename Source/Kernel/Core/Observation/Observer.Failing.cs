@@ -536,6 +536,7 @@ public partial class Observer
             if (deferQuarantine || _catchUpConclusionsInFlight != 0)
             {
                 _partitionFailureQuarantinePending = true;
+
                 // Abandonment can run from a state transition's catch-up acquisition. That transition must
                 // finish before quarantine can enter; returning its task would make the acquisition wait on itself.
                 if (_catchUpConclusionsInFlight == 0) this.ScheduleInSeparateTurn(ApplyPendingPartitionFailureQuarantine);
