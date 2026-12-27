@@ -136,15 +136,15 @@ public class when_a_terminal_catch_up_did_not_report : an_observer_with_its_jobs
         await _observer.RunWatchdogAsync();
         StartedRequests<CatchUpObserverPartitionRequest>().Any(request => request.Key == partition && request.FromSequenceNumber == 10UL).ShouldBeTrue();
         await RunStartedCatchUps();
-        _receivedByHealthyClient.ShouldContain(10UL);
-        _receivedByHealthyClient.ShouldContain(13UL);
+        _receivedByHealthyClient.ShouldContain(new EventSequenceNumber(10));
+        _receivedByHealthyClient.ShouldContain(new EventSequenceNumber(13));
     }
 
     [Fact]
     public async Task should_not_rewind_when_the_completed_job_was_cleared()
     {
-        _jobStorage.GetJob(_jobId).Returns(Catch<JobState, JobStorageError>.Error(JobStorageError.NotFound));
-        _jobStorage.Read<JobStateWithLastHandledEvent>(_jobId).Returns(Catch<JobStateWithLastHandledEvent, JobStorageError>.Error(JobStorageError.NotFound));
+        _jobStorage.GetJob(_jobId).Returns(Catch<JobState, JobStorageError>.FromError(JobStorageError.NotFound));
+        _jobStorage.Read<JobStateWithLastHandledEvent>(_jobId).Returns(Catch<JobStateWithLastHandledEvent, JobStorageError>.FromError(JobStorageError.NotFound));
 
         await Crash();
         await Subscribe();

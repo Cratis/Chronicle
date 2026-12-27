@@ -25,7 +25,7 @@ public class incomplete_catch_up_partitions : Specification
         _legacy = RoundTrip([], legacy: true);
     }
 
-    [Fact] void should_keep_the_incomplete_partition() => _withPartition.IncompletePartitions.ShouldEqual(new[] { _partition });
+    [Fact] void should_keep_the_incomplete_partition() => _withPartition.IncompletePartitions.ShouldEqual(_partition);
     [Fact] void should_keep_the_empty_list() => _empty.IncompletePartitions.ShouldBeEmpty();
     [Fact] void should_distinguish_an_older_state_without_the_list() => _legacy.IncompletePartitions.ShouldBeNull();
 

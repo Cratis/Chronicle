@@ -54,7 +54,7 @@ public class and_some_partitions_did_not_finish : given.a_catch_up_observer_job
             _jobStepStorage.GetForJob(_jobId, Arg.Any<JobStepStatus[]>())
                 .Returns(Catch<IImmutableList<JobStepState>>.Success(ImmutableList.Create<JobStepState>(incomplete)));
             await _job.OnStepStopped(_stepId, JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(new HandleEventsForPartitionResult(8UL))));
-            storedAtReport.ShouldEqual(new[] { new IncompletePartition("incomplete", 8UL, 4UL) });
+            storedAtReport.ShouldEqual(new IncompletePartition("incomplete", 8UL, 4UL));
         }
         else
         {

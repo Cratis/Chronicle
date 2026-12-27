@@ -64,7 +64,7 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
         _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(read.Task);
         var concluding = _observer.CaughtUp(_job, 12UL, EventSequenceNumber.Unavailable);
         await _observer.GrantObserverWideBeforeStart(ClaimHolderKind.ObserverReplay, 10UL);
-        read.SetResult(Incomplete(new(partition, 10UL, 10UL)));
+        read.SetResult(Incomplete(new IncompletePartition(partition, 10UL, 10UL)));
         await concluding;
 
         StartedRequests<CatchUpObserverPartitionRequest>().ShouldBeEmpty();
@@ -75,7 +75,7 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
     public async Task should_leave_the_cursor_unchanged_and_allow_a_retry_after_a_read_error()
     {
         _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(_ =>
-            Task.FromException<Catch<JobStateWithLastHandledEvent, JobStorageError>>(new InvalidOperationException()), _ => Task.FromResult(Incomplete(new(partition, 10UL, 10UL))));
+            Task.FromException<Catch<JobStateWithLastHandledEvent, JobStorageError>>(new InvalidOperationException()), _ => Task.FromResult(Incomplete(new IncompletePartition(partition, 10UL, 10UL))));
 
         var error = await Cratis.Specifications.Catch.Exception(() => _observer.CaughtUp(_job, 12UL, EventSequenceNumber.Unavailable));
         error.ShouldBeOfExactType<InvalidOperationException>();
@@ -93,7 +93,7 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
     {
         _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(overflowed
             ? Catch<JobStateWithLastHandledEvent, JobStorageError>.Success(new() { Request = _request, IncompletePartitionsOverflowed = true })
-            : Catch<JobStateWithLastHandledEvent, JobStorageError>.Error(JobStorageError.NotFound));
+            : Catch<JobStateWithLastHandledEvent, JobStorageError>.FromError(JobStorageError.NotFound));
         _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
             .Returns(Result<JobId, StartJobError>.Success(JobId.New()));
 
@@ -119,7 +119,7 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
         else await _observer.Unsubscribe();
         await Subscribe();
         _jobsManager.ClearReceivedCalls();
-        _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(Incomplete(new(partition, 10UL, 10UL)));
+        _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(Incomplete(new IncompletePartition(partition, 10UL, 10UL)));
 
         await _observer.CaughtUp(_job, 12UL, EventSequenceNumber.Unavailable);
         await RunStartedCatchUps();
@@ -193,7 +193,7 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
             .SetEquals(incomplete.Select(item => item.Partition)).ShouldBeTrue();
     }
 
-    Task Subscribe() => _observer.Subscribe<IObserverSubscriber>(ObserverType.Reactor, [event_type], SiloAddress.Zero,
+    Task Subscribe() => _observer.Subscribe<IObserverSubscriber>(ObserverType.Reactor, subscription.EventTypes, SiloAddress.Zero,
         new ConnectedClient { ConnectionId = "connection", Version = "1.0.0" });
 
     Catch<JobStateWithLastHandledEvent, JobStorageError> Incomplete(params IncompletePartition[] partitions) =>
