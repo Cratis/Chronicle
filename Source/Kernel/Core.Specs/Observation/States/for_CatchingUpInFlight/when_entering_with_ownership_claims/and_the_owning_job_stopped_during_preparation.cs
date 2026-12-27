@@ -17,7 +17,7 @@ public class and_the_owning_job_stopped_during_preparation : given.a_catching_up
         const ulong stoppedEpoch = 10;
         _storedState = _storedState with
         {
-            LastHandledEventSequenceNumber = 41UL,
+            LastHandledEventSequenceNumber = 41UL, NextEventSequenceNumber = 42UL,
             InFlightPartitions = new HashSet<Key> { _partition },
             CatchingUpPartitions = new HashSet<Key> { _partition },
             PartitionClaims = [new(_partition, ClaimHolderKind.PartitionCatchUp, null, new(stoppedEpoch), 42UL, [])],

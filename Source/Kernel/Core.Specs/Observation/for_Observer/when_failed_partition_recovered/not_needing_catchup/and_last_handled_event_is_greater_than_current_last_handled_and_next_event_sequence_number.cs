@@ -3,6 +3,8 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation.for_Observer.given;
+using Cratis.Chronicle.Storage.EventSequences;
 namespace Cratis.Chronicle.Observation.for_Observer.when_failed_partition_recovered.not_needing_catchup;
 
 public class and_last_handled_event_is_greater_than_current_last_handled_and_next_event_sequence_number : given.all_dependencies
@@ -12,6 +14,10 @@ public class and_last_handled_event_is_greater_than_current_last_handled_and_nex
     void Establish()
     {
         _newSequenceNumber = _nextEventSequenceNumber.Next();
+        var otherEvent = AppendedEvent.EmptyWithEventSequenceNumber(_nextEventSequenceNumber);
+        otherEvent = otherEvent with { Context = otherEvent.Context with { EventSourceId = "other-partition" } };
+        _eventSequenceStorage.GetRange(_nextEventSequenceNumber, _newSequenceNumber, eventTypes: Arg.Any<IEnumerable<EventType>?>())
+            .Returns(_ => Task.FromResult<IEventCursor>(new an_event_cursor_that_reads_once([otherEvent], null)));
         EventSequenceDoesNotHaveNextEvent(_newSequenceNumber);
     }
 
@@ -22,6 +28,6 @@ public class and_last_handled_event_is_greater_than_current_last_handled_and_nex
     [Fact] void should_remove_partition_from_failed_partitions() => _failedPartitionsStorage.State.Partitions.Select(_ => _.Partition).ShouldNotContain(_partition);
     [Fact] void should_decrement_failed_partition_count() => _stateStorage.State.FailedPartitionCount.ShouldEqual(FailedPartitionCount.Zero);
     [Fact] void should_update_last_handled_event_sequence_number() => _stateStorage.State.LastHandledEventSequenceNumber.ShouldEqual(_newSequenceNumber);
-    [Fact] void should_update_next_event_sequence_number() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual(_newSequenceNumber.Next());
+    [Fact] void should_leave_next_at_the_other_partition() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual(_nextEventSequenceNumber);
     [Fact] void should_not_start_catchup_job() => CheckDidNotStartCatchupJob();
 }

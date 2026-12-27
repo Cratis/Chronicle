@@ -50,8 +50,10 @@ public class and_the_first_partition_fails : given.an_observer_concluding_catch_
         _handoffDeliveries = [.. _delivered];
 
         // The retry job reads only the first partition. Report its real result before the other partition's catch-up step runs.
+        await _observer.TryStartRecoverJobForFailedPartition("first");
+        var request = _jobsManager.ReceivedCalls().SelectMany(call => call.GetArguments()).OfType<RetryFailedPartitionRequest>().Last();
         var retry = await _reactor.OnNext("first", [_log[0], _log[2]], new(_client));
-        await _observer.FailedPartitionRecovered("first", retry.LastSuccessfulObservation, 13UL);
+        await _observer.FailedPartitionRecovered("first", retry.LastSuccessfulObservation, 13UL, request.EpisodeId, request.DeferralId, request.FromSequenceNumber, request.RecoveryToken);
         _nextAfterRetry = (await _observer.GetState()).NextEventSequenceNumber;
 
         if (_recovery is { } recovery)
