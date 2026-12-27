@@ -724,29 +724,28 @@ public partial class Sink(
 
     async Task<BulkBatch?> FlushBeforeJoin(IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
     {
-        // Flush pending operations before a join reads committed data. The batch is taken under the bulk lock.
-        if (!_isBulkMode || !changeset.HasJoined())
+        // Settle pending writes before a join reads committed data, including writes already detached from the queue.
+        if (!changeset.HasJoined())
         {
             return null;
         }
 
+        var drain = await DrainBulk();
+        EvictDrainedCache(drain.Batches);
         if (options.Event is { } sinkEvent)
         {
-            // Wait for the batches that are being written too: one of them can refuse this event.
-            EvictDrainedCache((await DrainBulk()).Batches);
             await SettleBeforeDirectWrite(sinkEvent, writesDirectly: true);
             return null;
         }
 
         if (options.DrainedBatches is { } drainedBatches)
         {
-            var drain = await DrainBulk();
             drainedBatches.UnionWith(drain.Batches);
-            EvictDrainedCache(drain.Batches);
             return null;
         }
 
-        return await CompleteNextBulkBatch();
+        // Report only the batch this unnamed write detached; other outcomes stay in the ledger.
+        return drain.Queued;
     }
 
     WritePlan? GuardWithWatermark(WritePlan plan, Key key, SinkWriteMode mode, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
