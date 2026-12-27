@@ -7,6 +7,7 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
@@ -112,12 +113,12 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         // Fold only the property-only prefix. A later property update may address a child
         // created by an earlier queued save, so moving it into the main write would run it
         // before that child exists. Structural saves retain their separate, ordered writes.
-        // So does a change inside a collection the event adds a child to or removes one from: one write cannot
-        // do both, so the main changeset would drop the change, and it would be acknowledged without being saved.
+        // So does a change the main changeset would drop, as it would be acknowledged without being saved.
         var collectionsWithChildOperations = context.Changeset.Changes.GetCollectionPathsWithChildOperations();
+        var childrenAdded = context.Changeset.Changes.OfType<ChildAdded>().ToArray();
         var pendingSaves = context.PendingFutureSaves
             .TakeWhile(p => p.Changeset.Changes.All(c => c is PropertiesChanged<ExpandoObject> change &&
-                !change.Differences.Any(difference => difference.ConflictsWithChildOperation(collectionsWithChildOperations))))
+                !change.Differences.Any(difference => IsLostWhenFolded(difference, collectionsWithChildOperations, childrenAdded))))
             .Where(p => Equals(p.Key.Value, context.Key.Value))
             .ToArray();
         foreach (var pendingSave in pendingSaves)
@@ -128,6 +129,30 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             }
         }
         return pendingSaves;
+    }
+
+    /// <summary>
+    /// Checks whether the main changeset would drop a difference, or give it to the wrong child.
+    /// </summary>
+    /// <remarks>
+    /// One write cannot add a child to a collection, or remove one from it, and change another child in it, so the changeset drops
+    /// that change. A change to the child being added becomes part of it instead. The changeset finds that child by collection
+    /// and key only, so a child with the same key beneath another parent would get the change.
+    /// </remarks>
+    /// <param name="difference">The difference of the waiting change.</param>
+    /// <param name="collectionsWithChildOperations">The collections the event adds children to or removes them from.</param>
+    /// <param name="childrenAdded">The children the event adds.</param>
+    /// <returns>True if the change has to be saved on its own.</returns>
+    static bool IsLostWhenFolded(PropertyDifference difference, ISet<PropertyPath> collectionsWithChildOperations, ChildAdded[] childrenAdded)
+    {
+        if (!difference.ConflictsWithChildOperation(collectionsWithChildOperations)) return false;
+
+        var indexers = difference.ArrayIndexers.All.ToArray();
+        var receiver = childrenAdded.FirstOrDefault(child => indexers.Any(indexer =>
+            indexer.ArrayProperty == child.ChildrenProperty &&
+            indexer.IdentifierProperty == child.IdentifiedByProperty &&
+            Equals(indexer.Identifier, child.Key)));
+        return receiver?.ArrayIndexers.All.All(indexers.Contains) != true;
     }
 
     static bool HasFailedOwnPartition(IEnumerable<FailedPartition> failedPartitions, IChangeset<AppendedEvent, ExpandoObject> changeset, Key key)

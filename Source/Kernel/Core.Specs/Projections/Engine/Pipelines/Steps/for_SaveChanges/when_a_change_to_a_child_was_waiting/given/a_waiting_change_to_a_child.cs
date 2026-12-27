@@ -25,8 +25,8 @@ public class a_waiting_change_to_a_child : for_SaveChanges.given.a_save_changes_
     protected ProjectionFutureId _waiting;
     protected Changeset<AppendedEvent, ExpandoObject> _changes;
     protected ExpandoObject _document;
+    protected SaveChanges _step;
     InMemorySink _documents;
-    SaveChanges _step;
 
     protected virtual ExpandoObject Stored => With(new ExpandoObject(), "children", Child(First));
 
