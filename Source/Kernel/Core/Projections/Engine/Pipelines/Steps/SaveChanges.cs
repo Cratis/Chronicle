@@ -180,9 +180,10 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     static void FailEvent(ProjectionEventContext context, FailedPartition failure)
     {
         var partition = (Key)context.Event.Context.EventSourceId;
-        if (context.FailedPartitions.All(failed => !Equals(failed.EventSourceId.Value, partition.Value)))
+        var sequenceNumber = context.Event.Context.SequenceNumber;
+        if (context.FailedPartitions.All(failed => !Equals(failed.EventSourceId.Value, partition.Value) || failed.EventSequenceNumber > sequenceNumber))
         {
-            context.AddFailedPartition(failure with { EventSourceId = partition, EventSequenceNumber = context.Event.Context.SequenceNumber });
+            context.AddFailedPartition(failure with { EventSourceId = partition, EventSequenceNumber = sequenceNumber });
         }
     }
 
