@@ -141,7 +141,7 @@ public partial class Sink(
     readonly HashSet<BsonValue> _bulkDestinations = [];
     readonly List<BulkBatch> _inFlight = [];
     readonly Dictionary<BulkBatch, BulkOutcome> _unreportedBulkOutcomes = [];
-    readonly Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> _bulkOperationMetadata = [];
+    readonly Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> _bulkOperationMetadata = [];
     readonly SinkPagePrefetch _pagePrefetch = new(converter);
     readonly ConcurrentDictionary<string, Key> _prefetchedCacheKeys = new();
     readonly ConcurrentDictionary<string, ExpandoObject> _bulkStateCache = new();
@@ -432,14 +432,8 @@ public partial class Sink(
         // An exactly-once write is made on its own, in a transaction, so what the window holds is written first and it is never buffered.
         return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode) || (mode == SinkWriteMode.ExactlyOnce && _isBulkMode)
             ? ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
-            : ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode, RetryStartFor(changeset, eventSequenceNumber)));
+            : ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
     }
-
-    // The reducer puts the first event of the fold in Incoming and advances the document watermark to the last.
-    EventSequenceNumber RetryStartFor(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber watermark) =>
-        readModel.ObserverType == ReadModelObserverType.Reducer && changeset.Incoming is { } first
-            ? first.Context.SequenceNumber
-            : watermark;
 
     bool IsGuardedWithUnknownWatermark(Key key, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
         _isBulkMode &&
@@ -472,7 +466,7 @@ public partial class Sink(
         SinkWriteResult result;
         try
         {
-            result = await ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode, RetryStartFor(changeset, eventSequenceNumber), drainedBatches));
+            result = await ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode, drainedBatches));
         }
         catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null)
         {
@@ -512,7 +506,7 @@ public partial class Sink(
             var removalFilter = options.Mode == SinkWriteMode.GuardedUpsert
                 ? Builders<BsonDocument>.Filter.And(plan.Filter, BelowWatermark(eventSequenceNumber))
                 : plan.Filter;
-            return SinkWriteResult.Applied(await ApplyRemoval(key, removalFilter, options));
+            return SinkWriteResult.Applied(await ApplyRemoval(key, eventSequenceNumber, removalFilter, options));
         }
 
         // Existing conditional updates never insert. GuardedUpsert also admits an absent instance;
@@ -727,18 +721,18 @@ public partial class Sink(
     static bool IsUpsertWrite(bool onlyPropertyUpdatesAlongsideJoin, bool isRootLevelJoin, bool hasKeyedFrom) =>
         !onlyPropertyUpdatesAlongsideJoin && (!isRootLevelJoin || hasKeyedFrom);
 
-    async Task<IEnumerable<FailedPartition>> ApplyRemoval(Key key, FilterDefinition<BsonDocument> filter, SinkWriteOptions options)
+    async Task<IEnumerable<FailedPartition>> ApplyRemoval(Key key, EventSequenceNumber eventSequenceNumber, FilterDefinition<BsonDocument> filter, SinkWriteOptions options)
     {
         if (options.Page is { } page)
         {
-            page.Add(new DeleteOneModel<BsonDocument>(filter), key, options.PartitionOr(key), options.RetryStart);
+            page.Add(new DeleteOneModel<BsonDocument>(filter), key, options.PartitionOr(key), eventSequenceNumber);
             return [];
         }
 
         if (CanBuffer(options))
         {
             var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
-            if (await AddToBulk(new DeleteOneModel<BsonDocument>(filter), key, options.PartitionOr(key), options.RetryStart, () =>
+            if (await AddToBulk(new DeleteOneModel<BsonDocument>(filter), key, options.PartitionOr(key), eventSequenceNumber, () =>
             {
                 if (options.Mode == SinkWriteMode.GuardedUpsert)
                 {
@@ -840,7 +834,7 @@ public partial class Sink(
     {
         if (options.Page is { } page)
         {
-            page.Add(operation, write.Key, options.PartitionOr(write.Key), options.RetryStart);
+            page.Add(operation, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber);
             return true;
         }
 
@@ -849,7 +843,7 @@ public partial class Sink(
             return false;
         }
 
-        return await AddToBulk(operation, write.Key, options.PartitionOr(write.Key), options.RetryStart);
+        return await AddToBulk(operation, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber);
     }
 
     async Task<(IEnumerable<FailedPartition> Failures, UpdateResult? Result)> WriteUpdate(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
@@ -900,7 +894,7 @@ public partial class Sink(
 
         if (options.Page is { } page)
         {
-            page.Add(updateModel, write.Key, options.PartitionOr(write.Key), options.RetryStart);
+            page.Add(updateModel, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber);
             return [];
         }
 
@@ -925,7 +919,7 @@ public partial class Sink(
             }
         }
 
-        if (await AddToBulk(updateModel, write.Key, options.PartitionOr(write.Key), options.RetryStart, WhenQueued))
+        if (await AddToBulk(updateModel, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber, WhenQueued))
         {
             return hasJoined ? await ExecuteBulk() : await FlushBulkIfNeeded();
         }
@@ -1132,7 +1126,7 @@ public partial class Sink(
         {
             pending = _inFlight.SelectMany(batch => batch.Metadata.Values).Concat(_bulkOperationMetadata.Values)
                 .GroupBy(metadata => metadata.EventSourceId)
-                .Select(partition => new FailedPartition(partition.Key, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
+                .Select(partition => new FailedPartition(partition.Key, partition.MinBy(metadata => metadata.SequenceNumber.Value).SequenceNumber)
                 {
                     Reason = "MongoDB bulk write outcome unknown (shutdown deadline)",
                     OutcomeUnknown = true
@@ -1967,7 +1961,7 @@ public partial class Sink(
     /// <param name="operation">The <see cref="WriteModel{TDocument}"/> to queue.</param>
     /// <param name="key">The <see cref="Key"/> the operation is for.</param>
     /// <param name="partition">The event source id of the partition the operation is reported under if its batch fails.</param>
-    /// <param name="retryStart">The first event to retry if the operation fails.</param>
+    /// <param name="eventSequenceNumber">The <see cref="EventSequenceNumber"/> the operation applies.</param>
     /// <param name="whenQueued">Optional update of the bulk state, made atomically with queueing the operation.</param>
     /// <returns>True if the operation was queued; false if no bulk window is open and the caller must write directly.</returns>
     /// <exception cref="BulkWindowLost">The replay transition refused ownership while this write was waiting.</exception>
@@ -1975,7 +1969,7 @@ public partial class Sink(
     /// Checking the window and queueing happen under one lock, so <see cref="EndBulk()"/> either flushes the operation or
     /// never admits it. While a window is closing, the caller waits for it to finish before it is told to write directly.
     /// </remarks>
-    async Task<bool> AddToBulk(WriteModel<BsonDocument> operation, Key key, Key partition, EventSequenceNumber retryStart, Action? whenQueued = null)
+    async Task<bool> AddToBulk(WriteModel<BsonDocument> operation, Key key, Key partition, EventSequenceNumber eventSequenceNumber, Action? whenQueued = null)
     {
         while (true)
         {
@@ -1992,7 +1986,7 @@ public partial class Sink(
                 if (closing is null)
                 {
                     var destination = writes.MaxBatchSize.HasValue ? converter.ToBsonValue(key) : null;
-                    if (TryQueueBulkWrite(operation, (key, partition, retryStart), destination))
+                    if (TryQueueBulkWrite(operation, (key, partition, eventSequenceNumber), destination))
                     {
                         whenQueued?.Invoke();
                         return true;
@@ -2015,7 +2009,7 @@ public partial class Sink(
         }
     }
 
-    bool TryQueueBulkWrite(WriteModel<BsonDocument> operation, (Key Key, Key Partition, EventSequenceNumber RetryStart) metadata, BsonValue? destination)
+    bool TryQueueBulkWrite(WriteModel<BsonDocument> operation, (Key Key, Key Partition, EventSequenceNumber SequenceNumber) metadata, BsonValue? destination)
     {
         if (writes.MaxBatchSize is { } cap && _bulkDestinations.Count >= cap && !_bulkDestinations.Contains(destination!))
         {
@@ -2153,7 +2147,7 @@ public partial class Sink(
     static BulkOutcome UnknownBatchOutcome(BulkBatch batch, Exception error)
     {
         var failures = batch.Metadata.Values.GroupBy(metadata => metadata.EventSourceId)
-            .Select(partition => new FailedPartition(partition.Key, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
+            .Select(partition => new FailedPartition(partition.Key, partition.MinBy(metadata => metadata.SequenceNumber.Value).SequenceNumber)
             {
                 Reason = $"MongoDB bulk write outcome unknown ({error.GetType().Name})",
                 OutcomeUnknown = true
@@ -2250,7 +2244,7 @@ public partial class Sink(
         }
 
         return batch.FailedPartitions
-            .Select(partition => new FailedPartition(partition.Key, partition.Value.RetryStart) { Reason = partition.Value.Reason, OutcomeUnknown = partition.Value.OutcomeUnknown })
+            .Select(partition => new FailedPartition(partition.Key, partition.Value.SequenceNumber) { Reason = partition.Value.Reason, OutcomeUnknown = partition.Value.OutcomeUnknown })
             .ToArray();
     }
 
@@ -2327,8 +2321,8 @@ public partial class Sink(
 
     static void AddFailedPartitions(
         IEnumerable<int> indexes,
-        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> metadata,
-        Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> failedPartitions,
+        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> metadata,
+        Dictionary<Key, (EventSequenceNumber SequenceNumber, string Reason, bool OutcomeUnknown)> failedPartitions,
         BulkWriteFailureReasons reasons,
         bool outcomeUnknown = false)
     {
@@ -2343,7 +2337,7 @@ public partial class Sink(
             var unknown = outcomeUnknown || (hasExisting && existing.OutcomeUnknown);
             if (IsEarliestFailure(operationMetadata, failedPartitions))
             {
-                failedPartitions[operationMetadata.EventSourceId] = (operationMetadata.RetryStart, reasons.For(index), unknown);
+                failedPartitions[operationMetadata.EventSourceId] = (operationMetadata.SequenceNumber, reasons.For(index), unknown);
             }
             else if (unknown && hasExisting)
             {
@@ -2353,17 +2347,17 @@ public partial class Sink(
     }
 
     static bool IsEarliestFailure(
-        (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart) operationMetadata,
-        Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> failedPartitions) =>
+        (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber) operationMetadata,
+        Dictionary<Key, (EventSequenceNumber SequenceNumber, string Reason, bool OutcomeUnknown)> failedPartitions) =>
         !failedPartitions.TryGetValue(operationMetadata.EventSourceId, out var earliest) ||
-        operationMetadata.RetryStart.Value < earliest.RetryStart.Value;
+        operationMetadata.SequenceNumber.Value < earliest.SequenceNumber.Value;
 
     /// <summary>
     /// Logs every error a bulk write reported and describes them so they can travel with the failed partitions.
     /// </summary>
     /// <param name="exception">The <see cref="MongoBulkWriteException"/> the write raised.</param>
     /// <param name="remainingIndexes">Indexes into the flushed batch of the operations that were sent, in the order they were sent.</param>
-    /// <param name="metadata">The partition and retry position for each operation in the flushed batch.</param>
+    /// <param name="metadata">The partition and event sequence number for each operation in the flushed batch.</param>
     /// <returns>The <see cref="BulkWriteFailureReasons"/> for the write.</returns>
     /// <remarks>
     /// Only codes and the server's messages are used. The error details document and the exception itself are left
@@ -2372,7 +2366,7 @@ public partial class Sink(
     BulkWriteFailureReasons ReportBulkWriteErrors(
         MongoBulkWriteException exception,
         List<int> remainingIndexes,
-        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> metadata)
+        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> metadata)
     {
         var collection = collections.GetCollection().CollectionNamespace?.CollectionName ?? readModel.ContainerName.Value;
         var byOperation = new Dictionary<int, string>();
@@ -2401,7 +2395,7 @@ public partial class Sink(
         string collection,
         BulkWriteError error,
         List<int> remainingIndexes,
-        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> metadata)
+        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> metadata)
     {
         var operationIndex = error.Index >= 0 && error.Index < remainingIndexes.Count ? remainingIndexes[error.Index] : -1;
         var partition = metadata.TryGetValue(operationIndex, out var operation) ? operation.EventSourceId.Value.ToString() ?? string.Empty : string.Empty;
@@ -2544,12 +2538,7 @@ public partial class Sink(
         public string For(int operationIndex) => ByOperation.TryGetValue(operationIndex, out var reason) ? reason : First;
     }
 
-    sealed record SinkWriteOptions(
-        SinkWriteMode Mode,
-        EventSequenceNumber RetryStart,
-        HashSet<BulkBatch>? DrainedBatches = null,
-        Key? Partition = null,
-        PageOperations? Page = null)
+    sealed record SinkWriteOptions(SinkWriteMode Mode, HashSet<BulkBatch>? DrainedBatches = null, Key? Partition = null, PageOperations? Page = null)
     {
         public bool IsImmediate => DrainedBatches is not null;
 
@@ -2575,12 +2564,12 @@ public partial class Sink(
 
     sealed record BulkBatch(
         List<WriteModel<BsonDocument>> Operations,
-        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> Metadata,
+        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> Metadata,
         KeyValuePair<string, long>[] FlushedPendingDeletes,
         Task[] Predecessors,
         IReadOnlySet<WriteModel<BsonDocument>> GuardedUpserts)
     {
-        public Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
+        public Dictionary<Key, (EventSequenceNumber SequenceNumber, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool HasOutcome { get; set; }
     }
