@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 
@@ -30,7 +32,8 @@ public class and_the_subscriber_returns_none : given.a_client_without_page_deliv
     }
 
     [Fact] void should_not_send_the_remaining_slice() => CallsAsText().ShouldEqual("10|20");
-    [Fact] void should_stop_the_step() => _cancelled.ShouldBeTrue();
+    [Fact] void should_not_report_the_step_as_cancelled() => _cancelled.ShouldBeFalse();
+    [Fact] void should_fail_the_partition_at_the_first_unacknowledged_event() => _observer.Received(1).PartitionFailed((Key)"module", (EventSequenceNumber)20UL, Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling);
     [Fact] void should_preserve_the_handled_prefix() => _progress.LastHandledEventSequenceNumber.ShouldEqual((EventSequenceNumber)10UL);
     [Fact] void should_not_advance_the_scan_watermark() => _progress.LastScannedEventSequenceNumber.ShouldEqual(EventSequenceNumber.Unavailable);
 }
