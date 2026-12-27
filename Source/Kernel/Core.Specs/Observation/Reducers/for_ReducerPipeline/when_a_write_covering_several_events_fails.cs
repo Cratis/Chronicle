@@ -202,9 +202,14 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
 
     void Store(UpdateDefinition<BsonDocument> update)
     {
-        foreach (var value in update.Render(_render)["$set"].AsBsonDocument)
+        var document = update.Render(_render);
+        foreach (var value in document["$set"].AsBsonDocument)
         {
             _stored[value.Name] = value.Value;
         }
+
+        var watermark = WellKnownProperties.LastHandledEventSequenceNumber;
+        var next = document["$max"][watermark].ToInt64();
+        _stored[watermark] = Math.Max(_stored[watermark].ToInt64(), next);
     }
 }
