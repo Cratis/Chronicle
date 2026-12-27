@@ -35,6 +35,16 @@ public partial class Observer
     }
 
     /// <summary>
+    /// Gets whether the subscription the activation holds is the one that was accepted last.
+    /// </summary>
+    /// <remarks>
+    /// The lifecycle is renewed before the subscription it belongs to is installed. When that installation fails, the activation
+    /// keeps the subscription from before, which must then not be recorded as the latest. An empty stamp is from a state that
+    /// had no lifecycle when the subscription was restored.
+    /// </remarks>
+    bool HoldsLatestSubscription => _durableSubscriptionLifecycleId == Guid.Empty || _durableSubscriptionLifecycleId == _alertLifecycleId;
+
+    /// <summary>
     /// Gets the durable subscription the next state write persists, as decision 0034 point 1 describes it.
     /// </summary>
     /// <returns>The durable subscription, or null for none.</returns>
@@ -120,16 +130,6 @@ public partial class Observer
             return null;
         }
     }
-
-    /// <summary>
-    /// Gets whether the subscription the activation holds is the one that was accepted last.
-    /// </summary>
-    /// <remarks>
-    /// The lifecycle is renewed before the subscription it belongs to is installed. When that installation fails, the activation
-    /// keeps the subscription from before, which must then not be recorded as the latest. An empty stamp is from a state that
-    /// had no lifecycle when the subscription was restored.
-    /// </remarks>
-    bool HoldsLatestSubscription => _durableSubscriptionLifecycleId == Guid.Empty || _durableSubscriptionLifecycleId == _alertLifecycleId;
 
     /// <summary>
     /// Makes the next state writes record the subscription the activation just installed, stamped with the current lifecycle.
