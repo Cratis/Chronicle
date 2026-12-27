@@ -70,6 +70,12 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Warning, "A read model rebuilt by a replay of observer '{ObserverId}' may be live, but Chronicle could not confirm it. The observer is kept replaying, because continuing could apply events twice, and handles no events until a new replay succeeds; its watchdog starts one")]
     internal static partial void UnconfirmedReplayKeptReplaying(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
 
+    [LoggerMessage(LogLevel.Warning, "Could not read the earlier replays of observer '{ObserverId}'. Any that was not confirmed is kept, and holds the observer in replay if a later replay does not succeed")]
+    internal static partial void CouldNotReadUnconfirmedReplays(this ILogger<ReplayObserver> logger, Exception? exception, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not remove the unconfirmed replay '{ReplayJobId}' of observer '{ObserverId}'. It holds the observer in replay if a later replay does not succeed")]
+    internal static partial void CouldNotRemoveUnconfirmedReplay(this ILogger<ReplayObserver> logger, Exception? exception, JobId replayJobId, ObserverId observerId);
+
     [LoggerMessage(LogLevel.Warning, "Could not recommend a new replay of observer '{ObserverId}'")]
     internal static partial void CouldNotRecommendReplay(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
 

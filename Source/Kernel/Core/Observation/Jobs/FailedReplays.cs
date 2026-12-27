@@ -50,7 +50,16 @@ internal sealed record FailedReplays(int Count, JobId LastJob, DateTimeOffset La
     /// because a newer replay replaced it or because it wrote nothing, and the observer may never have stored where it ended.
     /// </remarks>
     internal static bool MayHaveLeftTheirReadModelLive(IEnumerable<JobState> jobs, ObserverKey observerKey) =>
-        Of(jobs, observerKey).Any(replay => ReplayCouldNotBeEnded.IsPromotionNotConfirmed(replay.StatusChanges.LastOrDefault()?.ExceptionMessages ?? []));
+        WithUnconfirmedPromotion(jobs, observerKey).Any();
+
+    /// <summary>
+    /// Gets the failed replays whose read model may be live, because Chronicle could not confirm what became of it.
+    /// </summary>
+    /// <param name="jobs">The jobs to look in.</param>
+    /// <param name="observerKey">The observer.</param>
+    /// <returns>The jobs of those replays.</returns>
+    internal static IEnumerable<JobState> WithUnconfirmedPromotion(IEnumerable<JobState> jobs, ObserverKey observerKey) =>
+        Of(jobs, observerKey).Where(replay => ReplayCouldNotBeEnded.IsPromotionNotConfirmed(replay.StatusChanges.LastOrDefault()?.ExceptionMessages ?? []));
 
     /// <summary>
     /// Gets the series of failed replays that ends with the last one.

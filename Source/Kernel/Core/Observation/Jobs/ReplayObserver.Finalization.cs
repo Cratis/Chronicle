@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -31,11 +32,25 @@ public partial class ReplayObserver
         Replaced = 4,
 
         /// <summary>A promotion was started and its outcome is not known.</summary>
-        Unconfirmed = 5
+        Unconfirmed = 5,
+
+        /// <summary>The job had no steps, so no silo was in the replay.</summary>
+        NothingReplayed = 6
     }
 
     Exception? _lastFinalizationFailure;
     ReplayCouldNotBeEnded? _hold;
+
+    /// <summary>
+    /// Gets a value indicating whether the job had no steps, so it completes without having begun the replay on any silo.
+    /// </summary>
+    /// <remarks>
+    /// Only a reducer that replays a step per partition can have no steps, when no partition has any of its events. There is no
+    /// replay to end then, and nothing to put in place: the observer continues from the first event on the read model it has.
+    /// </remarks>
+    bool NeverBeganReplay => Request.ObserverType == ObserverType.Reducer &&
+        State.Progress.TotalSteps == 0 &&
+        !State.StatusChanges.Any(change => change.Status is JobStatus.StartingSteps or JobStatus.Running);
 
     static bool MayTryAgain(int attempt, long started) =>
         attempt < MaximumFinalizationAttempts && Stopwatch.GetElapsedTime(started) < _finalizationBudget;
@@ -46,6 +61,11 @@ public partial class ReplayObserver
         if (!ReleasesAbandonedReplayAtRetainedCursor)
         {
             return await EndReactorReplay(promote);
+        }
+
+        if (promote && NeverBeganReplay)
+        {
+            return IsReplacedIn(await ObserverStateForFence()) ? ReplayEnding.Replaced : ReplayEnding.NothingReplayed;
         }
 
         var started = Stopwatch.GetTimestamp();
@@ -106,6 +126,81 @@ public partial class ReplayObserver
         catch (Exception unread)
         {
             return ReplayCouldNotBeEnded.EarlierReplaysNotRead(unread);
+        }
+    }
+
+    /// <summary>
+    /// Lets the observer continue from the first event, and then removes its earlier replays whose promotion was not confirmed.
+    /// </summary>
+    /// <param name="request">The request of this job, whose state can be cleared before this is done.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Those jobs hold the observer in replay because its earlier position may not fit the read model. That position is gone once
+    /// the observer has left this replay, but not before: removed too early, a crash would let a later replay release the observer
+    /// there. Only the jobs read before the release are removed, so one that a newer replay leaves behind still counts.
+    /// </remarks>
+    async Task ReleaseWithNothingReplayed(ReplayObserverRequest request)
+    {
+        var observer = GrainFactory.GetGrain<IObserver>(request.ObserverKey);
+        var unconfirmed = await UnconfirmedReplaysOf(request.ObserverKey);
+        var released = false;
+        await NotifyObserverWithRetry(async () =>
+        {
+            // The observer also answers when it ignores the report of a replaced job, so only its state tells that it left this replay.
+            // These reads do not throw: reporting a second time would send the observer back to the first event.
+            var before = await ObserverStateForFence(request.ObserverKey);
+            await observer.Replayed(request, EventSequenceNumber.Unavailable, JobId);
+            released = before is { IsReplaying: true } &&
+                !IsReplacedIn(request, before) &&
+                await ObserverStateForFence(request.ObserverKey) is { IsReplaying: false };
+        });
+
+        if (released)
+        {
+            foreach (var replay in unconfirmed)
+            {
+                await RemoveUnconfirmedReplay(request.ObserverKey, replay);
+            }
+        }
+    }
+
+    async Task<IEnumerable<JobId>> UnconfirmedReplaysOf(ObserverKey observerKey)
+    {
+        try
+        {
+            var stored = await storage.GetEventStore(observerKey.EventStore).GetNamespace(observerKey.Namespace).Jobs
+                .GetJobsOf<IReplayObserver>(JobStatus.Failed);
+            if (stored.TryGetResult(out var jobs))
+            {
+                return FailedReplays.WithUnconfirmedPromotion(jobs, observerKey).Select(job => job.Id).ToArray();
+            }
+
+            stored.TryGetException(out var unread);
+            logger.CouldNotReadUnconfirmedReplays(unread, observerKey.ObserverId);
+        }
+        catch (Exception unread)
+        {
+            logger.CouldNotReadUnconfirmedReplays(unread, observerKey.ObserverId);
+        }
+
+        return [];
+    }
+
+    async Task RemoveUnconfirmedReplay(ObserverKey observerKey, JobId replay)
+    {
+        try
+        {
+            // The jobs manager does not remove a failed job on request, so it is removed as when it expires: its steps first.
+            var namespaceStorage = storage.GetEventStore(observerKey.EventStore).GetNamespace(observerKey.Namespace);
+            if ((await namespaceStorage.JobSteps.RemoveAllForJob(replay)).TryGetException(out var failure) ||
+                (await namespaceStorage.Jobs.RemoveTerminal(replay)).TryGetException(out failure))
+            {
+                logger.CouldNotRemoveUnconfirmedReplay(failure, replay, observerKey.ObserverId);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.CouldNotRemoveUnconfirmedReplay(exception, replay, observerKey.ObserverId);
         }
     }
 

@@ -422,6 +422,13 @@ public partial class ReplayObserver(
             return;
         }
 
+        if (ending == ReplayEnding.NothingReplayed)
+        {
+            // Not awaited, for the same reason as the completion notification below.
+            CompletionNotification = ReleaseWithNothingReplayed(Request);
+            return;
+        }
+
         if (_hold is not null)
         {
             // Fails the job, which is never resumed. The observer stays in replay without a job, which its watchdog answers with
