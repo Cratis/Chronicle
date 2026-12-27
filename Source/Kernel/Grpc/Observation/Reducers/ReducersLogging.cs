@@ -42,9 +42,6 @@ internal static partial class ReducersLogMessages
     [LoggerMessage(LogLevel.Information, "Reducer {ReducerId} stream from connection {ConnectionId} ended after a later stream replaced it - keeping the subscription")]
     internal static partial void StreamReplacedKeepingSubscription(this ILogger<Reducers> logger, ObserverId reducerId, ConnectionId connectionId);
 
-    [LoggerMessage(LogLevel.Warning, "Failed to release reducer {ReducerId} registration from connection {ConnectionId}")]
-    internal static partial void FailedToReleaseRegistration(this ILogger<Reducers> logger, ObserverId reducerId, ConnectionId connectionId, Exception exception);
-
     [LoggerMessage(LogLevel.Error, "Error occurred for reducer {ReducerId} from connection {ConnectionId} - disengaging")]
     internal static partial void Disengage(this ILogger<Reducers> logger, ObserverId reducerId, ConnectionId connectionId, Exception exception);
 

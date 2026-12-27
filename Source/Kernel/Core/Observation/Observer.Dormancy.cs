@@ -44,6 +44,7 @@ public partial class Observer
     bool IsDurableSubscriptionPersisted =>
         _persistedStateWrites > 0 &&
         !_forgottenDurableSubscriptionIsPending &&
+        _recordRemovals == _recordRemovalsPersisted &&
         State.DurableSubscription is { } persisted &&
         persisted.AlertLifecycleId == State.AlertLifecycleId &&
         ReferenceEquals(persisted, DurableSubscriptionToWrite());

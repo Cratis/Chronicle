@@ -11,7 +11,6 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
-    readonly HashSet<ConnectionId> _pendingClientDepartures = [];
     DurableSubscriptionMode _durableSubscriptionMode = DurableSubscriptionMode.Off;
     DurableSubscriptionStance _durableSubscriptionStance = DurableSubscriptionStance.Preserve;
     ObserverSubscription? _durableSubscriptionSource;
@@ -20,7 +19,8 @@ public partial class Observer
     int _durableSubscriptionRecordedVersion;
     Guid _durableSubscriptionLifecycleId;
     bool _forgottenDurableSubscriptionIsPending;
-    long _clientDepartureVersion;
+    long _recordRemovals;
+    long _recordRemovalsPersisted;
     ObserverDurableSubscription? _sharedBinding;
 
     /// <summary>
@@ -98,33 +98,28 @@ public partial class Observer
         return record;
     }
 
-    async Task PersistClientDeparture(ConnectionId connectionId, bool removed)
+    async Task PersistClientDeparture(ConnectionId connectionId)
     {
-        if (removed)
+        var record = _preservedSubscriptionAfterDeparture ?? State.DurableSubscription;
+        var withoutClient = WithoutDepartedClient(record, connectionId);
+        var staleWithoutClient = WithoutDepartedClient(_staleRecord, connectionId);
+        if (!ReferenceEquals(record, withoutClient) || !ReferenceEquals(_staleRecord, staleWithoutClient))
         {
-            TrackClientDeparture(connectionId);
+            // Keep the last-seen protection without the departed client.
+            _staleRecord = staleWithoutClient;
+            if (_durableSubscriptionStance == DurableSubscriptionStance.Preserve)
+            {
+                // A transition can return the older state, so keep the edited record as the source for writes.
+                _preservedSubscriptionAfterDeparture = withoutClient;
+            }
+
+            _recordRemovals++;
         }
 
-        if (_pendingClientDepartures.Contains(connectionId))
+        if (_recordRemovals != _recordRemovalsPersisted)
         {
             await WriteStateAsync();
         }
-    }
-
-    void TrackClientDeparture(ConnectionId connectionId)
-    {
-        // Keep the last-seen protection, but not the departed client if this record is written later.
-        _staleRecord = WithoutDepartedClient(_staleRecord, connectionId);
-        if (_durableSubscriptionStance == DurableSubscriptionStance.Preserve)
-        {
-            // A transition may later return the old state; keep the edited record as the source for writes.
-            _preservedSubscriptionAfterDeparture = WithoutDepartedClient(
-                _preservedSubscriptionAfterDeparture ?? State.DurableSubscription,
-                connectionId);
-        }
-
-        _pendingClientDepartures.Add(connectionId);
-        _clientDepartureVersion++;
     }
 
     void ConfigureDurableSubscriptions(DurableSubscriptionMode mode) => _durableSubscriptionMode = mode;

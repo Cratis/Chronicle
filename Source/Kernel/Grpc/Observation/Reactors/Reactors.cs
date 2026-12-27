@@ -11,7 +11,6 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
-using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
@@ -387,15 +386,7 @@ internal sealed class Reactors(
 
         if (ownsRegistration)
         {
-            try
-            {
-                await clientObserver.Unsubscribe();
-            }
-            catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
-            {
-                logger.FailedToReleaseRegistration(observerId, connectionId, exception);
-            }
-
+            await clientObserver.Unsubscribe();
             return;
         }
 

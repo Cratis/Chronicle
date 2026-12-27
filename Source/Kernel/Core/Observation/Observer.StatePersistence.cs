@@ -53,16 +53,11 @@ public partial class Observer
             checkpoint.ThrowIfInvalidated();
             if (!CanContinueStateWrite()) return;
             PrepareStateWrite();
+            var recordRemovals = _recordRemovals;
             var revision = _alertRevision;
             var ledgerVersion = _heldBackLedgerVersion;
-            var clientDepartureVersion = _clientDepartureVersion;
             if (!await PersistStateWithOwnershipRecovery(checkpoint, cause)) return;
-            // Do not acknowledge a departure that was not in the snapshot just saved.
-            if (clientDepartureVersion == _clientDepartureVersion)
-            {
-                _pendingClientDepartures.Clear();
-            }
-
+            _recordRemovalsPersisted = Math.Max(_recordRemovalsPersisted, recordRemovals);
             await CompleteStateWrite(checkpoint, revision);
             _heldBackLedgerPersistedVersion = Math.Max(_heldBackLedgerPersistedVersion, ledgerVersion);
         }

@@ -221,9 +221,8 @@ public partial class Observer
     /// The promotion is kernel-initiated: it subscribes automatically, so it neither ends a quarantine nor reactivates a retired observer.
     /// Entries of clients that are no longer connected are dropped on the way.
     /// </remarks>
-    /// <param name="departingClient">The connection that explicitly stopped observing, if any.</param>
     /// <returns>Awaitable task.</returns>
-    async Task PromoteSupersededRegistrationOrUnsubscribe(ConnectionId? departingClient = null)
+    async Task PromoteSupersededRegistrationOrUnsubscribe()
     {
         while (_supersededRegistrations.Count > 0)
         {
@@ -260,16 +259,11 @@ public partial class Observer
             // A subscription that was not applied (a retired observer, for instance) still points at the departed client.
             if (_subscription.Targets.Any(target => target.ConnectedClient?.ConnectionId == candidate.ConnectionId))
             {
-                if (departingClient is { } connectionId)
-                {
-                    await PersistClientDeparture(connectionId, removed: true);
-                }
-
                 return;
             }
         }
 
-        await UnsubscribeCore(departingClient);
+        await Unsubscribe();
     }
 
     sealed record SupersededRegistration(ConnectionId ConnectionId, SiloAddress SiloAddress, Func<Task> Resubscribe, ObserverDurableSubscriptionStandby Standby, bool HeldObserver = false);

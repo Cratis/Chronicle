@@ -60,7 +60,6 @@ public partial class Observer
         !_armWebhookProbe &&
         !_stateTransitionInProgress &&
         !_failureStateWritePending &&
-        _pendingClientDepartures.Count == 0 &&
         _debouncedProgressWrites == 0 &&
         _pendingHandledCounts.Count == 0 &&
         _pendingRetryReminders.Count == 0 &&

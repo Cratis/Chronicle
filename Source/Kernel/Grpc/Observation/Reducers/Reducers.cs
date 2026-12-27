@@ -13,7 +13,6 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
-using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Namespaces;
@@ -569,15 +568,7 @@ internal sealed class Reducers(
 
         if (ownsRegistration)
         {
-            try
-            {
-                await clientObserver.Unsubscribe();
-            }
-            catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
-            {
-                logger.FailedToReleaseRegistration(observerId, connectionId, exception);
-            }
-
+            await clientObserver.Unsubscribe();
             return;
         }
 
