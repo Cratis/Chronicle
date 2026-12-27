@@ -28,7 +28,10 @@ namespace Cratis.Chronicle.Observation;
 /// Explicit removal deletes the reducer definition last; unseen removal keeps it. Concurrent registration is not
 /// fenced across namespaces or shared-definition cleanup. Both removal and registration check for a missing definition
 /// after their respective operations. If a changed definition is saved between removal's check and write-back, removal
-/// can restore the old version; the next registration corrects it.
+/// can restore the old version; the next registration corrects it. If that check fails, the definition is put back and
+/// the removal fails, so that it can be repeated. A process that stops between the delete and the check, or storage that
+/// also fails the write-back, can leave a client that has just subscribed without a definition until it registers again.
+/// The check only covers the event sequence the observer was removed from.
 /// </remarks>
 public class ObserverRemover(
     IGrainFactory grainFactory,
@@ -119,21 +122,34 @@ public class ObserverRemover(
         await reducers.Delete(definition.Identifier);
 
         // A subscription can start after the guard. Registration also checks for the definition after subscribing.
-        foreach (var @namespace in namespaces)
+        try
         {
-            var observer = grainFactory.GetGrain<IObserver>(new ObserverKey(observerId, eventStore, @namespace, eventSequenceId));
-            if (!await observer.IsSubscribed())
+            foreach (var @namespace in namespaces)
             {
-                continue;
-            }
+                var observer = grainFactory.GetGrain<IObserver>(new ObserverKey(observerId, eventStore, @namespace, eventSequenceId));
+                if (!await observer.IsSubscribed())
+                {
+                    continue;
+                }
 
+                if (!await reducers.Has(definition.Identifier))
+                {
+                    await reducers.Save(definition);
+                    logger.RestoredReducerDefinitionAfterRemoval(observerId, eventStore, @namespace);
+                }
+
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // It is unknown whether a client subscribed, so keep the definition. Removing the observer again deletes it.
             if (!await reducers.Has(definition.Identifier))
             {
                 await reducers.Save(definition);
-                logger.RestoredReducerDefinitionAfterRemoval(observerId, eventStore, @namespace);
             }
 
-            return;
+            throw;
         }
     }
 
