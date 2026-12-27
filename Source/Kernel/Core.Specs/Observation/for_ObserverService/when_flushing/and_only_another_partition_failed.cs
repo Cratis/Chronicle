@@ -5,8 +5,10 @@ using System.Net;
 using System.Net.Sockets;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Setup.Serialization;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Types;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +41,8 @@ public class and_only_another_partition_failed : Specification
             silo.ConfigureServices(services =>
             {
                 services.AddSingleton(handlers);
+                services.AddSingleton(Substitute.For<IExpandoObjectConverter>());
+                services.AddSingleton(Substitute.For<IStorage>());
                 services.AddSingleton(Substitute.For<IInstancesOf<ICanHandleReplayForObserver>>());
                 services.AddSingleton(Substitute.For<IShutdownDrainBudget>());
             });
