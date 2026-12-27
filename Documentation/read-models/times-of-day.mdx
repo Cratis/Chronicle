@@ -112,6 +112,8 @@ collection.
 
 ## Limits
 
-- When a replay on one server changes the format, another server can still look for a time in the old format until its next write to that read model. A delete or a read by a time value can miss until then.
+- When a replay on one server changes the format, another server can still look for a time in the old format until its next write to that read model. A read by a time value can find nothing until then.
+- A write checks the format before it is sent. A delete, join or child removal that matches on a time can still miss if the format changes between that check and the write. Replay the read model to correct it.
+- A join that changes more than 1000 documents holding times as text is written in parts. If it fails in between, some documents show the change before others, until the event is retried.
 - An event that identifies a child by a time must give it with all seven decimals, as Chronicle writes it. Other text for the same time, such as `08:30:00`, can miss the child while a replay is running. This applies to dates too.
 - In-memory storage, previews and the testing kit order children by a time at millisecond precision.
