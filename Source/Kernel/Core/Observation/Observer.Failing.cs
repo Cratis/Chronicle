@@ -73,12 +73,11 @@ public partial class Observer
         var subscription = _subscription;
         var run = _partitionProgressRun;
         if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
-        if (!IsPartitionProgressRun(subscription, run)) return;
 
         // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
         var heldBeforeReading = IsHeldByCatchUp(partition);
-        if (await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber)) await WriteStateAsync();
-        if (!IsPartitionProgressRun(subscription, run) || PartitionHasPendingWork(partition, heldBeforeReading)) return;
+        if (IsPartitionProgressRun(subscription, run) && await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber)) await WriteStateAsync();
+        if (IsRetired || _removed || PartitionHasPendingWork(partition, heldBeforeReading)) return;
 
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.FailingPartitionRecovered(partition);

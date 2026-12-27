@@ -375,6 +375,7 @@ public partial class Observer
             }
         }
 
+        if (IsRetired || _removed) return;
         var sameRun = IsPartitionProgressRun(subscription, run) && invalidations == _partitionProgressInvalidations;
         var allTypesReplayed = ReaderScope.IsWildcard
             ? replayedWildcard
@@ -384,8 +385,9 @@ public partial class Observer
         // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
         var heldBeforeReading = IsHeldByCatchUp(partition);
         if (sameRun) await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
+        if (IsRetired || _removed) return;
         await WriteStateAsync();
-        if (!IsPartitionProgressRun(subscription, run) || (!heldBeforeReading && IsHeldByCatchUp(partition)) || _partitionReplayJobs.ContainsKey(partition)) return;
+        if (IsRetired || _removed || (!heldBeforeReading && IsHeldByCatchUp(partition)) || _partitionReplayJobs.ContainsKey(partition)) return;
 
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.

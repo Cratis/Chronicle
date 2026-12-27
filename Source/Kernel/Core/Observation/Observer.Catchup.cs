@@ -205,13 +205,12 @@ public partial class Observer
         RecordPartitionResult(partition, lastHandledEventSequenceNumber, start);
         var through = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         CompleteHeldBackDelivery(partition, through);
-        var subscription = _subscription;
-        var run = _partitionProgressRun;
 
         // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
         var heldBeforeReading = IsHeldByCatchUp(partition);
         await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
-        if (!IsPartitionProgressRun(subscription, run) || (!heldBeforeReading && IsHeldByCatchUp(partition)) || State.ReplayingPartitions.Contains(partition))
+        if (IsRetired || _removed) return;
+        if ((!heldBeforeReading && IsHeldByCatchUp(partition)) || State.ReplayingPartitions.Contains(partition))
         {
             await WriteStateAsync();
             return;
@@ -220,6 +219,7 @@ public partial class Observer
         if (!await DrainCatchUpPartitionReplay(partition, through.IsActualValue ? through.Next() : EventSequenceNumber.First))
         {
             await WriteStateAsync();
+            if (IsRetired || _removed) return;
 
             // A catch-up from the first event that read nothing has no position to report, but an event may have been held back while it ran.
             await StartCatchupJobIfNeeded(partition, through, fromStartWhenNothingRead: true);
