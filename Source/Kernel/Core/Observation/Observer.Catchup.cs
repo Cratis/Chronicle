@@ -850,15 +850,11 @@ public partial class Observer
             null,
             async request =>
             {
-                // Read before the start is chosen: a partition that recovers during this read can move the observer, and a catch-up
-                // that starts before that would deliver the partition's events again.
-                var tail = await _eventSequence.GetTailSequenceNumber();
-
                 // A job that concluded during the lookup was excluded before its position was applied (#6145).
                 await CatchUpConclusionsApplied();
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
-                _preparingCatchUpTail = tail;
+                _preparingCatchUpTail = await _eventSequence.GetTailSequenceNumber();
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };
