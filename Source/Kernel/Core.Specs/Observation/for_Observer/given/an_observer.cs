@@ -122,6 +122,14 @@ public class an_observer : Specification
 
     protected virtual IActivitySource<Observer> CreateActivitySource() => new ActivitySource<Observer>();
 
+    protected virtual IEventCompliance CreateEventCompliance()
+    {
+        var compliance = Substitute.For<IEventCompliance>();
+        compliance.Release(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
+            .Returns(call => Task.FromResult(call.Arg<IEnumerable<AppendedEvent>>().ToArray()));
+        return compliance;
+    }
+
     void AddServices(TestKitSilo silo)
     {
         var options = Substitute.For<IOptionsMonitor<ChronicleOptions>>();
@@ -236,7 +244,7 @@ public class an_observer : Specification
         _observerHandledCountsStorage = Substitute.For<IObserverHandledCountsStorage>();
         _eventTypesStorage = EventTypesWithCachedDefinitions();
         _eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
-        _eventCompliance = Substitute.For<IEventCompliance>();
+        _eventCompliance = CreateEventCompliance();
         _eventGenerationRelease = Substitute.For<IEventGenerationRelease>();
 
         // Wire the storage chain: IStorage → IEventStoreStorage → IEventTypesStorage and IEventStoreNamespaceStorage → IInFlightEventsStorage / IObserverHandledCountsStorage
@@ -262,11 +270,6 @@ public class an_observer : Specification
 
         // By default, no schemas are known — events pass through unchanged.
         _eventTypesStorage.GetFor(Arg.Any<IEnumerable<EventType>>()).Returns([]);
-
-        // By default, the compliance helper passes events through unchanged.
-        _eventCompliance
-            .Release(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
-            .Returns(callInfo => Task.FromResult(callInfo.Arg<IEnumerable<AppendedEvent>>().ToArray()));
 
         _failedPartitionsState = Substitute.For<FailedPartitions>();
 

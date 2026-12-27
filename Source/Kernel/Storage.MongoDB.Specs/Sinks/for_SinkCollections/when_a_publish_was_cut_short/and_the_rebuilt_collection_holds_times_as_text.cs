@@ -3,6 +3,8 @@
 
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.MongoDB.EventSequences;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_SinkCollections.when_a_publish_was_cut_short;
 
@@ -19,7 +21,13 @@ public class and_the_rebuilt_collection_holds_times_as_text(ReplicaSetMongoDBFix
     [Fact] public void should_take_the_missing_collection_for_one_of_dates() => _before.ShouldEqual(TimeOfDayFormat.Date);
     [Fact] public void should_find_text_once_it_is_live() => _after.ShouldEqual(TimeOfDayFormat.Text);
 
-    protected override Task Establish() => TextTimeContainer.Create(Database, PromotingName);
+    protected override async Task Establish()
+    {
+        await TextTimeContainer.Create(Database, PromotingName);
+        await Database.GetCollection<BsonDocument>(PromotingName).InsertOneAsync(
+            new BsonDocument { { "_id", "thing" }, { "version", "replayed" } },
+            new InsertOneOptions { BypassDocumentValidation = true });
+    }
 
     protected override async Task Because()
     {

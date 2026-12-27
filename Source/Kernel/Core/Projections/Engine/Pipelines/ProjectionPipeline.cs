@@ -237,17 +237,35 @@ public partial class ProjectionPipeline(
 
         // A write made with a revision check that finds the instance changed has written nothing: read it again and recompute.
         var attempts = projection.SupportsFencedGlobalWrites ? MaxFencedAttempts : 1;
+        List<FailedPartition> earlierFailures = [];
         for (var attempt = 1; ; attempt++)
         {
             try
             {
                 var context = await PerformSteps(@event);
+                foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
+
                 logger.CompletedAllSteps(@event.Context.SequenceNumber);
                 return context;
             }
-            catch (SinkWriteConflictException) when (attempt < attempts)
+            catch (Exception ex) when (attempt < attempts && ex is SinkWriteConflictException or ProjectionHandlingException { Cause: SinkWriteConflictException })
             {
+                if (ex is ProjectionHandlingException handlingFailure)
+                {
+                    earlierFailures.AddRange(handlingFailure.FailedPartitions);
+                }
+
                 await Task.Delay(Random.Shared.Next(1, 10 * attempt));
+            }
+            catch (Exception ex) when (earlierFailures.Count > 0)
+            {
+                if (ex is ProjectionHandlingException handlingFailure)
+                {
+                    earlierFailures.AddRange(handlingFailure.FailedPartitions);
+                    throw new ProjectionHandlingException(handlingFailure.Cause, earlierFailures);
+                }
+
+                throw new ProjectionHandlingException(ex, earlierFailures);
             }
         }
     }
@@ -288,6 +306,14 @@ public partial class ProjectionPipeline(
             catch (Exception ex)
             {
                 logger.ErrorPerformingStep(ex, step.GetType(), @event.Context.SequenceNumber);
+
+                // The failing step shares this context's failure list even when it made a record copy.
+                var failedPartitions = context.FailedPartitions.ToArray();
+                if (failedPartitions.Length > 0)
+                {
+                    throw new ProjectionHandlingException(ex, failedPartitions);
+                }
+
                 throw;
             }
         }

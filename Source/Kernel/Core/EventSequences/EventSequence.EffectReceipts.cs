@@ -119,28 +119,30 @@ public partial class EventSequence
 
             // Establish index updates from the durable winner, never from the retry's possibly different payload.
             // Like reindexing, release protected content before hashing constraint values.
-            var (content, personalProperties) = await ReadCommittedConstraintContent(@event);
-            updates.Add((_constraints!.Establish(context.EventSourceId, context.EventType.Id, content, context.EventSourceType, context.EventStreamType, context.EventStreamId, subject: ConstraintPersonalData.SubjectOf(context), personalProperties: personalProperties), number));
+            var (content, personalProperties, blanked) = await ReadCommittedConstraintContent(@event);
+            var update = _constraints!.Establish(context.EventSourceId, context.EventType.Id, content, context.EventSourceType, context.EventStreamType, context.EventStreamId, subject: ConstraintPersonalData.SubjectOf(context), personalProperties: personalProperties);
+            update.BlankedPaths = blanked;
+            updates.Add((update, number));
         }
 
         State.SequenceNumber = last.Next();
         await CompleteDurableAppend(appendedEvents, updates);
     }
 
-    async Task<(ExpandoObject Content, IReadOnlyCollection<string> PersonalProperties)> ReadCommittedConstraintContent(AppendedEvent @event)
+    async Task<(ExpandoObject Content, IReadOnlyCollection<string> PersonalProperties, IReadOnlyList<string> BlankedPaths)> ReadCommittedConstraintContent(AppendedEvent @event)
     {
         var context = @event.Context;
         var ownSchema = await EventTypesStorage.FindStoredSchemaFor(context.EventType);
-        if (ownSchema is null) return (@event.Content, []);
+        if (ownSchema is null) return (@event.Content, [], []);
 
         var schema = await schemaCache.GetProtectionSchemaFor(_eventSequenceKey.EventStore, context.EventType.Id, context.EventType.Generation, ownSchema);
         var personalProperties = ConstraintPersonalData.PropertiesOf(schema);
-        if (!schema.HasSchemaMetadata()) return (@event.Content, personalProperties);
+        if (!schema.HasSchemaMetadata()) return (@event.Content, personalProperties, []);
 
         var subject = context.Subject.IsSet ? context.Subject.Value : context.EventSourceId.Value;
         var json = expandoObjectConverter.ToJsonObject(@event.Content, schema);
-        var released = await jsonComplianceManagerProvider.Release(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, schema, subject, json);
-        return (expandoObjectConverter.ToExpandoObject(released, schema), personalProperties);
+        var (released, blanked) = await jsonComplianceManagerProvider.ReleaseReportingBlankedPaths(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, schema, subject, json);
+        return (expandoObjectConverter.ToExpandoObject(released, schema), personalProperties, blanked);
     }
 
     bool HasAccountedForEffectReceipt(StoredEffectReceipt receipt)

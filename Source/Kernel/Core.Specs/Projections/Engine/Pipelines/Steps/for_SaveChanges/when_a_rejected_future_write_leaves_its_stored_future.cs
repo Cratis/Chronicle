@@ -24,5 +24,6 @@ public class when_a_rejected_future_write_leaves_its_stored_future : given.a_sto
     }
 
     [Fact] void should_keep_the_future_in_storage() => _remaining.Select(future => future.Id).ShouldContainOnly(_futureId);
-    [Fact] void should_report_the_failed_partition() => _result.FailedPartitions.ShouldContainOnly(_failure);
+    [Fact] void should_report_the_failed_partition() => _result.FailedPartitions.ShouldContain(_failure);
+    [Fact] void should_fail_the_event() => _result.FailedPartitions.ShouldContain(_failure with { EventSourceId = _context.Event.Context.EventSourceId });
 }
