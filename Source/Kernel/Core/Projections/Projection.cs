@@ -680,7 +680,7 @@ public class Projection(
         if (!announcedReadModels.TryGet(key.EventStore, State.ReadModel, out var announcement, out var definition)) return;
         if (announcement == _comparedAnnouncement) return;
 
-        if (_projectionsByNamespace.Values.Any(_ => !ReadModelDefinitions.AreEqual(_.ReadModel, definition)))
+        if (_projectionsByNamespace.Values.Any(_ => !ReadModels.ReadModelDefinitions.AreEqual(_.ReadModel, definition)))
         {
             _projectionsByNamespace.Clear();
         }
