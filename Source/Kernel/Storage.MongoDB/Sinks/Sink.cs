@@ -197,7 +197,7 @@ public partial class Sink(
     bool _bulkWindowHasFailedWrites;
 
     /// <summary>
-    /// Completes when the bulk window that <see cref="EndBulk()"/> is closing has been flushed and left; set while it is.
+    /// Completes when a bulk window transition finishes; set while the window is opening or closing.
     /// </summary>
     /// <remarks>
     /// Guarded by <see cref="_bulkLock"/>. While it is set, no write is admitted into the window: a write accepted after
@@ -207,9 +207,9 @@ public partial class Sink(
     TaskCompletionSource<bool>? _closing;
 
     /// <summary>
-    /// Whether new writes must await the replay transition. Guarded by <see cref="_bulkLock"/>.
+    /// Whether new writes must await the window transition. Guarded by <see cref="_bulkLock"/>.
     /// </summary>
-    bool _replayTransitionClosesAdmission;
+    bool _transitionClosesAdmission;
 
     /// <inheritdoc/>
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
@@ -233,6 +233,9 @@ public partial class Sink(
 
     /// <summary>Gets the choice of time mode from the format of the container. Without it the constructor's collaborators are used.</summary>
     internal SinkTimeModes? TimeModes { get; init; }
+
+    /// <summary>Gets how long a new window waits for earlier batches before it gives up.</summary>
+    internal TimeSpan BulkWindowWaitTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>Registers this sink with the shared bulk cache gauges on creation.</summary>
     internal BulkStateCacheMetrics? BulkCacheMetrics
@@ -547,7 +550,7 @@ public partial class Sink(
         QueuedEvent? sinkEvent = null)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
-        await WaitForReplayAdmission();
+        await WaitForWindowAdmission();
         var timeMode = await CaptureMode();
         captured?.Value = timeMode;
         var partition = sinkEvent?.Partition ?? PartitionFor(key, changeset);
@@ -1085,19 +1088,23 @@ public partial class Sink(
     {
         var cancellationToken = _bulkCancellation.Token;
         cancellationToken.ThrowIfCancellationRequested();
-        var closing = await BeginClosing(closeReplayAdmission: false, cancellationToken);
+        var closing = await BeginClosing(closeAdmission: true, cancellationToken);
         try
         {
+            bool started;
             lock (_bulkLock)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 // A drain must not detach the replay queue after the route has changed.
                 if (_bulkWindowIsReplay || collections is SinkCollections { ReplayWasRefused: true })
                 {
                     collections.AbandonReplay();
                 }
 
-                StartBulkWindow(isReplay: false, resume);
+                started = StartBulkWindow(isReplay: false, resume);
             }
+
+            if (started) await WaitForPreviousBatches();
         }
         finally
         {
@@ -1105,35 +1112,71 @@ public partial class Sink(
         }
     }
 
-    void StartBulkWindow(bool isReplay, bool resume)
+    /// <summary>
+    /// Starts a window unless the current window can be resumed. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <param name="isReplay">Whether this window writes a replay.</param>
+    /// <param name="resume">Whether the caller is resuming an existing window.</param>
+    /// <returns>True if a new window was started.</returns>
+    bool StartBulkWindow(bool isReplay, bool resume)
     {
-        _bulkCancellation.Token.ThrowIfCancellationRequested();
-        BulkWindowChange change;
-        lock (_bulkLock)
+        // Resume preserves queued writes only if this mode still flushes to the same collection.
+        if (resume && _bulkWindowId is not null && _bulkWindowIsReplay == isReplay)
         {
-            // Resume preserves queued writes only if this mode still flushes to the same collection.
-            if (resume && _isBulkMode && _bulkWindowId is not null && _bulkWindowIsReplay == isReplay)
-            {
-                return;
-            }
-
-            change = OpenBulkWindow(isReplay);
+            return false;
         }
 
+        var change = OpenBulkWindow(isReplay);
         LogBulkWindowReplacement(change, isReplay);
         ClearBulkState();
+        return true;
     }
 
     BulkWindowChange OpenBulkWindow(bool isReplay)
     {
         var change = new BulkWindowChange(_bulkWindowId, new(Guid.NewGuid()), _bulkOperations.Count, _inFlight.Count);
+        DiscardQueuedWrites();
+        StopBlockingEventFailures(purge: true);
         _isBulkMode = SeedWindowOwners();
         _bulkWindowId = change.Current;
         _bulkWindowIsReplay = isReplay;
-        _bulkWindowHasFailedWrites = false;
-        _inFlight.Clear();
-        ClearBulkOperations();
+        _readsMustSettle |= _inFlight.Count > 0;
         return change;
+    }
+
+    /// <summary>
+    /// Waits without holding the bulk lock, while the new window is still closed to writes.
+    /// </summary>
+    async Task WaitForPreviousBatches()
+    {
+        Task[] submitted;
+        lock (_bulkLock)
+        {
+            submitted = _inFlight.Select(batch => batch.Completion.Task).ToArray();
+        }
+
+        try
+        {
+            await Task.WhenAll(submitted).WaitAsync(BulkWindowWaitTimeout, _bulkCancellation.Token);
+            _bulkCancellation.Token.ThrowIfCancellationRequested();
+        }
+        catch (TimeoutException)
+        {
+            CloseBulkWindow();
+            throw new BulkWindowLost("earlier bulk writes did not settle before the window opened");
+        }
+        catch (OperationCanceledException)
+        {
+            CloseBulkWindow();
+            throw;
+        }
+
+        lock (_bulkLock)
+        {
+            // Earlier failures still need reporting, but do not belong to this window.
+            StopBlockingEventFailures(purge: false);
+            _bulkWindowHasFailedWrites = false;
+        }
     }
 
     void LogBulkWindowReplacement(BulkWindowChange change, bool isReplay)
@@ -1306,15 +1349,15 @@ public partial class Sink(
         }
     }
 
-    async Task WaitForReplayAdmission()
+    async Task WaitForWindowAdmission()
     {
         Task<bool>? admission;
         lock (_bulkLock)
         {
-            admission = _replayTransitionClosesAdmission ? _closing?.Task : null;
+            admission = _transitionClosesAdmission ? _closing?.Task : null;
         }
 
-        if (admission is not null && !await admission)
+        if (admission is not null && !await admission.WaitAsync(_bulkCancellation.Token))
         {
             throw new BulkWindowLost("replay collection ownership was not established");
         }
@@ -1324,14 +1367,38 @@ public partial class Sink(
     {
         if (collections is not SinkCollections replayCollections)
         {
-            await (resume ? collections.ResumeReplay(context) : collections.BeginReplay(context));
-            await EnsureIndexes();
-            StartBulkWindow(isReplay: true, resume);
+            var transition = await BeginClosing(closeAdmission: true, _bulkCancellation.Token);
+            try
+            {
+                bool started;
+                lock (_bulkLock)
+                {
+                    _bulkCancellation.Token.ThrowIfCancellationRequested();
+                    started = StartBulkWindow(isReplay: true, resume);
+                }
+
+                if (started) await WaitForPreviousBatches();
+                try
+                {
+                    await (resume ? collections.ResumeReplay(context) : collections.BeginReplay(context));
+                    await EnsureIndexes();
+                }
+                catch
+                {
+                    if (started) CloseBulkWindow();
+                    throw;
+                }
+            }
+            finally
+            {
+                ReleaseClosing(transition);
+            }
+
             return;
         }
 
         var refusal = await CheckReplayOwnership(replayCollections);
-        var closing = await BeginClosing(closeReplayAdmission: true, CancellationToken.None);
+        var closing = await BeginClosing(closeAdmission: true, CancellationToken.None);
         try
         {
             if (refusal is not null)
@@ -1361,11 +1428,13 @@ public partial class Sink(
             {
                 // Resuming an open replay keeps its route and identity. A replacement waits for
                 // already-detached batches, then switches the identity and route together.
-                if (resume && _bulkWindowIsReplay) return;
+                if (resume && _bulkWindowId is not null && _bulkWindowIsReplay) return;
 
                 if (_inFlight.Count == 0)
                 {
+                    _bulkCancellation.Token.ThrowIfCancellationRequested();
                     StartBulkWindow(isReplay: true, resume: false);
+                    _bulkWindowHasFailedWrites = false;
                     replayCollections.ResumeValidatedReplay();
                     return;
                 }
@@ -1401,7 +1470,7 @@ public partial class Sink(
             // Invalidate the window and discard its queue together. A concurrent flush can never
             // certify a window after any of its queued writes have been discarded.
             _bulkWindowId = null;
-            ClearBulkOperations();
+            DiscardQueuedWrites();
             submitted = _inFlight.Select(batch => batch.Completion.Task).ToArray();
         }
 
@@ -1425,8 +1494,9 @@ public partial class Sink(
             _bulkWindowId = null;
             _bulkWindowIsReplay = false;
             _bulkWindowHasFailedWrites = false;
-            _inFlight.Clear();
-            ClearBulkOperations();
+            DiscardQueuedWrites();
+            StopBlockingEventFailures(purge: true);
+            _windowOwners.Clear();
         }
 
         ClearBulkState();
@@ -1436,14 +1506,14 @@ public partial class Sink(
     {
         lock (_bulkLock)
         {
-            _replayTransitionClosesAdmission = false;
+            _transitionClosesAdmission = false;
             _closing = null;
         }
 
         closing.SetResult(allowWaitingWrites);
     }
 
-    async Task<TaskCompletionSource<bool>> BeginClosing(bool closeReplayAdmission, CancellationToken cancellationToken)
+    async Task<TaskCompletionSource<bool>> BeginClosing(bool closeAdmission, CancellationToken cancellationToken)
     {
         var closing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         while (true)
@@ -1454,7 +1524,7 @@ public partial class Sink(
                 if (_closing is null)
                 {
                     _closing = closing;
-                    _replayTransitionClosesAdmission = closeReplayAdmission;
+                    _transitionClosesAdmission = closeAdmission;
                     return closing;
                 }
 
@@ -2106,11 +2176,13 @@ public partial class Sink(
             Task<bool>? closing;
             BulkBatch? full = null;
             bool isQueueing;
+            bool mustWait;
             lock (_bulkLock)
             {
                 ThrowIfRefused(options.Event);
                 isQueueing = _isBulkMode;
                 closing = _closing?.Task;
+                mustWait = closing is not null && _transitionClosesAdmission;
                 if (isQueueing && closing is null)
                 {
                     var destination = writes.MaxBatchSize.HasValue ? timeMode.Converter.ToBsonValue(key) : null;
@@ -2126,7 +2198,7 @@ public partial class Sink(
                 }
             }
 
-            if (!isQueueing)
+            if (!isQueueing && !mustWait)
             {
                 // The window stopped queueing since the write was planned, so the write goes out directly, after what is still queued.
                 await SettleBeforeDirectWrite(options.Event, writesDirectly: true);

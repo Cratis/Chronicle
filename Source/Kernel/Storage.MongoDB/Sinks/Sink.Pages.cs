@@ -37,6 +37,7 @@ public partial class Sink : ISinkPages
     public async Task<IEnumerable<FailedPartition>> ApplyPage(IReadOnlyList<SinkPageWrite> pageWrites)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
+        await WaitForWindowAdmission();
         if (_isBulkMode || writes.IsInBatch)
         {
             return await ApplyOneByOne(pageWrites);

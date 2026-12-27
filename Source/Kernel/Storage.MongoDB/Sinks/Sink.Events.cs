@@ -53,6 +53,7 @@ public partial class Sink
     public async ValueTask<SinkEvent?> BeginEvent(ProjectionId owner, Key partition, EventSequenceNumber position, bool sharesDocuments)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
+        await WaitForWindowAdmission();
         var sinkEvent = new QueuedEvent(this, owner, partition, position, sharesDocuments);
         EventFailure? retried = null;
         bool mustSettle;
@@ -184,6 +185,42 @@ public partial class Sink
         _windowOwners.Clear();
         _windowOwners.UnionWith(_openEvents.Select(sinkEvent => sinkEvent.Owner));
         return _windowOwners.Count <= 1;
+    }
+
+    /// <summary>
+    /// Discards the queue without reporting ended events, which come again from the durable checkpoint.
+    /// Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    void DiscardQueuedWrites()
+    {
+        var discarded = _bulkOperationMetadata.Values.Select(metadata => metadata.Event).OfType<QueuedEvent>().ToHashSet();
+        var owners = discarded.Select(sinkEvent => sinkEvent.Owner).ToHashSet();
+        foreach (var sinkEvent in _openEvents)
+        {
+            if (!sinkEvent.IsDropped && (discarded.Contains(sinkEvent) || (sinkEvent.SharesDocuments && owners.Contains(sinkEvent.Owner))))
+            {
+                Refuse(sinkEvent);
+            }
+        }
+
+        ClearBulkOperations();
+    }
+
+    /// <summary>
+    /// Ends the partition blocks of the window without losing its reports. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <param name="purge">Whether to drop records already unblocked by a previous transition.</param>
+    void StopBlockingEventFailures(bool purge)
+    {
+        if (purge)
+        {
+            foreach (var (key, failure) in _eventFailures)
+            {
+                if (!failure.Blocks && !failure.IsWaitingToBeTaken) _eventFailures.Remove(key);
+            }
+        }
+
+        foreach (var failure in _eventFailures.Values) failure.Blocks = false;
     }
 
     async Task<SinkWriteResult> WriteImmediatelyFor(
@@ -443,6 +480,11 @@ public partial class Sink
         /// Gets or sets whether later events of the partition are refused until the failed one is handled again.
         /// </summary>
         public bool Blocks { get; set; } = true;
+
+        /// <summary>
+        /// Gets whether a failure was returned and has not been handed out again yet.
+        /// </summary>
+        public bool IsWaitingToBeTaken => _isWaitingToBeTaken;
 
         /// <summary>
         /// Keeps the failure to hand it out again. Only the first return counts, so a failure nobody accepts does not go round for ever.
