@@ -1179,7 +1179,41 @@ public partial class HandleEventsForObserver(
         logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
         var failedAt = lastEventSequenceNumberAttempted.IsActualValue ? lastEventSequenceNumberAttempted : currentState.StartEventSequenceNumber;
         if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
+        try
+        {
+            if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
+        }
+        catch (BulkWindowHasFailedWrites error) when (error.GetType() == typeof(BulkWindowHasFailedWrites))
+        {
+            if (eventObserverResult.FailedPartition is { } failedPartition && eventObserverResult.FailedAt.IsActualValue)
+            {
+                try
+                {
+                    // The reply identifies the partition but may name a later event than the failed write. Use the
+                    // saved checkpoint, not the reply or the in-memory progress, to bound the retry from below.
+                    var saved = await TryInvokeOnActivation(() => Task.FromResult(State.LastSuccessfullyHandledEventSequenceNumber));
+                    if (saved.TryGetResult(out var position))
+                    {
+                        await ReportPartitionFailure(
+                            currentState,
+                            failedPartition,
+                            position.IsActualValue ? position.Next() : EventSequenceNumber.First,
+                            eventObserverResult.ExceptionMessages,
+                            eventObserverResult.ExceptionStackTrace,
+                            FailureKind.Handling,
+                            eventObserverResult.FailurePolicy,
+                            eventObserverResult.WebhookGone);
+                    }
+                }
+                catch (Exception recordingError)
+                {
+                    logger.FailedPerforming(recordingError, nameof(ReportPartitionFailure));
+                }
+            }
+
+            throw;
+        }
+
         await ReportPartitionFailure(
             currentState,
             partition,
