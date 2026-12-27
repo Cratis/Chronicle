@@ -448,19 +448,6 @@ internal sealed class Reducers(
         TraceParent = operation.TraceParent
     };
 
-    string SerializeInitialState(ExpandoObject state, JsonSchema schema, int sizeHint)
-    {
-        var normalized = ReleasedClientValues.Normalize(state, schema);
-        if (ReferenceEquals(normalized, state))
-        {
-            return LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, state, schema), jsonSerializerOptions, sizeHint);
-        }
-
-        // Preserve the exact placeholder, including explicit nulls for formatted reference types.
-        var json = expandoObjectConverter.ToJsonObject(state, schema);
-        return ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions);
-    }
-
     static bool IsInitialStateUnchanged(ReducerStateFingerprints stateFingerprints, string partition, ExpandoObject? initialState)
     {
         if (!stateFingerprints.Enabled || initialState is null || !stateFingerprints.Has(partition))
@@ -622,4 +609,17 @@ internal sealed class Reducers(
 
     ExpandoObject? ToReadModelState(string? readModelState, ReadModelDefinition model) =>
         readModelState is null ? null : expandoObjectConverter.ToExpandoObject(LargeJson.ToUtf8(readModelState), model.GetSchemaForLatestGeneration());
+
+    string SerializeInitialState(ExpandoObject state, JsonSchema schema, int sizeHint)
+    {
+        var normalized = ReleasedClientValues.Normalize(state, schema);
+        if (ReferenceEquals(normalized, state))
+        {
+            return LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, state, schema), jsonSerializerOptions, sizeHint);
+        }
+
+        // Preserve the exact placeholder, including explicit nulls for formatted reference types.
+        var json = expandoObjectConverter.ToJsonObject(state, schema);
+        return ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions);
+    }
 }
