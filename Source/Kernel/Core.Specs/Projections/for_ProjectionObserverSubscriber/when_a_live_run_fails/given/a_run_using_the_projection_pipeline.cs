@@ -27,8 +27,16 @@ public class a_run_using_the_projection_pipeline : for_ProjectionObserverSubscri
 
     protected void UsePipeline(params ICanPerformProjectionPipelineStep[] steps)
     {
-        var pipeline = new ProjectionPipeline(_projection, _sink, _changesets, new ObjectComparer(), steps, new ProjectionHandleLock(),
-            Substitute.For<IReplayScopedCache>(), NullLogger<ProjectionPipeline>.Instance, () => Task.CompletedTask);
+        var pipeline = new ProjectionPipeline(
+            _projection,
+            _sink,
+            _changesets,
+            new ObjectComparer(),
+            steps,
+            new ProjectionHandleLock(),
+            Substitute.For<IReplayScopedCache>(),
+            NullLogger<ProjectionPipeline>.Instance,
+            () => Task.CompletedTask);
         _cachedPipeline.Handle(Arg.Any<AppendedEvent>()).Returns(call => pipeline.Handle(call.Arg<AppendedEvent>()));
         _cachedPipeline.FlushBulk().Returns(_ => pipeline.FlushBulk());
     }
