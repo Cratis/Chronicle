@@ -507,15 +507,15 @@ public partial class HandleEventsForObserver(
                         var slices = await SlicesOf(partitionEvents);
                         for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
                         {
-                            // The first slice was checked with the partition above; later ones are checked like later partitions.
-                            if (sliceIndex > 0 && cancellationToken.IsCancellationRequested)
+                            // Asking for the address can take a while, so whether to stop is checked after it, also for the first slice.
+                            await FollowCollapsingProjection();
+                            if (cancellationToken.IsCancellationRequested)
                             {
                                 if (!await FlushReplayReports()) return ClosedResult();
                                 LogCancelled(lastSuccessfullyHandledEventSequenceNumber);
                                 return JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(_lastDurableCheckpoint)));
                             }
 
-                            await FollowCollapsingProjection();
                             var slice = slices[sliceIndex];
                             var handleEventsResult = await HandlePartitionEvents(partition, slice.Events, slice.Prepared, subscriberTimeout, cancellationToken);
                             if (handleEventsResult.TryGetException(out var handleEventsException))
@@ -928,6 +928,7 @@ public partial class HandleEventsForObserver(
         var offset = 0;
         while (offset < page.Length)
         {
+            await FollowCollapsingProjection();
             if (delivery.Cancellation.IsCancellationRequested)
             {
                 return (await CancelPage(lastSuccessful), offset, lastSuccessful);
@@ -935,7 +936,6 @@ public partial class HandleEventsForObserver(
 
             var slice = page[offset..(offset + Math.Min(_pageLimit, page.Length - offset))];
             var dispatched = false;
-            await FollowCollapsingProjection();
             var reply = await TryHandleEvents(ObserverSubscriberKey.AllPartitions, slice, delivery.Timeout, page: true, onPageDispatch: () => dispatched = true);
             if (dispatched && reply.TryGetException(out var exception))
             {
@@ -1281,14 +1281,34 @@ public partial class HandleEventsForObserver(
         }
     }
 
-    Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken) =>
-        _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
-            ? TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared)
-            : TransientTimeouts.RetryOnceOnTimeout(
-                () => TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared),
-                TransientRetryDelay,
-                timeout => logger.RetryingAfterTimeout(partition, TransientTimeouts.ShortMessageFor(timeout)),
-                cancellationToken);
+    async Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken)
+    {
+        if (_subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient)))
+        {
+            return await TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared);
+        }
+
+        var retrying = false;
+        return await TransientTimeouts.RetryOnceOnTimeout(
+            async () =>
+            {
+                // A second attempt is a new call, and the address can have changed while the first one timed out.
+                if (retrying)
+                {
+                    await FollowCollapsingProjection();
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                return await TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared);
+            },
+            TransientRetryDelay,
+            timeout =>
+            {
+                retrying = true;
+                logger.RetryingAfterTimeout(partition, TransientTimeouts.ShortMessageFor(timeout));
+            },
+            cancellationToken);
+    }
 
     ObserverSubscriberContext CreateSubscriberContext(object? metadata, TimeSpan timeout, bool page) =>
         new ObserverSubscriberContext(metadata)

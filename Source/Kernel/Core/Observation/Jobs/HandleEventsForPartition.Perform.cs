@@ -239,22 +239,20 @@ public partial class HandleEventsForPartition
             progress.Sliced = slices[0] is not null;
             for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
             {
-                // The first slice was checked with the batch above; later ones are checked like later batches.
-                if (sliceIndex > 0)
+                // Asking for the address can take a while, so whether to stop is checked after it, also for the first slice.
+                await FollowCollapsingProjection(plan.State.Partition);
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        LogCancelled(progress.LastAttempted, plan.State.Partition);
-                        return ClosedResult(progress.LastHandled);
-                    }
-
-                    if (await IsClosedForResume(plan.State))
-                    {
-                        return ClosedResult(progress.LastHandled);
-                    }
+                    LogCancelled(progress.LastAttempted, plan.State.Partition);
+                    return ClosedResult(progress.LastHandled);
                 }
 
-                await FollowCollapsingProjection(plan.State.Partition);
+                // The first slice was checked with the batch above; later ones are checked like later batches.
+                if (sliceIndex > 0 && await IsClosedForResume(plan.State))
+                {
+                    return ClosedResult(progress.LastHandled);
+                }
+
                 var slice = slices[sliceIndex];
                 var handleEventsResult = await HandleBatch(InRebuild(plan, progress.Rebuild), slice, cancellationToken);
                 if (_subscriber is IWebhookObserverSubscriber && cancellationToken.IsCancellationRequested)
@@ -323,14 +321,34 @@ public partial class HandleEventsForPartition
         }
     }
 
-    async Task<HandledBatch> HandleBatch(DeliveryPlan plan, AppendedEvent[]? slice, CancellationToken cancellationToken) =>
-        _subscriber is IWebhookObserverSubscriber or IAmOwnedByClient
-            ? await TryHandleEvents(plan, slice, cancellationToken)
-            : await TransientTimeouts.RetryOnceOnTimeout(
-                () => TryHandleEvents(plan, slice, cancellationToken),
-                TransientRetryDelay,
-                timeout => logger.RetryingAfterTimeout(plan.State.Partition, TransientTimeouts.ShortMessageFor(timeout)),
-                cancellationToken);
+    async Task<HandledBatch> HandleBatch(DeliveryPlan plan, AppendedEvent[]? slice, CancellationToken cancellationToken)
+    {
+        if (_subscriber is IWebhookObserverSubscriber or IAmOwnedByClient)
+        {
+            return await TryHandleEvents(plan, slice, cancellationToken);
+        }
+
+        var retrying = false;
+        return await TransientTimeouts.RetryOnceOnTimeout(
+            async () =>
+            {
+                // A second attempt is a new call, and the address can have changed while the first one timed out.
+                if (retrying)
+                {
+                    await FollowCollapsingProjection(plan.State.Partition);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                return await TryHandleEvents(plan, slice, cancellationToken);
+            },
+            TransientRetryDelay,
+            timeout =>
+            {
+                retrying = true;
+                logger.RetryingAfterTimeout(plan.State.Partition, TransientTimeouts.ShortMessageFor(timeout));
+            },
+            cancellationToken);
+    }
 
     async Task<BatchOutcome> ApplyBatchResult(DeliveryPlan plan, PerformProgress progress, HandledBatch handleEventsResult, AppendedEvent[]? slice, CancellationToken cancellationToken)
     {
