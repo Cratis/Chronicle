@@ -249,9 +249,9 @@ public partial class ReducerObserverSubscriber(
 
             // Nobody is told about a rebuild until it is committed.
             var pipeline = rebuild is null ? _pipeline : _pipeline?.OnSink(rebuild.Sink);
-            if (context.Origin == ObservationOrigin.Retry && rebuild is null && pipeline is ReducerPipeline retryPipeline &&
+            if (context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } position, RetryPositionDestination: { } destination } && rebuild is null && pipeline is ReducerPipeline retryPipeline &&
                 rehearsal.Events.Count > 0 &&
-                await retryPipeline.PositionRefusingRetry(partition, rehearsal.Events[^1].Context.SequenceNumber) is { } storedPosition)
+                await retryPipeline.PositionRefusingRetry(new(destination, position), rehearsal.Events[^1].Context.SequenceNumber) is { } storedPosition)
             {
                 return ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, ObserverSubscriberResult.RefusedRetryReason) with
                 {

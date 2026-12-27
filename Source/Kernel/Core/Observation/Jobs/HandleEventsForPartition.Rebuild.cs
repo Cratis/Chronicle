@@ -134,6 +134,22 @@ public partial class HandleEventsForPartition
 
             var start = plan is not null && progress.LastScanned.IsActualValue ? progress.LastScanned.Next() : rangeStart;
             using var events = await OpenEventCursor(currentState, subscription, start, plan is not null, cancellationToken);
+            if (plan is null && rebuild is null && ShouldCaptureRetryPosition(currentState, subscription))
+            {
+                try
+                {
+                    if (!await CaptureRetryPosition(currentState, subscription, cancellationToken))
+                    {
+                        return ClosedResult(progress.LastHandled);
+                    }
+                }
+                catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+                {
+                    progress.LastAttempted = currentState.StartEventSequenceNumber;
+                    return await FailBatch(currentState, progress, FailureOf(error));
+                }
+            }
+
             plan = plan is { } previous
                 ? previous with { Events = events, NonRedactionEventTypeIds = GetNonRedactionEventTypeIds() }
                 : await CreateDeliveryPlan(currentState, subscription, events, cancellationToken);

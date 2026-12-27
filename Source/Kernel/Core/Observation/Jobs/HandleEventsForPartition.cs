@@ -12,6 +12,8 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation.Webhooks;
+using Cratis.Chronicle.Projections.Engine;
+using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
@@ -44,6 +46,8 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <param name="observerMeter">The <see cref="IMeter{T}"/> the observer metrics are recorded with.</param>
 /// <param name="options">The kernel configuration, selecting the metric names.</param>
 /// <param name="clusterReleases">The releases the cluster runs, deciding whether a read model can be rebuilt.</param>
+/// <param name="projectionFactory">The factory for resolving retry position eligibility.</param>
+/// <param name="sinkProvenance">The coordinator checking that the retry position can be read from the sink.</param>
 public partial class HandleEventsForPartition(
     [PersistentState(nameof(JobStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps)]
     IPersistentState<HandleEventsForPartitionState> state,
@@ -58,7 +62,9 @@ public partial class HandleEventsForPartition(
     TimeProvider? timeProvider = null,
     [FromKeyedServices(WellKnown.MeterName)] IMeter<Observer>? observerMeter = null,
     IOptions<ChronicleOptions>? options = null,
-    IClusterReleases? clusterReleases = null) : JobStep<HandleEventsForPartitionArguments, HandleEventsForPartitionResult, HandleEventsForPartitionState>(state, throttle, logger), IHandleEventsForPartition
+    IClusterReleases? clusterReleases = null,
+    IProjectionFactory? projectionFactory = null,
+    IReadModelSinkProvenance? sinkProvenance = null) : JobStep<HandleEventsForPartitionArguments, HandleEventsForPartitionResult, HandleEventsForPartitionState>(state, throttle, logger), IHandleEventsForPartition
 {
     const string SubscriberDisconnected = "Subscriber is disconnected";
 
@@ -173,6 +179,7 @@ public partial class HandleEventsForPartition(
             Subject = _subscriberSubjectResolved ? _subscriberCallMeasurement.Subject : null
         };
         State.EpisodeId = request.EpisodeId;
+        State.RetriesFailedPartition = request.RetriesFailedPartition;
         State.DeferralId = request.DeferralId;
         State.ReplayEpoch = request.ReplayEpoch;
         State.RecoveryToken = request.RecoveryToken;

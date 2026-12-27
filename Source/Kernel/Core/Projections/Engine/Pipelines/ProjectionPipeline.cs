@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections.Generations;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.ReadModels;
@@ -221,14 +222,15 @@ public partial class ProjectionPipeline(
     }
 
     /// <inheritdoc/>
-    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, false);
+    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, null);
 
     /// <summary>Handles an event retried for a failed partition.</summary>
     /// <param name="event">The event to handle.</param>
+    /// <param name="position">The position captured before the retry first delivered.</param>
     /// <returns>The outcome of handling the event.</returns>
-    internal Task<ProjectionEventContext> HandleRetry(AppendedEvent @event) => Handle(@event, !IsReplaying());
+    internal Task<ProjectionEventContext> HandleRetry(AppendedEvent @event, RetryPosition position) => Handle(@event, IsReplaying() || generation is not null ? null : position);
 
-    async Task<ProjectionEventContext> Handle(AppendedEvent @event, bool isRetry)
+    async Task<ProjectionEventContext> Handle(AppendedEvent @event, RetryPosition? retryPosition)
     {
         await EnsureProvenance();
         Interlocked.Increment(ref _activity);
@@ -249,7 +251,7 @@ public partial class ProjectionPipeline(
         {
             try
             {
-                var context = await PerformSteps(@event, isRetry);
+                var context = await PerformSteps(@event, retryPosition);
                 if (earlierFailures is not null)
                 {
                     foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
@@ -299,13 +301,13 @@ public partial class ProjectionPipeline(
         return states;
     }
 
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, bool isRetry)
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, RetryPosition? retryPosition)
     {
         var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
         {
             OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
             GenerationDelivery = projection.GenerationDelivery,
-            IsRetry = isRetry,
+            RetryPosition = retryPosition,
         };
 
         foreach (var step in steps)

@@ -28,6 +28,10 @@ public class and_an_ordinary_failed_partition_retry_is_refused : given.a_perform
     {
         var arguments = await PrepareRecovery(observerType);
         await _jobStep.Prepare(arguments);
+        // Start from a checkpoint written before the delivery; the subscriber specs exercise the matching refusal.
+        _stateStorage.State.RetryPositionCaptured = true;
+        _stateStorage.State.RetryPositionDestination = "read model";
+        _stateStorage.State.RetryPosition = 12UL;
         _eventCursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(10UL)]);
         var answer = ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "Refused") with { RefusedRetry = (10UL, 12UL) };
         _observerSubscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>()).Returns(answer);
@@ -35,7 +39,8 @@ public class and_an_ordinary_failed_partition_retry_is_refused : given.a_perform
         await _jobStep.InvokePerformStep(_stateStorage.State);
 
         await _observerSubscriber.Received(1).OnNext(
-            arguments.Partition, Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Is<ObserverSubscriberContext>(context => context.Origin == ObservationOrigin.CatchUp));
+            arguments.Partition, Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Is<ObserverSubscriberContext>(context => context.Origin == ObservationOrigin.CatchUp &&
+                context.RetriesFailedPartition == true && context.RetryPosition == (EventSequenceNumber)12UL));
         await _observer.Received(1).PartitionFailed(
             arguments.Partition, (EventSequenceNumber)10UL, Arg.Is<IEnumerable<string>>(messages => messages.SequenceEqual(new[] { ObserverSubscriberResult.RefusedRetryReason })),
             Arg.Any<string>(), FailureKind.Handling, null, null, WebhookDeliveryFailurePolicy.ParkPartition);

@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -109,6 +110,7 @@ public class a_performing_job_step : Specification
         _clusterReleases = Substitute.For<IClusterReleases>();
         _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([], 0, 0));
         _silo.AddService(_clusterReleases);
+        _silo.AddService(Substitute.For<IReadModelSinkProvenance>());
 
         _silo.AddService<ILogger<HandleEventsForPartition>>(WarningCapture);
         var loggerFactory = Substitute.For<ILoggerFactory>();

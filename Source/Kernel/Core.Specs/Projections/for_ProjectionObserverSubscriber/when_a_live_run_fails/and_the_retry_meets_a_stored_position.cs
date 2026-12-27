@@ -19,17 +19,19 @@ namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_a_l
 public class and_the_retry_meets_a_stored_position : given.a_run_using_the_projection_pipeline
 {
     [Theory]
-    [InlineData(ObservationOrigin.Retry, 12, false, true)]
-    [InlineData(ObservationOrigin.Retry, 12, true, true)]
-    [InlineData(ObservationOrigin.Retry, 10, false, false)]
-    [InlineData(ObservationOrigin.Retry, null, false, false)]
-    [InlineData(ObservationOrigin.Live, 12, false, false)]
-    public async Task should_only_refuse_a_failed_retry_when_the_row_is_newer(ObservationOrigin origin, int? storedPosition, bool queued, bool refused)
+    [InlineData(true, 12, false, true)]
+    [InlineData(true, 10, false, false)]
+    [InlineData(true, null, false, false)]
+    [InlineData(null, null, false, false)]
+    [InlineData(true, 12, true, false)]
+    public async Task should_only_refuse_an_eligible_retry_when_the_saved_position_is_newer(bool? marked, int? storedPosition, bool fenced, bool refused)
     {
+        var isInsert = marked == true && storedPosition is null;
         _projection.IsEventSourceKeyed.Returns(true);
-        _sink.GetLastHandledPosition(_partition).Returns(storedPosition is { } position ? LastHandledPosition.At((ulong)position) : LastHandledPosition.NoRow);
+        _projection.SupportsFencedGlobalWrites.Returns(fenced);
+        _sink.GetLastHandledPosition(_partition).Returns(LastHandledPosition.At(12UL));
         _sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
-            .Returns(queued || storedPosition is null ? SinkWriteResult.Applied([]) : SinkWriteResult.Superseded);
+            .Returns(fenced || storedPosition is null ? SinkWriteResult.Applied([]) : SinkWriteResult.Superseded);
         var change = Substitute.For<ICanPerformProjectionPipelineStep>();
         change.Perform(_projection, Arg.Any<ProjectionEventContext>()).Returns(call =>
         {
@@ -37,7 +39,7 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
             changeset.HasChanges.Returns(true);
             changeset.Changes.Returns([]);
             changeset.CurrentState.Returns(new ExpandoObject());
-            return ValueTask.FromResult(call.Arg<ProjectionEventContext>() with { Key = _partition, Changeset = changeset });
+            return ValueTask.FromResult(call.Arg<ProjectionEventContext>() with { Key = _partition, Changeset = changeset, IsNewInstance = isInsert });
         });
         var save = new SaveChanges(_sink, _changesets, true, NullLogger<SaveChanges>.Instance);
         var pipeline = new ProjectionPipeline(_projection, _sink, _changesets, new ObjectComparer(), [change, save], new ProjectionHandleLock(),
@@ -45,7 +47,15 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
         _pipelines.GetFor(_key.EventStore, _key.Namespace, _projection).Returns(pipeline);
         await _subscriber.OnProjectionDefinitionsChanged(_definition);
 
-        await Deliver(origin, _event);
+        _result = await _subscriber.OnNext(_partition, [_event], new(null)
+        {
+            Origin = marked == true ? ObservationOrigin.CatchUp : ObservationOrigin.Retry,
+            RetriesFailedPartition = marked,
+            RetryPosition = storedPosition is { } position ? (EventSequenceNumber)(ulong)position : null,
+            RetryPositionDestination = marked == true ? RetryPosition.DestinationOf(_projection.ReadModel, _projection.Scope, _projection.DefinitionFingerprint) : null
+        });
+
+        await _sink.DidNotReceive().GetLastHandledPosition(Arg.Any<Key>());
 
         _result.State.ShouldEqual(refused ? ObserverSubscriberState.Failed : ObserverSubscriberState.Ok);
         (EventSequenceNumber, EventSequenceNumber)? expectedRefusal = refused ? (10UL, 12UL) : null;
@@ -57,6 +67,9 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
         else
         {
             _result.LastSuccessfulObservation.ShouldEqual((EventSequenceNumber)10UL);
+            await _sink.Received(1).ApplyChangesWithResult(
+                _partition, Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), (EventSequenceNumber)10UL,
+                fenced ? SinkWriteMode.FencedGlobal : isInsert ? SinkWriteMode.Always : SinkWriteMode.OnlyWhenAdvancingWatermark);
         }
     }
 }

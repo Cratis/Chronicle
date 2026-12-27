@@ -153,6 +153,7 @@ public class RetryFailedPartition(
                     EventObservationState.None,
                     request.EventTypes)
                 {
+                    RetriesFailedPartition = true,
                     ReaderScope = request.ReaderScope,
                     EpisodeId = request.EpisodeId,
                     DeferralId = request.DeferralId,

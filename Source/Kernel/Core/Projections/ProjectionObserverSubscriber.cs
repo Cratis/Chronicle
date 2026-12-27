@@ -122,7 +122,7 @@ public class ProjectionObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context.Origin, null));
+        var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context, null));
         ScheduleAffectedParentNotifications();
         if (result.State != ObserverSubscriberState.Ok)
         {
@@ -166,7 +166,7 @@ public class ProjectionObserverSubscriber(
             Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification = ForPage;
             foreach (var (partition, run) in UntilBudgetElapsed(PartitionRuns(page), budgetElapsed))
             {
-                var (result, notification) = await HandleRun(partition, run, buildNotification, (context.Origin, budgetElapsed));
+                var (result, notification) = await HandleRun(partition, run, buildNotification, (context, budgetElapsed));
                 if (result.State != ObserverSubscriberState.Ok)
                 {
                     failure = FailureInPage(page, partition, run, result, lastSuccessful);
@@ -562,7 +562,7 @@ public class ProjectionObserverSubscriber(
         Key partition,
         IEnumerable<AppendedEvent> events,
         Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification,
-        (ObservationOrigin Origin, Func<bool>? BudgetElapsed) delivery)
+        (ObserverSubscriberContext Context, Func<bool>? BudgetElapsed) delivery)
     {
         // Retry the build on every delivery: a pipeline that failed to build (e.g. from a stale definition)
         // heals as soon as the definition is corrected, without requiring the grain to be reactivated.
@@ -581,14 +581,14 @@ public class ProjectionObserverSubscriber(
             !await Branches.ProductionCatchUp.WaitFor(GrainFactory, storage, _observerKey, partition, watermark, TimeProvider.System))
         {
             logger.WaitingForProduction(_key, watermark);
-            return (Branches.ProductionCatchUp.NotCaughtUp(events, delivery.Origin, TimeProvider.System), null);
+            return (Branches.ProductionCatchUp.NotCaughtUp(events, delivery.Context.Origin, TimeProvider.System), null);
         }
 
         AppendedEvent? lastSuccessfullyObservedEvent = default;
         ProjectionEventContext? handledContext = null;
 
         // Jobs flush their own window. A definition refresh can replace the pipeline during a run, so keep every one that wrote.
-        List<IProjectionPipeline>? writers = delivery.Origin == ObservationOrigin.Live ? [] : null;
+        List<IProjectionPipeline>? writers = delivery.Context.Origin == ObservationOrigin.Live ? [] : null;
         try
         {
             ProjectionEventContext? lastContext = null;
@@ -630,8 +630,9 @@ public class ProjectionObserverSubscriber(
                     writers.Add(_pipeline);
                 }
 
-                var pipelineContext = handledContext = delivery.Origin == ObservationOrigin.Retry && _pipeline is ProjectionPipeline retryPipeline
-                    ? await retryPipeline.HandleRetry(eventToHandle)
+                var pipelineContext = handledContext = delivery.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } position, RetryPositionDestination: { } destination } &&
+                    _pipeline is ProjectionPipeline retryPipeline
+                    ? await retryPipeline.HandleRetry(eventToHandle, new(destination, position) { Partition = partition })
                     : await _pipeline.Handle(eventToHandle);
                 if (pipelineContext.RefusedBy is { } storedPosition)
                 {

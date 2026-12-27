@@ -21,6 +21,7 @@ namespace Cratis.Chronicle.Observation.Reducers.Clients.for_ReducerObserverSubsc
 public class when_the_retry_batch_ends_at_the_stored_position : given.a_subscriber_with_a_cached_pipeline
 {
     ObserverSubscriberResult _result;
+    string _destination;
 
     void Establish()
     {
@@ -31,7 +32,7 @@ public class when_the_retry_batch_ends_at_the_stored_position : given.a_subscrib
         var sink = Substitute.For<ISink>();
         var stored = new ExpandoObject();
         sink.FindOrDefault((Key)"the-partition").Returns(stored);
-        sink.GetLastHandledPosition((Key)"the-partition").Returns(LastHandledPosition.At(12UL));
+        _destination = RetryPosition.DestinationOf(definition);
         var compliance = Substitute.For<IReadModelsCompliance>();
         compliance.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), stored).Returns(stored);
         var pipeline = new ReducerPipeline(definition, sink, new ObjectComparer(), compliance, _key.EventStore, _key.Namespace, () => Task.CompletedTask);
@@ -45,7 +46,13 @@ public class when_the_retry_batch_ends_at_the_stored_position : given.a_subscrib
     async Task Because() => _result = await _subscriber.OnNext(
         "the-partition",
         [AppendedEvent.EmptyWithEventSequenceNumber(10UL), AppendedEvent.EmptyWithEventSequenceNumber(11UL), AppendedEvent.EmptyWithEventSequenceNumber(12UL)],
-        new ObserverSubscriberContext(new ConnectedClient { ConnectionId = "A" }) { Origin = ObservationOrigin.Retry });
+        new ObserverSubscriberContext(new ConnectedClient { ConnectionId = "A" })
+        {
+            Origin = ObservationOrigin.CatchUp,
+            RetriesFailedPartition = true,
+            RetryPosition = 12UL,
+            RetryPositionDestination = _destination
+        });
 
     [Fact] void should_fail_at_the_first_event_of_the_batch()
     {

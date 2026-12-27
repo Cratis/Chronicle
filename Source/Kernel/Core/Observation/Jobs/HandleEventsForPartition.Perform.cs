@@ -434,7 +434,10 @@ public partial class HandleEventsForPartition
             handledCount = (batch.Dispatched ?? plan.Events.Current).Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
         }
 
-        var refusedRetry = plan.Context.Origin == ObservationOrigin.Retry ? eventObserverResult.RefusedRetry : null;
+        var refusedRetry = plan.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } stored, RetryPositionDestination: not null } &&
+            eventObserverResult.RefusedRetry is { } reported && reported.StoredPosition == stored
+                ? eventObserverResult.RefusedRetry
+                : null;
         var failure = refusedRetry is not null
             ? new BatchFailure([ObserverSubscriberResult.RefusedRetryReason], string.Empty, FailureKind.Handling, WebhookDeliveryFailurePolicy.ParkPartition)
             : new BatchFailure(
@@ -588,6 +591,9 @@ public partial class HandleEventsForPartition
         return new(deliveryTarget.ConnectedClient ?? subscription.Arguments)
         {
             ReplayEpoch = currentState.ReplayEpoch,
+            RetriesFailedPartition = currentState.RetriesFailedPartition,
+            RetryPosition = currentState.RetryPosition,
+            RetryPositionDestination = currentState.RetryPositionDestination,
             Origin = currentState.EpisodeId is not null || currentState.DeferralId is not null
                 ? ObservationOrigin.Retry
                 : currentState.EventObservationState.ToObservationOrigin()

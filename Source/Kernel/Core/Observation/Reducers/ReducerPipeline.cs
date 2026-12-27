@@ -83,21 +83,21 @@ public partial class ReducerPipeline(
         return await Sink.EndBulk();
     }
 
-    /// <summary>Gets the stored position if a retry's whole batch would be refused.</summary>
-    /// <param name="partition">The read model key.</param>
+    /// <summary>Gets the captured position if a retry's whole batch would be refused.</summary>
+    /// <param name="position">The position captured before the retry step first delivered.</param>
     /// <param name="lastInBatch">The position the batch would write.</param>
     /// <returns>The position that would refuse the batch, if known.</returns>
-    internal async Task<EventSequenceNumber?> PositionRefusingRetry(Key partition, EventSequenceNumber lastInBatch)
+    internal async Task<EventSequenceNumber?> PositionRefusingRetry(RetryPosition position, EventSequenceNumber lastInBatch)
     {
-        if (!guardWritesOnWatermark)
+        // Equality does not prove the earlier events of this batch were applied with its last event.
+        if (!guardWritesOnWatermark || position.Position is not { } stored || stored < lastInBatch ||
+            position.Destination != RetryPosition.DestinationOf(ReadModel))
         {
             return null;
         }
 
         await EnsureProvenance();
-        // Equality does not prove the earlier events of this batch were applied with its last event.
-        return await Sink.GetLastHandledPosition(partition) is { Outcome: LastHandledPositionOutcome.Position } stored &&
-            stored.SequenceNumber >= lastInBatch ? stored.SequenceNumber : null;
+        return stored;
     }
 
     /// <inheritdoc/>
