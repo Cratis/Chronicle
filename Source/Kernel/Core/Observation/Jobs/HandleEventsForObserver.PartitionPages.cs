@@ -14,6 +14,14 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// </content>
 public partial class HandleEventsForObserver
 {
+    static ulong GetSettlingPosition(ObserverSubscriberResult result, EventSequenceNumber lastHandled, AppendedEvent[] events) => result.State switch
+    {
+        ObserverSubscriberState.Failed when result.FailedAt.IsActualValue && result.FailedPartition is not null => result.FailedAt.Value,
+        ObserverSubscriberState.Failed => FailedDelivery.Position(lastHandled, events).Value,
+        ObserverSubscriberState.Disconnected => events[0].Context.SequenceNumber.Value,
+        _ => lastHandled.IsActualValue ? lastHandled.Value : ulong.MaxValue
+    };
+
     async Task<(JobStepResult? Result, EventSequenceNumber LastSuccessfullyHandledEventSequenceNumber)> HandlePartitionPage(
         HandleEventsForObserverState currentState,
         AppendedEvent[] events,
@@ -49,8 +57,9 @@ public partial class HandleEventsForObserver
             return (null, lastSuccessfullyHandledEventSequenceNumber);
         }
 
-        // Partitions that failed settle first, so every parked partition is durable before the checkpoint moves past its events,
-        // and the ones that succeeded settle in sequence order so the checkpoint only ever moves forward.
+        // Partitions that failed or were disconnected settle first, in the order of the event they stopped at. A partition only
+        // handled events before the one it stopped at, so each one is recorded before the checkpoint moves past that event.
+        // A disconnected partition ends the step, so nothing after it moves the checkpoint. The ones that succeeded settle last.
         var settled = page.Batches
             .Select(batch => (Batch: batch, Result: page.Result.Results.TryGetValue(batch.Partition, out var result)
                 ? result
@@ -59,7 +68,7 @@ public partial class HandleEventsForObserver
                 ? FailedDelivery.LastHandled(_.Result.LastSuccessfulObservation, [.. _.Batch.Events])
                 : _.Result.LastSuccessfulObservation))
             .OrderBy(_ => _.Result.State == ObserverSubscriberState.Ok ? 1 : 0)
-            .ThenBy(_ => _.LastHandled.IsActualValue ? _.LastHandled.Value : ulong.MaxValue)
+            .ThenBy(_ => GetSettlingPosition(_.Result, _.LastHandled, [.. _.Batch.Events]))
             .ToList();
 
         foreach (var (batch, result, _) in settled)
