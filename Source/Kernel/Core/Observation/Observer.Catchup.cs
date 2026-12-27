@@ -201,12 +201,25 @@ public partial class Observer
         logger.PartitionCaughtUp(partition, lastHandledEventSequenceNumber);
         ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
         ReleaseCatchUpHold(partition);
-        HandleNewLastHandledEventForPartition(partition, lastHandledEventSequenceNumber);
+        var start = ownershipEpoch is null ? null : TakePartitionReadStart(partition, _ => _.CatchUpEpoch == ownershipEpoch);
+        RecordPartitionResult(partition, lastHandledEventSequenceNumber, start);
         var through = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         CompleteHeldBackDelivery(partition, through);
+
+        // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
+        var heldBeforeReading = IsHeldByCatchUp(partition);
+        await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
+        if (IsRetired || _removed) return;
+        if ((!heldBeforeReading && IsHeldByCatchUp(partition)) || State.ReplayingPartitions.Contains(partition))
+        {
+            await WriteStateAsync();
+            return;
+        }
+
         if (!await DrainCatchUpPartitionReplay(partition, through.IsActualValue ? through.Next() : EventSequenceNumber.First))
         {
             await WriteStateAsync();
+            if (IsRetired || _removed) return;
 
             // A catch-up from the first event that read nothing has no position to report, but an event may have been held back while it ran.
             await StartCatchupJobIfNeeded(partition, through, fromStartWhenNothingRead: true);
@@ -963,6 +976,7 @@ public partial class Observer
             return;
         }
 
+        ForgetPartitionProgress(partition);
         logger.StartingCatchUpForPartition(partition, nextEventSequenceNumber);
         Skips.JobStarted(partition);
 
@@ -970,6 +984,7 @@ public partial class Observer
         using var start = BeginPartitionJobStart();
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionCatchUp, nextEventSequenceNumber);
         if (PartitionJobStartAbandoned()) return;
+        RememberPartitionReadStart(partition, ReadStart(nextEventSequenceNumber, ReaderScope) with { CatchUpEpoch = epochs[partition] });
         await _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
             new(_observerKey, Definition.Type, partition, nextEventSequenceNumber, Definition.EventTypes) { ReaderScope = ReaderScope, OwnershipEpoch = epochs[partition] });
     }

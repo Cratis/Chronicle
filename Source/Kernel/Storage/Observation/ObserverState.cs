@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Immutable;
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
@@ -231,4 +233,12 @@ public record ObserverState(
         get => HandledEventCountPerEventType;
         set => HandledEventCountPerEventType = value;
     }
+
+    /// <summary>
+    /// Gets the first event a live page has not settled yet, or null for none. It limits the next position that is stored and is never stored itself.
+    /// </summary>
+    [field: NonSerialized]
+    [IgnoreDataMember]
+    [JsonIgnore]
+    internal EventSequenceNumber? PageWriteLimit { get; init; }
 }
