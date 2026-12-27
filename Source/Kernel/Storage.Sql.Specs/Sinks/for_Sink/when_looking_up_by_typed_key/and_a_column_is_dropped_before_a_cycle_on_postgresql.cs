@@ -15,7 +15,7 @@ public class and_a_column_is_dropped_before_a_cycle_on_postgresql(PostgreSqlFixt
         await Apply(At(Winter), 1, Set("joinId", "G"));
         await Execute("ALTER TABLE time_keys DROP COLUMN amount");
 
-        await Apply(At(Summer), 2, Join("count", 5), Set("amount", 12.5m));
+        await Apply(At(Summer), 2, Join("count", 5) with { HasKeyedFrom = true }, Set("amount", 12.5m));
 
         (await Read(At(Winter), "count")).ShouldEqual(5);
         (await Read(At(Summer), "amount")).ShouldEqual(12.5m);
