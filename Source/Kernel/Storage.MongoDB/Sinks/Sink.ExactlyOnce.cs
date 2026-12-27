@@ -66,17 +66,27 @@ public partial class Sink
         var collection = Collection;
         using var session = await collection.Database.Client.StartSessionAsync();
         await EnsureLedgerIndexed(ledger);
-        var applied = await session.WithTransactionAsync(
-            async (transaction, _) => await ExactlyOnceApplication.ApplyOnce(
-                ledger.In(transaction, readModel.Identifier),
-                partition,
-                eventSequenceNumber,
-                () => collection.UpdateOneAsync(
-                    transaction,
-                    write.Filter,
-                    write.Converted.UpdateDefinition,
-                    new UpdateOptions { IsUpsert = write.IsUpsert, ArrayFilters = write.Converted.ArrayFilters })),
-            _exactlyOnceTransaction);
+        bool applied;
+        try
+        {
+            applied = await session.WithTransactionAsync(
+                async (transaction, _) => await ExactlyOnceApplication.ApplyOnce(
+                    ledger.In(transaction, readModel.Identifier),
+                    partition,
+                    eventSequenceNumber,
+                    () => collection.UpdateOneAsync(
+                        transaction,
+                        write.Filter,
+                        write.Converted.UpdateDefinition,
+                        options.TimeMode.Apply(new UpdateOptions { IsUpsert = write.IsUpsert, ArrayFilters = write.Converted.ArrayFilters }))),
+                _exactlyOnceTransaction);
+        }
+        catch (Exception exception) when (TimeFormatRefusal.IsRefusal(exception))
+        {
+            // This write does not go through ISinkWrites, which is where refusals are otherwise observed.
+            TimeModes?.Forget();
+            throw;
+        }
 
         // The document is read back from the collection from now on: nothing this window cached describes it any more.
         writes.AfterCommit(() => EvictBulkState(key, options.TimeMode));
