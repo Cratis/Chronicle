@@ -598,7 +598,7 @@ public partial class ReplayObserver(
     bool OwnsCancelledReplay(ObserverState state)
     {
         if (state.ObserverWideClaim is not { Holder: ClaimHolderKind.ObserverReplay } claim) return false;
-        if (claim.Job is { } job && job != JobId) return false;
+        if (claim.Job is { } job && job != JobId.NotSet && job != JobId) return false;
 
         return Request.OwnershipEpoch is ulong epoch ? claim.Epoch.Value == epoch : claim.Job == JobId;
     }

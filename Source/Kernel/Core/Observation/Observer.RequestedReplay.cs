@@ -65,19 +65,26 @@ public partial class Observer
     }
 
     /// <summary>
-    /// Gets whether a replay job without an ownership epoch is older than a requested replay that has not started yet.
+    /// Gets whether a replay job was not started for the requested replay that is waiting for its job.
     /// </summary>
     /// <param name="request">The request of the job.</param>
-    /// <returns>True when resuming the job would skip the events before its checkpoint; false otherwise.</returns>
+    /// <returns>True when continuing the job would skip the events before its checkpoint; false otherwise.</returns>
+    internal bool PredatesRequestedReplay(ReplayObserverRequest request) => ObserverJobScope.PredatesRequestedReplay(request, State);
+
+    /// <summary>
+    /// Records the job of the requested replay that was waiting for one; does nothing when none was.
+    /// </summary>
+    /// <param name="job">The <see cref="JobId"/> of the job that runs the replay.</param>
     /// <remarks>
-    /// A requested replay is stored as a claim that names no job by <see cref="JobId.NotSet"/>, so this also holds after a
-    /// reactivation. Any other replay claim leaves the job out, and starting the requested replay replaces the claim.
+    /// Persisted by the write that ends the entry into replay. If that write is lost, the job is found again by its epoch.
     /// </remarks>
-    internal bool PredatesRequestedReplay(ReplayObserverRequest request) =>
-        request.OwnershipEpoch is null &&
-        State.IsReplaying &&
-        State.ObserverWideClaim is { Holder: ClaimHolderKind.ObserverReplay } claim &&
-        claim.Job == JobId.NotSet;
+    internal void RequestedReplayRunsAs(JobId job)
+    {
+        if (_shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverReplay } claim && claim.Job == JobId.NotSet)
+        {
+            AttachObserverWideJob(claim.Epoch.Value, job);
+        }
+    }
 
     async Task<bool> StoreWaitingReplay()
     {

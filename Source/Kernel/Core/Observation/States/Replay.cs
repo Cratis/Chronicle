@@ -98,6 +98,8 @@ public class Replay(
             return state;
         }
 
+        if (LastStartedJobId != JobId.NotSet) (StateMachine as Observer)?.RequestedReplayRunsAs(LastStartedJobId);
+
         if (_skippedReplayJob && _startedReplayJob && LastStartedJobId != JobId.NotSet)
         {
             await RemoveSkippedReplayJobs();
@@ -117,9 +119,9 @@ public class Replay(
         };
     }
 
-    bool SkipsForRequestedReplay(Observer? observer, IObserverJobRequest request)
+    bool SkipsForRequestedReplay(Observer? observer, ReplayObserverRequest request)
     {
-        var skips = request is ReplayObserverRequest replay && observer?.PredatesRequestedReplay(replay) == true;
+        var skips = observer?.PredatesRequestedReplay(request) == true;
         _skippedReplayJob |= skips;
         return skips;
     }
@@ -189,7 +191,7 @@ public class Replay(
         var replayJobId = await jobsManager.StartOrResumeObserverJobReportingDrops<IReplayObserver, ReplayObserverRequest>(
             logger,
             () => request,
-            requestPredicate: changeId is null ? null : replay => replay.DefinitionChangeId == changeId,
+            requestPredicate: replay => (changeId is null || replay.DefinitionChangeId == changeId) && !SkipsForRequestedReplay(observer, replay),
             () =>
             {
                 FoundReplayForDefinitionChange = changeId is not null;
@@ -217,7 +219,7 @@ public class Replay(
             0,
             null,
             stampBeforeStart,
-            claims is null ? null : replay => claims.IsObsolete(replay) || SkipsForRequestedReplay(observer, replay));
+            claims is null ? null : claims.IsObsolete);
         if (coveredStarts is not null) observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
         return replayJobId;
     }
