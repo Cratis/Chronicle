@@ -46,7 +46,7 @@ internal sealed class ConstraintIndexCatchUpKeys
     {
         var scope = definition.Scope.BuildScopeKey(context.EventSourceType, context.EventStreamType, context.EventStreamId);
         if (definition.RemovedWith.Contains(context.EventTypeId)) IncludeRemoval(definition, context, scope);
-        else if (definition.SupportsEventType(context.EventTypeId)) IncludeClaim(definition, context, scope);
+        else if (definition.SupportsEventType(context.EventTypeId) && !StoredConstraintEventContent.CannotClaim(definition, context)) IncludeClaim(definition, context, scope);
     }
 
     /// <summary>

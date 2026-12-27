@@ -24,29 +24,33 @@ namespace Cratis.Chronicle.Events.Constraints;
 public class StoredConstraintEventContent(EventStoreName eventStore, EventStoreNamespaceName @namespace, IEventTypesStorage eventTypes, IJsonSchemaMetadataManager metadata, IExpandoObjectConverter converter, IEventTypeSchemaCache schemaCache)
 {
     /// <summary>
-    /// Identifies erased subject inputs that cannot produce a readable claim.
+    /// Identifies blanked or empty inputs that cannot produce a claim.
     /// </summary>
     /// <param name="definition">The unique declaration.</param>
     /// <param name="context">The released event context.</param>
     /// <returns>Whether reindexing and replay should skip the claim.</returns>
-    public static bool IsErased(UniqueConstraintDefinition definition, ConstraintValidationContext context) =>
+    internal static bool CannotClaim(UniqueConstraintDefinition definition, ConstraintValidationContext context) =>
         definition.SupportsEventType(context.EventTypeId) && !definition.RemovedWith.Contains(context.EventTypeId) &&
-        definition.GetPropertiesAndValues(context).Any(property => string.IsNullOrEmpty(property.Value));
+        (ClaimWasBlanked(definition, context) || definition.GetPropertiesAndValues(context).Any(property => string.IsNullOrEmpty(property.Value)));
+
+    internal static bool ClaimWasBlanked(UniqueConstraintDefinition definition, ConstraintValidationContext context) =>
+        context.BlankedPaths.Count > 0 && definition.EventDefinitions
+            .Single(item => item.EventTypeId == context.EventTypeId).Properties.Any(context.WasBlanked);
 
     /// <summary>
     /// Releases personal data before constraint hashing.
     /// </summary>
     /// <param name="event">The stored event.</param>
     /// <param name="cancellationToken">The read deadline.</param>
-    /// <returns>The released content, or the original content when no metadata applies.</returns>
-    public async Task<ExpandoObject> Release(AppendedEvent @event, CancellationToken cancellationToken = default)
+    /// <returns>The released content and blanked paths, or the original content when no metadata applies.</returns>
+    public async Task<(ExpandoObject Content, IReadOnlyList<string> BlankedPaths)> Release(AppendedEvent @event, CancellationToken cancellationToken = default)
     {
         var schema = await SchemaFor(@event, cancellationToken);
-        if (schema?.HasSchemaMetadata() != true) return @event.Content;
+        if (schema?.HasSchemaMetadata() != true) return (@event.Content, []);
         var identifier = @event.Context.Subject.IsSet ? @event.Context.Subject.Value : @event.Context.EventSourceId.Value;
         var json = converter.ToJsonObject(@event.Content, schema);
-        var released = await metadata.Release(eventStore, @namespace, schema, identifier, json).WaitAsync(cancellationToken);
-        return converter.ToExpandoObject(released, schema);
+        var (released, blanked) = await metadata.ReleaseReportingBlankedPaths(eventStore, @namespace, schema, identifier, json).WaitAsync(cancellationToken);
+        return (converter.ToExpandoObject(released, schema), blanked);
     }
 
     /// <summary>

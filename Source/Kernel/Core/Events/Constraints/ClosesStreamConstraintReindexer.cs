@@ -78,7 +78,8 @@ internal sealed class ClosesStreamConstraintReindexer(IClosedStreamsConstraintSt
     /// <param name="plaintext">The compliance-released payload.</param>
     /// <exception cref="InvalidClosingStreamScope">A non-redacted transition has invalid scope values.</exception>
     /// <exception cref="RedactedClosingEventTypeUnavailable">A redacted event lacks its original type.</exception>
-    internal void Include(AppendedEvent @event, ExpandoObject plaintext)
+    /// <param name="blanked">The paths where release blanked unavailable values.</param>
+    internal void Include(AppendedEvent @event, ExpandoObject plaintext, IReadOnlyList<string>? blanked = null)
     {
         if (_rebuilds.Count == 0) return;
         var redacted = @event.Context.EventType.Id == GlobalEventTypes.Redaction;
@@ -105,6 +106,7 @@ internal sealed class ClosesStreamConstraintReindexer(IClosedStreamsConstraintSt
             }
 
             var context = new ConstraintValidationContext([], @event.Context.EventSourceId, eventType, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId);
+            context.BlankedPaths = blanked ?? [];
             if (!rebuild.Definition.TryResolveScope(context, out var scope)) throw new InvalidClosingStreamScope(rebuild.Definition.Name);
             var existing = snapshot.FirstOrDefault(closure => closure.Scope == scope);
             var closureTime = existing?.ClosedAt ?? (redacted ? OriginalOccurred(@event) : @event.Context.Occurred);

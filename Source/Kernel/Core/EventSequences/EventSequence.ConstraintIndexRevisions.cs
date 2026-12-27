@@ -59,8 +59,9 @@ public partial class EventSequence
 
         // Only entries stamped at exactly this position can belong to the old content; anything else was claimed by
         // another event and must be left alone.
-        var plaintext = await CatchUpContent().Release(@event);
+        var (plaintext, blanked) = await CatchUpContent().Release(@event);
         var context = new ConstraintValidationContext([], @event.Context.EventSourceId, type, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId);
+        context.BlankedPaths = blanked;
         foreach (var definition in affected)
         {
             if (definition is UniqueConstraintDefinition { Mode: UniqueConstraintMode.PerValue } unique) await ReleaseRevisedClaim(unique, context, position);
@@ -71,6 +72,7 @@ public partial class EventSequence
     async Task ReleaseRevisedClaim(UniqueConstraintDefinition definition, ConstraintValidationContext context, EventSequenceNumber position)
     {
         if (!definition.SupportsEventType(context.EventTypeId) || definition.RemovedWith.Contains(context.EventTypeId)) return;
+        if (StoredConstraintEventContent.ClaimWasBlanked(definition, context)) return;
         var values = definition.GetPropertiesAndValues(context).ToArray();
         if (values.Length == 0) return;
         var claims = storage.GetEventStore(_eventSequenceKey.EventStore).GetNamespace(_eventSequenceKey.Namespace).GetUniqueConstraintsStorage(_eventSequenceId);

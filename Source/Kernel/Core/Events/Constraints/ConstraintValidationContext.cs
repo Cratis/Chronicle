@@ -65,6 +65,10 @@ public record ConstraintValidationContext
     /// </summary>
     public ExpandoObject Content { get; }
 
+    internal IReadOnlyList<string> BlankedPaths { get; set; } = [];
+
+    internal bool WasBlanked(string property) => BlankedPaths.Any(path => V2.ErasedComponentPaths.Overlaps(property, path));
+
     /// <summary>
     /// Gets the <see cref="EventSourceType"/> of the event being validated.
     /// </summary>

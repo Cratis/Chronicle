@@ -182,8 +182,8 @@ public partial class EventSequence
     {
         try
         {
-            var plaintext = await content.Release(@event, cancellationToken);
-            return new([], @event.Context.EventSourceId, @event.Context.EventType.Id, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId);
+            var (plaintext, blanked) = await content.Release(@event, cancellationToken);
+            return new([], @event.Context.EventSourceId, @event.Context.EventType.Id, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId) { BlankedPaths = blanked };
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {

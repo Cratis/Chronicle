@@ -19,7 +19,9 @@ internal static class ErasedComponentPaths
     /// <returns>Whether claiming or removing this tuple must be skipped.</returns>
     internal static bool Affects(UniqueConstraintEventDefinition definition, IReadOnlyDictionary<string, ProtectedValueReleaseStatus> statuses) =>
         statuses.Any(status => status.Value == ProtectedValueReleaseStatus.Erased &&
-            definition.Properties.Any(property => IsWithin(property, status.Key) || IsWithin(status.Key, property)));
+            definition.Properties.Any(property => Overlaps(property, status.Key)));
+
+    internal static bool Overlaps(string path, string boundary) => IsWithin(path, boundary) || IsWithin(boundary, path);
 
     static bool IsWithin(string path, string boundary) =>
         path.Equals(boundary, StringComparison.OrdinalIgnoreCase) ||

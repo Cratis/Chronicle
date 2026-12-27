@@ -51,7 +51,8 @@ public class and_history_contains_erased_claims : given.a_closing_constraint_rei
         var replay = new ConstraintIndexReplay(_eventsStorage, replayed, _closures,
             new StoredConstraintEventContent("store", "ns", _eventTypes, _metadata, _converter, _schemaCache),
             NullLogger<ConstraintIndexReplay>.Instance, [new(unique, EventSequenceNumber.First)], new(3));
-        await replay.Continue();
+        var outcome = await replay.Continue();
+        outcome.IsCompleted.ShouldBeTrue();
         await Verify(replayed);
 
         async Task Verify(UniqueConstraintsStorage rows)
@@ -78,8 +79,8 @@ public class and_history_contains_erased_claims : given.a_closing_constraint_rei
         _eventTypes.Configure().GetFor(eventType, Arg.Any<EventTypeGeneration?>()).Returns(new EventTypeSchema(new(eventType, 1), EventTypeOwner.Client, EventTypeSource.Code, schema));
         _converter.ToJsonObject(Arg.Any<ExpandoObject>(), schema).Returns(call => _expando.ToJsonObject(call.Arg<ExpandoObject>(), schema));
         _converter.ToExpandoObject(Arg.Any<JsonObject>(), schema).Returns(call => _expando.ToExpandoObject(call.Arg<JsonObject>(), schema));
-        _metadata.Release("store", "ns", schema, Arg.Any<string>(), Arg.Any<JsonObject>())
-            .Returns(call => _protection.Manager.Release("store", "ns", schema, call.Arg<string>(), call.Arg<JsonObject>()));
+        _metadata.ReleaseReportingBlankedPaths("store", "ns", schema, Arg.Any<string>(), Arg.Any<JsonObject>())
+            .Returns(call => _protection.Manager.ReleaseReportingBlankedPaths("store", "ns", schema, call.Arg<string>(), call.Arg<JsonObject>()));
         return schema;
     }
 
