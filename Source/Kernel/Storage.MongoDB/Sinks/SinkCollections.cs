@@ -84,6 +84,9 @@ public class SinkCollections(
     /// <summary>Gets the format containers this sink creates hold times of day in. Dates unless set.</summary>
     internal TimeOfDayFormat RequestedFormat { get; init; }
 
+    /// <summary>Gets what to also forget when the known formats are forgotten. Nothing unless set.</summary>
+    internal Action FormatForgotten { get; init; } = static () => { };
+
     /// <summary>Gets the format of the container currently routed to, or null if it has to be resolved.</summary>
     internal TimeOfDayFormat? KnownFormat
     {
@@ -252,6 +255,8 @@ public class SinkCollections(
             _replayFormat = null;
             _formatVersion++;
         }
+
+        FormatForgotten();
     }
 
     /// <summary>Clears the admitted shadow when beginning a fresh replay.</summary>
