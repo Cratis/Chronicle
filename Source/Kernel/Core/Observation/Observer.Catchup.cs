@@ -528,6 +528,8 @@ public partial class Observer
     {
         var skipRound = _catchUpSkipRound;
         var registrationVersion = _catchUpRegistrationVersion;
+        if (await AdoptReplayWhoseStartWasNotConfirmed()) return null;
+
         var releasable = await PartitionHoldsReleasableAfterCatchUp();
         var releasableClaims = releasable.ToDictionary(partition => partition, partition => _shadowClaims.ClaimFor(partition));
         var claim = _shadowClaims.ObserverWide;
@@ -680,6 +682,48 @@ public partial class Observer
         IsCatchUpEnded() || IsOwnedByObserverReplay() || registrationVersion != _catchUpRegistrationVersion ||
         (_registeredCatchUpJob != JobId.NotSet && _registeredCatchUpJob != jobId) ||
         IgnoresStaleRelease(ClaimHolderKind.ObserverCatchUp, null, null, jobId);
+
+    /// <summary>
+    /// Lets a replay own every event when its start threw although its job was created, for example because the answer was lost.
+    /// </summary>
+    /// <returns>True if the replay owns the observer, so that a concluded catch-up has nothing left to settle.</returns>
+    /// <remarks>
+    /// Settling beside that job would deliver events twice, and leaving the replay state would release the claim it runs under.
+    /// Once the observer is recorded as replaying, the watchdog starts the replay again if its job is gone. That also makes it
+    /// safe to assume the job exists when the jobs can not be looked up: the replay was asked for.
+    /// </remarks>
+    async Task<bool> AdoptReplayWhoseStartWasNotConfirmed()
+    {
+        if (!IsUnconfirmedReplay() || _shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverReplay } claim) return false;
+
+        var exists = true;
+        try
+        {
+            var lookup = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetOutstandingJobsOf<IReplayObserver>();
+            if (lookup.TryGetResult(out var jobs))
+            {
+                exists = jobs.Any(job =>
+                    job.Request is ReplayObserverRequest request &&
+                    request.ObserverKey == _observerKey &&
+                    request.OwnershipEpoch == claim.Epoch.Value);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.UnconfirmedReplayLookupFailed(_observerKey, exception);
+        }
+
+        // The replay may have completed, or other work may have taken over, while the jobs were looked up.
+        if (!exists || !IsUnconfirmedReplay() || claim != _shadowClaims.ObserverWide) return false;
+
+        logger.AdoptingUnconfirmedReplay(_observerKey);
+        ClearCatchUpSkips();
+        State = State with { IsReplaying = true };
+        await WriteStateAsync();
+        return true;
+    }
+
+    bool IsUnconfirmedReplay() => State.RunningState == ObserverRunningState.Replaying && !IsOwnedByObserverReplay();
 
     async Task RestartIncompleteCatchUp(bool routeToObserving)
     {

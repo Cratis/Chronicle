@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Clients;
@@ -88,6 +89,41 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
         _receivedByHealthyClient.ShouldEqual(new EventSequenceNumber[] { 11UL });
         IsFailed(other_partition).ShouldBeFalse();
         _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task should_leave_everything_to_a_replay_whose_job_was_created_although_its_start_failed(bool everyStepCompleted, bool lookupFails)
+    {
+        await ReplayWhoseAnswerIsLost();
+        if (lookupFails)
+        {
+            _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(Task.FromException<Catch<IImmutableList<JobState>>>(new InvalidOperationException("Jobs can not be looked up")));
+        }
+
+        await _observer.CaughtUp(_job, 12UL, everyStepCompleted ? 12UL : EventSequenceNumber.Unavailable);
+
+        StartedRequests<CatchUpObserverPartitionRequest>().ShouldBeEmpty();
+        _stateStorage.State.NextEventSequenceNumber.ShouldEqual(new EventSequenceNumber(10));
+        _stateStorage.State.IsReplaying.ShouldBeTrue();
+        _stateStorage.State.ObserverWideClaim!.Holder.ShouldEqual(ClaimHolderKind.ObserverReplay);
+    }
+
+    [Fact]
+    public async Task should_start_the_replay_again_when_the_job_it_was_left_to_is_gone()
+    {
+        await ReplayWhoseAnswerIsLost();
+        await _observer.CaughtUp(_job, 12UL, EventSequenceNumber.Unavailable);
+        HasOutstandingJobs();
+        _jobsManager.ClearReceivedCalls();
+        AllowReplay();
+
+        await _observer.RunWatchdogAsync();
+
+        StartedRequests<ReplayObserverRequest>().Length.ShouldEqual(1);
+        _stateStorage.State.IsReplaying.ShouldBeTrue();
     }
 
     [Fact]
@@ -227,6 +263,22 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
         await _silo.TimerRegistry.FireAllAsync();
         started.Concat(StartedRequests<RetryFailedPartitionRequest>().Select(request => request.Key)).ToHashSet()
             .SetEquals(incomplete.Select(item => item.Partition)).ShouldBeTrue();
+    }
+
+    async Task ReplayWhoseAnswerIsLost()
+    {
+        _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(Incomplete(new IncompletePartition(partition, 10UL, 10UL)));
+        _jobsManager.Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>())
+            .Returns(Task.FromException<Result<JobId, StartJobError>>(new TimeoutException("The answer was lost")));
+        var error = await Cratis.Specifications.Catch.Exception(_observer.Replay);
+        error.ShouldNotBeNull();
+        HasOutstandingJobs(new JobState
+        {
+            Id = JobId.New(),
+            Status = JobStatus.Running,
+            Created = DateTimeOffset.UtcNow,
+            Request = StartedRequests<ReplayObserverRequest>().Single()
+        });
     }
 
     Task Subscribe() => _observer.Subscribe<IObserverSubscriber>(ObserverType.Reactor, subscription.EventTypes, SiloAddress.Zero,
