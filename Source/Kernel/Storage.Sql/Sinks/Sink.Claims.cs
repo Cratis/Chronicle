@@ -61,8 +61,8 @@ public partial class Sink
         }
         catch (Exception exception) when (exception is DbException or DbUpdateException or RetryLimitExceededException)
         {
-            // Provider failures (notably constraint violations) can include key values in the message and inner exception.
-            throw new SinkClaimTransactionFailed(exception);
+            _ = exception;
+            throw;
         }
 
         if (outcome == DirectWriteOutcome.ClaimedWritten)

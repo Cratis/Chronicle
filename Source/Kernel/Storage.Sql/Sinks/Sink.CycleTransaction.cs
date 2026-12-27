@@ -192,7 +192,17 @@ public partial class Sink
             {
                 try
                 {
-                    Task Operation() => RunCycleAttempt(context, state, body);
+                    async Task Operation()
+                    {
+                        try
+                        {
+                            await RunCycleAttempt(context, state, body);
+                        }
+                        catch (Exception exception) when (repairClaims is not null && StorageWriteConflicts.IsTransactionConflict(exception))
+                        {
+                            throw new SinkClaimTransactionFailed(exception);
+                        }
+                    }
 
                     // The receipt probe is the first statement of every retry, inside its transaction.
                     static Task<bool> Verify() => Task.FromResult(false);
