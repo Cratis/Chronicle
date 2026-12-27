@@ -1,0 +1,50 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Cratis.Chronicle.ProtectedValues;
+
+namespace Cratis.Chronicle.Schemas;
+
+/// <summary>
+/// Reads released identifiers, dates, times and locations that an earlier version protected as quoted JSON text.
+/// </summary>
+internal static class ReleasedFormattedText
+{
+    /// <summary>
+    /// Removes the JSON quotes from a released value whose format can never contain them.
+    /// </summary>
+    /// <param name="released">The released value.</param>
+    /// <param name="schema">The schema of the protected value.</param>
+    /// <returns>The plain text, or the same value when there is nothing to remove.</returns>
+    /// <remarks>Free text is never changed, because its quotes can belong to the person's own value.</remarks>
+    internal static JsonNode WithoutQuotes(JsonNode released, JsonSchema schema)
+    {
+        if (released is not JsonValue scalar || !scalar.TryGetValue<string>(out var text) ||
+            text.Length < 2 || text[0] != '"' || text[^1] != '"' || !CanNotContainQuotes(schema))
+        {
+            return released;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonValue parsed || !parsed.TryGetValue<string>(out var plain))
+            {
+                return released;
+            }
+
+            JsonNode restored = JsonValue.Create(plain);
+            return AuthenticatedProtectedValue.HasKind(released) ? AuthenticatedProtectedValue.WithKind(restored) : restored;
+        }
+        catch (JsonException)
+        {
+            // The parser's message can contain the released value, so it is neither logged nor passed on.
+            return released;
+        }
+    }
+
+    static bool CanNotContainQuotes(JsonSchema schema) =>
+        (schema.Format ?? schema.ActualTypeSchema.Format)?.TrimEnd('?').ToLowerInvariant() is
+            "guid" or "uuid" or "date-time" or "date-time-offset" or "date" or "time" or "duration" or "uri";
+}
