@@ -60,24 +60,11 @@ public class a_subscriber_with_events : Specification
         _encryptionKeyStorage.HasFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>()).Returns(true);
         _silo.AddService(_encryptionKeyStorage);
 
-        _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.AppendForwardedFromSubscription(
-            Arg.Any<EventToAppend>(),
-            Arg.Any<IdempotencyKey>(),
-            Arg.Any<CorrelationId>(),
-            Arg.Any<IEnumerable<Causation>>(),
-            Arg.Any<Concepts.Identities.Identity>(),
-            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>()).Returns(call => _appendResultFor(call.Arg<EventToAppend>(), call.Arg<IdempotencyKey>(), call.Arg<CorrelationId>()));
-        _inboxSequence.AppendForwardedBatchFromSubscription(
-            Arg.Any<IEnumerable<EventToAppend>>(),
-            Arg.Any<IReadOnlyList<IdempotencyKey>>(),
-            Arg.Any<CorrelationId>(),
-            Arg.Any<IEnumerable<Causation>>(),
-            Arg.Any<Concepts.Identities.Identity>()).Returns(call => _appendManyResultFor(call.Arg<IReadOnlyList<IdempotencyKey>>(), call.Arg<CorrelationId>()));
+        _inboxSequence = CreateInbox();
         _silo.AddProbe<IEventSequence>(identity =>
         {
             _inboxKey = identity.ToString();
-            return _inboxSequence;
+            return InboxFor(_inboxKey);
         });
 
         var subscriberKey = new ObserverSubscriberKey(
@@ -89,6 +76,27 @@ public class a_subscriber_with_events : Specification
             "127.0.0.1:11111@1");
         _subscriber = await _silo.CreateGrainAsync<EventStoreSubscriptionObserverSubscriber>(subscriberKey.ToString());
         _events = [CreateEvent(42UL, "event-type-1"), CreateEvent(43UL, "event-type-2"), CreateEvent(44UL, "event-type-3")];
+    }
+
+    protected virtual IEventSequence InboxFor(string key) => _inboxSequence;
+
+    protected IEventSequence CreateInbox()
+    {
+        var inbox = Substitute.For<IEventSequence>();
+        inbox.AppendForwardedFromSubscription(
+            Arg.Any<EventToAppend>(),
+            Arg.Any<IdempotencyKey>(),
+            Arg.Any<CorrelationId>(),
+            Arg.Any<IEnumerable<Causation>>(),
+            Arg.Any<Concepts.Identities.Identity>(),
+            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>()).Returns(call => _appendResultFor(call.Arg<EventToAppend>(), call.Arg<IdempotencyKey>(), call.Arg<CorrelationId>()));
+        inbox.AppendForwardedBatchFromSubscription(
+            Arg.Any<IEnumerable<EventToAppend>>(),
+            Arg.Any<IReadOnlyList<IdempotencyKey>>(),
+            Arg.Any<CorrelationId>(),
+            Arg.Any<IEnumerable<Causation>>(),
+            Arg.Any<Concepts.Identities.Identity>()).Returns(call => _appendManyResultFor(call.Arg<IReadOnlyList<IdempotencyKey>>(), call.Arg<CorrelationId>()));
+        return inbox;
     }
 
     protected virtual IEventGenerationRelease CreateGenerationRelease() => Substitute.For<IEventGenerationRelease>();
