@@ -14,10 +14,23 @@ public class and_a_write_from_an_earlier_batch_fails : given.a_performing_job_st
         _eventCursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(42)]);
         _observerSubscriber
             .OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
-            .Returns(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "boom") with { FailedPartition = (Key)"some-partition", FailedAt = 40UL });
+            .Returns(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "refused") with
+            {
+                FailedPartition = (Key)"some-partition",
+                FailedAt = 40UL,
+                IsRefusalOnly = true
+            });
     }
 
     async Task Because() => await _jobStep.InvokePerformStep(_performState);
 
-    [Fact] void should_report_the_failure_at_the_event_whose_write_failed() => _observer.Received(1).PartitionFailed((Key)"some-partition", (EventSequenceNumber)40UL, Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling);
+    [Fact] async Task should_report_the_refusal_at_the_event_whose_write_failed() => await _observer.Received(1).PartitionFailed(
+        (Key)"some-partition",
+        (EventSequenceNumber)40UL,
+        Arg.Any<IEnumerable<string>>(),
+        Arg.Any<string>(),
+        FailureKind.Handling,
+        null,
+        null,
+        Arg.Is<PartitionFailureContext>(context => context.IsRefusalOnly));
 }

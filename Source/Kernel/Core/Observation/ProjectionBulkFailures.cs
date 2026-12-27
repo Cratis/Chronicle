@@ -41,7 +41,7 @@ internal static class ProjectionBulkFailures
             if (failures.Length == 1)
             {
                 var failure = failures[0];
-                await observer.PartitionFailed(failure.EventSourceId, failure.EventSequenceNumber, [MessageFor(failure)], string.Empty, FailureKind.Handling)
+                await ReportPartitionFailure(observer, failure, MessageFor(failure))
                     .WaitAsync(cancellationToken);
             }
             else
@@ -56,6 +56,26 @@ internal static class ProjectionBulkFailures
             throw;
         }
     }
+
+    /// <summary>
+    /// Reports a sink failure as handling, carrying its refusal-only marker when set.
+    /// </summary>
+    /// <param name="observer">The observer to notify.</param>
+    /// <param name="failure">The failed partition from the sink.</param>
+    /// <param name="message">The failure message to record.</param>
+    /// <returns>Awaitable task.</returns>
+    internal static Task ReportPartitionFailure(IObserver observer, SinkFailedPartition failure, string message) =>
+        failure.IsRefusalOnly
+            ? observer.PartitionFailed(
+                failure.EventSourceId,
+                failure.EventSequenceNumber,
+                [message],
+                string.Empty,
+                FailureKind.Handling,
+                null,
+                null,
+                new PartitionFailureContext { IsRefusalOnly = true })
+            : observer.PartitionFailed(failure.EventSourceId, failure.EventSequenceNumber, [message], string.Empty, FailureKind.Handling);
 
     /// <summary>
     /// Describes a failed partition for its failure record, including the reason the sink gave when it gave one.

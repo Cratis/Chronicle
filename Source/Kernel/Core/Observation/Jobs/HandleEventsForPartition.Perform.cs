@@ -439,7 +439,8 @@ public partial class HandleEventsForPartition
             eventObserverResult.ExceptionStackTrace,
             FailureKind.Handling,
             eventObserverResult.FailurePolicy,
-            eventObserverResult.WebhookGone);
+            eventObserverResult.WebhookGone,
+            eventObserverResult.IsRefusalOnly);
         progress.LastAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, batch.HandledEvents);
 
         // Committing also tells whether the run was closed in the meantime, and a closed run must not report a failure. When the

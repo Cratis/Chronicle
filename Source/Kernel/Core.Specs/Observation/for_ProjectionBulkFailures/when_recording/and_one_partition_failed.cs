@@ -20,12 +20,13 @@ public class and_one_partition_failed : an_observer
 
     async Task Because()
     {
-        await ProjectionBulkFailures.Record(_grainFactory, new(_observerKey, ObserverType.Projection), [new("partition", 42UL) { Reason = "Duplicate key" }]);
+        await ProjectionBulkFailures.Record(_grainFactory, new(_observerKey, ObserverType.Projection), [new("partition", 42UL) { Reason = "Duplicate key", IsRefusalOnly = true }]);
         await ReportAlerts();
     }
 
     [Fact] void should_record_the_failed_partition() => _failedPartitionsState.Partitions.Single().Partition.ToString().ShouldEqual("partition");
     [Fact] void should_keep_the_failure_sequence_number() => _failedPartitionsState.Partitions.Single().LastAttempt.SequenceNumber.ShouldEqual((EventSequenceNumber)42UL);
     [Fact] void should_keep_the_sink_reason() => _failedPartitionsState.Partitions.Single().LastAttempt.Messages.Single().ShouldContain("Duplicate key");
+    [Fact] void should_not_charge_the_partition_for_the_refusal() => _failedPartitionsState.Partitions.Single().AttemptsInCurrentBudget.ShouldEqual(0);
     [Fact] async Task should_report_one_alert_snapshot() => await _observerAlerts.Received(1).Reconcile(Arg.Is<ObserverAlertSnapshot>(snapshot => snapshot.FailedPartitions.Count == 1 && snapshot.FailedPartitions.Single().FailureKind == FailureKind.Handling));
 }

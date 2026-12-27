@@ -131,7 +131,12 @@ public partial class ReducerObserverSubscriber(
 
         // No event in the failed delivery is marked handled, so retry from its start or an earlier failure.
         var first = batch.Count > 0 ? batch[0].Context.SequenceNumber : EventSequenceNumber.Unavailable;
-        return result with { FailedPartition = partition, FailedAt = Math.Min(first.Value, failure.EventSequenceNumber.Value) };
+        return result with
+        {
+            FailedPartition = partition,
+            FailedAt = Math.Min(first.Value, failure.EventSequenceNumber.Value),
+            IsRefusalOnly = failure.IsRefusalOnly
+        };
     }
 
     ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
@@ -372,10 +377,20 @@ public partial class ReducerObserverSubscriber(
         bool IsOwnFailure(Storage.Sinks.FailedPartition failure) => Equals(failure.EventSourceId.Value, partition.Value);
         await RecordFailedPartitions([.. failed.FailedPartitions.Where(failure => !IsOwnFailure(failure))]);
 
-        var ownFailure = failed.FailedPartitions.Where(IsOwnFailure).MinBy(failure => failure.EventSequenceNumber.Value);
+        var ownFailures = failed.FailedPartitions.Where(IsOwnFailure).ToArray();
+        var ownFailure = ownFailures.MinBy(failure => failure.EventSequenceNumber.Value);
         if (ownFailure is null && result.IsCompleted)
         {
             return await result;
+        }
+
+        if (ownFailure is not null)
+        {
+            ownFailure = ownFailure with
+            {
+                IsRefusalOnly = ownFailures.All(failure => failure.IsRefusalOnly) &&
+                    result.IsCompletedSuccessfully && (await result).State == ObserverSubscriberState.Ok
+            };
         }
 
         return WithSinkFailurePosition(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, failed.Message), partition, batch, ownFailure);
@@ -396,12 +411,7 @@ public partial class ReducerObserverSubscriber(
         var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(_key.ObserverId, _key.EventStore, _key.Namespace, _key.EventSequenceId));
         foreach (var failure in failures)
         {
-            await observer.PartitionFailed(
-                failure.EventSourceId,
-                failure.EventSequenceNumber,
-                [ReducerSinkWriteFailed.MessageFor(failure)],
-                string.Empty,
-                FailureKind.Handling);
+            await ProjectionBulkFailures.ReportPartitionFailure(observer, failure, ReducerSinkWriteFailed.MessageFor(failure));
         }
     }
 

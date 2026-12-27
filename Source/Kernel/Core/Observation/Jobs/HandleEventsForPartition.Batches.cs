@@ -90,12 +90,14 @@ public partial class HandleEventsForPartition
     /// <param name="Kind">The kind of failure.</param>
     /// <param name="Policy">The delivery recovery policy.</param>
     /// <param name="WebhookGone">The lifecycle-scoped HTTP 410 report.</param>
+    /// <param name="IsRefusalOnly">Whether delivery was refused solely because another partition failed.</param>
     sealed record BatchFailure(
         string[] Messages,
         string StackTrace,
         FailureKind Kind,
         WebhookDeliveryFailurePolicy Policy = WebhookDeliveryFailurePolicy.Retry,
-        WebhookGoneDelivery? WebhookGone = null);
+        WebhookGoneDelivery? WebhookGone = null,
+        bool IsRefusalOnly = false);
 
     /// <summary>
     /// What came of applying one batch: carry on, stop with a result, or fail the batch.

@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Storage.Sinks;
 using FailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
 
@@ -12,8 +13,8 @@ public class and_a_buffered_write_before_it_failed : given.a_run_failing_at_its_
 {
     void Establish() => _cachedPipeline.FlushBulk().Returns(new BulkFlushResult(null,
     [
-        new FailedPartition(_otherPartition, 7UL),
-        new FailedPartition(_partition, 2UL) { Reason = "write rejected" }
+        new FailedPartition(_otherPartition, 7UL) { IsRefusalOnly = true },
+        new FailedPartition(_partition, 2UL) { Reason = "write refused", IsRefusalOnly = true }
     ]));
 
     Task Because() => Deliver();
@@ -21,7 +22,17 @@ public class and_a_buffered_write_before_it_failed : given.a_run_failing_at_its_
     [Fact] void should_fail_at_the_failed_write() => _result.FailedAt.ShouldEqual((EventSequenceNumber)2UL);
     [Fact] void should_name_the_partition() => _result.FailedPartition.ShouldEqual(_partition);
     [Fact] void should_only_count_events_before_the_failed_write() => _result.LastSuccessfulObservation.ShouldEqual((EventSequenceNumber)1UL);
-    [Fact] void should_report_the_failed_write() => _result.ExceptionMessages.ShouldContain($"Bulk operation failed for partition {_partition}: write rejected");
+    [Fact] void should_report_the_failed_write() => _result.ExceptionMessages.ShouldContain($"Bulk operation failed for partition {_partition}: write refused");
     [Fact] void should_keep_the_original_error() => _result.ExceptionMessages.ShouldContain("boom");
-    [Fact] async Task should_register_the_other_partitions_failure() => await _observer.Received(1).PartitionFailed(_otherPartition, (EventSequenceNumber)7UL, Arg.Any<IEnumerable<string>>(), string.Empty, FailureKind.Handling);
+    [Fact] void should_not_treat_the_handler_failure_as_a_refusal() => _result.IsRefusalOnly.ShouldBeFalse();
+
+    [Fact] async Task should_report_the_other_partition_as_refused() => await _observer.Received(1).PartitionFailed(
+        _otherPartition,
+        (EventSequenceNumber)7UL,
+        Arg.Any<IEnumerable<string>>(),
+        string.Empty,
+        FailureKind.Handling,
+        null,
+        null,
+        Arg.Is<PartitionFailureContext>(context => context.IsRefusalOnly));
 }

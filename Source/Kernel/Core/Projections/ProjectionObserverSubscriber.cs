@@ -291,13 +291,16 @@ public class ProjectionObserverSubscriber(
         return (advancesPastThrow ? result : writeFailure) with
         {
             ExceptionMessages = writeFailure.ExceptionMessages.Union(result.ExceptionMessages).ToArray(),
-            ExceptionStackTrace = result.ExceptionStackTrace
+            ExceptionStackTrace = result.ExceptionStackTrace,
+            IsRefusalOnly = !interrupted && writeFailure.IsRefusalOnly &&
+                (result.State == ObserverSubscriberState.Ok || result.IsRefusalOnly)
         };
     }
 
     static ObserverSubscriberResult? OwnBulkFailure(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> ownFailedPartitions)
     {
-        var deliveryFailure = ownFailedPartitions.MinBy(_ => _.EventSequenceNumber.Value);
+        var failures = ownFailedPartitions.ToArray();
+        var deliveryFailure = failures.MinBy(_ => _.EventSequenceNumber.Value);
         if (deliveryFailure is null)
         {
             return null;
@@ -311,7 +314,8 @@ public class ProjectionObserverSubscriber(
         return ObserverSubscriberResult.Failed(lastHandled, ProjectionBulkFailures.MessageFor(deliveryFailure)) with
         {
             FailedPartition = partition,
-            FailedAt = deliveryFailure.EventSequenceNumber
+            FailedAt = deliveryFailure.EventSequenceNumber,
+            IsRefusalOnly = failures.All(failure => failure.IsRefusalOnly)
         };
     }
 
@@ -818,7 +822,8 @@ public class ProjectionObserverSubscriber(
         {
             LastSuccessfulObservation = EventSequenceNumber.Unavailable,
             FailedPartition = partition,
-            FailedAt = earliest is not null && earliest < firstEvent ? earliest : EventSequenceNumber.Unavailable
+            FailedAt = earliest is not null && earliest < firstEvent ? earliest : EventSequenceNumber.Unavailable,
+            IsRefusalOnly = result.IsRefusalOnly && !isUnknown
         };
     }
 
@@ -841,17 +846,13 @@ public class ProjectionObserverSubscriber(
             var failedPartition = earliest with
             {
                 EventSourceId = new Key(failures.Key, ArrayIndexers.NoIndexers),
-                OutcomeUnknown = failures.Any(item => item.Failure.OutcomeUnknown)
+                OutcomeUnknown = failures.Any(item => item.Failure.OutcomeUnknown),
+                IsRefusalOnly = failures.All(item => item.Failure.IsRefusalOnly)
             };
             try
             {
                 observer ??= GrainFactory.GetGrain<IObserver>(new ObserverKey(_key.ObserverId, _key.EventStore, _key.Namespace, _key.EventSequenceId));
-                await observer.PartitionFailed(
-                    failedPartition.EventSourceId,
-                    failedPartition.EventSequenceNumber,
-                    [ProjectionBulkFailures.MessageFor(failedPartition)],
-                    string.Empty,
-                    FailureKind.Handling);
+                await ProjectionBulkFailures.ReportPartitionFailure(observer, failedPartition, ProjectionBulkFailures.MessageFor(failedPartition));
             }
             catch (Exception ex)
             {

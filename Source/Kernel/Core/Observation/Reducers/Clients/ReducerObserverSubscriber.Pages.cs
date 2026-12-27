@@ -176,6 +176,15 @@ public partial class ReducerObserverSubscriber
             };
 
             var firstFailure = writeFailures.MinBy(failure => failure.EventSequenceNumber.Value);
+            if (firstFailure is not null)
+            {
+                firstFailure = firstFailure with
+                {
+                    IsRefusalOnly = writeFailures.All(failure => failure.IsRefusalOnly) &&
+                        reduced?.ObserverResult.State == ObserverSubscriberState.Ok
+                };
+            }
+
             results[batch.Partition] = firstFailure is null
                 ? result
                 : WithSinkFailurePosition(result, batch.Partition, originalBatches.First(original => Equals(original.Partition, batch.Partition)).Events, firstFailure);

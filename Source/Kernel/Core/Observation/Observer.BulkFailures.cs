@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts.Observation;
 using SinkFailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
 
 namespace Cratis.Chronicle.Observation;
@@ -23,7 +22,7 @@ public partial class Observer
         {
             foreach (var failure in failedPartitions)
             {
-                await PartitionFailed(failure.EventSourceId, failure.EventSequenceNumber, [ProjectionBulkFailures.MessageFor(failure)], string.Empty, FailureKind.Handling);
+                await ProjectionBulkFailures.ReportPartitionFailure(this, failure, ProjectionBulkFailures.MessageFor(failure));
             }
         }
         finally

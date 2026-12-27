@@ -19,10 +19,14 @@ public class and_multiple_partitions_failed : an_observer
 
     async Task Because()
     {
-        await ProjectionBulkFailures.Record(_grainFactory, new(_observerKey, ObserverType.Projection), [new("first", 42UL), new("second", 43UL)]);
+        await ProjectionBulkFailures.Record(_grainFactory, new(_observerKey, ObserverType.Projection), [new("first", 42UL) { IsRefusalOnly = true }, new("second", 43UL)]);
         await ReportAlerts();
     }
 
     [Fact] void should_record_every_failed_partition() => _failedPartitionsState.Partitions.Count().ShouldEqual(2);
+    [Fact] void should_only_charge_the_partition_with_its_own_failure() =>
+        _failedPartitionsState.Partitions.OrderBy(partition => partition.LastAttempt.SequenceNumber.Value)
+            .Select(partition => partition.AttemptsInCurrentBudget).ShouldEqual([0, 1]);
+
     [Fact] async Task should_report_one_complete_alert_snapshot() => await _observerAlerts.Received(1).Reconcile(Arg.Is<ObserverAlertSnapshot>(snapshot => snapshot.FailedPartitions.Count == 2 && snapshot.FailedPartitions.All(partition => partition.FailureKind == FailureKind.Handling)));
 }

@@ -437,6 +437,7 @@ public partial class Observer
         Exception? failureException = null;
         var failurePolicy = WebhookDeliveryFailurePolicy.Retry;
         WebhookGoneDelivery? webhookGone = null;
+        var isRefusalOnly = false;
         var exceptionMessages = Enumerable.Empty<string>();
         var exceptionStackTrace = string.Empty;
         var tailEventSequenceNumber = preparationContext.NextEventSequenceNumber;
@@ -590,6 +591,7 @@ public partial class Observer
                         failureKind = FailureKind.Handling;
                         failurePolicy = result.FailurePolicy;
                         webhookGone = result.WebhookGone;
+                        isRefusalOnly = result.IsRefusalOnly;
                         exceptionMessages = result.ExceptionMessages;
                         exceptionStackTrace = result.ExceptionStackTrace;
 
@@ -653,6 +655,7 @@ public partial class Observer
                     if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
                     failed = true;
                     failureKind = ex.ToFailureKind();
+                    isRefusalOnly = false;
                     failureException = ex;
                     var responseTimeoutSummary = SubscriberResponseTimedOut.SummaryFor(ex);
                     exceptionMessages = SubscriberTimeoutIdentity.IncludeIn(ex, responseTimeoutSummary is not null ? [responseTimeoutSummary] : ex.GetAllMessages().ToArray());
@@ -700,7 +703,12 @@ public partial class Observer
                 if (handoff is not null) HoldLaterLiveRuns(handoff);
                 if (failureException is not null) activity?.RecordFailure(failureException);
                 else activity?.RecordFailure(FailureKindCode(failureKind));
-                if (await RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, new PartitionFailureContext(failurePolicy, deliveryFence) { WebhookGone = webhookGone }) &&
+                var failureContext = new PartitionFailureContext(failurePolicy, deliveryFence)
+                {
+                    WebhookGone = webhookGone,
+                    IsRefusalOnly = isRefusalOnly
+                };
+                if (await RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, failureContext) &&
                     HasStoredOwner(partition))
                 {
                     SettlePagePartition(page, partition);

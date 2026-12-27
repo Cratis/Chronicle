@@ -66,7 +66,7 @@ public partial class HandleEventsForPartition
         ReportPartitionFailed(currentState, failedAt, failure.Messages, failure);
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, IEnumerable<string> messages, BatchFailure failure) =>
-        currentState.ReplayEpoch is not null || failure.WebhookGone is not null ||
+        currentState.ReplayEpoch is not null || failure.WebhookGone is not null || failure.IsRefusalOnly ||
         currentState.RecoveryToken is not null || currentState.ReplayJobId is not null
             ? _observer.PartitionFailed(
                 _eventSourceId,
@@ -79,6 +79,7 @@ public partial class HandleEventsForPartition
                 new PartitionFailureContext(failure.Policy, null, currentState.ReplayEpoch, currentState.ReplayEpoch is null ? null : ReplayBound(currentState))
                 {
                     WebhookGone = failure.WebhookGone,
+                    IsRefusalOnly = failure.IsRefusalOnly,
                     RecoveryToken = currentState.RecoveryToken,
                     ReplayJobId = currentState.ReplayJobId
                 })

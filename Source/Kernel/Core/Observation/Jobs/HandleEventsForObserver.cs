@@ -1209,7 +1209,8 @@ public partial class HandleEventsForObserver(
             eventObserverResult.ExceptionStackTrace,
             FailureKind.Handling,
             eventObserverResult.FailurePolicy,
-            eventObserverResult.WebhookGone);
+            eventObserverResult.WebhookGone,
+            eventObserverResult.IsRefusalOnly);
 
         if (!Advanced(await FlushFromWork()))
         {
@@ -1251,6 +1252,7 @@ public partial class HandleEventsForObserver(
                 retryFrom = stepStart;
             }
 
+            // The checkpoint threw as well, so this is not a refusal-only failure.
             await ReportPartitionFailure(
                 currentState,
                 failedPartition,
@@ -1277,11 +1279,13 @@ public partial class HandleEventsForObserver(
         string stackTrace,
         FailureKind kind,
         WebhookDeliveryFailurePolicy policy = WebhookDeliveryFailurePolicy.Retry,
-        WebhookGoneDelivery? gone = null) =>
-        currentState.ReplayJobId is not null || gone is not null
+        WebhookGoneDelivery? gone = null,
+        bool isRefusalOnly = false) =>
+        currentState.ReplayJobId is not null || gone is not null || isRefusalOnly
             ? _observer.PartitionFailed(partition, failedAt, messages, stackTrace, kind, null, null, new PartitionFailureContext(policy)
             {
                 WebhookGone = gone,
+                IsRefusalOnly = isRefusalOnly,
                 ReplayJobId = currentState.ReplayJobId
             })
             : _observer.PartitionFailed(partition, failedAt, messages, stackTrace, kind, failurePolicy: policy);

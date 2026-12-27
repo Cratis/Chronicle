@@ -246,7 +246,11 @@ public record ProjectionEventContext(
         var ownFailures = _failedPartitions.Where(candidate => Equals(candidate.EventSourceId.Value, failure.EventSourceId.Value)).Append(failure).ToArray();
         var earliest = ownFailures.OrderBy(candidate => candidate.EventSequenceNumber.Value).ThenBy(candidate => candidate.IsRefusalOnly).First();
         _failedPartitions.RemoveAll(candidate => Equals(candidate.EventSourceId.Value, failure.EventSourceId.Value));
-        _failedPartitions.Add(earliest with { OutcomeUnknown = ownFailures.Any(candidate => candidate.OutcomeUnknown) });
+        _failedPartitions.Add(earliest with
+        {
+            OutcomeUnknown = ownFailures.Any(candidate => candidate.OutcomeUnknown),
+            IsRefusalOnly = ownFailures.All(candidate => candidate.IsRefusalOnly)
+        });
     }
 
     /// <summary>
