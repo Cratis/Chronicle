@@ -8,7 +8,6 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Observation.Reducers.Clients;
@@ -69,7 +68,7 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
 
         _writes = Substitute.For<ISinkWrites>();
         _writes.InBatch(Arg.Any<Func<Task<SinkWriteResult>>>()).Returns(call => call.Arg<Func<Task<SinkWriteResult>>>()());
-        _writes.BulkWrite(collection, Arg.Any<IReadOnlyList<WriteModel<BsonDocument>>>(), Arg.Any<IReadOnlySet<WriteModel<BsonDocument>>>(), Arg.Any<CancellationToken>())
+        _writes.BulkWrite(collection, Arg.Any<IReadOnlyList<WriteModel<BsonDocument>>>(), Arg.Any<IReadOnlySet<WriteModel<BsonDocument>>?>(), Arg.Any<CancellationToken>())
             .Returns(call => ExecuteBulk(call.ArgAt<IReadOnlyList<WriteModel<BsonDocument>>>(1)));
         _writes.UpdateOne(collection, Arg.Any<FilterDefinition<BsonDocument>>(), Arg.Any<UpdateDefinition<BsonDocument>>(), Arg.Any<UpdateOptions>())
             .Returns(call =>
