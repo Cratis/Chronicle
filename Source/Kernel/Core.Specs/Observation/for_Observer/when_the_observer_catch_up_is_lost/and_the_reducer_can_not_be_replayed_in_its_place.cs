@@ -1,7 +1,10 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
+using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.Observation;
 
@@ -44,8 +47,23 @@ public class and_the_reducer_can_not_be_replayed_in_its_place : given.a_reducer_
                 _eventStoreStorage.Reducers.GetAll().Returns(_ => Task.FromResult<IEnumerable<ReducerDefinition>>([_reducer, _reducer with { Identifier = "another-reducer" }]));
                 break;
             case Cause.UnreadableClaims:
-                // A claim without a partition can not be restored.
-                _stateStorage.State = Stored with { PartitionClaims = [new(null!, ClaimHolderKind.PartitionCatchUp, null, new(700UL), 30UL, [])], OwnershipRevision = new(700UL) };
+                // One claim can not be restored, and the observer-wide claim is then not used either. The waiting partition still has a
+                // claim of its own, and the job it names tells where to continue.
+                _stateStorage.State = Stored with
+                {
+                    PartitionClaims =
+                    [
+                        new(null!, ClaimHolderKind.PartitionCatchUp, null, new(701UL), 30UL, []),
+                        new(_waitingPartition, ClaimHolderKind.PartitionCatchUp, null, new(700UL), _waitingEvent, [])
+                    ],
+                    OwnershipRevision = new(701UL)
+                };
+                _jobs.Add(new()
+                {
+                    Id = JobId.New(),
+                    Status = JobStatus.Failed,
+                    Request = new CatchUpObserverPartitionRequest(_observerKey, ObserverType.Reducer, _waitingPartition, _waitingEvent, [event_type]) { OwnershipEpoch = 700UL }
+                });
                 break;
             case Cause.NotReplayable:
                 _definitionStorage.State = _definitionStorage.State with { IsReplayable = false };

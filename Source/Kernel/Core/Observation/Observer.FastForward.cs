@@ -106,6 +106,7 @@ public partial class Observer
         State.CatchingUpPartitions.Clear();
         _ownerlessCatchUps.Clear();
         _startsWithoutJob.Clear();
+        ForgetReplaysOfReleasedCatchUps(State);
         _partitionHoldsVersion++;
         _registeredCatchUpJob = JobId.NotSet;
         _catchUpWalkConcluded = true;

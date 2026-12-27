@@ -65,7 +65,7 @@ public partial class Observer
 
     Task SettleReplayWithLostStartAnswer(Key partition, ulong? epoch)
     {
-        var start = new ReplayHold(epoch);
+        var start = new ReplayHold(epoch) { WaitingSince = _clock.GetTimestamp() };
         _unconfirmedReplayStarts[partition] = start;
         return RecheckUnconfirmedReplayStart(partition, start);
     }
@@ -198,6 +198,18 @@ public partial class Observer
         // Without an epoch, a finished job may be an older replay's and says nothing about the start that was lost.
         if (lostStartAnswer && (job is null || (hold.Epoch is null && !hasOwner)))
         {
+            if (HasWaitedLongEnoughForStart(partition, hold))
+            {
+                if (!hold.TookClaimAway)
+                {
+                    await TakeClaimFromLateStart(partition, hold);
+                    return false;
+                }
+
+                await RepairReplayWithoutOutstandingOwner(jobs, partition, job, hold);
+                return true;
+            }
+
             // The watchdog looks again for as long as the partition is held; only the first look is a warning.
             logger.ReplayStartAnswerLost(hold.Reported ? LogLevel.Debug : LogLevel.Warning, _observerKey, partition, hold.Epoch);
             hold.Reported = true;
@@ -556,5 +568,9 @@ public partial class Observer
     sealed record ReplayHold(ulong? Epoch, EventSequenceNumber? HeldBackFrom = null)
     {
         public bool Reported { get; set; }
+
+        public long WaitingSince { get; init; }
+
+        public bool TookClaimAway { get; init; }
     }
 }

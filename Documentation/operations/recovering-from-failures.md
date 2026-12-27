@@ -50,6 +50,10 @@ After upgrading directly from an older version, a partition can be listed as fai
 
 A partition can also be listed because a replay of that partition stopped before it was done and no job continues it. Some of its events may then be missing. This can happen after an upgrade or later, for example when Chronicle stopped during the replay. Chronicle does not start the replay again by itself.
 
+If you stop the job of a partition replay yourself, the partition gets no new events until you resume or delete that job. The Workbench lists the partition under **Replaying partitions** in the details of the observer, and the details of the job name the observer and the partition.
+
+Chronicle can start a partition replay of a reducer itself, in place of a catch-up that was lost. If it gets no answer about the job for ten minutes, the partition fails and its read model is rebuilt from every event. If you had already asked for a replay of that partition and it runs first, the same applies to your replay. This never happens for a reactor, so no side effect is repeated. One limit remains: if a server hangs for more than five minutes just before it stores the result of the old job, it can put back a read model that was removed in the meantime. Replay the partition to correct it.
+
 To avoid this in an upgrade, let running catch-ups and partition replays finish before you stop the old version. Otherwise, choose the replay by observer type:
 
 - **Reactor:** [replay each listed partition](/cli/chronicle/observers/#replay-partition). The replay handles all events of that partition again, so the reactor can repeat its side effects.

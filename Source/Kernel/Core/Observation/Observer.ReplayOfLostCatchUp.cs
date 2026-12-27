@@ -22,6 +22,12 @@ namespace Cratis.Chronicle.Observation;
 public partial class Observer
 {
     /// <summary>
+    /// How long a replay in place of a lost catch-up waits for its job to be stored when the start gave no answer, and then
+    /// how long it waits without the claim of that job. Far longer than a grain call or a write takes.
+    /// </summary>
+    static readonly TimeSpan _longestWaitForReplayStart = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// The partitions replayed in place of a lost catch-up, and where that catch-up has to continue if the replay does not run.
     /// A replay that was refused is not tried again for the same hold.
     /// </summary>
@@ -201,6 +207,67 @@ public partial class Observer
             FailedLookingUpPartitionReplayOwners(logger, exception);
         }
     }
+
+    /// <summary>
+    /// Checks whether a replay in place of a lost catch-up has waited so long for its job that the job is not coming.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="start">The start that gave no answer.</param>
+    /// <returns>True when the partition is to be settled without the job, false to keep waiting.</returns>
+    /// <remarks>
+    /// No one asked for this replay, so no one is watching it. It is settled as after a restart: the partition fails, and
+    /// the retry rebuilds the read model. A replay an operator asked for stays held, unless it was already waiting and
+    /// runs before this one: then the retry, which rebuilds the read model from every event, stands in for both.
+    /// </remarks>
+    bool HasWaitedLongEnoughForStart(Key partition, ReplayHold start) =>
+        _replaysOfLostCatchUps.TryGetValue(partition, out var replay) && !replay.Refused &&
+        _clock.GetElapsedTime(start.WaitingSince) >= _longestWaitForReplayStart;
+
+    /// <summary>
+    /// Gives the hold of a replay a new claim, so that a job of the start that gave no answer can no longer run or store anything.
+    /// </summary>
+    /// <param name="partition">The held partition.</param>
+    /// <param name="start">The start that gave no answer.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Such a job can be past its last look at the claim. The partition stays held for another wait, so that its write is
+    /// done before a retry writes. A read model the retry removes has no position left to refuse an older one.
+    /// </remarks>
+    async Task TakeClaimFromLateStart(Key partition, ReplayHold start)
+    {
+        IReadOnlyDictionary<Key, ulong?> epochs;
+        try
+        {
+            epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
+        }
+        catch
+        {
+            // The new claim may not be stored, so the job can still run. The next tick takes the claim away again.
+            if (PartitionReplayEpoch(partition) is { } current)
+            {
+                _unconfirmedReplayStarts[partition] = new(current.Value) { WaitingSince = start.WaitingSince, Reported = true };
+            }
+
+            throw;
+        }
+
+        if (epochs[partition] is { } epoch && HoldsReplay(partition, epoch))
+        {
+            _unconfirmedReplayStarts[partition] = new(epoch) { WaitingSince = _clock.GetTimestamp(), Reported = true, TookClaimAway = true };
+        }
+    }
+
+    /// <summary>
+    /// Checks whether a partition is held without the claim of the replay start that gave no answer.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>True during that wait, false otherwise.</returns>
+    /// <remarks>
+    /// No replay of the partition is admitted then, so a deferral from one comes from a job that lost its claim. Recorded,
+    /// it would refuse the failure that ends the wait, and the partition would stay held.
+    /// </remarks>
+    bool IsWaitingWithoutClaimOfLateStart(Key partition) =>
+        _unconfirmedReplayStarts.TryGetValue(partition, out var start) && start.TookClaimAway && HoldsReplay(partition, start.Epoch);
 
     ClaimEpoch? PartitionReplayEpoch(Key partition) => new ObserverJobScope(ClaimHolderKind.PartitionReplay, partition).EpochIn(State);
 

@@ -193,6 +193,9 @@ public class ReplayObserverPartition(
     }
 
     /// <inheritdoc/>
+    protected override JobDetails GetJobDetails() => $"{Request.ObserverKey.ObserverId}-{Request.Key}";
+
+    /// <inheritdoc/>
     protected override async Task<IImmutableList<JobStepDetails>> PrepareSteps(ReplayObserverPartitionRequest request)
     {
         await EnsureReplaySupported(request);

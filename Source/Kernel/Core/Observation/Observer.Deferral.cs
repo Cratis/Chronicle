@@ -106,6 +106,7 @@ public partial class Observer
         try
         {
             if (IsRetired || _removed || IsQuarantined || !IsCurrentRecovery(partition, episodeId, expectedDeferralId)) return;
+            if (context.ReplayJobId is not null && IsWaitingWithoutClaimOfLateStart(partition)) return;
             var exists = Failures.TryGet(partition, out var failure);
             failure ??= new() { Partition = partition };
 
