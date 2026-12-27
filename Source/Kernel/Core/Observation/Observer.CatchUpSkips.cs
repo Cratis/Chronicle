@@ -123,11 +123,11 @@ public partial class Observer
     {
         round.Concluding = true;
         var remainingStarts = round.Skips.Count == 0 ? 0 : (await configurationProvider.GetFor(_observerKeyText)).MaxConcurrentPartitions;
-        Func<bool> takeStartSlot = () => remainingStarts-- > 0;
+        bool TakeStartSlot() => remainingStarts-- > 0;
         foreach (var partition in round.Skips.Keys.ToArray())
         {
             if (!CanSettleCatchUpSkips() || !ReferenceEquals(round, _catchUpSkipRound)) return;
-            await SettleCatchUpSkip(round, partition, through, takeStartSlot);
+            await SettleCatchUpSkip(round, partition, through, TakeStartSlot);
             if (!CanSettleCatchUpSkips()) return;
             round.Skips.Remove(partition);
         }

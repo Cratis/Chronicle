@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
@@ -20,29 +19,19 @@ public partial class Observer
     JobId? _lastRecoveredTerminalCatchUp;
     bool _settleRecoveredCatchUpInObserving;
 
+    bool IsCheckingTerminalCatchUp => _subscription.IsSubscribed && !IsObserverReplaying() &&
+        _terminalCatchUpFence is not null && _terminalCatchUpFence == _shadowClaims.ObserverWide;
+
+    /// <summary>
+    /// Takes the pending settlement of a recovered catch-up, and resumes live delivery if there was one.
+    /// </summary>
+    /// <returns>True if a settlement was pending.</returns>
     internal bool TakeRecoveredCatchUpSettlement()
     {
         var settle = _settleRecoveredCatchUpInObserving;
         _settleRecoveredCatchUpInObserving = false;
         if (settle) ResumeLiveDeliveryAfterWalk();
         return settle;
-    }
-
-    bool IsCheckingTerminalCatchUp => _subscription.IsSubscribed && !IsObserverReplaying() &&
-        _terminalCatchUpFence is not null && _terminalCatchUpFence == _shadowClaims.ObserverWide;
-
-    async Task<bool> CheckTerminalCatchUp()
-    {
-        if (!_subscription.IsSubscribed || IsCatchUpEnded() || IsObserverReplaying() ||
-            await GetCurrentState() is Routing ||
-            _shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp, Job: not null } claim) return false;
-
-        // In Routing, CheckDeferredRouting owns the retry. Elsewhere a terminal job may have no partition holds
-        // to trigger CheckJobTasks (for example after the last hold was durably transferred).
-        if (!await RecoverTerminalCatchUp()) return true;
-        if (claim == _shadowClaims.ObserverWide) return false;
-        if (!IsCatchUpEnded() && _subscription.IsSubscribed) await TransitionTo<Routing>();
-        return true;
     }
 
     /// <summary>
@@ -79,6 +68,7 @@ public partial class Observer
 
             _terminalCatchUpFence = null;
             QueueUnownedHeldBackDeliveries();
+
             // An earlier outstanding-jobs listing can miss a job whose own row still says it is active.
             // Keep its claim even if the job becomes terminal just after this read.
             return !beforeReplacement || job?.Status is not (JobStatus.PreparingJob or JobStatus.PreparingSteps or JobStatus.StartingSteps or JobStatus.Running);
@@ -96,6 +86,23 @@ public partial class Observer
         }
     }
 
+    async Task<bool> CheckTerminalCatchUp()
+    {
+        if (!_subscription.IsSubscribed || IsCatchUpEnded() || IsObserverReplaying() ||
+            await GetCurrentState() is Routing ||
+            _shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp, Job: not null } claim)
+        {
+            return false;
+        }
+
+        // In Routing, CheckDeferredRouting owns the retry. Elsewhere a terminal job may have no partition holds
+        // to trigger CheckJobTasks (for example after the last hold was durably transferred).
+        if (!await RecoverTerminalCatchUp()) return true;
+        if (claim == _shadowClaims.ObserverWide) return false;
+        if (!IsCatchUpEnded() && _subscription.IsSubscribed) await TransitionTo<Routing>();
+        return true;
+    }
+
     async Task<bool> ApplyTerminalCatchUp(JobId jobId, JobStateWithLastHandledEvent job)
     {
         _terminalCatchUpInFlight = jobId;
@@ -103,6 +110,7 @@ public partial class Observer
         try
         {
             var overflowed = job.IncompletePartitionsOverflowed;
+
             // Only an all-successful job could have reported a scanned position. An incomplete job may have
             // persisted a later position from a different step that successfully handled its entire partition.
             var scanned = !overflowed && job.Progress.SuccessfulSteps == job.Progress.TotalSteps && job.IncompletePartitions is not { Count: > 0 }

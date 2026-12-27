@@ -64,6 +64,9 @@ public partial class Observer
     int _catchUpPreparations;
     bool _restartingIncompleteCatchUp;
 
+    /// <summary>
+    /// Gets whether the restart of an incomplete catch-up is waiting for its backoff to elapse.
+    /// </summary>
     internal bool IsBackingOffIncompleteCatchUp => _restartingIncompleteCatchUp && IsBackingOffCatchUp;
 
     bool IsBackingOffCatchUp => _catchUpBackoffUntil != default && DateTimeOffset.UtcNow < _catchUpBackoffUntil;
@@ -174,7 +177,10 @@ public partial class Observer
             await checking.Task;
         }
         if (IsRetired || _removed || (jobId != JobId.NotSet &&
-            (jobId == _terminalCatchUpInFlight || jobId == _lastRecoveredTerminalCatchUp || jobId == _lastSettledIncompleteCatchUp))) return;
+            (jobId == _terminalCatchUpInFlight || jobId == _lastRecoveredTerminalCatchUp || jobId == _lastSettledIncompleteCatchUp)))
+        {
+            return;
+        }
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
 
         // From the moment the reporting job stops counting as an owner until routing has asked for its successor, the
@@ -531,7 +537,7 @@ public partial class Observer
         if (await AdoptReplayWhoseStartWasNotConfirmed()) return null;
 
         var releasable = await PartitionHoldsReleasableAfterCatchUp();
-        var releasableClaims = releasable.ToDictionary(partition => partition, partition => _shadowClaims.ClaimFor(partition));
+        var releasableClaims = releasable.ToDictionary(partition => partition, _shadowClaims.ClaimFor);
         var claim = _shadowClaims.ObserverWide;
         var keepsClaimedHolds = !_claimsTrusted || claim is { Holder: ClaimHolderKind.ObserverCatchUp };
 
@@ -559,12 +565,14 @@ public partial class Observer
 
             var request = job?.Request as CatchUpObserverRequest;
             if (IgnoresStaleRelease(ClaimHolderKind.ObserverCatchUp, null, request?.OwnershipEpoch, jobId)) return null;
+
             // Without an epoch, an older job's late callback may deliver again after reactivation; this activation still deduplicates it.
             if (storedConclusion is null && claim is null && request is { OwnershipEpoch: not null } && IsObsolete(request)) return null;
-            if (job is null || job.IncompletePartitionsOverflowed)
+            if (job?.IncompletePartitionsOverflowed != false)
             {
                 if (job is null) logger.CatchUpConclusionJobNotFound(jobId, _observerKey);
                 var from = request?.FromEventSequenceNumber ?? fallback;
+
                 // Rewind before releasing the claim (which persists state). A crash after release must leave the range to the next walk.
                 if (from.IsActualValue) RewindCursorTo(from);
                 _walkingEveryPartition = true;
@@ -614,7 +622,7 @@ public partial class Observer
 
         if (!lastScannedEventSequenceNumber.IsActualValue && jobId != JobId.NotSet)
         {
-            if (job is null || job.IncompletePartitionsOverflowed)
+            if (job?.IncompletePartitionsOverflowed != false)
             {
                 await RestartIncompleteCatchUp(routeToObserving: storedConclusion is null);
                 return null;
@@ -1064,6 +1072,7 @@ public partial class Observer
                 // A job that concluded during the lookup was excluded before its position was applied (#6145).
                 await CatchUpConclusionsApplied();
                 await AbandonCatchUpSkipRound(_catchUpSkipRound);
+
                 // The job may have become terminal while the outstanding-jobs lookup was in flight.
                 // Check again at the replacement boundary, before overwriting its durable claim.
                 if (!await RecoverTerminalCatchUp(beforeReplacement: true) || IsBackingOffIncompleteCatchUp)

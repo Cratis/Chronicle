@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Monads;
 using Orleans.TestKit;
-using Orleans.TestKit.Storage;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_CatchUpObserver.when_all_steps_completed;
 

@@ -11,7 +11,6 @@ using Cratis.Chronicle.Observation.for_Observer.given;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
-using Orleans.TestKit;
 using JobStorageError = Cratis.Choreography.Storage.Jobs.JobError;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
@@ -182,6 +181,5 @@ public class when_a_terminal_catch_up_did_not_report : an_observer_with_its_jobs
         _stateStorage.State.CatchingUpPartitions.ShouldNotContain(partition);
     }
 
-    Task Subscribe() => _observer.Subscribe<IObserverSubscriber>(ObserverType.Reactor, subscription.EventTypes, SiloAddress.Zero,
-        new ConnectedClient { ConnectionId = "connection", Version = "1.0.0" });
+    Task Subscribe() => _observer.Subscribe<IObserverSubscriber>(ObserverType.Reactor, subscription.EventTypes, SiloAddress.Zero, new ConnectedClient { ConnectionId = "connection", Version = "1.0.0" });
 }
