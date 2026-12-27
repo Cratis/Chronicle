@@ -14,19 +14,24 @@ public class a_replay_with_writes_waiting_in_a_replaced_sink : a_reducer_replay_
 
     protected bool _waitingWritesSent;
     protected Storage.Sinks.FailedPartition[] _failuresWhenSending = [];
+    protected ISink _replacement;
 
     async Task Establish()
     {
         var original = _readModel with { Sink = new SinkDefinition(SinkConfigurationId.None, _sinkType) };
         var changed = original with { Indexes = [new IndexDefinition("added")] };
 
-        var replacement = Substitute.For<ISink>();
-        replacement.EndBulk().Returns(Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]));
+        // The replay has not ended, whether or not its bulk writes are flushed.
+        _sink.IsInBulkMode.Returns(true);
+        _sink.HasOpenWindow.Returns(true);
+
+        _replacement = Substitute.For<ISink>();
+        _replacement.EndBulk().Returns(Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]));
 
         var factory = Substitute.For<ISinkFactory>();
         factory.TypeId.Returns(_sinkType);
         factory.CreateFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), original).Returns(_sink);
-        factory.CreateFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), changed).Returns(replacement);
+        factory.CreateFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), changed).Returns(_replacement);
 
         // Either way of emptying a sink sends what it holds back.
         _sink.EndBulk().Returns(_ => Send());
