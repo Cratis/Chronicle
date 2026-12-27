@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Schemas.for_JsonSchemaMetadataManager.given;
+using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_catching_up_constraint_indexes;
 
@@ -26,21 +27,21 @@ public class and_the_key_store_fails_while_rebuilding_exclusions : given.a_catch
         var stored = await _protection.Manager.Apply(EventStore, Namespace, schema, "protected", new JsonObject { ["email"] = "live" });
         var manager = _protection.ManagerWithUnreadableFence(new TimeoutException());
 
+        var protectedType = new EventType(_eventType.Id, new EventTypeGeneration(2));
+        _eventTypesStorage.Configure().GetFor(protectedType.Id, protectedType.Generation)
+            .Returns(new EventTypeSchema(protectedType, EventTypeOwner.Server, EventTypeSource.Code, schema));
+        _expandoObjectConverter.ToJsonObject(Arg.Any<ExpandoObject>(), schema).Returns(call => _expando.ToJsonObject(call.Arg<ExpandoObject>(), schema));
+        _expandoObjectConverter.ToExpandoObject(Arg.Any<JsonObject>(), schema).Returns(call => _expando.ToExpandoObject(call.Arg<JsonObject>(), schema));
+        _complianceManager.ReleaseReportingBlankedPaths(EventStore, Namespace, schema, Arg.Any<string>(), Arg.Any<JsonObject>())
+            .Returns(call => manager.ReleaseReportingBlankedPaths(EventStore, Namespace, schema, call.ArgAt<string>(3), call.ArgAt<JsonObject>(4)));
+
         await Seed(0, "protected", email: "old");
         await Seed(1, "other", email: "other");
-        await Seed(3, "protected", new(_eventType.Id, new EventTypeGeneration(2)), stored["email"]!.GetValue<string>());
+        await Seed(3, "protected", protectedType, stored["email"]!.GetValue<string>());
         await Hold("protected", "live");
         _stateStorage.State.ConstraintIndexCatchUpBelow = 3;
         await _log.SaveState(_stateStorage.State);
         await Reactivate();
-        _eventSequence.ConstraintIndexTimeProvider = _clock;
-
-        _eventTypesStorage.GetFor(_eventType.Id, new EventTypeGeneration(2))
-            .Returns(new EventTypeSchema(new(_eventType.Id, new EventTypeGeneration(2)), EventTypeOwner.Server, EventTypeSource.Code, schema));
-        _expandoObjectConverter.ToJsonObject(Arg.Any<ExpandoObject>(), schema).Returns(call => _expando.ToJsonObject(call.Arg<ExpandoObject>(), schema));
-        _expandoObjectConverter.ToExpandoObject(Arg.Any<JsonObject>(), schema).Returns(call => _expando.ToExpandoObject(call.Arg<JsonObject>(), schema));
-        _complianceManager.ReleaseReportingBlankedPaths(Arg.Any<Concepts.EventStoreName>(), Arg.Any<Concepts.EventStoreNamespaceName>(), schema, Arg.Any<string>(), Arg.Any<JsonObject>())
-            .Returns(call => manager.ReleaseReportingBlankedPaths(EventStore, Namespace, schema, call.ArgAt<string>(3), call.ArgAt<JsonObject>(4)));
 
         await Tick();
         _boundaryWhileDown = _stateStorage.State.ConstraintIndexCatchUpBelow;

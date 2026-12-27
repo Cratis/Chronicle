@@ -34,7 +34,7 @@ internal class SubjectProtection
     {
         var keys = Substitute.For<IEncryptionKeyStorage>();
         keys.GetErasureForRelease(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
-            .Returns(Task.FromException<EncryptionKeyErasure?>(failure));
+            .Returns(_ => Task.FromException<EncryptionKeyErasure?>(failure));
         return CreateManager(keys);
     }
 
@@ -44,10 +44,12 @@ internal class SubjectProtection
     internal JsonSchemaMetadataManager ManagerWithUnreadableKeys(Exception failure)
     {
         var keys = Substitute.For<IEncryptionKeyStorage>();
+        keys.GetErasureForRelease(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
+            .Returns(Task.FromResult<EncryptionKeyErasure?>(null));
         keys.TryGetLatestFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
-            .Returns(Task.FromException<EncryptionKeyAtRevision?>(failure));
+            .Returns(_ => Task.FromException<EncryptionKeyAtRevision?>(failure));
         keys.TryGetAtRevisionFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>(), Arg.Any<EncryptionKeyRevision>())
-            .Returns(Task.FromException<EncryptionKeyAtRevision?>(failure));
+            .Returns(_ => Task.FromException<EncryptionKeyAtRevision?>(failure));
         return CreateManager(keys);
     }
 
@@ -58,6 +60,8 @@ internal class SubjectProtection
     {
         var key = new Encryption().GenerateKey();
         var keys = Substitute.For<IEncryptionKeyStorage>();
+        keys.GetErasureForRelease(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
+            .Returns(Task.FromResult<EncryptionKeyErasure?>(null));
         keys.TryGetLatestFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>())
             .Returns(Task.FromResult<EncryptionKeyAtRevision?>(new(key, new(1))));
         keys.TryGetAtRevisionFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>(), Arg.Any<EncryptionKeyRevision>())
