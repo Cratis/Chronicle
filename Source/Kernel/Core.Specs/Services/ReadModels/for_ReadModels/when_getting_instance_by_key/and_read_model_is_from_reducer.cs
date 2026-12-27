@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Reducers.Clients;
+using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas.for_JsonSchemaMetadataManager;
 using Cratis.Chronicle.Schemas.for_JsonSchemaMetadataManager.given;
 using Cratis.Chronicle.Storage.EventSequences;
@@ -39,6 +40,7 @@ public class and_read_model_is_from_reducer : given.all_dependencies
         var schema = when_releasing_values_for_the_client.SchemaFor(typeof(Registered));
         when_releasing_values_for_the_client.Mark(schema.Properties["reference"]);
         var fixture = new ClientReleaseFixture(schema);
+        _service = CreateService(Substitute.For<IReadModelSinkProvenance>(), fixture.Compliance);
         var types = Substitute.For<IEventTypesStorage>();
         _eventStoreStorage.EventTypes.Returns(types);
         types.GetFor(Arg.Any<IEnumerable<EventType>>()).Returns([fixture.Registration]);

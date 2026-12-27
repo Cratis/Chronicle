@@ -39,6 +39,9 @@ public class EventGenerationRelease(
     public Task<AppendedEvent[]> Release(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
         Release(eventStore, new(pins, schemas), events, strict: false);
 
+    Task<AppendedEvent[]> IEventGenerationRelease.ReleaseForExternalObserver(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
+        Release(eventStore, new(pins, schemas), events, strict: false, normalizeForClient: true);
+
     /// <inheritdoc/>
     public Task<AppendedEvent[]> ReleaseStrict(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
         Release(eventStore, new(pins, schemas), events, strict: true);
@@ -64,7 +67,7 @@ public class EventGenerationRelease(
         return (content, @event.GenerationalHashes.GetValueOrDefault((int)revisionType.Generation.Value, EventHash.NotSet));
     }
 
-    async Task<AppendedEvent[]> Release(EventStoreName eventStore, DeliverySchemas delivery, IEnumerable<AppendedEvent> events, bool strict)
+    async Task<AppendedEvent[]> Release(EventStoreName eventStore, DeliverySchemas delivery, IEnumerable<AppendedEvent> events, bool strict, bool normalizeForClient = false)
     {
         using var batchScope = strict ? ReleaseKeys.BeginScope() : null;
         var pinsById = delivery.Pins.Distinct().ToDictionary(_ => _.Id);
@@ -101,7 +104,9 @@ public class EventGenerationRelease(
         {
             if (!strict)
             {
-                return await eventCompliance.Release([@event], schemas);
+                if (!normalizeForClient) return await eventCompliance.Release([@event], schemas);
+                await eventTypes.EnsureSchemasFor(schemas, [@event]);
+                return await eventCompliance.ReleaseForExternalObserver([@event], schemas);
             }
 
             await eventTypes.EnsureSchemasFor(schemas, [@event]);
@@ -112,13 +117,23 @@ public class EventGenerationRelease(
         {
             using var releaseScope = ReleaseKeys.BeginScope();
             await eventTypes.EnsureSchemasFor(schemas, [@event]);
-            var released = await ReleasePinned(@event, eventStore, pin, definition, schema, protectedMigrations, strict);
-            released = strict ? await eventCompliance.ReleaseHistoryStrict(released, schemas) : await eventCompliance.ReleaseHistory(released, schemas);
+            var released = await ReleasePinned(@event, eventStore, pin, definition, schema, protectedMigrations, strict, normalizeForClient);
+            released = strict
+                ? await eventCompliance.ReleaseHistoryStrict(released, schemas)
+                : normalizeForClient
+                    ? await eventCompliance.ReleaseHistoryForExternalObserver(released, schemas)
+                    : await eventCompliance.ReleaseHistory(released, schemas);
+            if (normalizeForClient)
+            {
+                var effective = await schemaCache.GetProtectionSchemaFor(eventStore, pin.Id, pin.Generation, schema);
+                released = released with { Content = ReleasedClientValues.Normalize(released.Content, effective) };
+            }
+
             return await ReleaseKeys.Complete(() => released);
         }
     }
 
-    async Task<AppendedEvent> ReleasePinned(AppendedEvent @event, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, JsonSchema schema, ProtectedEventTypeMigrations protectedMigrations, bool strict)
+    async Task<AppendedEvent> ReleasePinned(AppendedEvent @event, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, JsonSchema schema, ProtectedEventTypeMigrations protectedMigrations, bool strict, bool normalizeForClient)
     {
         var deliverySource = GetRevisionDeliverySource(@event, definition, pin);
         if (deliverySource.Context.EventType.Generation == pin.Generation)
@@ -147,7 +162,11 @@ public class EventGenerationRelease(
                 return eventCompliance.ReleaseReportingErasure(selected, schema);
             }
 
-            return strict ? eventCompliance.ReleaseStrict(selected, schema) : eventCompliance.Release(selected, schema);
+            return strict
+                ? eventCompliance.ReleaseStrict(selected, schema)
+                : normalizeForClient
+                    ? eventCompliance.ReleaseCurrentForExternalObserver(selected, schema)
+                    : eventCompliance.Release(selected, schema);
         }
     }
 

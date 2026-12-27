@@ -22,6 +22,9 @@ public interface IEventGenerationRelease
     /// <returns>The selected and released events.</returns>
     Task<AppendedEvent[]> Release(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events);
 
+    internal Task<AppendedEvent[]> ReleaseForExternalObserver(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
+        Release(eventStore, pins, schemas, events);
+
     /// <summary>
     /// Releases events using their pinned schemas, failing if a protected value cannot be released and was not erased.
     /// </summary>

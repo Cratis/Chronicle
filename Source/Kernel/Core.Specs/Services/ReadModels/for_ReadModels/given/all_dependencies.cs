@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
@@ -120,7 +121,7 @@ public class all_dependencies : Specification
         _service = CreateService(Substitute.For<IReadModelSinkProvenance>());
     }
 
-    private protected ReadModels CreateService(IReadModelSinkProvenance provenance) => new(
+    private protected ReadModels CreateService(IReadModelSinkProvenance provenance, IEventCompliance? eventCompliance = null) => new(
         _grainFactory,
         _storage,
         _readBindings,
@@ -132,7 +133,16 @@ public class all_dependencies : Specification
         _materializedReadModels,
         new JsonSerializerOptions(),
         NamespaceCasingContext.Create(),
-        provenance);
+        provenance,
+        eventCompliance ?? PassThroughEventCompliance());
+
+    static IEventCompliance PassThroughEventCompliance()
+    {
+        var compliance = Substitute.For<IEventCompliance>();
+        compliance.Release(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
+            .Returns(call => call.Arg<IEnumerable<AppendedEvent>>().ToArray());
+        return compliance;
+    }
 
     void ConfigureJsonCompliance()
     {

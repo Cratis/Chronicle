@@ -29,6 +29,16 @@ public interface IEventCompliance
     /// <returns>Array of events with PII content decrypted where applicable.</returns>
     Task<AppendedEvent[]> Release(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas);
 
+    // Keep these defaults accessible to the kernel and gRPC, but not to the generated substitute assembly.
+    internal Task<AppendedEvent[]> ReleaseForClientRead(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas, bool reportErasure = false) =>
+        reportErasure ? ReleaseReportingErasure(events, schemas) : ReleaseForPublicRead(events, schemas);
+
+    internal Task<AppendedEvent[]> ReleaseForExternalObserver(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas) => Release(events, schemas);
+
+    internal Task<AppendedEvent> ReleaseCurrentForExternalObserver(AppendedEvent @event, JsonSchema schema) => Release(@event, schema);
+
+    internal Task<AppendedEvent> ReleaseHistoryForExternalObserver(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> schemas) => ReleaseHistory(@event, schemas);
+
     /// <summary>
     /// Releases protected current content. Values that cannot be released fail the operation unless they were erased.
     /// </summary>

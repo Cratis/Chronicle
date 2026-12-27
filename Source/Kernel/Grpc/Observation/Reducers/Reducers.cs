@@ -209,7 +209,7 @@ internal sealed class Reducers(
                             var initialStateUnchanged = IsInitialStateUnchanged(stateFingerprints, partition, reduceOperation.InitialState);
 
                             // Compact JSON: JsonNode.ToString() writes indented JSON, which inflates every reduce's state by the whitespace.
-                            var initialState = reduceOperation.InitialState is null || initialStateUnchanged ? null : LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, reduceOperation.InitialState, model.GetSchemaForLatestGeneration()), jsonSerializerOptions, lastInitialStateSize);
+                            var initialState = reduceOperation.InitialState is null || initialStateUnchanged ? null : SerializeInitialState(reduceOperation.InitialState, model.GetSchemaForLatestGeneration(), lastInitialStateSize);
                             lastInitialStateSize = initialState?.Length ?? lastInitialStateSize;
                             if (initialState?.Length > LargeStateWarningThreshold)
                             {
@@ -447,6 +447,19 @@ internal sealed class Reducers(
         Origin = operation.Origin.ToContract(),
         TraceParent = operation.TraceParent
     };
+
+    string SerializeInitialState(ExpandoObject state, JsonSchema schema, int sizeHint)
+    {
+        var normalized = ReleasedClientValues.Normalize(state, schema);
+        if (ReferenceEquals(normalized, state))
+        {
+            return LargeJson.Serialize(writer => expandoObjectConverter.WriteJson(writer, state, schema), jsonSerializerOptions, sizeHint);
+        }
+
+        // Preserve the exact placeholder, including explicit nulls for formatted reference types.
+        var json = expandoObjectConverter.ToJsonObject(state, schema);
+        return ReleasedClientValues.Normalize(json, schema).ToJsonString(jsonSerializerOptions);
+    }
 
     static bool IsInitialStateUnchanged(ReducerStateFingerprints stateFingerprints, string partition, ExpandoObject? initialState)
     {

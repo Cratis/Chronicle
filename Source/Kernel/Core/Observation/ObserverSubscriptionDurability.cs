@@ -35,6 +35,10 @@ public static class ObserverSubscriptionDurability
         _ => null
     };
 
+    // In-kernel observers, captures and forwarding keep the original values even when they share the release path.
+    internal static bool UsesClientReleaseValues(this ObserverSubscriptionKind? kind) => kind is
+        ObserverSubscriptionKind.ClientReactor or ObserverSubscriptionKind.ClientReducer or ObserverSubscriptionKind.Webhook;
+
     /// <summary>
     /// Gets whether an observer of this kind can be released while it is dormant (decision 0034).
     /// </summary>

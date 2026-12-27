@@ -664,20 +664,26 @@ public partial class Observer
 
     async Task<AppendedEvent[]> DecryptEvents(IEnumerable<AppendedEvent> events)
     {
-        var strict = _subscription.SubscriberType.GetSubscriptionKind() == ObserverSubscriptionKind.EventStoreSubscription;
+        var kind = _subscription.SubscriberType.GetSubscriptionKind();
+        var external = kind.UsesClientReleaseValues();
+        var strict = kind == ObserverSubscriptionKind.EventStoreSubscription;
         if (_subscription.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
             var release = eventGenerationRelease ?? throw new EventGenerationDeliveryNotSupported();
             return strict
                 ? await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_observerKey.EventStore, _subscription.EventTypes, _eventTypeSchemas, events))
-                : await release.Release(_observerKey.EventStore, _subscription.EventTypes, _eventTypeSchemas, events);
+                : external
+                    ? await release.ReleaseForExternalObserver(_observerKey.EventStore, _subscription.EventTypes, _eventTypeSchemas, events)
+                    : await release.Release(_observerKey.EventStore, _subscription.EventTypes, _eventTypeSchemas, events);
         }
 
         var eventsToDecrypt = events as AppendedEvent[] ?? events.ToArray();
         await storage.GetEventStore(_observerKey.EventStore).EventTypes.EnsureSchemasFor(_eventTypeSchemas, eventsToDecrypt);
         return strict
             ? await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas))
-            : await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
+            : external
+                ? await eventCompliance.ReleaseForExternalObserver(eventsToDecrypt, _eventTypeSchemas)
+                : await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
     }
 
     bool ShouldHandleEvent(Key partition)

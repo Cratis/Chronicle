@@ -84,6 +84,21 @@ public class EventCompliance(
         IEnumerable<AppendedEvent> events,
         IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => ReleaseBatch(events, eventTypeSchemas, ReleaseMode.PublicRead);
 
+    Task<AppendedEvent[]> IEventCompliance.ReleaseForClientRead(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas, bool reportErasure) =>
+        ReleaseBatch(events, schemas, reportErasure ? ReleaseMode.ReportErasure : ReleaseMode.PublicRead, normalizeForClient: true);
+
+    Task<AppendedEvent[]> IEventCompliance.ReleaseForExternalObserver(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas) =>
+        ReleaseBatch(events, schemas, ReleaseMode.Lenient, normalizeForClient: true);
+
+    async Task<AppendedEvent> IEventCompliance.ReleaseCurrentForExternalObserver(AppendedEvent @event, JsonSchema schema)
+    {
+        var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema);
+        return await ReleaseWithEffective(@event, effective, normalizeForClient: true);
+    }
+
+    Task<AppendedEvent> IEventCompliance.ReleaseHistoryForExternalObserver(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> schemas) =>
+        ReleaseHistory(@event, schemas, ReleaseMode.Lenient, normalizeForClient: true);
+
     /// <inheritdoc/>
     public Task<AppendedEvent[]> ReleaseStrict(
         IEnumerable<AppendedEvent> events,
@@ -181,7 +196,7 @@ public class EventCompliance(
         HistoryWithheld = true
     };
 
-    async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode, bool fillRecordedDefaults = false)
+    async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode, bool fillRecordedDefaults = false, bool normalizeForClient = false)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var omitErased = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure;
@@ -217,7 +232,7 @@ public class EventCompliance(
                     fillSchemas[type] = effective;
                 }
 
-                return (released, verified);
+                return (normalizeForClient && released is not null && effective is not null ? ReleasedClientValues.Normalize(released, effective.Schema) : released, verified);
             }
             catch (EncryptionKeyFenceUnavailable) when (mode == ReleaseMode.PublicRead)
             {
@@ -281,13 +296,14 @@ public class EventCompliance(
         return _contentDefaults.FillGenerations(@event, fillSchemas);
     }
 
-    async Task<AppendedEvent[]> ReleaseBatch(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode)
+    async Task<AppendedEvent[]> ReleaseBatch(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, ReleaseMode mode, bool normalizeForClient = false)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var releasedEvents = new List<AppendedEvent>();
         foreach (var @event in events)
         {
             var released = mode is ReleaseMode.PublicRead or ReleaseMode.ReportErasure ? @event with { ErasedProperties = [] } : @event;
+            JsonSchema? clientSchema = null;
             if (eventTypeSchemas.TryGetValue(@event.Context.EventType, out var schema))
             {
                 var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema.Schema);
@@ -297,31 +313,36 @@ public class EventCompliance(
                 }
                 else if (@event.Context.Subject is not null)
                 {
-                    released = await ReleaseCurrentForBatch(@event, effective, mode);
+                    released = await ReleaseCurrentForBatch(@event, effective, mode, normalizeForClient);
+                    clientSchema = effective;
                 }
             }
 
-            var result = await ReleaseHistory(released, eventTypeSchemas, mode);
+            var result = await ReleaseHistory(released, eventTypeSchemas, mode, normalizeForClient: normalizeForClient);
+            if (normalizeForClient && clientSchema is not null)
+            {
+                result = result with { Content = ReleasedClientValues.Normalize(result.Content, clientSchema) };
+            }
             releasedEvents.Add(mode == ReleaseMode.PublicRead ? result with { ErasedProperties = @event.ErasedProperties } : result);
         }
 
         return await ReleaseKeys.Complete(releasedEvents.ToArray);
     }
 
-    async Task<AppendedEvent> ReleaseCurrentForBatch(AppendedEvent @event, JsonSchema schema, ReleaseMode mode)
+    async Task<AppendedEvent> ReleaseCurrentForBatch(AppendedEvent @event, JsonSchema schema, ReleaseMode mode, bool normalizeForClient)
     {
         if (mode is ReleaseMode.Lenient or ReleaseMode.Strict)
         {
-            return await ReleaseResolved(@event, schema, strict: mode == ReleaseMode.Strict);
+            return await ReleaseResolved(@event, schema, strict: mode == ReleaseMode.Strict, normalizeForClient: normalizeForClient);
         }
 
         try
         {
-            return await ReleaseReportingErasureResolved(@event, schema);
+            return await ReleaseReportingErasureResolved(@event, schema, normalizeForClient);
         }
         catch (EncryptionKeyFenceUnavailable) when (mode == ReleaseMode.PublicRead)
         {
-            return WithoutHistory(await ReleaseResolved(@event, schema, strict: false));
+            return WithoutHistory(await ReleaseResolved(@event, schema, strict: false, normalizeForClient: normalizeForClient));
         }
     }
 
@@ -367,7 +388,7 @@ public class EventCompliance(
             : Task.FromResult(effective.HasSchemaMetadata() ? @event : _contentDefaults.Fill(@event, effective));
     }
 
-    async Task<AppendedEvent> ReleaseReportingErasureResolved(AppendedEvent @event, JsonSchema schema)
+    async Task<AppendedEvent> ReleaseReportingErasureResolved(AppendedEvent @event, JsonSchema schema, bool normalizeForClient = false)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var contentAsJson = expandoObjectConverter.ToJsonObject(@event.Content, schema);
@@ -375,7 +396,9 @@ public class EventCompliance(
 
         var releasedEvent = @event with
         {
-            Content = expandoObjectConverter.ToExpandoObject(released.Value, schema),
+            Content = normalizeForClient
+                ? ReleasedClientValues.ToClientContent(released.Value, schema, expandoObjectConverter)
+                : expandoObjectConverter.ToExpandoObject(released.Value, schema),
             ErasedProperties = released.ErasedPaths
         };
         var filled = _contentDefaults.Fill(releasedEvent, schema);
@@ -385,7 +408,7 @@ public class EventCompliance(
     async Task<AppendedEvent> ReleaseAfterLookup(AppendedEvent @event, ValueTask<JsonSchema> lookup) =>
         await ReleaseWithEffective(@event, await lookup);
 
-    Task<AppendedEvent> ReleaseWithEffective(AppendedEvent @event, JsonSchema effective, ReleaseMode mode = ReleaseMode.Lenient)
+    Task<AppendedEvent> ReleaseWithEffective(AppendedEvent @event, JsonSchema effective, ReleaseMode mode = ReleaseMode.Lenient, bool normalizeForClient = false)
     {
         if (!effective.HasSchemaMetadata())
         {
@@ -399,16 +422,18 @@ public class EventCompliance(
 
         return mode == ReleaseMode.ReportErasure
             ? ReleaseReportingErasureResolved(@event, effective)
-            : ReleaseResolved(@event, effective, mode == ReleaseMode.Strict);
+            : ReleaseResolved(@event, effective, mode == ReleaseMode.Strict, normalizeForClient);
     }
 
-    async Task<AppendedEvent> ReleaseResolved(AppendedEvent @event, JsonSchema schema, bool strict)
+    async Task<AppendedEvent> ReleaseResolved(AppendedEvent @event, JsonSchema schema, bool strict, bool normalizeForClient = false)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var contentAsJson = expandoObjectConverter.ToJsonObject(@event.Content, schema);
         var released = await ReleaseContent(@event, schema, contentAsJson, strict);
 
-        var releasedContent = expandoObjectConverter.ToExpandoObject(released, schema);
+        var releasedContent = normalizeForClient
+            ? ReleasedClientValues.ToClientContent(released, schema, expandoObjectConverter)
+            : expandoObjectConverter.ToExpandoObject(released, schema);
         var filled = _contentDefaults.Fill(@event with { Content = releasedContent }, schema);
         return await ReleaseKeys.Complete(() => filled);
     }

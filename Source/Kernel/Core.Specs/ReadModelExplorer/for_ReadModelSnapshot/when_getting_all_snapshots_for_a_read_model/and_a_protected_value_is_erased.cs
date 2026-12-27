@@ -13,7 +13,7 @@ namespace Cratis.Chronicle.ReadModelExplorer.for_ReadModelSnapshot.when_getting_
 
 public class and_a_protected_value_is_erased : given.a_projection_with_a_history
 {
-    ReadModelSnapshot _snapshot;
+    ReadModelSnapshot _snapshot = null!;
     object? _projectedReference;
 
     async Task Establish()
