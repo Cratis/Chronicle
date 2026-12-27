@@ -26,11 +26,18 @@ public class when_the_state_is_saved_before_a_later_subscription_is_installed : 
         _earlierLifecycle = _stateStorage.State.AlertLifecycleId;
         _definitionWrite.Block = true;
         var later = _observer.Subscribe<IReactorObserverSubscriber>(ObserverType.Reactor, [event_type], SiloAddress.Zero, _client, filters: new ObserverFilters(["b"]));
-        await _definitionWrite.Writing.Task;
-        _renewedLifecycle = _stateStorage.State.AlertLifecycleId;
-        _recordedLifecycle = Recorded!.AlertLifecycleId;
-        _definitionWrite.Release.TrySetResult();
-        await later;
+        try
+        {
+            await Task.WhenAny(_definitionWrite.Writing.Task, later).WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System);
+            _renewedLifecycle = _stateStorage.State.AlertLifecycleId;
+            _recordedLifecycle = Recorded!.AlertLifecycleId;
+        }
+        finally
+        {
+            _definitionWrite.Release.TrySetResult();
+        }
+
+        await later.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System);
     }
 
     [Fact] void should_have_renewed_the_lifecycle() => _renewedLifecycle.ShouldNotEqual(_earlierLifecycle);

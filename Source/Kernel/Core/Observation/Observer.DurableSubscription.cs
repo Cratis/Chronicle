@@ -122,11 +122,21 @@ public partial class Observer
     }
 
     /// <summary>
-    /// Makes the next state writes record the subscription the activation holds.
+    /// Gets whether the subscription the activation holds is the one that was accepted last.
     /// </summary>
     /// <remarks>
-    /// The record is stamped with the lifecycle as it is now. A state write must never refresh the stamp: the lifecycle is
-    /// renewed and saved before the subscription it belongs to is installed, while the record still describes the one before.
+    /// The lifecycle is renewed before the subscription it belongs to is installed. When that installation fails, the activation
+    /// keeps the subscription from before, which must then not be recorded as the latest. An empty stamp is from a state that
+    /// had no lifecycle when the subscription was restored.
+    /// </remarks>
+    bool HoldsLatestSubscription => _durableSubscriptionLifecycleId == Guid.Empty || _durableSubscriptionLifecycleId == _alertLifecycleId;
+
+    /// <summary>
+    /// Makes the next state writes record the subscription the activation just installed, stamped with the current lifecycle.
+    /// </summary>
+    /// <remarks>
+    /// Only called where a subscription is installed. Neither a state write nor <see cref="RefreshDurableSubscriptionRecord"/>
+    /// may renew the stamp, because both can run while the lifecycle already belongs to a later subscription.
     /// </remarks>
     void RecordDurableSubscription()
     {
@@ -136,6 +146,25 @@ public partial class Observer
             _durableSubscriptionSource = null;
         }
 
+        KeepRecordingDurableSubscription();
+    }
+
+    /// <summary>
+    /// Makes the next state writes record the subscription the activation still holds, with the stamp it was installed with.
+    /// </summary>
+    void RefreshDurableSubscriptionRecord()
+    {
+        if (_durableSubscriptionLifecycleId == Guid.Empty)
+        {
+            RecordDurableSubscription();
+            return;
+        }
+
+        KeepRecordingDurableSubscription();
+    }
+
+    void KeepRecordingDurableSubscription()
+    {
         _durableSubscriptionStance = DurableSubscriptionStance.Record;
         _forgottenDurableSubscriptionIsPending = false;
         AbandonStaleRecord();

@@ -66,6 +66,7 @@ public partial class Observer
         !IsRetired &&
         _subscription.IsSubscribed &&
         !_subscriptionSetupFailed &&
+        HoldsLatestSubscription &&
         InScopeForDormancy &&
         State.RunningState == ObserverRunningState.Active &&
         State.NextEventSequenceNumber.IsActualValue &&
@@ -162,7 +163,7 @@ public partial class Observer
         // is written once here so the record that outlives the activation is the one the activation holds.
         if (!IsDurableSubscriptionPersisted)
         {
-            RecordDurableSubscription();
+            RefreshDurableSubscriptionRecord();
             await WriteStateAsync();
             if (!IsDormant)
             {
