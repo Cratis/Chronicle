@@ -77,6 +77,11 @@ public partial class Sink
         exception.WriteError.Category == ServerErrorCategory.DuplicateKey &&
         exception.WriteError.Message.Contains("index: _id_", StringComparison.Ordinal);
 
+    static FilterDefinition<BsonDocument> AtOrBelowWatermark(EventSequenceNumber watermark, SinkTimeMode timeMode) =>
+        Builders<BsonDocument>.Filter.Or(
+            Builders<BsonDocument>.Filter.Exists(WellKnownProperties.LastHandledEventSequenceNumber, false),
+            Builders<BsonDocument>.Filter.Lte(WellKnownProperties.LastHandledEventSequenceNumber, timeMode.Converter.ToBsonValue(watermark)));
+
     BsonDocument ToReplacement(Key key, ExpandoObject state, SinkTimeMode timeMode)
     {
         var replacement = timeMode.ExpandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
@@ -100,9 +105,4 @@ public partial class Sink
         _bulkHasGuardedWrites = true;
         EvictBulkState(key, timeMode);
     }
-
-    static FilterDefinition<BsonDocument> AtOrBelowWatermark(EventSequenceNumber watermark, SinkTimeMode timeMode) =>
-        Builders<BsonDocument>.Filter.Or(
-            Builders<BsonDocument>.Filter.Exists(WellKnownProperties.LastHandledEventSequenceNumber, false),
-            Builders<BsonDocument>.Filter.Lte(WellKnownProperties.LastHandledEventSequenceNumber, timeMode.Converter.ToBsonValue(watermark)));
 }

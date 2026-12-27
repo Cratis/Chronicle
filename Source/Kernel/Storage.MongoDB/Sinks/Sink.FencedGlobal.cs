@@ -67,6 +67,17 @@ public partial class Sink
             : Builders<BsonDocument>.Filter.And(incarnationFilter, Builders<BsonDocument>.Filter.Eq(WellKnownProperties.Revision, expected.Revision));
     }
 
+    static UpdateDefinition<BsonDocument> BuildFencedUpdate(UpdateDefinition<BsonDocument> changes, FencedGlobalState expected, string incarnation, string writingNamespace, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
+    {
+        var update = Builders<BsonDocument>.Update.Combine(
+            changes,
+            Builders<BsonDocument>.Update.Inc(WellKnownProperties.Revision, 1L),
+            Builders<BsonDocument>.Update.Set(FencedGlobalState.LastHandledPath(writingNamespace), timeMode.Converter.ToBsonValue(eventSequenceNumber)));
+        return expected.IsAbsent
+            ? Builders<BsonDocument>.Update.Combine(update, Builders<BsonDocument>.Update.Set(WellKnownProperties.Incarnation, incarnation))
+            : update;
+    }
+
     async Task<BsonDocument?> FindDocument(FilterDefinition<BsonDocument> filter)
     {
         using var result = await Collection.FindAsync(filter);
@@ -123,17 +134,6 @@ public partial class Sink
         var options = new UpdateOptions { IsUpsert = expected.IsAbsent, ArrayFilters = converted.ArrayFilters };
         await WriteFenced(key, filter, update, options, expected.IsAbsent, timeMode);
         return [];
-    }
-
-    static UpdateDefinition<BsonDocument> BuildFencedUpdate(UpdateDefinition<BsonDocument> changes, FencedGlobalState expected, string incarnation, string writingNamespace, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
-    {
-        var update = Builders<BsonDocument>.Update.Combine(
-            changes,
-            Builders<BsonDocument>.Update.Inc(WellKnownProperties.Revision, 1L),
-            Builders<BsonDocument>.Update.Set(FencedGlobalState.LastHandledPath(writingNamespace), timeMode.Converter.ToBsonValue(eventSequenceNumber)));
-        return expected.IsAbsent
-            ? Builders<BsonDocument>.Update.Combine(update, Builders<BsonDocument>.Update.Set(WellKnownProperties.Incarnation, incarnation))
-            : update;
     }
 
     async Task WriteFenced(Key key, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options, bool isCreate, SinkTimeMode timeMode)

@@ -175,8 +175,8 @@ public partial class Sink(
     /// that a queued delete has logically discarded.
     /// </remarks>
     readonly ConcurrentDictionary<string, long> _bulkPendingDeletes = new();
-    long _pendingDeleteVersion;
     readonly ConcurrentDictionary<SinkTimeMode, SinkMultiDocumentWrites> _directWrites = new();
+    long _pendingDeleteVersion;
 
     /// <summary>
     /// The mode of the operations waiting in the bulk queue. Guarded by <see cref="_bulkLock"/>.
