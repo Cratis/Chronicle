@@ -1327,6 +1327,7 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberResult")] Cratis.
   [Id(7)] FailurePolicy: Cratis.Chronicle.Observation.WebhookDeliveryFailurePolicy
   [Id(8)] WebhookGone: Cratis.Chronicle.Observation.WebhookGoneDelivery
   [Id(9)] Rebuild: Cratis.Chronicle.Observation.PartitionRebuildAnswer
+  [Id(10)] IsRefusalOnly: bool
   [Id(0,Level=0,Constructor=true)] State: Cratis.Chronicle.Observation.ObserverSubscriberState
   [Id(1,Level=0,Constructor=true)] LastSuccessfulObservation: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(2,Level=0,Constructor=true)] ExceptionMessages: System.Collections.Generic.IEnumerable<string>
@@ -1356,6 +1357,7 @@ orleans [Alias("Cratis.Chronicle.Observation.PartitionFailureContext")] Cratis.C
   [Id(4)] WebhookGone: Cratis.Chronicle.Observation.WebhookGoneDelivery
   [Id(5)] RecoveryToken: System.Guid?
   [Id(6)] ReplayJobId: Cratis.Choreography.Jobs.JobId
+  [Id(7)] IsRefusalOnly: bool
   [Id(0,Level=0,Constructor=true)] Policy: Cratis.Chronicle.Observation.WebhookDeliveryFailurePolicy
   [Id(1,Level=0,Constructor=true)] DeliveryFence: Cratis.Chronicle.Concepts.Observation.DeliveryFenceContext
   [Id(2,Level=0,Constructor=true)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
