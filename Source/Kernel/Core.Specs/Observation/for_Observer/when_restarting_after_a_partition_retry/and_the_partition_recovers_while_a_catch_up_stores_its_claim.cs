@@ -18,9 +18,9 @@ public class and_the_partition_recovers_while_a_catch_up_stores_its_claim : an_o
     readonly blockable_observer_state_write _write = new();
     readonly TaskCompletionSource _reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _releaseRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource _movedPastTheRecoveredEvents = new(TaskCreationOptions.RunContinuationsAsynchronously);
     RetryFailedPartitionRequest _retry;
     Task? _recovery;
-    bool _recoveredDuringTheWrite;
 
     public and_the_partition_recovers_while_a_catch_up_stores_its_claim() =>
         _silo.Options.StorageFactory = type => type == typeof(ObserverState) ? _write : null!;
@@ -63,19 +63,15 @@ public class and_the_partition_recovers_while_a_catch_up_stores_its_claim : an_o
     {
         var catchUp = _observer.CatchUp();
         await _write.Writing.Task.WaitAsync(_timeout, TimeProvider.System);
-        _releaseRead.SetResult();
-        for (var turn = 0; turn < 1000 && !HasMovedPastTheRecoveredEvents(); turn++)
+        _write.StateChanged = state =>
         {
-            await Task.Yield();
-        }
-
-        _recoveredDuringTheWrite = HasMovedPastTheRecoveredEvents();
+            if (state.NextEventSequenceNumber == _lastRecovered.Next()) _movedPastTheRecoveredEvents.TrySetResult();
+        };
+        _releaseRead.SetResult();
+        await _movedPastTheRecoveredEvents.Task.WaitAsync(_timeout, TimeProvider.System);
         _write.Release.SetResult();
         await Task.WhenAll(catchUp, _recovery!).WaitAsync(_timeout, TimeProvider.System);
     }
 
-    bool HasMovedPastTheRecoveredEvents() => _stateStorage.State.NextEventSequenceNumber == _lastRecovered.Next();
-
-    [Fact] void should_have_recovered_during_the_write() => _recoveredDuringTheWrite.ShouldBeTrue();
     [Fact] void should_start_after_what_the_partition_recovered() => StartedRequests<CatchUpObserverRequest>().Single().FromEventSequenceNumber.ShouldEqual(_lastRecovered.Next());
 }
