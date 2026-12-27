@@ -32,7 +32,9 @@ public class and_the_sequence_is_empty : given.a_running_reactor_replay
 
     [Fact]
     void should_report_that_nothing_was_handled() => _observer.ReceivedCalls()
-        .Where(call => call.GetMethodInfo().Name is nameof(IObserver.Replayed) or nameof(IObserver.ReplayedSuccessfullySince))
+        .Where(call =>
+            string.Equals(call.GetMethodInfo().Name, nameof(IObserver.Replayed), StringComparison.Ordinal) ||
+            string.Equals(call.GetMethodInfo().Name, nameof(IObserver.ReplayedSuccessfullySince), StringComparison.Ordinal))
         .Select(call => call.GetArguments().OfType<EventSequenceNumber>().First())
         .ShouldEqual([EventSequenceNumber.Unavailable]);
 }

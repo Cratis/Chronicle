@@ -13,7 +13,9 @@ public class a_two_partition_reactor_replay : a_running_reactor_replay
     protected override int NumberOfPartitions => 2;
 
     protected IEnumerable<EventSequenceNumber> ReportedPositions => _observer.ReceivedCalls()
-        .Where(call => call.GetMethodInfo().Name is nameof(IObserver.Replayed) or nameof(IObserver.ReplayedSuccessfullySince))
+        .Where(call =>
+            string.Equals(call.GetMethodInfo().Name, nameof(IObserver.Replayed), StringComparison.Ordinal) ||
+            string.Equals(call.GetMethodInfo().Name, nameof(IObserver.ReplayedSuccessfullySince), StringComparison.Ordinal))
         .Select(call => call.GetArguments().OfType<EventSequenceNumber>().First());
 
     protected override void ConfigureSilo()
