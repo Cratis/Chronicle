@@ -46,4 +46,6 @@ public class and_reading_the_tail_times_out : given.a_new_client_observer
     [Fact] async Task should_be_subscribed() => (await _observer.IsSubscribed()).ShouldBeTrue();
     [Fact] void should_not_report_initial_positioning() => FirstPositions.ShouldBeEmpty();
     [Fact] void should_not_count_initial_positioning() => _measurements.SumOf(Counter).ShouldEqual(0);
+    [Fact] void should_log_the_skipped_read_at_debug() =>
+        _logs.StructuredDebug(nameof(ObserverLogMessages.InitialPositionTailReadSkipped)).Single()["ObserverId"].ShouldEqual(_observerId);
 }

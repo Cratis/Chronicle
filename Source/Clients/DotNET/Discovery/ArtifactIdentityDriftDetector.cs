@@ -22,12 +22,14 @@ namespace Cratis.Chronicle.Discovery;
 /// <param name="namespace">The namespace to inspect.</param>
 /// <param name="eventTypes">The discovered event types.</param>
 /// <param name="logger">The diagnostic logger.</param>
+/// <param name="timeProvider">The clock for the diagnostic deadline. Defaults to the system clock.</param>
 internal class ArtifactIdentityDriftDetector(
     IChronicleServicesAccessor servicesAccessor,
     EventStoreName eventStore,
     EventStoreNamespaceName @namespace,
     Events.IEventTypes eventTypes,
-    ILogger logger)
+    ILogger logger,
+    TimeProvider? timeProvider = null)
 {
     /// <summary>
     /// Detects likely identity changes without failing on unavailable diagnostics.
@@ -39,13 +41,10 @@ internal class ArtifactIdentityDriftDetector(
         try
         {
             // This diagnostic must not hold startup indefinitely when the kernel is slow.
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5), timeProvider ?? TimeProvider.System);
             var observers = (await servicesAccessor.Services.Observers.GetObservers(
                 new AllObserversRequest { EventStore = eventStore, Namespace = @namespace }, deadline.Token)).ToArray();
-            var stored = await servicesAccessor.Services.EventTypes.AllEventTypes(
-                new AllEventTypesRequest { EventStore = eventStore }, deadline.Token).EnsureSuccess();
             var drift = ImmutableList.CreateBuilder<ArtifactIdentityDrift>();
-            drift.AddRange(EventTypeIdentityDrift.Find(stored, current, id => eventTypes.GetSchemaFor(id).ToJson()));
 
             var declaredConfirmationTimedOut = false;
             foreach (var (candidate, former, startPolicy) in ObserverIdentityDrift.FindCandidates(observers, current))
@@ -65,6 +64,9 @@ internal class ArtifactIdentityDriftDetector(
 
             if (declaredConfirmationTimedOut) logger.DeclaredRenameConfirmationTimedOut(eventStore, @namespace);
 
+            // Confirm observer findings before the event-type read can spend the shared deadline, but keep event types first in the result.
+            drift.InsertRange(0, await DetectEventTypeDrift(current, deadline.Token));
+
             foreach (var finding in drift)
             {
                 Log(finding);
@@ -83,6 +85,22 @@ internal class ArtifactIdentityDriftDetector(
         former is { RunningState: ObserverRunningState.Unknown, NextEventSequenceNumber: 0, LastHandledEventSequenceNumber: ulong.MaxValue, HandledEventCount: 0 }
             ? null
             : new(former.NextEventSequenceNumber, former.TailEventSequenceNumber, former.HandledEventCount, former.RunningState.ToClient());
+
+    async Task<IReadOnlyList<ArtifactIdentityDrift>> DetectEventTypeDrift(DiscoveryReport current, CancellationToken cancellationToken)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var stored = await servicesAccessor.Services.EventTypes.AllEventTypes(
+                new AllEventTypesRequest { EventStore = eventStore }, cancellationToken).EnsureSuccess();
+            return EventTypeIdentityDrift.Find(stored, current, id => eventTypes.GetSchemaFor(id).ToJson()).ToArray();
+        }
+        catch (Exception exception)
+        {
+            logger.EventTypeIdentityDriftCheckSkipped(exception, eventStore);
+            return [];
+        }
+    }
 
     async Task<FormerObserverSubscription> ConfirmSubscription(ObserverInformation observer, bool declared, CancellationToken cancellationToken)
     {

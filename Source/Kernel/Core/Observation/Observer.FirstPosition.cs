@@ -9,6 +9,8 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    static readonly TimeSpan InitialPositionTailReadLimit = TimeSpan.FromSeconds(1);
+
     FirstObserverPosition? _pendingFirstPosition;
 
     async Task CaptureInitialPosition<TObserverSubscriber>(bool storageWasReset, ObserverType type)
@@ -17,13 +19,29 @@ public partial class Observer
         if (!storageWasReset || type is not (ObserverType.Reactor or ObserverType.Reducer)) return;
         if (GetOwner<TObserverSubscriber>() != ObserverOwner.Client) return;
 
+        Task<EventSequenceNumber>? tailRead = null;
         try
         {
-            RememberInitialPosition(type, await _eventSequence.GetTailSequenceNumber());
+            tailRead = _eventSequence.GetTailSequenceNumber();
+            var tail = await tailRead.WaitAsync(InitialPositionTailReadLimit, _clock);
+            RememberInitialPosition(type, tail);
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
-            // This tail read is diagnostic only; normal subscription and routing still proceed.
+            if (tailRead is not null && exception is TimeoutException)
+            {
+                // Only observe a late failure; a late value must never become a first position.
+                _ = tailRead.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+
+            try
+            {
+                logger.InitialPositionTailReadSkipped(_observerId, InitialPositionTailReadLimit, exception);
+            }
+            catch (Exception loggingException) when (ObservationOnlyFailures.CanBeContained(loggingException))
+            {
+                // The diagnostic, including its log, must not change the subscription outcome.
+            }
         }
     }
 

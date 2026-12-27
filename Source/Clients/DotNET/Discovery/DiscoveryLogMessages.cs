@@ -25,6 +25,9 @@ internal static partial class DiscoveryLogMessages
     [LoggerMessage(LogLevel.Warning, "Identity drift check skipped for event store '{EventStore}' namespace '{Namespace}'; registration will continue")]
     internal static partial void IdentityDriftCheckSkipped(this ILogger logger, Exception exception, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
+    [LoggerMessage(LogLevel.Warning, "Event type identity drift check skipped for event store '{EventStore}'; observer findings are still used")]
+    internal static partial void EventTypeIdentityDriftCheckSkipped(this ILogger logger, Exception exception, EventStoreName eventStore);
+
     [LoggerMessage(LogLevel.Warning, "Declared reactor rename '{PreviousId}' -> '{CurrentId}' in event store '{EventStore}' namespace '{Namespace}'. {Details} Catch-up is ordinary observation and can repeat side effects; [OnceOnly] does not prevent this. Pin [Reactor(\"{PreviousId}\")] to keep its position")]
     internal static partial void ReactorDeclaredRenamed(this ILogger logger, string previousId, string currentId, EventStoreName eventStore, EventStoreNamespaceName @namespace, string details);
 

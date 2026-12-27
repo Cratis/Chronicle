@@ -24,6 +24,7 @@ public class an_event_store_with_a_declared_rename : an_event_store_with_a_proje
 {
     protected const string FormerId = "Original.SendEmail";
     protected const string CurrentId = "New.SendNotification";
+    protected TimeProvider _driftClock = TimeProvider.System;
     protected ILogger _diagnosticLogger;
     protected Exception? _exception;
 
@@ -62,7 +63,7 @@ public class an_event_store_with_a_declared_rename : an_event_store_with_a_proje
         SetField("_discoveryReportBuilder", builder);
         _diagnosticLogger = Substitute.For<ILogger>();
         _diagnosticLogger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        SetField("_identityDriftDetector", new ArtifactIdentityDriftDetector(_servicesAccessor, _eventStore.Name, _eventStore.Namespace, eventTypes, _diagnosticLogger));
+        SetField("_identityDriftDetector", new ArtifactIdentityDriftDetector(_servicesAccessor, _eventStore.Name, _eventStore.Namespace, eventTypes, _diagnosticLogger, _driftClock));
         _servicesAccessor.Services.Observers.GetObservers(Arg.Any<AllObserversRequest>(), Arg.Any<CallContext>()).Returns([
             new ObserverInformation { Id = FormerId, Type = ObserverType.Reactor, Owner = ObserverOwner.Client, EventSequenceId = "event-log" }
         ]);
