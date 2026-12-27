@@ -387,12 +387,15 @@ public partial class Observer
         if (sameRun) await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
         if (IsRetired || _removed) return;
         await WriteStateAsync();
-        if (IsRetired || _removed || (!heldBeforeReading && IsHeldByCatchUp(partition)) || _partitionReplayJobs.ContainsKey(partition)) return;
+        if (IsRetired || _removed || _partitionReplayJobs.ContainsKey(partition)) return;
 
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.
         var heldBackFrom = replayReach.IsActualValue ? replayReach.Next() : EventSequenceNumber.First;
         if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
+
+        // Catch-up cannot drain a replay queue whose replay hold this completion kept in place.
+        if (!heldBeforeReading && IsHeldByCatchUp(partition)) return;
 
         // Empty partial replays report the position before held-back delivery when known; otherwise preserve the legacy fallback.
         await StartCatchupJobIfNeeded(partition, replayReach, fromStartWhenNothingRead: true);
