@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation.Jobs;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_restarting_after_a_partition_retry;
 
@@ -20,9 +21,7 @@ public class and_the_reach_no_longer_applies : given.a_retry_and_an_event_the_ob
         _events.Append(44, partition.Value.ToString()!);
         await Retry();
 
-        // Leaves nothing to catch up, so no job the change would start holds back the event when it is offered again.
-        _events.Redact(_undelivered.Value);
-        _events.Redact(44);
+        _jobsManager.ClearReceivedCalls();
         switch (change)
         {
             case "failure":
@@ -50,8 +49,15 @@ public class and_the_reach_no_longer_applies : given.a_retry_and_an_event_the_ob
                 break;
         }
 
-        ObserverHasMovedTo(43);
-        await _observer.Handle(partition, [_events.At(44UL)]);
+        // Leave both rows in the log. A catch-up started by the change owns the redelivery;
+        // otherwise it is the live delivery that must no longer be suppressed by the retry's proof.
+        if (StartedRequests<CatchUpObserverRequest>().Length == 0 &&
+            !StartedRequests<CatchUpObserverPartitionRequest>().Any(_ => _.Key == partition))
+        {
+            await _observer.Handle(partition, [_events.At(44UL)]);
+        }
+
+        await RunStartedCatchUps();
         _receivedByHealthyClient.Count(_ => _ == 44UL).ShouldEqual(2);
     }
 }
