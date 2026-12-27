@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.MongoDB.Sinks.given;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -39,6 +40,7 @@ public class a_sink_with_gated_bulk_writes : Specification
     protected readonly Exception _unexpectedFailure = new BulkServerUnavailable();
     protected bool _holdFirstFlush = true;
     protected bool _throwFirstBatch;
+    protected bool _rejectNextBatch;
 
     private protected virtual BulkStateCacheMetrics? BulkCacheMetrics => null;
 
@@ -121,6 +123,16 @@ public class a_sink_with_gated_bulk_writes : Specification
     protected Task<IEnumerable<FailedPartition>> Apply(Key key, int count, ulong sequenceNumber) =>
         _sink.ApplyChanges(key, Changes(count), sequenceNumber);
 
+    protected Task<SinkWriteResult> WriteFor(SinkEvent sinkEvent, Key document, int count) =>
+        _sink.ApplyChangesFor(sinkEvent, document, Changes(count), sinkEvent.Position, SinkWriteMode.Always, immediately: false);
+
+    protected async Task QueueEvent(string owner, Key partition, Key document, ulong position, int count)
+    {
+        using var sinkEvent = (await _sink.BeginEvent(owner, partition, position, sharesDocuments: true))!;
+        await WriteFor(sinkEvent, document, count);
+        sinkEvent.End();
+    }
+
     protected static Changeset<AppendedEvent, ExpandoObject> Changes(int count)
     {
         var state = new ExpandoObject();
@@ -158,6 +170,12 @@ public class a_sink_with_gated_bulk_writes : Specification
         if (_batches.Count == 1 && _throwFirstBatch)
         {
             throw _unexpectedFailure;
+        }
+
+        if (_rejectNextBatch)
+        {
+            _rejectNextBatch = false;
+            throw server_errors.Bulk(0, ServerErrorCategory.Uncategorized, server_errors.ValidationFailed, "Document failed validation", operations);
         }
 
         _written.AddRange(operations.OfType<UpdateOneModel<BsonDocument>>());
