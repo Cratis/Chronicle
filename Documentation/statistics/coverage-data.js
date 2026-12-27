@@ -6607,13 +6607,13 @@ window.COVERAGE_DATA = {
   "schemaVersion": 2,
   "latestAttempt": {
     "state": "missing",
-    "attemptedAt": 1798327231219,
+    "attemptedAt": 1798336911304,
     "observer": {
       "releaseContext": "unverified",
-      "runId": 52023943749,
+      "runId": 52041476450,
       "runAttempt": 1,
-      "executionSha": "724d46ec4e8e63d66dba09a2a90fd1605b7efc0e",
-      "requestedVersion": "19.276.5"
+      "executionSha": "48878ce0f501f84e4eb3f521abee395a62a1011d",
+      "requestedVersion": "19.276.6"
     },
     "reason": "no scheduled main coverage producer within 30 runs/30 days"
   },
