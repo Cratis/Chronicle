@@ -26,8 +26,8 @@ Packages form groups that share one release number. Raise a whole group or none 
 
 | Group | Packages |
 | --- | --- |
-| Arc frontend | `@cratis/arc`, `@cratis/arc.react`, `@cratis/arc.react.mvvm`, `@cratis/arc.vite`, `@cratis/eslint-plugin-arc` |
-| Components | `@cratis/components`, every installed renderer adapter (`@cratis/components.primereact`, `@cratis/components.primereact10`, `@cratis/components.mui`, `@cratis/components.designsystemet`), `@cratis/components.conformance`, `@cratis/eslint-plugin-components` |
+| Arc frontend | `@cratis/arc`, `@cratis/arc.react`, `@cratis/arc.react.mvvm`, `@cratis/arc.vite`, `@cratis/arc.locale.nb`, `@cratis/eslint-plugin-arc` |
+| Components | `@cratis/components`, every installed renderer adapter (`@cratis/components.primereact`, `@cratis/components.primereact10`, `@cratis/components.mui`, `@cratis/components.designsystemet`), `@cratis/components.conformance`, `@cratis/components.locale.nb`, `@cratis/eslint-plugin-components` |
 | Fundamentals | `@cratis/fundamentals`, `@cratis/eslint-config` |
 | Arc for Node (backend) | `@cratis/platform`, `@cratis/arc.core`, the host adapter (`@cratis/arc.express`, `@cratis/arc.fastify`, `@cratis/arc.hono`), storage (`@cratis/arc.mongodb`, `@cratis/arc.drizzle`), `@cratis/arc.chronicle`, `@cratis/arc.testing`, `@cratis/arc.proxygenerator`, `@cratis/eslint-plugin-arc-core` |
 

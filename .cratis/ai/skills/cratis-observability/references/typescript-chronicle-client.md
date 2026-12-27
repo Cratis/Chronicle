@@ -23,7 +23,7 @@ Tracer `Cratis.Chronicle.Client`. Each built-in operation produces one `CLIENT` 
 | Span | Operation |
 | --- | --- |
 | `cratis.chronicle.client.event_sequence.append`, `.append_many` | Append one event or a batch (an Arc command commits with `append_many`) |
-| `cratis.chronicle.client.event_sequence.get_tail_sequence_number`, `.has_events_for`, `.get_for_event_source_id_and_event_types`, `.get_from_sequence_number` | Reads |
+| `cratis.chronicle.client.event_sequence.get_tail_sequence_number`, `.has_events_for`, `.get_for_event_source_id_and_event_types`, `.get_from_sequence_number`, `.get_page`, `.get_metadata_at`, `.get_from_sequence_number_with_erased_properties`, `.is_stream_completed`, `.get_closed_streams`, `.verify_content` | Reads |
 | `cratis.chronicle.client.event_sequence.compensate`, `.redact`, `.redact_for_event_source`, `.copy_for_event_source`, `.complete_stream` | Maintenance |
 | `cratis.chronicle.client.event_store.get`, `.list`, `.get_namespaces` | Event store lookups |
 

@@ -39,7 +39,7 @@ return JpaQueryPageAdapter.toQueryPage(tickets.findByDepot(depot, pageable))
 
 Use `JpaQueryRequestAdapter.toSort(request)` for sort alone. For Mongo substitute `MongoQueryRequestAdapter.toPageable` / `toSort` and `MongoQueryPageAdapter.toQueryPage`. Packages are `io.cratis.arc.springdata.jpa` and `io.cratis.arc.springdata.mongodb`. Size zero translates to `Pageable.unpaged(sort)`, **not** a default cap. Both page adapters preserve content order and the provider total; an unpaged Spring page reports Arc page and size zero.
 
-Without Spring Data, a performer can supply `QueryPage(rows, paging.page, paging.pageSize, matchingCount)` where `rows` are already ordered and windowed and `matchingCount: Long` counts the full filtered selection. Arc copies the list; the default pipeline preserves this window even when it is empty. `paging.totalPages` rounds up, is zero for size zero and saturates at `Int.MAX_VALUE`.
+Without Spring Data, a performer can supply `QueryPage(rows, paging.page, paging.pageSize, matchingCount)` where `rows` are already ordered and windowed and `matchingCount: Long` counts the full filtered selection. Arc copies the list; the default pipeline preserves this window even when it is empty. The result's `PagingInfo.totalPages` rounds up, is zero for size zero and saturates at `Int.MAX_VALUE`.
 
 ## Bounded collections and live pages
 

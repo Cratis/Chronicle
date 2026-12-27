@@ -103,7 +103,7 @@ end
 
 Rules that fail at compile time: exactly one source (`MissingCaptureSourceConfiguration`); a `key` (`MissingCaptureKey`); a `when:` on every `append` (`MissingAppendCondition`); `set` on a field the event struct lacks (`TargetPropertyMustBeAProperty`); and an appended event type whose **id** does not start with a letter or contains anything but letters, digits, underscores and single hyphens between words (`ArgumentError`, for example `invoice-` or `invoice--changed`). `"InvoiceStatusChanged"` and `"invoice-status-changed"` both work (kernel 19.230.3 or later).
 
-**Kernel limitation:** the kernel runs only `api_source` and `events_source` with root-level `append` rules. `webhook_source`, `map`, `nested`, `children`, `{:expression, ...}` conditions, and `set` expressions starting with `$` other than those listed above all compile in the module, but the kernel's validation reports each one, and a capture with any validation message does not start. The same validation reports an unknown external service, one that is not HTTP, a missing or malformed poll interval (a number followed by `s`, `m`, `h` or `d`), and an unknown appended event type.
+**Kernel limitation:** the kernel runs only `api_source` and `events_source` with root-level `append` rules. `webhook_source`, `map`, `nested`, `children`, `{:expression, ...}` conditions, and `set` expressions starting with `$` other than those listed above all compile in the module, but the kernel's validation reports each one, and a capture with any validation message does not start. The same validation reports an unknown external service, one that is not HTTP or gRPC, a missing or malformed poll interval (a number followed by `s`, `m`, `h` or `d`), and an unknown appended event type.
 
 **Validate, then start, then confirm.** Two results hide a refusal, so do not read them as success:
 
@@ -112,7 +112,7 @@ Rules that fail at compile time: exactly one source (`MissingCaptureSourceConfig
 
 Call `validate/1` and require `{:ok, []}` before starting, and after starting check that `list/0` shows the capture with `status: :started`. The same applies to `start: true`.
 
-**Changing a started capture: stop, save, start.** The kernel refuses to save over a started capture; it does not stop it. `register/1` then returns `{:error, {:declaration_rejected, messages}}` and the running capture keeps its old declaration. This also happens on redeploy: when a discovered capture's declaration changed while it is started, the client logs a warning and retries the save every few seconds, failing each time until the capture is stopped.
+**Changing a started capture: stop, save, start.** The kernel refuses to save over a started capture; it does not stop it. `register/1` then returns `{:error, {:declaration_rejected, messages}}` and the running capture keeps its old declaration. This also happens on redeploy: when a discovered capture's declaration changed while it is started, the client logs a warning and retries the save every few seconds, failing each time until the capture is stopped; captures discovered after it are not registered either.
 
 ```elixir
 :ok = Cratis.Chronicle.Captures.stop(Shipping.Captures.InvoiceCapture)

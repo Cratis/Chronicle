@@ -14,8 +14,11 @@
 | `ReadModels.GetInstances<Order>()` | All instances; `eventCount:` caps the history that is folded. |
 | `ReadModels.Materialized.GetInstances<Order>(skip, take)` | A page from the sink; default skip 0, take 50 (also for observed pages). |
 | `ReadModels.GetSnapshotsById<Order>(key)` | `ReadModelSnapshot<Order>` per correlation group: `Instance`, `Events`, `Occurred`, `CorrelationId`. |
+| `ReadModels.GetSnapshotsById<Order>(key, new ReadModelSnapshotRange(From, To, Limit))` | One `ReadModelSnapshotPage<Order>`: `Snapshots`, `HasMore`, `ContinuationToken`. |
 
 `key` is a `ReadModelKey`; a `string`, `Guid` or `EventSourceId` converts to it implicitly. A composite key record does not convert, and a string form of it is not a safe `GetInstanceById` key on MongoDB or SQL. Look a composite-keyed instance up by its named key parts instead: the kernel's `FindByCompositeKey` read-model lookup (gRPC service `ReadModelLookups`, also used by the Workbench) takes the read model id and each part by name as a JSON literal, for a materialized read model on either sink. It reports not found, invalid key or ambiguous legacy key rather than guessing. The C# client has no wrapper for it.
+
+In a snapshot range, `From` and `To` are inclusive sequence numbers and `Limit` counts snapshots, capped by the kernel's `maxSnapshotsPerPage` (default 100). For the next page, repeat the same key and range with the returned `ContinuationToken`. A bad range, limit or token throws `ReadModelSnapshotsRefused`; on `ContinuationStale`, start again without a token. A kernel without support throws `ReadModelSnapshotsCannotBeBounded`. Paging limits the response only: every page folds the key's history from the start.
 
 Use `ReadModelSessionId.New()` for a reusable read session: pass `sessionId` to `GetInstanceById<Order>(key, sessionId)` and finish with `await models.DehydrateSession(sessionId, typeof(Order), key)` on the same `IReadModels models`. This does not guard an append.
 

@@ -140,7 +140,8 @@ For implementation see `cratis-chronicle-project-view`, `cratis-chronicle-reduce
 - **Event-count-capped collection read** — replays a prefix of history, even for
   a materialized model; diagnostics and back-testing, never current state.
 - **Snapshots by correlation** — replays one instance grouped by correlation;
-  diagnosis only, never a request path.
+  diagnosis only, never a request path. A range or page limit bounds the
+  response, not the history each page replays.
 - **Materialized window read** — a bounded window of stored instances without
   replay; for lists and grids. No filters, sorting or counts:
   use the sink's native query for those. Align offsets to the window size where

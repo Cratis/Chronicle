@@ -164,7 +164,7 @@ function repairLink(cwd, words) {
 
 function admitted(cwd, command) {
     const words = literalWords(command);
-    if (['cratis ai init', 'cratis ai update', 'cratis ai restore'].includes(words.slice(0, 3).join(' '))) {
+    if (words.slice(0, 3).join(' ') === 'cratis ai update') {
         assert(words.slice(3).every(word => ['--force', '--dry-run'].includes(word)), 'Unsupported installer arguments');
         return true;
     }

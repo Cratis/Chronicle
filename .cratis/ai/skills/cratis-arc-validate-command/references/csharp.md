@@ -107,7 +107,7 @@ public record ApproveClaim(ClaimId ClaimId, Amount Amount)
 }
 ```
 
-`Result<,>` is in `Cratis.Monads` and `ValidationResult` in `Cratis.Arc.Validation`. Return the `Result`, not a bare `ValidationResult` or a `CommandResult`. A validate-only request runs neither method, so the refusal costs nothing there. Under read protection `On`, read-model parameters of `Provide` and `Handle` are enrolled in the command's unit of work, so a concurrent append between read and write refuses the command; a decision read is never cached across requests, so it reflects every event appended so far.
+`Result<,>` is in `Cratis.Monads` and `ValidationResult` in `Cratis.Arc.Validation`. This example uses `Result<T, ValidationResult>` to return either a value or a refusal. `Provide` also accepts a bare `ValidationResult`, a sequence of findings or a `CommandResult` as a control signal. A waived warning is discarded and argument resolution continues. A validate-only request runs neither method, so the refusal costs nothing there. Under read protection `On`, read-model parameters of `Provide` and `Handle` are enrolled in the command's unit of work, so a concurrent append between read and write refuses the command; a decision read is never cached across requests, so it reflects every event appended so far.
 
 ## Severity
 

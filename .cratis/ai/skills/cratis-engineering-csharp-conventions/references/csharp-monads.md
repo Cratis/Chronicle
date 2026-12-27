@@ -109,10 +109,11 @@ Prefer named factories if case types could overlap; choose distinct types for di
 | `TryGetException(out error)` on every `Catch` | Check for a captured exception and read it. |
 | `GetException()` on every `Catch` | Require the exception case. |
 | `RethrowError()` on every `Catch` | Rethrow the captured exception with its original stack trace; does nothing on success or on a typed refusal, so a refusal needs its own branch. |
-| `Match(...)` on every type except plain `Result` | Fold all cases into one result. |
-| `Switch(...)` on every type except plain `Result` | Run one action for the active case. |
+| `MatchCase(...)` on every type except plain `Result` | Fold all cases into one result. |
+| `SwitchCase(...)` on every type except plain `Result` | Run one action for the active case. |
+| `TryGet...Case(out ...)` (`TryGetValueCase`, `TryGetNoneCase`, `TryGetSuccessCase`, `TryGetResultCase`, `TryGetErrorCase`, `TryGetExceptionCase`) | Test and read one named case. |
 
-`Get...` throws on an inactive case. For `Match` and `Switch`, branch order is present then absent for `Option`, success then refusal for typed `Result`, and success, typed refusal (if present), then exception for `Catch`. Success with no value and ordinary absence pass a case marker that the branch can ignore.
+`Get...` throws on an inactive case. Prefer the `...Case` members to the inherited OneOf `Match`, `Switch` and `OneOf.Types.None` surface, which the library plans to deprecate. For `MatchCase` and `SwitchCase`, branch order is present then absent for `Option`, success then refusal for typed `Result`, and success, typed refusal (if present), then exception for `Catch`. Success with no value and ordinary absence pass `Unit`, which the branch can ignore.
 
 ## Serialization infrastructure
 
