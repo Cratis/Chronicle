@@ -77,7 +77,7 @@ public class Storage(
 
     /// <inheritdoc/>
     public Task<NamespaceDatabaseComparison> CompareNamespaceDatabases(EventStoreName first, EventStoreName second, EventStoreNamespaceName @namespace) =>
-        NamespaceDatabases.Compare(database, first, second, @namespace);
+        NamespaceDatabases.Compare(database, first, second, @namespace, loggerFactory.CreateLogger<ClusterStorage>());
 
     /// <inheritdoc/>
     public async Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
