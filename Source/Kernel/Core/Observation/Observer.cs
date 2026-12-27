@@ -645,7 +645,9 @@ public partial class Observer(
     }.ToImmutableList();
 
     /// <inheritdoc/>
-    public async Task Unsubscribe()
+    public Task Unsubscribe() => UnsubscribeCore();
+
+    async Task UnsubscribeCore(ConnectionId? departingClient = null)
     {
         using (logger.BeginObserverScope(_observerId, _observerKey))
         {
@@ -660,9 +662,22 @@ public partial class Observer(
         InvalidateLagGauge();
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
+        if (departingClient is { } connectionId)
+        {
+            TrackClientDeparture(connectionId);
+        }
+
         await PauseJobs();
         await DisconnectAfterStateLeave();
-        await PersistForgottenDurableSubscription();
+        if (departingClient is { } departed)
+        {
+            await PersistClientDeparture(departed, removed: false);
+        }
+        else
+        {
+            await PersistForgottenDurableSubscription();
+        }
+
         if (wasHeldByClient) await RecordSeenByClient(force: true);
     }
 
@@ -692,7 +707,7 @@ public partial class Observer(
             if (remaining.Length == _subscription.Targets.Count)
             {
                 LogClientDisconnected(connectionId, "not a current target, dropping any superseded registration");
-                DropSupersededRegistration(connectionId);
+                await PersistClientDeparture(connectionId, DropSupersededRegistration(connectionId));
                 return;
             }
 
@@ -705,11 +720,12 @@ public partial class Observer(
                     Arguments = remaining[0].ConnectedClient,
                     Targets = remaining
                 };
+                await PersistClientDeparture(connectionId, removed: true);
                 return;
             }
 
             LogClientDisconnected(connectionId, "last target, promoting a superseded registration or unsubscribing");
-            await PromoteSupersededRegistrationOrUnsubscribe();
+            await PromoteSupersededRegistrationOrUnsubscribe(connectionId);
             return;
         }
 
@@ -718,7 +734,7 @@ public partial class Observer(
             connectedClient.ConnectionId != connectionId)
         {
             LogClientDisconnected(connectionId, "not the subscribed client, dropping any superseded registration");
-            DropSupersededRegistration(connectionId);
+            await PersistClientDeparture(connectionId, DropSupersededRegistration(connectionId));
             return;
         }
 
@@ -727,21 +743,25 @@ public partial class Observer(
             // Served by something that is not a connected client instance (a webhook, for example), so a connection
             // identifier says nothing about it. Only the registration that connection superseded can go.
             LogClientDisconnected(connectionId, "not served by a connected client, dropping any superseded registration");
-            DropSupersededRegistration(connectionId);
+            await PersistClientDeparture(connectionId, DropSupersededRegistration(connectionId));
             return;
         }
 
-        if (!_subscription.IsSubscribed && OwesPromotion)
+        if (!_subscription.IsSubscribed)
         {
-            // Nobody holds the observer until the owed promotion runs, and unsubscribing would forget every standby. The
-            // promotion unsubscribes the observer itself when no standby is left (#7151).
-            LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
-            DropSupersededRegistration(connectionId);
+            // Unsubscribing would forget every standby. The owed promotion unsubscribes the observer itself when
+            // no standby is left (#7151).
+            if (OwesPromotion)
+            {
+                LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
+            }
+
+            await PersistClientDeparture(connectionId, DropSupersededRegistration(connectionId));
             return;
         }
 
         LogClientDisconnected(connectionId, "unsubscribing");
-        await Unsubscribe();
+        await UnsubscribeCore(connectionId);
     }
 
     /// <inheritdoc/>

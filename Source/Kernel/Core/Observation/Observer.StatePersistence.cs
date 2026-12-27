@@ -55,7 +55,14 @@ public partial class Observer
             PrepareStateWrite();
             var revision = _alertRevision;
             var ledgerVersion = _heldBackLedgerVersion;
+            var clientDepartureVersion = _clientDepartureVersion;
             if (!await PersistStateWithOwnershipRecovery(checkpoint, cause)) return;
+            // Do not acknowledge a departure that was not in the snapshot just saved.
+            if (clientDepartureVersion == _clientDepartureVersion)
+            {
+                _pendingClientDepartures.Clear();
+            }
+
             await CompleteStateWrite(checkpoint, revision);
             _heldBackLedgerPersistedVersion = Math.Max(_heldBackLedgerPersistedVersion, ledgerVersion);
         }

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Observation.Supervisors;
@@ -10,13 +11,16 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    readonly HashSet<ConnectionId> _pendingClientDepartures = [];
     DurableSubscriptionMode _durableSubscriptionMode = DurableSubscriptionMode.Off;
     DurableSubscriptionStance _durableSubscriptionStance = DurableSubscriptionStance.Preserve;
     ObserverSubscription? _durableSubscriptionSource;
     ObserverDurableSubscription? _durableSubscriptionRecorded;
+    ObserverDurableSubscription? _preservedSubscriptionAfterDeparture;
     int _durableSubscriptionRecordedVersion;
     Guid _durableSubscriptionLifecycleId;
     bool _forgottenDurableSubscriptionIsPending;
+    long _clientDepartureVersion;
     ObserverDurableSubscription? _sharedBinding;
 
     /// <summary>
@@ -39,11 +43,10 @@ public partial class Observer
     /// </summary>
     /// <returns>The durable subscription, or null for none.</returns>
     /// <remarks>
-    /// Only a state write that follows a (re)subscription records it, so the record changes in the same write as the
-    /// subscription. An activation that has not subscribed keeps what it read, so a progress write on an observer that
-    /// was activated by something other than a subscription never erases a subscription it knows nothing about. The
-    /// recorded value is cached against the live subscription, which is an immutable record replaced on every change, and
-    /// against the standbys it records, which change in place.
+    /// A (re)subscription installs and stamps the record; removals are saved without restamping it. An activation
+    /// that has not subscribed keeps what it read, except for clients it removed while waiting for a promotion. The
+    /// recorded value is cached against the live subscription, which is an immutable record replaced on every change,
+    /// and against the standbys it records, which change in place.
     /// </remarks>
     ObserverDurableSubscription? DurableSubscriptionToWrite()
     {
@@ -69,8 +72,59 @@ public partial class Observer
             case DurableSubscriptionStance.Clear:
                 return StaleRecordToKeep;
             default:
-                return State.DurableSubscription;
+                return _preservedSubscriptionAfterDeparture ?? State.DurableSubscription;
         }
+    }
+
+    static ObserverDurableSubscription? WithoutDepartedClient(ObserverDurableSubscription? record, ConnectionId connectionId)
+    {
+        if (record is null)
+        {
+            return null;
+        }
+
+        var connection = connectionId.Value;
+        if (record.Targets.Any(target => target.ConnectionId == connection))
+        {
+            record = record with { Targets = [.. record.Targets.Where(target => target.ConnectionId != connection)] };
+        }
+
+        if (record.Standbys is { } standbys && standbys.Any(standby => standby.ConnectionId == connection))
+        {
+            var remaining = standbys.Where(standby => standby.ConnectionId != connection).ToArray();
+            record = record with { Standbys = remaining.Length == 0 ? null : remaining };
+        }
+
+        return record;
+    }
+
+    async Task PersistClientDeparture(ConnectionId connectionId, bool removed)
+    {
+        if (removed)
+        {
+            TrackClientDeparture(connectionId);
+        }
+
+        if (_pendingClientDepartures.Contains(connectionId))
+        {
+            await WriteStateAsync();
+        }
+    }
+
+    void TrackClientDeparture(ConnectionId connectionId)
+    {
+        // Keep the last-seen protection, but not the departed client if this record is written later.
+        _staleRecord = WithoutDepartedClient(_staleRecord, connectionId);
+        if (_durableSubscriptionStance == DurableSubscriptionStance.Preserve)
+        {
+            // A transition may later return the old state; keep the edited record as the source for writes.
+            _preservedSubscriptionAfterDeparture = WithoutDepartedClient(
+                _preservedSubscriptionAfterDeparture ?? State.DurableSubscription,
+                connectionId);
+        }
+
+        _pendingClientDepartures.Add(connectionId);
+        _clientDepartureVersion++;
     }
 
     void ConfigureDurableSubscriptions(DurableSubscriptionMode mode) => _durableSubscriptionMode = mode;
@@ -166,6 +220,7 @@ public partial class Observer
     void KeepRecordingDurableSubscription()
     {
         _durableSubscriptionStance = DurableSubscriptionStance.Record;
+        _preservedSubscriptionAfterDeparture = null;
         _forgottenDurableSubscriptionIsPending = false;
         AbandonStaleRecord();
     }
@@ -179,6 +234,7 @@ public partial class Observer
     void ForgetDurableSubscription()
     {
         _durableSubscriptionStance = DurableSubscriptionStance.Clear;
+        _preservedSubscriptionAfterDeparture = null;
         _durableSubscriptionSource = null;
         _durableSubscriptionRecorded = null;
         if (_staleRecord?.Standbys is not null)

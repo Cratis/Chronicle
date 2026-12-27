@@ -72,12 +72,15 @@ public partial class Observer
         }
     }
 
-    void DropSupersededRegistration(ConnectionId connectionId)
+    bool DropSupersededRegistration(ConnectionId connectionId)
     {
-        if (_supersededRegistrations.RemoveAll(registration => registration.ConnectionId == connectionId) > 0)
+        if (_supersededRegistrations.RemoveAll(registration => registration.ConnectionId == connectionId) == 0)
         {
-            _supersededRegistrationsVersion++;
+            return false;
         }
+
+        _supersededRegistrationsVersion++;
+        return true;
     }
 
     void ForgetSupersededRegistrations()
@@ -218,8 +221,9 @@ public partial class Observer
     /// The promotion is kernel-initiated: it subscribes automatically, so it neither ends a quarantine nor reactivates a retired observer.
     /// Entries of clients that are no longer connected are dropped on the way.
     /// </remarks>
+    /// <param name="departingClient">The connection that explicitly stopped observing, if any.</param>
     /// <returns>Awaitable task.</returns>
-    async Task PromoteSupersededRegistrationOrUnsubscribe()
+    async Task PromoteSupersededRegistrationOrUnsubscribe(ConnectionId? departingClient = null)
     {
         while (_supersededRegistrations.Count > 0)
         {
@@ -256,11 +260,16 @@ public partial class Observer
             // A subscription that was not applied (a retired observer, for instance) still points at the departed client.
             if (_subscription.Targets.Any(target => target.ConnectedClient?.ConnectionId == candidate.ConnectionId))
             {
+                if (departingClient is { } connectionId)
+                {
+                    await PersistClientDeparture(connectionId, removed: true);
+                }
+
                 return;
             }
         }
 
-        await Unsubscribe();
+        await UnsubscribeCore(departingClient);
     }
 
     sealed record SupersededRegistration(ConnectionId ConnectionId, SiloAddress SiloAddress, Func<Task> Resubscribe, ObserverDurableSubscriptionStandby Standby, bool HeldObserver = false);
