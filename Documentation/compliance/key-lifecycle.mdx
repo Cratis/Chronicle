@@ -107,9 +107,9 @@ Chronicle logs completed erasures and new-key authorizations at information leve
 ```text
 Erased the encryption key for the subject bound to 'a3f1…' in namespace 'Default', across all 3 event stores
 in it: Sales, Support, Billing. Every PII value encrypted under that key can no longer be read with it, and no
- event store in the namespace will provision or accept a key for the subject until a new one is explicitly
-authorized. Not covered: values stored before they were marked as PII, read model
-tables or collections kept from an earlier replay that hold such values, exported copies, and backups
+event store in the namespace will provision or accept a key for the subject until a new one is explicitly
+authorized. Not covered: values stored before they were marked as PII, read model tables or collections kept
+from an earlier replay that hold such values, exported copies, and backups
 ```
 
 ```text
