@@ -229,6 +229,7 @@ public partial class SinkCollections(
     /// creates an empty primary collection in its place (#7293).
     /// </summary>
     /// <returns>True when there was a promotion to finish; false when nothing was done.</returns>
+    /// <exception cref="SinkCollectionOperationRefused">What has the name of a claimed collection is not a collection.</exception>
     /// <remarks>
     /// Nothing has checked who owns the replay names when a read model is first used, so the promoting collection may be
     /// another read model's own. It is left alone then, and the refusal is logged. Another server may also be in the middle
@@ -238,7 +239,17 @@ public partial class SinkCollections(
     {
         if (!await IsPromotionInterrupted() || !await OwnsReplayNames()) return false;
 
-        if (await CollectionUuid(PromotingCollectionName) is { } claimed && await StaysClaimed(claimed))
+        var promoting = await Describe(PromotingCollectionName);
+        if (promoting is { Exists: true, Id: null })
+        {
+            // Without an identity, as a view, it cannot be followed through a rename, and looking again gives the same answer.
+            Guard(SinkCollectionOperation.Rename, PromotingCollectionName, () => throw new SinkCollectionOperationRefused(
+                SinkCollectionOperation.Rename,
+                PromotingCollectionName,
+                "it has no UUID, so it cannot be recognized as a rebuilt read model"));
+        }
+
+        if (promoting.Id is { } claimed && await StaysClaimed(claimed))
         {
             try
             {
