@@ -190,6 +190,7 @@ public class Replay(
             null,
             stampBeforeStart,
             claims is null ? null : claims.IsObsolete);
+        observer?.KeepPausedReplay(replayJobId);
         if (coveredStarts is not null) observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
         if (_startedReplayJob && replayJobId != JobId.NotSet) observer?.ClearCatchUpSkips();
         return replayJobId;
@@ -233,13 +234,7 @@ public class Replay(
         }
 
         // A delete can fail without saying so, so a replacement only starts once the earlier replay is gone.
-        var remaining = await GetOutdatedPausedReplays(request);
-        foreach (var job in remaining)
-        {
-            observer?.KeepPausedReplay(job.Id);
-        }
-
-        return remaining.Length == 0;
+        return (await GetOutdatedPausedReplays(request)).Length == 0;
     }
 
     async Task<JobState[]> GetOutdatedPausedReplays(ReplayObserverRequest request)
