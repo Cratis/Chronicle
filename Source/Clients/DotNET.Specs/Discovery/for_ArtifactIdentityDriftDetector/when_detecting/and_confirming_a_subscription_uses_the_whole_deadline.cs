@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Discovery.for_ArtifactIdentityDriftDetector.when_dete
 
 public class and_confirming_a_subscription_uses_the_whole_deadline : given.a_detector
 {
-    static readonly TimeSpan SpecTimeout = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan _specTimeout = TimeSpan.FromSeconds(10);
 
     readonly StartClock _clock = new();
     readonly TaskCompletionSource _confirming = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -39,9 +39,9 @@ public class and_confirming_a_subscription_uses_the_whole_deadline : given.a_det
     async Task Because()
     {
         var detecting = _detector.Detect(_current);
-        await _confirming.Task.WaitAsync(SpecTimeout, TimeProvider.System);
+        await _confirming.Task.WaitAsync(_specTimeout, TimeProvider.System);
         _clock.Advance(TimeSpan.FromSeconds(5));
-        _result = await detecting.WaitAsync(SpecTimeout, TimeProvider.System);
+        _result = await detecting.WaitAsync(_specTimeout, TimeProvider.System);
     }
 
     [Fact] void should_keep_the_event_type_finding() => _result.ShouldContainOnly(new ArtifactIdentityDrift(ArtifactKind.EventType, "send-email", "email-requested"));

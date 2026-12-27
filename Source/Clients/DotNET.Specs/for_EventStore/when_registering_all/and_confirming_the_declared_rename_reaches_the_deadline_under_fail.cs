@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.for_EventStore.when_registering_all;
 
 public class and_confirming_the_declared_rename_reaches_the_deadline_under_fail : given.an_event_store_with_a_declared_rename
 {
-    static readonly TimeSpan SpecTimeout = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan _specTimeout = TimeSpan.FromSeconds(10);
 
     readonly StartClock _clock = new();
     readonly TaskCompletionSource _confirming = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,9 +28,9 @@ public class and_confirming_the_declared_rename_reaches_the_deadline_under_fail 
     async Task Because()
     {
         var registering = _eventStore.RegisterAll();
-        await _confirming.Task.WaitAsync(SpecTimeout, TimeProvider.System);
+        await _confirming.Task.WaitAsync(_specTimeout, TimeProvider.System);
         _clock.Advance(TimeSpan.FromSeconds(5));
-        _exception = await Catch.Exception(() => registering.WaitAsync(SpecTimeout, TimeProvider.System));
+        _exception = await Catch.Exception(() => registering.WaitAsync(_specTimeout, TimeProvider.System));
     }
 
     [Fact] void should_refuse_the_rename() => _exception.ShouldBeOfExactType<ArtifactIdentityDriftDetected>();
@@ -38,7 +38,7 @@ public class and_confirming_the_declared_rename_reaches_the_deadline_under_fail 
     [Fact] void should_warn_about_the_incomplete_confirmation() => _diagnosticLogger.ReceivedCalls().Count(_ =>
         _.GetMethodInfo().Name == nameof(ILogger.Log) &&
         Equals(_.GetArguments()[0], LogLevel.Warning) &&
-        _.GetArguments()[1] is EventId { Name: nameof(DiscoveryLogMessages.DeclaredRenameConfirmationTimedOut) }).ShouldEqual(1);
+        _.GetArguments()[1] is EventId id && id.Name == nameof(DiscoveryLogMessages.DeclaredRenameConfirmationTimedOut)).ShouldEqual(1);
 
     async Task<ObserverInformation> ConfirmUntilCancelled(CallInfo call)
     {
