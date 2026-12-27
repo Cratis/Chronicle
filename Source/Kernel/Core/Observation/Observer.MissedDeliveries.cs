@@ -24,7 +24,9 @@ public partial class Observer
     long _heldBackLedgerVersion;
     long _heldBackLedgerPersistedVersion;
 
-    // A transition hook can return a State from before the held-back list was first written.
+    /// <summary>
+    /// A transition hook can return a State from before the held-back list was first written.
+    /// </summary>
     bool _heldBackPersistenceStarted;
 
     /// <summary>
