@@ -87,9 +87,10 @@ public class when_flat_identity_is_violated_in_a_pipeline : given.a_runtime_lang
     void should_only_read_the_sink()
     {
         var calls = _sink.ReceivedCalls().ToArray();
-        calls.Length.ShouldEqual(2);
+        calls.Length.ShouldEqual(3);
         calls[0].GetMethodInfo().Name.ShouldEqual(nameof(ISink.EnsureProvenance));
-        calls[1].GetMethodInfo().Name.ShouldEqual(nameof(ISink.FindOrDefault));
+        calls[1].GetMethodInfo().Name.ShouldEqual(nameof(ISink.BeginEvent));
+        calls[2].GetMethodInfo().Name.ShouldEqual(nameof(ISink.FindOrDefault));
     }
 
     [Fact] void should_not_write_history_or_success_notifications() => _history.ReceivedCalls().ShouldBeEmpty();
