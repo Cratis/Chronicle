@@ -98,7 +98,7 @@ public class SinkFactory(
         // A named sink stores to MongoDB whatever engine the kernel runs on, and the kernel removes the MongoDB storage services
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
         var requestedFormat = RequestedTimeOfDayFormat ?? ChooseTimeOfDayFormat();
-        var fencedWrites = CreateFencedWrites(eventStore, @namespace, readModel, readModelDatabase);
+        ISinkWrites? fencedWrites = CreateFencedWrites(eventStore, @namespace, readModel, readModelDatabase);
         SinkCollections mongoDBSinkCollections = null!;
 
         ISinkWrites WritesFor(TimeOfDayFormat format)
@@ -170,7 +170,7 @@ public class SinkFactory(
         };
     }
 
-    ISinkWrites? CreateFencedWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)
+    FencedSinkWrites? CreateFencedWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)
     {
         if (serviceProvider.GetService<IOptions<ChronicleOptions>>()?.Value.Features.ProjectionGenerations != true)
         {
