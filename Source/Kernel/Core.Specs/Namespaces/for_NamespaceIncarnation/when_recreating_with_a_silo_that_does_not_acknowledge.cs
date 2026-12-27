@@ -15,7 +15,7 @@ public class when_recreating_with_a_silo_that_does_not_acknowledge : given.an_ow
     readonly IManagementGrain _management = Substitute.For<IManagementGrain>();
     readonly ISiloNamespaceCaches _reachableCaches = Substitute.For<ISiloNamespaceCaches>();
     readonly ISiloNamespaceCaches _unreachableCaches = Substitute.For<ISiloNamespaceCaches>();
-    readonly ILogger<NamespaceCacheRelease> _logger = Substitute.For<ILogger<NamespaceCacheRelease>>();
+    readonly Cratis.Chronicle.given.CapturingLogger<NamespaceCacheRelease> _logger = new();
 
     [Theory]
     [InlineData(true)]
@@ -35,10 +35,8 @@ public class when_recreating_with_a_silo_that_does_not_acknowledge : given.an_ow
         _state.ShouldEqual(removed);
         _writes.ShouldBeEmpty();
         _markerState.ShouldEqual(new NamespaceMarker(previous, false, 0));
-        var warning = Assert.Single(_logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log) &&
-            (LogLevel)call.GetArguments()[0]! == LogLevel.Warning);
-        var properties = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(warning.GetArguments()[2]);
-        Assert.Contains(properties, property => Equals(property.Value, _unreachable));
+        var warning = Assert.Single(_logger.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Contains(warning.State, property => Equals(property.Value, _unreachable));
 
         if (leaves)
         {
@@ -65,7 +63,6 @@ public class when_recreating_with_a_silo_that_does_not_acknowledge : given.an_ow
         grains.GetSiloNamespaceCaches(_unreachable).Returns(_unreachableCaches);
         _reachableCaches.Forget(_eventStore, _name).Returns(true);
         _unreachableCaches.Forget(_eventStore, _name).Returns(false);
-        _logger.IsEnabled(LogLevel.Warning).Returns(true);
         return new NamespaceCacheRelease(grains, _logger, _clock);
     }
 }
