@@ -86,7 +86,7 @@ public class when_a_subject_is_erased_after_its_future_was_parked : given.a_park
         await Check(1);
 
         (await StrippedSequenceNumbers()).ShouldEqual([1UL]);
-        ((IDictionary<string, object?>)(await Parked()).Single().Future.Event.Content).ShouldBeEmpty();
+        (await Parked()).Single().Future.Event.Content.ShouldBeEmpty();
         _clock.Advance(_reprobeInterval);
         await Check(1);
         _silo.TimerRegistry.NumberOfActiveTimers.ShouldEqual(0);

@@ -67,10 +67,12 @@ public class and_retrying_a_replay_with_pinned_generation : given.a_pinned_subsc
             : await _subscriber.OnNext("the-partition", [_event], retry);
 
         result.State.ShouldEqual(ObserverSubscriberState.Ok);
-        await _futures.Received(1).AddFutureReference(Arg.Is<ProjectionFuture>(future =>
-            future.Event.Context.SequenceNumber == _event.Context.SequenceNumber &&
-            future.Event.Context.EventType == _pin &&
-            future.Event.Context.ObservationState.HasFlag(EventObservationState.Replay)), pinned: true);
+        await _futures.Received(1).AddFutureReference(
+            Arg.Is<ProjectionFuture>(future =>
+                future.Event.Context.SequenceNumber == _event.Context.SequenceNumber &&
+                future.Event.Context.EventType == _pin &&
+                future.Event.Context.ObservationState.HasFlag(EventObservationState.Replay)),
+            pinned: true);
         await _futures.DidNotReceive().EnforcePendingCap(_key.EventSequenceId);
     }
 
@@ -79,8 +81,15 @@ public class and_retrying_a_replay_with_pinned_generation : given.a_pinned_subsc
         public ValueTask<ProjectionEventContext> Perform(Engine.IProjection projection, ProjectionEventContext context)
         {
             context.AddDeferredFuture(new ProjectionFuture(
-                ProjectionFutureId.New(), projection.Identifier, context.Event, PropertyPath.Root, new PropertyPath("children"),
-                PropertyPath.NotSet, PropertyPath.NotSet, new Key("parent", ArrayIndexers.NoIndexers), DateTimeOffset.UtcNow));
+                ProjectionFutureId.New(),
+                projection.Identifier,
+                context.Event,
+                PropertyPath.Root,
+                new PropertyPath("children"),
+                PropertyPath.NotSet,
+                PropertyPath.NotSet,
+                new Key("parent", ArrayIndexers.NoIndexers),
+                DateTimeOffset.UtcNow));
             return ValueTask.FromResult(context);
         }
     }
