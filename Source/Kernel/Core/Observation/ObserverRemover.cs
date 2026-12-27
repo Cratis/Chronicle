@@ -22,12 +22,13 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <param name="definitionsCacheClient">The <see cref="IObserverDefinitionsCacheClient"/> that tells every silo a definition was deleted.</param>
 /// <remarks>
-/// Removal is deliberately store-wide rather than per namespace. An observer's definition, and the projection
-/// definition it has when it is a projection, are store-level records shared by every namespace; deleting those while
-/// leaving the namespaced state behind elsewhere produces exactly the half-present observer the removal exists to get
-/// rid of. The guard is evaluated in every namespace before sequential, nontransactional cleanup. A later failure
-/// does not restore earlier namespaces or undo committed retirement. Concurrent explicit registration is not fenced
-/// across namespaces or shared-definition cleanup.
+/// Removal is deliberately store-wide rather than per namespace. Observer, projection and reducer definitions are
+/// store-level records shared by every namespace. The guard is evaluated in every namespace before sequential,
+/// nontransactional cleanup. A later failure does not restore earlier namespaces or undo committed retirement.
+/// Explicit removal deletes the reducer definition last; unseen removal keeps it. Concurrent registration is not
+/// fenced across namespaces or shared-definition cleanup. Both removal and registration check for a missing definition
+/// after their respective operations. If a changed definition is saved between removal's check and write-back, removal
+/// can restore the old version; the next registration corrects it.
 /// </remarks>
 public class ObserverRemover(
     IGrainFactory grainFactory,

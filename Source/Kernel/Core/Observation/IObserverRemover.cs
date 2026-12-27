@@ -21,7 +21,8 @@ public interface IObserverRemover
     /// <returns>An <see cref="ObserverRemovalResult"/> describing what happened.</returns>
     /// <remarks>
     /// Refuses while the observer is running or has a subscribed client in any namespace, so the operation only
-    /// ever reaches an observer no client is reporting.
+    /// ever reaches an observer no client is reporting through a subscription. Explicit removal also deletes a
+    /// reducer definition, even when no observer record remains. A passive reducer has no subscription to block it.
     /// </remarks>
     Task<ObserverRemovalResult> Remove(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId);
 

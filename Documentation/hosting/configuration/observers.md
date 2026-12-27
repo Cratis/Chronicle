@@ -257,8 +257,8 @@ While the removal is off the sweep does nothing: it reads no storage and removes
 
 What is removed and what is not:
 
-- Chronicle removes the observer's definition, its state in every namespace, its failed partitions, handled counts, in-flight events, jobs and reminders, the same records as the `RemoveObserver` command.
-- A reducer's read model data is not deleted.
+- Chronicle removes the observer's definition, its state in every namespace, its failed partitions, handled counts, in-flight events, jobs and reminders.
+- The sweep keeps a reducer's definition, which still counts as a builder of its read model. Explicitly remove the reducer by id to delete that definition, even if its observer is no longer listed. Neither operation deletes the read model data.
 - Only reactors and reducers declared by clients are removed. Projections, webhooks, event store subscriptions and kernel observers never are.
 - An observer is never removed while a client is subscribed to it, while it is replaying, catching up or quarantined, while it has failed partitions or unfinished jobs, or when a client has been seen in any namespace within the period.
 - The sweep reads each namespace's durable records once per pass and checks the clients a record names (targets and standbys) across the cluster. A record that names no connected client is not trusted: the observer is asked to repair it, nothing is removed in that pass, and the `chronicle.observers.unseen_stale_durable_subscriptions` metric counts it. A candidate the sweep cannot check, because a lookup or a read failed, is left for the next sweep. Just before a removal the sweep reads the recorded time again, and a time within the period refuses it.
