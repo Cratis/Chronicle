@@ -1,6 +1,6 @@
 ---
 name: cratis-platform-deliver-slice
-description: Use when implementing one accepted slice by hand in a Cratis application - a state change, state view, automation or translation - from backend through specifications and, where applicable, client and screen, or when coordinating the delivery of several accepted slices. Not for rendering the slice with Stage (use cratis-stage-render-slice), for deciding what the slice should do (use cratis-modeling-design-event-model), or for finding why a delivered slice misbehaves (use cratis-platform-diagnose-slice).
+description: Use when implementing one accepted slice by hand in a Cratis application - a state change, state view, automation or translation - from backend through specs and, where applicable, client and screen, or coordinating delivery of several accepted slices. Not for rendering the slice with Stage (use cratis-stage-render-slice), for deciding what the slice should do (use cratis-modeling-design-event-model), or for finding why a delivered slice misbehaves (use cratis-platform-diagnose-slice).
 ---
 <!-- cratis-ai-managed: skills/cratis-platform-deliver-slice/SKILL.md -->
 

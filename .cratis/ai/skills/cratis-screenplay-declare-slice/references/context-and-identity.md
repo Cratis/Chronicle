@@ -73,7 +73,16 @@ produces ProjectRegistered
   department = $identity.department
 ```
 
-The detail type must fit the event property: an optional detail needs an optional property. For an anonymous caller or a missing claim the detail is absent: an optional property stays absent and a required one rejects the command. The reference evaluator reads claim details from the caller; a mapping that reads a code or `file` detail is reported unsupported. A query detail's row and member paths are not admitted in a mapping in v81 (`PLAY0268`). A host that cannot resolve details per request, as the caller, must refuse the model; Stage refuses a command that reads a detail (`STAGE-ESM-016`).
+The detail type must fit the event property: an optional detail needs an optional property. For an anonymous caller or a missing claim the detail is absent: an optional property stays absent and a required one rejects the command. The reference evaluator reads claim details from the caller; a mapping that reads a code or `file` detail is reported unsupported. A query detail's row and member paths are not admitted in a mapping in v81 (`PLAY0268`).
+
+A host that cannot resolve details per request, as the caller, must refuse the model. In Stage, both the sandbox and the rendered application resolve a detail from a claim on the authenticated caller, never from command input:
+
+- **Values:** repeated copies of the same value count as one. Different values for one claim, or a value that does not fit the type, refuse the command even when the property is optional. In a rendered application a date-time claim needs an offset or `Z`, a whole number must fit 64 bits, and a detail typed as an enum concept is refused.
+- **Sources:** a detail from the role claim type (`ClaimTypes.Role`), a query, code or a file is refused (`STAGE-ESM-016`).
+- **No caller:** a reaction, state entry or workflow action has none. Rendering refuses one that reaches such a command (`STAGE-ESM-016` for reactions, `STAGE-LIFECYCLE-010` for the others). The sandbox runs it unauthenticated, so every detail is absent.
+- **Specifications:** the generated specification uses the claims of `given caller`. Expect events, an error or a denial; rendering refuses one that expects a response, read model or query, or whose events trigger a reaction.
+
+The Stage release a CLI bundles can predate this. `STAGE-ESM-016` on a plain claim detail then means the bundled Stage is too old, not that the model is wrong.
 
 ## Provided values
 

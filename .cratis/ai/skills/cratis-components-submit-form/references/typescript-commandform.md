@@ -33,7 +33,7 @@ Without utility CSS, skip `CommandForm.Column` and put the fields in a CSS Grid 
 
 ## Submit from outside the form
 
-Pass a stable ref from `useRef<CommandFormHandle>(null)` as `formRef` and call `formRef.current?.execute()`; it applies the same gates as the form's own submit. `onStateChange` receives `{ isExecuting, isValid, isAuthorized }` and accepts an inline function; use it to disable the outside button while executing or invalid. Calling the command instance's own `execute()` bypasses the form's custom-error gate; do not.
+Pass a stable ref from `useRef<CommandFormHandle>(null)` as `formRef` and call `formRef.current?.execute()`; it applies the same gates as the form's own submit. `onStateChange` receives `{ isExecuting, isValid, isAuthorized, validation }` and accepts an inline function; use it to disable the outside button while executing or invalid. Calling the command instance's own `execute()` bypasses the form's custom-error gate; do not.
 
 ## The execute() result
 

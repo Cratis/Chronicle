@@ -78,7 +78,7 @@ Each proposal result has a one-paragraph `summary` for reporting. Check the deta
 
 - `read-proposal` with `view: "changes"`; if `droppedCommentCount` is not zero, also `view: "dropped-comments"`.
 - `view: "before"` and `view: "after"` with each changed `documentId` return exact bytes as base64 pages.
-- `view: "diagnostics"` (authoring checks) and `view: "executable-diagnostics"`. `introducedExecutableErrors` must be empty; otherwise fix them in a new proposal.
+- `view: "diagnostics"` (authoring checks) and `view: "executable-diagnostics"`. `introducedExecutableErrors` must be empty; otherwise fix them in a new proposal, using each error's `guidance` (example, hint) when present.
 - `stateChange` shows identity state before and after; `workspace-state` `view: "before"`/`"after"` with the proposal ID pages the exact identity bytes.
 - `orphanedNotes` lists notes whose anchor disappears. A null value with unreadable notes means unknown, not none.
 - `view: "semantic-diff"` shows model-level changes. Read `view: "release-baseline"` when event contracts change and `view: "notes"` for notes proposals.
@@ -134,7 +134,7 @@ See [the tool reference](references/mcp-tools.md) for proposal revisions, pagina
 - `find-fixtures`, `find-assertion-gaps`, `find-specification-obligations` — specification assignments and origin, slices with no `then` assertion, per-declaration obligations (met or unmet).
 - `find-modeling-smells`, `processing-record` — advisory modeling questions; the personal-data processing inventory.
 - `list-release-baseline` — admitted event revisions, each `unchanged`, `changed` or `missing`.
-- `list-model-notes` — notes by `anchor`, `scope`, `kind`, `state` or `ref`, as `items` or open-question `findings`.
+- `list-model-notes` — notes by anchor, scope, kind, state, ref, as `items`, `findings`, `evidence`, `evidence-gaps`.
 
 ### Propose
 

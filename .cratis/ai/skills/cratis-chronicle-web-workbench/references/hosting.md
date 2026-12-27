@@ -46,7 +46,7 @@ An unauthenticated browser is sent to the sign-in page.
   password, which skips the setup page. Afterwards sign in normally and add
   further users on the **Users** screen.
 
-Repeated failed sign-ins are throttled per address and per user name. Passwords
+Repeated failed sign-ins are throttled by two counters: one per user name and one per user name and address. Passwords
 need at least eight characters.
 
 When the kernel is configured to trust a reverse proxy for HTTP sign-in, the
@@ -88,7 +88,9 @@ Read these before putting a Workbench on any reachable network.
   and the federation enrollment endpoints (fetch the authority certificate,
   redeem an enrollment, renew a certificate). The enrollment endpoints are
   rate limited per source and size limited; redeeming needs an enrollment
-  token and renewing needs the certificate being renewed. Keep them reachable
+  token and renewing needs the certificate being renewed. Federation pull and
+  serve also skip token authentication; peers present a client certificate on
+  the federation port. Keep them reachable
   only for peers that federate.
 
 Before exposing a route, verify that the page loads and that an unauthenticated

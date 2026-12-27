@@ -47,4 +47,4 @@ defmodule PersonGroups do
 end
 ```
 
-Declare `view GroupSummary` and `view PersonGroups` inside `Organization`. Use `:one` for a single related object and `:incoming` to follow the edge in reverse. These definitions register the shape, not a traversal query.
+Declare `view GroupSummary` and `view PersonGroups` inside `Organization`. Use `:one` for a single related object and `:incoming` to follow the edge in reverse. Views are compile-time checked only; they are not sent to the kernel and this client has no graph read side yet.

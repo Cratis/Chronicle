@@ -12,7 +12,7 @@ Arc's command-to-Chronicle integration forwards Chronicle options and adds corre
 
 ## Identity and exposure
 
-- `:authentication` selects handlers in order. `:trust_forwarded_identity_headers` opts into the Microsoft identity bridge and requires an authenticating ingress that strips client-supplied identity headers. `:forwarded_identity` supports signed v1 with `enabled`, `audience` and `keys` (`key_id`, `secret_base64`); no unsigned fallback when signing is enabled.
+- `:authentication` selects handlers in order. `:trust_forwarded_identity_headers` opts into the Microsoft identity bridge and requires an authenticating ingress that strips client-supplied identity headers. `:forwarded_identity` supports signed v1/v3 with `enabled`, `audience` and `keys` (`key_id`, `secret_base64`); no unsigned fallback when signing is enabled.
 - `:on_behalf_of` configures delegation with `enabled`, `issuer`, `audience`, `service`, `clock_skew` and `signing_keys` (`key_id`, `public_key_pem`). Review both signature and delegation checks. Each replay check is local to the application process; it does not give cross-node or restart protection.
 - Review `:introspection`, `:event_model` and `:expose_exceptions` in `cratis-arc-host-application`. Keep identity, exceptions and headers out of unauthorized responses and sensitive logs, regardless of whether discovery is enabled.
 

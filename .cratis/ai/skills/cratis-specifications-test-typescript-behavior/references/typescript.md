@@ -391,14 +391,14 @@ What the proxy does before it calls `fetch`:
 | Proxy call | Local outcome without a request |
 | --- | --- |
 | `command.execute()`, `command.validate()` | A blocking rule or a missing required property resolves a validation failure. |
-| `query.perform(args)` | A failing generated rule resolves `QueryResult.validationFailed`. A required request parameter that is absent, `null`, `undefined` or `''` resolves an unsuccessful result whose data is the query's default value, and logs a warning. |
+| `query.perform(args)` | A failing generated rule resolves `QueryResult.validationFailed`. A required request parameter that is absent, `null`, `undefined` or `''` resolves an unsuccessful result whose data is the query's default value, and writes a `Warning: Missing (…)` line through `console.log`. |
 | `observableQuery.subscribe(callback, args)` | A failing generated rule delivers the validation failure to the callback. A missing required parameter delivers a successful empty result holding the default value. No connection opens in either case. |
 
 Assert `fetchStub.should.not.have.been.called` to prove a local refusal sent nothing.
 
 What the proxy reads from the answer:
 
-- **The body is the result.** The flags (`isSuccess`, `isAuthorized`, `isValid`, `hasExceptions`) and `validationResults` come from the JSON envelope exactly as written. For command calls and query `perform()`, model unauthorized outcomes with a complete result envelope containing `isAuthorized: false` and `isSuccess: false`, not a bare `401` or `403`. Polling subscriptions are different: they recognize those statuses and can synthesize an unauthorized result. Commands special-case `404`; queries using Auto can retry `405` or `501` with GET.
+- **The body is the result.** The flags (`isSuccess`, `isAuthorized`, `isValid`, `hasExceptions`) and `validationResults` come from the JSON envelope exactly as written. For command calls and query `perform()`, model unauthorized outcomes with a complete result envelope containing `isAuthorized: false` and `isSuccess: false`, not a bare `401` or `403`. Polling subscriptions are different: they recognize those statuses and can synthesize an unauthorized result. Commands special-case `404`, and a `409` carrying a rehearsal mismatch; queries using Auto can retry `405` or `501` with GET.
 - **A status code alone models nothing.** A stub answering `401` or `403` with an empty body does not produce an unauthorized result. The body cannot be parsed, so a command resolves a failed result with an exception message and a query resolves an unsuccessful result with its default value. For an unauthorized result, put `isAuthorized: false` and `isSuccess: false` in the envelope. Whether a real server answers `401` or `403` is a server-pipeline fact a stub cannot establish.
 - **A rejected `fetch`.** A command resolves `CommandResult.failed` with the error in `exceptionMessages`. A snapshot query's `perform` resolves a result with `hasExceptions` `true` and the default value as data; an abort is rethrown. An observable query's `perform` rejects.
 - **Query HTTP method.** A query is sent with `GET` unless the application configures another method or the spec calls `setHttpMethod`. Assert the method only when the spec set it.

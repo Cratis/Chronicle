@@ -391,9 +391,18 @@ findings="$(
 
     # ── one cratis invocation: the words after `cratis` start at first ──
     function is_option(lower) { return lower ~ /^-./ }
+    # A value option with its value attached: --output=json, or a short option such as -ojson or -eDirect.
     function known_value(lower,    eq) {
         eq = index(lower, "=")
-        return eq > 1 && (substr(lower, 1, eq - 1) in value_option)
+        if (eq > 1 && (substr(lower, 1, eq - 1) in value_option)) return 1
+        return attached_short(lower)
+    }
+    function attached_short(lower) {
+        return lower !~ /^--/ && length(lower) > 2 && (substr(lower, 1, 2) in value_option)
+    }
+    function attached_value(lower) {
+        if (attached_short(lower) && index(lower, "=") != 3) return substr(lower, 3)
+        return substr(lower, index(lower, "=") + 1)
     }
     function classify(first,    j, m, x, t, lower, name, values, only_options, count_words, command_words, shown, key) {
         delete command_words; delete shown
@@ -404,7 +413,7 @@ findings="$(
             if (Q[j] == "U" && ((lower in help_option) || (lower in version_option))) return
             if (lower in flag_option) continue
             if (lower in value_option) { j++; if (j <= count) values = values tolower(W[j]) " "; continue }
-            if (known_value(lower)) { values = values substr(lower, index(lower, "=") + 1) " "; continue }
+            if (known_value(lower)) { values = values attached_value(lower) " "; continue }
             # An option this guard does not know, before the command group: it cannot tell which word is
             # the group, so any mention of the guarded group fails closed.
             for (m = j + 1; m <= count; m++) {
@@ -425,7 +434,7 @@ findings="$(
             if (W[m] == "--") break
             if (Q[m] == "U" && ((tolower(W[m]) in help_option) || (tolower(W[m]) in version_option))) return
         }
-        count_words = 0; only_options = 1
+        count_words = 0; only_options = 1; stray_option = ""
         for (m = j + 1; m <= count && count_words < max_depth; m++) {
             lower = tolower(W[m])
             if (lower == "--") { only_options = 0; continue }
@@ -433,9 +442,14 @@ findings="$(
                 if (lower in flag_option) continue
                 if (lower in value_option) { m++; continue }
                 if (known_value(lower)) continue
+                if (count_words == 0) stray_option = W[m]
                 break
             }
             count_words++; command_words[count_words] = lower; shown[count_words] = W[m]
+        }
+        if (count_words == 0 && stray_option != "") {
+            t = stray_option; sub(/=.*/, "=...", t)
+            report("unparsed", "cratis " W[j] " " t " ... (an option the guard does not know sits before the command; put it after the command name)", ""); return
         }
         if (count_words == 0) { report("unknown", "cratis " W[j], ""); return }
         for (m = count_words; m >= 1; m--) {
