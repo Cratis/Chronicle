@@ -44,6 +44,9 @@ public class a_projection_with_initial_values : Specification
     protected Projection _grain;
     protected ExpandoObject _result;
     protected ExpandoObject _materialized;
+    protected IReadModel _readModel;
+    protected ReadModelDefinition _model;
+    protected AnnouncedReadModels _announcedReadModels;
     EngineProjection _engine;
     IEventSequenceStorage _eventSequenceStorage;
     readonly ObjectComparer _comparer = new();
@@ -59,19 +62,21 @@ public class a_projection_with_initial_values : Specification
         silo.AddService<IObjectComparer>(_comparer);
         silo.AddService(storage);
         silo.AddService(Options.Create(new ChronicleOptions()));
+        _announcedReadModels = new();
+        silo.AddService<IAnnouncedReadModels>(_announcedReadModels);
         var namespaces = Substitute.For<INamespaces>();
         namespaces.GetAll().Returns([]);
         silo.AddProbe(_ => namespaces);
-        var readModel = Substitute.For<IReadModel>();
-        var model = await CreateReadModelDefinition();
-        readModel.GetDefinition().Returns(model);
-        silo.AddProbe(_ => readModel);
+        _readModel = Substitute.For<IReadModel>();
+        _model = await CreateReadModelDefinition();
+        _readModel.GetDefinition().Returns(_model);
+        silo.AddProbe(_ => _readModel);
         var definition = CreateProjectionDefinition();
         var stateStorage = Substitute.For<IStorage<ProjectionDefinition>>();
         stateStorage.State = definition;
         silo.Options.StorageFactory = _ => stateStorage;
         _grain = await silo.CreateGrainAsync<Projection>(new ProjectionKey("projection", "store").ToString());
-        _engine = await factory.Create("store", EventStoreNamespaceName.Default, definition, model, []);
+        _engine = await factory.Create("store", EventStoreNamespaceName.Default, definition, _model, []);
     }
 
     static ProjectionFactory CreateFactory(Storage.IStorage storage)

@@ -44,6 +44,7 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="storage"><see cref="IStorage"/> for persisting projection state.</param>
 /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for accessing Chronicle configuration.</param>
 /// <param name="logger">Logger for logging.</param>
+/// <param name="announcedReadModels">The <see cref="IAnnouncedReadModels"/> telling when the read model's definition changed; what was compiled is kept when omitted.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.Projections)]
 public class Projection(
     IProjectionDefinitionComparer projectionDefinitionComparer,
@@ -51,7 +52,8 @@ public class Projection(
     IObjectComparer objectComparer,
     IStorage storage,
     IOptions<ChronicleOptions> options,
-    ILogger<Projection> logger) : Grain<ProjectionDefinition>, IProjection
+    ILogger<Projection> logger,
+    IAnnouncedReadModels? announcedReadModels = null) : Grain<ProjectionDefinition>, IProjection
 {
     /// <summary>
     /// How many times the grain checks that the observer re-subscribed before it falls back to a recommendation (about 1.5 minutes).
@@ -71,6 +73,7 @@ public class Projection(
     readonly HashSet<EventStoreNamespaceName> _rebuildsForSequenceMove = [];
     string _identifierPropertyName = "id";
     long _definitionEvolution;
+    long _comparedAnnouncement;
 
     /// <inheritdoc/>
     public async Task SetDefinition(ProjectionDefinition definition)
@@ -325,6 +328,10 @@ public class Projection(
 
     static TimeSpan ReplayRetryDelay(int attempt) =>
         TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
+
+    // Check for 'Id' first (PascalCase), then 'id' (camelCase)
+    static string IdentifierPropertyNameIn(ReadModelDefinition readModelDefinition) =>
+        readModelDefinition.GetSchemaForLatestGeneration().Properties.ContainsKey("Id") ? "Id" : "id";
 
     async Task<ExpandoObject> ProjectForSingleReadModel(EventStoreNamespaceName eventStoreNamespace, ExpandoObject initialState, IEnumerable<AppendedEvent> events)
     {
@@ -639,6 +646,7 @@ public class Projection(
     async Task<EngineProjection> GetOrCreateProjectionForNamespace(EventStoreNamespaceName eventStoreNamespace)
     {
         EnsureSupportedDefinition();
+        FollowAnnouncedReadModel();
         if (!_projectionsByNamespace.TryGetValue(eventStoreNamespace, out var projection))
         {
             var key = ProjectionKey.Parse(this.GetPrimaryKeyString());
@@ -658,6 +666,27 @@ public class Projection(
         }
 
         return projection;
+    }
+
+    /// <summary>
+    /// Drops what was compiled for a former definition of the read model when this server was told about another one. Compared
+    /// once per announcement, so a read neither asks the read model grain nor compares schemas while nothing is announced.
+    /// </summary>
+    void FollowAnnouncedReadModel()
+    {
+        if (announcedReadModels is null || State.ReadModel is null) return;
+
+        var key = ProjectionKey.Parse(this.GetPrimaryKeyString());
+        if (!announcedReadModels.TryGet(key.EventStore, State.ReadModel, out var announcement, out var definition)) return;
+        if (announcement == _comparedAnnouncement) return;
+
+        if (_projectionsByNamespace.Values.Any(_ => !ReadModelDefinitions.AreEqual(_.ReadModel, definition)))
+        {
+            _projectionsByNamespace.Clear();
+        }
+
+        _identifierPropertyName = IdentifierPropertyNameIn(definition);
+        _comparedAnnouncement = announcement;
     }
 
     async Task<EngineProjection> GetOrCreateProjectionForNamespaceWithReadModel(EventStoreNamespaceName eventStoreNamespace, ReadModelDefinition readModelDefinition)
@@ -920,8 +949,7 @@ public class Projection(
             return "id";
         }
 
-        // Check for 'Id' first (PascalCase), then 'id' (camelCase)
-        return readModelDefinition.GetSchemaForLatestGeneration().Properties.ContainsKey("Id") ? "Id" : "id";
+        return IdentifierPropertyNameIn(readModelDefinition);
     }
 
     async Task<ReadModelDefinition> GetReadModelForReplayRecommendation(
