@@ -32,16 +32,15 @@ public partial class Changeset<TSource, TTarget>
         var workingState = CurrentState.Clone();
         var addition = new ChildAddition(childrenProperty, identifiedByProperty, key, arrayIndexers, ordering);
 
-        // Check if there's already a ChildAdded change that matches this child in the same parent context
-        // The collection has to match too: one event can add the same key to several collections, and a plain value has no key.
-        var parentIndexer = arrayIndexers.All.First();
+        // A child that was added within this changeset carries everything below it, so a sink never gets two overlapping additions.
         var existingChildAdded = _changes
             .OfType<ChildAdded>()
-            .FirstOrDefault(_ => _.ChildrenProperty == parentIndexer.ArrayProperty && Equals(_.Key.ToString(), parentIndexer.Identifier.ToString()));
+            .FirstOrDefault(_ => IsSameChildOrAncestor(_, arrayIndexers));
 
         if (existingChildAdded is not null)
         {
-            UpdateExistingChildAdded(workingState, existingChildAdded, addition, propertyMappers);
+            var created = AddMissingChild<TChild>(workingState, addition, childInitialState);
+            UpdateExistingChildAdded(workingState, existingChildAdded, addition, propertyMappers, created);
             return;
         }
 
@@ -101,6 +100,51 @@ public partial class Changeset<TSource, TTarget>
         Add(new ChildRemovedFromAll(childrenProperty, identifiedByProperty, key, arrayIndexers));
     }
 
+    /// <summary>
+    /// Check whether an added child is the child array indexers address, or one of the children that child is in.
+    /// </summary>
+    /// <param name="childAdded">The added child.</param>
+    /// <param name="arrayIndexers">The <see cref="ArrayIndexers"/> addressing a child.</param>
+    /// <returns>True if it is, false if not.</returns>
+    /// <remarks>
+    /// The key alone does not tell: several collections can hold the same key, and so can the same collection of different parents.
+    /// A plain value has no key and holds no children.
+    /// </remarks>
+    static bool IsSameChildOrAncestor(ChildAdded childAdded, ArrayIndexers arrayIndexers)
+    {
+        if (childAdded.Key is null || !HasIndexerFor(arrayIndexers, childAdded.ChildrenProperty, childAdded.Key))
+        {
+            return false;
+        }
+
+        var own = childAdded.ArrayIndexers.All.LastOrDefault(_ => _.ArrayProperty == childAdded.ChildrenProperty);
+        return childAdded.ArrayIndexers.All
+            .Where(_ => !ReferenceEquals(_, own))
+            .All(ancestor => HasIndexerFor(arrayIndexers, ancestor.ArrayProperty, ancestor.Identifier));
+    }
+
+    static bool HasIndexerFor(ArrayIndexers arrayIndexers, PropertyPath arrayProperty, object identifier) =>
+        arrayIndexers.All.Any(_ => _.ArrayProperty == arrayProperty && ChildKeyComparison.IsSameKey(_.Identifier, identifier));
+
+    static bool AddMissingChild<TChild>(TTarget workingState, ChildAddition addition, TTarget? childInitialState)
+        where TChild : new()
+    {
+        if (!addition.IdentifiedByProperty.IsSet)
+        {
+            return false;
+        }
+
+        var items = workingState.EnsureCollection<TTarget, object>(addition.ChildrenProperty, addition.ArrayIndexers);
+        var item = CreateIdentifiedChild<TChild>(items, addition, childInitialState);
+        if (item is null)
+        {
+            return false;
+        }
+
+        items.Add(item);
+        return true;
+    }
+
     static (object? Item, ArrayIndexers ArrayIndexers) CreateChild<TChild>(ICollection<object> items, ChildAddition addition, TTarget? childInitialState)
         where TChild : new()
     {
@@ -145,10 +189,17 @@ public partial class Changeset<TSource, TTarget>
         TTarget workingState,
         ChildAdded existingChildAdded,
         ChildAddition addition,
-        IEnumerable<PropertyMapper<TSource, TTarget>> propertyMappers)
+        IEnumerable<PropertyMapper<TSource, TTarget>> propertyMappers,
+        bool created)
     {
         // Optimize by updating the existing child in-memory instead of creating a new change
         ApplyPropertyMappers(workingState!, propertyMappers, addition.ArrayIndexers);
+        if (created)
+        {
+            workingState
+                .EnsureCollection<TTarget, object>(addition.ChildrenProperty, addition.ArrayIndexers)
+                .PlaceAppendedChild(addition.Ordering, addition.IdentifiedByProperty);
+        }
 
         var existingCollection = workingState.EnsureCollection<TTarget, object>(
             existingChildAdded.ChildrenProperty,
