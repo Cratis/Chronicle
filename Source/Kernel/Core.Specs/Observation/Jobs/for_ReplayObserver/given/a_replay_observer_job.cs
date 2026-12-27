@@ -55,6 +55,9 @@ public class a_replay_observer_job : Specification
     protected void GivenEarlierReplays(params JobState[] replays) => _jobStorage.GetJobs(Arg.Any<JobQuery>())
         .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Success(replays.ToImmutableList())));
 
+    protected void GivenEarlierReplaysCannotBeRead() => _jobStorage.GetJobs(Arg.Any<JobQuery>())
+        .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Failed(new TimeoutException())));
+
     /// <summary>
     /// Creates a replay of the observer that ended before this job, an hour after it started.
     /// </summary>
@@ -62,7 +65,7 @@ public class a_replay_observer_job : Specification
     /// <param name="status">How it ended.</param>
     /// <param name="failure">What failed it, if anything did.</param>
     /// <returns>The stored job.</returns>
-    protected JobState EarlierReplay(int hoursAgo, JobStatus status, Exception failure = null) => new()
+    protected JobState EarlierReplay(int hoursAgo, JobStatus status, Exception? failure = null) => new()
     {
         Id = JobId.New(),
         Status = status,

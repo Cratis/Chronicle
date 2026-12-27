@@ -1,10 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage.Jobs;
-using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.when_replay_completes;
 
@@ -15,7 +12,7 @@ public class and_a_step_failed_and_the_earlier_replays_cannot_be_read : given.a_
     void Establish()
     {
         _stateStorage.State.Progress.TotalSteps = 1;
-        _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Failed(new TimeoutException())));
+        GivenEarlierReplaysCannotBeRead();
     }
 
     async Task Because()
