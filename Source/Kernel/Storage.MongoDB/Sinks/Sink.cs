@@ -514,7 +514,7 @@ public partial class Sink(
             // The observer replays a failed partition from its earliest failed event, so this event comes again.
             // Writing it now would apply it twice.
             var otherFailures = TakeBulkFailures(drainedBatches).Where(failure => failure.EventSourceId != partition);
-            return SinkWriteResult.Applied([.. otherFailures, FailureOfSkippedWrite(ownFailures, changeset, eventSequenceNumber)]);
+            return SinkWriteResult.Applied([.. otherFailures, FailureOfSkippedWrite(ownFailures, changeset, RetryStartFor(changeset, eventSequenceNumber))]);
         }
 
         var captured = new StrongBox<SinkTimeMode>();
@@ -644,18 +644,18 @@ public partial class Sink(
     /// </remarks>
     /// <param name="failures">The failures of the partition.</param>
     /// <param name="changeset">The changeset that was not written.</param>
-    /// <param name="eventSequenceNumber">The sequence number of the event being handled.</param>
+    /// <param name="retryStart">The first event the write covers: the event being handled, or the first one a reducer folded.</param>
     /// <returns>The <see cref="FailedPartition"/> to report.</returns>
-    static FailedPartition FailureOfSkippedWrite(FailedPartition[] failures, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber)
+    static FailedPartition FailureOfSkippedWrite(FailedPartition[] failures, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber retryStart)
     {
         var earliest = failures.MinBy(failure => failure.EventSequenceNumber.Value)!;
 
         // The partition has to be retried from the skipped event when that comes first. A waiting change is saved by a later event,
         // of another partition or its own. Its partition has handled the events in between, so it is not taken further back.
-        var isChangeOfTheEvent = changeset.Incoming is not { } incoming || incoming.Context.SequenceNumber == eventSequenceNumber;
+        var isChangeOfTheEvent = changeset.Incoming is not { } incoming || incoming.Context.SequenceNumber == retryStart;
         return earliest with
         {
-            EventSequenceNumber = isChangeOfTheEvent && eventSequenceNumber < earliest.EventSequenceNumber ? eventSequenceNumber : earliest.EventSequenceNumber,
+            EventSequenceNumber = isChangeOfTheEvent && retryStart < earliest.EventSequenceNumber ? retryStart : earliest.EventSequenceNumber,
             OutcomeUnknown = failures.Any(failure => failure.OutcomeUnknown)
         };
     }
