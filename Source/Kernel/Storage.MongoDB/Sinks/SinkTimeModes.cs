@@ -21,9 +21,23 @@ internal sealed class SinkTimeModes(SinkTimeMode requested, Func<SinkTimeMode> c
     internal SinkTimeMode Requested { get; } = requested;
 
     /// <summary>
-    /// Gets the mode of the known format, or the requested one when the format is not known, without asking the server.
+    /// Gets the mode of the known format, without asking the server. It is the requested one when the format is not known,
+    /// or when the known format cannot be used, which <see cref="Capture"/> reports.
     /// </summary>
-    internal SinkTimeMode Current => collections.KnownFormat is { } known ? ModeFor(known) : Requested;
+    internal SinkTimeMode Current
+    {
+        get
+        {
+            try
+            {
+                return collections.KnownFormat is { } known ? ModeFor(known) : Requested;
+            }
+            catch (TimesOfDayAsTextNotSupportedWithProjectionGenerations)
+            {
+                return Requested;
+            }
+        }
+    }
 
     /// <summary>
     /// Gets the mode to use for one operation, asking the server only when the format is not known.
