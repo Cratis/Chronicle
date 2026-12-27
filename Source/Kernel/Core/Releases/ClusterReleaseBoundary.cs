@@ -89,6 +89,15 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
 
     /// <summary>
+    /// The first release where a silo can tell whether it holds a client stream for an observer (#7287).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo does not host <see cref="Clients.IObserverStreams"/>, so it cannot answer for its streams. The lowest
+    /// prerelease of 19.279.0 is used, so that the prerelease images continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion StoppedObserving = new(19, 279, 0, "0");
+
+    /// <summary>
     /// The first release that reads stored DateTime keys from both PostgreSQL column types.
     /// </summary>
     /// <remarks>

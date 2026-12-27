@@ -96,6 +96,11 @@ interface [GrainInterfaceType("Cratis.Chronicle.Clients.IConnectionReservation")
   70566633: IsHeldBy(Cratis.Chronicle.Clients.ConnectionOwner) -> Task<bool>
   38462836: Release(Cratis.Chronicle.Clients.ConnectionOwner, System.Guid) -> Task
 
+interface [GrainInterfaceType("Cratis.Chronicle.Clients.IObserverStreams")] Cratis.Chronicle.Clients.IObserverStreams [Version(0)]
+  1EE9FCF1: HasStoppedObserving(Cratis.Chronicle.Concepts.Clients.ConnectionId, Cratis.Chronicle.Concepts.Observation.ObserverKey) -> Task<bool>
+
+class [GrainType("observerstreams")] Cratis.Chronicle.Clients.ObserverStreams
+
 class [GrainType("encryptionkeycachegrainservice")] Cratis.Chronicle.Compliance.EncryptionKeyCacheGrainService
 
 interface [GrainInterfaceType("Cratis.Chronicle.Compliance.GDPR.IPIIManager")] Cratis.Chronicle.Compliance.GDPR.IPIIManager [Version(2)]
