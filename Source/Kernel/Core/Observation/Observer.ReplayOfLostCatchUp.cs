@@ -272,7 +272,7 @@ public partial class Observer
     async Task<bool> TryTakeClaimForReplayWait(Key partition)
     {
         var until = _clock.GetUtcNow() + _longestWaitForReplayStart;
-        var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition(), until);
+        var epochs = await GrantPartitions([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition(), until);
         if (epochs[partition] is not { } epoch || !HoldsReplay(partition, epoch)) return false;
 
         _unconfirmedReplayStarts[partition] = new(epoch) { WaitingSince = _clock.GetTimestamp(), Reported = true, TookClaimAway = true };
@@ -280,7 +280,9 @@ public partial class Observer
         return true;
     }
 
-    // Convert the stored deadline into an elapsed-time wait once per activation. A clock change must not extend it.
+    /// <summary>
+    /// Converts each stored end into an elapsed-time wait, once per activation. A clock change must not extend it.
+    /// </summary>
     void RestoreOwnerlessReplayWaits()
     {
         if (!_claimsTrusted) return;

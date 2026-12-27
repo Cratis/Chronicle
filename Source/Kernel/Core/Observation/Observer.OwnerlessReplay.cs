@@ -148,7 +148,10 @@ public partial class Observer
 
             // Keep the completed wait if settlement still needs to retry. A follow-up replay may have replaced the entry.
             if (settled && (!hold.TookClaimAway || !HoldsReplay(partition, hold.Epoch)) &&
-                ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition))) _unconfirmedReplayStarts.Remove(partition);
+                ReferenceEquals(hold, _unconfirmedReplayStarts.GetValueOrDefault(partition)))
+            {
+                _unconfirmedReplayStarts.Remove(partition);
+            }
 
             // A repair that is queued again has not settled anything; its next failure is no news.
             if (!_ownerlessReplays.ContainsKey(partition)) _reportedReplayRepairFailures.Remove(partition);

@@ -106,7 +106,7 @@ internal sealed class ShadowClaimLedger
     /// <param name="resume">The resume position.</param>
     /// <returns>Any exclusion violation, without preventing the grant.</returns>
     internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(Key partition, ClaimHolderKind kind, JobId? job, EventSequenceNumber resume) =>
-        Grant(new(partition, kind, job, NextEpoch(), resume, []));
+        SetGranted(new(partition, kind, job, NextEpoch(), resume, []));
 
     /// <summary>
     /// Takes the claim away from a missing replay job and records when its partition can be rebuilt.
@@ -116,13 +116,7 @@ internal sealed class ShadowClaimLedger
     /// <param name="waitsUntil">When the rebuild can follow the missing job.</param>
     /// <returns>Any exclusion violation, without preventing the grant.</returns>
     internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> GrantReplayWait(Key partition, EventSequenceNumber resume, DateTimeOffset waitsUntil) =>
-        Grant(new(partition, ClaimHolderKind.PartitionReplay, null, NextEpoch(), resume, []) { WaitsUntil = waitsUntil });
-
-    IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(PartitionClaim claim)
-    {
-        SetClaim(claim.Partition, claim);
-        return _wide is null ? [] : [(claim.Partition, ShadowClaimDivergence.ExclusionViolated)];
-    }
+        SetGranted(new(partition, ClaimHolderKind.PartitionReplay, null, NextEpoch(), resume, []) { WaitsUntil = waitsUntil });
 
     /// <summary>
     /// Issues an observer-wide claim without enforcing exclusion.
@@ -332,6 +326,12 @@ internal sealed class ShadowClaimLedger
         }
 
         return catchingUp.Contains(partition) ? ClaimHolderKind.PartitionCatchUp : ClaimHolderKind.None;
+    }
+
+    IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> SetGranted(PartitionClaim claim)
+    {
+        SetClaim(claim.Partition, claim);
+        return _wide is null ? [] : [(claim.Partition, ShadowClaimDivergence.ExclusionViolated)];
     }
 
     bool AllHaveClaims(ISet<Key> partitions)

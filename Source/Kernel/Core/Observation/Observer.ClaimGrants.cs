@@ -46,9 +46,29 @@ public partial class Observer : IObserverOwnershipClaims
 
     /// <inheritdoc/>
     public Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitionsBeforeStart(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition) =>
-        GrantPartitionsBeforeStart(partitions, holder, resumePosition, null);
+        GrantPartitions(partitions, holder, resumePosition, null);
 
-    async Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitionsBeforeStart(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition, DateTimeOffset? waitsUntil)
+    /// <inheritdoc/>
+    public void AttachObserverWideJob(ulong epoch, JobId job) =>
+        GuardShadowClaims(() => _shadowClaims.AttachObserverWideJob(new(epoch), job));
+
+    /// <inheritdoc/>
+    public bool IsObsolete(IObserverJobRequest request) => ObserverJobScope.IsObsolete(request, State);
+
+    /// <inheritdoc/>
+    public bool IsHeldByNewerClaim(Key partition, ulong? epoch)
+    {
+        if (epoch is null)
+        {
+            return false;
+        }
+
+        // Only a newer catch-up of the partition reads the batch the refused one would have; a newer replay does not cover it.
+        var current = new ObserverJobScope(ClaimHolderKind.PartitionCatchUp, partition).EpochIn(State);
+        return State.CatchingUpPartitions.Contains(partition) && current is not null && current.Value > epoch.Value;
+    }
+
+    async Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitions(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition, DateTimeOffset? waitsUntil)
     {
         var keys = partitions.ToArray();
         var set = holder == ClaimHolderKind.PartitionReplay ? State.ReplayingPartitions : State.CatchingUpPartitions;
@@ -77,26 +97,6 @@ public partial class Observer : IObserverOwnershipClaims
 
         var persisted = await PersistedEpochs(granted);
         return keys.ToDictionary(_ => _, _ => persisted.GetValueOrDefault(new ObserverJobScope(holder, _)));
-    }
-
-    /// <inheritdoc/>
-    public void AttachObserverWideJob(ulong epoch, JobId job) =>
-        GuardShadowClaims(() => _shadowClaims.AttachObserverWideJob(new(epoch), job));
-
-    /// <inheritdoc/>
-    public bool IsObsolete(IObserverJobRequest request) => ObserverJobScope.IsObsolete(request, State);
-
-    /// <inheritdoc/>
-    public bool IsHeldByNewerClaim(Key partition, ulong? epoch)
-    {
-        if (epoch is null)
-        {
-            return false;
-        }
-
-        // Only a newer catch-up of the partition reads the batch the refused one would have; a newer replay does not cover it.
-        var current = new ObserverJobScope(ClaimHolderKind.PartitionCatchUp, partition).EpochIn(State);
-        return State.CatchingUpPartitions.Contains(partition) && current is not null && current.Value > epoch.Value;
     }
 
     /// <summary>
