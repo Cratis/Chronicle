@@ -60,7 +60,12 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         // The storage read must be bracketed by observations of the same import. The second observation also
         // determines whether staging is still open or completion counted this chunk before closing it.
         if (after is not null && after.Created != before?.Created) return Option<ImportChunkStagingResult>.None();
-        if (chunk is null) return ConflictingChunk(chunkIndex);
+        if (chunk is null)
+        {
+            // An open import only loses a chunk that was checked for another event sequence, which leaves the index free.
+            return after?.State.AcceptsChunks() == true ? Option<ImportChunkStagingResult>.None() : ConflictingChunk(chunkIndex);
+        }
+
         if (after is null || !AcceptsOrCounted(after, chunkIndex))
         {
             return NoMoreChunks(key, chunkIndex, after);
