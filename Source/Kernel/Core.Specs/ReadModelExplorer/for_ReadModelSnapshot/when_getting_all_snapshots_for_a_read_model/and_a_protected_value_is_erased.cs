@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
@@ -21,9 +22,9 @@ public class and_a_protected_value_is_erased : given.a_projection_with_a_history
         var store = _storage.GetEventStore("test-store");
         var definition = await store.ReadModels.Get("test-read-model");
         var schema = definition.GetSchemaForLatestGeneration();
-        var reference = new JsonSchemaProperty { Type = JsonObjectType.String, Format = "guid" };
+        var reference = new JsonSchemaProperty("reference", new JsonObject { ["type"] = "string", ["format"] = "guid" }, schema);
         when_releasing_values_for_the_client.Mark(reference);
-        schema.Properties.Add("reference", reference);
+        schema.Properties.Add(reference.Name, reference);
         var eventType = (await _projection.GetEventTypes()).Single();
         store.EventTypes.GetFor(Arg.Any<IEnumerable<EventType>>()).Returns([
             new EventTypeSchema(eventType, EventTypeOwner.Server, EventTypeSource.Code, schema)

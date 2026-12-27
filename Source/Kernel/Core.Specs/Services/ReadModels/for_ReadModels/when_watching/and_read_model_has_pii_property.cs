@@ -32,15 +32,9 @@ public class and_read_model_has_pii_property : given.all_dependencies
                 return Task.FromResult(released);
             });
 
-        var property = new JsonSchemaProperty
-        {
-            Type = JsonObjectType.String,
-            Format = "guid",
-            ExtensionData = new Dictionary<string, object?>
-            {
-                { ComplianceJsonSchemaExtensions.ComplianceKey, new[] { new ComplianceSchemaMetadata("PII", string.Empty) } }
-            }
-        };
+        var schema = JsonSchema.FromJson("""
+            {"type":"object","properties":{"name":{"type":"string","format":"guid","compliance":[{"metadataType":"PII","details":""}]}}}
+            """);
 
         _readModelDefinition = _readModelDefinition with
         {
@@ -48,7 +42,7 @@ public class and_read_model_has_pii_property : given.all_dependencies
             {
                 {
                     (Concepts.ReadModels.ReadModelGeneration)1,
-                    new JsonSchema { Properties = { ["name"] = property } }
+                    schema
                 }
             }
         };

@@ -16,9 +16,9 @@ public class and_a_protected_value_is_erased : given.a_composite_key_read
     void Establish()
     {
         var schema = _definition.GetSchemaForLatestGeneration();
-        var reference = new JsonSchemaProperty { Type = JsonObjectType.String, Format = "guid" };
+        var reference = new JsonSchemaProperty("reference", new JsonObject { ["type"] = "string", ["format"] = "guid" }, schema);
         when_releasing_values_for_the_client.Mark(reference);
-        schema.Properties.Add("reference", reference);
+        schema.Properties.Add(reference.Name, reference);
         _converter.ToJsonObject(Arg.Any<ExpandoObject>(), schema).Returns(_released);
     }
 

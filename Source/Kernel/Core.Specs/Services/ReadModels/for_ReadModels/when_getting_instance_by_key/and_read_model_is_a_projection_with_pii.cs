@@ -23,14 +23,9 @@ public class and_read_model_is_a_projection_with_pii : given.all_dependencies
 
     void Establish()
     {
-        _schema = new JsonSchema
-        {
-            Properties = { ["id"] = new JsonSchemaProperty { Type = JsonObjectType.String, Format = "guid" } },
-            ExtensionData = new Dictionary<string, object?>
-            {
-                { ComplianceJsonSchemaExtensions.ComplianceKey, new[] { new ComplianceSchemaMetadata("PII", string.Empty) } }
-            }
-        };
+        _schema = JsonSchema.FromJson("""
+            {"type":"object","properties":{"id":{"type":"string","format":"guid","compliance":[{"metadataType":"PII","details":""}]}}}
+            """);
 
         _readModelDefinition = _readModelDefinition with
         {
