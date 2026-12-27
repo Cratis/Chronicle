@@ -50,7 +50,8 @@ public partial class HandleEventsForObserver
         }
 
         // Partitions that failed or were deferred settle first, so every parked partition is durable before the checkpoint moves past its events,
-        // and the ones that succeeded settle in sequence order so the checkpoint only ever moves forward.
+        // and the ones that succeeded settle in sequence order so the checkpoint only ever moves forward. Those that handled nothing come
+        // first: if parking one of them fails, the handled events of another must not have moved the checkpoint past its events.
         var settled = page.Batches
             .Select(batch => (Batch: batch, Result: page.Result.Results.TryGetValue(batch.Partition, out var result)
                 ? FailedWhenUnknown(batch.Partition, result)
@@ -59,7 +60,8 @@ public partial class HandleEventsForObserver
                 ? FailedDelivery.LastHandled(_.Result.LastSuccessfulObservation, [.. _.Batch.Events])
                 : _.Result.LastSuccessfulObservation))
             .OrderBy(_ => _.Result.State == ObserverSubscriberState.Ok ? 1 : 0)
-            .ThenBy(_ => _.LastHandled.IsActualValue ? _.LastHandled.Value : ulong.MaxValue)
+            .ThenBy(_ => _.LastHandled.IsActualValue)
+            .ThenBy(_ => _.LastHandled.Value)
             .ToList();
 
         foreach (var (batch, result, _) in settled)

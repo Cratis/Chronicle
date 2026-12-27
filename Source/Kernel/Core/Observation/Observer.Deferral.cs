@@ -105,7 +105,10 @@ public partial class Observer
         await _alertMutationLock.WaitAsync();
         try
         {
-            if (IsRetired || _removed || IsQuarantined || !IsCurrentRecovery(partition, episodeId, expectedDeferralId)) return;
+            // A replay that covers the whole observer owns no episode. A deferral stored before it may resume later than the replay
+            // got to, so it must not turn the report away; the earliest start is kept below.
+            var reportedByReplay = episodeId is null && expectedDeferralId is null && context.ReplayJobId is not null;
+            if (IsRetired || _removed || IsQuarantined || (!reportedByReplay && !IsCurrentRecovery(partition, episodeId, expectedDeferralId))) return;
             var exists = Failures.TryGet(partition, out var failure);
             failure ??= new() { Partition = partition };
 

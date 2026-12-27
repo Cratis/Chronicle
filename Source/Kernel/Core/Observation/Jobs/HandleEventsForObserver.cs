@@ -58,10 +58,15 @@ public partial class HandleEventsForObserver(
     [FromKeyedServices(WellKnown.MeterName)] IMeter<Observer>? observerMeter = null) : JobStep<HandleEventsForObserverArguments, HandleEventsForPartitionResult, HandleEventsForObserverState>(state, throttle, logger), IHandleEventsForObserver
 {
     const string SubscriberDisconnected = "Subscriber is disconnected";
+    const string DeferralNotRecorded = "The observer did not record the deferral of the partition";
 
     readonly IOptions<ChronicleOptions> _options = options;
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly SemaphoreSlim _flushGate = new(1, 1);
+
+    // Where the recovery of each partition deferred by this step takes over. Kept between runs of the step: a replay does not
+    // skip failed partitions, so a run that starts over would otherwise deliver what the recovery also delivers.
+    readonly Dictionary<Key, EventSequenceNumber> _deferredFrom = [];
     TimeSpan _abandonedDeliveryHold;
     PageBounds _legacyCallBounds = PageBounds.Unbounded;
     ISubscriberCallTelemetry? _subscriberCallTelemetry;
@@ -440,6 +445,7 @@ public partial class HandleEventsForObserver(
                 LogCatchUpReadBatch(currentState, eventsRead);
                 var eventsToHandle = FilterRedactedEventsForUnsubscribedTypes(eventsRead, nonRedactionEventTypeIds);
                 eventsToHandle = _subscription.Filters.Apply(eventsToHandle);
+                eventsToHandle = WithoutDeferredEvents(eventsToHandle);
 
                 var usePages = DeliversPages &&
                     _subscription.SubscriberType.IsAssignableTo(typeof(IObserverPageSubscriber));
@@ -1057,6 +1063,11 @@ public partial class HandleEventsForObserver(
         }
     }
 
+    AppendedEvent[] WithoutDeferredEvents(AppendedEvent[] events) =>
+        _deferredFrom.Count == 0
+            ? events
+            : [.. events.Where(_ => !_deferredFrom.TryGetValue(_.Context.EventSourceId, out var resumeFrom) || _.Context.SequenceNumber < resumeFrom)];
+
     ObserverSubscriberResult FailedWhenUnknown(Key partition, ObserverSubscriberResult answer)
     {
         if (answer.State is ObserverSubscriberState.Ok or ObserverSubscriberState.Failed or ObserverSubscriberState.Disconnected ||
@@ -1090,6 +1101,26 @@ public partial class HandleEventsForObserver(
         await (currentState.ReplayJobId is { } replayJobId
             ? _observer.PartitionDeferred(partition, deferral, null, null, new PartitionFailureContext { ReplayJobId = replayJobId })
             : _observer.PartitionDeferred(partition, deferral));
+
+        // A retired, removed or quarantined observer records nothing and does not say so. Nobody would deliver the events
+        // then, so the step stops in front of them.
+        if (!(await _observer.GetFailedPartitionKeys()).Contains(partition))
+        {
+            logger.DeferralNotRecorded(partition, deferral.ResumeFrom);
+            if (!await FlushReplayReports() || !Advanced(await FlushFromWork()))
+            {
+                return (ClosedResult(), lastHandled);
+            }
+
+            return (
+                JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
+                    CreateResult(_lastDurableCheckpoint),
+                    [DeferralNotRecorded],
+                    string.Empty)),
+                lastHandled);
+        }
+
+        if (deferral.ResumeFrom.IsActualValue) _deferredFrom[partition] = deferral.ResumeFrom;
         return (null, lastHandled);
     }
 
