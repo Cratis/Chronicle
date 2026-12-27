@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections;
-using System.Globalization;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Changes;
@@ -139,10 +138,7 @@ public static class ChildrenOrderingExtensions
 
     static IEnumerable<object?> Sort(IEnumerable<object?> items, ChildrenOrdering ordering, PropertyPath? identifiedBy, Func<object?, object?> valuesOf)
     {
-        // The round-trip format of a time of day is HH:mm:ss.fffffff, the text a store keeps.
-        var comparer = Comparer<object?>.Create(ordering.KeepsEveryTimeOfDayDigit
-            ? (left, right) => ChildrenSortValues.Compare(AsTimeText(left), AsTimeText(right))
-            : ChildrenSortValues.Compare);
+        var comparer = Comparer<object?>.Create(ChildrenSortValues.Compare);
         var ordered = ordering.Direction == SortDirection.Descending
             ? items.OrderByDescending(_ => GetValue(valuesOf(_), ordering.SortBy), comparer)
             : items.OrderBy(_ => GetValue(valuesOf(_), ordering.SortBy), comparer);
@@ -151,8 +147,6 @@ public static class ChildrenOrderingExtensions
             ? ordered.ThenBy(_ => GetValue(_, identifiedBy), comparer)
             : ordered;
     }
-
-    static object? AsTimeText(object? value) => value is TimeOnly time ? time.ToString("O", CultureInfo.InvariantCulture) : value;
 
     static object? GetValue(object? child, PropertyPath path)
     {

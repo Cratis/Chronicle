@@ -36,9 +36,6 @@ public class ChildrenOrderingClassMap : IBsonClassMapFor<ChildrenOrdering>
     public void Configure(BsonClassMap<ChildrenOrdering> classMap)
     {
         classMap.AutoMap();
-
-        // Follows the format of the read model being written, so it is not part of a stored projection definition.
-        classMap.UnmapMember(_ => _.KeepsEveryTimeOfDayDigit);
         classMap.GetMemberMap(_ => _.Placement).SetElementName(PlacementElementName);
         classMap.GetMemberMap(_ => _.SortBy).SetElementName(SortByElementName);
         classMap.GetMemberMap(_ => _.Direction).SetElementName(DirectionElementName);

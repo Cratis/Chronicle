@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Text.Json.Serialization;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Changes;
@@ -22,17 +21,6 @@ public record ChildrenOrdering(ChildrenPlacement Placement, PropertyPath SortBy,
     /// The default ordering - new children are appended.
     /// </summary>
     public static readonly ChildrenOrdering Append = new(ChildrenPlacement.Append, PropertyPath.NotSet);
-
-    /// <summary>
-    /// Gets whether times of day are sorted as the text keeping every digit of them, for a store that holds them that way.
-    /// </summary>
-    /// <remarks>
-    /// Off by default, which sorts times of day as dates, to the millisecond. When on, they sort among strings by their
-    /// HH:mm:ss.fffffff text, as a store holding that text compares them. It follows the store being written to, so it is
-    /// not part of a serialized ordering.
-    /// </remarks>
-    [JsonIgnore]
-    public bool KeepsEveryTimeOfDayDigit { get; init; }
 
     /// <summary>
     /// Check whether the ordering behaves as the default - new children are appended.
