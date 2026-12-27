@@ -26,9 +26,12 @@ public partial class EncryptionKeyStorage
     /// <param name="operation">The operation, given the token that ends with the timeout.</param>
     /// <returns>The operation's result.</returns>
     /// <exception cref="EncryptionKeyFenceUnavailable">The server could not answer within the timeout, or failed.</exception>
-    /// <remarks>A duplicate-key write is a definite non-write the callers act on, so it passes through unchanged.</remarks>
+    /// <remarks>
+    /// Only for reads, and for initializing an absent fence, which is safe to repeat: a failure reported as temporary is retried
+    /// by the caller. A duplicate-key write is a definite non-write the callers act on, so it passes through unchanged.
+    /// </remarks>
     internal Task<T> Bounded<T>(EncryptionKeyIdentifier identifier, Func<CancellationToken, Task<T>> operation) =>
-        Bounded(operation, _ => new EncryptionKeyFenceUnavailable(identifier));
+        Bounded(operation, cause => Unavailable(identifier, cause));
 
     /// <summary>
     /// Run a fence operation without a result within the fence timeout.
@@ -38,7 +41,7 @@ public partial class EncryptionKeyStorage
     /// <returns>Awaitable task.</returns>
     /// <exception cref="EncryptionKeyFenceUnavailable">The server could not answer within the timeout, or failed.</exception>
     internal Task Bounded(EncryptionKeyIdentifier identifier, Func<CancellationToken, Task> operation) =>
-        Bounded(Unit(operation), _ => new EncryptionKeyFenceUnavailable(identifier));
+        Bounded(Unit(operation), cause => Unavailable(identifier, cause));
 
     /// <summary>
     /// Run a fence metadata operation, which is not addressed by an identifier, within the fence timeout.
@@ -106,6 +109,22 @@ public partial class EncryptionKeyStorage
         TimeoutException timeout => !timeout.Message.Contains("selecting a server", StringComparison.Ordinal),
         MongoWriteException write => write.WriteError is null && write.WriteConcernError is not null,
         OperationCanceledException or MongoConnectionException or MongoExecutionTimeoutException or MongoWriteConcernException => true,
+        _ => false
+    };
+
+    static EncryptionKeyFenceUnavailable Unavailable(EncryptionKeyIdentifier identifier, Exception cause) =>
+        IsTemporary(cause) ? EncryptionKeyFenceUnavailable.Temporarily(identifier, cause) : new(identifier);
+
+    /// <summary>
+    /// Decide whether a failed read only means the server did not answer.
+    /// </summary>
+    /// <param name="exception">The failure.</param>
+    /// <returns><see langword="true"/> for a timeout, a lost connection or a primary that is moving; refused credentials are not temporary.</returns>
+    static bool IsTemporary(Exception exception) => exception switch
+    {
+        MongoAuthenticationException => false,
+        TimeoutException or OperationCanceledException or MongoExecutionTimeoutException or MongoConnectionException or
+            MongoConnectionPoolPausedException or MongoWaitQueueFullException or MongoNotPrimaryException or MongoNodeIsRecoveringException => true,
         _ => false
     };
 
