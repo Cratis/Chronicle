@@ -20,19 +20,21 @@ public class when_classifying_redacted_claim_failures : Specification
     SinkClaimTransactionFailed _permanent;
     SinkClaimTransactionFailed _sqlServer;
     SinkClaimTransactionFailed _timedOut;
+    SinkClaimTransactionFailed _sqlServerTimedOut;
     bool _originalTransient;
     bool _originalPermanent;
 
     void Because()
     {
         var transient = new DbUpdateException($"Updating {RowKey}", new SqliteException($"Busy writing {RowKey}", 5, 517));
-        var permanent = new DbUpdateException($"Updating {RowKey}", new PostgresException($"Duplicate key {RowKey}", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, constraintName: "PK_rows"));
+        var permanent = new DbUpdateException($"Updating {RowKey}", new PostgresException($"Duplicate key {RowKey}", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, constraintName: $"PK_{RowKey}"));
         _originalTransient = _classifier.IsTransient(transient);
         _originalPermanent = _classifier.IsTransient(permanent);
         _transient = new SinkClaimTransactionFailed(transient);
         _permanent = new SinkClaimTransactionFailed(permanent);
         _sqlServer = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", a_sql_server_error.WithNumbers(2627)));
         _timedOut = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", new NpgsqlException($"Reading {RowKey}", new TimeoutException($"Waiting for {RowKey}"))));
+        _sqlServerTimedOut = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", a_sql_server_error.WithNumbers(-2)));
     }
 
     /// <summary>Retains a SQLite busy failure's retry classification.</summary>
@@ -63,11 +65,15 @@ public class when_classifying_redacted_claim_failures : Specification
 
     /// <summary>Retains what identifies a PostgreSQL failure.</summary>
     [Fact]
-    public void should_describe_the_postgresql_failure() => _permanent.Message.ShouldContain("PostgresException, SQLSTATE 23505, constraint PK_rows");
+    public void should_describe_the_postgresql_failure() => _permanent.Message.ShouldContain("PostgresException, SQLSTATE 23505");
 
     /// <summary>Retains the timeout that tells an unanswered write from one that was refused.</summary>
     [Fact]
     public void should_keep_the_timeout() => _timedOut.InnerException.ShouldBeOfExactType<TimeoutException>();
+
+    /// <summary>Recognizes a SQL Server command timeout, which the driver reports by number only.</summary>
+    [Fact]
+    public void should_report_a_sql_server_command_timeout_as_a_timeout() => _sqlServerTimedOut.InnerException.ShouldBeOfExactType<TimeoutException>();
 
     /// <summary>Does not report a timeout for a write the database refused.</summary>
     [Fact]
@@ -76,5 +82,5 @@ public class when_classifying_redacted_claim_failures : Specification
     /// <summary>Does not retain any row key, including through an inner exception.</summary>
     [Fact]
     public void should_not_expose_row_keys() =>
-        new[] { _transient, _permanent, _sqlServer, _timedOut }.ShouldEachConformTo(failure => !failure.ToString().Contains(RowKey, StringComparison.Ordinal));
+        new[] { _transient, _permanent, _sqlServer, _timedOut, _sqlServerTimedOut }.ShouldEachConformTo(failure => !failure.ToString().Contains(RowKey, StringComparison.Ordinal));
 }

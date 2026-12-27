@@ -56,8 +56,8 @@ internal sealed class SinkClaimTransactionFailed : DbException
             switch (current)
             {
                 case PostgresException postgres:
-                    var constraint = string.IsNullOrEmpty(postgres.ConstraintName) ? string.Empty : $", constraint {postgres.ConstraintName}";
-                    return new($"{type}, SQLSTATE {postgres.SqlState}{constraint}", postgres.SqlState, null);
+                    // The constraint name is left out: a trigger can raise an error with any text in that field.
+                    return new($"{type}, SQLSTATE {postgres.SqlState}", postgres.SqlState, null);
 
                 case SqlException sql:
                     return new(string.Create(CultureInfo.InvariantCulture, $"{type}, error {sql.Number}"), null, sql.Number);
@@ -74,6 +74,9 @@ internal sealed class SinkClaimTransactionFailed : DbException
     {
         null => false,
         TimeoutException => true,
+
+        // SqlClient reports a command timeout (-2) and a connection wait timeout (258) by number only.
+        SqlException { Number: -2 or 258 } => true,
         AggregateException aggregate => aggregate.InnerExceptions.Any(HasTimeout),
         _ => HasTimeout(failure.InnerException)
     };
