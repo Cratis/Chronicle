@@ -21,8 +21,9 @@ public class ArtifactIdentityDriftDetected(IImmutableList<ArtifactIdentityDrift>
                 "Event type history remains under the previous id. Review the changes or use the Warn policy to proceed.";
         }
 
-        var declarations = drift.Where(_ => _.DeclaredRename is not null).Select(DescribeDeclared);
-        return $"Artifact identity changes: {identities}. {string.Join(" ", declarations)} " +
+        var findings = drift.Where(_ => _.DeclaredRename is not null).Select(DescribeDeclared)
+            .Concat(drift.Where(_ => _.DeclaredRename is null && _.Kind == ArtifactKind.Reactor).Select(DescribeLikely));
+        return $"Artifact identity changes: {identities}. {string.Join(" ", findings)} " +
             "Event type history remains under the previous id. Review the changes or use the Warn policy to proceed.";
     }
 
@@ -30,9 +31,13 @@ public class ArtifactIdentityDriftDetected(IImmutableList<ArtifactIdentityDrift>
     {
         var rename = finding.DeclaredRename!;
         var removal = rename.Subscription == FormerObserverSubscription.NotSubscribed
-            ? $"Remove the orphan with Observers.Remove(\"{finding.PreviousId}\") if the rename is intentional."
+            ? $"If the rename is intentional and no other namespace still uses the former observer, remove it with Observers.Remove(\"{finding.PreviousId}\")."
             : "Stop the former observer's clients before cleaning it up.";
         return $"Declared rename '{finding.PreviousId}' -> '{finding.CurrentId}'. {DeclaredRenameDescription.Format(rename)} " +
             $"Pin [Reactor(\"{finding.PreviousId}\")] to keep its position. {removal}";
     }
+
+    static string DescribeLikely(ArtifactIdentityDrift finding) =>
+        $"Likely rename '{finding.PreviousId}' -> '{finding.CurrentId}'. " +
+        $"Pin [Reactor(\"{finding.PreviousId}\")] to keep its position, or remove the orphan with Observers.Remove(\"{finding.PreviousId}\").";
 }
