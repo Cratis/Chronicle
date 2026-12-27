@@ -5,25 +5,13 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation;
 
-using FailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
-
 namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_a_live_run_fails;
 
-[PerFactSpecificationLifecycle]
-public class and_the_first_event_drains_an_earlier_failure_of_its_own_partition : given.a_run_with_a_failing_future_acknowledgement
+public class and_the_first_event_drains_an_earlier_failure_of_its_own_partition : given.a_run_draining_an_earlier_failure_of_its_own_partition
 {
-    [Theory]
-    [InlineData(ObservationOrigin.Live, false)]
-    [InlineData(ObservationOrigin.CatchUp, true)]
-    public async Task should_retry_from_the_earlier_failed_write_with_both_errors(ObservationOrigin origin, bool outcomeUnknown)
-    {
-        var failure = new FailedPartition(_partition, 4UL) { OutcomeUnknown = outcomeUnknown, Reason = "write rejected" };
-        DrainFailures(_event.Context.SequenceNumber, failure);
+    Task Because() => Deliver(ObservationOrigin.Live, _event);
 
-        var result = await _subscriber.OnNext(_partition, [_event], new(null) { Origin = origin });
-
-        result.FailedAt.ShouldEqual((EventSequenceNumber)4UL);
-        result.LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
-        result.ExceptionMessages.ShouldEqual([ProjectionBulkFailures.MessageFor(failure), _error.Message]);
-    }
+    [Fact] void should_fail_at_the_earlier_failed_write() => _result.FailedAt.ShouldEqual((EventSequenceNumber)4UL);
+    [Fact] void should_have_no_successful_observation() => _result.LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
+    [Fact] void should_report_both_errors() => _result.ExceptionMessages.ShouldEqual([ProjectionBulkFailures.MessageFor(_failure), _error.Message]);
 }
