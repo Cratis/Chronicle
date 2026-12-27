@@ -51,7 +51,11 @@ public partial class Observer
     {
         try
         {
-            await _jobsManager.Stop(jobId);
+            var result = await _jobsManager.Stop(jobId);
+            if (result.TryGetError(out var error) && error is not (StopJobError.JobIsCompleted or StopJobError.JobIsNotRunning))
+            {
+                logger.ReplayPauseWasRefused(jobId, _observerId, error);
+            }
         }
         catch (Exception exception)
         {
