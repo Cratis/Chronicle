@@ -434,12 +434,15 @@ public partial class HandleEventsForPartition
             handledCount = (batch.Dispatched ?? plan.Events.Current).Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
         }
 
-        var failure = new BatchFailure(
-            eventObserverResult.ExceptionMessages.ToArray(),
-            eventObserverResult.ExceptionStackTrace,
-            FailureKind.Handling,
-            eventObserverResult.FailurePolicy,
-            eventObserverResult.WebhookGone);
+        var refusedRetry = plan.Context.Origin == ObservationOrigin.Retry ? eventObserverResult.RefusedRetry : null;
+        var failure = refusedRetry is not null
+            ? new BatchFailure([ObserverSubscriberResult.RefusedRetryReason], string.Empty, FailureKind.Handling, WebhookDeliveryFailurePolicy.ParkPartition)
+            : new BatchFailure(
+                eventObserverResult.ExceptionMessages.ToArray(),
+                eventObserverResult.ExceptionStackTrace,
+                FailureKind.Handling,
+                eventObserverResult.FailurePolicy,
+                eventObserverResult.WebhookGone);
         progress.LastAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, batch.HandledEvents);
 
         // Committing also tells whether the run was closed in the meantime, and a closed run must not report a failure. When the
@@ -452,8 +455,12 @@ public partial class HandleEventsForPartition
             return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
         }
 
+        if (refusedRetry is { } refusal)
+        {
+            progress.LastAttempted = refusal.Event;
+        }
         // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.
-        if (eventObserverResult.FailedPartition is not null && eventObserverResult.FailedAt.IsActualValue)
+        else if (eventObserverResult.FailedPartition is not null && eventObserverResult.FailedAt.IsActualValue)
         {
             progress.LastAttempted = eventObserverResult.FailedAt;
         }

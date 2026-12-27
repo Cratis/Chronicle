@@ -221,7 +221,14 @@ public partial class ProjectionPipeline(
     }
 
     /// <inheritdoc/>
-    public async Task<ProjectionEventContext> Handle(AppendedEvent @event)
+    public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, false);
+
+    /// <summary>Handles an event retried for a failed partition.</summary>
+    /// <param name="event">The event to handle.</param>
+    /// <returns>The outcome of handling the event.</returns>
+    internal Task<ProjectionEventContext> HandleRetry(AppendedEvent @event) => Handle(@event, !IsReplaying());
+
+    async Task<ProjectionEventContext> Handle(AppendedEvent @event, bool isRetry)
     {
         await EnsureProvenance();
         Interlocked.Increment(ref _activity);
@@ -242,7 +249,7 @@ public partial class ProjectionPipeline(
         {
             try
             {
-                var context = await PerformSteps(@event);
+                var context = await PerformSteps(@event, isRetry);
                 if (earlierFailures is not null)
                 {
                     foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
@@ -292,12 +299,13 @@ public partial class ProjectionPipeline(
         return states;
     }
 
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event)
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, bool isRetry)
     {
         var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
         {
             OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
             GenerationDelivery = projection.GenerationDelivery,
+            IsRetry = isRetry,
         };
 
         foreach (var step in steps)

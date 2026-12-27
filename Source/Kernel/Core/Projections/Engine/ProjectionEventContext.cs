@@ -28,6 +28,12 @@ public record ProjectionEventContext(
     bool NeedsInitialState,
     object? JoinKey = null)
 {
+    /// <summary>Gets a value indicating whether this event is being retried for a failed partition.</summary>
+    internal bool IsRetry { get; init; }
+
+    /// <summary>Gets the stored position that refused this event, if any.</summary>
+    internal EventSequenceNumber? RefusedBy { get; init; }
+
     readonly List<ProjectionFuture> _deferredFutures = [];
     readonly List<FailedPartition> _failedPartitions = [];
     readonly List<PendingFutureSave> _pendingFutureSaves = [];

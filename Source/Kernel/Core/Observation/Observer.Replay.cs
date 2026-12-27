@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.Reducers;
 using Cratis.Chronicle.Observation.States;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
@@ -207,6 +208,31 @@ public partial class Observer
             : null;
     }
 
+    async Task<bool> ReplayReadFailedEvent(IEventSequenceStorage eventSequenceStorage, Key partition, EventSequenceNumber failedAt, HashSet<EventTypeId> eventTypeIds, bool replayedWildcard, bool checkFilters = false)
+    {
+        // A later event in this partition or in another partition does not prove the failed event was read.
+        AppendedEvent failedEvent;
+        try
+        {
+            failedEvent = await eventSequenceStorage.GetEventAt(failedAt);
+        }
+        catch (Exception exception)
+        {
+            logger.FailedLookingUpReplayFailure(exception, partition, failedAt);
+            return false;
+        }
+
+        if (failedEvent is null || failedEvent.Context.SequenceNumber != failedAt ||
+            failedEvent.Context.EventSourceId != partition.ToString() ||
+            (!replayedWildcard && !eventTypeIds.Contains(failedEvent.Context.EventType.Id)))
+        {
+            return false;
+        }
+
+        return !checkFilters || ObserverEventPreparation.Prepare(
+            EventObservationState.Replay, [failedEvent], eventTypeIds.Where(type => type != GlobalEventTypes.Redaction).ToHashSet(), _subscription.Filters).Length != 0;
+    }
+
     async Task CompleteReplay(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, bool replayedWildcard)
     {
         if (IsRetired || _removed) return;
@@ -231,7 +257,13 @@ public partial class Observer
             {
                 if (failedPartition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedPartition))
                 {
-                    await ResolveFailureCoveredByFullReplay(failedPartition, replayedPartitions, coversEveryEventType, replayStartedAt);
+                    await ResolveFailureCoveredByFullReplay(
+                        failedPartition, replayedPartitions, coversEveryEventType, replayStartedAt,
+                        RefusedRetryAttempt(failedPartition) is { } refused
+                            ? handledTo => refused.SequenceNumber.IsActualValue && refused.SequenceNumber <= handledTo
+                                ? ReplayReadFailedEvent(eventSequenceStorage, failedPartition.Partition, refused.SequenceNumber, eventTypeIds, replayedWildcard, checkFilters: true)
+                                : Task.FromResult(false)
+                            : null);
                     continue;
                 }
 
@@ -243,22 +275,7 @@ public partial class Observer
                     continue;
                 }
 
-                // The failure record stores a sequence number, not an event type. Check the stored event itself:
-                // a newer event in this partition (or in another partition) does not prove the failed type was read.
-                AppendedEvent failedEvent;
-                try
-                {
-                    failedEvent = await eventSequenceStorage.GetEventAt(failedPartition.LastAttempt.SequenceNumber);
-                }
-                catch (Exception exception)
-                {
-                    logger.FailedLookingUpReplayFailure(exception, failedPartition.Partition, failedPartition.LastAttempt.SequenceNumber);
-                    continue;
-                }
-
-                if (failedEvent.Context.SequenceNumber == failedPartition.LastAttempt.SequenceNumber &&
-                    failedEvent.Context.EventSourceId == failedPartition.Partition.ToString() &&
-                    (replayedWildcard || eventTypeIds.Contains(failedEvent.Context.EventType.Id)))
+                if (await ReplayReadFailedEvent(eventSequenceStorage, failedPartition.Partition, failedPartition.LastAttempt.SequenceNumber, eventTypeIds, replayedWildcard))
                 {
                     await ResolveFailedPartition(failedPartition.Partition);
                 }

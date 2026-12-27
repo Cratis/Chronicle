@@ -54,6 +54,9 @@ public record ObserverSubscriberResult([Id(0)] ObserverSubscriberState State, [I
     [Id(9)]
     public PartitionRebuildAnswer Rebuild { get; init; }
 
+    /// <summary>The durable failure reason used when a newer read model prevented a retry from writing.</summary>
+    internal const string RefusedRetryReason = "Replay the observer, or clear the failure to accept the read model as it is; the failure stays if the event could not be replayed.";
+
     /// <summary>
     /// Gets the first event a retry could not apply and the stored position that prevented its write, if known.
     /// </summary>

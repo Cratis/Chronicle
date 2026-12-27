@@ -107,7 +107,11 @@ public partial class Observer
     /// A later attempt, such as one from a replay that failed, does not bring the missing events back.
     /// </remarks>
     static bool HasLostItsCatchUp(FailedPartition failure) =>
+        RefusedRetryAttempt(failure) is not null ||
         failure.Attempts.Any(_ => _.Messages.SequenceEqual([LostCatchUpReason]) || _.Messages.SequenceEqual([InterruptedReplayReason]));
+
+    static FailedPartitionAttempt? RefusedRetryAttempt(FailedPartition failure) =>
+        failure.Attempts.FirstOrDefault(_ => _.Messages.SequenceEqual([ObserverSubscriberResult.RefusedRetryReason]));
 
     static PartitionClaim? PartitionCatchUpClaim(ObserverState state, Key partition) =>
         state.PartitionClaims?.FirstOrDefault(_ => _.Partition == partition && _.Holder == ClaimHolderKind.PartitionCatchUp);
@@ -302,19 +306,21 @@ public partial class Observer
     /// <param name="replayedPartitions">The partitions the replay handled successfully, and how far.</param>
     /// <param name="coversEveryEventType">Whether the replay read every event type the observer observes now.</param>
     /// <param name="replayStartedAt">When the replay started.</param>
+    /// <param name="confirmsCoverage">Any additional evidence required to clear this failure.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// The replay read the partition from its first event, so the failure needs no position. Events after what it handled
     /// are caught up from the observer's own cursor, as for every other partition.
     /// </remarks>
-    async Task ResolveFailureCoveredByFullReplay(FailedPartition failure, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, bool coversEveryEventType, DateTimeOffset replayStartedAt)
+    async Task ResolveFailureCoveredByFullReplay(FailedPartition failure, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, bool coversEveryEventType, DateTimeOffset replayStartedAt, Func<EventSequenceNumber, Task<bool>>? confirmsCoverage = null)
     {
         var lastAttempt = failure.LastAttempt;
         var covered = coversEveryEventType &&
             replayedPartitions.TryGetValue(failure.Partition, out var handledTo) && handledTo.IsActualValue &&
             (!lastAttempt.SequenceNumber.IsActualValue || lastAttempt.SequenceNumber <= handledTo) &&
             lastAttempt.Occurred <= replayStartedAt;
-        if (!covered || !await ResolveFailedPartition(failure.Partition, replayedFailure: (failure, lastAttempt)))
+        if (!covered || (confirmsCoverage is not null && !await confirmsCoverage(handledTo)) ||
+            !await ResolveFailedPartition(failure.Partition, replayedFailure: (failure, lastAttempt)))
         {
             logger.PartitionNeedsAnotherFullReplay(failure.Partition);
         }

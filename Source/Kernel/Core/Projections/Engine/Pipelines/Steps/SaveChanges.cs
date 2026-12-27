@@ -80,6 +80,14 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
 
         GuardFencedFutures(projection, context);
 
+        if (context.IsRetry && context.HasMainChanges && projection.IsEventSourceKeyed &&
+            await WriteModeFor(projection, context) == SinkWriteMode.OnlyWhenAdvancingWatermark &&
+            await _sink.GetLastHandledPosition(context.Key) is { Outcome: LastHandledPositionOutcome.Position } stored &&
+            stored.SequenceNumber > context.Event.Context.SequenceNumber)
+        {
+            return context with { RefusedBy = stored.SequenceNumber };
+        }
+
         var pendingSavesToFold = FoldPendingProperties(context);
         if (context.HasMainChanges && !await SaveMainChanges(projection, context, pendingSavesToFold))
         {

@@ -630,7 +630,18 @@ public class ProjectionObserverSubscriber(
                     writers.Add(_pipeline);
                 }
 
-                var pipelineContext = handledContext = await _pipeline.Handle(eventToHandle);
+                var pipelineContext = handledContext = delivery.Origin == ObservationOrigin.Retry && _pipeline is ProjectionPipeline retryPipeline
+                    ? await retryPipeline.HandleRetry(eventToHandle)
+                    : await _pipeline.Handle(eventToHandle);
+                if (pipelineContext.RefusedBy is { } storedPosition)
+                {
+                    var refusal = ObserverSubscriberResult.Failed(
+                        lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable,
+                        ObserverSubscriberResult.RefusedRetryReason) with { RefusedRetry = (sequenceNumber, storedPosition) };
+                    var confirmed = await ConfirmHandledWrites(refusal, partition, events, writers, (pipelineContext.FailedPartitions, false));
+                    return (confirmed.FailedPartition is null ? confirmed : confirmed with { RefusedRetry = null }, null);
+                }
+
                 if (!pipelineContext.IsSuperseded)
                 {
                     lastContext = pipelineContext;
