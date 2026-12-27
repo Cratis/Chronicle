@@ -227,6 +227,7 @@ public partial class Observer
         {
             var eventSequenceStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).GetEventSequence(_observerKey.EventSequenceId);
             var coversEveryEventType = ReaderScope.IsWildcard ? replayedWildcard : Definition.EventTypes.All(_ => eventTypeIds.Contains(_.Id));
+            if (coversEveryEventType) ForgetHeldBackDeliveriesCoveredByReplay(replayedPartitions);
             foreach (var failedPartition in Failures.Partitions.ToArray())
             {
                 if (failedPartition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedPartition))
