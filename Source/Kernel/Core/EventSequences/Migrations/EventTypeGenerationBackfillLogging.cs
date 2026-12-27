@@ -24,7 +24,7 @@ internal static partial class EventTypeGenerationBackfillLogging
     [LoggerMessage(Level = LogLevel.Warning, Message = "Generation backfill step for event type {EventTypeId} in namespace {Namespace} failed after skipping {Count} events that could not be migrated")]
     internal static partial void BackfillMigrationFailures(this ILogger logger, EventTypeId eventTypeId, EventStoreNamespaceName @namespace, int count);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Generation backfill stopped because {Reason} ({ExceptionType}); nothing was skipped; run RerunEventTypeGenerationBackfill for this event type and namespace")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Generation backfill stopped because {Reason} ({ExceptionType}); the scan did not finish and no event is reported as skipped; run RerunEventTypeGenerationBackfill for this event type and namespace")]
     internal static partial void BackfillScanStopped(this ILogger logger, string reason, string exceptionType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Skipping backfill for event {SequenceNumber} of type {EventTypeId}; source generation {Generation} is not in the event type definition")]

@@ -17,6 +17,6 @@ public class and_the_availability_check_fails : given.a_backfill
 
     async Task Because() => await Perform();
 
-    [Fact] void should_stop_without_reporting_a_skipped_event() => ErrorMessages.ShouldContain(message => message.Contains("nothing was skipped", StringComparison.OrdinalIgnoreCase));
+    [Fact] void should_stop_without_reporting_a_skipped_event() => ErrorMessages.ShouldContain(message => message.Contains("no event is reported as skipped", StringComparison.OrdinalIgnoreCase));
     [Fact] async Task should_not_read_the_next_event() => await _sequence.DidNotReceive().GetStoredGenerations(1);
 }

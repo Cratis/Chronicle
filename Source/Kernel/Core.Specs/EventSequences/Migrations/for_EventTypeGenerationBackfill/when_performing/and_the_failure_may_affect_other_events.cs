@@ -55,7 +55,7 @@ public class and_the_failure_may_affect_other_events : given.a_backfill
         await Perform();
 
         await _sequence.DidNotReceive().GetStoredGenerations(1);
-        ErrorMessages.ShouldContain(message => message.Contains("nothing was skipped", StringComparison.OrdinalIgnoreCase));
+        ErrorMessages.ShouldContain(message => message.Contains("no event is reported as skipped", StringComparison.OrdinalIgnoreCase));
         ErrorMessages.ShouldContain(message => message.Contains("RerunEventTypeGenerationBackfill", StringComparison.Ordinal));
         ErrorMessages.ShouldContain(message => message.Contains(exceptionType, StringComparison.Ordinal));
     }

@@ -49,7 +49,7 @@ internal class EventTypeGenerationBackfill(
         var reason = storageUnavailable ? "storage or the key store failed" : "the failure could not be tied to one event";
         var exceptionType = exception.GetType().Name;
         logger.BackfillScanStopped(reason, exceptionType);
-        return JobStepResult.Failed($"Generation backfill stopped because {reason} ({exceptionType}); nothing was skipped; {RerunInstruction}");
+        return JobStepResult.Failed($"Generation backfill stopped because {reason} ({exceptionType}); the scan did not finish and no event is reported as skipped; {RerunInstruction}");
     }
 
     /// <summary>
