@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_looking_up_by_typed_k
 [Collection(PostgreSqlCollection.Name)]
 public class and_the_row_holds_a_claim_on_postgresql(PostgreSqlFixture fixture) : a_postgresql_sink_with_time_keys(fixture)
 {
-    /// <summary>The replay table is created with both the instant key column and the claim column.</summary>
+    // The replay table is created with both the instant key column and the claim column.
     [Fact]
     public async Task should_keep_the_claim_and_the_value_when_a_replayed_event_is_delivered_again()
     {
