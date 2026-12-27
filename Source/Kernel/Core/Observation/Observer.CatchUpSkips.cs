@@ -181,7 +181,7 @@ public partial class Observer
             }
 
             // Use the same guarded failure-write path as missed-delivery repair.
-            await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, deferQuarantine: true);
+            await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, settlesCatchUpSkip: true);
 
             // A replay can call back through its subscriber. Its start must not hold the conclusion open.
             if (_pendingPartitionReplays.ContainsKey(partition))
@@ -214,6 +214,51 @@ public partial class Observer
             pendingCatchUpSkip: () => IsHeldByNewerClaim(partition, releasedEpoch)
                 ? EventSequenceNumber.Unavailable
                 : PendingCatchUpSkip(round, partition, through, releasedOwnClaim));
+    }
+
+    /// <summary>
+    /// Remembers what is held of a partition's failure before a settlement changes it.
+    /// </summary>
+    /// <param name="partition">The skipped partition.</param>
+    /// <returns>Puts the failure back as it was, or removes one the settlement added.</returns>
+    Action RememberFailureBeforeSettlement(Key partition)
+    {
+        var count = State.FailedPartitionCount;
+        if (!Failures.TryGet(partition, out var failure))
+        {
+            return () =>
+            {
+                if (Failures.TryGet(partition, out var added)) _pendingRetryReminders.Remove(added.Id);
+                Failures.Remove(partition);
+                State = State with { FailedPartitionCount = count };
+                ChangeAlertState();
+            };
+        }
+
+        var attempts = failure.Attempts.ToArray();
+        var attemptsBeforeBudgetReset = failure.AttemptsBeforeBudgetReset;
+        var retryStart = failure.RetryStart;
+        var deferral = failure.Deferral;
+        var isQuarantined = failure.IsQuarantined;
+        var webhookDisposition = failure.WebhookDisposition;
+        var webhookRecoveryId = failure.WebhookRecoveryId;
+        return () =>
+        {
+            failure.Attempts = attempts;
+            failure.AttemptsBeforeBudgetReset = attemptsBeforeBudgetReset;
+            failure.RetryStart = retryStart;
+            failure.Deferral = deferral;
+            failure.IsQuarantined = isQuarantined;
+            failure.WebhookDisposition = webhookDisposition;
+            failure.WebhookRecoveryId = webhookRecoveryId;
+            ChangeAlertState();
+        };
+    }
+
+    void ThrowIfSkippedPartitionRecoveryWasNotStored(Key partition, bool stored)
+    {
+        // An observer that lost its definition stops the conclusion itself; the new owner reads the events.
+        if (!stored && CanSettleCatchUpSkips()) throw new SkippedPartitionRecoveryNotStored(partition, _observerKey);
     }
 
     bool CanSettleCatchUpSkips() => IsObserverLive() && KeyOwnsDefinition && !_isFastForwarding && !IsObserverReplaying();

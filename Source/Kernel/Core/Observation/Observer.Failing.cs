@@ -76,15 +76,17 @@ public partial class Observer
         var run = _partitionProgressRun;
         if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
 
+        // The accepted retry read this far whoever owns the follow-up, so a skip never has to start over before it.
+        var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        RecordCatchUpSkipReach(partition, reach);
+
         // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
         var heldBeforeReading = IsHeldByCatchUp(partition);
         if (IsPartitionProgressRun(subscription, run) && await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber)) await WriteStateAsync();
         if (IsRetired || _removed || PartitionHasPendingWork(partition, heldBeforeReading)) return;
 
-        Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+        Skips.Completing(partition, reach);
         logger.FailingPartitionRecovered(partition);
-        var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
-        RecordCatchUpSkipReach(partition, reach);
         if (!reach.IsActualValue && retryStart is { IsActualValue: true } start)
         {
             await StartCatchupJobFromRetryStart(partition, start);
@@ -368,9 +370,9 @@ public partial class Observer
         FailedPartitionId? episodeId,
         Guid? deferralId,
         PartitionFailureContext context,
-        bool deferQuarantine = false)
+        bool settlesCatchUpSkip = false)
     {
-        var stored = await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context, deferQuarantine);
+        var stored = await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context, settlesCatchUpSkip);
         if (!stored)
         {
             logger.FailureNotStoredForMovedDefinition(partition, sequenceNumber, _observerId);
@@ -388,7 +390,7 @@ public partial class Observer
         FailedPartitionId? episodeId,
         Guid? deferralId,
         PartitionFailureContext context,
-        bool deferQuarantine)
+        bool settlesCatchUpSkip)
     {
         // An activation that does not own the definition is not the observer that failed; it records nothing.
         if (IsRetired || _removed)
@@ -405,10 +407,12 @@ public partial class Observer
         var stored = true;
         var quarantineObserver = false;
         TimeSpan? retryDelayToRegister = null;
+        Action? undo = null;
         await _alertMutationLock.WaitAsync();
         try
         {
             if (IsRetired || !IsCurrentRecovery(partition, episodeId, deferralId)) return IsRetired || KeyOwnsDefinition;
+            if (settlesCatchUpSkip) undo = RememberFailureBeforeSettlement(partition);
 
             // A 410 reported against an earlier alert lifecycle (e.g. from a job step that outlived a re-registration)
             // must not retire the current registration, but the delivery still failed and is handled as an ordinary failure.
@@ -542,6 +546,14 @@ public partial class Observer
                 await WriteStateAsync();
                 stored = await WriteFailedPartitions();
             }
+
+            if (settlesCatchUpSkip) ThrowIfSkippedPartitionRecoveryWasNotStored(partition, stored);
+        }
+        catch when (undo is not null)
+        {
+            // An unstored failure must not look like the owner of the skipped events when the conclusion is retried.
+            undo();
+            throw;
         }
         finally
         {
@@ -552,7 +564,7 @@ public partial class Observer
         // source mutation lock over those calls. The separate reporting turn runs after this transition commits.
         if (quarantineObserver)
         {
-            if (deferQuarantine || _catchUpConclusionsInFlight != 0)
+            if (settlesCatchUpSkip || _catchUpConclusionsInFlight != 0)
             {
                 _partitionFailureQuarantinePending = true;
 
