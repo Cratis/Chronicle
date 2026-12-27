@@ -133,6 +133,8 @@ public class CopyEventSourceEventsStep(
                 throw new InvalidOperationException(SystemSequenceAppendRules.Refusal);
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     async Task Copy(IEventCursor? cursor, CopyWork work, CancellationToken cancellationToken)
@@ -157,6 +159,8 @@ public class CopyEventSourceEventsStep(
                 }
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (batch.Count > 0)
         {
