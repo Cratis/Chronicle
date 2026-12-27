@@ -49,8 +49,8 @@ public static class ClusterReleaseBoundary
     /// Gets the first release that persists the held-back delivery ledger in the observer state (#4583).
     /// </summary>
     /// <remarks>
-    /// An earlier silo does not know the field and can finish a catch-up without clearing it, so it is persisted and read back only
-    /// while every silo runs one release at or after this one.
+    /// An earlier silo does not know the field and can finish a catch-up without clearing it, so an observer starts to persist it
+    /// only while every silo runs one release at or after this one. A stored ledger is read back and kept current whatever runs.
     /// </remarks>
     public static readonly SemanticVersion HeldBackDeliveries = new(19, 254, 0);
 
