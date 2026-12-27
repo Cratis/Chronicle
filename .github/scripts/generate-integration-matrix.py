@@ -144,7 +144,8 @@ _TOP_LEVEL_TYPE_RE = re.compile(
 )
 # Every test attribute, counted or not, with its arguments up to the end of the line: [Fact], [Theory], [OldKernelFact], [Fact(Skip = "...")].
 _TEST_ATTRIBUTE_RE = re.compile(r"^\s*\[(?:\w+\.)*\w*(?:Fact|Theory)(?:Attribute)?\b(.*)$", re.MULTILINE)
-_SKIPPED_RE = re.compile(r"\bSkip\s*=")
+# A skip with a condition still runs somewhere, so only a plain Skip is always skipped.
+_SKIPPED_RE = re.compile(r"^(?!.*\bSkip(?:Unless|When)\s*=).*\bSkip\s*=")
 
 
 def _read(path):

@@ -139,7 +139,8 @@ class for_classes_no_job_would_run(unittest.TestCase):
             return matrix.check_nothing_is_left_out({"for_Things": [("1of1", "FullyQualifiedName~Specs.for_Things.counted.")]}, root)
 
     def test_a_class_that_is_not_counted_fails_the_run_by_name(self):
-        for attribute in ("[Theory]", "[OldKernelFact]", '[Fact(DisplayName = "Named")]'):
+        for attribute in ("[Theory]", "[OldKernelFact]", '[Fact(DisplayName = "Named")]',
+                          '[Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB.")]'):
             with self.subTest(attribute=attribute), self.assertRaisesRegex(ValueError, r"Specs\.for_Things\.other"):
                 self._check(attribute)
 
