@@ -4,7 +4,7 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Diagnostics;
-using Cratis.Chronicle.Registrations.Telemetry;
+using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
 using Orleans.TestKit;
