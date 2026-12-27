@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.ExceptionServices;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
@@ -1161,74 +1162,45 @@ public partial class HandleEventsForObserver(
         eventObserverResult = eventObserverResult with { LastSuccessfulObservation = FailedDelivery.LastHandled(eventObserverResult.LastSuccessfulObservation, handledEvents) };
         var lastEventSequenceNumberAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, handledEvents);
         var handledCount = EventCount.Zero;
-        if (eventObserverResult.HandledAnyEvents)
+        try
         {
-            handledCount = handledEvents.Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
-            if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
+            // Reporting handled progress can itself trigger the checkpoint flush before explicit confirmation.
+            if (eventObserverResult.HandledAnyEvents)
             {
+                handledCount = handledEvents.Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
+                if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
+                {
+                    return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
+                }
+
+                lastSuccessfullyHandledEventSequenceNumber = eventObserverResult.LastSuccessfulObservation;
+            }
+            else if (claimedHandledEvents && !Advanced(await TryInvokeOnActivation(() => Task.FromResult(State.LastSuccessfullyHandledEventSequenceNumber))))
+            {
+                // Recording handled events tells whether the run was closed in the meantime. There is nothing to record here, so it is
+                // asked for directly: a closed run must not report a failure.
                 return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
             }
 
-            lastSuccessfullyHandledEventSequenceNumber = eventObserverResult.LastSuccessfulObservation;
-        }
-        else if (claimedHandledEvents && !Advanced(await TryInvokeOnActivation(() => Task.FromResult(State.LastSuccessfullyHandledEventSequenceNumber))))
-        {
-            // Recording handled events tells whether the run was closed in the meantime. There is nothing to record here, so it is
-            // asked for directly: a closed run must not report a failure.
-            return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        }
+            if (eventObserverResult.FailedAt.IsActualValue && eventObserverResult.FailedPartition is not null)
+            {
+                partition = eventObserverResult.FailedPartition;
+                lastEventSequenceNumberAttempted = eventObserverResult.FailedAt;
+            }
 
-        if (eventObserverResult.FailedAt.IsActualValue && eventObserverResult.FailedPartition is not null)
-        {
-            partition = eventObserverResult.FailedPartition;
-            lastEventSequenceNumberAttempted = eventObserverResult.FailedAt;
-        }
-
-        logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
-        var failedAt = lastEventSequenceNumberAttempted.IsActualValue ? lastEventSequenceNumberAttempted : currentState.StartEventSequenceNumber;
-        if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        try
-        {
+            logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
+            if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
             if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
         }
-        catch (BulkWindowHasFailedWrites error) when (error.GetType() == typeof(BulkWindowHasFailedWrites))
+        catch (Exception error) when (error.GetType() == typeof(BulkWindowHasFailedWrites) || error.GetType() == typeof(ObserverFlushFailed))
         {
-            if (eventObserverResult.FailedPartition is { } failedPartition && eventObserverResult.FailedAt.IsActualValue)
-            {
-                try
-                {
-                    // The reply identifies the partition but may name a later event than the failed write.
-                    // Retry only from the uncheckpointed part of this step's range.
-                    var saved = await TryInvokeOnActivation(() => Task.FromResult(State.LastSuccessfullyHandledEventSequenceNumber));
-                    if (saved.TryGetResult(out var position))
-                    {
-                        var retryFrom = position.IsActualValue ? position.Next() : EventSequenceNumber.First;
-                        var stepStart = currentState.StartEventSequenceNumber;
-                        if (stepStart.IsActualValue && stepStart > retryFrom)
-                        {
-                            retryFrom = stepStart;
-                        }
-
-                        await ReportPartitionFailure(
-                            currentState,
-                            failedPartition,
-                            retryFrom,
-                            eventObserverResult.ExceptionMessages,
-                            eventObserverResult.ExceptionStackTrace,
-                            FailureKind.Handling,
-                            eventObserverResult.FailurePolicy,
-                            eventObserverResult.WebhookGone);
-                    }
-                }
-                catch (Exception recordingError)
-                {
-                    logger.FailedPerforming(recordingError, nameof(ReportPartitionFailure));
-                }
-            }
+            var originalError = await RecordNamedFailureForMarkedWindow(currentState, eventObserverResult, error);
+            if (!ReferenceEquals(originalError, error)) ExceptionDispatchInfo.Throw(originalError);
 
             throw;
         }
 
+        var failedAt = lastEventSequenceNumberAttempted.IsActualValue ? lastEventSequenceNumberAttempted : currentState.StartEventSequenceNumber;
         await ReportPartitionFailure(
             currentState,
             partition,
@@ -1250,6 +1222,51 @@ public partial class HandleEventsForObserver(
                 eventObserverResult.ExceptionMessages,
                 eventObserverResult.ExceptionStackTrace)),
             lastSuccessfullyHandledEventSequenceNumber);
+    }
+
+    async Task<Exception> RecordNamedFailureForMarkedWindow(
+        HandleEventsForObserverState currentState,
+        ObserverSubscriberResult result,
+        Exception error)
+    {
+        if (result.FailedPartition is not { } failedPartition || !result.FailedAt.IsActualValue) return error;
+
+        try
+        {
+            // A timer may have already seen the marked window. Read its retained failure with the saved position.
+            var saved = await TryInvokeOnActivation(() => Task.FromResult((
+                Position: State.LastSuccessfullyHandledEventSequenceNumber,
+                Failure: error is ObserverFlushFailed ? _checkpointFailure : error)));
+            if (!saved.TryGetResult(out var checkpoint)) return error;
+            if (checkpoint.Failure is not BulkWindowHasFailedWrites markedWindow || markedWindow.GetType() != typeof(BulkWindowHasFailedWrites)) return error;
+
+            error = markedWindow;
+
+            // The reply identifies the partition but may name a later event than the failed write.
+            // Retry only from the uncheckpointed part of this step's range.
+            var retryFrom = checkpoint.Position.IsActualValue ? checkpoint.Position.Next() : EventSequenceNumber.First;
+            var stepStart = currentState.StartEventSequenceNumber;
+            if (stepStart.IsActualValue && stepStart > retryFrom)
+            {
+                retryFrom = stepStart;
+            }
+
+            await ReportPartitionFailure(
+                currentState,
+                failedPartition,
+                retryFrom,
+                result.ExceptionMessages,
+                result.ExceptionStackTrace,
+                FailureKind.Handling,
+                result.FailurePolicy,
+                result.WebhookGone);
+        }
+        catch (Exception recordingError)
+        {
+            logger.FailedPerforming(recordingError, nameof(ReportPartitionFailure));
+        }
+
+        return error;
     }
 
     Task ReportPartitionFailure(
