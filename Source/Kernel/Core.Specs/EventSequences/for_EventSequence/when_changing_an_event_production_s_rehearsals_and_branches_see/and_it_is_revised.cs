@@ -12,6 +12,6 @@ public class and_it_is_revised : given.a_production_event_log_with_rehearsals_an
     async Task Because() => await _eventSequence.Revise(ChangedAt, _eventType, new JsonObject(), CorrelationId.New(), [], Identity.System);
 
     [Fact] void should_have_the_rehearsal_change_its_copies() => _rehearsalLog.Received(1).MirrorOriginChanges(_eventSourceId, Arg.Is<IEnumerable<EventType>>(_ => _.SequenceEqual(new[] { _eventType })));
-    [Fact] void should_replay_the_branch_that_sees_the_event() => ObserverIn("projection", _late).Received(1).Replay();
-    [Fact] void should_not_replay_the_branch_that_forked_before_the_event() => ObserverIn("projection", _early).DidNotReceive().Replay();
+    [Fact] void should_replay_the_branch_that_sees_the_event() => ObserverIn("projection", _late).Received(1).RequestReplay();
+    [Fact] void should_not_replay_the_branch_that_forked_before_the_event() => ObserverIn("projection", _early).DidNotReceive().RequestReplay();
 }

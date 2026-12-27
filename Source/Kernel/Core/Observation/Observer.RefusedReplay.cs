@@ -24,6 +24,7 @@ public partial class Observer
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayRefusalReport)) return;
+        if (IsReportFromBlockingReplay(ownershipEpoch, jobId)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
 
         await ReleaseReplayAtRetainedCursor();
@@ -34,6 +35,8 @@ public partial class Observer
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayCancellationReport)) return;
+        if (HasRequestedReplayWaiting && IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
+        if (IsReportFromBlockingReplay(ownershipEpoch, jobId)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
@@ -53,6 +56,7 @@ public partial class Observer
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayPreparationFailureReport)) return;
+        if (IsReportFromBlockingReplay(ownershipEpoch, jobId)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition) return;
         if (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying) return;
 
@@ -123,6 +127,7 @@ public partial class Observer
 
     async Task ReleaseReplayAtRetainedCursor()
     {
+        ResetWaitingReplayStartBackoff();
         Skips.Reset();
         _pendingPartitionReplays.Clear();
         _countsRemovedForReplay.Clear();
@@ -150,7 +155,14 @@ public partial class Observer
     async Task SettleRefusedReplayStart(GenerationInitializationReplayNotSupported refusal)
     {
         await ReleaseRefusedReplay();
-        logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
+        if (HasRequestedReplayWaiting)
+        {
+            logger.WaitingReplayStartRefused(refusal.InnerException, refusal.Message);
+        }
+        else
+        {
+            logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
+        }
     }
 
     Task QuarantineRefusedPartitionWithoutPosition(Key partition) =>

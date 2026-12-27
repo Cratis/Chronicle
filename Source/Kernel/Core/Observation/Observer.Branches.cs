@@ -122,9 +122,13 @@ public partial class Observer
     {
         try
         {
-            // Inside the catch, so one entry that cannot be addressed does not keep the others, or this observer, from going on.
+            // Keep scope resolution inside the try so one unaddressable entry cannot stop the others.
             var scoped = BranchScope.For(_observerKey.Namespace, branch).ScopedNamespace;
-            await GrainFactory.GetGrain<IObserver>(_observerKey with { Namespace = scoped }).Replay();
+            var observer = GrainFactory.GetGrain<IObserver>(_observerKey with { Namespace = scoped });
+            if (await observer.RequestReplay() == ReplayRequestOutcome.Refused)
+            {
+                logger.ReplayRefusedInRehearsalOrBranch(scoped);
+            }
         }
         catch (Exception exception)
         {
