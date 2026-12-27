@@ -92,7 +92,7 @@ public static class ClusterReleaseBoundary
     /// The first release that reads stored DateTime keys from both PostgreSQL column types.
     /// </summary>
     /// <remarks>
-    /// Set this number when the reader is released. Use the lowest prerelease so CI images built before the release also reach it.
+    /// The lowest prerelease, so CI images built before the release also reach it.
     /// </remarks>
     public static readonly SemanticVersion PostgreSqlDateTimeKeys = new(19, 276, 6, "0");
 
