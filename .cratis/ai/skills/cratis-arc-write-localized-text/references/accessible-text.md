@@ -12,11 +12,11 @@ Message IDs below are illustrative.
 
 ## Messages with their own IDs
 
-An `aria-label`, a `title`, an alternative text, a placeholder, a tooltip and a live announcement are user-facing text. Each is a whole message with its own ID, written and translated like any other. An icon-only button has the name `app.hours.save.label`, not a reuse of the visible text of another control.
+An `aria-label`, a `title`, an alternative text, a placeholder, a tooltip and a live announcement are user-facing text. Each is a whole message with its own ID, written and translated like any other. An icon-only button has the name `app.hours.saveLabel`, not a reuse of the visible text of another control.
 
 ## Names
 
-- Never build a name from a visible string plus a suffix such as `${t('app.hours.save')} button`. Write `app.hours.save.label` as one sentence the language can phrase for itself, with the placeholder it needs: `"Save hours for {person}"`.
+- Never build a name from a visible string plus a suffix such as `${t('app.hours.save')} button`. Write `app.hours.saveLabel` as one sentence the language can phrase for itself, with the placeholder it needs: `"Save hours for {person}"`.
 - Mark text in another language than the UI with its own `lang` attribute.
 
 ## Announcements

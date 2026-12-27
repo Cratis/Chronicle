@@ -126,6 +126,11 @@ of decisions, then turn `enforceStoreEntitlements` on.
   provider emit a flat claim. A mapping without `authority`, or a malformed
   one, fails startup. Give external principals ordinary store access with
   `authentication.eventStoreAccess[]`; see Event store grants.
+  Federation client ids in `federation.enrollment.applications` and
+  `federation.hosted.applications` get their capability only when the token
+  also carries `authentication.externalApplicationClaim` (`type`, `value`,
+  for example `idtyp` and `app`), a claim the provider puts only on tokens it
+  issues to an application; unset, those lists grant nothing.
 - **Workbench sign-in through a reverse proxy.** Set
   `authentication.http.mode` to `TrustedProxy` (default `Chronicle`) when a
   proxy such as an OAuth forward-auth gateway already signs users in. The

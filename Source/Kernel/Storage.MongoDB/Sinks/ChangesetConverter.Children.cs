@@ -102,7 +102,7 @@ public partial class ChangesetConverter
     {
         if (ChildStateTypes.IsPrimitive(state))
         {
-            return state.ToBsonValue();
+            return state.ToBsonValue(converter.TimeOfDayFormat);
         }
 
         var root = readModel.GetSchemaForLatestGeneration();

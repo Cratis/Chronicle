@@ -12,8 +12,8 @@ using Cratis.Chronicle.Storage.Observation;
 namespace Cratis.Chronicle.Observation.States.for_CatchingUpInFlight.given;
 
 /// <summary>
-/// The observer-wide catch-up registered an in-flight partition as catching up. Its claim resumes at 42, where a new
-/// partition catch-up would start.
+/// The observer-wide catch-up registered an in-flight partition as catching up. Its claim and its job start at 42, where a
+/// new partition catch-up would start.
 /// </summary>
 public class a_partition_registered_by_the_observer_catch_up : a_catching_up_in_flight_state_with_ownership_claims
 {
@@ -25,7 +25,7 @@ public class a_partition_registered_by_the_observer_catch_up : a_catching_up_in_
         _observerCatchUpJob = JobId.New();
         _storedState = _storedState with
         {
-            LastHandledEventSequenceNumber = 41UL,
+            LastHandledEventSequenceNumber = 41UL, NextEventSequenceNumber = 42UL,
             InFlightPartitions = new HashSet<Key> { _partition },
             CatchingUpPartitions = new HashSet<Key> { _partition },
             ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, _observerCatchUpJob, WideClaimEpoch, 42UL, [])
@@ -33,11 +33,11 @@ public class a_partition_registered_by_the_observer_catch_up : a_catching_up_in_
         ObserverCatchUpIsOutstandingWith(WideClaimEpoch);
     }
 
-    protected void ObserverCatchUpIsOutstandingWith(ulong epoch) => HasOutstandingJobs(new JobState
+    protected void ObserverCatchUpIsOutstandingWith(ulong epoch, ulong from = 42) => HasOutstandingJobs(new JobState
     {
         Id = _observerCatchUpJob,
         Status = JobStatus.Running,
-        Request = new CatchUpObserverRequest(_observerKey, ObserverType.Reactor, EventSequenceNumber.First, []) { OwnershipEpoch = epoch }
+        Request = new CatchUpObserverRequest(_observerKey, ObserverType.Reactor, from, []) { OwnershipEpoch = epoch }
     });
 
     protected void ShouldStartNoPartitionCatchUp() => _jobsManager.DidNotReceive()

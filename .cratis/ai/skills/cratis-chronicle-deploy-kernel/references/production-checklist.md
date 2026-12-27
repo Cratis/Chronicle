@@ -43,7 +43,7 @@ is taught.
 
 - Startup and liveness on `/health/live`, readiness on `/health/ready`.
 - A dedicated health port is exclusive or cluster-internal.
-- The stop grace period exceeds the drain timeout.
+- The stop grace period exceeds `shutdown.drainTimeout` plus `shutdown.hostShutdownReserve` (13 s by default) plus any `preStop` sleep.
 
 **Observers and jobs** ([configuration reference](configuration.md))
 

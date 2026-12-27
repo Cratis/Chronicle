@@ -6,6 +6,8 @@
 - When to write one
 - Packages
 - Adapter contract
+- Fields typed by enums and other types
+- Validators
 - Compose and generate
 - Where a run stops
 - What happened to each fact
@@ -139,6 +141,40 @@ Rules the runner enforces:
 
 An adapter that existing hosts call through the earlier `IDotNetScreenplayAdapter` (`Identity`, `CanAnalyze`, `Analyze`) can implement both interfaces over one analysis path; register it with `DotNetAdapterRegistration.ForLegacy` only when it has no descriptor.
 
+## Fields typed by enums and other types
+
+A property typed by an enum or by another authored type stays a plain type name until the adapter nominates that type. Two helpers in `Cratis.Screenplay.Generation.DotNet` do it from the exact source symbol. Call them last in `Analyze`, composites first, because an enum may be used only inside a composite:
+
+```csharp
+// contribution holds every fact emitted so far.
+// artifacts is a list of KeyValuePair<INamedTypeSymbol, ArtifactKey>, one per emitted artifact.
+var declared = contribution.Facts.OfType<ArtifactFact>()
+    .Where(fact => fact.Definition.Key.Kind == ArtifactKind.Concept)
+    .Select(fact => fact.Subject)
+    .ToHashSet();
+var closure = DotNetCompositeTypeFacts.EmitForArtifacts(artifacts, declared, context, contribution);
+
+return DotNetEnumConceptFacts.AddTo(context, contribution with
+{
+    Facts = [.. contribution.Facts, .. closure.Facts],
+    Diagnostics = [.. contribution.Diagnostics, .. closure.Diagnostics]
+});
+```
+
+- **Capabilities:** also declare `ConceptRepresentation` (enums) and `TypeUseBinding` (an artifact that is also used as a field type).
+- **Composites** become Screenplay `type` blocks at any depth. One gives way when any adapter declares a concept for the same type. A name shared by two different types (`GEN0098`) or a cycle (`GEN0099`) leaves the type out and keeps its consumers.
+- **Enums** become concepts that keep their member numbers. A flags enum, an empty enum and numbers that are not distinct 32-bit integers are refused with a `DOTNETENUM` diagnostic.
+- `System.TimeOnly` keeps its plain name and reports `DOTNETFT0001`; the adapter does not map it to Screenplay's `Time` primitive.
+- With `ArtifactDeclarationFact` instead of `ArtifactFact`, call `DotNetEnumConceptFacts.AddToAtomic`.
+
+## Validators
+
+Report what the source proves in three separate facts, each with the capability of the same name: `ValidatorDeclarationFact` (the validator and its rules), `ValidatorApplicabilityFact` (the artifact it can validate) and `ValidationActivationFact` (the entry-point method that always runs it). Generation joins them; an adapter never emits `ValidatorApplicationFact`.
+
+- Only a named predicate on one command property, active at every entry point of that command, becomes a `validate` rule. Rules on the whole command, unknown rules and rules active at only some entry points are left out with `GEN0101`. Record them as losses.
+- Do not report activation that depends on a condition or a runtime decision. Emit a diagnostic with its source location instead.
+- The predicate's logic is not recovered. Read the implementation before describing what the rule means.
+
 ## Compose and generate
 
 The host builds one `DotNetProjectCompilation` per project (name, `DotNetProjectRole.Application` or `Specifications`, project path, the Roslyn `Compilation`, the authored syntax trees and a source context from `DotNetSourcePaths.Create`), stops on workspace failures or compilation errors, then runs the roster:
@@ -162,6 +198,7 @@ var result = new ScreenplayDefinitionGenerator().Generate(
 - `result.Source` is the canonical `.play` text; `result.Application` its syntax tree; `result.Graph` the resolved artifacts and relationships.
 - `result.IsSuccess` is false when any diagnostic is an error. Read `result.Diagnostics` even on success: warnings name what was omitted.
 - `result.AdapterRun` holds each adapter's outcome and each fact's final disposition.
+- To store or compare runs, call `GenerateReport(snapshot, options, new GenerationReportOptions())` instead. It returns the same result as `Definition`, plus `Report` and `CanonicalBytes` (deterministic JSON that links each fact to its declaration or loss). `Report` is null when `Refusals` is not empty. The report format is a preview and changes between versions, so compare a fingerprint only when its `algorithm` and `version` match.
 - `DotNetAdapterOptions` places artifacts: `Module` puts every artifact under one module, `FeatureRoot` is the project-relative directory where placement starts, and `NamespaceSegmentsToSkip` drops leading namespace segments from inferred placement.
 
 The draft is a candidate, exactly like one from `cratis screenplay generate`: sort it through the skill's evidence classes before anything is accepted.
@@ -203,7 +240,9 @@ Each `GenerationDiagnostic` has a `Code`, `Severity` (`Information`, `Warning`, 
 | `GEN0022`–`GEN0032`, `GEN0052`, `GEN0053` | lowering | A fact uses an unknown or undefined kind, strength, phase or role. Fix the adapter; this is not a loss. |
 | `GEN0009`, `GEN0043`–`GEN0045`, `GEN0051`, `GEN0055`, `GEN0056` | resolution | Something a fact refers to is missing or incomplete. Emit the missing fact or drop the reference. |
 | `GEN0011`–`GEN0021` | concepts | Concept representation, name, attribute or validation rule is conflicting, missing or unsupported. |
-| `GEN0033`–`GEN0037` | specifications | Recovered scenario, step or value conflicts, is invalid or is incomplete. |
+| `GEN0033`–`GEN0037`, `GEN0100`, `GEN0104` | specifications | Recovered scenario, step or value conflicts, is invalid or is incomplete. An event source that does not bind to the identity type, or a literal one in a read-model scenario when no recovered fact establishes the producing command's identifier (both `GEN0100`), or a number Screenplay cannot represent exactly (`GEN0104`) omits the whole scenario. |
+| `GEN0098`, `GEN0099` | composite types | Two types share a name, or a type contains itself; the type is left out. |
+| `GEN0101`–`GEN0103` | validators | A rule has no `validate` form, declarations disagree on a rule, or an adapter emitted a derived validator application. |
 | `GEN0040`, `GEN0041` | dispositions | A fact was omitted, or could not be classified. |
 | `GEN0059`–`GEN0064` | backend scopes | Unknown, conflicting, ambiguous or unsupported backend scope. |
 | `GEN0075`–`GEN0079` | placement | Invalid or conflicting source-owner candidates, no placement resolver, or one slice mixing kinds (`GEN0079` reports the split that was made). |
@@ -218,6 +257,6 @@ Other `GEN` codes report malformed granular facts (type uses, member roles, meth
 - **`AdapterHostCapability`:** `AuthoredSource`, `StableSourceLocations`, `SemanticAnalysis`, `ProjectReferences`.
 - **`ArtifactKind`:** `ApplicationHost`, `Concept`, `CompositeType`, `Command`, `Event`, `ReadModel`, `Document`, `Aggregate`, `Query`, `Projection`, `Reducer`, `Reaction`, `Message`, `Handler`, `Endpoint`, `Response`, `Saga`.
 - **`RelationshipKind`:** `Handles`, `Reads`, `Produces`, `Consumes`, `Builds`, `Returns`, `Cascades`, `Publishes`, `SideEffect`, `StartsStream`, `Appends`, `Stores`, `Updates`, `Deletes`.
-- **Core fact capabilities:** `Artifact`, `ArtifactPlacement`, `Relationship`, `ConceptRepresentation`, `ConceptAttribute`, `ConceptValidationRule`, `SpecificationScenario`, `SpecificationStep`, `SpecificationValue`.
-- **Granular fact capabilities (edge case):** member declarations, type uses and bindings, member roles, artifact usage, entry points, backend scopes, method execution classification and support, input transfers, source placement candidates and omission diagnostics. Declare one only when the adapter emits that fact kind; start with the core set.
-- **Roslyn helpers:** `DotNetArtifactCatalog` (types in a compilation), `DotNetSource` (`AuthoredAttributesOf`, `EvidenceFor`, `RangeForProject`), `DotNetSubjectIds.MetadataName`, `DotNetTypeShapes.PropertiesOf`, `DotNetTypeUseFacts.Emit`, `DotNetSourcePaths.Create`.
+- **Core fact capabilities:** `Artifact`, `ArtifactPlacement`, `Relationship`, `ConceptRepresentation`, `ConceptAttribute`, `ConceptValidationRule`, `SpecificationScenario`, `SpecificationStep`, `SpecificationValue`. Set `SpecificationStepDefinition.EventSource` when the source test names the identity a step occurs on; it becomes `for <value>`.
+- **Granular fact capabilities (edge case):** member declarations, type uses and bindings, member roles, artifact usage, entry points, backend scopes, method execution classification and support, input transfers, source placement candidates, validators and omission diagnostics. Declare one only when the adapter emits that fact kind; start with the core set.
+- **Roslyn helpers:** `DotNetArtifactCatalog` (types in a compilation), `DotNetSource` (`AuthoredAttributesOf`, `EvidenceFor`, `RangeForProject`), `DotNetSubjectIds.MetadataName`, `DotNetTypeShapes.PropertiesOf`, `DotNetTypeUseFacts.Emit`, `DotNetConceptFacts.Emit` (a wrapper the framework declares as a value), `DotNetCompositeTypeFacts`, `DotNetEnumConceptFacts`, `DotNetSourcePaths.Create`.

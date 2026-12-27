@@ -12,6 +12,7 @@ using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
+using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Identities;
@@ -481,7 +482,7 @@ public partial class Reducers : IReducers
                 EventSequenceId = handler.EventSequenceId
             });
 
-        return response.Data.Select(snapshot => new ReadModelSnapshot<TReadModel>(
+        return response.EnsureSuccess().Select(snapshot => new ReadModelSnapshot<TReadModel>(
             JsonSerializer.Deserialize<TReadModel>(snapshot.Instance, _jsonSerializerOptions)!,
             snapshot.Events.ToClient(_eventStore.Name, _eventStore.Namespace, _eventTypes, _jsonSerializerOptions),
             snapshot.Occurred,

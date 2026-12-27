@@ -79,7 +79,7 @@ An enabled endpoint that is not an absolute `http` or `https` URI fails startup 
 ## Sampling and propagation
 
 - `OTEL_TRACES_SAMPLER`: `always_on`, `always_off`, `traceidratio`, or the `parentbased_` form of each; default `parentbased_always_on`. It wins over a sampler set in `ConfigureTracing`.
-- `OTEL_TRACES_SAMPLER_ARG`: required for the ratio samplers, a number from 0 to 1 with a decimal point; anything else fails startup with `InvalidOpenTelemetrySamplerArgument`. There is no fallback ratio.
+- `OTEL_TRACES_SAMPLER_ARG`: required for the ratio samplers, an invariant-culture number from 0 to 1 (such as `0`, `0.25` or `1`, with `.` as the decimal separator); anything else fails startup with `InvalidOpenTelemetrySamplerArgument`. There is no fallback ratio.
 - A parent-based sampler follows the caller's decision, so an unsampled upstream hides the whole downstream trace. Justify a ratio with a measured span rate.
 - `OTEL_PROPAGATORS`: `tracecontext,baggage` by default, or `none`; other names are not installed. It controls what ASP.NET Core extracts from incoming requests. `none` does not stop the default `HttpClient` header injection, so outgoing calls, including the Chronicle client's gRPC calls, still carry trace context.
 

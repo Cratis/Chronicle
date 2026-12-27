@@ -273,6 +273,7 @@ A free screen is declared outside any slice and states its needs (`data <Shape>[
 
 - Leave a design-only screen unadopted until a slice really supplies its data. Do not add an empty `uses screen` to silence `PLAY1164`: that trades information for the `PLAY1155` warning.
 - Provide every need before the release gate. A model that compiles with `PLAY1155` is not releasable under warnings-as-errors and its screens are not admitted.
+- A need counts as data for an action or guarded interaction subject, but fills inputs only from a top-level `shape`. A need beside a query in the same container is ambiguous (`PLAY0346`): move the query and its table into a section of their own.
 - Fix a provision error at the provision: return the right cardinality, map the differing field with `<field> from <path>`, or correct the query. Never loosen the `shape` to make a wrong query fit.
 
 ## Stage behavior
@@ -281,6 +282,15 @@ A free screen is declared outside any slice and states its needs (`data <Shape>[
 - Guarded actions and guarded `click`, `double click`, `select` and `change` interactions use `item.<field>` comparisons with literals. An unevaluable condition refuses the selection; unsupported actions or interactions are refused (`STAGE-SCENE-ACTION-001`, `STAGE-SCENE-INTERACTION-001`), never run unguarded.
 - A double click does not first run the single-click handler. After an item `on change` on a component that presents items (such as a board), Stage re-reads the queries.
 - In the semantic sandbox and rendered apps, `choose from query <Query> show <member>` renders a picker that submits the row's key; a query that cannot supply it leaves a plain input (`STAGE-SCENE-REFERENCE-002`), as does the legacy `eventmodel` sandbox (`STAGE-SCENE-FORM-004`). In the default Scene composition, toolbar item parameters and non-emphasis presentation are omitted (`STAGE-SCENE-TOOLBAR-001`, `STAGE-SCENE-TOOLBAR-002`). Check the actual target rather than treating compilation as a rendering test.
+- These compile, and most pass target admission, but do not work in Stage as written:
+
+| Written | What Stage does | Write instead |
+| --- | --- | --- |
+| A `screen template` that fits, or a screen that fills, a slot the `arrangement` of its layout or template never places | The content is not shown; in the shell the screen is blank. The compiler warns with `PLAY1274`; an older compiler gives no warning | Fit a slot the arrangement places, usually `main` |
+| `title`, `description` or `outlet … extends` beside `template` in a screen | The Cratis target refuses to plan (`CLI-RENDER-027`) | Drop the title; put the outlet refinement on the feature |
+| An outlet `filter` that sets an enumeration parameter | A free-text box, not a choice. Partly typed values are refused | Tell the user the values, or offer one screen per value with a fixed filter |
+| A `summary` field that names a child collection | Raw JSON | A read model with one row per entry, in a `table` over a list query. The query declares no order |
+| A guarded action on a table whose `on row-click` navigates | It needs a selected row, and the click leaves the screen | A plain action with `presentation placement "row-menu"`; the command refuses what the guard would hide |
 
 ## Design in Studio
 

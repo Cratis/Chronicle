@@ -174,6 +174,8 @@ public partial class EventSequence
                 if (ExcludeCatchUpEvent(definitions, context, @event)) return count;
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
         _catchUpExcludedThrough = State.SequenceNumber;
         return count;
     }

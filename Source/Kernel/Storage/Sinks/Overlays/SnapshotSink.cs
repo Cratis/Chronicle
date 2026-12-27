@@ -58,6 +58,9 @@ public class SnapshotSink(
     public SinkTypeId TypeId => inner.TypeId;
 
     /// <inheritdoc/>
+    public bool KeepsTimeOfDayAsText => inner.KeepsTimeOfDayAsText;
+
+    /// <inheritdoc/>
     public bool SupportsIsolatedReplace => inner.SupportsIsolatedReplace;
 
     /// <inheritdoc/>
@@ -243,14 +246,14 @@ public class SnapshotSink(
         if (touchesKey)
         {
             touched.Add((key, await inner.FindOrDefault(key)));
-            known.Add(OverlayKeys.Canonical(key, inner.KeptTime));
+            known.Add(OverlayKeys.Canonical(key, inner));
         }
 
         foreach (var change in changes)
         {
             foreach (var (other, version) in await OverlaySink.InstancesTouchedBy(inner, change))
             {
-                if (known.Add(OverlayKeys.Canonical(other, inner.KeptTime)))
+                if (known.Add(OverlayKeys.Canonical(other, inner)))
                 {
                     touched.Add((other, version));
                 }

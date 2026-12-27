@@ -9,7 +9,7 @@
 - Build and run
 - Leave this card
 
-Start with a `cratis new` MongoDB scaffold. Replace `CratisApp` with your root namespace. Put the module beside `Program.cs` and slices in its subfolders. The scaffold supplies the framework types and MongoDB `Observe()`. CI builds this example and runs its specs.
+Start with a `cratis new` MongoDB scaffold. Replace `CratisApp` with your root namespace. Put the module beside `Program.cs` and slices in its subfolders. The scaffold supplies the framework types and MongoDB `Observe()`.
 
 ## Backend
 
@@ -97,42 +97,18 @@ public record Workshop(WorkshopId Id, string Title, int Seats, [Count<SeatBooked
 
 ## Specification
 
-`Slice<T>` runs validation and the read-protected command in process without a Chronicle server. Add the project below with `dotnet sln add Specs/Specs.csproj`; in a `PropertyGroup` in `CratisApp.csproj` set `<DefaultItemExcludes>$(DefaultItemExcludes);Specs/**</DefaultItemExcludes>` so the app does not compile the specs. Match the app's target framework. Before restoring, replace `Version="*"`: use the resolved `Cratis` version (`dotnet list CratisApp.csproj package`) for the Arc test package and the Cratis/AI compatibility table for the other test packages. Put each spec in its own file.
-
-```xml
-<!-- Specs/Specs.csproj -->
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <IsTestProject>true</IsTestProject>
-    <OutputType>Exe</OutputType>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Cratis.Arc.Chronicle.Testing" Version="*" />
-    <PackageReference Include="Cratis.Specifications.XUnit.v3" Version="*" />
-    <PackageReference Include="xunit.v3" Version="*" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="*" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="*" PrivateAssets="all" />
-    <ProjectReference Include="../CratisApp.csproj" />
-  </ItemGroup>
-</Project>
-```
+`Slice<T>` runs validation and the read-protected command in process without a Chronicle server. The scaffold keeps specifications beside their slice: in Debug, `CratisApp.csproj` is a test project with the Cratis test packages, and other configurations leave out `when_*` folders. Put each spec in its own file in a `when_<action>` folder beside the slice. A scaffold without that Debug setup (Templates before 1.11): `cratis-specifications-exercise-backend`, `references/csharp-colocated.md`.
 
 ```csharp
-// Specs/when_booking_a_seat_with_one_free.cs
+// Workshops/Booking/when_booking_a_seat/with_one_free.cs
 using Cratis.Arc.Chronicle.Testing.Slices;
 using Cratis.Specifications;
-using CratisApp.Workshops;
-using CratisApp.Workshops.Booking;
 using CratisApp.Workshops.Registration;
 using Xunit;
 
-namespace CratisApp.Specs;
+namespace CratisApp.Workshops.Booking.when_booking_a_seat;
 
-public class when_booking_a_seat_with_one_free : Specification
+public class with_one_free : Specification
 {
     Slice<BookSeat> _slice = default!;
 
@@ -151,17 +127,15 @@ public class when_booking_a_seat_with_one_free : Specification
 ```
 
 ```csharp
-// Specs/when_booking_a_seat_in_a_full_workshop.cs
+// Workshops/Booking/when_booking_a_seat/in_a_full_workshop.cs
 using Cratis.Arc.Chronicle.Testing.Slices;
 using Cratis.Specifications;
-using CratisApp.Workshops;
-using CratisApp.Workshops.Booking;
 using CratisApp.Workshops.Registration;
 using Xunit;
 
-namespace CratisApp.Specs;
+namespace CratisApp.Workshops.Booking.when_booking_a_seat;
 
-public class when_booking_a_seat_in_a_full_workshop : Specification
+public class in_a_full_workshop : Specification
 {
     Slice<BookSeat> _slice = default!;
 
@@ -198,7 +172,7 @@ export const RegisterWorkshopDialog = () => (
 );
 ```
 
-Bind the title search to `queryArguments`; a blank search leaves the title unfiltered.
+Bind the title search to `queryArguments`; a blank search leaves the title unfiltered. `rowClassName` marks full workshops; style `.workshop-full` in the application's CSS.
 
 ```tsx
 // Workshops/Workshops.tsx
@@ -228,7 +202,8 @@ export const Workshops = () => {
             {refusal && <p role="alert">{refusal}</p>}
             <DataPage<AllWorkshops, Workshop, AllWorkshopsParameters> query={AllWorkshops}
                 queryArguments={{ title: search || undefined }} title="Workshops"
-                emptyMessage={search ? 'No matching workshops' : 'No workshops yet'} dataKey="id">
+                emptyMessage={search ? 'No matching workshops' : 'No workshops yet'} dataKey="id"
+                rowClassName={workshop => workshop.booked >= workshop.seats ? 'workshop-full' : ''}>
                 <DataPage.MenuItems>
                     <DataPage.MenuItem label="Register" command={() => { void showRegister(); }} />
                     <DataPage.MenuItem<Workshop> label="Book seat" disableOnUnselected
@@ -254,7 +229,7 @@ Add `<Route path='/workshops' element={<Workshops />} />` to `App.tsx` (the scaf
 ## Build and run
 
 - `dotnet build` generates TypeScript proxies and `index.ts` beside the C# files. Rebuild after changing a command or query; don't edit the generated files.
-- Specs: `dotnet run --project Specs/Specs.csproj` (xUnit v3 executable; or `dotnet test`).
+- Specs: `dotnet test` (Debug; a Release build leaves them out).
 - Frontend types: `yarn tsc --noEmit` (or the package manager you chose).
 - Run: `docker compose up -d`; wait until `curl --insecure https://localhost:35000/health` prints `Healthy`; `dotnet run` (backend `http://localhost:5000`); `yarn dev` in a second terminal (Vite `http://localhost:9000`, route `/workshops`).
 - Use the registration `response` as `<id>`. After booking, poll the live query snapshot until the row shows `booked` 1. Omit `title` for all workshops.
@@ -267,8 +242,8 @@ curl -sG 'http://localhost:5000/api/workshops/listing/all-workshops?waitForFirst
   --data-urlencode 'title=Event modelling'
 ```
 
-Expected: registration and the first booking return `"isSuccess":true`; repeating the booking returns `"isSuccess":false` with `Workshop is full` in `validationResults`, and that row's `booked` is 1.
+Expected: registration and the first booking return `"isSuccess":true`; a repeat booking returns `"isSuccess":false` with `Workshop is full` in `validationResults`, and that row's `booked` is 1.
 
 ## Leave this card
 
-Read the owning skill, where installed, only for what the card does not cover: `cratis-arc-declare-command` (return shapes, authorization), `cratis-arc-validate-command`, `cratis-chronicle-protect-decision` (other guards, scopes), `cratis-chronicle-project-view` (joins, other projections), `cratis-arc-expose-query` (paging, other parameters), `cratis-components-display-list`, `cratis-components-submit-form` and `cratis-arc-react-bind-slice` (layout, fields, binding). Reactors, constraints and diagnosis: `cratis-chronicle-react-to-fact`, `cratis-chronicle-constrain-append`, `cratis-platform-diagnose-slice`.
+For what the card omits, read the owning skill where installed: `cratis-arc-declare-command` (return shapes, authorization), `cratis-arc-validate-command`, `cratis-chronicle-protect-decision` (other guards, scopes), `cratis-chronicle-project-view` (joins, other projections), `cratis-arc-expose-query` (paging, other parameters), `cratis-components-display-list`, `cratis-components-submit-form` and `cratis-arc-react-bind-slice` (layout, fields, binding). Reactors, constraints and diagnosis: `cratis-chronicle-react-to-fact`, `cratis-chronicle-constrain-append`, `cratis-platform-diagnose-slice`.

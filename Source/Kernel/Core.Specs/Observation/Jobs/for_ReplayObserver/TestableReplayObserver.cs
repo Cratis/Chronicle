@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.Logging;
 
@@ -16,12 +17,14 @@ namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver;
 /// <param name="storage">The <see cref="IStorage"/> for accessing key indexes.</param>
 /// <param name="jsonSerializerOptions">The serializer options used for JSON serialization.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="clusterReleases">The releases the cluster runs.</param>
 public class TestableReplayObserver(
     IObserverServiceClient replayStateServiceClient,
     IStorage storage,
     JsonSerializerOptions jsonSerializerOptions,
-    ILogger<ReplayObserver> logger)
-    : ReplayObserver(replayStateServiceClient, storage, jsonSerializerOptions, logger), IGrainType
+    ILogger<ReplayObserver> logger,
+    IClusterReleases clusterReleases)
+    : ReplayObserver(replayStateServiceClient, storage, jsonSerializerOptions, logger, clusterReleases: clusterReleases), IGrainType
 {
     /// <inheritdoc/>
     public Type GrainType => typeof(IReplayObserver);

@@ -20,6 +20,8 @@ public class and_partition_handled_past_its_failure : given.a_replay_observer_jo
         _observer.GetFailedPartitionKeys().Returns([_partition]);
         _stateStorage.State.LastHandledEventSequenceNumber = 42UL;
         _stateStorage.State.HandledAllEvents = true;
+        _stateStorage.State.Progress.TotalSteps = 1;
+        _stateStorage.State.Progress.SuccessfulSteps = 1;
     }
 
     async Task Because()
