@@ -20,6 +20,7 @@ public class and_the_claimed_replay_wrote_nothing_with_times_as_text(ReplicaSetM
     IReadOnlyList<string> _collections = [];
 
     [Fact] public void should_create_the_live_collection() => _collections.ShouldContain(LiveName);
+    [Fact] public void should_not_put_the_empty_replay_in_place() => _collections.ShouldContain(PromotingName);
     [Fact] public void should_store_times_as_text() => _format.ShouldEqual(TimeOfDayFormat.Text);
 
     protected override Task Establish() => TextTimeContainer.Create(Database, PromotingName);

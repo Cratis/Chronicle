@@ -254,7 +254,8 @@ public partial class SinkCollections(
             }
 
             // A server can also stop after claiming a replay that wrote nothing. That never becomes the read model, so there
-            // is nothing to wait for, and nothing an empty primary collection could hide.
+            // is nothing to wait for. A replay claimed after this check is not hidden for good: the server that claimed it
+            // moves an empty primary collection aside, and if it stops first, the end of that replay is refused.
             if (!await CollectionHasDocuments(PromotingCollectionName) && !await CollectionExists(_names.Primary))
             {
                 return false;
