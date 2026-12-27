@@ -5,14 +5,12 @@ using Cratis.Chronicle.Concepts.Events;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver.when_performing.with_partition_pages;
 
-public class and_a_partition_before_one_that_succeeded_is_disconnected : given.a_partition_page_with_failures
+public class and_a_partition_before_one_that_failed_is_disconnected : given.a_partition_page_with_failures
 {
-    protected override Configuration.Jobs CreateJobsConfig() => new() { StepCheckpointBatchInterval = 1 };
-
     void Establish()
     {
-        Events((6UL, _first), (8UL, _second));
-        Answers(ObserverSubscriberResult.Disconnected(), ObserverSubscriberResult.Ok(8UL));
+        Events((6UL, _first), (8UL, _second), (9UL, _second));
+        Answers(ObserverSubscriberResult.Disconnected(), ObserverSubscriberResult.Failed(8UL, "boom"));
     }
 
     async Task Because() => await _jobStep.InvokePerformStep(_performState);

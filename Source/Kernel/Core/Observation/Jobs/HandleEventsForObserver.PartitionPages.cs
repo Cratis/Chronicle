@@ -51,7 +51,7 @@ public partial class HandleEventsForObserver
 
         // Partitions that failed or were disconnected settle first, in the order of the event they stopped at. A partition only
         // handled events before the one it stopped at, so each one is recorded before the checkpoint moves past that event.
-        // The ones that succeeded settle afterwards, in sequence order.
+        // A disconnected partition ends the step, so nothing after it moves the checkpoint. The ones that succeeded settle last.
         var settled = page.Batches
             .Select(batch => (Batch: batch, Result: page.Result.Results.TryGetValue(batch.Partition, out var result)
                 ? result
@@ -62,12 +62,6 @@ public partial class HandleEventsForObserver
             .OrderBy(_ => _.Result.State == ObserverSubscriberState.Ok ? 1 : 0)
             .ThenBy(_ => GetSettlingPosition(_.Result, _.LastHandled, [.. _.Batch.Events]))
             .ToList();
-        var highestHandled = settled
-            .Where(_ => (_.Result.State is ObserverSubscriberState.Ok or ObserverSubscriberState.Failed) && _.LastHandled.IsActualValue)
-            .Select(_ => _.LastHandled.Value)
-            .DefaultIfEmpty(0UL)
-            .Max();
-        var disconnected = false;
 
         foreach (var (batch, result, _) in settled)
         {
@@ -94,31 +88,15 @@ public partial class HandleEventsForObserver
                 continue;
             }
 
-            // The step ends when a partition is disconnected, and what the page did not record is delivered again from the checkpoint.
-            // Further disconnected partitions are recorded only when the checkpoint moves past their first event.
-            var isDisconnected = result.State is ObserverSubscriberState.Disconnected;
-            if (isDisconnected && disconnected && handledEvents[0].Context.SequenceNumber.Value > highestHandled)
-            {
-                continue;
-            }
-
             var (stepResult, newLast) = await HandleSubscriberResult(currentState, batch.Partition, result, handledEvents, lastSuccessfullyHandledEventSequenceNumber, cancellationToken);
             lastSuccessfullyHandledEventSequenceNumber = newLast;
-            if (isDisconnected && !_stepClosed)
-            {
-                disconnected = true;
-                continue;
-            }
-
             if (stepResult is not null)
             {
                 return (stepResult, lastSuccessfullyHandledEventSequenceNumber);
             }
         }
 
-        return disconnected
-            ? (await EndDisconnectedPage(), lastSuccessfullyHandledEventSequenceNumber)
-            : (null, lastSuccessfullyHandledEventSequenceNumber);
+        return (null, lastSuccessfullyHandledEventSequenceNumber);
     }
 
     static ulong GetSettlingPosition(ObserverSubscriberResult result, EventSequenceNumber lastHandled, AppendedEvent[] events) => result.State switch
@@ -128,14 +106,6 @@ public partial class HandleEventsForObserver
         ObserverSubscriberState.Disconnected => events[0].Context.SequenceNumber.Value,
         _ => lastHandled.IsActualValue ? lastHandled.Value : ulong.MaxValue
     };
-
-    async Task<JobStepResult> EndDisconnectedPage()
-    {
-        if (!await FlushReplayReports()) return ClosedResult();
-        if (!Advanced(await FlushFromWork())) return ClosedResult();
-
-        return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(CreateResult(_lastDurableCheckpoint), [SubscriberDisconnected], string.Empty));
-    }
 
     async Task<Catch<(ObserverPageResult Result, ObserverPartitionBatch[] Batches), OneOf.Types.None>> TryHandlePartitionPage(
         List<ObserverPartitionBatch> batches,

@@ -11,7 +11,6 @@ public class a_partition_page_with_failures : a_partition_page_job_step
 {
     protected static readonly Key _first = "first";
     protected static readonly Key _second = "second";
-    protected static readonly Key _third = "third";
 
     /// <summary>
     /// The stored progress each time the step confirmed its writes or recorded a failure, in the order it happened.
@@ -37,9 +36,9 @@ public class a_partition_page_with_failures : a_partition_page_job_step
     protected void Events(params (EventSequenceNumber SequenceNumber, Key Partition)[] events) =>
         _eventCursor.Current.Returns([.. events.Select(_ => CreateEvent(_.SequenceNumber, _.Partition.ToString()))]);
 
-    protected void Answers(ObserverSubscriberResult first, ObserverSubscriberResult second, ObserverSubscriberResult? third = null) =>
+    protected void Answers(ObserverSubscriberResult first, ObserverSubscriberResult second) =>
         _pageSubscriber.OnNextPartitions(Arg.Any<IReadOnlyList<ObserverPartitionBatch>>(), Arg.Any<ObserverSubscriberContext>())
-            .Returns(new ObserverPageResult(new Dictionary<Key, ObserverSubscriberResult> { [_first] = first, [_second] = second, [_third] = third ?? ObserverSubscriberResult.Ok(EventSequenceNumber.Unavailable) }));
+            .Returns(new ObserverPageResult(new Dictionary<Key, ObserverSubscriberResult> { [_first] = first, [_second] = second }));
 
     protected void WhenRecordedAsFailed(Key partition, Action action) =>
         _observer.PartitionFailed(partition, Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), Arg.Any<FailureKind>()).Returns(_ =>
