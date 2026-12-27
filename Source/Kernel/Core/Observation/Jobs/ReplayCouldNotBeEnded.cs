@@ -13,10 +13,13 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <param name="reason">Why the replay could not be ended.</param>
 /// <param name="heldUntil">What releases the observer.</param>
 /// <param name="innerException">The last failure to end it.</param>
+#pragma warning disable CA1064 // Only stored with a failed job and never caught outside of the kernel
 internal sealed class ReplayCouldNotBeEnded(string reason, string heldUntil, Exception? innerException)
     : Exception($"{reason} The observer handles no live events until {heldUntil}. Chronicle starts one by itself; to start it sooner, replay the observer.", innerException)
 {
-    // A later replay finds this in the message stored with the failed job, so every reason for a promotion that is or may be unconfirmed starts with it.
+    /// <summary>
+    /// A later replay finds this in the message stored with the failed job, so every reason for a promotion that is or may be unconfirmed starts with it.
+    /// </summary>
     const string PromotionNotConfirmedPrefix = "Chronicle could not confirm that the read model rebuilt by ";
     const string AReplaySucceeds = "a new replay succeeds";
 

@@ -17,7 +17,9 @@ public partial class SinkCollections
 {
     const int MaxPromotionAttempts = 3;
 
-    // A rename waits for a lock on the database, so another silo can need more than a moment. Stays well below the time the replay job gives a promotion.
+    /// <summary>
+    /// A rename waits for a lock on the database, so another silo can need more than a moment. Stays well below the time the replay job gives a promotion.
+    /// </summary>
     static readonly TimeSpan _promotionPatience = TimeSpan.FromSeconds(2);
     static readonly TimeSpan _promotionPollInterval = TimeSpan.FromMilliseconds(50);
 

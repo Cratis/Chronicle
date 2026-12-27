@@ -21,8 +21,13 @@ public partial class ReplayObserver
     /// </summary>
     internal const int MaximumFinalizationAttempts = 3;
 
-    // Steps wait for this job, so new attempts stop well before the grain response timeout.
+    /// <summary>
+    /// Steps wait for this job, so new attempts stop well before the grain response timeout.
+    /// </summary>
     static readonly TimeSpan _finalizationBudget = TimeSpan.FromSeconds(10);
+
+    Exception? _lastFinalizationFailure;
+    ReplayCouldNotBeEnded? _hold;
 
     enum ReplayEnding
     {
@@ -38,9 +43,6 @@ public partial class ReplayObserver
         /// <summary>The job had no steps, so no silo was in the replay.</summary>
         NothingReplayed = 6
     }
-
-    Exception? _lastFinalizationFailure;
-    ReplayCouldNotBeEnded? _hold;
 
     /// <summary>
     /// Gets a value indicating whether the job had no steps, so it completes without having begun the replay on any silo.
@@ -223,28 +225,16 @@ public partial class ReplayObserver
     {
         for (var attempt = 1; ; attempt++)
         {
-            try
+            var ending = await PromoteOnce();
+            if (ending == ReplayEnding.Abandoned)
             {
-                await EndOrAbandon(promote: true);
-                return ReplayEnding.Finalized;
-            }
-            catch (ReplayAbandoned exception)
-            {
-                // Every silo flushes before any of them promotes, so this attempt promoted nothing. An earlier one can have.
-                _lastFinalizationFailure = exception;
-                logger.ReplayAbandonedAfterFailedFlush(exception);
+                // This attempt promoted nothing. An earlier one can have.
                 return attempt == 1 ? ReplayEnding.Abandoned : ReplayEnding.Unconfirmed;
             }
-            catch (Exception exception) when (exception is not ReplayNotSupported)
+
+            if (ending == ReplayEnding.Finalized || !MayTryAgain(attempt, started))
             {
-                // Also when no silo has the replay context any more. That does not prove the replay was promoted: a silo running
-                // an earlier version drops the context while another one is still promoting.
-                _lastFinalizationFailure = exception;
-                logger.ReplayEndAttemptFailed(exception, Request.ObserverKey.ObserverId);
-                if (!MayTryAgain(attempt, started))
-                {
-                    return ReplayEnding.Unconfirmed;
-                }
+                return ending;
             }
 
             await Task.Delay(NotificationRetryDelay / 4);
@@ -255,7 +245,35 @@ public partial class ReplayObserver
         }
     }
 
-    // Also after ReplayAbandoned: that exception does not tell whether every silo left the replay, and abandoning twice is safe.
+    async Task<ReplayEnding> PromoteOnce()
+    {
+        try
+        {
+            await EndOrAbandon(promote: true);
+            return ReplayEnding.Finalized;
+        }
+        catch (ReplayAbandoned exception)
+        {
+            // Every silo flushes before any of them promotes, so nothing was promoted.
+            _lastFinalizationFailure = exception;
+            logger.ReplayAbandonedAfterFailedFlush(exception);
+            return ReplayEnding.Abandoned;
+        }
+        catch (Exception exception) when (exception is not ReplayNotSupported)
+        {
+            // Also when no silo has the replay context any more. That does not prove the replay was promoted: a silo running
+            // an earlier version drops the context while another one is still promoting.
+            _lastFinalizationFailure = exception;
+            logger.ReplayEndAttemptFailed(exception, Request.ObserverKey.ObserverId);
+            return ReplayEnding.Unconfirmed;
+        }
+    }
+
+    /// <summary>
+    /// Also after ReplayAbandoned: that exception does not tell whether every silo left the replay, and abandoning twice is safe.
+    /// </summary>
+    /// <param name="started">When the replay started to end.</param>
+    /// <returns>How the replay ended.</returns>
     async Task<ReplayEnding> AbandonOrHold(long started)
     {
         for (var attempt = 1; ; attempt++)
