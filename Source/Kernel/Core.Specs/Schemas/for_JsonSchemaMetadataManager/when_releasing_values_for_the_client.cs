@@ -9,7 +9,6 @@ using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Connections;
-using Cratis.Concepts;
 using Cratis.Geospatial;
 using Cratis.Serialization;
 using ClientChronicleClient = Client::Cratis.Chronicle.ChronicleClient;
@@ -103,12 +102,16 @@ public class when_releasing_values_for_the_client : Specification
 
     public record ProtectedId(Guid Value) : ConceptAs<Guid>(Value);
     public record ProtectedInstant(DateTimeOffset Value) : ConceptAs<DateTimeOffset>(Value);
+#pragma warning disable CA1819 // The specs cover array properties, as clients declare them
     public record RequiredIds(ProtectedId Value, ProtectedId[] Items, RequiredIdMember Nested);
     public record RequiredIdMember(ProtectedId Value);
     public record RequiredInstants(ProtectedInstant Value, ProtectedInstant[] Items, RequiredInstantMember Nested);
     public record RequiredInstantMember(ProtectedInstant Value);
     public record Values<T>(T Value, T[] Items, Member<T> Nested);
     public record Member<T>(T Value);
-    public record OptionalReferences<T>(T? Value, T?[] Items, OptionalMember<T> Nested) where T : class;
-    public record OptionalMember<T>(T? Value) where T : class;
+    public record OptionalReferences<T>(T? Value, T?[] Items, OptionalMember<T> Nested)
+        where T : class;
+#pragma warning restore CA1819
+    public record OptionalMember<T>(T? Value)
+        where T : class;
 }

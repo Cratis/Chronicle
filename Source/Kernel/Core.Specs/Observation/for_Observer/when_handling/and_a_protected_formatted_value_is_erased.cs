@@ -3,7 +3,6 @@
 
 using System.Text.Json;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation.EventStoreSubscriptions;
@@ -43,10 +42,15 @@ public class and_a_protected_formatted_value_is_erased : given.an_observer_with_
         _silo.AddProbe<IReducerObserverSubscriber>(_ => reducer);
         _silo.AddProbe<IWebhookObserverSubscriber>(_ => webhook);
         _silo.AddProbe<IProjectionObserverSubscriber>(_ => projection);
-        IObserverSubscriber subscriber = subscriberType == typeof(IReactorObserverSubscriber) ? reactor :
-            subscriberType == typeof(IReducerObserverSubscriber) ? reducer :
-            subscriberType == typeof(IWebhookObserverSubscriber) ? webhook :
-            subscriberType == typeof(IProjectionObserverSubscriber) ? projection : subscriptionForwarder;
+        var subscribers = new Dictionary<Type, IObserverSubscriber>
+        {
+            [typeof(IReactorObserverSubscriber)] = reactor,
+            [typeof(IReducerObserverSubscriber)] = reducer,
+            [typeof(IWebhookObserverSubscriber)] = webhook,
+            [typeof(IProjectionObserverSubscriber)] = projection,
+            [typeof(IEventStoreSubscriptionObserverSubscriber)] = subscriptionForwarder
+        };
+        var subscriber = subscribers[subscriberType];
         _subscriber = subscriber;
         AppendedEvent? delivered = null;
         ObserverSubscriberResult Receive(IEnumerable<AppendedEvent> events)

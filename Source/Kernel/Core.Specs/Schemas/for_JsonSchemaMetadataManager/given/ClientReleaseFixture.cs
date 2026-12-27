@@ -11,8 +11,8 @@ using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using EventType = Cratis.Chronicle.Concepts.Events.EventType;
-using StoredEvent = Cratis.Chronicle.Concepts.Events.AppendedEvent;
 using StoredContext = Cratis.Chronicle.Concepts.Events.EventContext;
+using StoredEvent = Cratis.Chronicle.Concepts.Events.AppendedEvent;
 
 namespace Cratis.Chronicle.Schemas.for_JsonSchemaMetadataManager.given;
 
@@ -29,7 +29,7 @@ internal class ClientReleaseFixture(JsonSchema schema)
     {
         var encrypted = await _protection.Manager.Apply("store", "tenant", schema, subject, content);
         if (erased) await _protection.Erase("store", "tenant", subject);
-        return new(StoredContext.Empty with
+        var context = StoredContext.Empty with
         {
             EventStore = "store",
             Namespace = "tenant",
@@ -37,7 +37,8 @@ internal class ClientReleaseFixture(JsonSchema schema)
             Subject = subject,
             EventType = Type,
             SequenceNumber = sequenceNumber
-        }, _converter.ToExpandoObject(encrypted, schema));
+        };
+        return new(context, _converter.ToExpandoObject(encrypted, schema));
     }
 
     internal Task<IEnumerable<Sequences.AppendedEvent>> ReadForClient(JsonSerializerOptions options, params StoredEvent[] events)

@@ -3,7 +3,6 @@
 
 using System.Dynamic;
 using System.Text.Json.Nodes;
-using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventTypes;
@@ -16,6 +15,7 @@ using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.Events.Constraints.for_ReindexConstraintsStep.when_performing;
 
+[PerFactSpecificationLifecycle] // Each case stores its own events and event types.
 public class and_history_contains_erased_claims : for_ReindexConstraintsStep.given.a_closing_constraint_reindex_step
 {
     const string Claimed = "Claimed";
@@ -48,9 +48,14 @@ public class and_history_contains_erased_claims : for_ReindexConstraintsStep.giv
         await Verify(reindexed);
 
         var replayed = new UniqueConstraintsStorage();
-        var replay = new ConstraintIndexReplay(_eventsStorage, replayed, _closures,
+        var replay = new ConstraintIndexReplay(
+            _eventsStorage,
+            replayed,
+            _closures,
             new StoredConstraintEventContent("store", "ns", _eventTypes, _metadata, _converter, _schemaCache),
-            NullLogger<ConstraintIndexReplay>.Instance, [new(unique, EventSequenceNumber.First)], new(3));
+            NullLogger<ConstraintIndexReplay>.Instance,
+            [new(unique, EventSequenceNumber.First)],
+            new(3));
         var outcome = await replay.Continue();
         outcome.IsCompleted.ShouldBeTrue();
         await Verify(replayed);
