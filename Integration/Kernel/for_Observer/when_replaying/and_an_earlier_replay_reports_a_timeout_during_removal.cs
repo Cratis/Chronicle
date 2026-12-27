@@ -13,8 +13,10 @@ using Orleans.Runtime;
 
 using context = Cratis.Chronicle.Kernel.Integration.for_Observer.when_replaying.and_an_earlier_replay_reports_a_timeout_during_removal.context;
 using EventSequenceId = Cratis.Chronicle.Concepts.EventSequences.EventSequenceId;
+using FailureKind = Cratis.Chronicle.Concepts.Observation.FailureKind;
 using KernelChronicleBuilder = Cratis.Chronicle.Configuration.IChronicleBuilder;
 using NamespaceName = Cratis.Chronicle.Concepts.EventStoreNamespaceName;
+using ObserverType = Cratis.Chronicle.Concepts.Observation.ObserverType;
 using ReplayJob = Cratis.Chronicle.Observation.Jobs.ReplayObserver;
 
 namespace Cratis.Chronicle.Kernel.Integration.for_Observer.when_replaying;
@@ -80,7 +82,7 @@ public class and_an_earlier_replay_reports_a_timeout_during_removal(context cont
         public async Task Invoke(IIncomingGrainCallContext context)
         {
             if (_target is { } target &&
-                context.InterfaceType == typeof(IJobsManager) &&
+                context.InterfaceMethod.DeclaringType == typeof(IJobsManager) &&
                 (context.InterfaceMethod.Name is nameof(IJobsManager.Stop) or nameof(IJobsManager.Delete)) &&
                 context.Request.GetArgument(0) is JobId job && job == target.Job)
             {
