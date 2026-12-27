@@ -8,12 +8,20 @@ using Microsoft.EntityFrameworkCore;
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
 
 /// <content>
-/// PostgreSQL can read a date and time key back as local time, while a key is sent as an instant.
-/// A row that is written back, or whose key is used again, therefore needs the key as it is sent.
+/// PostgreSQL reads a legacy date and time key back as local time. A row that is written back, or whose key
+/// is used again, needs the key as it is sent: an instant.
 /// </content>
 public partial class Sink
 {
-    bool ReadsKeyAsLocalTime(ReadModelDbContext context) =>
+    /// <summary>
+    /// Npgsql reads both PostgreSQL infinity values as unspecified, even from timestamptz columns.
+    /// </summary>
+    /// <param name="key">The key as it was read.</param>
+    /// <returns>The key, as UTC when it is infinite.</returns>
+    static DateTime NormalizeInfiniteKey(DateTime key) =>
+        key == DateTime.MinValue || key == DateTime.MaxValue ? DateTime.SpecifyKind(key, DateTimeKind.Utc) : key;
+
+    bool HasPostgreSqlDateTimeKey(ReadModelDbContext context) =>
         context.Database.GetDatabaseType() == DatabaseType.PostgreSql &&
         _columns.FirstOrDefault(column => column.IsKey) is { } keyColumn &&
         (Nullable.GetUnderlyingType(keyColumn.ClrType) ?? keyColumn.ClrType) == typeof(DateTime);
@@ -21,7 +29,7 @@ public partial class Sink
     async Task<DynamicReadModelEntity?> FindForWrite(ReadModelDbContext context, string id)
     {
         var (predicate, value) = LookupById(context, id);
-        if (value is not DateTime || !ReadsKeyAsLocalTime(context))
+        if (value is not DateTime || !HasPostgreSqlDateTimeKey(context))
         {
             return await context.Entries.FirstOrDefaultAsync(predicate);
         }
@@ -35,28 +43,31 @@ public partial class Sink
     /// </summary>
     /// <param name="context">The context that will write the rows.</param>
     /// <param name="rows">The rows to write.</param>
-    /// <param name="zone">The time zone of the session.</param>
     /// <returns>The tracked rows.</returns>
     /// <exception cref="DateTimeKeyInRepeatedHour">The key of a row falls in a repeated hour.</exception>
     /// <exception cref="DateTimeKeyNotInTimeZone">The stored key does not exist in the session time zone.</exception>
-    List<DynamicReadModelEntity> TrackByStoredKey(ReadModelDbContext context, IEnumerable<DynamicReadModelEntity> rows, TimeZoneInfo zone)
+    /// <exception cref="DateTimeKeyInUnknownTimeZone">The session time zone of a legacy key cannot be resolved.</exception>
+    List<DynamicReadModelEntity> TrackByStoredKey(ReadModelDbContext context, IEnumerable<DynamicReadModelEntity> rows)
     {
         var name = _columns.First(column => column.IsKey).Name;
-        var keyed = rows.Select(row =>
+        var keyed = new List<(DynamicReadModelEntity Row, DateTime Key)>();
+        TimeZoneInfo? zone = null;
+        foreach (var row in rows)
         {
-            var key = (DateTime)row[name]!;
-            if (key.Kind == DateTimeKind.Utc)
+            var key = NormalizeInfiniteKey((DateTime)row[name]!);
+            if (key.Kind == DateTimeKind.Unspecified)
             {
-                return (Row: row, Key: key);
+                zone ??= RequireSessionTimeZone(context);
+                if (zone.IsAmbiguousTime(key))
+                {
+                    throw new DateTimeKeyInRepeatedHour(_readModelIdentifier, zone.Id);
+                }
+
+                key = StoredLocalKeyToUtc(key, zone);
             }
 
-            if (zone.IsAmbiguousTime(key))
-            {
-                throw new DateTimeKeyInRepeatedHour(_readModelIdentifier, zone.Id);
-            }
-
-            return (Row: row, Key: StoredLocalKeyToUtc(key, zone));
-        }).ToArray();
+            keyed.Add((row, key));
+        }
 
         return [.. keyed.Select(entry => TrackWithKey(context, entry.Row, entry.Key))];
     }
@@ -76,10 +87,24 @@ public partial class Sink
         return row;
     }
 
-    object KeyFromStored(ReadModelDbContext context, object stored) =>
-        stored is DateTime { Kind: DateTimeKind.Unspecified } local && ReadsKeyAsLocalTime(context) && SessionTimeZone(context) is { } zone
-            ? StoredLocalKeyToUtc(local, zone)
-            : stored;
+    object KeyFromStored(ReadModelDbContext context, object stored)
+    {
+        if (stored is not DateTime { Kind: DateTimeKind.Unspecified } local || !HasPostgreSqlDateTimeKey(context))
+        {
+            return stored;
+        }
+
+        var key = NormalizeInfiniteKey(local);
+        return key.Kind == DateTimeKind.Utc ? key : StoredLocalKeyToUtc(key, RequireSessionTimeZone(context));
+    }
+
+    TimeZoneInfo RequireSessionTimeZone(ReadModelDbContext context)
+    {
+        var name = SessionTimeZoneName(context);
+        return TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone)
+            ? zone
+            : throw new DateTimeKeyInUnknownTimeZone(_readModelIdentifier, name);
+    }
 
     DateTime StoredLocalKeyToUtc(DateTime local, TimeZoneInfo zone)
     {

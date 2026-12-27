@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.given;
 public sealed class RecordingObserverLogger : ILogger<Observer>
 {
     readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
+    readonly ConcurrentQueue<(LogLevel Level, string? EventName, IReadOnlyDictionary<string, object?> Fields)> _structured = new();
 
     /// <summary>
     /// Gets or sets a predicate on the formatted message. When it returns true for a message, logging it throws.
@@ -43,6 +44,22 @@ public sealed class RecordingObserverLogger : ILogger<Observer>
     /// </summary>
     public IEnumerable<string> SuspectedSkipWarnings => Warnings.Where(_ => _.Contains("may have skipped", StringComparison.Ordinal));
 
+    /// <summary>
+    /// Gets the structured fields of the information events with the given name.
+    /// </summary>
+    /// <param name="eventName">The event name.</param>
+    /// <returns>The recorded fields.</returns>
+    public IEnumerable<IReadOnlyDictionary<string, object?>> StructuredInformation(string eventName) =>
+        StructuredEntries(LogLevel.Information, eventName);
+
+    /// <summary>
+    /// Gets the structured fields of the debug events with the given name.
+    /// </summary>
+    /// <param name="eventName">The event name.</param>
+    /// <returns>The recorded fields.</returns>
+    public IEnumerable<IReadOnlyDictionary<string, object?>> StructuredDebug(string eventName) =>
+        StructuredEntries(LogLevel.Debug, eventName);
+
     /// <inheritdoc/>
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
@@ -60,5 +77,12 @@ public sealed class RecordingObserverLogger : ILogger<Observer>
         }
 
         _entries.Enqueue((logLevel, message));
+        if (logLevel is LogLevel.Information or LogLevel.Debug && state is IEnumerable<KeyValuePair<string, object?>> fields)
+        {
+            _structured.Enqueue((logLevel, eventId.Name, fields.ToDictionary(_ => _.Key, _ => _.Value)));
+        }
     }
+
+    IEnumerable<IReadOnlyDictionary<string, object?>> StructuredEntries(LogLevel level, string eventName) =>
+        _structured.Where(_ => _.Level == level && _.EventName == eventName).Select(_ => _.Fields);
 }

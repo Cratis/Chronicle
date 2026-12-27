@@ -100,7 +100,7 @@ public partial class Observer
         }
     }
 
-    async Task RecordPartitionDeferral(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, PartitionFailureContext context, bool boundSupplied)
+    async Task RecordPartitionDeferral(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, PartitionFailureContext context, bool boundSupplied, PageSettlement? page = null)
     {
         await _alertMutationLock.WaitAsync();
         try
@@ -140,7 +140,7 @@ public partial class Observer
                 deferred.ReplayEpoch = replayEpoch;
             }
             ChangeAlertState();
-            await WriteFailedPartitions();
+            if (await WriteFailedPartitions()) SettlePagePartition(page, partition);
             await WriteStateAsync();
         }
         finally
