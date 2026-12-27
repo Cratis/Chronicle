@@ -18,6 +18,8 @@
   href: querying.md
 - name: Indexing Read Models
   href: indexing.mdx
+- name: Times of Day
+  href: times-of-day.mdx
 - name: Materialized Read Models
   href: materialized-pagination.mdx
 - name: Getting Snapshots

@@ -1,0 +1,117 @@
+---
+uid: Chronicle.ReadModels.TimesOfDay
+description: Store TimeOnly values in Cratis Chronicle read models on MongoDB as text with [TimesOfDayAsText], so a time keeps all seven decimals instead of milliseconds.
+---
+
+# Keep Every Decimal of a Time of Day
+
+Cratis Chronicle stores a `TimeOnly` in a MongoDB read model as a date, and a MongoDB date holds milliseconds. A
+time such as `08:30:00.1234567` is therefore stored as `08:30:00.123`. The event keeps the full value.
+
+Milliseconds are enough for most read models. When a read model needs every decimal, or identifies or joins
+something by a time and two times can fall in the same millisecond, put `[TimesOfDayAsText]` on it:
+
+<ChronicleClientTabs snippet="read-models/times-of-day/declaring" />
+
+The attribute covers every time of day in the read model, including those in nested objects and children. It works
+the same for model-bound projections, declarative projections and reducers. It has no effect on a passive read
+model, which stores nothing.
+
+## Before you choose it
+
+- **Upgrade every Chronicle server first.** An older server cannot write to such a read model: its updates are refused and the affected partitions fail. Its deletes, joins and child removals that match on a time find nothing, without an error, and a replay it runs stores milliseconds again.
+- **Grant one more MongoDB action.** Chronicle needs `bypassDocumentValidation` on the read model databases, and the built-in `readWrite` role does not include it. See [MongoDB permissions](../hosting/configuration/mongodb-permissions.md#read-models-with-times-of-day-as-text).
+- **Find everything else that writes to the collection.** Only Chronicle can write to it afterwards. See [Writes from outside Chronicle](#writes-from-outside-chronicle).
+- **Declare an index for joins.** See [Joins](#joins).
+
+## Where it works
+
+| Read model storage | Times as text |
+| --- | --- |
+| MongoDB | Yes |
+| In-memory | Accepted; it already keeps every decimal |
+| SQL | Refused at registration |
+| Neo4j | Refused at registration |
+
+When the first such read model registers, Chronicle creates a temporary collection on the MongoDB server, confirms
+that the server refuses a time in the wrong format, and drops the collection. Registration is also refused when:
+
+- the server fails that check, or the credential lacks a right;
+- `storage.schemaMode` is `Verify`, because the check has to create a collection;
+- the kernel runs with `features.projectionGenerations`.
+
+The error gives the reason. A refused read model stops the registration of the client's other read models too, so fix
+the cause or remove the attribute.
+
+An application connected to a kernel without this support gets `TimesOfDayAsTextNotSupported`. Upgrade the kernel,
+and then start the application again. While some servers in a cluster still run an older version, the registration is
+refused and the client retries it by itself.
+
+## Convert an existing read model
+
+Adding the attribute does not convert stored documents. The collection keeps its dates until a replay has built a new
+one. With the default `observers.definitionEvolution` policy, the replay starts by itself; otherwise, perform the
+recommendation Chronicle makes. Until the replay has finished, Chronicle reads and writes dates.
+
+- The replay must write at least one document. Without one there is no new collection to switch to, and the format stays as it was.
+- A replay with failed partitions is not switched in. Resolve the failures and replay again.
+
+The decimals come from the events, so a replay restores those that were cut off earlier, unless the event has been
+redacted.
+
+Removing the attribute works the same way in the other direction, and cuts times to milliseconds again.
+
+While an application is rolling out, instances with and without the attribute each register their own choice, and
+every change asks for a new replay. Finish the rollout quickly, or stop the old instances first.
+
+## Read the stored values
+
+A time is stored as text in the form `HH:mm:ss.fffffff`, always with seven decimals, so it sorts in time order. An
+application that queries the collection directly must expect text instead of a date.
+
+## Joins
+
+A join on a property without an index reads the whole collection, in either format. Times as text add an index lookup
+for every document read, so the difference is larger. Declare an [index](indexing.mdx) on the joined property.
+Chronicle does not create that index for you, but logs a warning when a joined property has none.
+
+## Writes from outside Chronicle
+
+Chronicle adds a validator to the collection, so that a server using dates cannot mix the two formats. The validator
+refuses every insert and update that does not come from Chronicle, with MongoDB error 121. Before you switch, look
+for:
+
+- specs that seed a read model directly;
+- migrations, backfills and repair jobs;
+- aggregations that write with `$out` or `$merge`.
+
+Change the events or the projection and replay instead. Do not bypass the validator, because nothing then stops a date
+from being stored among the text values. Leave the validator and its `validationLevel` as they are: MongoDB 9.0
+refuses Chronicle's own writes when the level is `constraint`.
+
+## Restore a backup
+
+The validator also refuses the documents a restore inserts, and `mongorestore` goes on after such errors. Pass
+`--bypassDocumentValidation`, or documents are left out:
+
+```shell
+mongorestore --bypassDocumentValidation --stopOnError <dump>
+```
+
+`mongorestore` restores the options and indexes of a collection by default, and Chronicle needs both to know that the
+times are text. Do not use `--noOptionsRestore` or `--noIndexRestore`. A collection restored without both counts as
+holding dates; one with only one of the two is refused with `IncompleteTextTimeContainer`. If you are unsure, replay
+the read model.
+
+## Downgrade
+
+Remove the attribute and let the replay finish before you install a version without this support. If an older server
+has already handled events for the read model, replay it after you upgrade again. After a downgrade in the middle of a
+replay, drop the leftover replay collection by hand. Its name is `replay-` followed by the name of the read model's
+collection.
+
+## Limits
+
+- When a replay on one server changes the format, another server can still look for a time in the old format until its next write to that read model. A delete or a read by a time value can miss until then.
+- An event that identifies a child by a time must give it with all seven decimals, as Chronicle writes it. Other text for the same time, such as `08:30:00`, can miss the child while a replay is running. This applies to dates too.
+- In-memory storage, previews and the testing kit order children by a time at millisecond precision.

@@ -63,6 +63,7 @@ Creating an event store or a namespace at runtime adds databases to this list. T
 | Change streams (database-level watch) | Yes | Yes | Yes | Yes |
 | Sessions and multi-document transactions | | Yes | Yes | Yes |
 | dropDatabase | | | Only when a namespace is removed | |
+| Bypass document validation | | | | Only for [times of day as text](#read-models-with-times-of-day-as-text) |
 
 Also:
 
@@ -132,6 +133,10 @@ Some access does not go through connection resolution. It uses the server and cr
 - **Jobs**: the jobs storage uses the configured server and the namespace database name. See [MongoDB index operations](mongodb-index-operations.md#scope-and-permissions).
 - **Upgrading from the old System names**: the kernel lists database names, reads the old `System+es+<namespace>` databases and moves them partly through the configured server. Grant the configured credential the [move privileges](#upgrading-from-the-old-system-names) as well.
 
+### Read models with times of day as text
+
+A read model with [`[TimesOfDayAsText]`](../../read-models/times-of-day.mdx) also needs the action `bypassDocumentValidation` on its read model database. Neither `readWrite` nor `readWriteAnyDatabase` includes it. Grant it with a custom role that has only this action; the built-in `dbAdmin` role includes it too, together with rights Chronicle does not need. Without the action, Chronicle refuses to register the read model.
+
 ## A minimal custom role
 
 A custom role can grant only the actions in the matrix for each kind of database. It is per-database, so it has the same maintenance cost as `readWrite`: you add a privilege for every new event store and namespace. It is an illustrative `mongosh` example, derived from the operations above. The actions are checked against the MongoDB manual, but the role has not been validated against a running Chronicle with authentication enabled. Use `readWriteAnyDatabase` when in doubt.
@@ -188,6 +193,8 @@ db.createRole({
         "changeStream", "killCursors"
       ]
     }
+    // Optional, only for read models with times of day as text:
+    // { resource: { db: "chr_Orders", collection: "" }, actions: ["bypassDocumentValidation"] }
     // Optional, only when you remove namespaces:
     // { resource: { db: "chr_Orders+es+tenant-a", collection: "" }, actions: ["dropDatabase"] }
     // Optional, so event store discovery sees every database:

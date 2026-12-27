@@ -69,6 +69,8 @@ The default sink. Read model instances are stored as MongoDB documents, one docu
 
 No separate sink selection is needed when your Kernel is configured with MongoDB storage.
 
+A `TimeOnly` is stored as a date, which holds milliseconds. To keep every decimal, see [Keep every decimal of a time of day](../read-models/times-of-day.mdx).
+
 ## What a MongoDB convention pack reaches
 
 A MongoDB convention pack configures how the MongoDB driver maps documents to your types. It does not configure how Chronicle returns a read model. This distinction matters if a custom serializer or property rename works in a direct database query but not in a command receiving a Chronicle read model.
