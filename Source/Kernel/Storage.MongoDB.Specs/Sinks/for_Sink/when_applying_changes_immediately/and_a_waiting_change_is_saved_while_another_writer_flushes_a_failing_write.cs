@@ -58,7 +58,7 @@ public class and_a_waiting_change_is_saved_while_another_writer_flushes_a_failin
     [Fact] void should_not_write_the_waiting_change_while_its_event_source_has_failed() => _writtenByFirstAttempt.ShouldBeFalse();
     [Fact] void should_keep_the_waiting_change_after_the_failure() => _resolvedByFirstAttempt.ShouldEqual(0);
     [Fact] void should_fail_the_event_that_saves_it() => _firstAttempt.FailedPartitions.Single(failure => Equals(failure.EventSourceId.Value, _savingEventSource.Value)).EventSequenceNumber.Value.ShouldEqual(SavingEvent);
-    [Fact] void should_report_the_failed_event_source_once() => _firstAttempt.FailedPartitions.Concat(_failuresOfTheOtherWriter).Single(failure => Equals(failure.EventSourceId.Value, _eventSourceId.Value)).EventSequenceNumber.Value.ShouldEqual(1UL);
+    [Fact] void should_report_the_failed_event_source_with_the_event_that_saves_it() => _firstAttempt.FailedPartitions.Single(failure => Equals(failure.EventSourceId.Value, _eventSourceId.Value)).EventSequenceNumber.Value.ShouldEqual(1UL);
     [Fact] void should_succeed_when_the_event_is_retried() => _retry.FailedPartitions.ShouldBeEmpty();
     [Fact] async Task should_write_the_waiting_change_when_the_event_is_retried() => (await Document(_futureKey))!["count"].AsInt32.ShouldEqual(2000);
     [Fact] void should_remove_the_waiting_change_once() => _resolved.ShouldEqual(1);

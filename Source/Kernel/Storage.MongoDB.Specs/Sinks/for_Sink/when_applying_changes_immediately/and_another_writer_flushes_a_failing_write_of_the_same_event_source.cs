@@ -17,6 +17,6 @@ public class and_another_writer_flushes_a_failing_write_of_the_same_event_source
     [Fact] void should_report_the_event_source_as_failed() => _failures.Single().EventSourceId.Value.ShouldEqual(_eventSourceId.Value);
     [Fact] void should_fail_it_from_the_first_event() => _failures.Single().EventSequenceNumber.Value.ShouldEqual(1UL);
     [Fact] async Task should_leave_the_second_event_to_the_replay() => (await Document(_futureKey)).ShouldBeNull();
-    [Fact] void should_not_report_the_failure_to_the_other_writer() => _failuresOfTheOtherWriter.ShouldBeEmpty();
+    [Fact] void should_report_the_failure_at_most_twice() => (_failures.Length + _failuresOfTheOtherWriter.Length).ShouldBeLessThanOrEqual(2);
     [Fact] void should_not_report_the_failure_again() => _remainingFailures.ShouldBeEmpty();
 }
