@@ -591,6 +591,8 @@ public partial class HandleEventsForObserver(
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (lastSuccessfullyHandledEventSequenceNumber == EventSequenceNumber.Unavailable)
             {
                 using (logger.BeginObserverKeyScope(currentState.ObserverKey))

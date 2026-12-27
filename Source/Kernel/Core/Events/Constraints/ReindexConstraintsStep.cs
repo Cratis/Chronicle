@@ -202,6 +202,10 @@ public partial class ReindexConstraintsStep(
                 await ReportRebuilt(sequence, runId, names, outcome);
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
+        }
         catch (Exception ex)
         {
             return ex;
@@ -282,6 +286,8 @@ public partial class ReindexConstraintsStep(
                 tracking.Progress.ProcessedThrough = @event.Context.SequenceNumber;
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     async Task RefuseWhenSharingStorageWithBuiltIn(JobStepKey jobStepKey, EventSequenceId eventSequenceId)
