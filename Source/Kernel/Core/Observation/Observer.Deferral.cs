@@ -174,9 +174,7 @@ public partial class Observer
             ChangeAlertState();
             try
             {
-                var stored = await WriteFailedPartitions();
-                if (pendingCatchUpSkip is not null) ThrowIfSkippedPartitionRecoveryWasNotStored(partition, stored);
-                if (stored) SettlePagePartition(page, partition);
+                if (await WriteFailedPartitions()) SettlePagePartition(page, partition);
             }
             catch when (pendingCatchUpSkip is not null && !exists)
             {

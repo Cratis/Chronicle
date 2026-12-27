@@ -14,7 +14,6 @@ public class failing_storage<T> : IStorage<T>, IStorageStats
     where T : new()
 {
     public bool FailWrites { get; set; }
-    public Exception Error { get; set; } = new IOException("The write failed");
     public int Writes { get; private set; }
     public T State { get; set; } = new();
     public TestStorageStats Stats { get; } = new();
@@ -25,7 +24,7 @@ public class failing_storage<T> : IStorage<T>, IStorageStats
 
     public Task WriteStateAsync()
     {
-        if (FailWrites) throw Error;
+        if (FailWrites) throw new IOException("The write failed");
         Writes++;
         return Task.CompletedTask;
     }
