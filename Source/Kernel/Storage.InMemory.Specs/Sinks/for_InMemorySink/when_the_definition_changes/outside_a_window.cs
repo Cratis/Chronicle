@@ -40,6 +40,7 @@ public class outside_a_window : Specification
         _changed = _original with { Indexes = [new IndexDefinition("name")] };
         _key = new("thing", ArrayIndexers.NoIndexers);
         _sinks = new Chronicle.Storage.Sinks.Sinks("store", "namespace", new KnownInstancesOf<ISinkFactory>([new InMemorySinkFactory(new TypeFormats())]));
+        await _sinks.GetProvenance(_original).CompleteInventory(false);
 
         var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
         changeset.InitialState.Returns(new ExpandoObject());

@@ -64,6 +64,9 @@ public abstract class a_sink_factory_over_mongodb(MongoDBFixture fixture) : IAsy
         Factory = new SinkFactory(_services, new TypeFormats());
         Sinks = new Chronicle.Storage.Sinks.Sinks("store", "namespace", new KnownInstancesOf<ISinkFactory>([Factory]));
 
+        // Sinks refuse every read model until the inventory of its database is complete.
+        await Sinks.GetProvenance(Definition("{}")).CompleteInventory(false);
+
         await Establish();
     }
 
