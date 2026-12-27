@@ -40,6 +40,8 @@ Chronicle drops the database containing the namespace's events, observer state, 
 
 SQL providers drop a namespace database or file only if Chronicle placed it and recorded that it created it. Chronicle retains the data and logs a warning if a connection resolver supplied the placement, if Chronicle adopted an existing database, or if the database predates creation tracking. Arrange cleanup with the database owner before reusing the namespace if you need an empty sequence.
 
+The PostgreSQL maintenance connection must connect to `postgres` as the database owner or a superuser, with permission to close remaining sessions. The SQL Server maintenance connection uses `master` and needs permission to drop the database. Outside Azure SQL Database it also needs permission to see and terminate sessions on the target database. SQLite requires permission to remove the files. If the drop fails, Chronicle keeps the namespace closed for recovery.
+
 ### Encryption keys after a removal
 
 Chronicle deletes a namespace's encryption keys only by dropping the storage that holds them. The keys stay in a SQL database that Chronicle retains, and in a separately registered external key store. If you use the name again, the new namespace gets the same keys for the same subjects. Delete those keys yourself if they must not be used again.
@@ -53,12 +55,11 @@ A server keeps encryption keys in memory. From 19.278.2, every active server cle
 If a name was reused while an older server was running, that server may have encrypted new values with a key that exists only in its memory. Recover them before you restart or upgrade it:
 
 1. Find the servers that have been running since before the namespace was removed. Only values written after the reuse, by one of those servers, can be affected.
-2. Connect a client directly to one of these servers, not through a load balancer. Read the events that were written after the reuse, and save their values outside Chronicle. Repeat for each server.
+2. Connect a client directly to one of these servers, not through a load balancer. Read the events that were written after the reuse, and save their values outside Chronicle. Do the same for values in read models that Chronicle writes, because they can be encrypted with the same key. Repeat for each server.
 3. Upgrade the servers. A value that was not saved can no longer be read.
+4. Append the saved values again as new events. The values in the original events stay unreadable.
 
 Reading through a server that does not have the key fails or returns an empty value. **An empty value here does not mean that the subject was erased.** A server can also have dropped the key from memory already, and then the value is lost.
-
-The PostgreSQL maintenance connection must connect to `postgres` as the database owner or a superuser, with permission to close remaining sessions. The SQL Server maintenance connection uses `master` and needs permission to drop the database. Outside Azure SQL Database it also needs permission to see and terminate sessions on the target database. SQLite requires permission to remove the files. If the drop fails, Chronicle keeps the namespace closed for recovery.
 
 ## Topics
 
