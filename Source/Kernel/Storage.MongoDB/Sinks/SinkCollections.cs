@@ -354,7 +354,7 @@ public class SinkCollections(
     async Task<bool> IsStillToBePromoted(BsonValue? claimed)
     {
         // A rename moves the collection in one step, so when it is not found under the first name it is under the second.
-        if (claimed is not null && claimed.Equals(await CollectionUuid(PromotingCollectionName))) return true;
+        if (claimed?.Equals(await CollectionUuid(PromotingCollectionName)) == true) return true;
         if (await IsPrimary(claimed)) return false;
 
         await ThrowIfPromotingCollectionChanged(claimed);
@@ -423,7 +423,7 @@ public class SinkCollections(
     }
 
     async Task<bool> IsPrimary(BsonValue? claimed) =>
-        claimed is not null && claimed.Equals(await CollectionUuid(_names.Primary));
+        claimed?.Equals(await CollectionUuid(_names.Primary)) == true;
 
     async Task<IReadOnlyCollection<string>> ExistingAmong(params string[] names)
     {
