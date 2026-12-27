@@ -76,15 +76,17 @@ public partial class Observer
         var run = _partitionProgressRun;
         if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
 
+        // The accepted retry read this far whoever owns the follow-up, so a skip never has to start over before it.
+        var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        RecordCatchUpSkipReach(partition, reach);
+
         // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
         var heldBeforeReading = IsHeldByCatchUp(partition);
         if (IsPartitionProgressRun(subscription, run) && await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber)) await WriteStateAsync();
         if (IsRetired || _removed || PartitionHasPendingWork(partition, heldBeforeReading)) return;
 
-        Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+        Skips.Completing(partition, reach);
         logger.FailingPartitionRecovered(partition);
-        var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
-        RecordCatchUpSkipReach(partition, reach);
         if (!reach.IsActualValue && retryStart is { IsActualValue: true } start)
         {
             await StartCatchupJobFromRetryStart(partition, start);
