@@ -14,6 +14,12 @@ Handler selection is per event type:
 - Without a `Replay` handler, the regular handler runs unless it is marked `OnceOnly`. Adding a replay handler for one type does not change the others.
 - An event type with only a `Replay` handler is still subscribed to, but that handler does not run for ordinary delivery.
 
+## When the client disconnects during a replay
+
+The replay pauses and goes on where it stopped when a client connects again. It can deliver the event that was in progress once more, still marked as replayed.
+
+If the client connects with a new event type added, the replay starts again from the first event. If client versions with different event types take turns connecting, further restarts are delayed.
+
 ## Adding event types
 
 When you add event types to an existing subscription, the kernel recommends replay if an added type has events before the observer's next unread position. If the added types have no history, or their first events are at or after that position, they can be handled normally without replay. This rule applies to additions; it does not change the replay recommendation rules for removals or generation changes.
