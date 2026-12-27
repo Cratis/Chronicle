@@ -11,13 +11,14 @@ public class and_the_next_event_was_not_part_of_the_walk : given.a_failing_parti
     [Fact]
     public async Task should_not_start_a_partition_catch_up_if_nothing_was_skipped()
     {
-        await StartWalk();
-        await RetrySucceeds();
-        Append(12UL, "other");
-
-        await ConcludeWalk();
-
+        await ConcludeWithoutSkippedEvents();
         _partitionCatchUps.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task should_not_record_a_failure_if_nothing_was_skipped()
+    {
+        await ConcludeWithoutSkippedEvents();
         _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
     }
 
@@ -25,6 +26,38 @@ public class and_the_next_event_was_not_part_of_the_walk : given.a_failing_parti
     [InlineData(true)]
     [InlineData(false)]
     public async Task should_deliver_or_own_the_later_event(bool arrivesWhileWalking)
+    {
+        await ConcludeAroundLaterEvent(arrivesWhileWalking);
+        IsHandledOrOwned(14UL).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_not_catch_up_from_before_the_later_event(bool arrivesWhileWalking)
+    {
+        await ConcludeAroundLaterEvent(arrivesWhileWalking);
+        _partitionCatchUps.Exists(_ => _.FromSequenceNumber < 14UL).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_not_record_a_failure_for_the_later_event(bool arrivesWhileWalking)
+    {
+        await ConcludeAroundLaterEvent(arrivesWhileWalking);
+        _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
+    }
+
+    async Task ConcludeWithoutSkippedEvents()
+    {
+        await StartWalk();
+        await RetrySucceeds();
+        Append(12UL, "other");
+        await ConcludeWalk();
+    }
+
+    async Task ConcludeAroundLaterEvent(bool arrivesWhileWalking)
     {
         await StartWalk();
         await RetrySucceeds();
@@ -41,10 +74,6 @@ public class and_the_next_event_was_not_part_of_the_walk : given.a_failing_parti
         {
             await DeliverLaterEvent();
         }
-
-        IsHandledOrOwned(14UL).ShouldBeTrue();
-        _partitionCatchUps.Exists(_ => _.FromSequenceNumber < 14UL).ShouldBeFalse();
-        _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
     }
 
     async Task DeliverLaterEvent()

@@ -41,10 +41,8 @@ public class and_no_catch_up_job_starts : given.a_failing_partition_during_a_cat
         await _observer.Handle((Key)Partition, [_log[^1]]);
     }
 
-    [Fact] void should_deliver_live_after_the_partition_recovers()
-    {
-        Assert.Single(_skippedByEachStart).ShouldContain((Key)Partition);
-        _partitionCatchUps.ShouldBeEmpty();
-        _deliveredToPartition.ShouldEqual([8UL]);
-    }
+    [Fact] void should_try_to_start_one_walk() => _skippedByEachStart.Count.ShouldEqual(1);
+    [Fact] void should_have_left_the_partition_out_of_the_walk() => _skippedByEachStart.SelectMany(_ => _).ShouldContain((Key)Partition);
+    [Fact] void should_not_start_a_catch_up_for_the_partition() => _partitionCatchUps.ShouldBeEmpty();
+    [Fact] void should_deliver_the_later_event_live_once() => _deliveredToPartition.ShouldEqual([8UL]);
 }

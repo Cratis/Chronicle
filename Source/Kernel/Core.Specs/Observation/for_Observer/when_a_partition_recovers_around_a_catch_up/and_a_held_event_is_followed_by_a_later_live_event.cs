@@ -12,7 +12,40 @@ public class and_a_held_event_is_followed_by_a_later_live_event : given.a_failin
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task should_leave_both_events_in_order_for_the_partition_catch_up(bool walkingEveryPartition)
+    public async Task should_have_one_catch_up(bool walkingEveryPartition)
+    {
+        await DeliverAroundTheWalk(walkingEveryPartition);
+        _partitionCatchUps.Count.ShouldEqual(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_catch_up_the_skipped_partition(bool walkingEveryPartition)
+    {
+        await DeliverAroundTheWalk(walkingEveryPartition);
+        _partitionCatchUps.Select(_ => _.Key).ShouldContainOnly((Key)Partition);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_catch_up_from_the_first_skipped_position(bool walkingEveryPartition)
+    {
+        await DeliverAroundTheWalk(walkingEveryPartition);
+        _partitionCatchUps.Select(_ => _.FromSequenceNumber).ShouldContainOnly((EventSequenceNumber)8UL);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_not_deliver_either_event_live(bool walkingEveryPartition)
+    {
+        await DeliverAroundTheWalk(walkingEveryPartition);
+        _deliveredToPartition.ShouldBeEmpty();
+    }
+
+    async Task DeliverAroundTheWalk(bool walkingEveryPartition)
     {
         await StartWalk(walkingEveryPartition);
         await RetrySucceeds();
@@ -22,10 +55,5 @@ public class and_a_held_event_is_followed_by_a_later_live_event : given.a_failin
         await ConcludeWalk();
         Append(13UL, Partition);
         await _observer.Handle((Key)Partition, [_log[^1]]);
-
-        var catchUp = Assert.Single(_partitionCatchUps);
-        catchUp.Key.ShouldEqual((Key)Partition);
-        catchUp.FromSequenceNumber.ShouldEqual((EventSequenceNumber)8UL);
-        _deliveredToPartition.ShouldBeEmpty();
     }
 }

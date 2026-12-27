@@ -18,10 +18,7 @@ public class and_the_partition_already_has_a_catch_up : given.a_failing_partitio
 
     Task Because() => ConcludeWalk();
 
-    [Fact] void should_leave_the_existing_catch_up_to_deliver_the_event()
-    {
-        var catchUp = Assert.Single(_partitionCatchUps);
-        catchUp.Key.ShouldEqual((Key)Partition);
-        catchUp.FromSequenceNumber.ShouldEqual((EventSequenceNumber)8UL);
-    }
+    [Fact] void should_have_one_catch_up() => _partitionCatchUps.Count.ShouldEqual(1);
+    [Fact] void should_catch_up_the_skipped_partition() => _partitionCatchUps.Select(_ => _.Key).ShouldContainOnly((Key)Partition);
+    [Fact] void should_catch_up_from_the_first_skipped_position() => _partitionCatchUps.Select(_ => _.FromSequenceNumber).ShouldContainOnly((EventSequenceNumber)8UL);
 }
