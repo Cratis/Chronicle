@@ -286,8 +286,8 @@ public class ObserverService(
             }
 
             var work = replay
-                ? replayHandlers.Select(handler => _bulkDrain.Drain(observer, token => handler.EndBulkFor(observer, token), cancellationToken))
-                : catchupHandlers.Select(handler => _bulkDrain.Drain(observer, token => handler.EndBulkFor(observer, token), cancellationToken));
+                ? replayHandlers.Select(handler => _bulkDrain.Drain(observer, token => handler.DrainBulkFor(observer, token), cancellationToken))
+                : catchupHandlers.Select(handler => _bulkDrain.Drain(observer, token => handler.DrainBulkFor(observer, token), cancellationToken));
             await Task.WhenAll(work);
         }
         catch (Exception exception)

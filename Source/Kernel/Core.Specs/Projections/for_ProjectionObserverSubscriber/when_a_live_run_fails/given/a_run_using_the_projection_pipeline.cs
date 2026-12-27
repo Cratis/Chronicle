@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Storage.Changes;
@@ -21,7 +22,7 @@ public class a_run_using_the_projection_pipeline : for_ProjectionObserverSubscri
     {
         _event = _event with { Context = _event.Context with { EventSourceId = "the-partition", SequenceNumber = 10UL } };
         _sink = Substitute.For<ISink>();
-        _sink.FlushBulk().Returns(new BulkFlushResult(null, []));
+        _sink.FlushBulk(Arg.Any<ProjectionId>()).Returns(new BulkFlushResult(null, []));
         _changesets = Substitute.For<IChangesetStorage>();
     }
 
@@ -31,6 +32,8 @@ public class a_run_using_the_projection_pipeline : for_ProjectionObserverSubscri
             Substitute.For<IReplayScopedCache>(), NullLogger<ProjectionPipeline>.Instance, () => Task.CompletedTask);
         _cachedPipeline.Handle(Arg.Any<AppendedEvent>()).Returns(call => pipeline.Handle(call.Arg<AppendedEvent>()));
         _cachedPipeline.FlushBulk().Returns(_ => pipeline.FlushBulk());
+        _cachedPipeline.When(writer => writer.ReturnFailures(Arg.Any<IEnumerable<Storage.Sinks.FailedPartition>>()))
+            .Do(call => pipeline.ReturnFailures(call.Arg<IEnumerable<Storage.Sinks.FailedPartition>>()));
     }
 
     protected async Task Deliver(ObservationOrigin origin, params AppendedEvent[] events) =>

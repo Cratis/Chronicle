@@ -57,6 +57,13 @@ public interface ICanHandleCatchupForObserver
     Task<IEnumerable<FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken) =>
         Task.FromResult<IEnumerable<FailedPartition>>([]);
 
+    /// <summary>Ends the window and retains the writer to return any failures whose report did not complete.</summary>
+    /// <param name="observerDetails">The observer whose window is open.</param>
+    /// <param name="cancellationToken">The shared stop deadline.</param>
+    /// <returns>The failed partitions and their optional return operation.</returns>
+    async Task<(IEnumerable<FailedPartition> Failures, Action<IEnumerable<FailedPartition>>? ReturnFailures)> DrainBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken) =>
+        (await EndBulkFor(observerDetails, cancellationToken), null);
+
     /// <summary>
     /// Drain buffered writes for a progress checkpoint without ending catch-up.
     /// </summary>

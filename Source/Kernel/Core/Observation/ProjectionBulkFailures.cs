@@ -18,8 +18,15 @@ internal static class ProjectionBulkFailures
     /// <param name="grainFactory">The grain factory used to find the observer.</param>
     /// <param name="observerDetails">The observer whose bulk write failed.</param>
     /// <param name="failedPartitions">The failed partitions from the sink.</param>
+    /// <param name="returnFailures">Returns the failures to their writer if the report did not complete.</param>
+    /// <param name="cancellationToken">The deadline for waiting for the observer.</param>
     /// <returns>Awaitable task.</returns>
-    internal static async Task Record(IGrainFactory grainFactory, ObserverDetails observerDetails, IEnumerable<SinkFailedPartition> failedPartitions)
+    internal static async Task Record(
+        IGrainFactory grainFactory,
+        ObserverDetails observerDetails,
+        IEnumerable<SinkFailedPartition> failedPartitions,
+        Action<IEnumerable<SinkFailedPartition>>? returnFailures = null,
+        CancellationToken cancellationToken = default)
     {
         var failures = failedPartitions.ToArray();
         if (failures.Length == 0)
@@ -27,15 +34,26 @@ internal static class ProjectionBulkFailures
             return;
         }
 
-        var observer = grainFactory.GetGrain<IObserver>(observerDetails.Key);
-        if (failures.Length == 1)
+        try
         {
-            var failure = failures[0];
-            await observer.PartitionFailed(failure.EventSourceId, failure.EventSequenceNumber, [MessageFor(failure)], string.Empty, FailureKind.Handling);
+            cancellationToken.ThrowIfCancellationRequested();
+            var observer = grainFactory.GetGrain<IObserver>(observerDetails.Key);
+            if (failures.Length == 1)
+            {
+                var failure = failures[0];
+                await observer.PartitionFailed(failure.EventSourceId, failure.EventSequenceNumber, [MessageFor(failure)], string.Empty, FailureKind.Handling)
+                    .WaitAsync(cancellationToken);
+            }
+            else
+            {
+                await observer.PartitionsFailed(failures).WaitAsync(cancellationToken);
+            }
         }
-        else
+        catch
         {
-            await observer.PartitionsFailed(failures);
+            // The RPC may have accepted a prefix (or even all) before it threw. There is no partial acknowledgement.
+            returnFailures?.Invoke(failures);
+            throw;
         }
     }
 

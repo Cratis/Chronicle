@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation;
@@ -19,7 +20,15 @@ internal class ObserverBulkDrain(IGrainFactory grainFactory, ILogger<ObserverSer
     /// <param name="endBulk">The handler's bulk finalization operation.</param>
     /// <param name="cancellationToken">The shared stop deadline.</param>
     /// <returns>The bounded drain operation.</returns>
-    internal async Task Drain(ObserverDetails observer, Func<CancellationToken, Task<IEnumerable<Storage.Sinks.FailedPartition>>> endBulk, CancellationToken cancellationToken)
+    internal Task Drain(ObserverDetails observer, Func<CancellationToken, Task<IEnumerable<FailedPartition>>> endBulk, CancellationToken cancellationToken) =>
+        Drain(observer, async token => (await endBulk(token), null), cancellationToken);
+
+    /// <summary>Drains a window within the stop budget, keeping the source of any failed writes.</summary>
+    /// <param name="observer">The observer whose window is open.</param>
+    /// <param name="endBulk">The finalization operation and failure return path.</param>
+    /// <param name="cancellationToken">The shared stop deadline.</param>
+    /// <returns>The bounded drain operation.</returns>
+    internal async Task Drain(ObserverDetails observer, Func<CancellationToken, Task<(IEnumerable<FailedPartition> Failures, Action<IEnumerable<FailedPartition>>? ReturnFailures)>> endBulk, CancellationToken cancellationToken)
     {
         try
         {
@@ -33,20 +42,21 @@ internal class ObserverBulkDrain(IGrainFactory grainFactory, ILogger<ObserverSer
         }
     }
 
-    async Task DrainAndRecord(ObserverDetails observer, Func<CancellationToken, Task<IEnumerable<Storage.Sinks.FailedPartition>>> endBulk, CancellationToken cancellationToken)
+    async Task DrainAndRecord(ObserverDetails observer, Func<CancellationToken, Task<(IEnumerable<FailedPartition> Failures, Action<IEnumerable<FailedPartition>>? ReturnFailures)>> endBulk, CancellationToken cancellationToken)
     {
         try
         {
             // Invoke even at an expired deadline, so the sink can cancel an already-running bulk write.
-            var failures = (await endBulk(cancellationToken)).ToArray();
-            foreach (var failure in failures)
+            var (failures, returnFailures) = await endBulk(cancellationToken);
+            var endFailures = failures.ToArray();
+            foreach (var failure in endFailures)
             {
                 logger.DrainPartitionFailed(observer.Key, failure.EventSourceId, failure.EventSequenceNumber, failure.Reason);
             }
 
-            if (failures.Length > 0 && !cancellationToken.IsCancellationRequested)
+            if (endFailures.Length > 0 && (!cancellationToken.IsCancellationRequested || returnFailures is not null))
             {
-                await ProjectionBulkFailures.Record(grainFactory, observer, failures).WaitAsync(cancellationToken);
+                await ProjectionBulkFailures.Record(grainFactory, observer, endFailures, returnFailures, cancellationToken);
             }
         }
         catch (Exception exception)

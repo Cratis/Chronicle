@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Observation;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_a_live_run_fails;
@@ -28,5 +29,8 @@ public class and_reporting_a_drained_failure_throws : given.a_run_with_a_failing
         await _observer.Received(1).PartitionFailed(_thirdPartition, (EventSequenceNumber)8UL, Arg.Any<IEnumerable<string>>(), string.Empty, FailureKind.Handling);
 
     [Fact] void should_fail_the_delivery() => _result.State.ShouldEqual(ObserverSubscriberState.Failed);
+    [Fact] void should_return_only_the_report_that_threw() =>
+        _sink.Received(1).ReturnFailures(Arg.Any<ProjectionId>(),
+            Arg.Is<IEnumerable<Storage.Sinks.FailedPartition>>(failures => failures.Count() == 1 && failures.Single().EventSourceId == _otherPartition));
     [Fact] void should_keep_the_original_error() => _result.ExceptionMessages.ShouldEqual([_error.Message]);
 }

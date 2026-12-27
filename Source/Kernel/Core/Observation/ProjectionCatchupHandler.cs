@@ -8,6 +8,8 @@ using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
+using SinkFailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
+
 namespace Cratis.Chronicle.Observation;
 
 /// <summary>
@@ -48,7 +50,7 @@ public class ProjectionCatchupHandler(
         DoWork(observerDetails, async pipeline =>
         {
             var failedPartitions = (await pipeline.EndBulk()).ToArray();
-            await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
+            await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions, pipeline.ReturnFailures);
 
             // An ordinary write failure is recorded and retried from the event that failed, so catch-up still completes.
             // Only a final flush whose outcome is unknown fails it: writes before the failure may have been lost.
@@ -66,19 +68,23 @@ public class ProjectionCatchupHandler(
         }
 
         var result = await binding.Pipeline.FlushBulk();
-        await ProjectionBulkFailures.Record(grainFactory, observerDetails, result.FailedPartitions);
+        await ProjectionBulkFailures.Record(grainFactory, observerDetails, result.FailedPartitions, binding.Pipeline.ReturnFailures);
         return result;
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<Storage.Sinks.FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken)
+    public async Task<IEnumerable<SinkFailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken) =>
+        (await DrainBulkFor(observerDetails, cancellationToken)).Failures;
+
+    /// <inheritdoc/>
+    public async Task<(IEnumerable<SinkFailedPartition> Failures, Action<IEnumerable<SinkFailedPartition>>? ReturnFailures)> DrainBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken)
     {
         if (!CanHandle(observerDetails) || !projectionPipelineManager.TryGetFor(observerDetails.Key.EventStore, observerDetails.Key.Namespace, observerDetails.Key.ObserverId, out var binding))
         {
-            return [];
+            return ([], null);
         }
 
-        return await binding.Pipeline.EndBulk(cancellationToken);
+        return (await binding.Pipeline.EndBulk(cancellationToken), binding.Pipeline.ReturnFailures);
     }
 
     static bool CanHandle(ObserverDetails observerDetails) => observerDetails.Type == ObserverType.Projection;

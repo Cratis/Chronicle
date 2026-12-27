@@ -522,9 +522,9 @@ public class ProjectionObserverSubscriber(
             ? _projection.EventTypes.FirstOrDefault(_ => _.Id == @event.Context.EventType.Id)
             : null;
 
-    async Task<ObserverSubscriberResult?> HandleBulkFailuresOf(ProjectionEventContext context, Key partition, IEnumerable<AppendedEvent> events) =>
+    async Task<ObserverSubscriberResult?> HandleBulkFailuresOf(ProjectionEventContext context, Key partition, IEnumerable<AppendedEvent> events, IProjectionPipeline writer) =>
         context.FailedPartitions.Any()
-            ? await HandleBulkFailures(partition, events, context.FailedPartitions)
+            ? await HandleBulkFailures(partition, events, context.FailedPartitions, writer)
             : null;
 
     void TrackAffectedParents(ProjectionEventContext context, AppendedEvent @event)
@@ -586,6 +586,7 @@ public class ProjectionObserverSubscriber(
 
         AppendedEvent? lastSuccessfullyObservedEvent = default;
         ProjectionEventContext? handledContext = null;
+        IProjectionPipeline? handlingWriter = null;
 
         // Jobs flush their own window. A definition refresh can replace the pipeline during a run, so keep every one that wrote.
         List<IProjectionPipeline>? writers = delivery.Origin == ObservationOrigin.Live ? [] : null;
@@ -630,7 +631,8 @@ public class ProjectionObserverSubscriber(
                     writers.Add(_pipeline);
                 }
 
-                var pipelineContext = handledContext = await _pipeline.Handle(eventToHandle);
+                handlingWriter = _pipeline;
+                var pipelineContext = handledContext = await handlingWriter.Handle(eventToHandle);
                 if (!pipelineContext.IsSuperseded)
                 {
                     lastContext = pipelineContext;
@@ -646,7 +648,7 @@ public class ProjectionObserverSubscriber(
                 isNewInstance |= pipelineContext.IsNewInstance;
 
                 // Check if there are any failed partitions from bulk operations
-                var bulkFailure = await HandleBulkFailuresOf(pipelineContext, partition, events);
+                var bulkFailure = await HandleBulkFailuresOf(pipelineContext, partition, events, handlingWriter);
                 if (bulkFailure is not null)
                 {
                     return (await ConfirmHandledWrites(bulkFailure, partition, events, writers, (handledContext?.FailedPartitions, false)), null);
@@ -670,7 +672,7 @@ public class ProjectionObserverSubscriber(
                 cause.GetAllMessages(),
                 cause.StackTrace ?? string.Empty);
             var collected = interrupted is null ? (handledContext?.FailedPartitions, false) : (interrupted.FailedPartitions, true);
-            return (await ConfirmHandledWrites(failure, partition, events, writers, collected), null);
+            return (await ConfirmHandledWrites(failure, partition, events, writers, collected, handlingWriter), null);
         }
     }
 
@@ -701,13 +703,15 @@ public class ProjectionObserverSubscriber(
     /// <param name="events">The events of the run.</param>
     /// <param name="writers">The pipelines that made the writes, or null when the caller flushes them itself.</param>
     /// <param name="collected">Failed writes from the throwing event, or from the last returned context whose other partitions have already been reported.</param>
+    /// <param name="interruptedWriter">The pipeline that supplied failures with a throwing step.</param>
     /// <returns>The failure to report.</returns>
     async Task<ObserverSubscriberResult> ConfirmHandledWrites(
         ObserverSubscriberResult result,
         Key partition,
         IEnumerable<AppendedEvent> events,
         List<IProjectionPipeline>? writers,
-        (IEnumerable<SinkFailedPartition>? Failures, bool Interrupted) collected)
+        (IEnumerable<SinkFailedPartition>? Failures, bool Interrupted) collected,
+        IProjectionPipeline? interruptedWriter = null)
     {
         var interruptedWrites = collected.Interrupted ? collected.Failures : null;
         var shouldFlush = writers is { Count: > 0 } && result.HandledAnyEvents;
@@ -719,30 +723,41 @@ public class ProjectionObserverSubscriber(
         if (interruptedWrites is not null)
         {
             // These were drained by the throwing event, not by the previous event or by the flush below.
-            await ReportOtherPartitionFailures(partition, interruptedWrites, continueOnFailure: true);
+            await ReportOtherPartitionFailures(partition, interruptedWrites.Select(failure => (failure, interruptedWriter)), continueOnFailure: true);
         }
 
         var failedWrites = collected.Failures?.Where(_ => Equals(_.EventSourceId.Value, partition.Value)).ToList() ?? [];
+        var drained = new List<(SinkFailedPartition Failure, IProjectionPipeline? Writer)>();
         var isUnknown = false;
-        ObserverSubscriberResult? writeFailure;
         try
         {
             if (shouldFlush)
             {
                 foreach (var writer in writers!)
                 {
-                    failedWrites.AddRange((await writer.FlushBulk()).FailedPartitions);
+                    var flush = await writer.FlushBulk();
+                    drained.AddRange(flush.FailedPartitions.Select(failure => (failure, (IProjectionPipeline?)writer)));
                 }
             }
-
-            writeFailure = await HandleBulkFailures(partition, events, failedWrites);
         }
         catch (Exception ex)
         {
             logger.ConfirmingHandledWritesFailed(ex, _key);
             isUnknown = true;
-            writeFailure = interruptedWrites is null ? null : OwnBulkFailure(partition, events, interruptedWrites.Where(_ => Equals(_.EventSourceId.Value, partition.Value)));
         }
+
+        failedWrites.AddRange(drained.Select(item => item.Failure));
+        try
+        {
+            await ReportOtherPartitionFailures(partition, drained);
+        }
+        catch (Exception ex)
+        {
+            logger.ConfirmingHandledWritesFailed(ex, _key);
+            isUnknown = true;
+        }
+
+        var writeFailure = OwnBulkFailure(partition, events, failedWrites.Where(failure => Equals(failure.EventSourceId.Value, partition.Value)));
 
         if (writeFailure is not null)
         {
@@ -779,24 +794,25 @@ public class ProjectionObserverSubscriber(
         };
     }
 
-    async Task<ObserverSubscriberResult?> HandleBulkFailures(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> failedPartitions)
+    async Task<ObserverSubscriberResult?> HandleBulkFailures(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> failedPartitions, IProjectionPipeline writer)
     {
-        await ReportOtherPartitionFailures(partition, failedPartitions);
+        await ReportOtherPartitionFailures(partition, failedPartitions.Select(failure => (failure, (IProjectionPipeline?)writer)));
         return OwnBulkFailure(partition, events, failedPartitions.Where(_ => Equals(_.EventSourceId.Value, partition.Value)));
     }
 
-    async Task ReportOtherPartitionFailures(Key partition, IEnumerable<SinkFailedPartition> failedPartitions, bool continueOnFailure = false)
+    async Task ReportOtherPartitionFailures(Key partition, IEnumerable<(SinkFailedPartition Failure, IProjectionPipeline? Writer)> failedPartitions, bool continueOnFailure = false)
     {
         IObserver? observer = null;
         // Observer partitions are event source values, not projection keys with array indexers.
-        var otherPartitions = failedPartitions.Where(_ => !Equals(_.EventSourceId.Value, partition.Value)).GroupBy(_ => _.EventSourceId.Value);
-        foreach (var failures in otherPartitions)
+        var otherPartitions = failedPartitions.Where(item => !Equals(item.Failure.EventSourceId.Value, partition.Value)).GroupBy(item => item.Failure.EventSourceId.Value).ToArray();
+        for (var index = 0; index < otherPartitions.Length; index++)
         {
-            var earliest = failures.MinBy(_ => _.EventSequenceNumber.Value)!;
+            var failures = otherPartitions[index];
+            var earliest = failures.Select(item => item.Failure).MinBy(failure => failure.EventSequenceNumber.Value)!;
             var failedPartition = earliest with
             {
                 EventSourceId = new Key(failures.Key, ArrayIndexers.NoIndexers),
-                OutcomeUnknown = failures.Any(_ => _.OutcomeUnknown)
+                OutcomeUnknown = failures.Any(item => item.Failure.OutcomeUnknown)
             };
             try
             {
@@ -808,10 +824,20 @@ public class ProjectionObserverSubscriber(
                     string.Empty,
                     FailureKind.Handling);
             }
-            catch (Exception ex) when (continueOnFailure)
+            catch (Exception ex)
             {
+                ReturnFailedReports(continueOnFailure ? failures : otherPartitions.Skip(index).SelectMany(group => group));
+                if (!continueOnFailure) throw;
                 logger.ReportingCollectedFailureFailed(ex, _key, failedPartition.EventSequenceNumber);
             }
+        }
+    }
+
+    static void ReturnFailedReports(IEnumerable<(SinkFailedPartition Failure, IProjectionPipeline? Writer)> failures)
+    {
+        foreach (var writer in failures.Where(item => item.Writer is not null).GroupBy(item => item.Writer!))
+        {
+            writer.Key.ReturnFailures(writer.Select(item => item.Failure).ToArray());
         }
     }
 

@@ -15,6 +15,8 @@ using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
+using SinkFailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
+
 namespace Cratis.Chronicle.Observation;
 
 /// <summary>
@@ -93,7 +95,7 @@ public class ProjectionReplayHandler(
             }
 
             var failedPartitions = (await pipeline.EndReplay(context)).ToArray();
-            await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
+            await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions, pipeline.ReturnFailures);
             if (failedPartitions.Length > 0)
             {
                 return ICanHandleReplayForObserver.Error.Unknown;
@@ -177,7 +179,7 @@ public class ProjectionReplayHandler(
             }
 
             var failedPartitions = (await binding.Pipeline.EndBulk()).ToArray();
-            await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
+            await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions, binding.Pipeline.ReturnFailures);
             return failedPartitions.Length > 0
                 ? ICanHandleReplayForObserver.Error.Unknown
                 : Result<ICanHandleReplayForObserver.Error>.Success();
@@ -206,20 +208,23 @@ public class ProjectionReplayHandler(
         }
 
         var result = await binding.Pipeline.FlushBulk();
-        await ProjectionBulkFailures.Record(grainFactory, observerDetails, result.FailedPartitions);
+        await ProjectionBulkFailures.Record(grainFactory, observerDetails, result.FailedPartitions, binding.Pipeline.ReturnFailures);
         return result;
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<Storage.Sinks.FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken)
+    public async Task<IEnumerable<SinkFailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken) =>
+        (await DrainBulkFor(observerDetails, cancellationToken)).Failures;
+
+    /// <inheritdoc/>
+    public async Task<(IEnumerable<SinkFailedPartition> Failures, Action<IEnumerable<SinkFailedPartition>>? ReturnFailures)> DrainBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken)
     {
         if (!CanHandle(observerDetails) || !projectionPipelineManager.TryGetFor(observerDetails.Key.EventStore, observerDetails.Key.Namespace, observerDetails.Key.ObserverId, out var binding))
         {
-            return [];
+            return ([], null);
         }
 
-        // Unlike replay finalization, shutdown must retain the sink and must not promote its container.
-        return await binding.Pipeline.EndBulk(cancellationToken);
+        return (await binding.Pipeline.EndBulk(cancellationToken), binding.Pipeline.ReturnFailures);
     }
 
     static bool CanHandle(ObserverDetails observerDetails) => observerDetails.Type == ObserverType.Projection;
