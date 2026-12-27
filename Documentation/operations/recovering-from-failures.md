@@ -102,9 +102,13 @@ No event is skipped in either case.
 
 Once Chronicle could not confirm an exchange, only a replay that succeeds releases the observer. If the next replay fails for another reason, or you remove its job, the observer stays in replay and Chronicle starts another one.
 
-Chronicle keeps the failed job for seven days. If another replay fails in that time, the observer is held again, even if a replay has succeeded in between. Chronicle cannot always tell that the read model in place matches the observer's position, so it waits for a replay that succeeds.
+Chronicle keeps the failed job for seven days. If another replay fails in that time, the observer is held again, even if a replay has succeeded in between. The same can happen after a replay that had no events to handle, if Chronicle could not remove the failed job afterwards. Chronicle cannot always tell that the read model in place matches the observer's position, so it waits for a replay that succeeds.
 
-If a server stops just after the exchange, let the replay job continue before you do anything with it. If you remove the job instead, Chronicle no longer knows that the read models were exchanged, and the observer can continue from its old position and count events twice.
+If a server stops just after the exchange, let the replay job continue before you do anything with it. If you remove the job instead, Chronicle no longer knows that the read models were exchanged, and the observer can continue from its old position and count events twice. If the job cannot continue, replay the observer again instead of removing the job.
+
+If a server stops after the exchange but before the observer has stored its new position, and a later replay fails, the observer can also continue from its old position. Replay it once more to repair the read model.
+
+During a rolling upgrade, a server that still runs an earlier version does not know that an exchange was left unconfirmed. It can release the observer at its old position. If a replay fails during the upgrade, replay the observer when every server runs the new version.
 
 The pauses also hold after a server restart: Chronicle counts the failed replay jobs, which stay stored for seven days. A restart, or a client that connects again, starts one replay at once.
 
