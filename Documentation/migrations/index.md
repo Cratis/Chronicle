@@ -73,7 +73,7 @@ Each addition records its source generation and the content-addressed version of
 
 If a migration throws for one event, the backfill skips that event and continues with later events and sequences. A run with skipped events or unresolved write conflicts ends as `CompletedWithFailures`. For each kind of failure, the step error gives the total and lists the first 100 affected events by event sequence and sequence number.
 
-If storage or the key store is unavailable, or the failure cannot be tied to one event, the scan stops without reporting any skips. If events can still be read but every write is refused, for example because the disk is full, the affected events are reported as skipped. Generations added before the scan stopped remain in place. A failed job does not restart automatically.
+If storage or the key store is unavailable, or the failure cannot be tied to one event, the scan stops without reporting any skips. If events can still be read but storage refuses 100 writes in a row, for example because the disk is full, the scan also stops, and the step error says that the storage refused the writes. Events whose migration throws do not count towards that limit. If storage refuses only some writes, the affected events are reported as skipped. Generations added before the scan stopped remain in place. A failed job does not restart automatically.
 
 Fix the cause, then run `RerunEventTypeGenerationBackfill` on the EventTypes service with the event store, namespace and event type id. Only administrators can run it, and it refuses the System event store.
 

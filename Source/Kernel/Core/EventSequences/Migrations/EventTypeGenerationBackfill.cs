@@ -36,21 +36,21 @@ internal class EventTypeGenerationBackfill(
     IStorageErrorClassifier storageErrors,
     Func<bool, Task> recordScanClosed)
 {
+    /// <summary>The number of refused writes in a row that stops the scan.</summary>
+    internal const int MaximumRefusedWritesInARow = 100;
+
     const int MaximumFailureSamples = 100;
     const string RerunInstruction = "run RerunEventTypeGenerationBackfill for this event type and namespace";
+
+    int _refusedWritesInARow;
 
     /// <summary>Reports why the scan stopped without exposing exception details.</summary>
     /// <param name="logger">The step logger.</param>
     /// <param name="exception">The failure that stopped the scan.</param>
     /// <param name="storageUnavailable">Whether a storage or key store operation failed.</param>
     /// <returns>A failed step result with a safe diagnostic.</returns>
-    internal static JobStepResult ReportStopped(ILogger logger, Exception exception, bool storageUnavailable)
-    {
-        var reason = storageUnavailable ? "storage or the key store failed" : "the failure could not be tied to one event";
-        var exceptionType = exception.GetType().Name;
-        logger.BackfillScanStopped(reason, exceptionType);
-        return JobStepResult.Failed($"Generation backfill stopped because {reason} ({exceptionType}); the scan did not finish and no event is reported as skipped; {RerunInstruction}");
-    }
+    internal static JobStepResult ReportStopped(ILogger logger, Exception exception, bool storageUnavailable) =>
+        ReportStoppedBecause(logger, exception, storageUnavailable ? "storage or the key store failed" : "the failure could not be tied to one event");
 
     /// <summary>
     /// Backfills every event sequence of the namespace, scanning again when a pass finds a new generation.
@@ -75,6 +75,13 @@ internal class EventTypeGenerationBackfill(
         {
             return ReportStopped(logger, exception, storageErrors.IsTransient(exception));
         }
+    }
+
+    static JobStepResult ReportStoppedBecause(ILogger logger, Exception exception, string reason)
+    {
+        var exceptionType = exception.GetType().Name;
+        logger.BackfillScanStopped(reason, exceptionType);
+        return JobStepResult.Failed($"Generation backfill stopped because {reason} ({exceptionType}); the scan did not finish and no event is reported as skipped; {RerunInstruction}");
     }
 
     static string DescribeFailures(
@@ -115,6 +122,7 @@ internal class EventTypeGenerationBackfill(
 
     async Task<JobStepResult> PerformScan(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventTypeId eventTypeId, ILogger logger, CancellationToken cancellationToken)
     {
+        _refusedWritesInARow = 0;
         await recordScanClosed(false);
         var store = storage.GetEventStore(eventStore);
         var definition = await store.EventTypes.GetDefinition(eventTypeId);
@@ -250,6 +258,11 @@ internal class EventTypeGenerationBackfill(
                         return stopped;
                     }
 
+                    if (_refusedWritesInARow >= MaximumRefusedWritesInARow)
+                    {
+                        return ReportStoppedBecause(logger, skippable!, $"the storage refused {_refusedWritesInARow} writes in a row");
+                    }
+
                     conflicted.Remove((id, number));
                     failed[(id, number)] = skippable!.GetType().Name;
                     continue;
@@ -373,7 +386,12 @@ internal class EventTypeGenerationBackfill(
             var provenance = new GenerationProvenance(source, sourceIsAppended, version);
             var additions = content.Where(_ => missing.Contains(_.Key)).Select(_ => new GenerationToAdd(
                 _.Key, _.Value, hashCalculator.Calculate(definition.Id, observed.EventSourceId, _.Value), provenance)).ToArray();
-            if (await sequence.TryAddGenerations(observed, additions))
+
+            // Count the write as refused until the storage answers. A conflict is an answer too.
+            _refusedWritesInARow++;
+            var added = await sequence.TryAddGenerations(observed, additions);
+            _refusedWritesInARow = 0;
+            if (added)
             {
                 return false;
             }
