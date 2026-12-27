@@ -38,7 +38,7 @@ public partial class Sink
 
             if (IsStamped(document, key))
             {
-                return expandoObjectConverter.ToExpandoObject(document, readModel.GetSchemaForLatestGeneration());
+                return ToState(document);
             }
 
             await StampLegacyInstance(filter);

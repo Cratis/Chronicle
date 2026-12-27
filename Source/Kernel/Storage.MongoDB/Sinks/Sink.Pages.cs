@@ -26,9 +26,8 @@ public partial class Sink : ISinkPages
         // A prefetch of its own: the sink's prefetch belongs to the open window, which this read must not touch.
         var found = new Dictionary<BsonValue, BsonDocument>();
         await new SinkPagePrefetch(converter).Prefetch(Collection, keys, (key, document) => found[SinkCacheKey.Identity(converter.ToBsonValue(key))] = document);
-        var schema = readModel.GetSchemaForLatestGeneration();
         return [.. keys.Select(key => found.TryGetValue(SinkCacheKey.Identity(converter.ToBsonValue(key)), out var document)
-            ? expandoObjectConverter.ToExpandoObject(document, schema)
+            ? ToState(document)
             : null)];
     }
 

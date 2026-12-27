@@ -77,6 +77,10 @@ public partial class Sink
     BsonDocument ToReplacement(Key key, ExpandoObject state)
     {
         var replacement = expandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
+        if (replacement.Contains(WellKnownProperties.Claims) && ReservesClaimField)
+        {
+            replacement.Remove(WellKnownProperties.Claims);
+        }
         replacement["_id"] = converter.ToBsonValue(key);
         return replacement;
     }

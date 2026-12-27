@@ -16,6 +16,7 @@ public class and_a_guarded_event_is_redelivered_in_a_bulk_window(MongoDBFixture 
         await _sink.BeginBulk();
         var claim = Claim();
         await _sink.ApplyChangesWithClaim(_key, ChangesetSettingCountTo(2), 10, SinkWriteMode.OnlyWhenAdvancingWatermark, claim);
+        await _sink.FindOrDefault(_key);
         _redelivery = await _sink.ApplyChangesWithClaim(_key, ChangesetSettingCountTo(3), 10, SinkWriteMode.OnlyWhenAdvancingWatermark, claim);
         await _sink.EndBulk();
     }

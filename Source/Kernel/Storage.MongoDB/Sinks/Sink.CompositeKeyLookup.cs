@@ -25,7 +25,7 @@ public partial class Sink
             return documents.Count switch
             {
                 0 => CompositeKeyLookupResult.NotFound,
-                1 => CompositeKeyLookupResult.Found(expandoObjectConverter.ToExpandoObject(documents[0], readModel.GetSchemaForLatestGeneration())),
+                1 => CompositeKeyLookupResult.Found(ToState(documents[0])),
                 _ => CompositeKeyLookupResult.AmbiguousLegacyKey
             };
         });

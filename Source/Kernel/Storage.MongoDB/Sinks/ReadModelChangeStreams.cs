@@ -53,6 +53,10 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
 
     /// <inheritdoc/>
     public IObservable<T> Observe<T>(IMongoDatabase database, string containerName, Func<CancellationToken, Task<T>> read) =>
+        Observe(database, containerName, read, hideClaims: false);
+
+    /// <inheritdoc/>
+    public IObservable<T> Observe<T>(IMongoDatabase database, string containerName, Func<CancellationToken, Task<T>> read, bool hideClaims) =>
         Observable.Create<T>(async (observer, cancellationToken) =>
         {
             // A single slot that is dropped into when already full: changes arriving while a read runs leave one
@@ -62,7 +66,7 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
                 FullMode = BoundedChannelFullMode.DropWrite,
                 SingleReader = true
             });
-            var stream = Join(database, containerName, signals.Writer);
+            var stream = Join(database, containerName, signals.Writer, hideClaims);
             try
             {
                 // Throws the failure the shared stream completes the channel with once it has given up.
@@ -82,6 +86,7 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
     /// Builds the change stream pipeline reporting every change to the named collection.
     /// </summary>
     /// <param name="containerName">The name of the collection to report changes to.</param>
+    /// <param name="hideClaims">Whether to exclude updates confined to claim bookkeeping.</param>
     /// <returns>The <see cref="PipelineDefinition{TInput, TOutput}"/> for a database-level change stream.</returns>
     /// <remarks>
     /// <para>
@@ -103,7 +108,7 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
     /// anyway, so shipping the changed documents across would be wasted.
     /// </para>
     /// </remarks>
-    internal static PipelineDefinition<ChangeStreamDocument<BsonDocument>, BsonDocument> ChangesTo(string containerName) =>
+    internal static PipelineDefinition<ChangeStreamDocument<BsonDocument>, BsonDocument> ChangesTo(string containerName, bool hideClaims = false) =>
         new BsonDocumentStagePipelineDefinition<ChangeStreamDocument<BsonDocument>, BsonDocument>(
         [
             new BsonDocument("$match", new BsonDocument("$or", new BsonArray
@@ -119,8 +124,28 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
                     { "to.coll", containerName }
                 }
             })),
+            .. (hideClaims ? new[] { ExcludeClaimUpdates() } : Array.Empty<BsonDocument>()),
             new BsonDocument("$project", new BsonDocument { { "_id", 1 }, { "operationType", 1 } })
         ]);
+
+    static BsonDocument ExcludeClaimUpdates() => BsonDocument.Parse("""
+        {"$match":{"$expr":{"$not":[{"$and":[
+            {"$eq":["$operationType","update"]},
+            {"$let":{
+                "vars":{"paths":{"$concatArrays":[
+                    {"$map":{"input":{"$objectToArray":{"$ifNull":["$updateDescription.updatedFields",{}]}},"in":"$$this.k"}},
+                    {"$ifNull":["$updateDescription.removedFields",[]]},
+                    {"$map":{"input":{"$ifNull":["$updateDescription.truncatedArrays",[]]},"in":"$$this.field"}}
+                ]}},
+                "in":{"$and":[
+                    {"$gt":[{"$size":"$$paths"},0]},
+                    {"$allElementsTrue":[{"$map":{"input":"$$paths","in":{"$regexMatch":{
+                        "input":{"$ifNull":["$$this",""]},"regex":"^__claims(\\.|$)"
+                    }}}}]}
+                ]}
+            }}
+        ]}]}}}
+        """);
 
     static bool IsTransient(Exception exception) => exception is MongoException or TimeoutException;
 
@@ -142,9 +167,9 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
         }
     }
 
-    ContainerChangeStream Join(IMongoDatabase database, string containerName, ChannelWriter<bool> subscriber)
+    ContainerChangeStream Join(IMongoDatabase database, string containerName, ChannelWriter<bool> subscriber, bool hideClaims)
     {
-        var key = new ContainerKey(database.GetNativeClient(), database.DatabaseNamespace.DatabaseName, containerName);
+        var key = new ContainerKey(database.GetNativeClient(), database.DatabaseNamespace.DatabaseName, containerName, hideClaims);
         lock (_lock)
         {
             // A stream that has given up stays registered until its observers have left, but is not joined.
@@ -184,7 +209,8 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
     /// <param name="Client">The <see cref="IMongoClient"/> the collection is reached through.</param>
     /// <param name="DatabaseName">The name of the database.</param>
     /// <param name="ContainerName">The name of the collection.</param>
-    internal sealed record ContainerKey(IMongoClient Client, string DatabaseName, string ContainerName);
+    /// <param name="HideClaims">Whether updates confined to claim bookkeeping are suppressed.</param>
+    internal sealed record ContainerKey(IMongoClient Client, string DatabaseName, string ContainerName, bool HideClaims);
 
     /// <summary>
     /// The one change stream shared by every observer of a collection.
@@ -322,7 +348,7 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
                     // The stream is open before anyone reads, so a write landing between opening and reading is not
                     // lost. Opening signals every observer, which also re-reads after a reopen anything that happened
                     // while no stream was open.
-                    using var cursor = await database.WatchAsync(ChangesTo(key.ContainerName), cancellationToken: cancellationToken);
+                    using var cursor = await database.WatchAsync(ChangesTo(key.ContainerName, key.HideClaims), cancellationToken: cancellationToken);
                     Opened();
 
                     while (await cursor.MoveNextAsync(cancellationToken))

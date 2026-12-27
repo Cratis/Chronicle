@@ -86,6 +86,10 @@ public sealed partial class FencedSinkWrites(IFenceTokenSource tokens, IFencedBa
         Write(collection, filter, false, options.IsUpsert, update, session => collection.UpdateOneAsync(session, filter, update, options));
 
     /// <inheritdoc/>
+    public async Task<BsonDocument?> FindOneAndUpdate(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, FindOneAndUpdateOptions<BsonDocument> options) =>
+        await Write(collection, filter, false, options.IsUpsert, update, session => collection.FindOneAndUpdateAsync(session, filter, update, options));
+
+    /// <inheritdoc/>
     public Task<UpdateResult> UpdateMany(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options)
     {
         if (!IsInBatch)

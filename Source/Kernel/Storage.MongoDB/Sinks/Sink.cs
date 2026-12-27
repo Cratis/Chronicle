@@ -271,7 +271,7 @@ public partial class Sink(
                 return;
             }
 
-            var state = expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
+            var state = ToState(instance);
             if (_bulkStateCache.TryAdd(cacheKey, state))
             {
                 RecordBulkState(cacheKey, key, state);
@@ -293,7 +293,7 @@ public partial class Sink(
         }
         else if (_isBulkMode && TryAnswerFromBulk(key, out var bulkAnswer))
         {
-            return bulkAnswer;
+            return StripClaimState(bulkAnswer);
         }
 
         var collection = Collection;
@@ -303,7 +303,7 @@ public partial class Sink(
         if (instance != default)
         {
             SeedBulkWatermark(key, instance);
-            return expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
+            return ToState(instance);
         }
 
         return default;
@@ -315,7 +315,7 @@ public partial class Sink(
     {
         var documents = await ReadPrimary(FilterForKey(key), 0);
         var instance = documents.SingleOrDefault();
-        return instance is null ? null : expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
+        return instance is null ? null : ToState(instance);
     });
 
     async Task<T> WithPrimaryRetry<T>(Func<Task<T>> read)
@@ -511,6 +511,7 @@ public partial class Sink(
 
         // Existing conditional updates never insert. GuardedUpsert also admits an absent instance;
         // a duplicate primary key from its guarded filter is a watermark no-op, including in ordered bulk writes.
+        options.Claim?.Reset();
         var guardedPlan = GuardWithWatermark(plan, key, options.Mode, eventSequenceNumber);
         if (guardedPlan is null)
         {
@@ -535,7 +536,11 @@ public partial class Sink(
         try
         {
             return WriteDirectlyInOneBatch(changeset, options)
-                ? await writes.InBatch(() => WriteAfterJoin(key, changeset, eventSequenceNumber, guardedPlan, options))
+                ? await writes.InBatch(() =>
+                {
+                    options.Claim?.Reset();
+                    return WriteAfterJoin(key, changeset, eventSequenceNumber, guardedPlan, options);
+                })
                 : await WriteAfterJoin(key, changeset, eventSequenceNumber, guardedPlan, options);
         }
         catch (MongoWriteException exception) when (options.Mode == SinkWriteMode.GuardedUpsert && IsDuplicateId(exception))
@@ -543,7 +548,7 @@ public partial class Sink(
             EvictBulkState(key);
             return SinkWriteResult.Applied([]);
         }
-        catch (NonIdempotentWriteCannotBeSplit error)
+        catch (NonIdempotentWriteCannotBeSplit error) when (options.Claim is null)
         {
             var partition = options.PartitionOr(key);
             logger.RefusedOversizedChangesetSplit(readModel.Identifier, key.ToString(), partition.ToString(), error.Collection, error.MaxBatchSize, string.Join(", ", error.Operations));
@@ -807,6 +812,10 @@ public partial class Sink(
     async Task UnsetNullParents(UpdateWrite write, SinkWriteOptions options)
     {
         var (_, _, converted, filter, _) = write;
+        if (options.Claim is { } claim)
+        {
+            filter = WithoutClaim(filter, claim.Token);
+        }
 
         // Reads omit BSON nulls, so a missing parent in the initial state can still be
         // present as null in an older document. Unset only that legacy null (not an
@@ -857,6 +866,11 @@ public partial class Sink(
                     UpdateDefinition = Builders<BsonDocument>.Update.Combine(write.Converted.UpdateDefinition, Builders<BsonDocument>.Update.SetOnInsert("_id", converter.ToBsonValue(write.Key)))
                 }
             };
+        }
+
+        if (options.Claim is { } claim)
+        {
+            return ([], await WriteClaim(write, changeset, options, claim));
         }
 
         if (await TryBufferUpdate(write, changeset, options) is { } failures)
@@ -1799,7 +1813,8 @@ public partial class Sink(
             .Observe(
                 collection.Database,
                 containerName,
-                cancellationToken => ReadObservedPage(new(collection, containerName, isPrimary, skip, take, visibility), cancellationToken))
+                cancellationToken => ReadObservedPage(new(collection, containerName, isPrimary, skip, take, visibility), cancellationToken),
+                hideClaims: ReservesClaimField)
             .Where(page => page is not null)
             .Select(page => page!);
     }
@@ -1871,8 +1886,7 @@ public partial class Sink(
             .Limit(request.Take)
             .ToListAsync(cancellationToken);
 
-        var schema = readModel.GetSchemaForLatestGeneration();
-        return documents.Select(document => expandoObjectConverter.ToExpandoObject(document, schema)).ToArray();
+        return documents.Select(ToState).ToArray();
     }
 
     /// <summary>
@@ -2442,6 +2456,11 @@ public partial class Sink(
 
     async Task RemoveChildFromAll(ChildRemovedFromAll childRemoved)
     {
+        if (MongoSinkClaimField.Contains(childRemoved.ChildrenProperty) && ReservesClaimField)
+        {
+            return;
+        }
+
         var (path, arrayFilters, filter) = BuildChildPath(childRemoved.ChildrenProperty.Segments.ToArray());
 
         var identifiedByProperty = childRemoved.IdentifiedByProperty.ToMongoDB();
@@ -2538,13 +2557,13 @@ public partial class Sink(
         public string For(int operationIndex) => ByOperation.TryGetValue(operationIndex, out var reason) ? reason : First;
     }
 
-    sealed record SinkWriteOptions(SinkWriteMode Mode, HashSet<BulkBatch>? DrainedBatches = null, Key? Partition = null, PageOperations? Page = null)
+    sealed record SinkWriteOptions(SinkWriteMode Mode, HashSet<BulkBatch>? DrainedBatches = null, Key? Partition = null, PageOperations? Page = null, ClaimAttempt? Claim = null)
     {
         public bool IsImmediate => DrainedBatches is not null;
 
         public Key PartitionOr(Key key) => Partition ?? key;
 
-        public bool CanBuffer(bool isBulkMode) => isBulkMode && !IsImmediate && Page is null;
+        public bool CanBuffer(bool isBulkMode) => isBulkMode && !IsImmediate && Page is null && Claim is null;
     }
 
     sealed record WritePlan(

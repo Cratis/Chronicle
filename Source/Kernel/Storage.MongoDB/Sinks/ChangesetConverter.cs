@@ -185,17 +185,17 @@ public partial class ChangesetConverter(
                     updates.HasChanges |= ApplyPropertiesChanged(updates, collectionPathsWithChildOperations, wholeCollectionReplacementPaths, propertiesChanged, initialState);
                     break;
 
-                case ChildAdded childAdded:
+                case ChildAdded childAdded when !IsClaimBookkeeping(childAdded.ChildrenProperty):
                     ApplyChildAdded(updates, childAdded);
                     updates.HasChanges = true;
                     break;
 
-                case ChildRemoved childRemoved:
+                case ChildRemoved childRemoved when !IsClaimBookkeeping(childRemoved.ChildrenProperty):
                     ApplyChildRemoved(context.Key, updates, childRemoved);
                     updates.HasChanges = true;
                     break;
 
-                case NestedCleared nestedCleared:
+                case NestedCleared nestedCleared when !IsClaimBookkeeping(nestedCleared.NestedProperty):
                     ApplyNestedCleared(updates, nestedCleared);
                     updates.HasChanges = true;
                     break;
@@ -210,6 +210,9 @@ public partial class ChangesetConverter(
             }
         }
     }
+
+    bool IsClaimBookkeeping(PropertyPath path) =>
+        MongoSinkClaimField.Contains(path) && MongoSinkClaimField.IsReserved(readModel.GetSchemaForLatestGeneration());
 
     void AddLastHandledEventSequenceNumber(UpdateAccumulator updates, EventSequenceNumber eventSequenceNumber)
     {

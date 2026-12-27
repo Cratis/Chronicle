@@ -55,6 +55,17 @@ public interface ISinkWrites
     Task<UpdateResult> UpdateOne(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options);
 
     /// <summary>
+    /// Updates one document and returns the projected result.
+    /// </summary>
+    /// <param name="collection">The collection to write.</param>
+    /// <param name="filter">The filter.</param>
+    /// <param name="update">The update.</param>
+    /// <param name="options">The options.</param>
+    /// <returns>The projected document, or null when no document matched.</returns>
+    Task<BsonDocument?> FindOneAndUpdate(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, FindOneAndUpdateOptions<BsonDocument> options) =>
+        throw new NotSupportedException("This write executor does not support atomic read model claims.");
+
+    /// <summary>
     /// Updates every matching document.
     /// </summary>
     /// <param name="collection">The collection to write.</param>
