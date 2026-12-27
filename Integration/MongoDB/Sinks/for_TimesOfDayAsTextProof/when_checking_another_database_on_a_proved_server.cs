@@ -16,6 +16,7 @@ public class when_checking_another_database_on_a_proved_server(context context) 
         public string OldName;
         public string YoungName;
         public string OrdinaryName;
+        public string ReadModelName;
         public string[] FirstNames;
         public string[] SecondNames;
 
@@ -29,9 +30,11 @@ public class when_checking_another_database_on_a_proved_server(context context) 
             OldName = $"{TimesOfDayAsTextProof.Prefix}{ObjectId.GenerateNewId(DateTime.UtcNow.AddMinutes(-11))}";
             YoungName = $"{TimesOfDayAsTextProof.Prefix}{ObjectId.GenerateNewId()}";
             OrdinaryName = $"{TimesOfDayAsTextProof.Prefix}{ObjectId.GenerateNewId(DateTime.UtcNow.AddMinutes(-11))}";
+            ReadModelName = $"{TimesOfDayAsTextProof.Prefix}{ObjectId.GenerateNewId(DateTime.UtcNow.AddMinutes(-11))}";
             await _second.CreateCollectionAsync(OrdinaryName);
-            await TextTimeContainer.Create(_second, OldName);
-            await TextTimeContainer.Create(_second, YoungName);
+            await TextTimeContainer.Create(_second, ReadModelName);
+            await TextTimeContainer.Create(_second, OldName, TimesOfDayAsTextProof.Validator);
+            await TextTimeContainer.Create(_second, YoungName, TimesOfDayAsTextProof.Validator);
         }
 
         async Task Because()
@@ -59,5 +62,6 @@ public class when_checking_another_database_on_a_proved_server(context context) 
     [Fact] void should_finish_the_server_check_and_remove_its_temporary_collection() => Context.FirstNames.ShouldBeEmpty();
     [Fact] void should_remove_the_old_leftover_even_on_a_proved_server() => Context.SecondNames.ShouldNotContain(Context.OldName);
     [Fact] void should_leave_a_regular_collection_with_a_matching_name() => Context.SecondNames.ShouldContain(Context.OrdinaryName);
+    [Fact] void should_leave_a_read_model_with_times_as_text_and_a_matching_name() => Context.SecondNames.ShouldContain(Context.ReadModelName);
     [Fact] void should_leave_a_young_collection_for_its_owner() => Context.SecondNames.ShouldContain(Context.YoungName);
 }

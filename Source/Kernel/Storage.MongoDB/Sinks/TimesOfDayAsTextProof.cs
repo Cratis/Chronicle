@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
-using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -23,6 +22,7 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
     /// </summary>
     internal const string Prefix = WellKnownCollectionNames.CapabilityProbePrefix + "text_";
 
+    const string ProofField = "__cratis_times_of_day_proof";
     const int Unauthorized = 13;
     const int ValidationFailed = 121;
     const string Earlier = "08:30:00.0000001";
@@ -40,6 +40,17 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
         : this(Sweep, Prove)
     {
     }
+
+    /// <summary>
+    /// Gets the validator of a proof container: the one of a text time container with a condition no read model container has.
+    /// </summary>
+    /// <remarks>
+    /// A read model can have any container name, also one that looks like a proof container. The sweep drops only what has
+    /// this validator, so it can never drop a read model.
+    /// </remarks>
+    internal static BsonDocument Validator => new(
+        "$and",
+        new BsonArray(TextTimeContainer.Validator["$and"].AsBsonArray) { new BsonDocument(ProofField, new BsonDocument("$exists", false)) });
 
     /// <summary>
     /// Ensures the database has been swept and its server has been proved.
@@ -94,16 +105,12 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
         using var admission = database.Admit();
         try
         {
-            await TextTimeContainer.Create(database, name, cancellationToken);
+            await TextTimeContainer.Create(database, name, Validator, cancellationToken);
             step = "write text with the reserved index hint and validation bypass";
             var collection = database.GetCollection<BsonDocument>(name);
             foreach (var time in new[] { Later, Earlier, "09:00:00.0000000" })
             {
-                await collection.UpdateOneAsync(
-                    new BsonDocument("_id", time),
-                    new BsonDocument("$set", new BsonDocument("at", time)),
-                    new UpdateOptions { IsUpsert = true, Hint = TextTimeContainer.IndexName, BypassDocumentValidation = true },
-                    cancellationToken);
+                await Write(collection, time, cancellationToken);
             }
 
             step = "refuse a date write without the validation bypass";
@@ -122,6 +129,17 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
             step = "rename the container in the same database";
             await database.RenameCollectionAsync(name, promoted, cancellationToken: cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            step = "refuse a hinted write to a container that does not exist";
+            try
+            {
+                await Write(collection, Later, cancellationToken);
+                throw Refusal(database, step);
+            }
+            catch (Exception exception) when (TimeFormatRefusal.IsMissingHint(exception))
+            {
+                // The rename took the container away; the write may not create one without the validator.
+            }
+
             step = "read the same indexed range after promotion";
             await CheckRange(database.GetCollection<BsonDocument>(promoted), cancellationToken);
             completed = true;
@@ -145,6 +163,13 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
             }
         }
     }
+
+    static Task Write(IMongoCollection<BsonDocument> collection, string time, CancellationToken cancellationToken) =>
+        collection.UpdateOneAsync(
+            new BsonDocument("_id", time),
+            new BsonDocument("$set", new BsonDocument("at", time)),
+            new UpdateOptions { IsUpsert = true, Hint = TextTimeContainer.IndexName, BypassDocumentValidation = true },
+            cancellationToken);
 
     static async Task CheckRange(IMongoCollection<BsonDocument> collection, CancellationToken cancellationToken)
     {
@@ -171,7 +196,7 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
                 {
                     var name = listed["name"].AsString;
                     if (name.StartsWith(Prefix, StringComparison.Ordinal) && ObjectId.TryParse(name[Prefix.Length..], out var id) &&
-                        id.CreationTime < cutoff && TextTimeContainer.FormatOf(listed) == TimeOfDayFormat.Text)
+                        id.CreationTime < cutoff && IsProofContainer(listed))
                     {
                         await database.DropCollectionAsync(name, cancellationToken);
                     }
@@ -183,6 +208,11 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
             throw Refusal(database, "sweep abandoned proof containers", exception);
         }
     }
+
+    static bool IsProofContainer(BsonDocument listed) =>
+        listed.TryGetValue("options", out var options) &&
+        options.AsBsonDocument.TryGetValue("validator", out var validator) &&
+        validator == Validator;
 
     static bool IsServerFailure(Exception exception) => exception is MongoException or TimeoutException or NotSupportedException;
 
