@@ -79,6 +79,8 @@ public class and_the_deferral_write_is_in_flight_while_a_handover_lands : given.
             // The round has stamped its request and is waiting for its job to start: preparation is under way.
             await _catchUpStarted.Task.WaitAsync(_timeout, TimeProvider.System);
 
+            // The first write stores the discard notice itself. The one to hold is the write of P's repair.
+            _write.PassBeforeBlocking = 1;
             _write.Block = true;
             var discard = _observer.LiveDeliveriesDiscarded([new DiscardedLiveDelivery("P", 5UL, 5UL), new DiscardedLiveDelivery("Q", 7UL, 7UL)]);
             await _write.Writing.Task.WaitAsync(_timeout, TimeProvider.System);

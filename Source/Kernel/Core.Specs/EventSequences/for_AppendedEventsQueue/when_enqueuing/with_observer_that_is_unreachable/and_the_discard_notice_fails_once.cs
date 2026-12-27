@@ -24,7 +24,7 @@ public class and_the_discard_notice_fails_once : given.an_unreachable_observer
 
     async Task Because()
     {
-        await DispatchFirstEvent();
+        await _queue.SpillMatchingToCatchup([_firstEvent]);
         await _clock.AdvanceNextDelay();
         _discarded = await _received.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System);
     }

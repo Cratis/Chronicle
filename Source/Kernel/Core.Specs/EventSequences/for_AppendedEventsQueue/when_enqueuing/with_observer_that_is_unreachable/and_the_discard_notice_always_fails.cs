@@ -19,7 +19,7 @@ public class and_the_discard_notice_always_fails : given.an_unreachable_observer
 
     async Task Because()
     {
-        await DispatchFirstEvent();
+        await _queue.SpillMatchingToCatchup([_firstEvent]);
         _delays = [await _clock.AdvanceNextDelay(), await _clock.AdvanceNextDelay(), await _clock.AdvanceNextDelay()];
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (!_recordedLogs.StructuredMessages(LogLevel.Warning, WarningName).Any())

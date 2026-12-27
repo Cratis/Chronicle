@@ -22,6 +22,12 @@ public class blockable_observer_state_write : IStorage<ObserverState>, IStorageS
     public string Etag => string.Empty;
     public bool RecordExists { get; private set; }
     public bool Block { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many writes pass before <see cref="Block"/> holds one.
+    /// </summary>
+    public int PassBeforeBlocking { get; set; }
+
     public int Completed { get; private set; }
 
     /// <summary>
@@ -46,7 +52,11 @@ public class blockable_observer_state_write : IStorage<ObserverState>, IStorageS
 
     public async Task WriteStateAsync()
     {
-        if (Block)
+        if (Block && PassBeforeBlocking > 0)
+        {
+            PassBeforeBlocking--;
+        }
+        else if (Block)
         {
             Writing.TrySetResult();
             await Release.Task;
