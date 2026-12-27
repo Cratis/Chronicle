@@ -25,18 +25,6 @@ internal static partial class DiscoveryLogMessages
     [LoggerMessage(LogLevel.Warning, "Identity drift check skipped for event store '{EventStore}' namespace '{Namespace}'; registration will continue")]
     internal static partial void IdentityDriftCheckSkipped(this ILogger logger, Exception exception, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
-    [LoggerMessage(LogLevel.Warning, "Declared reactor rename '{PreviousId}' -> '{CurrentId}' in event store '{EventStore}' namespace '{Namespace}'. {Details} Catch-up is ordinary observation and can repeat side effects; [OnceOnly] does not prevent this. Pin [Reactor(\"{PreviousId}\")] to keep its position")]
-    internal static partial void ReactorDeclaredRenamed(this ILogger logger, string previousId, string currentId, EventStoreName eventStore, EventStoreNamespaceName @namespace, string details);
-
-    [LoggerMessage(LogLevel.Information, "Declared reducer rename '{PreviousId}' -> '{CurrentId}' in event store '{EventStore}' namespace '{Namespace}'. {Details} The read model is rebuilt")]
-    internal static partial void ReducerDeclaredRenamed(this ILogger logger, string previousId, string currentId, EventStoreName eventStore, EventStoreNamespaceName @namespace, string details);
-
-    [LoggerMessage(LogLevel.Debug, "Could not confirm subscription for former observer '{ObserverId}'; retaining the declared rename with unknown subscription")]
-    internal static partial void DeclaredRenameConfirmationFailed(this ILogger logger, Exception exception, string observerId);
-
-    [LoggerMessage(LogLevel.Warning, "The identity drift check could not confirm all former observer subscriptions within the time limit for event store '{EventStore}' namespace '{Namespace}'")]
-    internal static partial void DeclaredRenameConfirmationTimedOut(this ILogger logger, EventStoreName eventStore, EventStoreNamespaceName @namespace);
-
     [LoggerMessage(LogLevel.Debug, "Could not confirm subscription for observer '{ObserverId}'; omitting the identity drift candidate")]
     internal static partial void IdentityDriftConfirmationFailed(this ILogger logger, Exception exception, string observerId);
 
