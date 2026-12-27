@@ -170,6 +170,7 @@ public partial class AppendedEventsQueue
             }
         }
 
+        _catchupCancellationToken.ThrowIfCancellationRequested();
         return null;
     }
 
