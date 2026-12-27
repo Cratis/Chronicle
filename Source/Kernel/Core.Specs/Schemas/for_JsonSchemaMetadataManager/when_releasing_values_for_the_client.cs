@@ -32,7 +32,7 @@ public class when_releasing_values_for_the_client : Specification
     [InlineData(typeof(Point), null, "{\"type\":\"Point\",\"coordinates\":[1,2]}", "null")]
     [InlineData(typeof(LineString), null, "{\"type\":\"LineString\",\"coordinates\":[[1,2],[3,4]]}", "null")]
     [InlineData(typeof(Polygon), null, "{\"type\":\"Polygon\",\"coordinates\":[[[1,2],[3,4],[5,6],[1,2]]]}", "null")]
-    [InlineData(typeof(byte[]), null, "\"AQI=\"", "\"\"", "null")]
+    [InlineData(typeof(byte[]), null, "\"AQI=\"", "\"\"", "\"\"")]
     [InlineData(typeof(string), null, "\"unchanged\"", "\"\"", "\"\"")]
     [InlineData(typeof(int), typeof(int?), "42", "0")]
     [InlineData(typeof(bool), typeof(bool?), "true", "false")]
@@ -63,17 +63,16 @@ public class when_releasing_values_for_the_client : Specification
         var model = modelDefinition.MakeGenericType(valueType);
         var schema = SchemaFor(model);
         Mark(schema.Properties["value"]);
-        Mark(schema.Properties["items"].ActualTypeSchema.Item);
+        Mark(schema.Properties["items"].ActualTypeSchema.Item!);
         Mark(schema.Properties["nested"].ActualTypeSchema.Properties["value"]);
-        var protection = new given.SubjectProtection();
-        var payload = JsonNode.Parse($$"""{"value":{{original}},"items":[{{original}}],"nested":{"value":{{original}}}}""").AsObject();
-        var stored = await protection.Manager.Apply("store", "tenant", schema, "subject", payload);
-        var live = await protection.Manager.Release("store", "tenant", schema, "subject", stored);
-        await protection.Erase("store", "tenant", "subject");
-        var released = await protection.Manager.Release("store", "tenant", schema, "subject", stored);
+        var fixture = new given.ClientReleaseFixture(schema);
+        var payload = JsonNode.Parse($$"""{"value":{{original}},"items":[{{original}}],"nested":{"value":{{original}}}}""")!.AsObject();
+        var live = await fixture.Store(payload, "live", 1, erased: false);
+        var erasedEvent = await fixture.Store(payload, "erased", 2, erased: true);
+        var page = (await fixture.ReadForClient(options, live, erasedEvent)).ToArray();
 
-        Read(live.ToJsonString()).ShouldEqual(Read(payload.ToJsonString()));
-        Read(released.ToJsonString()).ShouldEqual(Read($$"""{"value":{{erased}},"items":[{{erased}}],"nested":{"value":{{erased}}}}"""));
+        Read(page[0].Content).ShouldEqual(Read(payload.ToJsonString()));
+        Read(page[1].Content).ShouldEqual(Read($$"""{"value":{{erased}},"items":[{{erased}}],"nested":{"value":{{erased}}}}"""));
 
         string Read(string json) => JsonSerializer.Serialize(JsonSerializer.Deserialize(json, model, options), model, options);
     }

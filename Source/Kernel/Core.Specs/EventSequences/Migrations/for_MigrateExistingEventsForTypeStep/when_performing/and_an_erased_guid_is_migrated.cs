@@ -18,7 +18,7 @@ public class and_an_erased_guid_is_migrated : given.protected_events
 
     async Task Because() => await Perform();
 
-    [Fact] void should_give_the_migration_a_readable_guid() => _migrationInputs[0].ShouldEqual(Guid.Empty.ToString());
+    [Fact] void should_give_the_migration_the_unchanged_marker() => _migrationInputs[0].ShouldEqual(string.Empty);
     [Fact] void should_store_the_erased_marker_in_the_new_generation() => Target(1)["renamed"]!.GetValue<string>().ShouldEqual(string.Empty);
     [Fact] async Task should_not_create_a_key() => (await _keys.TryGetFor(Store, Namespace, "erased-owner")).ShouldBeNull();
 }
