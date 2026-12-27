@@ -181,7 +181,7 @@ public partial class Observer
             }
 
             // Use the same guarded failure-write path as missed-delivery repair.
-            await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, deferQuarantine: true);
+            await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, deferQuarantine: false);
 
             // A replay can call back through its subscriber. Its start must not hold the conclusion open.
             if (_pendingPartitionReplays.ContainsKey(partition))
