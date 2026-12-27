@@ -89,9 +89,14 @@ public partial class SaveChanges
 
         if (!changeset.HasChanges) return true;
         if (ChildJoinProtection is { } writeProtection) await writeProtection.Protect.Perform(projection, parentContext);
-        var saved = await SaveMainChanges(projection, parentContext, []);
-        foreach (var failure in parentContext.FailedPartitions) context.AddFailedPartition(failure);
-        return saved;
+        try
+        {
+            return await SaveMainChanges(projection, parentContext, []);
+        }
+        finally
+        {
+            foreach (var failure in parentContext.FailedPartitions) context.AddFailedPartition(failure);
+        }
     }
 
     /// <summary>

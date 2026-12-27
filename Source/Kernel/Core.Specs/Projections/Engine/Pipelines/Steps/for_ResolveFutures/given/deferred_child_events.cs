@@ -51,6 +51,9 @@ public class deferred_child_events : Specification
 
     protected virtual PropertyExpression ChildKey => "id";
 
+    protected virtual IReadOnlyDictionary<PropertyPath, string> ChildAddedProperties =>
+        new Dictionary<PropertyPath, string> { ["name"] = "name", ["email"] = "email" };
+
     protected virtual FromEveryDefinition RootEveryEvent => new(new Dictionary<PropertyPath, string>(), false);
 
     async Task Establish()
@@ -103,7 +106,7 @@ public class deferred_child_events : Specification
             {"type":"object","properties":{
               "id":{"type":"string"},"name":{"type":"string"},"count":{"type":"integer","format":"int64"},
               "children":{"type":"array","items":{"type":"object","properties":{
-                "id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"}
+                "id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"},"amount":{"type":"number","format":"decimal"}
               }}},
               "items":{"type":"array","items":{"type":"object","properties":{
                 "id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"}
@@ -178,7 +181,7 @@ public class deferred_child_events : Specification
             (PropertyPath)"id",
             new Dictionary<EventType, FromDefinition>
             {
-                [_childAdded] = new(new Dictionary<PropertyPath, string> { ["name"] = "name", ["email"] = "email" }, ChildKey, WellKnownExpressions.EventSourceId),
+                [_childAdded] = new(ChildAddedProperties, ChildKey, WellKnownExpressions.EventSourceId),
                 [_emailChanged] = new(new Dictionary<PropertyPath, string> { ["email"] = "email" }, ChildKey, WellKnownExpressions.EventSourceId)
             },
             new Dictionary<EventType, JoinDefinition>(),
