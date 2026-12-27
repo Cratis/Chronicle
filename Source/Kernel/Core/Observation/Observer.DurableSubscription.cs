@@ -48,6 +48,28 @@ public partial class Observer
     /// </remarks>
     bool HoldsLatestSubscription => _durableSubscriptionLifecycleId == Guid.Empty || _durableSubscriptionLifecycleId == _alertLifecycleId;
 
+    static ObserverDurableSubscription? WithoutDepartedClient(ObserverDurableSubscription? record, ConnectionId connectionId)
+    {
+        if (record is null)
+        {
+            return null;
+        }
+
+        var connection = connectionId.Value;
+        if (record.Targets.Any(target => target.ConnectionId == connection))
+        {
+            record = record with { Targets = [.. record.Targets.Where(target => target.ConnectionId != connection)] };
+        }
+
+        if (record.Standbys is { } standbys && standbys.Any(standby => standby.ConnectionId == connection))
+        {
+            var remaining = standbys.Where(standby => standby.ConnectionId != connection).ToArray();
+            record = record with { Standbys = remaining.Length == 0 ? null : remaining };
+        }
+
+        return record;
+    }
+
     /// <summary>
     /// Gets the durable subscription the next state write persists, as decision 0034 point 1 describes it.
     /// </summary>
@@ -84,28 +106,6 @@ public partial class Observer
             default:
                 return _preservedSubscriptionAfterDeparture ?? State.DurableSubscription;
         }
-    }
-
-    static ObserverDurableSubscription? WithoutDepartedClient(ObserverDurableSubscription? record, ConnectionId connectionId)
-    {
-        if (record is null)
-        {
-            return null;
-        }
-
-        var connection = connectionId.Value;
-        if (record.Targets.Any(target => target.ConnectionId == connection))
-        {
-            record = record with { Targets = [.. record.Targets.Where(target => target.ConnectionId != connection)] };
-        }
-
-        if (record.Standbys is { } standbys && standbys.Any(standby => standby.ConnectionId == connection))
-        {
-            var remaining = standbys.Where(standby => standby.ConnectionId != connection).ToArray();
-            record = record with { Standbys = remaining.Length == 0 ? null : remaining };
-        }
-
-        return record;
     }
 
     async Task PersistClientDeparture(ConnectionId connectionId)
