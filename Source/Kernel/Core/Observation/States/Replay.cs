@@ -95,6 +95,11 @@ public class Replay(
             StartRefusal = refusal;
             return state;
         }
+        catch
+        {
+            (StateMachine as Observer)?.ReplayStartFailed();
+            throw;
+        }
 
         await RemoveHandledCounts(state.Identifier);
 

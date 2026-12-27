@@ -342,11 +342,11 @@ public partial class Observer
         if (!stored && CanSettleCatchUpSkips()) throw new SkippedPartitionRecoveryNotStored(partition, _observerKey);
     }
 
-    bool CanSettleCatchUpSkips() => IsObserverLive() && KeyOwnsDefinition && !_isFastForwarding && !IsObserverReplaying();
+    bool CanSettleCatchUpSkips() => IsObserverLive() && KeyOwnsDefinition && !_isFastForwarding && !IsOwnedByObserverReplay();
 
     bool CatchUpSkipHasOwner(Key partition, bool releasedOwnClaim) =>
         Failures.IsFailed(partition) || State.CatchingUpPartitions.Contains(partition) || (!releasedOwnClaim && HasPartitionCatchUpClaim(partition)) ||
-        State.RunningState == ObserverRunningState.Replaying || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
+        IsOwnedByObserverReplay() || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
     readonly record struct CatchUpSkip(EventSequenceNumber? Reach, bool HandedOut, EventSequenceNumber? Start = null);
 

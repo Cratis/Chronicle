@@ -72,6 +72,39 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
     }
 
     [Fact]
+    public async Task should_deliver_the_unhandled_event_and_become_active_after_a_replay_failed_to_start()
+    {
+        _jobsManager.Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>())
+            .Returns(Task.FromException<Result<JobId, StartJobError>>(new InvalidOperationException("Starting the replay job failed")));
+        _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(Incomplete(new IncompletePartition(partition, 10UL, 10UL)));
+        var error = await Cratis.Specifications.Catch.Exception(_observer.Replay);
+        error.ShouldNotBeNull();
+
+        await _observer.CaughtUp(_job, 12UL, EventSequenceNumber.Unavailable);
+        await RunStartedCatchUps();
+
+        _receivedByHealthyClient.ShouldEqual(new EventSequenceNumber[] { 11UL });
+        _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
+    }
+
+    [Fact]
+    public async Task should_leave_the_incomplete_partition_to_a_replay_that_is_starting()
+    {
+        var start = new TaskCompletionSource<Result<JobId, StartJobError>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _jobsManager.Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>()).Returns(start.Task);
+        _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(Incomplete(new IncompletePartition(partition, 10UL, 10UL)));
+        var replaying = _observer.Replay();
+
+        var concluding = _observer.CaughtUp(_job, 12UL, EventSequenceNumber.Unavailable);
+        start.SetResult(Result<JobId, StartJobError>.Success(JobId.New()));
+        await replaying;
+        await concluding;
+
+        StartedRequests<CatchUpObserverPartitionRequest>().ShouldBeEmpty();
+        _stateStorage.State.NextEventSequenceNumber.ShouldEqual(new EventSequenceNumber(10));
+    }
+
+    [Fact]
     public async Task should_leave_the_cursor_unchanged_and_allow_a_retry_after_a_read_error()
     {
         _jobStorage.Read<JobStateWithLastHandledEvent>(_job).Returns(_ =>

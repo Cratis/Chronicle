@@ -927,6 +927,7 @@ public partial class Observer(
             _alertMutationLock.Release();
         }
 
+        _replayStartInFlight = state is Replay;
         BeginTransitionHook();
     }
 
@@ -934,6 +935,7 @@ public partial class Observer(
     protected override async Task OnAfterEnteringState(IState<ObserverState> state)
     {
         _stateTransitionInProgress = false;
+        _replayStartInFlight = false;
         KeepWhatWasRecordedDuringTransitionHook();
         PublishRunningStateGauge();
         await RecoverSubscriptionAfterLeaving();

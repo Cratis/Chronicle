@@ -665,7 +665,7 @@ public partial class Observer
     }
 
     bool CatchUpConclusionSuperseded(JobId jobId, int registrationVersion) =>
-        IsCatchUpEnded() || IsObserverReplaying() || registrationVersion != _catchUpRegistrationVersion ||
+        IsCatchUpEnded() || IsOwnedByObserverReplay() || registrationVersion != _catchUpRegistrationVersion ||
         (_registeredCatchUpJob != JobId.NotSet && _registeredCatchUpJob != jobId) ||
         IgnoresStaleRelease(ClaimHolderKind.ObserverCatchUp, null, null, jobId);
 
