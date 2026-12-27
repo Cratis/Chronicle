@@ -2,9 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
-using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Observation.States;
-using Cratis.Chronicle.Storage;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -29,6 +28,9 @@ public partial class ReplayObserver
         Held = 3,
         Replaced = 4
     }
+
+    static bool MayTryAgain(int attempt, long started) =>
+        attempt < MaximumFinalizationAttempts && Stopwatch.GetElapsedTime(started) < _finalizationBudget;
 
     async Task<ReplayEnding> EndCompletedReplay(bool promote)
     {
@@ -133,9 +135,6 @@ public partial class ReplayObserver
             await Task.Delay(NotificationRetryDelay / 4);
         }
     }
-
-    static bool MayTryAgain(int attempt, long started) =>
-        attempt < MaximumFinalizationAttempts && Stopwatch.GetElapsedTime(started) < _finalizationBudget;
 
     async Task RecommendReplay()
     {
