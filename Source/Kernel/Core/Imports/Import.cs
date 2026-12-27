@@ -93,7 +93,6 @@ public class Import(
             }
 
             // Completion took its counts from staging, so keep a counted chunk for validation or commit.
-
             if (record.State is ImportState.Validating or ImportState.Committing && summary.ChunkIndex < record.ExpectedChunks) return true;
         }
 

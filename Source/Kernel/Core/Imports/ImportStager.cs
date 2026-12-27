@@ -43,7 +43,7 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
             if (result.TryGetValue(out var outcome)) return outcome;
         }
 
-        return ImportChunkStagingResult.Refused(chunkIndex, $"Import '{key.ImportId}' changed while staging chunk {chunkIndex}. Send the chunk again.");
+        return ImportReplaced(key, chunkIndex);
     }
 
     async Task<Option<ImportChunkStagingResult>> TryStage(
@@ -86,14 +86,14 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
 
         var kept = await import.ChunkStaged(chunk.ToSummary());
         var current = await import.Get();
-        if (!kept)
+        if (current is not null && current.Created != accepts.Record!.Created)
         {
-            return ImportChunkStagingResult.Refused(chunkIndex, $"Import '{key.ImportId}' is {current?.State} and accepts no more chunks.");
+            return kept ? Option<ImportChunkStagingResult>.None() : ImportReplaced(key, chunkIndex);
         }
 
-        return current?.Created == accepts.Record!.Created
-            ? new Option<ImportChunkStagingResult>(ImportChunkStagingResult.From(chunk, false))
-            : Option<ImportChunkStagingResult>.None();
+        return kept && current is not null && AcceptsOrCounted(current, chunkIndex)
+            ? ImportChunkStagingResult.From(chunk, false)
+            : NoMoreChunks(key, chunkIndex, current);
     }
 
     async Task<Result<StagedImportChunk, string>> PrepareChunk(
@@ -142,10 +142,9 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
     {
         // The storage read must be bracketed by observations of the same import. The second observation also
         // determines whether staging is still open or completion counted this chunk before closing it.
-
         if (after is not null && after.Created != before?.Created) return Option<ImportChunkStagingResult>.None();
         if (chunk is null) return ConflictingChunk(chunkIndex);
-        if (after is null || !AcceptsResend(after, chunkIndex))
+        if (after is null || !AcceptsOrCounted(after, chunkIndex))
         {
             return NoMoreChunks(key, chunkIndex, after);
         }
@@ -153,7 +152,7 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         return AlreadyStaged(chunk, firstEventIndex, events);
     }
 
-    static bool AcceptsResend(ImportRecord record, int chunkIndex) =>
+    static bool AcceptsOrCounted(ImportRecord record, int chunkIndex) =>
         record.State.AcceptsChunks() ||
         (record.State is ImportState.Validating or ImportState.Committing or ImportState.Completed && chunkIndex < record.ExpectedChunks);
 
@@ -161,6 +160,9 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         ImportChunkStagingResult.Refused(
             chunkIndex,
             record is null ? $"Import '{key.ImportId}' does not exist." : $"Import '{key.ImportId}' is {record.State} and accepts no more chunks.");
+
+    static ImportChunkStagingResult ImportReplaced(ImportKey key, int chunkIndex) =>
+        ImportChunkStagingResult.Refused(chunkIndex, $"Import '{key.ImportId}' was begun again while chunk {chunkIndex} was staged. Send the chunk again.");
 
     static ImportChunkStagingResult AlreadyStaged(StagedImportChunk staged, long firstEventIndex, int events) =>
         staged.ToSummary().Matches(firstEventIndex, events)
