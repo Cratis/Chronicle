@@ -13,7 +13,9 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// </content>
 public partial class Sink
 {
-    // Npgsql reads both PostgreSQL infinity values as unspecified, even from timestamptz columns.
+    /// <summary>
+    /// Npgsql reads both PostgreSQL infinity values as unspecified, even from timestamptz columns.
+    /// </summary>
     static DateTime NormalizeInfiniteKey(DateTime key) =>
         key == DateTime.MinValue || key == DateTime.MaxValue ? DateTime.SpecifyKind(key, DateTimeKind.Utc) : key;
 
