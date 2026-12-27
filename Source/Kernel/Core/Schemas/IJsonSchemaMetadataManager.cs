@@ -76,7 +76,8 @@ public interface IJsonSchemaMetadataManager
     Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json);
 
     /// <summary>
-    /// Releases content leniently and reports where unavailable protected values were blanked.
+    /// Releases content for indexing and reports where erased, missing-key or unreadable values were blanked.
+    /// Key store failures propagate rather than being reported as blanked paths.
     /// </summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="eventStoreNamespace">The namespace.</param>
