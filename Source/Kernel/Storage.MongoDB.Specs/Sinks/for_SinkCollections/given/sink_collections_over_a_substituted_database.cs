@@ -78,8 +78,12 @@ public class sink_collections_over_a_substituted_database : Specification
         _collections = new SinkCollections(readModel, _database) { RequestedFormat = Requested };
     }
 
-    static string NameIn(FilterDefinition<BsonDocument> filter) =>
-        filter.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry))["name"].AsString;
+    static string NameIn(FilterDefinition<BsonDocument> filter)
+    {
+        // The state of the read model is asked for together with the name of a promotion, which never runs here.
+        var name = filter.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry))["name"];
+        return name is BsonDocument names ? names["$in"][0].AsString : name.AsString;
+    }
 
     static IAsyncCursor<T> CursorOf<T>(params T[] items)
     {

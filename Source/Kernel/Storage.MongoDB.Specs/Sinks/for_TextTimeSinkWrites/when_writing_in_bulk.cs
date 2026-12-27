@@ -13,6 +13,7 @@ public class when_writing_in_bulk : given.a_text_time_container_collection
     UpdateManyModel<BsonDocument> _many;
     ReplaceOneModel<BsonDocument> _replace;
     DeleteOneModel<BsonDocument> _delete;
+    DeleteManyModel<BsonDocument> _deleteMany;
     WriteModel<BsonDocument>[] _requests;
     readonly List<WriteModel<BsonDocument>[]> _attempts = [];
     readonly List<bool?> _bypass = [];
@@ -24,7 +25,8 @@ public class when_writing_in_bulk : given.a_text_time_container_collection
         _many = new(filter, Update);
         _replace = new(filter, new BsonDocument("_id", "one"));
         _delete = new(filter);
-        _requests = [_guarded, _many, _replace, _delete];
+        _deleteMany = new(filter);
+        _requests = [_guarded, _many, _replace, _delete, _deleteMany];
         _collection.BulkWriteAsync(Arg.Any<IEnumerable<WriteModel<BsonDocument>>>(), Arg.Any<BulkWriteOptions>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -40,6 +42,6 @@ public class when_writing_in_bulk : given.a_text_time_container_collection
 
     [Fact] void should_send_the_given_models() => _attempts[0].SequenceEqual(_requests, ReferenceEqualityComparer.Instance).ShouldBeTrue();
     [Fact] void should_continue_past_the_rejected_guarded_upsert() => _attempts[1].SequenceEqual(_requests.Skip(1), ReferenceEqualityComparer.Instance).ShouldBeTrue();
-    [Fact] void should_hint_every_update() => new[] { _guarded.Hint, _many.Hint, _replace.Hint }.All(hint => hint.AsString == TextTimeContainer.IndexName).ShouldBeTrue();
+    [Fact] void should_hint_every_write() => new[] { _guarded.Hint, _many.Hint, _replace.Hint, _delete.Hint, _deleteMany.Hint }.All(hint => hint == TextTimeContainer.IndexName).ShouldBeTrue();
     [Fact] void should_bypass_the_validator() => _bypass.All(bypass => bypass == true).ShouldBeTrue();
 }

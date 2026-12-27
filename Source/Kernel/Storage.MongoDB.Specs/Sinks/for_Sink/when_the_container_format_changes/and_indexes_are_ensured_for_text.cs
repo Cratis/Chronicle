@@ -33,8 +33,8 @@ public class and_indexes_are_ensured_for_text : given.a_sink_choosing_its_time_m
 
     Task Because() => _sink.EnsureIndexes();
 
-    [Fact] void should_create_the_container_index_first() => _created[0].ShouldEqual(TextTimeContainer.IndexName);
-    [Fact] void should_create_other_declared_indexes_under_reserved_names() => _created.Skip(1).All(_ => _.StartsWith($"{TextTimeContainer.IndexName}_", StringComparison.Ordinal)).ShouldBeTrue();
-    [Fact] void should_not_create_an_index_on_the_key_of_the_ordinary_one() => _created.Count.ShouldEqual(2);
-    [Fact] void should_warn_about_the_ordinary_index() => _logger.Warnings.Count().ShouldEqual(1);
+    [Fact] void should_leave_the_container_index_to_the_creation_of_the_container() => _created.ShouldNotContain(TextTimeContainer.IndexName);
+    [Fact] void should_create_the_missing_declared_index_under_its_ordinary_name() => _created.Exists(name => name.StartsWith("chronicle_ix_", StringComparison.Ordinal)).ShouldBeTrue();
+    [Fact] void should_use_the_index_the_user_made() => _created.Count.ShouldEqual(1);
+    [Fact] void should_not_warn() => _logger.Warnings.ShouldBeEmpty();
 }

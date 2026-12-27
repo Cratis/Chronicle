@@ -2,39 +2,31 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_TextTimeSinkWrites;
 
 public class when_updating_many : given.a_text_time_container_collection
 {
+    const string StartedToMatch = "started-to-match";
+    UpdateResult _result;
+
     void Establish()
     {
-        var sparse = Index(TextTimeContainer.DeclaredIndexName("sparse"), "publisher");
-        sparse["sparse"] = true;
-        var collated = Index(TextTimeContainer.DeclaredIndexName("collated"), "genre");
-        collated["collation"] = new BsonDocument("locale", "en");
-        _indexes.AddRange(
-        [
-            Index(TextTimeContainer.DeclaredIndexName("a_wide"), "author", "title"),
-            Index(TextTimeContainer.DeclaredIndexName("c_narrow"), "author"),
-            Index(TextTimeContainer.DeclaredIndexName("b_narrow"), "author"),
-            Index("chronicle_ix_ordinary", "title"),
-            sparse,
-            collated
-        ]);
+        _matches = [.. Enumerable.Range(0, 1001).Select(number => $"thing-{number}")];
+        _onUpdate = number =>
+        {
+            if (number == 1) _matches.Add(StartedToMatch);
+        };
     }
 
-    async Task Because()
-    {
-        await Join("author");
-        await Join("title");
-        await Join("publisher");
-        await Join("genre");
-    }
+    async Task Because() => _result = await Join();
 
-    [Fact] void should_hint_the_reserved_index_with_fewest_fields_then_name() => _sent[0].Hint.ShouldEqual(TextTimeContainer.DeclaredIndexName("b_narrow"));
-    [Fact] void should_not_hint_an_index_under_an_ordinary_name() => _sent[1].Hint.ShouldEqual(TextTimeContainer.IndexName);
-    [Fact] void should_not_hint_a_sparse_index() => _sent[2].Hint.ShouldEqual(TextTimeContainer.IndexName);
-    [Fact] void should_not_hint_an_index_with_another_collation() => _sent[3].Hint.ShouldEqual(TextTimeContainer.IndexName);
-    [Fact] void should_bypass_the_validator() => _sent.All(write => write.Bypass == true).ShouldBeTrue();
+    [Fact] void should_let_the_server_choose_the_index_to_find_the_matches_with() => _lookups.TrueForAll(options => options.Hint is null).ShouldBeTrue();
+    [Fact] void should_hint_the_container_index_and_bypass_the_validator() => _sent.TrueForAll(write => write == (TextTimeContainer.IndexName, true)).ShouldBeTrue();
+    [Fact] void should_keep_the_condition_of_the_join() => _filters.TrueForAll(filter => filter["author"] == "value").ShouldBeTrue();
+    [Fact] void should_update_in_bounded_batches_and_then_what_started_to_match() => _filters.Select(filter => IdentifiersIn(filter).Length).ToArray().ShouldEqual([1000, 1, 1]);
+    [Fact] void should_update_every_match_once() => _filters.SelectMany(IdentifiersIn).Order().ToArray().ShouldEqual(_matches.Order().ToArray());
+    [Fact] void should_count_what_all_batches_matched() => _result.MatchedCount.ShouldEqual(1002);
+    [Fact] void should_count_what_all_batches_modified() => _result.ModifiedCount.ShouldEqual(1002);
 }

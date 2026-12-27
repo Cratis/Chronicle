@@ -8,28 +8,21 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_TextTimeSinkWrites;
 
 public class when_updating_many_fails : given.a_text_time_container_collection
 {
-    MongoWriteException _missingHint;
-    MongoWriteException _refused;
-    Exception _withoutContainerIndex;
-    Exception _refusedByValidator;
+    MongoWriteException _refusal;
+    Exception _error;
 
     void Establish()
     {
-        _missingHint = server_errors.Write(server_errors.BadValue, server_errors.MissingHint);
-        _refused = server_errors.Write(server_errors.ValidationFailed);
+        _refusal = server_errors.Write(server_errors.BadValue, server_errors.MissingHint);
+        _matches = [.. Enumerable.Range(0, 1001).Select(number => $"thing-{number}")];
+        _onUpdate = number =>
+        {
+            if (number == 2) throw _refusal;
+        };
     }
 
-    async Task Because()
-    {
-        _failures.Enqueue(_refused);
-        _refusedByValidator = await Catch.Exception(() => Join("author"));
-        _indexes.Clear();
-        _writes.ForgetIndexes();
-        _failures.Enqueue(_missingHint);
-        _withoutContainerIndex = await Catch.Exception(() => Join("author"));
-    }
+    async Task Because() => _error = await Catch.Exception(Join);
 
-    [Fact] void should_report_a_refusal_unchanged() => ReferenceEquals(_refusedByValidator, _refused).ShouldBeTrue();
-    [Fact] void should_report_a_missing_container_index_unchanged() => ReferenceEquals(_withoutContainerIndex, _missingHint).ShouldBeTrue();
-    [Fact] void should_not_retry_either() => _sent.Count.ShouldEqual(2);
+    [Fact] void should_report_the_failure_of_the_batch_unchanged() => ReferenceEquals(_error, _refusal).ShouldBeTrue();
+    [Fact] void should_not_send_anything_after_it() => _sent.Count.ShouldEqual(2);
 }

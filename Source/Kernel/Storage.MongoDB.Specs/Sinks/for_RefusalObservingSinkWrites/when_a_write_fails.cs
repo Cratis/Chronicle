@@ -14,6 +14,7 @@ public class when_a_write_fails : Specification
     IMongoCollection<BsonDocument> _collection;
     MongoWriteException _refusal;
     Exception _refused;
+    Exception _refusedDelete;
     readonly List<string> _observed = [];
 
     void Establish()
@@ -26,6 +27,7 @@ public class when_a_write_fails : Specification
             .Returns(Task.FromException<UpdateResult>(_refusal));
         inner.UpdateMany(_collection, Arg.Any<FilterDefinition<BsonDocument>>(), Arg.Any<UpdateDefinition<BsonDocument>>(), Arg.Any<UpdateOptions>())
             .Returns(Task.FromException<UpdateResult>(new TimeoutException()));
+        inner.DeleteOne(_collection, Arg.Any<FilterDefinition<BsonDocument>>()).Returns(Task.FromException<DeleteResult>(_refusal));
         _writes = new(inner, _observed.Add);
     }
 
@@ -34,9 +36,11 @@ public class when_a_write_fails : Specification
         var filter = new BsonDocument("_id", "one");
         var update = new BsonDocument("$set", new BsonDocument("name", "value"));
         _refused = await Catch.Exception(() => _writes.UpdateOne(_collection, filter, update, new UpdateOptions()));
+        _refusedDelete = await Catch.Exception(() => _writes.DeleteOne(_collection, filter));
         await Catch.Exception(() => _writes.UpdateMany(_collection, filter, update, new UpdateOptions()));
     }
 
     [Fact] void should_pass_the_refusal_on_unchanged() => ReferenceEquals(_refused, _refusal).ShouldBeTrue();
-    [Fact] void should_report_only_the_refusal() => _observed.ShouldContainOnly("things");
+    [Fact] void should_pass_the_refused_delete_on_unchanged() => ReferenceEquals(_refusedDelete, _refusal).ShouldBeTrue();
+    [Fact] void should_report_only_the_refusals() => _observed.ToArray().ShouldEqual(["things", "things"]);
 }

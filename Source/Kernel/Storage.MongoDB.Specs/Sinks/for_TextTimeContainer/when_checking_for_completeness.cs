@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_TextTimeContainer;
 public class when_checking_for_completeness : Specification
 {
     static readonly BsonDocument[] _marked = [new("name", TextTimeContainer.IndexName)];
-    static readonly BsonDocument[] _unmarked = [new("name", TextTimeContainer.DeclaredIndexName("chronicle_ix_a"))];
+    static readonly BsonDocument[] _unmarked = [new("name", "chronicle_ix_a")];
 
     [Fact] void should_accept_a_text_container_with_the_index() => Check(TimeOfDayFormat.Text, _marked).ShouldBeNull();
     [Fact] void should_accept_a_date_container_without_the_index() => Check(TimeOfDayFormat.Date, _unmarked).ShouldBeNull();
