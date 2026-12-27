@@ -45,7 +45,10 @@ public partial class Sink
         DirectWriteOutcome outcome;
         try
         {
-            outcome = await RunInCycleTransaction(scope, eventSequenceNumber, hasDirectChanges: true,
+            outcome = await RunInCycleTransaction(
+                scope,
+                eventSequenceNumber,
+                hasDirectChanges: true,
                 () => ApplyClaimedCycle(write, direct, storedKey, token),
                 () => RepairClaimsTable(table));
         }

@@ -7,12 +7,28 @@ using System.Text;
 
 namespace Cratis.Chronicle.Storage.Sinks;
 
+/// <summary>
+/// Formats and compares the claims stored on a read model row.
+/// </summary>
 internal static class SinkClaims
 {
+    /// <summary>
+    /// The name of the column that holds the claims.
+    /// </summary>
     internal const string Column = "__claims";
 
+    /// <summary>
+    /// Checks whether writes in a mode can be claimed.
+    /// </summary>
+    /// <param name="mode">The write mode.</param>
+    /// <returns>True if the mode supports claims.</returns>
     internal static bool Supports(SinkWriteMode mode) => mode is SinkWriteMode.Always or SinkWriteMode.OnlyWhenAdvancingWatermark;
 
+    /// <summary>
+    /// Gets the text that identifies a claim in the stored column.
+    /// </summary>
+    /// <param name="claim">The claim to format.</param>
+    /// <returns>The claim text, including its terminator.</returns>
     internal static string Token(SinkWriteClaim claim)
     {
         var projection = claim.Writer.ProjectionId.Value;
@@ -26,9 +42,15 @@ internal static class SinkClaims
         var owner = Digest(string.Create(CultureInfo.InvariantCulture, $"{projection.Length}:{projection}{sequence.Length}:{sequence}{shape}{partition}"));
         var epoch = claim.ReplayEpoch?.Value.ToString("N") ?? "-";
         var kind = claim.Write.FutureId is { } future ? $"f{Digest(future)}" : claim.Write.Kind;
-        return string.Create(CultureInfo.InvariantCulture, $"{owner}.{claim.SequenceNumber.Value}.{epoch}.{kind};");
+        return $"{owner}.{claim.SequenceNumber.Value}.{epoch}.{kind};";
     }
 
+    /// <summary>
+    /// Gets the claims that a new claim by the same writer and partition replaces.
+    /// </summary>
+    /// <param name="stored">The stored claims, or null when there are none.</param>
+    /// <param name="token">The new claim.</param>
+    /// <returns>The claims to remove.</returns>
     internal static IEnumerable<string> Stale(string? stored, string token)
     {
         if (stored is null)

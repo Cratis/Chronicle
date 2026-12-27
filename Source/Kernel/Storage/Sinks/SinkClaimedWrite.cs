@@ -24,8 +24,14 @@ public sealed record SinkClaimedWrite
     /// </summary>
     public static SinkClaimedWrite Parent { get; } = new("p");
 
+    /// <summary>
+    /// Gets the code that identifies the kind of write in a stored claim.
+    /// </summary>
     internal string Kind { get; }
 
+    /// <summary>
+    /// Gets the id of the future that caused the write, or null for other kinds.
+    /// </summary>
     internal string? FutureId { get; }
 
     /// <summary>

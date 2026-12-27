@@ -297,9 +297,11 @@ public interface ISink
     /// <param name="immediately">Whether the write must bypass bulk buffering.</param>
     /// <returns>The write and claim outcomes.</returns>
     async Task<SinkClaimResult> ApplyChangesWithClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, SinkWriteClaim claim, bool immediately = false) =>
-        new(immediately
-            ? await ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
-            : await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode), SinkClaimOutcome.NotStored);
+        new(
+            immediately
+                ? await ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
+                : await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode),
+            SinkClaimOutcome.NotStored);
 
     /// <summary>
     /// Check whether the keyed row holds the claim.

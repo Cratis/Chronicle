@@ -20,6 +20,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// <summary>
 /// Accesses the claim column without mapping it into the read model.
 /// </summary>
+/// <param name="context">The context for the read model table.</param>
 internal sealed class SinkClaimsColumn(ReadModelDbContext context)
 {
     readonly ISqlGenerationHelper _sql = context.GetService<ISqlGenerationHelper>();
@@ -34,9 +35,19 @@ internal sealed class SinkClaimsColumn(ReadModelDbContext context)
 
     string Concat => context.Database.IsSqlServer() ? "+" : "||";
 
+    /// <summary>
+    /// Checks whether the read model has its own property with the name of the claim column.
+    /// </summary>
+    /// <param name="context">The context for the read model table.</param>
+    /// <returns>True if the names collide.</returns>
     internal static bool Collides(ReadModelDbContext context) =>
         context.Columns.Any(column => string.Equals(column.Name, SinkClaims.Column, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// Checks whether a failure means that the table has no claim column.
+    /// </summary>
+    /// <param name="exception">The failure to check.</param>
+    /// <returns>True if the claim column is missing.</returns>
     internal static bool IsMissing(Exception exception) => exception switch
     {
         PostgresException postgres => postgres.SqlState == PostgresErrorCodes.UndefinedColumn && postgres.MessageText.Contains(SinkClaims.Column, StringComparison.Ordinal),
@@ -45,8 +56,17 @@ internal sealed class SinkClaimsColumn(ReadModelDbContext context)
         _ => false
     };
 
+    /// <summary>
+    /// Gets the type of the claim column.
+    /// </summary>
+    /// <param name="databaseType">The type of database.</param>
+    /// <returns>The database type name.</returns>
     internal static string StoreType(DatabaseType databaseType) => databaseType == DatabaseType.SqlServer ? "nvarchar(max)" : "text";
 
+    /// <summary>
+    /// Checks whether the table has the claim column.
+    /// </summary>
+    /// <returns>True if the column exists.</returns>
     internal Task<bool> Exists()
     {
         var physicalName = PrimaryKeyNames.TableIdentifier(context.Database.GetDatabaseType(), context.TableName);
@@ -64,6 +84,10 @@ internal sealed class SinkClaimsColumn(ReadModelDbContext context)
         return context.Database.SqlQueryRaw<int>($"SELECT 1 AS {valueAlias} FROM pragma_table_xinfo({{0}}) WHERE name = {{1}}", physicalName, SinkClaims.Column).AnyAsync();
     }
 
+    /// <summary>
+    /// Adds the claim column without waiting long for a lock on the table.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
     internal async Task Add()
     {
         var alter = $"ALTER TABLE {Table} ADD {Column} {StoreType(context.Database.GetDatabaseType())} NULL";
@@ -113,16 +137,35 @@ internal sealed class SinkClaimsColumn(ReadModelDbContext context)
         }
     }
 
+    /// <summary>
+    /// Adds a claim to an existing row that does not hold it.
+    /// </summary>
+    /// <param name="key">The key of the row.</param>
+    /// <param name="token">The claim to add.</param>
+    /// <returns>The number of rows changed.</returns>
     internal Task<int> Append(object key, string token) => context.Database.ExecuteSqlRawAsync(
         $"UPDATE {Table} SET {Column} = COALESCE({Column}, '') {Concat} {{0}} WHERE {Key} = @key0 AND ({Column} IS NULL OR {OrdinalColumn} NOT LIKE {{1}})",
-        token, $"%{token}%", KeyParameter(key, 0));
+        token,
+        $"%{token}%",
+        KeyParameter(key, 0));
 
+    /// <summary>
+    /// Reads the claims on a row.
+    /// </summary>
+    /// <param name="key">The key of the row.</param>
+    /// <returns>Whether the row exists, and its claims.</returns>
     internal async Task<(bool Exists, string? Claims)> Read(object key)
     {
         var rows = await context.Database.SqlQueryRaw<string>($"SELECT COALESCE({Column}, '') AS {_sql.DelimitIdentifier("Value")} FROM {Table} WHERE {Key} = @key0", KeyParameter(key, 0)).ToListAsync();
         return rows.Count == 0 ? (false, null) : (true, rows[0]);
     }
 
+    /// <summary>
+    /// Removes claims from rows.
+    /// </summary>
+    /// <param name="keys">The keys of the rows.</param>
+    /// <param name="tokens">The claims to remove.</param>
+    /// <returns>Awaitable task.</returns>
     internal Task Replace(object[] keys, string[] tokens)
     {
         var edited = OrdinalColumn;
@@ -136,6 +179,12 @@ internal sealed class SinkClaimsColumn(ReadModelDbContext context)
         return context.Database.ExecuteSqlRawAsync($"UPDATE {Table} SET {Column} = NULLIF({edited}, '') WHERE {Key} IN ({keyList}) AND {Column} IS NOT NULL", [.. tokens, .. parameters]);
     }
 
+    /// <summary>
+    /// Removes all claims from a row while its content is replaced.
+    /// </summary>
+    /// <param name="key">The key of the row.</param>
+    /// <param name="transaction">The transaction that replaces the row.</param>
+    /// <returns>Awaitable task.</returns>
     internal async Task ClearInReplacement(object key, IDbContextTransaction transaction)
     {
         if (!context.Database.IsNpgsql())
