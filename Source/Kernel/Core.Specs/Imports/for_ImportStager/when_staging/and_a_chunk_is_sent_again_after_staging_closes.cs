@@ -33,6 +33,6 @@ public class and_a_chunk_is_sent_again_after_staging_closes : given.a_stager
 
         _result = await Stage(1, Event());
 
-        _result.Error.ShouldNotBeNull();
+        _result.Error.ShouldContain("accepts no more chunks");
     }
 }
