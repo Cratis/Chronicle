@@ -110,7 +110,7 @@ public class SinkFactory(
             }
 
             ISinkWrites unfenced = format == TimeOfDayFormat.Text ? textWrites : UnfencedSinkWrites.Instance;
-            var writes = (ISinkWrites?)fencedWrites ?? new RefusalObservingSinkWrites(unfenced, _ => mongoDBSinkCollections.ForgetFormat());
+            var writes = fencedWrites ?? new RefusalObservingSinkWrites(unfenced, _ => mongoDBSinkCollections.ForgetFormat());
             return DecorateWrites?.Invoke(writes) ?? writes;
         }
 
@@ -172,7 +172,7 @@ public class SinkFactory(
         };
     }
 
-    FencedSinkWrites? CreateFencedWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)
+    ISinkWrites? CreateFencedWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)
     {
         if (serviceProvider.GetService<IOptions<ChronicleOptions>>()?.Value.Features.ProjectionGenerations != true)
         {
