@@ -57,7 +57,7 @@ public partial class Sink
             {
                 drained = _isBulkMode ? new HashSet<BulkBatch>((await DrainBulk()).Batches) : null;
                 var attempt = new ClaimAttempt(SinkClaims.Token(claim));
-                var options = new SinkWriteOptions(timeMode, mode, drained, PartitionFor(key, changeset), Claim: attempt);
+                var options = new SinkWriteOptions(timeMode, mode, RetryStartFor(changeset, eventSequenceNumber), drained, PartitionFor(key, changeset), Claim: attempt);
                 result = await ApplyClaim(key, changeset, eventSequenceNumber, options, attempt);
                 if (result.Outcome == SinkClaimOutcome.NotStored && attempt.NeedsFallback)
                 {
@@ -161,8 +161,8 @@ public partial class Sink
     static bool CanReportClaimFailure(Exception error) =>
         !TimeFormatRefusal.IsRefusal(error) && !new MongoDBStorageErrorClassifier().IsTransient(error);
 
-    static FailedPartition ClaimFailure(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber position, int code) =>
-        new(PartitionFor(key, changeset), position) { Reason = $"MongoDB write error {code}." };
+    static FailedPartition ClaimFailure(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber retryStart, int code) =>
+        new(PartitionFor(key, changeset), retryStart) { Reason = $"MongoDB write error {code}." };
 
     static bool IsClaimSizeError(int code) => code is 10334 or 17419 or 17420;
 
@@ -240,12 +240,12 @@ public partial class Sink
             catch (MongoCommandException error) when (ReferenceEquals(attempt.CommandError, error) && CanReportClaimFailure(error))
             {
                 timeMode.Writes.AfterCommit(() => EvictBulkState(key, timeMode));
-                return new(SinkWriteResult.Applied([ClaimFailure(key, changeset, position, error.Code)]), SinkClaimOutcome.NotStored);
+                return new(SinkWriteResult.Applied([ClaimFailure(key, changeset, options.RetryStart, error.Code)]), SinkClaimOutcome.NotStored);
             }
             catch (MongoWriteException error) when (error.WriteError is not null && error.WriteConcernError is null && CanReportClaimFailure(error))
             {
                 timeMode.Writes.AfterCommit(() => EvictBulkState(key, timeMode));
-                return new(SinkWriteResult.Applied([ClaimFailure(key, changeset, position, error.WriteError.Code)]), SinkClaimOutcome.NotStored);
+                return new(SinkWriteResult.Applied([ClaimFailure(key, changeset, options.RetryStart, error.WriteError.Code)]), SinkClaimOutcome.NotStored);
             }
 
             if (attempt.StoredRow is { } stored)
@@ -306,7 +306,7 @@ public partial class Sink
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
         var orderedGuard = changeset.HasJoined() && mode == SinkWriteMode.OnlyWhenAdvancingWatermark && write.EventSequenceNumber.IsActualValue;
-        var options = new SinkWriteOptions(timeMode, mode, waitForWrite || orderedGuard ? drained ?? [] : null, PartitionFor(write.Key, changeset));
+        var options = new SinkWriteOptions(timeMode, mode, RetryStartFor(changeset, write.EventSequenceNumber), waitForWrite || orderedGuard ? drained ?? [] : null, PartitionFor(write.Key, changeset));
         try
         {
             return await WritePreparedFinal(write, changeset, options);
