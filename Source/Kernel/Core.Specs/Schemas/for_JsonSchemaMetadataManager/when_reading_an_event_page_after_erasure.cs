@@ -3,6 +3,8 @@
 
 extern alias Client;
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Queries;
@@ -26,8 +28,8 @@ public class when_reading_an_event_page_after_erasure : Specification
         when_releasing_values_for_the_client.Mark(schema.Properties["value"]);
         var fixture = new ClientReleaseFixture(schema);
         var liveId = Guid.NewGuid();
-        var erased = await fixture.Store(new() { ["value"] = Guid.NewGuid() }, "erased", 1, erased: true);
-        var live = await fixture.Store(new() { ["value"] = liveId }, "live", 2, erased: false);
+        var erased = await fixture.Store(Payload(Guid.NewGuid()), "erased", 1, erased: true);
+        var live = await fixture.Store(Payload(liveId), "live", 2, erased: false);
         var events = (await fixture.ReadForClient(client.Options.JsonSerializerOptions, erased, live))
             .Select(item => new AppendedEventResponse { Context = item.Context.ToContract(), Content = item.Content }).ToArray();
         var connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
@@ -45,6 +47,8 @@ public class when_reading_an_event_page_after_erasure : Specification
         var page = await sequence.GetFromSequenceNumber(1);
 
         page.Select(item => ((Registered)item.Content).Value).ShouldEqual([Guid.Empty, liveId]);
+
+        JsonObject Payload(Guid id) => JsonNode.Parse(JsonSerializer.Serialize(new Registered(id), client.Options.JsonSerializerOptions))!.AsObject();
     }
 
     public record Registered(Guid Value);
