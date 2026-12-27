@@ -85,7 +85,7 @@ public partial class Observer
     /// <returns>True if nothing reads it. A partition that failed during the catch-up was read by it up to the failure.</returns>
     bool IsLeftToALaterRetry(DiscardedLiveDelivery delivery) =>
         Failures.IsFailed(delivery.Partition) && !RetryReadsFrom(delivery.Partition, delivery.First) &&
-        (_preparingCatchUpFrom is null || _leftOutOfCatchUp.Contains(delivery.Partition));
+        !IsReadByCatchUp(delivery.Partition, delivery.First);
 
     EventSequenceNumber CursorBeforePending(Key partition, EventSequenceNumber candidate, EventSequenceNumber? previous = null)
     {
@@ -144,8 +144,9 @@ public partial class Observer
     bool CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
     {
         if (!through.IsActualValue) return false;
-        if (_missedDeliveries.TryGetValue(partition, out var missed) && missed <= through) _missedDeliveries.Remove(partition);
-        if (_discardNoticesHeldByCursor.Contains(partition) && _discardNoticeFirsts[partition] <= through) ForgetDiscardNotice(partition);
+        var unread = UnreadDiscard(partition);
+        if (_missedDeliveries.TryGetValue(partition, out var missed) && missed <= through && (unread is null || missed > unread)) _missedDeliveries.Remove(partition);
+        if (unread is null && _discardNoticeFirsts.TryGetValue(partition, out var noticed) && noticed <= through) ForgetDiscardNotice(partition);
         if (!_heldBackDeliveries.TryGetValue(partition, out var range) || through < range.First) return false;
         if (through >= range.Last)
         {
@@ -160,6 +161,31 @@ public partial class Observer
         _heldBackLedgerVersion++;
         return true;
     }
+
+    /// <summary>
+    /// Gets the discarded event of a partition that a report of how far the partition was handled does not prove delivered.
+    /// </summary>
+    /// <param name="partition">The partition the report is about.</param>
+    /// <returns>The event, still to be repaired, if the reader may have started after it, as an outdated retry does; otherwise null.</returns>
+    /// <remarks>
+    /// Only a catch-up from the cursor that holds the notice is known to read it, and that leaves out a partition that had failed before.
+    /// </remarks>
+    EventSequenceNumber? UnreadDiscard(Key partition)
+    {
+        if (!_discardNoticeFirsts.TryGetValue(partition, out var noticed)) return null;
+        var isRead = _discardNoticesHeldByCursor.Contains(partition) &&
+            (!Failures.IsFailed(partition) || RetryReadsFrom(partition, noticed) || IsReadByCatchUp(partition, noticed));
+        return isRead ? null : noticed;
+    }
+
+    /// <summary>
+    /// Gets whether the observer-wide catch-up that runs is known to read an event of a failed partition.
+    /// </summary>
+    /// <param name="partition">The partition the event belongs to.</param>
+    /// <param name="first">The event.</param>
+    /// <returns>True if it does; false when it left the partition out, or has not chosen yet which partitions it leaves out.</returns>
+    bool IsReadByCatchUp(Key partition, EventSequenceNumber first) =>
+        _preparingCatchUpFrom is { } from && from <= first && _catchUpExclusionsKnown && !_leftOutOfCatchUp.Contains(partition);
 
     (EventSequenceNumber First, EventSequenceNumber Last)? HeldBackRangeFrom(Key partition, EventSequenceNumber from) =>
         _heldBackDeliveries.TryGetValue(partition, out var range) && range.First >= from ? range : null;
@@ -434,6 +460,7 @@ public partial class Observer
             _discardNoticeFirsts.TryGetValue(partition, out var noticed) && start.Position <= noticed && noticed <= lastHandled)
         {
             ForgetDiscardNotice(partition);
+            if (_missedDeliveries.TryGetValue(partition, out var missed) && start.Position <= missed && missed <= lastHandled) _missedDeliveries.Remove(partition);
         }
     }
 

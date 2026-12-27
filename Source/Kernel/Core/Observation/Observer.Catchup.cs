@@ -41,9 +41,14 @@ public partial class Observer
     EventSequenceNumber? _preparingCatchUpFrom;
 
     /// <summary>
-    /// The partitions that had failed when the latest observer-wide catch-up was stamped, which it leaves out.
+    /// The partitions the latest observer-wide catch-up leaves out: those that had failed when it was stamped, and those its reader was told to skip.
     /// </summary>
     HashSet<Key> _leftOutOfCatchUp = [];
+
+    /// <summary>
+    /// Whether the reader of the latest observer-wide catch-up has asked which partitions to leave out. It reads no event before that.
+    /// </summary>
+    bool _catchUpExclusionsKnown;
     bool _preparingCatchUpHandedOver;
     JobId _registeredCatchUpJob = JobId.NotSet;
     int _catchUpRegistrationVersion;
@@ -124,6 +129,9 @@ public partial class Observer
 
         _refusedCatchUpJobs.Clear();
         _isPreparingCatchup = false;
+
+        // With a step per partition the exclusions are chosen before the steps are registered; a walk chooses them when it starts.
+        if (!walkingEveryPartition) _catchUpExclusionsKnown = true;
         if (preparingSteps && (walkingEveryPartition || State.CatchingUpPartitions.Count > 0))
         {
             _catchupRecoveryAttempts = 0;
@@ -240,6 +248,21 @@ public partial class Observer
         }
 
         return !lastHandled.IsActualValue || lastScanned > lastHandled ? lastScanned : lastHandled;
+    }
+
+    /// <summary>
+    /// Remembers which partitions the reader of the observer-wide catch-up that runs is told to leave out.
+    /// </summary>
+    /// <param name="partitions">The partitions it is told to leave out.</param>
+    /// <remarks>
+    /// A partition can fail after the catch-up was stamped and before its reader asks. Others ask as well, which can only leave a
+    /// partition out that was read: a late discard notice for it is then repaired once more, but never lost.
+    /// </remarks>
+    void NoteCatchUpExclusions(IEnumerable<Key> partitions)
+    {
+        if (_preparingCatchUpFrom is null) return;
+        _leftOutOfCatchUp.UnionWith(partitions);
+        if (!_isPreparingCatchup) _catchUpExclusionsKnown = true;
     }
 
     async Task AcquireOrAdoptCatchUp()
@@ -827,6 +850,7 @@ public partial class Observer
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 _leftOutOfCatchUp = [.. Failures.Partitions.Select(_ => _.Partition)];
+                _catchUpExclusionsKnown = false;
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };
