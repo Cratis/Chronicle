@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -103,13 +102,12 @@ public partial class Observer
 
     async Task RecordPartitionDeferral(Key partition, PartitionDeferral deferral, FailedPartitionId? episodeId, Guid? expectedDeferralId, PartitionFailureContext context, bool boundSupplied)
     {
+        var reportedByReplay = await IsReportedByFullReplay(episodeId, expectedDeferralId, context);
         await _alertMutationLock.WaitAsync();
         try
         {
             // A replay that covers the whole observer owns no episode. A deferral stored before it may resume later than the replay
-            // got to, so it must not turn the report away; the earliest start is kept below. A replay that was replaced has no say.
-            var reportedByReplay = episodeId is null && expectedDeferralId is null && context.ReplayJobId is { } replayJob &&
-                !_shadowClaims.IsHeldByOtherWork(ClaimHolderKind.ObserverReplay, null, replayJob, null);
+            // got to, so it must not turn the report away; the earliest start is kept below.
             if (IsRetired || _removed || IsQuarantined || (!reportedByReplay && !IsCurrentRecovery(partition, episodeId, expectedDeferralId))) return;
             var exists = Failures.TryGet(partition, out var failure);
             failure ??= new() { Partition = partition };
@@ -136,7 +134,11 @@ public partial class Observer
             _pendingRetryReminders.Remove(failure.Id);
             var deferred = Failures.Defer(partition, deferral);
             deferred.RetryStart = new(deferral.ResumeFrom, Guid.NewGuid());
-            if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
+            if (reportedByReplay)
+            {
+                ForgetPartitionReplay(deferred);
+            }
+            else if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
             {
                 // The legacy overload does not carry a bound. Within the same replay it must not erase the bound an earlier
                 // report stored; a different replay starts without one. An explicit bound, even null, is always honoured.

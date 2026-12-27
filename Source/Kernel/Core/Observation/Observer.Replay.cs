@@ -157,6 +157,16 @@ public partial class Observer
     [LoggerMessage(LogLevel.Information, "Observer ignored a partition replay completion for {Partition} from job {ReportingJob}; the partition replay is run by job {TrackedJob}")]
     static partial void IgnoredPartitionReplayCompletion(ILogger logger, Key partition, JobId reportingJob, JobId trackedJob);
 
+    /// <summary>
+    /// Forgets an earlier replay of a single partition, so its bound does not end the recovery before the events a full replay left to it.
+    /// </summary>
+    /// <param name="failure">The partition the full replay left to its recovery.</param>
+    static void ForgetPartitionReplay(FailedPartition failure)
+    {
+        failure.ReplayEpoch = null;
+        failure.ReplayUpTo = null;
+    }
+
     async Task<bool> IsFromAReplacedReplayJob(JobId jobId, string report)
     {
         if (jobId == JobId.NotSet) return false;
@@ -166,6 +176,22 @@ public partial class Observer
 
         IgnoredReportFromReplacedReplayJob(logger, report, jobId, trackedJob);
         return true;
+    }
+
+    /// <summary>
+    /// Gets whether a partition report comes from the replay of the whole observer, and not from one that was replaced.
+    /// </summary>
+    /// <param name="episodeId">The failed episode the report names, if any.</param>
+    /// <param name="deferralId">The deferral the report names, if any.</param>
+    /// <param name="context">The context of the report.</param>
+    /// <returns>True when the replay that runs now made the report, false otherwise.</returns>
+    async Task<bool> IsReportedByFullReplay(FailedPartitionId? episodeId, Guid? deferralId, PartitionFailureContext context)
+    {
+        // The replay of a single partition names its epoch.
+        if (episodeId is not null || deferralId is not null || context.ReplayEpoch is not null || context.ReplayJobId is not { } jobId) return false;
+
+        var trackedJob = (await GetStates()).OfType<Replay>().First().LastStartedJobId;
+        return trackedJob == JobId.NotSet || trackedJob == jobId;
     }
 
     /// <summary>

@@ -358,6 +358,7 @@ public partial class Observer
 
         var quarantineObserver = false;
         TimeSpan? retryDelayToRegister = null;
+        var reportedByReplay = await IsReportedByFullReplay(episodeId, deferralId, context);
         await _alertMutationLock.WaitAsync();
         try
         {
@@ -383,7 +384,11 @@ public partial class Observer
             var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart, Definition.Type);
 
             // The epoch is an identity tag: a failure from a non-replay delivery never clears it.
-            if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
+            if (reportedByReplay)
+            {
+                ForgetPartitionReplay(failure);
+            }
+            else if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
             {
                 failure.ReplayEpoch = replayEpoch;
                 failure.ReplayUpTo = context.ReplayUpTo;
