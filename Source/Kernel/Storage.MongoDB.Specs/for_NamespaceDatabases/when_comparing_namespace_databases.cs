@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -24,7 +25,7 @@ public class when_comparing_namespace_databases
         var first = Route("Orders", "orders-warehouse", "first.example", "507f1f77bcf86cd799439011", canList);
         var second = Route("orders", secondName, "second.example", secondProcess, true);
 
-        (await NamespaceDatabases.Compare(_database, "Orders", "orders", "warehouse")).ShouldEqual(expected);
+        (await NamespaceDatabases.Compare(_database, "Orders", "orders", "warehouse", NullLogger<ClusterStorage>.Instance)).ShouldEqual(expected);
 
         foreach (var client in new[] { first, second })
         {
@@ -34,12 +35,35 @@ public class when_comparing_namespace_databases
         }
     }
 
+    [Theory]
+    [InlineData("orders-warehouse", NamespaceDatabaseComparison.Same)]
+    [InlineData("other-warehouse", NamespaceDatabaseComparison.Different)]
+    public async Task should_compare_names_when_both_routes_share_a_cluster(string secondName, NamespaceDatabaseComparison expected)
+    {
+        var first = Route("Orders", "orders-warehouse", "first.example", "507f1f77bcf86cd799439011", true);
+        var second = Route("orders", secondName, "second.example", "507f1f77bcf86cd799439012", true);
+        var cluster = first.Cluster;
+        second.Cluster.Returns(cluster);
+
+        (await NamespaceDatabases.Compare(_database, "Orders", "orders", "warehouse", NullLogger<ClusterStorage>.Instance)).ShouldEqual(expected);
+    }
+
+    [Fact]
+    public async Task should_find_the_same_database_when_both_spellings_open_the_same_handle()
+    {
+        Route("Orders", "orders-warehouse", "first.example", "507f1f77bcf86cd799439011", true);
+        var opened = _database.GetEventStoreDatabase("Orders").GetNamespaceDatabase("warehouse");
+        _database.GetEventStoreDatabase("orders").GetNamespaceDatabase("warehouse").Returns(opened);
+
+        (await NamespaceDatabases.Compare(_database, "Orders", "orders", "warehouse", NullLogger<ClusterStorage>.Instance)).ShouldEqual(NamespaceDatabaseComparison.Same);
+    }
+
     [Fact]
     public async Task should_return_unknown_if_opening_a_route_fails()
     {
         _database.GetEventStoreDatabase("Orders").Returns(_ => throw new InvalidOperationException());
 
-        (await NamespaceDatabases.Compare(_database, "Orders", "orders", "warehouse")).ShouldEqual(NamespaceDatabaseComparison.Unknown);
+        (await NamespaceDatabases.Compare(_database, "Orders", "orders", "warehouse", NullLogger<ClusterStorage>.Instance)).ShouldEqual(NamespaceDatabaseComparison.Unknown);
     }
 
     IMongoClient Route(string store, string physicalName, string host, string process, bool canList)

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver.Core.Clusters;
 using MongoDB.Driver.Core.Servers;
@@ -18,8 +19,9 @@ internal static class NamespaceDatabases
     /// <param name="first">The first event store name.</param>
     /// <param name="second">The second event store name.</param>
     /// <param name="namespace">The namespace in both event stores.</param>
+    /// <param name="logger">The logger told why the databases could not be compared.</param>
     /// <returns>The result of comparing the databases, or unknown if either cannot be verified.</returns>
-    internal static async Task<NamespaceDatabaseComparison> Compare(IDatabase database, EventStoreName first, EventStoreName second, EventStoreNamespaceName @namespace)
+    internal static async Task<NamespaceDatabaseComparison> Compare(IDatabase database, EventStoreName first, EventStoreName second, EventStoreNamespaceName @namespace, ILogger<ClusterStorage> logger)
     {
         try
         {
@@ -64,8 +66,9 @@ internal static class NamespaceDatabases
 
             return firstProcess == secondProcess ? NamespaceDatabaseComparison.Same : NamespaceDatabaseComparison.Different;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            logger.NamespaceDatabasesCouldNotBeCompared(ex, first.Value, second.Value, @namespace.Value);
             return NamespaceDatabaseComparison.Unknown;
         }
     }
