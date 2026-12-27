@@ -72,6 +72,66 @@ public partial class Observer
         }
     }
 
+    static List<ObserverPartitionBatch> MergeByPartition(IReadOnlyList<ObserverPartitionBatch> batches)
+    {
+        var merged = new List<ObserverPartitionBatch>();
+        var indexes = new Dictionary<Key, int>();
+        foreach (var batch in batches)
+        {
+            if (indexes.TryGetValue(batch.Partition, out var index))
+            {
+                merged[index] = merged[index] with { Events = [.. merged[index].Events, .. batch.Events] };
+                continue;
+            }
+
+            indexes[batch.Partition] = merged.Count;
+            merged.Add(batch);
+        }
+
+        return merged;
+    }
+
+    static List<List<ObserverPartitionBatch>> WithinLiveBudget(Observers configuration, IReadOnlyList<ObserverPartitionBatch> candidates)
+    {
+        // Partitions are taken in the order they arrived and cut into pages that each stay within the live delivery budget. A
+        // partition larger than the budget is never part of a page, so it does not keep the partitions around it apart: Handle
+        // hands it to catch-up, as it does any single partition over the budget. A partition left on its own is delivered by Handle.
+        var pages = new List<List<ObserverPartitionBatch>>();
+        var current = new List<ObserverPartitionBatch>();
+        var events = 0;
+        foreach (var candidate in candidates.Where(_ => !ExceedsLiveBudget(configuration, _.Events.Count)))
+        {
+            if (current.Count > 0 && ExceedsLiveBudget(configuration, events + candidate.Events.Count))
+            {
+                pages.Add(current);
+                current = [];
+                events = 0;
+            }
+
+            current.Add(candidate);
+            events += candidate.Events.Count;
+        }
+
+        pages.Add(current);
+        return [.. pages.Where(_ => _.Count > 1 && !ExceedsLiveBudget(configuration, _.Sum(batch => batch.Events.Count)))];
+    }
+
+    static AppendedEvent[] WithoutCopies(AppendedEvent[] events)
+    {
+        // The same event can be queued twice before a delivery. The events are in sequence order, so copies are next to each other.
+        // The array belongs to this page and is compacted in place; only one that held copies is allocated again.
+        var count = 0;
+        foreach (var appendedEvent in events)
+        {
+            if (count == 0 || events[count - 1].Context.SequenceNumber != appendedEvent.Context.SequenceNumber)
+            {
+                events[count++] = appendedEvent;
+            }
+        }
+
+        return count == events.Length ? events : events[..count];
+    }
+
     void SettlePagePartition(PageSettlement? page, Key partition)
     {
         if (page is not null && ReferenceEquals(_settlingPage, page) && page.Pending.Remove(partition)) RefreshPageWriteLimit();
@@ -146,73 +206,6 @@ public partial class Observer
         ForgetPartitionProgress();
         State = State with { NextEventSequenceNumber = pending };
         RecordedHandlingState();
-    }
-
-    sealed class PageSettlement
-    {
-        public Dictionary<Key, EventSequenceNumber> Pending { get; } = [];
-
-        public EventSequenceNumber? LastStoredNext { get; set; }
-    }
-
-    static List<ObserverPartitionBatch> MergeByPartition(IReadOnlyList<ObserverPartitionBatch> batches)
-    {
-        var merged = new List<ObserverPartitionBatch>();
-        var indexes = new Dictionary<Key, int>();
-        foreach (var batch in batches)
-        {
-            if (indexes.TryGetValue(batch.Partition, out var index))
-            {
-                merged[index] = merged[index] with { Events = [.. merged[index].Events, .. batch.Events] };
-                continue;
-            }
-
-            indexes[batch.Partition] = merged.Count;
-            merged.Add(batch);
-        }
-
-        return merged;
-    }
-
-    static List<List<ObserverPartitionBatch>> WithinLiveBudget(Observers configuration, IReadOnlyList<ObserverPartitionBatch> candidates)
-    {
-        // Partitions are taken in the order they arrived and cut into pages that each stay within the live delivery budget. A
-        // partition larger than the budget is never part of a page, so it does not keep the partitions around it apart: Handle
-        // hands it to catch-up, as it does any single partition over the budget. A partition left on its own is delivered by Handle.
-        var pages = new List<List<ObserverPartitionBatch>>();
-        var current = new List<ObserverPartitionBatch>();
-        var events = 0;
-        foreach (var candidate in candidates.Where(_ => !ExceedsLiveBudget(configuration, _.Events.Count)))
-        {
-            if (current.Count > 0 && ExceedsLiveBudget(configuration, events + candidate.Events.Count))
-            {
-                pages.Add(current);
-                current = [];
-                events = 0;
-            }
-
-            current.Add(candidate);
-            events += candidate.Events.Count;
-        }
-
-        pages.Add(current);
-        return [.. pages.Where(_ => _.Count > 1 && !ExceedsLiveBudget(configuration, _.Sum(batch => batch.Events.Count)))];
-    }
-
-    static AppendedEvent[] WithoutCopies(AppendedEvent[] events)
-    {
-        // The same event can be queued twice before a delivery. The events are in sequence order, so copies are next to each other.
-        // The array belongs to this page and is compacted in place; only one that held copies is allocated again.
-        var count = 0;
-        foreach (var appendedEvent in events)
-        {
-            if (count == 0 || events[count - 1].Context.SequenceNumber != appendedEvent.Context.SequenceNumber)
-            {
-                events[count++] = appendedEvent;
-            }
-        }
-
-        return count == events.Length ? events : events[..count];
     }
 
     EventSequenceNumber CursorAfter(EventSequenceNumber candidate) =>
@@ -349,4 +342,11 @@ public partial class Observer
     }
 
     sealed record PrefetchedDelivery(ObserverSubscriberResult? Result, Exception? Failure, DeliveryFenceContext? Fence, IReadOnlyList<AppendedEvent> Events);
+
+    sealed class PageSettlement
+    {
+        public Dictionary<Key, EventSequenceNumber> Pending { get; } = [];
+
+        public EventSequenceNumber? LastStoredNext { get; set; }
+    }
 }

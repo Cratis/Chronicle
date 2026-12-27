@@ -39,11 +39,6 @@ public record ObserverState(
     [Id(26)]
     readonly EventSequenceNumber _nextEventSequenceNumber = EventSequenceNumber.First;
 
-    [field: NonSerialized]
-    [IgnoreDataMember]
-    [JsonIgnore]
-    internal EventSequenceNumber? PageWriteLimit { get; init; }
-
     /// <summary>
     /// Initializes a new instance of the <see cref="ObserverState"/> class.
     /// </summary>
@@ -234,4 +229,12 @@ public record ObserverState(
         get => HandledEventCountPerEventType;
         set => HandledEventCountPerEventType = value;
     }
+
+    /// <summary>
+    /// Gets the first event a live page has not settled yet, or null for none. It limits the next position that is stored and is never stored itself.
+    /// </summary>
+    [field: NonSerialized]
+    [IgnoreDataMember]
+    [JsonIgnore]
+    internal EventSequenceNumber? PageWriteLimit { get; init; }
 }

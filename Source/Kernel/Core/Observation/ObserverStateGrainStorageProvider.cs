@@ -101,6 +101,11 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         _metrics?.RecordSave();
     }
 
+    /// <summary>
+    /// Gets the state as it is stored: its next position never passes an event a live page has not settled yet.
+    /// </summary>
+    /// <param name="state">The state held in memory.</param>
+    /// <returns>The state to store.</returns>
     internal static ObserverState AsStored(ObserverState state) => state.PageWriteLimit is { } limit
         ? state with { NextEventSequenceNumber = limit < state.NextEventSequenceNumber ? limit : state.NextEventSequenceNumber, PageWriteLimit = null }
         : state;
