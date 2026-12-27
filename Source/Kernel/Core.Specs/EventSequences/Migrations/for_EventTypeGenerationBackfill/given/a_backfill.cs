@@ -64,7 +64,7 @@ public class a_backfill : Specification
             .Returns(call => _migrationFailure() is { } error
                 ? Task.FromException<IDictionary<EventTypeGeneration, ExpandoObject>>(error)
                 : actualMigrations.MigrateToAllGenerations(call.Arg<EventTypeDefinition>(), call.Arg<EventType>(), call.Arg<JsonObject>(), call.Arg<ExpandoObject>()));
-        _backfill = new(_storage, migrations, Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator(), _storageErrors, closed =>
+        _backfill = new(_storage, migrations, Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator(), closed =>
         {
             _calls.Add($"scan:{closed}");
             return _recordScanClosed(closed);

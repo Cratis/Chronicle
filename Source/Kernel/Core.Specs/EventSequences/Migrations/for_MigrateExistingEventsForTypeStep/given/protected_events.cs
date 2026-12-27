@@ -116,7 +116,6 @@ public class protected_events : Specification
         ns.GetEventSequence(WellKnownEventSequences.EventLog).Returns(_sequence);
         var silo = new TestKitSilo();
         silo.AddService(storage);
-        silo.AddService(Substitute.For<IStorageErrorClassifier>());
         silo.AddService(migrations);
         silo.AddService<IEventHashCalculator>(new EventHashCalculator());
         silo.AddService<IJsonSchemaMetadataManager>(_manager);

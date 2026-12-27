@@ -11,7 +11,4 @@ public class EncryptionKeyUnrecoverable(int attemptedRevisions, Exception innerE
 {
     /// <summary>Gets the number of revisions tried.</summary>
     public int AttemptedRevisions { get; } = attemptedRevisions;
-
-    /// <summary>Gets or sets whether the failing release used the stored key revision.</summary>
-    internal bool RevisionWasRecorded { get; set; }
 }

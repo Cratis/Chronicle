@@ -57,7 +57,7 @@ public sealed class UnrecoverableProtectedValueReporter
             if (current is EncryptionKeyUnrecoverable failure) return failure;
             if (current is EncryptionKeyUnwrapFailed { UnrecoverableAttempts: { } attempts } unwrap)
             {
-                return new(attempts, unwrap) { RevisionWasRecorded = unwrap.RevisionWasRecorded };
+                return new(attempts, unwrap);
             }
         }
 

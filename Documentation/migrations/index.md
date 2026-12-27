@@ -71,13 +71,9 @@ Each addition records its source generation and the content-addressed version of
 
 ### Re-run a backfill after skipped events
 
-If a migration throws for one event, the backfill skips that event and continues with later events and sequences. A run with skipped events or unresolved write conflicts ends as `CompletedWithFailures`. For each kind of failure, the step error gives the total and lists the first 100 affected events by event sequence and sequence number.
+A run with unresolved conflicts ends as `CompletedWithFailures`. The step error identifies up to 20 affected events by event sequence and sequence number and reports how many more were affected. To add the missing generations, run the `RerunEventTypeGenerationBackfill` command on the EventTypes service with the event store, namespace and event type id. Only administrators can run it, and it refuses the System event store.
 
-If storage or the key store fails, or the failure cannot be tied to one event, the scan stops without reporting any skips. Generations added before the scan stopped remain in place. A failed job does not restart automatically.
-
-Fix the cause, then run `RerunEventTypeGenerationBackfill` on the EventTypes service with the event store, namespace and event type id. Only administrators can run it, and it refuses the System event store.
-
-The command re-scans every event of that type in every event sequence of the given namespace and adds only missing generations. It retries previously skipped events without rewriting generations already stored. It is refused while a backfill for the same event type is outstanding in that namespace. It returns a job id that you can follow in Workbench Jobs or `cratis chronicle jobs`, and stop or resume there.
+The command re-scans every event of that type in every event sequence of the given namespace and adds only missing generations, so it is safe to repeat. It is refused while a backfill for the same event type is outstanding in that namespace. It returns a job id that you can follow in Workbench Jobs or `cratis chronicle jobs`, and stop or resume there.
 
 The example targets a local development kernel with a self-signed certificate. For a deployed kernel, use its trusted TLS endpoint and omit `-insecure`. Supply the access token through your approved credential mechanism as `CHRONICLE_ACCESS_TOKEN`.
 

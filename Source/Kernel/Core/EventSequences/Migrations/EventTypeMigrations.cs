@@ -338,7 +338,7 @@ public class EventTypeMigrations(
             {
                 // The original content is kept so existing migrations behave as before, but the failure is reported
                 // instead of passing silently as a successful migration.
-                _logger.MigrationExpressionFailed(ex.GetType().Name, eventTypeId, fromGeneration, toGeneration);
+                _logger.MigrationExpressionFailed(ex, eventTypeId, fromGeneration, toGeneration);
                 result = content.DeepClone().AsObject();
             }
         }

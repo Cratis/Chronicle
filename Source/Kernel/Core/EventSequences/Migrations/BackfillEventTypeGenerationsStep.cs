@@ -22,7 +22,6 @@ namespace Cratis.Chronicle.EventSequences.Migrations;
 /// <param name="metadataManager">The generation-specific protection manager.</param>
 /// <param name="converter">The schema-guided converter.</param>
 /// <param name="hashCalculator">The protected content hash calculator.</param>
-/// <param name="storageErrors">The storage failure classifier.</param>
 public class BackfillEventTypeGenerationsStep(
     [PersistentState(nameof(BackfillEventTypeGenerationsStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps)]
     IPersistentState<BackfillEventTypeGenerationsStepState> state,
@@ -32,8 +31,7 @@ public class BackfillEventTypeGenerationsStep(
     ILogger<BackfillEventTypeGenerationsStep> logger,
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
-    IEventHashCalculator hashCalculator,
-    IStorageErrorClassifier storageErrors) : JobStep<BackfillEventTypeGenerationsRequest, object, BackfillEventTypeGenerationsStepState>(state, throttle, logger), IBackfillEventTypeGenerationsStep
+    IEventHashCalculator hashCalculator) : JobStep<BackfillEventTypeGenerationsRequest, object, BackfillEventTypeGenerationsStepState>(state, throttle, logger), IBackfillEventTypeGenerationsStep
 {
     /// <inheritdoc/>
     protected override ValueTask InitializeState(BackfillEventTypeGenerationsRequest request)
@@ -63,7 +61,6 @@ public class BackfillEventTypeGenerationsStep(
                 metadataManager,
                 converter,
                 hashCalculator,
-                storageErrors,
                 closed => RecordScanClosed(eventTypeId, closed, cancellationToken));
 
             return await backfill.Perform(jobStepKey.Scope, jobStepKey.Namespace, eventTypeId, logger, cancellationToken);
@@ -74,7 +71,7 @@ public class BackfillEventTypeGenerationsStep(
         }
         catch (Exception exception)
         {
-            return EventTypeGenerationBackfill.ReportStopped(logger, exception, storageErrors.IsTransient(exception));
+            return exception;
         }
     }
 

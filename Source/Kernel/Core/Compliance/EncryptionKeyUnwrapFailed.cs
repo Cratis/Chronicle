@@ -14,7 +14,4 @@ public class EncryptionKeyUnwrapFailed(CryptographicException innerException)
 {
     /// <summary>Gets or sets the attempted revision count when recovery has been exhausted.</summary>
     internal int? UnrecoverableAttempts { get; set; }
-
-    /// <summary>Gets or sets whether the failing release used the stored key revision.</summary>
-    internal bool RevisionWasRecorded { get; set; }
 }

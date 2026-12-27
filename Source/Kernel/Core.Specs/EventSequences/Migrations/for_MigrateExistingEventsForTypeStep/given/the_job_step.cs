@@ -35,7 +35,6 @@ public class the_job_step : Specification
         _eventTypeMigrations = Substitute.For<IEventTypeMigrations>();
 
         _silo.AddService(_storage);
-        _silo.AddService(Substitute.For<IStorageErrorClassifier>());
         _silo.AddService(_eventTypeMigrations);
         _silo.AddService(Substitute.For<IJsonSchemaMetadataManager>());
         _converter = Substitute.For<IExpandoObjectConverter>();

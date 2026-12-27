@@ -8,6 +8,6 @@ namespace Cratis.Chronicle.EventSequences.Migrations;
 
 internal static partial class EventTypeMigrationsLogging
 {
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The migration expression of event type {EventTypeId} from generation {FromGeneration} to {ToGeneration} could not be applied ({ExceptionType}); the content was carried over unchanged")]
-    internal static partial void MigrationExpressionFailed(this ILogger logger, string exceptionType, EventTypeId eventTypeId, EventTypeGeneration fromGeneration, EventTypeGeneration toGeneration);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The migration expression of event type {EventTypeId} from generation {FromGeneration} to {ToGeneration} could not be applied; the content was carried over unchanged")]
+    internal static partial void MigrationExpressionFailed(this ILogger logger, Exception exception, EventTypeId eventTypeId, EventTypeGeneration fromGeneration, EventTypeGeneration toGeneration);
 }
