@@ -51,7 +51,17 @@ public class and_an_event_is_appended_after_its_partition_finished : given.an_ob
 
     [Fact] void should_deliver_the_event_once() => TimesReceived(_appendedToTheFinishedPartition).ShouldEqual(1);
     [Fact] void should_deliver_the_last_event_once() => TimesReceived(_lastEvent).ShouldEqual(1);
+    [Fact] void should_mark_the_events_that_were_there_before_the_replay_as_replayed() => ReceivedAsReplayed().ShouldContainOnly([(EventSequenceNumber)8UL, (EventSequenceNumber)9UL]);
     [Fact] void should_move_past_the_last_event() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)13UL);
+
+    EventSequenceNumber[] ReceivedAsReplayed() =>
+    [
+        .. _subscriber.ReceivedCalls()
+            .SelectMany(call => call.GetArguments().OfType<IEnumerable<AppendedEvent>>())
+            .SelectMany(events => events)
+            .Where(@event => @event.Context.ObservationState.HasFlag(EventObservationState.Replay))
+            .Select(@event => @event.Context.SequenceNumber)
+    ];
 
     async Task RunReplayStepOf(Concepts.Keys.Key key) =>
         _progress.HandleResult(await RunPartitionStep(_steps.Single(_ => _.Partition == key)), new JsonSerializerOptions());
