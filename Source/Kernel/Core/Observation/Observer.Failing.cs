@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Observation.Webhooks;
@@ -796,6 +797,7 @@ public partial class Observer
         var identity = RetryWakeupIdentity.For(failedPartition);
         var acquiredRequest = request;
         var excludedObsoleteJob = false;
+        var stampRefused = false;
         var jobId = await _jobsManager.StartOrResumeObserverJobReportingDrops<IRetryFailedPartition, RetryFailedPartitionRequest>(
             logger,
             () => request,
@@ -814,7 +816,7 @@ public partial class Observer
                 acquiredRequest = (RetryFailedPartitionRequest)job.Request;
                 return Task.CompletedTask;
             },
-            canStart: () => CanStillStartRecovery(failedPartition));
+            canStart: CanStartCurrentRequest);
 
         if (excludedObsoleteJob)
         {
@@ -838,6 +840,10 @@ public partial class Observer
         var coversFailure = await SettleRetryWakeup(failedPartition.Partition, identity, jobId == JobId.NotSet ? null : acquiredRequest, tick);
         return (jobId, coversFailure);
 
+        bool CanStartCurrentRequest() =>
+            !stampRefused && KeyOwnsDefinition && CanStillStartRecovery(failedPartition) &&
+            Failures.TryGet(request.Key, out var current) && AcquiredRetryCoversFailure(current, acquiredRequest);
+
         bool IsObsolete(IObserverJobRequest candidate)
         {
             var obsolete = candidate is RetryFailedPartitionRequest retry && IsObsoleteRetryStart(retry);
@@ -851,13 +857,35 @@ public partial class Observer
             await _alertMutationLock.WaitAsync();
             try
             {
-                if (!IsStillFailing(failedPartition) || RetryWakeupIdentity.For(failedPartition) != identity || !StampLegacyRetryStart(failedPartition)) return toStart;
+                if (!CanStartCurrentRequest() || RetryWakeupIdentity.For(failedPartition) != identity) return toStart;
+                if (StampLegacyRetryStart(failedPartition) is not { } token) return toStart;
+
+                stampRefused = true;
+                try
+                {
+                    await WriteFailedPartitions();
+
+                    // WriteFailedPartitions handles an ownership refusal by making this activation inert.
+                    if (!KeyOwnsDefinition) return toStart;
+                    stampRefused = false;
+                }
+                catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+                {
+                    logger.RetryWakeupWriteFailed(failedPartition.Id, exception.GetType().Name);
+                    return toStart;
+                }
+                finally
+                {
+                    if (stampRefused) UndoLegacyRetryStart(failedPartition, token);
+                }
+
+                // Do not move the request or the wakeup to the new identity until the stamp is stored.
                 var previous = identity;
                 identity = RetryWakeupIdentity.For(failedPartition);
                 tick?.Follow(previous, identity);
-                acquiredRequest = toStart with { RecoveryToken = failedPartition.RetryStart!.Token };
-                await WriteFailedPartitions();
-                return acquiredRequest;
+                var stampedRequest = toStart with { RecoveryToken = token };
+                acquiredRequest = stampedRequest;
+                return stampedRequest;
             }
             finally
             {

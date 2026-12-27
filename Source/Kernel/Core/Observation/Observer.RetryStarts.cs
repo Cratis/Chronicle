@@ -95,30 +95,41 @@ public partial class Observer
     /// Gives a failure stored by an earlier version the start and token its next retry covers.
     /// </summary>
     /// <param name="failure">The failure to stamp.</param>
-    /// <returns>True if it was stamped, false if it already had a start or has no known position.</returns>
+    /// <returns>The stamped token, or null if it already had a start or has no known position.</returns>
     /// <remarks>
     /// Only call this when no stored retry job can still be resumed for the failure. Such a job has no token and would be
     /// dropped as outdated.
     /// </remarks>
-    bool StampLegacyRetryStart(FailedPartition failure)
+    Guid? StampLegacyRetryStart(FailedPartition failure)
     {
-        if (failure.RetryStart is not null) return false;
+        if (failure.RetryStart is not null) return null;
         var position = RetryStartOf(failure);
-        if (!position.IsActualValue) return false;
+        if (!position.IsActualValue) return null;
 
         var token = Guid.NewGuid();
         failure.RetryStart = new(position, token);
 
         // The position is the same, so whatever covered the failure without a token still covers it.
-        if (_recoveryStarts.TryGetValue(failure.Partition, out var start) && start.Token is null) start.Token = token;
+        ReplaceCoveredRetryToken(failure.Partition, null, token);
+        return token;
+    }
+
+    void UndoLegacyRetryStart(FailedPartition failure, Guid token)
+    {
+        if (failure.RetryStart?.Token == token) failure.RetryStart = null;
+        ReplaceCoveredRetryToken(failure.Partition, token, null);
+    }
+
+    void ReplaceCoveredRetryToken(Key partition, Guid? previous, Guid? replacement)
+    {
+        if (_recoveryStarts.TryGetValue(partition, out var start) && start.Token == previous) start.Token = replacement;
         foreach (var (job, covered) in _retryStartsCoveredByReplay.ToArray())
         {
-            if (covered.TryGetValue(failure.Partition, out var coveredToken) && coveredToken is null)
+            if (covered.TryGetValue(partition, out var coveredToken) && coveredToken == previous)
             {
-                _retryStartsCoveredByReplay[job] = new Dictionary<Key, Guid?>(covered) { [failure.Partition] = token };
+                _retryStartsCoveredByReplay[job] = new Dictionary<Key, Guid?>(covered) { [partition] = replacement };
             }
         }
-        return true;
     }
 
     void WarnAboutLegacyRetryStart(FailedPartition failure)
