@@ -98,7 +98,9 @@ public class SinkFactory(
         // A named sink stores to MongoDB whatever engine the kernel runs on, and the kernel removes the MongoDB storage services
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
         var requestedFormat = RequestedTimeOfDayFormat ?? ChooseTimeOfDayFormat();
+#pragma warning disable CA2000 // Held by the sink for as long as it lives.
         ISinkWrites? fencedWrites = CreateFencedWrites(eventStore, @namespace, readModel, readModelDatabase);
+#pragma warning restore CA2000
         SinkCollections mongoDBSinkCollections = null!;
 
         ISinkWrites WritesFor(TimeOfDayFormat format)
