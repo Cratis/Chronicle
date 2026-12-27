@@ -8,10 +8,11 @@ public class and_another_partition_read_the_document_before_the_failure(MongoDBF
 {
     async Task Because()
     {
-        await HandleAfterAnotherPartitionDrains(EditAt("q", 13UL));
+        await HandleWhileTheWindowIsFlushed(EditAt("q", 13UL));
         await CloseAndRetry();
     }
 
     [Fact] async Task should_count_each_edit_once() => (await Total()).ShouldEqual(3);
+    [Fact] void should_retry_the_other_partition_from_its_edit() => ReportedPositions.ShouldEqual(["p:10", "q:13"]);
     [Fact] void should_succeed_on_retry() => RetryFailures.ShouldBeEmpty();
 }
