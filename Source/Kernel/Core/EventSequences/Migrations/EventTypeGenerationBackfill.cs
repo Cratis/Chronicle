@@ -36,9 +36,7 @@ internal class EventTypeGenerationBackfill(
     IStorageErrorClassifier storageErrors,
     Func<bool, Task> recordScanClosed)
 {
-    /// <summary>The number of refused writes in a row that stops the scan.</summary>
-    internal const int MaximumRefusedWritesInARow = 100;
-
+    const int MaximumRefusedWritesInARow = 100;
     const int MaximumFailureSamples = 100;
     const string RerunInstruction = "run RerunEventTypeGenerationBackfill for this event type and namespace";
 
@@ -360,6 +358,12 @@ internal class EventTypeGenerationBackfill(
             var missing = definition.Generations.Select(_ => _.Generation).Except(observed.Content.Keys).ToHashSet();
             if (missing.Count == 0)
             {
+                if (attempt > 0)
+                {
+                    // Another writer stored the generations after our first read, so the storage accepts writes.
+                    _refusedWritesInARow = 0;
+                }
+
                 return false;
             }
 
@@ -387,14 +391,15 @@ internal class EventTypeGenerationBackfill(
             var additions = content.Where(_ => missing.Contains(_.Key)).Select(_ => new GenerationToAdd(
                 _.Key, _.Value, hashCalculator.Calculate(definition.Id, observed.EventSourceId, _.Value), provenance)).ToArray();
 
-            // Count the write as refused until the storage answers. A conflict is an answer too.
+            // Count the write as refused until the storage answers. A conflict does not show that it accepts writes.
             _refusedWritesInARow++;
-            var added = await sequence.TryAddGenerations(observed, additions);
-            _refusedWritesInARow = 0;
-            if (added)
+            if (await sequence.TryAddGenerations(observed, additions))
             {
+                _refusedWritesInARow = 0;
                 return false;
             }
+
+            _refusedWritesInARow--;
         }
 
         return true;
