@@ -30,7 +30,7 @@ public class and_the_sequence_holds_events : given.a_new_client_observer
         countedBeforeSave.ShouldEqual(0);
         loggedBeforeSave.ShouldEqual(0);
         _measurements.SumOf(Counter).ShouldEqual(1);
-        _measurements.For(Counter).Single().Tags.Keys.Order().ShouldEqual(new[] { "EventSequenceId", "EventStore", "Namespace", "ObserverId" });
+        _measurements.For(Counter).Single().Tags.Keys.Order().SequenceEqual(["EventSequenceId", "EventStore", "Namespace", "ObserverId"]).ShouldBeTrue();
         var first = FirstPositions.Single();
         first["ObserverId"].ShouldEqual(_observerId);
         first["ObserverType"].ShouldEqual(type);

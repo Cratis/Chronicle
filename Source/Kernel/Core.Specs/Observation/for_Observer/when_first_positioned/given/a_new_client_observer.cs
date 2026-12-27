@@ -19,6 +19,7 @@ public class a_new_client_observer : an_observer
 
     public a_new_client_observer() => _silo.Options.StorageFactory = type => type == typeof(ObserverState) ? _snapshots : null!;
 
+    protected override ObserverState PersistedObserverState => _snapshots.PersistedState;
     protected override ObserverId _observerId => _measurements.ObserverId;
     protected override ILogger<Observer> CreateLogger() => _logs;
     protected override IMeter<Observer> CreateMeter() => new Meter<Observer>(ObserverMetricsRecorder.SharedMeter);
