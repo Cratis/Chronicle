@@ -168,6 +168,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Released a refused replay without starting a replay job: {Reason}")]
     internal static partial void ReleasedRefusedReplayStart(this ILogger<Observer> logger, Exception? exception, string reason);
 
+    [LoggerMessage(LogLevel.Warning, "Starting the requested replay was refused and the replay is still waiting: {Reason}")]
+    internal static partial void WaitingReplayStartRefused(this ILogger<Observer> logger, Exception? exception, string reason);
+
     [LoggerMessage(LogLevel.Debug, "Skipping partition catch-up because observer is replaying")]
     internal static partial void SkippingPartitionCatchUpBecauseObserverIsReplaying(this ILogger<Observer> logger);
 

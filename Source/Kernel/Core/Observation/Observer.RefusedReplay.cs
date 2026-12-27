@@ -127,6 +127,7 @@ public partial class Observer
 
     async Task ReleaseReplayAtRetainedCursor()
     {
+        ResetWaitingReplayStartBackoff();
         Skips.Reset();
         _pendingPartitionReplays.Clear();
         _countsRemovedForReplay.Clear();
@@ -154,7 +155,14 @@ public partial class Observer
     async Task SettleRefusedReplayStart(GenerationInitializationReplayNotSupported refusal)
     {
         await ReleaseRefusedReplay();
-        logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
+        if (HasRequestedReplayWaiting)
+        {
+            logger.WaitingReplayStartRefused(refusal.InnerException, refusal.Message);
+        }
+        else
+        {
+            logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
+        }
     }
 
     Task QuarantineRefusedPartitionWithoutPosition(Key partition) =>

@@ -15,6 +15,9 @@ public partial class Observer
 {
     readonly Dictionary<JobId, WaitingReplayRemoval> _waitingReplayRemovals = [];
     readonly HashSet<JobId> _blockingJobsOfWaitingReplay = [];
+    readonly ReplayRestartBackoff _waitingReplayStarts = new(backOffAfterFirstAttempt: true);
+    JobId _lastWaitingReplayResume = JobId.NotSet;
+    bool _waitingReplayHadBlockers;
     ulong? _blockedWaitingReplayEpoch;
 
     /// <summary>
@@ -81,9 +84,27 @@ public partial class Observer
 
         foreach (var blocker in blockers)
         {
+            _waitingReplayHadBlockers = true;
             if (((ReplayObserverRequest)blocker.Request).OwnershipEpoch == epoch) _blockingJobsOfWaitingReplay.Add(blocker.Id);
         }
     }
+
+    /// <summary>
+    /// Holds back subsequent watchdog attempts to start or resume the waiting replay.
+    /// </summary>
+    /// <param name="job">The job being resumed, or <see cref="JobId.NotSet"/> when starting a new one.</param>
+    internal void RecordWaitingReplayStartAttempt(JobId job)
+    {
+        _lastWaitingReplayResume = job;
+        var attempt = _waitingReplayStarts.Record(StalledJobsTimeProvider.GetUtcNow());
+        if (attempt > 1)
+        {
+            WatchdogStartingWaitingReplayWithBackoff(logger, attempt, _waitingReplayStarts.NextDelay);
+        }
+    }
+
+    [LoggerMessage(LogLevel.Warning, "Starting the requested replay has been attempted {Attempts} times. The next attempt is held back for {Delay}.")]
+    static partial void WatchdogStartingWaitingReplayWithBackoff(ILogger logger, int attempts, TimeSpan delay);
 
     [LoggerMessage(LogLevel.Warning, "Could not read outstanding replay jobs; the requested replay is still waiting")]
     static partial void WaitingReplayLookupFailed(ILogger logger, Exception exception);
@@ -116,7 +137,25 @@ public partial class Observer
             return;
         }
 
-        await RetryWaitingReplay(epoch, jobs);
+        if (_waitingReplayHadBlockers) ResetWaitingReplayStartBackoff();
+
+        if (_waitingReplayStarts.IsDue(StalledJobsTimeProvider.GetUtcNow()) || CanTakeOverWaitingReplayJob(jobs, livenessTime))
+        {
+            await RetryWaitingReplay(epoch, jobs);
+        }
+    }
+
+    // A live job needs no start. A newly listed stopped job may also own the waiting epoch, but retrying
+    // a resume that already failed for that job must wait for the delay.
+    bool CanTakeOverWaitingReplayJob(IImmutableList<JobState> jobs, DateTimeOffset now) =>
+        jobs.Any(job => job.IsLive(now)) ||
+        (jobs.FirstOrDefault() is { Status: JobStatus.Stopped } stopped && stopped.Id != _lastWaitingReplayResume);
+
+    void ResetWaitingReplayStartBackoff()
+    {
+        _waitingReplayStarts.Reset();
+        _lastWaitingReplayResume = JobId.NotSet;
+        _waitingReplayHadBlockers = false;
     }
 
     void ForgetCompletedRemovals(JobState[] blockers)

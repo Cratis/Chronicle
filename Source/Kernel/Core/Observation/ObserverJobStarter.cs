@@ -101,6 +101,11 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     internal Func<bool>? CanStart { get; init; }
 
     /// <summary>
+    /// Gets the optional callback immediately before attempting to start a new job or resume the given job.
+    /// </summary>
+    internal Action<JobId>? OnJobStartAttempt { get; init; }
+
+    /// <summary>
     /// Gets the optional check for a job whose claim belongs to other work. Such a job is only taken when no other job is running.
     /// </summary>
     internal Func<JobState, bool>? IsSuperseded { get; init; }
@@ -201,6 +206,7 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         // the job's id anyway told the caller something is driving catch-up forward when nothing is: the job
         // stays Stopped, never finalizes, and never reports back. The observer is then left preparing catch-up
         // until the watchdog quarantines it, and every retry finds the same stopped job and refuses again.
+        OnJobStartAttempt?.Invoke(pausedJob.Id);
         if (await JobsManager.Resume(pausedJob.Id))
         {
             return pausedJob.Id;
@@ -232,6 +238,7 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
             if (CanStart?.Invoke() == false) return JobId.NotSet;
         }
 
+        OnJobStartAttempt?.Invoke(JobId.NotSet);
         var startResult = await JobsManager.Start<TJob, TRequest>(request);
         if (startResult is not null && startResult.TryGetResult(out var jobId))
         {

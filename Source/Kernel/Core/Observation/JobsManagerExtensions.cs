@@ -203,6 +203,7 @@ public static class JobsManagerExtensions
     /// <param name="canStart">The optional check, made after the existing jobs have been looked up and again after <paramref name="stampBeforeStart"/>, for whether a job may still be resumed or started.</param>
     /// <param name="isSuperseded">The optional check for a job whose claim belongs to other work. Such a job is only taken when no other job is running.</param>
     /// <param name="knownJobs">An optional successful storage listing already checked for blocking jobs.</param>
+    /// <param name="onJobStartAttempt">Optional callback immediately before starting a new job or resuming the given job.</param>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
     internal static async Task<JobId> StartOrResumeObserverJobReportingDrops<TJob, TRequest>(
         this IJobsManager jobsManager,
@@ -221,7 +222,8 @@ public static class JobsManagerExtensions
         Func<JobState, Task>? restoreRunningJob = null,
         Func<bool>? canStart = null,
         Func<JobState, bool>? isSuperseded = null,
-        IImmutableList<JobState>? knownJobs = null)
+        IImmutableList<JobState>? knownJobs = null,
+        Action<JobId>? onJobStartAttempt = null)
         where TJob : IJob<TRequest>
         where TRequest : class, IObserverJobRequest
     {
@@ -242,6 +244,7 @@ public static class JobsManagerExtensions
             IsObsolete = isObsolete,
             RestoreRunningJob = restoreRunningJob,
             CanStart = canStart,
+            OnJobStartAttempt = onJobStartAttempt,
             IsSuperseded = isSuperseded,
             KnownJobs = knownJobs
         };

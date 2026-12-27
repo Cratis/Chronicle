@@ -95,33 +95,21 @@ public class Replay(
         var waiting = ObserverJobScope.HasRequestedReplayWaiting(state);
         var epoch = waiting ? state.ObserverWideClaim!.Epoch.Value : (ulong?)null;
         IImmutableList<JobState>? knownJobs = null;
+        Action<JobId>? onJobStartAttempt = null;
         if (waiting && observer is null) return state;
         if (waiting && observer is not null)
         {
-            if (observer.StartableWaitingReplayEpoch != epoch) return observer.KeepCurrentReplayRequest();
-            var checkedJobs = CheckedWaitingJobs;
-            CheckedWaitingJobs = null;
-            knownJobs = checkedJobs is { } listing && listing.Epoch == epoch
-                ? listing.Jobs
-                : await observer.ReadJobsForWaitingReplay();
-            if (observer.StartableWaitingReplayEpoch != epoch || knownJobs is null) return observer.KeepCurrentReplayRequest();
-
-            var now = DateTimeOffset.UtcNow;
-            var blockers = knownJobs.Where(job => Observation.Observer.BlocksWaitingReplay(job, epoch!.Value, now)).ToArray();
-            if (blockers.Length != 0)
-            {
-                observer.RecordWaitingReplayBlockers(epoch!.Value, blockers);
-                return observer.KeepCurrentReplayRequest();
-            }
+            (knownJobs, onJobStartAttempt) = await CheckWaitingJobs(observer, epoch!.Value);
+            if (knownJobs is null) return observer.KeepCurrentReplayRequest();
         }
 
         try
         {
-            (LastStartedJobId, epoch) = await StartOrResumeReplayJob(state, knownJobs, epoch);
+            (LastStartedJobId, epoch) = await StartOrResumeReplayJob(state, knownJobs, epoch, onJobStartAttempt);
         }
         catch (GenerationInitializationReplayNotSupported refusal)
         {
-            // Nothing was started and nothing was reset: the observer releases the replay after entering this state.
+            // Nothing was started and nothing was reset: the observer settles the refusal after entering this state.
             if (observer?.HasRequestedReplayWaiting != true || (waiting && observer.StartableWaitingReplayEpoch == epoch))
             {
                 StartRefusal = refusal;
@@ -183,7 +171,30 @@ public class Replay(
         }
     }
 
-    async Task<(JobId Job, ulong? Epoch)> StartOrResumeReplayJob(ObserverState state, IImmutableList<JobState>? knownJobs, ulong? waitingEpoch)
+    async Task<(IImmutableList<JobState>? Jobs, Action<JobId>? OnJobStartAttempt)> CheckWaitingJobs(Observer observer, ulong epoch)
+    {
+        if (observer.StartableWaitingReplayEpoch != epoch) return (null, null);
+        var checkedJobs = CheckedWaitingJobs is { } listing && listing.Epoch == epoch ? listing.Jobs : null;
+        CheckedWaitingJobs = null;
+        var knownJobs = checkedJobs ?? await observer.ReadJobsForWaitingReplay();
+        if (observer.StartableWaitingReplayEpoch != epoch || knownJobs is null) return (null, null);
+
+        var now = DateTimeOffset.UtcNow;
+        var blockers = knownJobs.Where(job => Observation.Observer.BlocksWaitingReplay(job, epoch, now)).ToArray();
+        if (blockers.Length != 0)
+        {
+            observer.RecordWaitingReplayBlockers(epoch, blockers);
+            return (null, null);
+        }
+
+        return (knownJobs, checkedJobs is null ? null : observer.RecordWaitingReplayStartAttempt);
+    }
+
+    async Task<(JobId Job, ulong? Epoch)> StartOrResumeReplayJob(
+        ObserverState state,
+        IImmutableList<JobState>? knownJobs,
+        ulong? waitingEpoch,
+        Action<JobId>? onJobStartAttempt)
     {
         await Observer.GetSubscription();
 
@@ -247,7 +258,7 @@ public class Replay(
                 // The only place a replay job is created, reached after live and resumable jobs were selected: while
                 // generation initialization has begun a replay may be resumed, never started. It runs before the
                 // ownership claim is granted, so a refused start leaves no claim behind.
-                await GenerationInitializationReplay.EnsureStartAllowed(storage, observerKey, definitionState.State.Type);
+                await EnsureReplayStartAllowed(onJobStartAttempt, canStart);
                 coveredStarts = observer?.CaptureRetryStartsForReplay();
                 logger.StartReplayJob();
                 _startedReplayJob = true;
@@ -259,12 +270,27 @@ public class Replay(
             stampBeforeStart,
             claims is null ? null : claims.IsObsolete,
             canStart: canStart,
-            knownJobs: knownJobs);
+            knownJobs: knownJobs,
+            onJobStartAttempt: onJobStartAttempt);
         if (coveredStarts is not null && (waitingEpoch is null || observer!.StartableWaitingReplayEpoch == expectedEpoch))
         {
             observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
         }
 
         return (replayJobId, expectedEpoch);
+    }
+
+    async Task EnsureReplayStartAllowed(Action<JobId>? onJobStartAttempt, Func<bool> canStart)
+    {
+        try
+        {
+            await GenerationInitializationReplay.EnsureStartAllowed(storage, observerKey, definitionState.State.Type);
+        }
+        catch (GenerationInitializationReplayNotSupported) when (onJobStartAttempt is not null && canStart())
+        {
+            // This refusal ends the attempt before the job manager is called.
+            onJobStartAttempt(JobId.NotSet);
+            throw;
+        }
     }
 }

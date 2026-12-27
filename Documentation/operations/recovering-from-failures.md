@@ -33,6 +33,8 @@ Every operator command that changes an observer - replay, retry-failed-partition
 
 When an earlier full replay is still stopping, a requested full replay waits rather than starting beside it. `IsReplayWaiting` on the observer distinguishes a stored request from a running replay. The read model stops updating while the request waits. If the wait persists, check the jobs list and the warnings for the blocking job or a storage error. A waiting request does not force a replay to start after a timeout. The no-overlap guarantee for waiting requests applies only after all Chronicle silos are upgraded.
 
+A requested replay also keeps waiting if its start fails or is refused. The server logs a warning and tries again with a growing delay of up to one hour.
+
 Clearing partition quarantine requires Chronicle 19.29.0 or later. Use `--no-retry` if you want to clear it without requesting an immediate retry. Clearing either level of quarantine does not fix the cause. If both levels are quarantined, release the observer first, then address its partitions.
 
 ### Partitions reported as failed after an upgrade

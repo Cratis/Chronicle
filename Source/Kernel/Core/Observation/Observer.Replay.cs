@@ -265,6 +265,7 @@ public partial class Observer
             }
         }
 
+        ResetWaitingReplayStartBackoff();
         State = State with
         {
             IsReplaying = false,

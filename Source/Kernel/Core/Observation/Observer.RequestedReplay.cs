@@ -95,6 +95,7 @@ public partial class Observer
         if (_shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverReplay } claim && claim.Epoch.Value == epoch && claim.Job == JobId.NotSet)
         {
             AttachObserverWideJob(claim.Epoch.Value, job);
+            ResetWaitingReplayStartBackoff();
         }
     }
 
@@ -121,7 +122,11 @@ public partial class Observer
             }
         }
 
-        if (!stored)
+        if (stored)
+        {
+            ResetWaitingReplayStartBackoff();
+        }
+        else
         {
             logger.RequestedReplayWasNotStored(_observerId);
         }
