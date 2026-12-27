@@ -6,7 +6,6 @@ using System.Globalization;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Reducers;
 using Cratis.Chronicle.Observation.Reducers.Clients;
@@ -27,7 +26,7 @@ public class and_the_partition_folds_the_next_event(MongoDBFixture fixture) : fo
     async Task Establish()
     {
         var readModel = await CreateSink(ReadModelObserverType.Reducer, SchemaJson);
-        var converter = new ExpandoObjectConverter(new TypeFormats());
+        var converter = new Json.ExpandoObjectConverter(new TypeFormats());
         var compliance = new ReadModelsCompliance(Substitute.For<IJsonSchemaMetadataManager>(), converter);
         _pipeline = new ReducerPipeline(readModel, Sink, new ObjectComparer(), compliance, "store", "namespace", () => Task.CompletedTask);
 

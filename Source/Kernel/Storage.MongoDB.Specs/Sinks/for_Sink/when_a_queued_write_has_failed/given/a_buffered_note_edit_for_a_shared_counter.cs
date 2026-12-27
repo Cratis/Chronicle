@@ -9,7 +9,6 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Projections.Engine.Expressions;
 using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
@@ -149,7 +148,7 @@ public class a_buffered_note_edit_for_a_shared_counter(MongoDBFixture fixture) :
             new ReadModelPropertyExpressionResolvers(values, formats, NullLogger<ReadModelPropertyExpressionResolvers>.Instance),
             values,
             new KeyExpressionResolvers(values, keys, NullLogger<KeyExpressionResolvers>.Instance),
-            new ExpandoObjectConverter(formats),
+            new Json.ExpandoObjectConverter(formats),
             keys,
             storage,
             NullLogger<ProjectionFactory>.Instance);
