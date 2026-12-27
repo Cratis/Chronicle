@@ -332,9 +332,10 @@ public partial class ReindexConstraintsStep(
     Task HandOverRebuildProgress(IEventSequence sequence, ConstraintIndexRebuildRunId runId, ConstraintName[] names, RebuildProgress progress, bool keysUnavailable)
     {
         var outcome = !progress.WroteAnything ? ConstraintIndexRebuildOutcome.NothingWritten : new(true, progress.ProcessedThrough);
-        // For a key outage before any event was processed, keep refusing appends to the cleared index.
-        // The missed-handoff check will end the failed run and start catch-up with refusal still in place.
-        return keysUnavailable && outcome == ConstraintIndexRebuildOutcome.ProgressUnknown
+        // A key outage before confirmed progress leaves historical claims missing, also when nothing was written:
+        // a scoped index is not cleared before its first event is read. Handing over would accept appends without them.
+        // The missed-handoff check ends the failed run instead, and starts catch-up with refusal still in place.
+        return keysUnavailable && outcome.ProcessedThrough is null
             ? Task.CompletedTask
             : ReportRebuilt(sequence, runId, names, outcome);
     }
