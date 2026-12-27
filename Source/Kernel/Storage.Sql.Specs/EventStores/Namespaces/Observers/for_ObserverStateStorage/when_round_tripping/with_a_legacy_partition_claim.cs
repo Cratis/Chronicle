@@ -19,5 +19,8 @@ public class with_a_legacy_partition_claim : Specification
         _result = json.Deserialize<PartitionClaim>(ObserverStateJson.Options)!;
     }
 
-    [Fact] void should_preserve_the_claim_without_a_wait() => _result.ShouldEqual(_claim);
+    [Fact] void should_preserve_the_claim_without_a_wait() =>
+        (_result with { PendingWork = _claim.PendingWork }).ShouldEqual(_claim);
+
+    [Fact] void should_preserve_empty_pending_work() => _result.PendingWork.ShouldBeEmpty();
 }
