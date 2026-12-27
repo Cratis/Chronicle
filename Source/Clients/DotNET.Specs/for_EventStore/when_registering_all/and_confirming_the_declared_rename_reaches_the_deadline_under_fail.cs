@@ -43,7 +43,7 @@ public class and_confirming_the_declared_rename_reaches_the_deadline_under_fail 
     async Task<ObserverInformation> ConfirmUntilCancelled(CallInfo call)
     {
         _confirming.TrySetResult();
-        await Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, call.Arg<CallContext>().CancellationToken);
+        await new TaskCompletionSource().Task.WaitAsync(call.Arg<CallContext>().CancellationToken);
         return new() { IsSubscribed = true };
     }
 }

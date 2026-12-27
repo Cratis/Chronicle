@@ -35,7 +35,7 @@ public class and_listing_event_types_uses_the_whole_deadline : given.a_detector
     async Task<QueryResult<IEnumerable<EventTypeDetailsResponse>>> ListUntilCancelled(CallInfo call)
     {
         _listing.TrySetResult();
-        await Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, call.Arg<CallContext>().CancellationToken);
+        await new TaskCompletionSource().Task.WaitAsync(call.Arg<CallContext>().CancellationToken);
         return QueryResult<IEnumerable<EventTypeDetailsResponse>>.Success(Guid.NewGuid(), []);
     }
 }

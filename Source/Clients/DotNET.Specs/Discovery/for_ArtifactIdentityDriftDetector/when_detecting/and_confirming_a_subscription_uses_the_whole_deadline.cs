@@ -49,7 +49,7 @@ public class and_confirming_a_subscription_uses_the_whole_deadline : given.a_det
     async Task<ObserverInformation> ConfirmUntilCancelled(CallInfo call)
     {
         _confirming.TrySetResult();
-        await Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, call.Arg<CallContext>().CancellationToken);
+        await new TaskCompletionSource().Task.WaitAsync(call.Arg<CallContext>().CancellationToken);
         return new() { IsSubscribed = false };
     }
 

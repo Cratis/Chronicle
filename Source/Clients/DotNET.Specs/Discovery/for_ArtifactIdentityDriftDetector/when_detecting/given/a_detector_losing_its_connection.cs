@@ -40,7 +40,7 @@ public class a_detector_losing_its_connection : a_detector
 
     static async Task<IServices> ConnectUntilCancelled(CancellationToken cancellationToken)
     {
-        await Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, cancellationToken);
+        await new TaskCompletionSource().Task.WaitAsync(cancellationToken);
         throw new KernelUnavailable();
     }
 }
