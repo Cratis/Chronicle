@@ -53,8 +53,9 @@ internal sealed class ProjectionFuturesParking(
             throw new FencedWriteNotSupportedException($"projection '{projection.Identifier}' has parked futures; clear them before it can be written with revision checks");
         }
 
-        // None can be added later: this projection is refused as soon as it has a pending future.
-        _hasSeenNoneParked = true;
+        // This projection is refused as soon as it has a pending future, so none can be parked later. A cap of zero parks a future at once,
+        // without it being seen as pending, so the count must then be read for every event.
+        _hasSeenNoneParked = options is not { PendingCap: 0 };
     }
 
     /// <summary>
@@ -95,9 +96,10 @@ internal sealed class ProjectionFuturesParking(
     {
         ForgetThoseNoLongerWaiting(pass.View);
 
-        // During a replay the parent may still come.
+        // During a replay, and when a replay retries an event, the parent may still come.
         if (pass.NotResolved.Count == 0 ||
             options is not { ParkingEnabled: true } parking ||
+            context.IsReplayRetry ||
             context.Event.Context.ObservationState.HasFlag(EventObservationState.Replay) ||
             !ProjectionFutureParkingFloor.IsReached(releases))
         {

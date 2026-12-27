@@ -662,8 +662,9 @@ public class ProjectionObserverSubscriber(
                     writers.Add(_pipeline);
                 }
 
-                // A replay retry carries its epoch even on the legacy path with no retry origin. Its job reads only
-                // through ReplayUpTo; events beyond the bound are delivered by catch-up without that epoch.
+                // A replay retry carries its epoch even on the legacy path with no retry origin. The retry of a single
+                // partition replay stops at ReplayUpTo. The retry of a whole-observer replay has no limit, so newer events it reads
+                // count as replayed too: they park nothing, and the next live event does.
                 var isReplayRetry = delivery.HasReplayEpoch && !@event.Context.ObservationState.HasFlag(EventObservationState.Replay);
                 var pipelineContext = handledContext = isReplayRetry && _pipeline is ProjectionPipeline futuresPipeline
                     ? await futuresPipeline.HandleReplayRetry(eventToHandle)
