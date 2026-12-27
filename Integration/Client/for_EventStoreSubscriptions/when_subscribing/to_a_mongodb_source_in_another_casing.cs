@@ -74,15 +74,27 @@ public class to_a_mongodb_source_in_another_casing(context context) : Given<cont
     /// <summary>Gets whether the integration lane uses MongoDB storage.</summary>
     public static bool UsesMongoDB => ChronicleRuntimeOptions.Parse().StorageProvider == ChronicleStorageProvider.MongoDB;
 
-    [Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB storage.")]
-    void should_have_the_source_registered_in_both_casings() =>
+    [Fact]
+    void should_have_the_source_registered_in_both_casings()
+    {
+        SkipWithoutMongoDB();
         Context.RegisteredEventStores.Intersect([Context.RegisteredName, Context.WrittenName]).Count().ShouldEqual(2);
+    }
 
-    [Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB storage.")]
-    void should_forward_the_events_in_order_to_the_inbox_named_by_the_subscription() =>
+    [Fact]
+    void should_forward_the_events_in_order_to_the_inbox_named_by_the_subscription()
+    {
+        SkipWithoutMongoDB();
         Context.StoredEvents.Select(_ => ((SubscriptionHistoryPublished)_.Content).Value).ShouldEqual(["paid", "shipped", "received"]);
+    }
 
-    [Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB storage.")]
-    void should_forward_live_and_not_by_a_later_catch_up() =>
+    [Fact]
+    void should_forward_live_and_not_by_a_later_catch_up()
+    {
+        SkipWithoutMongoDB();
         Context.SlowestWhenCaughtUp.ShouldBeLessThan(TimeSpan.FromSeconds(15));
+    }
+
+    // The integration matrix only counts facts without arguments, so the skip is in the body.
+    static void SkipWithoutMongoDB() => Assert.SkipUnless(UsesMongoDB, "Requires MongoDB storage.");
 }
