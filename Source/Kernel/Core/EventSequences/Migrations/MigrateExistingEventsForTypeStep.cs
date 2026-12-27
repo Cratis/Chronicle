@@ -22,6 +22,7 @@ namespace Cratis.Chronicle.EventSequences.Migrations;
 /// <param name="metadataManager">The metadata manager releasing and protecting event content.</param>
 /// <param name="converter">The schema-guided converter.</param>
 /// <param name="hashCalculator">The protected content hash calculator.</param>
+/// <param name="storageErrors">The storage failure classifier.</param>
 public class MigrateExistingEventsForTypeStep(
     [PersistentState(nameof(MigrateExistingEventsForTypeStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps)]
     IPersistentState<MigrateExistingEventsForTypeStepState> state,
@@ -31,7 +32,8 @@ public class MigrateExistingEventsForTypeStep(
     ILogger<MigrateExistingEventsForTypeStep> logger,
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
-    IEventHashCalculator hashCalculator) : JobStep<MigrateExistingEventsForTypeRequest, object, MigrateExistingEventsForTypeStepState>(state, throttle, logger), IMigrateExistingEventsForTypeStep
+    IEventHashCalculator hashCalculator,
+    IStorageErrorClassifier storageErrors) : JobStep<MigrateExistingEventsForTypeRequest, object, MigrateExistingEventsForTypeStepState>(state, throttle, logger), IMigrateExistingEventsForTypeStep
 {
     /// <inheritdoc/>
     protected override ValueTask InitializeState(MigrateExistingEventsForTypeRequest request)
@@ -61,17 +63,18 @@ public class MigrateExistingEventsForTypeStep(
                 metadataManager,
                 converter,
                 hashCalculator,
+                storageErrors,
                 closed => RecordScanClosed(eventTypeId, closed, cancellationToken));
 
             return await backfill.Perform(jobStepKey.Scope, jobStepKey.Namespace, eventTypeId, logger, cancellationToken);
         }
-        catch (OperationCanceledException exception) when (exception.CancellationToken == cancellationToken && cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
         }
         catch (Exception exception)
         {
-            return exception;
+            return EventTypeGenerationBackfill.ReportStopped(logger, exception, storageErrors.IsTransient(exception));
         }
     }
 
