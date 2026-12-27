@@ -97,57 +97,83 @@ public class SinkFactory(
     {
         // A named sink stores to MongoDB whatever engine the kernel runs on, and the kernel removes the MongoDB storage services
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
-        // The shared converter writes dates, so a read model stored as text gets one of its own.
-        var timeOfDayFormat = RequestedTimeOfDayFormat ?? ChooseTimeOfDayFormat();
-        var expandoObjectConverter = timeOfDayFormat == TimeOfDayFormat.Text
-            ? new ExpandoObjectConverter(typeFormats, timeOfDayFormat)
-            : serviceProvider.GetService<IExpandoObjectConverter>() ?? _expandoObjectConverter.Value;
+        var requestedFormat = RequestedTimeOfDayFormat ?? ChooseTimeOfDayFormat();
+        var fencedWrites = CreateFencedWrites(eventStore, @namespace, readModel, readModelDatabase);
+        var textWrites = new TextTimeSinkWrites();
+        SinkCollections mongoDBSinkCollections = null!;
 
-        var mongoDBConverter = new MongoDBConverter(
-            expandoObjectConverter,
-            typeFormats,
-            readModel,
-            serviceProvider.GetRequiredService<ILogger<MongoDBConverter>>(),
-            timeOfDayFormat);
+        ISinkWrites WritesFor(TimeOfDayFormat format)
+        {
+            if (fencedWrites is not null && format == TimeOfDayFormat.Text)
+            {
+                throw new TimesOfDayAsTextNotSupportedWithProjectionGenerations(readModel.Identifier);
+            }
 
-        var writes = CreateWrites(eventStore, @namespace, readModel, readModelDatabase);
-        writes = DecorateWrites?.Invoke(writes) ?? writes;
-        var mongoDBSinkCollections = new SinkCollections(
+            ISinkWrites unfenced = format == TimeOfDayFormat.Text ? textWrites : UnfencedSinkWrites.Instance;
+            var writes = fencedWrites ?? new RefusalObservingSinkWrites(unfenced, _ => mongoDBSinkCollections.ForgetFormat());
+            return DecorateWrites?.Invoke(writes) ?? writes;
+        }
+
+        var requestedWrites = WritesFor(requestedFormat);
+        mongoDBSinkCollections = new SinkCollections(
             readModel,
             readModelDatabase,
             serviceProvider.GetRequiredService<ILogger<SinkCollections>>(),
-            writes,
+            requestedWrites,
             new MongoDBGenerationContainerClaims(readModelDatabase),
             BindProvenance(eventStore, @namespace, sink, readModelDatabase),
-            new RegisteredReadModels(serviceProvider, eventStore));
-        var mongoDBChangesetConverter = new ChangesetConverter(
-            readModel,
-            mongoDBConverter,
-            mongoDBSinkCollections,
-            expandoObjectConverter,
-            serviceProvider.GetRequiredService<ILogger<ChangesetConverter>>(),
-            writes);
+            new RegisteredReadModels(serviceProvider, eventStore))
+        {
+            RequestedFormat = requestedFormat,
+            FormatForgotten = textWrites.ForgetIndexes
+        };
+
+        SinkTimeMode CreateMode(TimeOfDayFormat format, ISinkWrites writes)
+        {
+            // The shared converter writes dates, so a read model stored as text gets one of its own.
+            var expandoObjectConverter = format == TimeOfDayFormat.Text
+                ? new ExpandoObjectConverter(typeFormats, format)
+                : serviceProvider.GetService<IExpandoObjectConverter>() ?? _expandoObjectConverter.Value;
+            var mongoDBConverter = new MongoDBConverter(
+                expandoObjectConverter,
+                typeFormats,
+                readModel,
+                serviceProvider.GetRequiredService<ILogger<MongoDBConverter>>(),
+                format);
+            var changesetConverter = new ChangesetConverter(
+                readModel,
+                mongoDBConverter,
+                mongoDBSinkCollections,
+                expandoObjectConverter,
+                serviceProvider.GetRequiredService<ILogger<ChangesetConverter>>(),
+                writes);
+            return new SinkTimeMode(mongoDBConverter, expandoObjectConverter, changesetConverter, writes);
+        }
+
+        var requested = CreateMode(requestedFormat, requestedWrites);
+        var otherFormat = requestedFormat == TimeOfDayFormat.Text ? TimeOfDayFormat.Date : TimeOfDayFormat.Text;
 
         return new Sink(
             readModel,
-            mongoDBConverter,
+            requested.Converter,
             mongoDBSinkCollections,
-            mongoDBChangesetConverter,
-            expandoObjectConverter,
+            requested.ChangesetConverter,
+            requested.ExpandoObjectConverter,
             serviceProvider.GetService<IReadModelChangeStreams>() ?? _changeStreams.Value,
             serviceProvider.GetRequiredService<ILogger<Sink>>(),
-            writes,
+            requested.Writes,
             serviceProvider.GetRequiredService<IStorageAuthorizationDiagnostics>())
         {
-            BulkCacheMetrics = BulkStateCacheMetrics.For(serviceProvider.GetKeyedService<IMeter<BulkStateCacheMetrics>>(WellKnown.MeterName)?.ActualMeter)
+            BulkCacheMetrics = BulkStateCacheMetrics.For(serviceProvider.GetKeyedService<IMeter<BulkStateCacheMetrics>>(WellKnown.MeterName)?.ActualMeter),
+            TimeModes = new(requested, () => CreateMode(otherFormat, WritesFor(otherFormat)), mongoDBSinkCollections)
         };
     }
 
-    ISinkWrites CreateWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)
+    ISinkWrites? CreateFencedWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)
     {
         if (serviceProvider.GetService<IOptions<ChronicleOptions>>()?.Value.Features.ProjectionGenerations != true)
         {
-            return UnfencedSinkWrites.Instance;
+            return null;
         }
 
         Task.Run(() => MongoTopology.RequireTransactions(readModelDatabase)).GetAwaiter().GetResult();
