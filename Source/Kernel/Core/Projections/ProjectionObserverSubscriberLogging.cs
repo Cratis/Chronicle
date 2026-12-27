@@ -27,6 +27,9 @@ internal static partial class ProjectionObserverSubscriberLogging
     [LoggerMessage(LogLevel.Error, "Could not confirm the writes made before a failure for projection {Key} — the events are delivered again from the first event of the run")]
     internal static partial void ConfirmingHandledWritesFailed(this ILogger<ProjectionObserverSubscriber> logger, Exception ex, ObserverSubscriberKey key);
 
+    [LoggerMessage(LogLevel.Error, "Could not report a collected write failure at event {EventSequenceNumber} for projection {Key}")]
+    internal static partial void ReportingCollectedFailureFailed(this ILogger<ProjectionObserverSubscriber> logger, Exception ex, ObserverSubscriberKey key, EventSequenceNumber eventSequenceNumber);
+
     [LoggerMessage(LogLevel.Trace, "Successfully handled event {EventSequenceNumber} for projection pipeline for key {Key}")]
     internal static partial void SuccessfullyHandledEvent(this ILogger<ProjectionObserverSubscriber> logger, ulong eventSequenceNumber, ObserverSubscriberKey key);
 
