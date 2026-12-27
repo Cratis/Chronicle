@@ -19,14 +19,16 @@ public partial class Observer
     readonly Dictionary<Key, EventSequenceNumber> _discardNoticeFirsts = new();
 
     /// <summary>
+    /// Tracks transferred skip ranges: true for skip-only work, false for a mix with ordinary held-back work.
+    /// The distinction is not persisted; after reactivation, repair uses the ordinary rewind.
+    /// </summary>
+    readonly Dictionary<Key, bool> _catchUpSkipRanges = [];
+
+    /// <summary>
     /// Counts changes to the held-back ledger, and the count the last confirmed state save carried, so a clear whose save failed stays pending.
     /// </summary>
     long _heldBackLedgerVersion;
     long _heldBackLedgerPersistedVersion;
-
-    // True for a range owned only by a skipped catch-up; false if it also contains ordinary held-back work.
-    // This distinction is deliberately not persisted. After reactivation repair uses the ordinary rewind.
-    readonly Dictionary<Key, bool> _catchUpSkipRanges = [];
 
     /// <summary>
     /// The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.

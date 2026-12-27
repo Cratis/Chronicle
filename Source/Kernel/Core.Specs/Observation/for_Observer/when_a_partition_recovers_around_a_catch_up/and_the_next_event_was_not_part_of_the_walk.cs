@@ -32,7 +32,15 @@ public class and_the_next_event_was_not_part_of_the_walk : given.a_failing_parti
         if (arrivesWhileWalking) await DeliverLaterEvent();
 
         await ConcludeWalk();
-        if (!arrivesWhileWalking) await DeliverLaterEvent();
+        if (arrivesWhileWalking)
+        {
+            // Let the scheduled live handoff read the tail without requiring another live arrival.
+            await _silo.TimerRegistry.FireAllAsync();
+        }
+        else
+        {
+            await DeliverLaterEvent();
+        }
 
         IsHandledOrOwned(14UL).ShouldBeTrue();
         _partitionCatchUps.Any(_ => _.FromSequenceNumber < 14UL).ShouldBeFalse();
