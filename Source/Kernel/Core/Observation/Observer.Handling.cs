@@ -759,7 +759,7 @@ public partial class Observer
             return false;
         }
 
-        if (_isPreparingCatchup)
+        if (_isPreparingCatchup || IsCheckingTerminalCatchUp)
         {
             logger.ObserverIsPreparingCatchup();
             return false;

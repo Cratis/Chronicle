@@ -88,6 +88,25 @@ public class Routing(
             return state;
         }
 
+        if (StateMachine is Observer observer)
+        {
+            var recovered = await observer.RecoverTerminalCatchUp();
+            _subscription = await Observer.GetSubscription();
+            if (!recovered)
+            {
+                NextEventLookupFailed = _subscription.IsSubscribed;
+                if (!_subscription.IsSubscribed) await StateMachine.TransitionTo<Disconnected>();
+                return observer.CurrentObserverState;
+            }
+
+            state = observer.CurrentObserverState;
+            if (observer.IsBackingOffIncompleteCatchUp || observer.TakeRecoveredCatchUpSettlement())
+            {
+                await StateMachine.TransitionTo<Observing>();
+                return state;
+            }
+        }
+
         _tailEventSequenceNumber = await LookUp(eventSequence.GetTailSequenceNumber);
         if (_tailEventSequenceNumber.IsActualValue && (!state.TailEventSequenceNumber.IsActualValue || state.TailEventSequenceNumber < _tailEventSequenceNumber))
         {

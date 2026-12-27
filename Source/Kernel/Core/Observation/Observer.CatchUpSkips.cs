@@ -112,11 +112,10 @@ public partial class Observer
         {
             await settlement;
         }
-        catch
+        finally
         {
-            // The conclusion cannot advance if the durable handoff failed. Keep its keys for a later retry.
+            // A failed or interrupted settlement leaves its remaining keys for the next conclusion attempt.
             if (ReferenceEquals(round.Settlement, settlement)) round.Settlement = null;
-            throw;
         }
     }
 
@@ -127,8 +126,9 @@ public partial class Observer
         Func<bool> takeStartSlot = () => remainingStarts-- > 0;
         foreach (var partition in round.Skips.Keys.ToArray())
         {
-            if (!ReferenceEquals(round, _catchUpSkipRound)) return;
+            if (!CanSettleCatchUpSkips() || !ReferenceEquals(round, _catchUpSkipRound)) return;
             await SettleCatchUpSkip(round, partition, through, takeStartSlot);
+            if (!CanSettleCatchUpSkips()) return;
             round.Skips.Remove(partition);
         }
 

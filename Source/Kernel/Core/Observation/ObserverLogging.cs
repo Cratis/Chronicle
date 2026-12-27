@@ -303,6 +303,12 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Catch-up job {JobId} for observer {ObserverKey} did not record its incomplete partitions")]
     internal static partial void CatchUpConclusionHasNoIncompletePartitions(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey);
 
+    [LoggerMessage(LogLevel.Information, "Catch-up job {JobId} for observer {ObserverKey} is no longer stored; continuing from the current cursor")]
+    internal static partial void TerminalCatchUpNotFound(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey);
+
+    [LoggerMessage(LogLevel.Warning, "Could not recover terminal catch-up job {JobId} for observer {ObserverKey}; keeping the catch-up holds")]
+    internal static partial void TerminalCatchUpRecoveryFailed(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "No catch-up job took ownership of the preparation - clearing it rather than waiting for a job that will never report")]
     internal static partial void NoCatchUpJobTookOwnership(this ILogger logger);
 

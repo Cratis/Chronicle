@@ -58,7 +58,7 @@ public partial class Observer
     /// <param name="concludingHandovers">The catch-up handovers the concluding callback itself still holds.</param>
     /// <returns>True when no other recovery or catch-up owns the observer.</returns>
     bool HasNoConflictingRecovery(int concludingHandovers) =>
-        !_stateTransitionInProgress && !_isFastForwarding && !_resumingFromDormancy && !IsBackingOffIncompleteCatchUp &&
+        !_stateTransitionInProgress && !_isFastForwarding && !_resumingFromDormancy && !IsBackingOffIncompleteCatchUp && !IsCheckingTerminalCatchUp &&
         !_isPreparingCatchup && (!_walkingEveryPartition || _catchUpWalkConcluded) && _pendingCatchUpAcquisition is null &&
         _catchUpHandoversInFlight == concludingHandovers && _registeredCatchUpJob == JobId.NotSet && HasNoClaims &&
         _recoveriesInProgress == 0 && !_retryRecoveryAfterQuarantine && _pendingPartitionReplays.Count == 0;
@@ -129,7 +129,7 @@ public partial class Observer
 
     async Task BackfillBeforeLiveDelivery()
     {
-        if (_liveHandoffOwed is { } owed && !await HandOffToLive(owed, hasLiveAdmission: true))
+        if (!IsCheckingTerminalCatchUp && _liveHandoffOwed is { } owed && !await HandOffToLive(owed, hasLiveAdmission: true))
         {
             // The queue spills an unsuccessful delivery rather than acknowledging this batch across a gap.
             throw new InvalidOperationException("Live delivery could not take over from catch-up.");
