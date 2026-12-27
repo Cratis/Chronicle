@@ -14,6 +14,7 @@ public class and_abandoning_the_replay_fails : given.a_replay_observer_job
         _stateStorage.State.HandledAllEvents = true;
         _stateStorage.State.Progress.TotalSteps = 1;
         _stateStorage.State.Progress.SuccessfulSteps = 0;
+        _job.NotificationRetryDelay = TimeSpan.Zero;
         _replayServiceClient.AbandonReplayFor(Arg.Any<ObserverDetails>()).Returns(Task.FromException(new ReplayFinalizationFailed(ICanHandleReplayForObserver.Error.Unknown)));
     }
 
@@ -25,6 +26,7 @@ public class and_abandoning_the_replay_fails : given.a_replay_observer_job
     }
 
     [Fact] void should_not_promote_the_rebuilt_read_model() => _replayServiceClient.DidNotReceive().EndReplayFor(Arg.Any<ObserverDetails>());
-    [Fact] async Task should_release_the_observer_without_claiming_progress() => await _observer.Received(1).ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
-    [Fact] void should_not_report_an_incomplete_replay() => _observer.DidNotReceive().Replayed(Arg.Any<EventSequenceNumber>(), Arg.Any<ulong?>(), Arg.Any<JobId>());
+    [Fact] void should_abandon_the_replay_three_times() => _replayServiceClient.Received(3).AbandonReplayFor(Arg.Any<ObserverDetails>());
+    [Fact] async Task should_not_release_the_observer() => await _observer.DidNotReceive().ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
+    [Fact] void should_not_move_the_observer_past_the_replayed_events() => _observer.DidNotReceive().Replayed(Arg.Any<EventSequenceNumber>(), Arg.Any<ulong?>(), Arg.Any<JobId>());
 }
