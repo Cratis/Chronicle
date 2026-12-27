@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Observation;
+
 namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
@@ -31,6 +33,7 @@ public partial class Observer
         }
 
         await PositionAtTail();
+        RememberInitialPosition(ObserverType.Reactor, State.TailEventSequenceNumber);
 
         // State is only persisted for an observer that exists. Creating it is what makes the position stick, and
         // what stops the next registration from being treated as the first.
