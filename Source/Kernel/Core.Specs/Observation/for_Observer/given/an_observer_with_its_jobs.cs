@@ -5,7 +5,9 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Monads;
+using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.Observation.for_Observer.given;
 
@@ -31,6 +33,7 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
 
         _events = new();
         _events.Serve(_eventSequenceStorage);
+        ReadEventRanges();
         _eventSequence.GetTailSequenceNumber().Returns(_ => Task.FromResult(_events.Tail));
         _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<EventSourceId>())
             .Returns(call => Task.FromResult<Result<EventSequenceNumber, EventSequences.GetSequenceNumberError>>(_events.NextFrom(call.ArgAt<EventSequenceNumber>(0), call.ArgAt<EventSourceId?>(2))));
@@ -102,14 +105,36 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
         await _observer.CaughtUp(JobId.New(), job.LastHandledEventSequenceNumber, EventSequenceNumber.Unavailable);
     }
 
-    protected async Task Retry(Func<Exception>? failureAfterReading = null, int attempts = 1, Action? beforeReading = null, Func<Task>? afterLastLookup = null)
+    protected void ReadEventRanges(Func<Task>? beforeReading = null) =>
+        _eventSequenceStorage.Configure().GetRange(
+            Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(),
+            Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                if (beforeReading is not null) await beforeReading();
+                return (IEventCursor)new an_event_cursor_that_reads_once(
+                    _events.Between(call.ArgAt<EventSequenceNumber>(0), call.ArgAt<EventSequenceNumber>(1), call.ArgAt<EventSourceId?>(2)), null);
+            });
+
+    protected void AllowReplay()
+    {
+        _jobsManager.Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>())
+            .Returns(_ => Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
+        _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(Arg.Any<ReplayObserverPartitionRequest>())
+            .Returns(_ => Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
+    }
+
+    protected Task Resubscribe() =>
+        _observer.Subscribe<IObserverSubscriber>(_definitionStorage.State.Type, [EventType.Unknown], SiloAddress.Zero);
+
+    protected async Task Retry(Func<Exception>? failureAfterReading = null, int attempts = 1, Action? beforeReading = null, Func<Task>? afterLastLookup = null, JobStepResult? reportedResult = null)
     {
         _jobsManager.ClearReceivedCalls();
         await _observer.TryStartRecoverJobForFailedPartition(partition);
         var request = StartedRequests<RetryFailedPartitionRequest>().Single();
         _retryStarts.Add(request.FromSequenceNumber);
         beforeReading?.Invoke();
-        var step = await RunPartitionStep(
+        var step = reportedResult ?? await RunPartitionStep(
             new(request.ObserverKey, request.ObserverType, request.Key, request.FromSequenceNumber, request.ReplayUpTo ?? EventSequenceNumber.Max, EventObservationState.None, request.EventTypes)
             {
                 ReaderScope = request.ReaderScope,

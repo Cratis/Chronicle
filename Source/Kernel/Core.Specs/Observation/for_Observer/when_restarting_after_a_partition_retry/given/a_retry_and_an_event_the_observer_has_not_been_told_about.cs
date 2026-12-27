@@ -23,6 +23,11 @@ public class a_retry_and_an_event_the_observer_has_not_been_told_about : Cratis.
     protected async Task RetryAndRestart()
     {
         await Retry();
+        await RestartAndCatchUp();
+    }
+
+    protected async Task RestartAndCatchUp()
+    {
         await Crash();
         _jobsManager.ClearReceivedCalls();
         _observer.SetSubscription(subscription);
