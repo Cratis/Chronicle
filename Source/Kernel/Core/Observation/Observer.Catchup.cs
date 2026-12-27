@@ -1000,9 +1000,12 @@ public partial class Observer
 
         // The hold and claim are persisted before the job starts, so admission finds the claim the job is stamped with.
         using var start = BeginPartitionJobStart();
-        var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionCatchUp, nextEventSequenceNumber);
+        var granting = GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionCatchUp, nextEventSequenceNumber);
+
+        // Both are already taken in memory while the write is awaited, and stay there if it fails.
+        onClaimed?.Invoke(_shadowClaims.ClaimFor(partition)?.Epoch.Value);
+        var epochs = await granting;
         var epoch = epochs[partition];
-        onClaimed?.Invoke(epoch);
         if (PartitionJobStartAbandoned()) return PartitionCatchUpStart.Deferred;
         RememberPartitionReadStart(partition, ReadStart(nextEventSequenceNumber, ReaderScope) with { CatchUpEpoch = epoch });
         var started = await _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
