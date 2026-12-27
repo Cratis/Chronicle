@@ -23,7 +23,7 @@ public class and_the_key_store_fails_while_rebuilding_exclusions : given.a_catch
 
     async Task Establish()
     {
-        var schema = JsonSchema.FromJson("""{"type":"object","properties":{"email":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
+        var schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"email":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
         var stored = await _protection.Manager.Apply(EventStore, Namespace, schema, "protected", new JsonObject { ["email"] = "live" });
         var manager = _protection.ManagerWithUnreadableFence(new TimeoutException());
 

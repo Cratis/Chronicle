@@ -30,6 +30,8 @@ internal class SubjectProtection
     /// <summary>
     /// Creates a manager for the same protected values whose key store cannot read the erasure fence.
     /// </summary>
+    /// <param name="failure">The failure of the key store.</param>
+    /// <returns>The manager.</returns>
     internal JsonSchemaMetadataManager ManagerWithUnreadableFence(Exception failure)
     {
         var keys = Substitute.For<IEncryptionKeyStorage>();
@@ -41,6 +43,8 @@ internal class SubjectProtection
     /// <summary>
     /// Creates a manager for the same protected values whose key store cannot read keys.
     /// </summary>
+    /// <param name="failure">The failure of the key store.</param>
+    /// <returns>The manager.</returns>
     internal JsonSchemaMetadataManager ManagerWithUnreadableKeys(Exception failure)
     {
         var keys = Substitute.For<IEncryptionKeyStorage>();
@@ -56,6 +60,7 @@ internal class SubjectProtection
     /// <summary>
     /// Creates a manager whose key cannot decrypt the stored values.
     /// </summary>
+    /// <returns>The manager.</returns>
     internal JsonSchemaMetadataManager ManagerWithWrongKey()
     {
         var key = new Encryption().GenerateKey();

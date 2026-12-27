@@ -14,7 +14,7 @@ public class a_protected_value : Specification
 
     async Task Establish()
     {
-        _schema = JsonSchema.FromJson("""{"type":"object","properties":{"value":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
+        _schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"value":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
         _stored = await _protection.Manager.Apply("store", "ns", _schema, Person, new JsonObject { ["value"] = "private" });
     }
 }

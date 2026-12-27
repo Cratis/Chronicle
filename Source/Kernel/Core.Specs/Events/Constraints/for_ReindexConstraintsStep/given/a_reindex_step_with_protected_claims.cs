@@ -32,7 +32,7 @@ public class a_reindex_step_with_protected_claims : a_closing_constraint_reindex
         _state.Changes = [new(_unique.Name, true, [ConstraintChangeType.EventAdded])];
         _storage.GetEventStore("store").GetNamespace("ns").GetUniqueConstraintsStorage(_state.EventSequenceId).Returns(_claims);
 
-        var schema = JsonSchema.FromJson("""{"type":"object","properties":{"value":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
+        var schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"value":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
         _eventTypes.Configure().GetFor("Claimed", Arg.Any<EventTypeGeneration?>()).Returns(new EventTypeSchema(new("Claimed", 1), EventTypeOwner.Client, EventTypeSource.Code, schema));
         _converter.ToJsonObject(Arg.Any<ExpandoObject>(), schema).Returns(call => _expando.ToJsonObject(call.Arg<ExpandoObject>(), schema));
         _converter.ToExpandoObject(Arg.Any<JsonObject>(), schema).Returns(call => _expando.ToExpandoObject(call.Arg<JsonObject>(), schema));

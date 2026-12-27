@@ -21,7 +21,7 @@ public class and_the_key_store_fails : given.a_replay
 
     async Task Establish()
     {
-        var schema = JsonSchema.FromJson("""{"type":"object","properties":{"email":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
+        var schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"email":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
         var stored = await _protection.Manager.Apply(EventStoreName.NotSet, EventStoreNamespaceName.NotSet, schema, "source", new JsonObject { ["email"] = "private" });
         var manager = _protection.ManagerWithUnreadableFence(new TimeoutException());
         _types.Configure().GetFor(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration?>()).Returns(new EventTypeSchema(new("Claimed", 1), EventTypeOwner.None, EventTypeSource.Code, schema));
