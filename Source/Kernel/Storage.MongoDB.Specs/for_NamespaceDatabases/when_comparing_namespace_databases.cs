@@ -72,8 +72,12 @@ public class when_comparing_namespace_databases
         var cluster = Substitute.For<ICluster>();
         var clusterId = new ClusterId();
         var endpoint = new DnsEndPoint(host, 27017);
-        var server = new ServerDescription(new ServerId(clusterId, endpoint), endpoint, state: ServerState.Connected,
-            topologyVersion: new TopologyVersion(ObjectId.Parse(process), 0), type: ServerType.Standalone);
+        var server = new ServerDescription(
+            new ServerId(clusterId, endpoint),
+            endpoint,
+            state: ServerState.Connected,
+            topologyVersion: new TopologyVersion(ObjectId.Parse(process), 0),
+            type: ServerType.Standalone);
         cluster.ClusterId.Returns(clusterId);
         cluster.Description.Returns(new ClusterDescription(clusterId, false, null, ClusterType.Standalone, [server]));
         client.Cluster.Returns(cluster);
