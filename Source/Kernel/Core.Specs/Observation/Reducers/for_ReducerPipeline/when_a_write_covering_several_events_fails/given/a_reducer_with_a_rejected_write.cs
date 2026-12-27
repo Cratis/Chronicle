@@ -133,7 +133,11 @@ public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
     }
 
     protected static ReducerContext Context(Key key, ulong first, int count) =>
-        new([.. Enumerable.Range(0, count).Select(index => new AppendedEvent(EventContext.From(
+        new([.. Enumerable.Range(0, count).Select(index => EventFor(key, first + (ulong)index))], key);
+
+    protected static AppendedEvent EventFor(Key key, ulong sequenceNumber)
+    {
+        var context = EventContext.From(
             _eventStore,
             _namespace,
             EventType.Unknown,
@@ -141,8 +145,10 @@ public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
             (string)key.Value,
             EventStreamType.All,
             EventStreamId.Default,
-            first + (ulong)index,
-            CorrelationId.NotSet), new ExpandoObject()))], key);
+            sequenceNumber,
+            CorrelationId.NotSet);
+        return new AppendedEvent(context, new ExpandoObject());
+    }
 
     protected static Task<ReducerSubscriberResult> Fold(IEnumerable<AppendedEvent> events, ExpandoObject? previous)
     {
