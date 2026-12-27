@@ -44,7 +44,7 @@ public class and_neither_its_claim_nor_its_recovery_can_be_saved : given.a_faili
     }
 
     // Whether the conclusion fails is an implementation choice; what it leaves behind is not.
-    async Task Because() => await Catch.Exception(ConcludeWalk);
+    async Task Because() => await Cratis.Specifications.Catch.Exception(ConcludeWalk);
 
     [Fact] void should_keep_the_cursor_before_the_skipped_event() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual(_cursorBeforeConclusion);
     [Fact] void should_not_keep_a_hold_that_looks_like_an_owner() => _stateStorage.State.CatchingUpPartitions.ShouldNotContain((Key)Partition);
