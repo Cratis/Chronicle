@@ -1189,15 +1189,22 @@ public partial class HandleEventsForObserver(
             {
                 try
                 {
-                    // The reply identifies the partition but may name a later event than the failed write. Use the
-                    // saved checkpoint, not the reply or the in-memory progress, to bound the retry from below.
+                    // The reply identifies the partition but may name a later event than the failed write.
+                    // Retry only from the uncheckpointed part of this step's range.
                     var saved = await TryInvokeOnActivation(() => Task.FromResult(State.LastSuccessfullyHandledEventSequenceNumber));
                     if (saved.TryGetResult(out var position))
                     {
+                        var retryFrom = position.IsActualValue ? position.Next() : EventSequenceNumber.First;
+                        var stepStart = currentState.StartEventSequenceNumber;
+                        if (stepStart.IsActualValue && stepStart > retryFrom)
+                        {
+                            retryFrom = stepStart;
+                        }
+
                         await ReportPartitionFailure(
                             currentState,
                             failedPartition,
-                            position.IsActualValue ? position.Next() : EventSequenceNumber.First,
+                            retryFrom,
                             eventObserverResult.ExceptionMessages,
                             eventObserverResult.ExceptionStackTrace,
                             FailureKind.Handling,
