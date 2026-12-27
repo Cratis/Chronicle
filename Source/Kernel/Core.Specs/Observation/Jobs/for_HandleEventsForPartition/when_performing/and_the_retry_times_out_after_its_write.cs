@@ -48,7 +48,7 @@ public class and_the_retry_times_out_after_its_write : given.a_performing_job_st
         _jobStep.SetupForTesting(_observer, _observerSubscriber, partition, subscription);
         _jobStep.TransientRetryDelay = TimeSpan.Zero;
         var storage = eventStore.GetNamespace(key.Namespace).GetEventSequence(key.EventSequenceId);
-        storage.GetRange(default, default, default!, default!, default, default).ReturnsForAnyArgs(_ =>
+        storage.GetRange(default!, default!, default!, default!, default, default).ReturnsForAnyArgs(_ =>
         {
             var cursor = Substitute.For<IEventCursor>();
             cursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(12UL)]);

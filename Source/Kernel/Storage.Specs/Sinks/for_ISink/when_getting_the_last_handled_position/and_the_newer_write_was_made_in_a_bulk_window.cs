@@ -14,7 +14,7 @@ public abstract class and_the_newer_write_was_made_in_a_bulk_window<THarness> : 
     {
         _beforeDelivery = await _sink.GetLastHandledPosition(_key);
         await _sink.BeginBulk();
-        await _sink.ApplyChangesWithResult(_key, ChangesetSettingCountTo(1), 12UL, SinkWriteMode.OnlyWhenAdvancingWatermark);
+        await _sink.ApplyChangesWithResult(_key, ChangesetSettingCountTo(1), 12UL, SinkWriteMode.Always);
         _afterDelivery = await _sink.GetLastHandledPosition(_key);
         _redelivery = await _sink.ApplyChangesWithResult(_key, ChangesetSettingCountTo(2), 12UL, SinkWriteMode.OnlyWhenAdvancingWatermark);
         await _sink.GetLastHandledPosition(_key);
