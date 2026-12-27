@@ -351,18 +351,41 @@ public partial class Observer
         Guid? deferralId,
         PartitionFailureContext context)
     {
-        // An activation that does not own the definition is not the observer that failed; it records nothing.
-        if (IsRetired || _removed || !KeyOwnsDefinition)
+        if (!await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context))
         {
-            return;
+            logger.FailureNotStoredForMovedDefinition(partition, sequenceNumber, _observerId);
+        }
+    }
+
+    // False only when the failure was not stored because the definition moved to another event sequence.
+    async Task<bool> TryRecordPartitionFailure(
+        Key partition,
+        EventSequenceNumber sequenceNumber,
+        IEnumerable<string> exceptionMessages,
+        string exceptionStackTrace,
+        FailureKind kind,
+        FailedPartitionId? episodeId,
+        Guid? deferralId,
+        PartitionFailureContext context)
+    {
+        // An activation that does not own the definition is not the observer that failed; it records nothing.
+        if (IsRetired || _removed)
+        {
+            return true;
         }
 
+        if (!KeyOwnsDefinition)
+        {
+            return false;
+        }
+
+        var stored = true;
         var quarantineObserver = false;
         TimeSpan? retryDelayToRegister = null;
         await _alertMutationLock.WaitAsync();
         try
         {
-            if (IsRetired || !IsCurrentRecovery(partition, episodeId, deferralId)) return;
+            if (IsRetired || !IsCurrentRecovery(partition, episodeId, deferralId)) return IsRetired || KeyOwnsDefinition;
 
             // A 410 reported against an earlier alert lifecycle (e.g. from a job step that outlived a re-registration)
             // must not retire the current registration, but the delivery still failed and is handled as an ordinary failure.
@@ -414,9 +437,9 @@ public partial class Observer
             if (webhook && context.Policy == WebhookDeliveryFailurePolicy.ParkPartition && context.WebhookGone is { } gone)
             {
                 ResetWebhookProbeBudget(failure, gone.LifecycleId);
-                await SaveFailedPartition(partition);
+                var retirementFailureStored = await SaveFailedPartition(partition);
                 await CommitWebhookRetirement(gone.Retirement);
-                return;
+                return retirementFailureStored;
             }
 
             if (!IsQuarantined)
@@ -471,7 +494,7 @@ public partial class Observer
                     await RegisterRetryWakeupWithFallback(failure.Id, ArmFailedPartitionWakeup, () => RegisterPartitionRetryWakeup(failure.Id, fallbackDelay));
                 }
 
-                await SaveFailedPartition(partition);
+                stored = await SaveFailedPartition(partition);
                 if (retryDelayToRegister is { } pendingDelay)
                 {
                     _pendingRetryReminders[failure.Id] = pendingDelay;
@@ -490,7 +513,7 @@ public partial class Observer
                 // Fence old reports before the partition write. A crash between the two writes reports whichever
                 // partition level actually committed. Reports alone are coalesced, never these source writes.
                 await WriteStateAsync();
-                await WriteFailedPartitions();
+                stored = await WriteFailedPartitions();
             }
         }
         finally
@@ -505,6 +528,8 @@ public partial class Observer
             ArmWebhookProbeAfterFailure();
             await TransitionTo<QuarantinedObserver>();
         }
+
+        return stored;
     }
 
     Task<Observers> GetRetryConfiguration() =>
@@ -579,12 +604,17 @@ public partial class Observer
     /// Writes a single failed partition to storage, leaving the others as they are.
     /// </summary>
     /// <param name="partition">The partition to write.</param>
-    /// <returns>Awaitable task.</returns>
-    async Task SaveFailedPartition(Key partition)
+    /// <returns>False if the write was refused because this activation does not own the definition, otherwise true.</returns>
+    async Task<bool> SaveFailedPartition(Key partition)
     {
-        if (!KeyOwnsDefinition || !Failures.TryGet(partition, out var failure))
+        if (!KeyOwnsDefinition)
         {
-            return;
+            return false;
+        }
+
+        if (!Failures.TryGet(partition, out var failure))
+        {
+            return true;
         }
 
         // This bypasses the failed partitions storage provider, so it checks ownership against storage the way the
@@ -596,7 +626,7 @@ public partial class Observer
         catch (ObserverKeyDoesNotMatchDefinition)
         {
             await RelinquishOwnershipIfMoved();
-            return;
+            return false;
         }
 
         failure.ObserverId = _observerId;
@@ -604,6 +634,7 @@ public partial class Observer
         await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).FailedPartitions.Save(_observerId, onlyThisPartition);
         Failures.MarkPersisted(onlyThisPartition);
         PublishFailedPartitionsGauge();
+        return true;
     }
 
     async Task RegisterRetryReminder(FailedPartition failure)
@@ -863,10 +894,8 @@ public partial class Observer
                 stampRefused = true;
                 try
                 {
-                    await WriteFailedPartitions();
-
-                    // WriteFailedPartitions handles an ownership refusal by making this activation inert.
-                    if (!KeyOwnsDefinition) return toStart;
+                    // A refused write stores no token, also when the definition has moved back before anyone looked.
+                    if (!await WriteFailedPartitions()) return toStart;
                     stampRefused = false;
                 }
                 catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
