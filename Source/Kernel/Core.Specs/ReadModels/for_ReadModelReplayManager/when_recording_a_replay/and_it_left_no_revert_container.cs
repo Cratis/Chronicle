@@ -5,7 +5,6 @@ using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModelReplayManager.when_recording_a_replay;
 
-
 public class and_it_left_no_revert_container : given.a_read_model_replay_manager
 {
     void Establish() => ContainerIs(0, ContainerPresence.Missing);

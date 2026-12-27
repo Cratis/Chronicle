@@ -5,7 +5,6 @@ using Cratis.Chronicle.Concepts.Sinks;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModelReplayManager.when_recording_a_replay;
 
-
 public class and_the_read_model_is_a_graph : given.a_read_model_replay_manager
 {
     protected override SinkTypeId SinkType => WellKnownSinkTypes.Neo4j;

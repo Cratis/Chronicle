@@ -5,7 +5,6 @@ using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_getting_container_presence;
 
-
 [Collection(PostgreSqlCollection.Name)]
 public class and_a_long_backup_name_was_shortened_on_postgresql(PostgreSqlFixture fixture) : given.a_postgresql_read_model_with_a_long_container_name(fixture)
 {

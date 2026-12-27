@@ -5,7 +5,6 @@ using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink.when_getting_container_presence;
 
-
 public class and_a_replay_moved_the_read_model_aside : given.an_accumulating_sql_read_model<SqlSinkHarness>
 {
     ContainerPresence _afterReplay;
