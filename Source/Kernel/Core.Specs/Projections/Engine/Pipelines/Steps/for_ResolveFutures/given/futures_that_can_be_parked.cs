@@ -82,12 +82,13 @@ public class futures_that_can_be_parked : a_resolve_futures_step
         Task<KeyResolverResult> Resolve(IEventSequenceStorage storage, ISink sink, AppendedEvent @event) => Task.FromResult(_resolveKey(@event));
     }
 
-    protected static Configuration.ProjectionFutures ParkingWith(bool enabled, int batchSize = 100) => new()
+    protected static Configuration.ProjectionFutures ParkingWith(bool enabled, int batchSize = 100, int pendingCap = 1_000) => new()
     {
         ParkingEnabled = enabled,
         ParkAge = _parkAge,
         ReprobeInterval = _reprobeInterval,
-        ReadmitBatchSize = batchSize
+        ReadmitBatchSize = batchSize,
+        PendingCap = pendingCap
     };
 
     protected void CreateStep() =>
@@ -128,6 +129,9 @@ public class futures_that_can_be_parked : a_resolve_futures_step
 
     protected async Task Handle(EventType eventType, EventObservationState state = EventObservationState.None) =>
         await _step.Perform(_projection, ContextFor(eventType, state));
+
+    protected async Task RetryDuringAReplay(EventType eventType) =>
+        await _step.Perform(_projection, ContextFor(eventType) with { IsReplayRetry = true });
 
     protected KeyResolverResult ChildOf(string document) =>
         KeyResolverResult.Resolved(new Key(document, new ArrayIndexers([new ArrayIndexer(new PropertyPath("children"), new PropertyPath("id"), "child")])));

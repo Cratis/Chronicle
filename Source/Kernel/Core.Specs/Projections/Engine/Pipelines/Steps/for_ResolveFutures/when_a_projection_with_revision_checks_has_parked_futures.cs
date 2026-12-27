@@ -52,6 +52,19 @@ public class when_a_projection_with_revision_checks_has_parked_futures : given.f
     }
 
     [Fact]
+    public async Task should_count_again_when_futures_can_be_parked_without_waiting_first()
+    {
+        _parking = ParkingWith(enabled: true, pendingCap: 0);
+        CreateStep();
+        _projectionFutures.GetParkedCount().Returns(0);
+        await Handle(_parentEventType);
+
+        _projectionFutures.GetParkedCount().Returns(1);
+
+        await Assert.ThrowsAsync<FencedWriteNotSupportedException>(() => Handle(_parentEventType));
+    }
+
+    [Fact]
     public async Task should_not_count_while_a_silo_cannot_park()
     {
         RunTheClusterAt(ClusterReleaseBoundary.ProjectionFutureReferences);

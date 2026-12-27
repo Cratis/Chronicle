@@ -81,6 +81,16 @@ public class when_a_future_is_retried_without_finding_its_parent : given.futures
     }
 
     [Fact]
+    public async Task should_not_report_it_when_a_replay_retries_an_event()
+    {
+        AddWaiting(1, _parkAge * 2);
+
+        await RetryDuringAReplay(_parentEventType);
+
+        _reported.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task should_not_report_it_while_parking_is_disabled()
     {
         _parking = ParkingWith(enabled: false);

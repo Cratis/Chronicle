@@ -110,4 +110,14 @@ public class when_a_future_can_never_be_resolved : given.futures_that_can_be_par
 
         _reported.ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task should_not_report_it_when_a_replay_retries_an_event()
+    {
+        AddWaiting(1, TimeSpan.Zero, "removed-children");
+
+        await RetryDuringAReplay(_unrelatedEventType);
+
+        _reported.ShouldBeEmpty();
+    }
 }
