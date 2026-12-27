@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -26,23 +25,6 @@ public class and_the_last_call_is_deferred : given.a_client_without_page_deliver
 
         await _observer.Received(1).PartitionDeferred((Key)"module", _deferral);
         CallsAsText().ShouldEqual(expectedCalls);
-    }
-
-    [Fact]
-    public async Task should_name_the_job_when_replaying()
-    {
-        DeferLastCallOf(1);
-        _performState.EventObservationState = EventObservationState.Replay;
-        _performState.ReplayJobId = JobId.New();
-
-        await _jobStep.InvokePerformStep(_performState);
-
-        await _observer.Received(1).PartitionDeferred(
-            (Key)"module",
-            _deferral,
-            null,
-            null,
-            Arg.Is<PartitionFailureContext>(context => context.ReplayJobId == _performState.ReplayJobId));
     }
 
     void DeferLastCallOf(int eventCount)

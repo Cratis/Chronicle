@@ -58,7 +58,7 @@ public partial class HandleEventsForObserver(
     [FromKeyedServices(WellKnown.MeterName)] IMeter<Observer>? observerMeter = null) : JobStep<HandleEventsForObserverArguments, HandleEventsForPartitionResult, HandleEventsForObserverState>(state, throttle, logger), IHandleEventsForObserver
 {
     const string SubscriberDisconnected = "Subscriber is disconnected";
-    const string RecoveryNotRecorded = "The observer did not record a recovery of the partition from the unhandled event";
+    const string RecoveryNotRecorded = "The observer has no recovery of the partition that starts at or before the unhandled event. Check the failed partition and where its recovery starts, and correct the subscriber or the recovery. Then replay the partition if the observer can be replayed";
 
     readonly IOptions<ChronicleOptions> _options = options;
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
@@ -1125,9 +1125,8 @@ public partial class HandleEventsForObserver(
             deferral = deferral with { ResumeFrom = firstUnhandled };
         }
 
-        await (currentState.ReplayJobId is { } replayJobId
-            ? _observer.PartitionDeferred(partition, deferral, null, null, new PartitionFailureContext { ReplayJobId = replayJobId })
-            : _observer.PartitionDeferred(partition, deferral));
+        // Without the replay job: naming it can move the start of a stored recovery past the end it still has.
+        await _observer.PartitionDeferred(partition, deferral);
 
         if (!await IsLeftToRecovery(currentState.ObserverKey, partition, deferral.ResumeFrom))
         {
