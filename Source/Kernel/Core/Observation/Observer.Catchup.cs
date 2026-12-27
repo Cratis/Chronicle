@@ -44,11 +44,6 @@ public partial class Observer
     /// The partitions the latest observer-wide catch-up leaves out: those that had failed when it was stamped, and those its reader was told to skip.
     /// </summary>
     HashSet<Key> _leftOutOfCatchUp = [];
-
-    /// <summary>
-    /// Whether the reader of the latest observer-wide catch-up has asked which partitions to leave out. It reads no event before that.
-    /// </summary>
-    bool _catchUpExclusionsKnown;
     bool _preparingCatchUpHandedOver;
     JobId _registeredCatchUpJob = JobId.NotSet;
     int _catchUpRegistrationVersion;
@@ -129,9 +124,6 @@ public partial class Observer
 
         _refusedCatchUpJobs.Clear();
         _isPreparingCatchup = false;
-
-        // With a step per partition the exclusions are chosen before the steps are registered; a walk chooses them when it starts.
-        if (!walkingEveryPartition) _catchUpExclusionsKnown = true;
         if (preparingSteps && (walkingEveryPartition || State.CatchingUpPartitions.Count > 0))
         {
             _catchupRecoveryAttempts = 0;
@@ -260,9 +252,7 @@ public partial class Observer
     /// </remarks>
     void NoteCatchUpExclusions(IEnumerable<Key> partitions)
     {
-        if (_preparingCatchUpFrom is null) return;
-        _leftOutOfCatchUp.UnionWith(partitions);
-        if (!_isPreparingCatchup) _catchUpExclusionsKnown = true;
+        if (_preparingCatchUpFrom is not null) _leftOutOfCatchUp.UnionWith(partitions);
     }
 
     async Task AcquireOrAdoptCatchUp()
@@ -495,11 +485,12 @@ public partial class Observer
 
         if (concluded is not bool madeProgress || _isFastForwarding) return;
 
-        // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. A round that handed over may
-        // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
-        if (_preparingCatchUpFrom is { } roundFrom && FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber) is { IsActualValue: true } through)
+        // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. Only a catch-up whose every step
+        // completed reports a scanned position; otherwise a step may have stopped before events that another step passed.
+        if (_preparingCatchUpFrom is { } roundFrom && lastScannedEventSequenceNumber.IsActualValue)
         {
-            _lastCatchUpCoverage = new(roundFrom, through, _leftOutOfCatchUp);
+            _lastCatchUpCoverage = new(roundFrom, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber), _leftOutOfCatchUp);
+            SettleDiscardNotices(_lastCatchUpCoverage);
         }
 
         _preparingCatchUpFrom = null;
@@ -850,7 +841,6 @@ public partial class Observer
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 _leftOutOfCatchUp = [.. Failures.Partitions.Select(_ => _.Partition)];
-                _catchUpExclusionsKnown = false;
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };
