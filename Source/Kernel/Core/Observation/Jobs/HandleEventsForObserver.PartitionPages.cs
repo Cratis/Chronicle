@@ -49,11 +49,11 @@ public partial class HandleEventsForObserver
             return (null, lastSuccessfullyHandledEventSequenceNumber);
         }
 
-        // Partitions that failed settle first, so every parked partition is durable before the checkpoint moves past its events,
+        // Partitions that failed or were deferred settle first, so every parked partition is durable before the checkpoint moves past its events,
         // and the ones that succeeded settle in sequence order so the checkpoint only ever moves forward.
         var settled = page.Batches
             .Select(batch => (Batch: batch, Result: page.Result.Results.TryGetValue(batch.Partition, out var result)
-                ? result
+                ? FailedWhenUnknown(batch.Partition, result)
                 : ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not answer for the partition")))
             .Select(_ => (_.Batch, _.Result, LastHandled: _.Result.State is ObserverSubscriberState.Failed
                 ? FailedDelivery.LastHandled(_.Result.LastSuccessfulObservation, [.. _.Batch.Events])
@@ -87,7 +87,14 @@ public partial class HandleEventsForObserver
                 continue;
             }
 
-            var (stepResult, newLast) = await HandleSubscriberResult(currentState, batch.Partition, result, handledEvents, lastSuccessfullyHandledEventSequenceNumber, cancellationToken);
+            var (stepResult, newLast) = await HandleSubscriberResult(
+                currentState,
+                batch.Partition,
+                result,
+                handledEvents,
+                lastSuccessfullyHandledEventSequenceNumber,
+                cancellationToken,
+                delivery: (false, failedPartitions));
             lastSuccessfullyHandledEventSequenceNumber = newLast;
             if (stepResult is not null)
             {

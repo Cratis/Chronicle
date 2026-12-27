@@ -566,7 +566,7 @@ public partial class HandleEventsForObserver(
                                     handledEvents,
                                     lastSuccessfullyHandledEventSequenceNumber,
                                     cancellationToken,
-                                    delivery: (false, sliceIndex + 1 < slices.Count ? failedPartitions : null));
+                                    delivery: (false, failedPartitions));
                                 lastSuccessfullyHandledEventSequenceNumber = newLastSuccessfullyHandledEventSequenceNumber;
                                 if (result is not null)
                                 {
@@ -1034,30 +1034,47 @@ public partial class HandleEventsForObserver(
                         [SubscriberDisconnected],
                         string.Empty)),
                     lastSuccessfullyHandledEventSequenceNumber);
-            default:
+            case ObserverSubscriberState.Deferred when eventObserverResult.Deferral is { } deferral:
                 LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
-                return delivery.PartitionsToSkip is { } partitionsToSkip
-                    ? await HandleUnsentSlices(partition, (eventObserverResult, handledEvents), lastSuccessfullyHandledEventSequenceNumber, partitionsToSkip, cancellationToken)
-                    : (null, lastSuccessfullyHandledEventSequenceNumber);
+                var (closedResult, lastHandled) = await HandleDeferredSubscriberResult(
+                    currentState,
+                    partition,
+                    (eventObserverResult, deferral, handledEvents),
+                    lastSuccessfullyHandledEventSequenceNumber,
+                    cancellationToken);
+                if (closedResult is null) delivery.PartitionsToSkip?.Add(partition);
+                return (closedResult, lastHandled);
+            default:
+                return await HandleFailedSubscriberResult(
+                    currentState,
+                    partition,
+                    FailedWhenUnknown(partition, eventObserverResult),
+                    handledEvents,
+                    lastSuccessfullyHandledEventSequenceNumber,
+                    cancellationToken);
         }
     }
 
-    async Task<(JobStepResult? Result, EventSequenceNumber LastHandled)> HandleUnsentSlices(
-        Key partition,
-        (ObserverSubscriberResult Answer, AppendedEvent[] Events) reply,
-        EventSequenceNumber lastHandled,
-        HashSet<Key> partitionsToSkip,
-        CancellationToken cancellationToken)
+    ObserverSubscriberResult FailedWhenUnknown(Key partition, ObserverSubscriberResult answer)
     {
-        var (answer, events) = reply;
-
-        // Without a deferral's resume point, stop at the last durable checkpoint rather than claiming unsent events.
-        if (answer.State != ObserverSubscriberState.Deferred || answer.Deferral is not { } deferral)
+        if (answer.State is ObserverSubscriberState.Ok or ObserverSubscriberState.Failed or ObserverSubscriberState.Disconnected ||
+            answer is { State: ObserverSubscriberState.Deferred, Deferral: not null })
         {
-            if (await FlushReplayReports()) Advanced(await FlushFromWork());
-            return (ClosedResult(), lastHandled);
+            return answer;
         }
 
+        logger.SubscriberAnsweredWithUnknownState(partition, answer.State);
+        return ObserverSubscriberResult.Failed(answer.LastSuccessfulObservation, "The subscriber answered with an unknown state");
+    }
+
+    async Task<(JobStepResult? Result, EventSequenceNumber LastHandled)> HandleDeferredSubscriberResult(
+        HandleEventsForObserverState currentState,
+        Key partition,
+        (ObserverSubscriberResult Answer, PartitionDeferral Deferral, AppendedEvent[] Events) reply,
+        EventSequenceNumber lastHandled,
+        CancellationToken cancellationToken)
+    {
+        var (answer, deferral, events) = reply;
         if (answer.HandledAnyEvents)
         {
             if (!await RecordAndReportSubscriberEvents(partition, events, answer.LastSuccessfulObservation, false, cancellationToken))
@@ -1068,8 +1085,9 @@ public partial class HandleEventsForObserver(
             lastHandled = answer.LastSuccessfulObservation;
         }
 
-        await _observer.PartitionDeferred(partition, deferral);
-        partitionsToSkip.Add(partition);
+        await (currentState.ReplayJobId is { } replayJobId
+            ? _observer.PartitionDeferred(partition, deferral, null, null, new PartitionFailureContext { ReplayJobId = replayJobId })
+            : _observer.PartitionDeferred(partition, deferral));
         return (null, lastHandled);
     }
 
