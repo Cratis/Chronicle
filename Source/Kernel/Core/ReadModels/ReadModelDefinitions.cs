@@ -27,6 +27,7 @@ internal static class ReadModelDefinitions
         first.ObserverType == second.ObserverType &&
         first.ObserverIdentifier == second.ObserverIdentifier &&
         first.Sink == second.Sink &&
+        first.TimesOfDay == second.TimesOfDay &&
         first.Indexes.SequenceEqual(second.Indexes) &&
         first.Schemas.Count == second.Schemas.Count &&
         first.Schemas.All(pair => second.Schemas.TryGetValue(pair.Key, out var schema) && pair.Value.ToJson() == schema.ToJson());

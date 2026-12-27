@@ -35,6 +35,12 @@ public record ReadModelDefinition(
     IReadOnlyCollection<IndexDefinition> Indexes) : IHaveTargetSchema
 {
     /// <summary>
+    /// Gets how the read model stores times of day.
+    /// </summary>
+    [Id(10)]
+    public TimeOfDayFormat TimesOfDay { get; init; } = TimeOfDayFormat.Date;
+
+    /// <summary>
     /// Gets the latest generation of the read model.
     /// </summary>
     public ReadModelGeneration LatestGeneration => Schemas.Keys.Max() ?? ReadModelGeneration.Unspecified;
