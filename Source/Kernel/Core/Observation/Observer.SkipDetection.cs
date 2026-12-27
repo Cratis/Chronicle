@@ -77,7 +77,9 @@ public partial class Observer
             return SuspectedSkipReason.HeldBackWhileReplaying;
         }
 
-        return IsHeldByCatchUp(partition) || HasCatchUpSkip(partition) ? SuspectedSkipReason.HeldBackWhileCatchingUp : null;
+        return IsHeldByCatchUp(partition) || HasCatchUpSkip(partition) || HasHeldBackRangeBehindCursor(partition)
+            ? SuspectedSkipReason.HeldBackWhileCatchingUp
+            : null;
     }
 
     bool CanHoldBackForCatchUpOrReplay(Key partition) =>

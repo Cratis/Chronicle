@@ -5,25 +5,22 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Helpers;
 
 namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
-    readonly Dictionary<Key, CatchUpSkip> _catchUpSkips = [];
-    readonly Dictionary<Key, EventSequenceNumber> _settlingCatchUpSkips = [];
     CatchUpSkipRound? _catchUpSkipRound;
-    bool _recordingCatchUpSkips;
 
     CatchUpSkipRound BeginRecordingCatchUpSkips(EventSequenceNumber from)
     {
-        CarryCatchUpSkips();
+        AbandonCatchUpSkipRound(_catchUpSkipRound);
         var round = new CatchUpSkipRound(from);
         _catchUpSkipRound = round;
-        _recordingCatchUpSkips = true;
         foreach (var failure in Failures.Partitions)
         {
-            _catchUpSkips.TryAdd(failure.Partition, new(null, null, false));
+            round.Skips.TryAdd(failure.Partition, new());
         }
 
         return round;
@@ -32,44 +29,43 @@ public partial class Observer
     void AbandonCatchUpSkipRound(CatchUpSkipRound? round)
     {
         if (round is null || !ReferenceEquals(round, _catchUpSkipRound)) return;
-        CarryCatchUpSkips();
         _catchUpSkipRound = null;
-        _recordingCatchUpSkips = false;
+
+        // A refused start or registration does not advance the cursor itself. Other partitions can
+        // advance it while the job start is in flight, so only forget work the cursor has not passed.
+        var next = State.NextEventSequenceNumber;
+        if (!next.IsActualValue) return;
+        var handedOver = false;
+        foreach (var (partition, skip) in round.Skips)
+        {
+            if (!skip.HandedOut || CatchUpSkipHasOwner(partition)) continue;
+            var from = FirstUnsettledEvent(round, skip);
+            if (from >= next) continue;
+
+            QueueHeldBackRange(partition, from, next - 1UL);
+            handedOver = true;
+        }
+
+        if (handedOver) this.ScheduleInSeparateTurn(RepairAbandonedCatchUpSkips);
     }
 
-    void CarryCatchUpSkips()
+    async Task RepairAbandonedCatchUpSkips()
     {
-        // A superseded handover must not settle the new walk's keys. Return its detached work first.
-        foreach (var (partition, unsettledFrom) in _settlingCatchUpSkips)
-        {
-            _catchUpSkips.Add(partition, new(unsettledFrom, null, false));
-        }
-        _settlingCatchUpSkips.Clear();
-
-        foreach (var partition in _catchUpSkips.Keys.ToArray())
-        {
-            var unsettledFrom = FirstUnsettledEvent(_catchUpSkips[partition], _catchUpSkipRound);
-            if (unsettledFrom is null) _catchUpSkips.Remove(partition);
-            else _catchUpSkips[partition] = new(unsettledFrom, null, false);
-        }
+        // A mixed-release cluster cannot store the ledger; save the cursor rewind instead.
+        if (!HeldBackPersistenceAllowed && !CannotWriteState()) await WriteStateAsync();
+        await RepairMissedDeliveries();
     }
 
     /// <summary>
     /// Forgets skipped events when the observer is taken out of use or the events will be read from the beginning.
     /// </summary>
-    internal void ClearCatchUpSkips()
-    {
-        _catchUpSkips.Clear();
-        _settlingCatchUpSkips.Clear();
-        _catchUpSkipRound = null;
-        _recordingCatchUpSkips = false;
-    }
+    internal void ClearCatchUpSkips() => _catchUpSkipRound = null;
 
-    bool HasCatchUpSkip(Key partition) => _settlingCatchUpSkips.ContainsKey(partition) ||
-        (_catchUpSkips.TryGetValue(partition, out var skip) && (skip.HandedOut || skip.CarriedFrom is not null));
+    bool HasCatchUpSkip(Key partition) => _catchUpSkipRound?.Skips.GetValueOrDefault(partition).HandedOut == true;
 
-    HashSet<Key> CatchUpCoverageExclusions() =>
-        [.. _catchUpSkips.Where(_ => _.Value.HandedOut || _.Value.CarriedFrom is not null).Select(_ => _.Key), .. _settlingCatchUpSkips.Keys];
+    HashSet<Key> CatchUpCoverageExclusions() => _catchUpSkipRound is { } round
+        ? [.. round.Skips.Where(_ => _.Value.HandedOut).Select(_ => _.Key)]
+        : [];
 
     /// <summary>
     /// Remembers stored failures handed out while catch-up is preparing or running.
@@ -81,65 +77,67 @@ public partial class Observer
     /// </remarks>
     void RecordCatchUpSkips(IEnumerable<Key> failed)
     {
-        if (!_recordingCatchUpSkips) return;
+        if (_catchUpSkipRound is not { Concluding: false } round) return;
         foreach (var partition in failed)
         {
-            var skip = _catchUpSkips.GetValueOrDefault(partition);
-            _catchUpSkips[partition] = skip with { HandedOut = true };
+            var skip = round.Skips.GetValueOrDefault(partition);
+            round.Skips[partition] = skip with { HandedOut = true };
         }
     }
 
     void RecordCatchUpSkipReach(Key partition, EventSequenceNumber reach)
     {
-        if (reach.IsActualValue && _catchUpSkips.TryGetValue(partition, out var skip) && (skip.Reach is null || reach > skip.Reach))
+        if (reach.IsActualValue && _catchUpSkipRound is { } round &&
+            round.Skips.TryGetValue(partition, out var skip) && (skip.Reach is null || reach > skip.Reach))
         {
-            _catchUpSkips[partition] = skip with { Reach = reach };
+            round.Skips[partition] = skip with { Reach = reach };
         }
     }
 
-    static EventSequenceNumber? FirstUnsettledEvent(CatchUpSkip skip, CatchUpSkipRound? round)
+    static EventSequenceNumber FirstUnsettledEvent(CatchUpSkipRound round, CatchUpSkip skip) => skip.Reach?.Next() ?? round.From;
+
+    async Task FinishCatchUpSkips(CatchUpSkipRound? round, EventSequenceNumber through)
     {
-        if (!skip.HandedOut || round is null) return skip.CarriedFrom;
-        var from = skip.Reach is { } reach ? reach.Next() : round.From;
-        return skip.CarriedFrom is { } carried && carried < from ? carried : from;
+        if (round is not { Concluding: false } || !ReferenceEquals(round, _catchUpSkipRound))
+        {
+            await DrainCatchUpPartitionReplays();
+            return;
+        }
+
+        round.Concluding = true;
+        try
+        {
+            await DrainCatchUpPartitionReplays();
+            await SettleCatchUpSkips(round, through);
+        }
+        finally
+        {
+            AbandonCatchUpSkipRound(round);
+        }
     }
 
-    async Task SettleCatchUpSkips(CatchUpSkipRound? round, EventSequenceNumber through, bool fullyScanned)
+    async Task SettleCatchUpSkips(CatchUpSkipRound round, EventSequenceNumber through)
     {
-        foreach (var partition in _catchUpSkips.Keys.ToArray())
+        if (!through.IsActualValue) return;
+        foreach (var partition in round.Skips.Keys.ToArray())
         {
             if (!ReferenceEquals(round, _catchUpSkipRound)) return;
-            if (!_catchUpSkips.TryGetValue(partition, out var skip)) continue;
-
-            var from = FirstUnsettledEvent(skip, round);
-            if (from is null || CatchUpSkipHasOwner(partition) ||
-                (fullyScanned && !skip.HandedOut && round is not null && round.From <= from))
+            var skip = round.Skips[partition];
+            if (skip.HandedOut && !CatchUpSkipHasOwner(partition))
             {
-                _catchUpSkips.Remove(partition);
-                continue;
-            }
-            if (!through.IsActualValue) continue;
-
-            // Conclusions can interleave. Take this key before awaiting so only one conclusion settles it.
-            _catchUpSkips.Remove(partition);
-            _settlingCatchUpSkips.Add(partition, from);
-            var settled = false;
-            try
-            {
-                settled = await SettleCatchUpSkip(round, partition, from, through);
-            }
-            finally
-            {
-                if (ReferenceEquals(round, _catchUpSkipRound))
+                var from = FirstUnsettledEvent(round, skip);
+                if (from <= through && !await SettleCatchUpSkip(round, partition, from, through) &&
+                    ReferenceEquals(round, _catchUpSkipRound) && !CatchUpSkipHasOwner(partition))
                 {
-                    _settlingCatchUpSkips.Remove(partition);
-                    if (!settled) _catchUpSkips.Add(partition, new(from, null, false));
+                    QueueHeldBackRange(partition, from, through);
                 }
             }
+
+            round.Skips.Remove(partition);
         }
     }
 
-    async Task<bool> SettleCatchUpSkip(CatchUpSkipRound? round, Key partition, EventSequenceNumber from, EventSequenceNumber through)
+    async Task<bool> SettleCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber from, EventSequenceNumber through)
     {
         string[] messages;
         string stackTrace = string.Empty;
@@ -153,7 +151,7 @@ public partial class Observer
                 if (!first.IsActualValue || first > through) return true;
                 starting = true;
                 var result = await TryStartCatchupJob(partition, from);
-                if (result == PartitionCatchUpStart.Started) return true;
+                if (result is PartitionCatchUpStart.Started or PartitionCatchUpStart.OwnedByReplay) return true;
                 if (result == PartitionCatchUpStart.Deferred) return false;
                 messages = ["Could not start catch-up for a partition skipped by the catch-up walk"];
             }
@@ -189,11 +187,19 @@ public partial class Observer
     enum PartitionCatchUpStart
     {
         Deferred,
+        OwnedByReplay,
         Started,
         Failed
     }
 
-    sealed record CatchUpSkipRound(EventSequenceNumber From);
+    sealed class CatchUpSkipRound(EventSequenceNumber from)
+    {
+        public EventSequenceNumber From { get; } = from;
 
-    readonly record struct CatchUpSkip(EventSequenceNumber? CarriedFrom, EventSequenceNumber? Reach, bool HandedOut);
+        public Dictionary<Key, CatchUpSkip> Skips { get; } = [];
+
+        public bool Concluding { get; set; }
+    }
+
+    readonly record struct CatchUpSkip(EventSequenceNumber? Reach, bool HandedOut);
 }

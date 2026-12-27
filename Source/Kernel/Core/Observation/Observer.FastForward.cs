@@ -98,13 +98,14 @@ public partial class Observer
         }
 
         var hasPendingWork = IsWalkingEveryPartition || State.CatchingUpPartitions.Count != 0 || Failures.HasFailedPartitions ||
-            _catchUpSkips.Count != 0 || _settlingCatchUpSkips.Count != 0;
+            _catchUpSkipRound?.Skips.Count > 0 || _heldBackDeliveries.Values.Any(_ => _.First <= tail);
         return previous.IsActualValue && previous > tail && !hasPendingWork;
     }
 
     void ApplyFastForwardState(EventSequenceNumber next, EventSequenceNumber tail)
     {
         ClearCatchUpSkips();
+        foreach (var partition in _heldBackDeliveries.Keys.ToArray()) CompleteHeldBackDelivery(partition, tail);
         State.CatchingUpPartitions.Clear();
         _ownerlessCatchUps.Clear();
         _partitionHoldsVersion++;

@@ -463,7 +463,6 @@ public partial class Observer
         // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. A round that handed over may
         // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
         var walkEnd = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
-        var canSettleSkips = _recordingCatchUpSkips && ReferenceEquals(skipRound, _catchUpSkipRound);
         if (_preparingCatchUpFrom is { } roundFrom && walkEnd.IsActualValue)
         {
             _lastCatchUpCoverage = (roundFrom, walkEnd, CatchUpCoverageExclusions());
@@ -474,9 +473,7 @@ public partial class Observer
 
         Skips.RoundConcluded(walkEnd);
         Skips.PreparationEnded();
-        if (canSettleSkips) _recordingCatchUpSkips = false;
-        await DrainCatchUpPartitionReplays();
-        if (canSettleSkips) await SettleCatchUpSkips(skipRound, walkEnd, lastScannedEventSequenceNumber.IsActualValue);
+        await FinishCatchUpSkips(skipRound, walkEnd);
         QueueUnownedHeldBackDeliveries();
         await EvaluateAndRepairMissedDeliveries();
         Skips.ClearJobReported();
@@ -969,7 +966,7 @@ public partial class Observer
     async Task<PartitionCatchUpStart> TryStartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber)
     {
         // A replay may have taken the partition while the catch-up probe was awaiting storage.
-        if (State.ReplayingPartitions.Contains(partition)) return PartitionCatchUpStart.Deferred;
+        if (State.ReplayingPartitions.Contains(partition)) return PartitionCatchUpStart.OwnedByReplay;
         if (IsRetired || _removed || _isFastForwarding) return PartitionCatchUpStart.Deferred;
         if (IsWithoutClient)
         {
