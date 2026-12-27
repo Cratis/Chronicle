@@ -486,17 +486,19 @@ internal sealed class ReadModels(
             using var cursor = await eventSequenceStorage.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: null, eventTypes: eventTypes);
             while (await cursor.MoveNext())
             {
-                if (!cursor.Current.Any())
-                {
-                    break;
-                }
                 events.AddRange(cursor.Current);
             }
         }
         else
         {
+            var eventCount = request.EventCount;
+            if (eventCount > int.MaxValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(request), $"Event count '{eventCount}' exceeds maximum supported value '{int.MaxValue}' for projection retrieval.");
+            }
+
             // Get limited number of events
-            using var cursor = await eventSequenceStorage.GetEventsWithLimit(EventSequenceNumber.First, (int)request.EventCount, eventTypes: eventTypes);
+            using var cursor = await eventSequenceStorage.GetEventsWithLimit(EventSequenceNumber.First, (int)eventCount, eventTypes: eventTypes);
             while (await cursor.MoveNext())
             {
                 events.AddRange(cursor.Current);
