@@ -31,7 +31,7 @@ public class and_the_same_report_comes_again_after_routing_could_not_be_saved : 
 
         // Routing is stored as the unknown running state.
         _faultable.FailNextWriteOf(ObserverRunningState.Unknown, new InvalidOperationException("storage unavailable"));
-        _firstReport = await Catch.Exception(() => _observer.Replayed(42UL, null, _replayJob));
+        _firstReport = await Cratis.Specifications.Catch.Exception(() => _observer.Replayed(42UL, null, _replayJob));
     }
 
     async Task Because() => await _observer.Replayed(42UL, null, _replayJob);
