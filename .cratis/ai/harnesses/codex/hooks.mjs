@@ -5,7 +5,7 @@
 import { statSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runShellGuards } from '../../hooks/scripts/cratis-shell-guards.mjs';
+import { patchTargets, runShellGuards, runWriteGuard } from '../../hooks/scripts/cratis-shell-guards.mjs';
 
 const scripts = resolve(dirname(fileURLToPath(import.meta.url)), '../../hooks/scripts');
 
@@ -19,12 +19,15 @@ function deny(reason) {
 export async function shellGuard(input, { scriptsDirectory = scripts, executable = 'bash', timeoutMs = 10_000 } = {}) {
     try {
         const payload = JSON.parse(input);
-        if (!payload || payload.hook_event_name !== 'PreToolUse' || payload.tool_name !== 'Bash' ||
+        if (!payload || payload.hook_event_name !== 'PreToolUse' || !['Bash', 'apply_patch'].includes(payload.tool_name) ||
             typeof payload.session_id !== 'string' || !payload.session_id.trim() ||
             typeof payload.cwd !== 'string' || !isAbsolute(payload.cwd) || !statSync(payload.cwd).isDirectory() ||
             typeof payload.tool_input?.command !== 'string' || !payload.tool_input.command.trim() ||
             payload.tool_input.command.includes('\0')) return deny('Malformed Codex shell-hook payload.');
-        const { denied, context } = await runShellGuards(payload, { scriptsDirectory, executable, timeoutMs });
+        const options = { scriptsDirectory, executable, timeoutMs };
+        const { denied, context } = payload.tool_name === 'Bash'
+            ? await runShellGuards(payload, options)
+            : await guardPatch(payload, options);
         if (denied !== undefined) return deny(denied);
         return { code: 0, output: context.length ? { hookSpecificOutput: {
             hookEventName: 'PreToolUse', additionalContext: [...new Set(context)].join('\n'),
@@ -34,6 +37,12 @@ export async function shellGuard(input, { scriptsDirectory = scripts, executable
     }
 }
 
+async function guardPatch(payload, options) {
+    const paths = patchTargets(payload.tool_input.command);
+    if (!paths.length) return { denied: 'Codex patch has no file header.' };
+    return runWriteGuard(payload, paths, { ...options, totalBudgetMs: 20_000 });
+}
+
 function readInput() {
     return new Promise((accept, reject) => {
         let input = '';
@@ -41,7 +50,7 @@ function readInput() {
         process.stdin.setEncoding('utf8');
         process.stdin.on('data', chunk => {
             input += chunk;
-            if (Buffer.byteLength(input) > 1024 * 1024) {
+            if (Buffer.byteLength(input) > 16 * 1024 * 1024) {
                 process.stdin.destroy(); clearTimeout(timer); reject(new Error('Input too large.'));
             }
         });

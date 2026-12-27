@@ -11,7 +11,7 @@
 - Quoting and tags
 - Checks
 
-Message IDs and values below are illustrative. They apply to Arc catalogs; Screenplay `.strings` files support fewer forms (see `cratis-screenplay-model-interaction`).
+These examples target Arc browser catalogs. Portable .NET catalogs support a subset (see the C# reference in `cratis-arc-localize-application`). For Screenplay `.strings` files, see `cratis-screenplay-model-interaction`.
 
 ## Shape of a message
 

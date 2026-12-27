@@ -34,7 +34,7 @@ Deliver these code-first; do not approximate them in the model.
 
 ## Record values and protection
 
-- A primitive-backed concept names one `Uuid`, `String`, `Int`, `Decimal`, `Bool`, `Date` or `DateTime` value. Use names that distinguish equal-looking IDs with different owners.
+- A primitive-backed concept names one `Uuid`, `String`, `Int`, `Decimal`, `Bool`, `Date`, `DateTime` or `Time` value. Use names that distinguish equal-looking IDs with different owners.
 - Mark personal data on the concept with `pii` and secrets such as credentials with `secret` (both when both apply; only the personal classification is then realized), and document why the classification applies. A secret's scope is the subject unless stated otherwise. Use `subject` to isolate the key per subject, `namespace` when subjects in one namespace share a key, or `global` when a key spans the installation.
 - A secret belongs on the event: copying it into a read model warns. Show a flag that it is set or a masked form instead.
 - A classification does not by itself establish lawful use or successful erasure.

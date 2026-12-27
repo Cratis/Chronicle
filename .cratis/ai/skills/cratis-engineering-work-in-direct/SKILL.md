@@ -18,7 +18,7 @@ Cratis Direct owns the facts about issues, pull requests and work in a governed 
 - **No `gh` and no provider API**, not even when a Direct tool is missing or refused.
 - **Git is local only.** Never fetch, pull, push or list remote refs; Direct, the adapter or the person does that. Do not assume a pushed branch starts delivery: work is delivered through a journey Direct admitted.
 - **Never open or merge the pull request.** Direct opens, describes and tracks it.
-- **Never close an issue.** Direct closes it once its changes are published or explicitly exempted and, in addition, it is either verified with evidence or a person waived verification. Only a person may waive.
+- **Close only what is settled.** Direct closes a delivered issue once its changes are published or explicitly exempted and, in addition, it is either verified with evidence or a person waived verification. Only a person may waive. An interactive session may close or reopen (`direct_issue_close`, `direct_issue_reopen`) an issue the person's own journey delivered only after Direct shows it published or exempted and verified or waived, or a verified duplicate or obsolete issue, with a comment giving the reason first. A merged pull request with the issue still open is expected.
 
 ## Check that this skill applies
 
@@ -45,7 +45,7 @@ A connected Direct server, this skill being installed, or an issue having a jour
 5. **Act within the session's limits.** Pass the declared `repository` on every issue call and confirm the client is using the declared organization before acting. Use a new `idempotencyKey` on every change; reuse a key only to retry the identical call.
    - **Worker:** commit in logical units and finish; Direct pushes and opens the pull request.
    - **Registered session:** work only while the claim is live, commit locally, and hand the push to the adapter or the person.
-   - **Interactive session:** do the issue operations the person asked for: read, file, comment, label, ask or answer a question, explain a gate. It cannot claim work and does not deliver. Asked to implement, offer to start governed work with `direct_journey_start`; only if the person explicitly wants the edits made here, commit locally and hand them the branch.
+   - **Interactive session:** do the issue operations the person asked for: read, file, comment, label, set assignees, ask or answer a question, explain a gate. Never edit an issue's title, body or comments. It cannot claim work and does not deliver. Asked to implement, offer to start governed work with `direct_journey_start`; only if the person explicitly wants the edits made here, commit locally and hand them the branch.
 6. **Keep issue text public-safe.** Say what happened, why it matters and what comes next. Use absolute public links and summarize plans instead of linking local files. Omit local paths, harness commands, credentials, private context and identifying customer details; follow the repository's own restrictions. Direct publishes a filed issue or comment shortly after recording it; do not repeat the call.
 7. **Hand off** every other step as below.
 
@@ -55,13 +55,13 @@ Stop and tell the person what was done, what remains and who must do it, when:
 
 - **A tool is not listed, or a call returns `insufficient_scope`.** The person signs in again and approves the access the response names.
 - **A call is refused as forbidden or not found.** Direct answers the same for missing, hidden and other-organization items; report the call and do not probe.
-- **The step is a person's:** approving a start or a gate, assigning, editing or reopening an issue, fetching or pushing outside a worker.
+- **The step is a person's:** approving a start or a gate, editing an issue's text, recording or exempting a release, fetching or pushing outside a worker.
 - **The step is Direct's:** pushing a worker's branch, the pull request, releasing, closing the issue. Wait; do not do it for Direct.
-- **The pull request merged and the issue is open.** That is expected until its changes are published or exempted and it is verified or waived. No `direct` tool records either: give the person the evidence (what was observed, on which published version) to record under Verify issue in the journey's Release section. Waiving is their choice alone.
+- **The pull request merged and the issue is open.** That is expected until its changes are published or exempted and it is verified or waived. Only a person records verification or waiver (`direct_release_record`/`_exempt` cover release): give the person the evidence (what was observed, on which published version) to record under Verify issue in the journey's Release section. Waiving is their choice alone.
 - **The claim is lost** in a registered session. Stop working; authority does not come back.
 
 ## Done when
 
 - The declaration and the session kind were established before any write.
-- No `gh`, provider API or remote Git command ran; the session opened no pull request, closed no issue and waived no verification.
+- No `gh`, provider API or remote Git command ran; the session opened no pull request, closed only settled issues with a reason, edited no issue text and waived no verification.
 - Each change is visible in Direct, or its refusal was handed off.

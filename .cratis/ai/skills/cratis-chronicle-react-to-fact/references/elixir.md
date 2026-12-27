@@ -34,7 +34,7 @@ end
 
 `Carrier.notify/2` is application code: the receiver atomically records the receipt with the notice, returning `:ok` for success (including an existing receipt) or `{:error, reason}` for failure. A retry can occur outside replay. Do not acknowledge before the receiver completes.
 
-Add `{Cratis.Chronicle.Client, connection_string: endpoint, event_store: "shipping", namespace: namespace, event_types: [ParcelDispatched], reactors: [NotifyCarrier]}` to the supervision tree, or discover artifacts with `otp_app: :shipping`. Register derived event types too. A default ID is the full module name; pin it before deploying to preserve the checkpoint across renames.
+Add `{Cratis.Chronicle.Client, connection_string: endpoint, event_store: "shipping", namespace: namespace, event_types: [ParcelDispatched], reactors: [NotifyCarrier]}` to the supervision tree, or discover artifacts with `otp_app: :shipping`. Register derived event types too. A default ID is derived from the full module path (`MyApp.Shipping.Forward` → `"my-app-shipping-forward"`; casing set by `config :cratis_chronicle, :ids`); pin the deployed value with `id:` before deploying to preserve the checkpoint across renames.
 
 ## Select delivery and replay behavior
 
