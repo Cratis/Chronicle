@@ -16,6 +16,10 @@ public class and_removal_does_not_answer : given.an_unsubscribed_projection
     readonly JobId _earlierJob = JobId.New();
     readonly TaskCompletionSource _removal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     DateTimeOffset _now = DateTimeOffset.UtcNow;
+    int _removalsAfterSubscribing;
+
+    int Removals => _jobsManager.ReceivedCalls().Count(call =>
+        call.GetMethodInfo().Name == nameof(IJobsManager.Delete) && call.GetArguments().OfType<JobId>().Contains(_earlierJob));
 
     void Establish()
     {
@@ -27,29 +31,26 @@ public class and_removal_does_not_answer : given.an_unsubscribed_projection
             Request = new ReplayObserverRequest(_observerKey, ObserverType.Projection, [EventType.Unknown])
         });
         _jobsManager.Stop(_earlierJob).Returns(_ => _removal.Task.ContinueWith(_ => Result.Success<StopJobError>(), TaskScheduler.Default));
-        _jobsManager.Delete(_earlierJob).Returns(_removal.Task);
+
+        // Any id: configuring it for this job would run the fixture's callback, which takes the job off the list.
+        _jobsManager.Delete(Arg.Any<JobId>()).Returns(_removal.Task);
     }
 
-    [Fact]
-    async Task should_return_from_subscription_and_the_watchdog_without_waiting_for_removal()
+    async Task Because()
     {
-        try
-        {
-            await _observer.RequestReplay();
-            await Subscribe().WaitAsync(_bound);
-            await _jobsManager.DidNotReceive().Delete(_earlierJob);
-            await _observer.RunWatchdogAsync().WaitAsync(_bound);
-            _now += TimeSpan.FromHours(24);
-            await _observer.RunWatchdogAsync().WaitAsync(_bound);
-
-            await _jobsManager.Received(1).Delete(_earlierJob);
-            StartedReplays.ShouldEqual(0);
-        }
-        finally
-        {
-            _removal.TrySetResult();
-        }
+        await _observer.RequestReplay();
+        await Subscribe().WaitAsync(_bound);
+        _removalsAfterSubscribing = Removals;
+        await _observer.RunWatchdogAsync().WaitAsync(_bound);
+        _now += TimeSpan.FromHours(24);
+        await _observer.RunWatchdogAsync().WaitAsync(_bound);
     }
+
+    void Destroy() => _removal.TrySetResult();
+
+    [Fact] void should_not_ask_for_removal_while_subscribing() => _removalsAfterSubscribing.ShouldEqual(0);
+    [Fact] void should_not_ask_again_while_the_removal_is_open() => Removals.ShouldEqual(1);
+    [Fact] void should_not_start_a_replay() => StartedReplays.ShouldEqual(0);
 
     sealed class Clock(Func<DateTimeOffset> utcNow) : TimeProvider
     {
