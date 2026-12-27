@@ -966,15 +966,15 @@ public partial class Observer
     async Task StartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber) =>
         await TryStartCatchupJob(partition, nextEventSequenceNumber);
 
-    async Task<bool?> TryStartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber)
+    async Task<PartitionCatchUpStart> TryStartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber)
     {
         // A replay may have taken the partition while the catch-up probe was awaiting storage.
-        if (State.ReplayingPartitions.Contains(partition)) return false;
-        if (IsRetired || _removed || _isFastForwarding) return false;
+        if (State.ReplayingPartitions.Contains(partition)) return PartitionCatchUpStart.Deferred;
+        if (IsRetired || _removed || _isFastForwarding) return PartitionCatchUpStart.Deferred;
         if (IsWithoutClient)
         {
             DeferringPartitionCatchUpWithoutClient(logger, partition);
-            return false;
+            return PartitionCatchUpStart.Deferred;
         }
 
         logger.StartingCatchUpForPartition(partition, nextEventSequenceNumber);
@@ -983,10 +983,10 @@ public partial class Observer
         // The hold and claim are persisted before the job starts, so admission finds the claim the job is stamped with.
         using var start = BeginPartitionJobStart();
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionCatchUp, nextEventSequenceNumber);
-        if (PartitionJobStartAbandoned()) return false;
+        if (PartitionJobStartAbandoned()) return PartitionCatchUpStart.Deferred;
         var started = await _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
             new(_observerKey, Definition.Type, partition, nextEventSequenceNumber, Definition.EventTypes) { ReaderScope = ReaderScope, OwnershipEpoch = epochs[partition] });
-        return started is not null && started.TryGetResult(out var jobId) && jobId != JobId.NotSet ? true : null;
+        return started is not null && started.TryGetResult(out var jobId) && jobId != JobId.NotSet ? PartitionCatchUpStart.Started : PartitionCatchUpStart.Failed;
     }
 
     bool PartitionJobStartAbandoned() => IsRetired || _removed || !_observerExists;

@@ -77,7 +77,7 @@ public partial class Observer
     /// <param name="failed">The failed partitions in the list being returned.</param>
     /// <remarks>
     /// Operator retry and production catch-up use the same list. If one reads before recovery and the walk reads
-    /// after it, settlement can deliver an event twice, even though the walk did not actually skip it.
+    /// after it, settlement can deliver an event twice. This is accepted rather than changing the grain contract.
     /// </remarks>
     void RecordCatchUpSkips(IEnumerable<Key> failed)
     {
@@ -153,7 +153,8 @@ public partial class Observer
                 if (!first.IsActualValue || first > through) return true;
                 starting = true;
                 var result = await TryStartCatchupJob(partition, from);
-                if (result is bool started) return started;
+                if (result == PartitionCatchUpStart.Started) return true;
+                if (result == PartitionCatchUpStart.Deferred) return false;
                 messages = ["Could not start catch-up for a partition skipped by the catch-up walk"];
             }
             else
@@ -175,6 +176,7 @@ public partial class Observer
             if (Failures.IsFailed(partition) || State.ReplayingPartitions.Contains(partition)) return true;
             ReleaseCatchUpHold(partition);
         }
+        // Use the same guarded failure-write path as missed-delivery repair.
         await PartitionFailed(partition, from, messages, stackTrace);
         await DrainCatchUpPartitionReplay(partition, from);
         return true;
@@ -183,6 +185,13 @@ public partial class Observer
     bool CatchUpSkipHasOwner(Key partition) =>
         Failures.IsFailed(partition) || State.CatchingUpPartitions.Contains(partition) || HasPartitionCatchUpClaim(partition) ||
         State.RunningState == ObserverRunningState.Replaying || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
+
+    enum PartitionCatchUpStart
+    {
+        Deferred,
+        Started,
+        Failed
+    }
 
     sealed record CatchUpSkipRound(EventSequenceNumber From);
 
