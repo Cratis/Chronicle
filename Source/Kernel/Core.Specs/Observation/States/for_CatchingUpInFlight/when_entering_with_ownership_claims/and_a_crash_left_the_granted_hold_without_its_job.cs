@@ -15,7 +15,7 @@ public class and_a_crash_left_the_granted_hold_without_its_job : given.a_catchin
 {
     void Establish() => _storedState = _storedState with
     {
-        LastHandledEventSequenceNumber = 41UL,
+        LastHandledEventSequenceNumber = 41UL, NextEventSequenceNumber = 42UL,
         InFlightPartitions = new HashSet<Key> { _partition },
         CatchingUpPartitions = new HashSet<Key> { _partition }
     };
