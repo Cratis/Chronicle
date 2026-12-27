@@ -117,7 +117,7 @@ public partial class Observer
 
         // An abandoned or unbounded round did not advance the cursor. Repair only a position passed by other work.
         var owesSkip = through is { IsActualValue: true }
-            ? from <= through
+            ? from > through
             : State.NextEventSequenceNumber.IsActualValue && from < State.NextEventSequenceNumber;
         return owesSkip ? from : EventSequenceNumber.Unavailable;
     }
