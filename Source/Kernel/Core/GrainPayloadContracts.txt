@@ -1163,6 +1163,7 @@ orleans [Alias("Cratis.Chronicle.Observation.Jobs.HandleEventsForPartitionArgume
   [Id(9)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
   [Id(10)] RecoveryToken: System.Guid?
   [Id(11)] RebuildsReadModel: bool
+  [Id(12)] RetriesFailedPartition: bool?
   [Id(2,Level=0,Constructor=true)] Partition: Cratis.Chronicle.Concepts.Keys.Key
   [Id(3,Level=0,Constructor=true)] StartEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(4,Level=0,Constructor=true)] EndEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
@@ -1195,6 +1196,9 @@ json Cratis.Chronicle.Observation.Jobs.HandleEventsForPartitionState
   recoveryToken: System.Guid?
   replayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
   replayJobId: Cratis.Choreography.Jobs.JobId
+  retriesFailedPartition: bool?
+  retryPosition: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+  retryPositionCaptured: bool
   stage: Cratis.Choreography.Jobs.Stages.JobStepStage
   startEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   status: Cratis.Choreography.Jobs.JobStepStatus
@@ -1319,6 +1323,8 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberContext")] Cratis
   [Id(5)] TraceParent: string
   [Id(6)] HandlingBudget: System.TimeSpan?
   [Id(7)] Rebuild: Cratis.Chronicle.Observation.PartitionRebuildDelivery
+  [Id(8)] RetriesFailedPartition: bool?
+  [Id(9)] RetryPosition: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(0,Level=0,Constructor=true)] Metadata: object
 orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberResult")] Cratis.Chronicle.Observation.ObserverSubscriberResult
   [Id(4)] FailedPartition: Cratis.Chronicle.Concepts.Keys.Key
