@@ -19,7 +19,7 @@ public class a_reindex_step_with_protected_claims : a_closing_constraint_reindex
     protected const string FirstPerson = "first-person";
     protected const string SecondPerson = "second-person";
     protected const string SecondValue = "second-value";
-    protected readonly UniqueConstraintDefinition _unique = new("unique", [new("Claimed", ["value"])]);
+    protected UniqueConstraintDefinition _unique = new("unique", [new("Claimed", ["value"])]);
     protected readonly UniqueConstraintsStorage _claims = new();
     private protected readonly SubjectProtection _protection = new();
     private protected readonly Dictionary<string, JsonSchemaMetadataManager> _failingManagers = [];
@@ -41,6 +41,13 @@ public class a_reindex_step_with_protected_claims : a_closing_constraint_reindex
 
         await Add(schema, 0, FirstPerson, "first-value");
         await Add(schema, 1, SecondPerson, SecondValue);
+    }
+
+    protected void ScopeTheUniqueConstraint()
+    {
+        _definitions.Remove(_unique);
+        _unique = _unique with { Scope = new(EventSourceType: EventSourceType.Default) };
+        _definitions.Add(_unique);
     }
 
     JsonSchemaMetadataManager ManagerFor(string subject) =>
