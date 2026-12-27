@@ -12,4 +12,7 @@ internal static partial class ImportRetentionLogMessages
 {
     [LoggerMessage(LogLevel.Warning, "Sweeping imports for retention failed in event store '{EventStore}', namespace '{Namespace}'")]
     internal static partial void SweepFailed(this ILogger<ImportRetention> logger, string eventStore, string @namespace, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Sweeping import '{ImportId}' for retention failed in event store '{EventStore}', namespace '{Namespace}'; the next sweep tries again")]
+    internal static partial void ImportSweepFailed(this ILogger<ImportRetention> logger, Guid importId, string eventStore, string @namespace, Exception exception);
 }
