@@ -17,6 +17,7 @@ public class when_catch_up_concludes_after_a_step_stopped_before_reading : an_ob
     static readonly EventSequenceNumber _skipped = 10UL;
     static readonly EventSequenceNumber _handled = 11UL;
     static readonly JobId _catchUp = JobId.New();
+    bool _stoppedWithoutReading;
 
     void Establish()
     {
@@ -32,8 +33,14 @@ public class when_catch_up_concludes_after_a_step_stopped_before_reading : an_ob
         await _observer.CatchUp();
         var request = StartedRequests<CatchUpObserverRequest>().Single();
         var job = new JobStateWithLastHandledEvent();
-        job.HandleResult(await RunStep(request, partition, ObserverSubscription.Unsubscribed), new System.Text.Json.JsonSerializerOptions());
-        job.HandleResult(await RunStep(request, other_partition, subscription), new System.Text.Json.JsonSerializerOptions());
+
+        // The step asks the observer who is subscribed.
+        _observer.SetSubscription(ObserverSubscription.Unsubscribed);
+        var stopped = await RunPartitionStep(StepFor(request, partition));
+        _observer.SetSubscription(subscription);
+        _stoppedWithoutReading = _receivedByHealthyClient.Count == 0 && stopped.TryGetError(out _);
+        job.HandleResult(stopped, new System.Text.Json.JsonSerializerOptions());
+        job.HandleResult(await RunPartitionStep(StepFor(request, other_partition)), new System.Text.Json.JsonSerializerOptions());
         _jobsManager.ClearReceivedCalls();
 
         // What the job reports when a step did not complete.
@@ -41,18 +48,10 @@ public class when_catch_up_concludes_after_a_step_stopped_before_reading : an_ob
         await RunStartedCatchUps();
     }
 
-    async Task<JobStepResult> RunStep(CatchUpObserverRequest request, Concepts.Keys.Key key, ObserverSubscription stepSubscription)
-    {
-        var step = new a_partition_step_run();
-        await step.InitializeAsync();
-        return await step.Run(
-            _observer,
-            stepSubscription,
-            _subscriber,
-            _events,
-            new(request.ObserverKey, request.ObserverType, key, request.FromEventSequenceNumber, _handled, EventObservationState.None, request.EventTypes));
-    }
+    static HandleEventsForPartitionArguments StepFor(CatchUpObserverRequest request, Concepts.Keys.Key key) =>
+        new(request.ObserverKey, request.ObserverType, key, request.FromEventSequenceNumber, _handled, EventObservationState.None, request.EventTypes);
 
+    [Fact] void should_have_stopped_the_step_before_it_read() => _stoppedWithoutReading.ShouldBeTrue();
     [Fact] void should_have_handled_the_event_of_the_other_partition() => _receivedByHealthyClient.ShouldContain(_handled);
     [Fact] void should_not_have_failed_the_partition() => IsFailed(partition).ShouldBeFalse();
     [Fact] void should_deliver_the_event_the_step_did_not_read() => _receivedByHealthyClient.ShouldContain(_skipped);
