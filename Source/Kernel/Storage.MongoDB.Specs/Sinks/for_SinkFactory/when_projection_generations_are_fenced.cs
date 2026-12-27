@@ -21,6 +21,7 @@ public class when_projection_generations_are_fenced : Specification
     ReadModelDefinition _readModel;
     ISink _dates;
     Exception _text;
+    Exception _preflight;
 
     void Establish()
     {
@@ -32,7 +33,11 @@ public class when_projection_generations_are_fenced : Specification
         var database = Substitute.For<IDatabase>();
         database.GetReadModelDatabase(Arg.Any<Concepts.EventStoreName>(), Arg.Any<Concepts.EventStoreNamespaceName>()).Returns(readModelDatabase);
 
-        var options = new ChronicleOptions { Features = new() { ProjectionGenerations = true } };
+        var options = new ChronicleOptions
+        {
+            Features = new() { ProjectionGenerations = true },
+            Storage = new() { SchemaMode = SchemaMode.Verify }
+        };
         _services = new ServiceCollection()
             .AddLogging()
             .AddSingleton(Options.Create(options))
@@ -52,15 +57,18 @@ public class when_projection_generations_are_fenced : Specification
             []);
     }
 
-    void Because()
+    async Task Because()
     {
-        _dates = new SinkFactory(_services, new TypeFormats()).CreateFor("store", "namespace", _readModel);
-        var factory = new SinkFactory(_services, new TypeFormats()) { RequestedTimeOfDayFormat = TimeOfDayFormat.Text };
-        _text = Catch.Exception(() => factory.CreateFor("store", "namespace", _readModel));
+        ISinkFactory factory = new SinkFactory(_services, new TypeFormats());
+        var text = _readModel with { TimesOfDay = TimeOfDayFormat.Text };
+        _preflight = await Catch.Exception(() => factory.EnsureCanKeepTimesOfDayAsText("store", "namespace", text, SinkName.Default));
+        _dates = factory.CreateFor("store", "namespace", _readModel);
+        _text = Catch.Exception(() => factory.CreateFor("store", "namespace", text));
     }
 
     Task Destroy() => _services.DisposeAsync().AsTask();
 
     [Fact] void should_create_a_sink_storing_dates() => _dates.ShouldBeOfExactType<Sink>();
+    [Fact] void should_refuse_generations_before_schema_mode() => _preflight.ShouldBeOfExactType<TimesOfDayAsTextNotSupportedWithProjectionGenerations>();
     [Fact] void should_refuse_times_of_day_as_text() => _text.ShouldBeOfExactType<TimesOfDayAsTextNotSupportedWithProjectionGenerations>();
 }

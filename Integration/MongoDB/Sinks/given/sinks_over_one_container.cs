@@ -49,8 +49,8 @@ public class sinks_over_one_container(ChronicleInProcessFixture fixture) : Integ
     }
 
     protected ISink CreateSink(TimeOfDayFormat format, Func<ISinkWrites, ISinkWrites>? decorate = null) =>
-        new SinkFactory(_services, new TypeFormats()) { RequestedTimeOfDayFormat = format, DecorateWrites = decorate }
-            .CreateFor("store", "namespace", _readModel);
+        new SinkFactory(_services, new TypeFormats()) { DecorateWrites = decorate }
+            .CreateFor("store", "namespace", _readModel with { TimesOfDay = format });
 
     protected IMongoCollection<BsonDocument> Container(string name = ContainerName) => _database.GetCollection<BsonDocument>(name);
 

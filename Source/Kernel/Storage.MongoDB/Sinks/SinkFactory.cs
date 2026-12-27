@@ -54,11 +54,6 @@ public class SinkFactory(
     public bool SupportsFlatCompositeKeys => true;
 
     /// <summary>
-    /// Gets the format to store times of day in instead of the chosen one. Only specifications set it until the choice is public.
-    /// </summary>
-    internal TimeOfDayFormat? RequestedTimeOfDayFormat { get; init; }
-
-    /// <summary>
     /// Gets the decoration of the write executor, letting a specification act between the conversion and the write.
     /// </summary>
     internal Func<ISinkWrites, ISinkWrites>? DecorateWrites { get; init; }
@@ -113,8 +108,6 @@ public class SinkFactory(
         return BindProvenance(eventStore, @namespace, sink, database);
     }
 
-    static TimeOfDayFormat ChooseTimeOfDayFormat() => TimeOfDayFormat.Date;
-
     ISinkProvenanceStorage BindProvenance(EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, IMongoDatabase database)
     {
         object route = (typeof(SinkFactory), eventStore, @namespace, sink);
@@ -130,7 +123,7 @@ public class SinkFactory(
     {
         // A named sink stores to MongoDB whatever engine the kernel runs on, and the kernel removes the MongoDB storage services
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
-        var requestedFormat = RequestedTimeOfDayFormat ?? ChooseTimeOfDayFormat();
+        var requestedFormat = readModel.TimesOfDay;
 #pragma warning disable CA2000 // Held by the sink for as long as it lives.
         ISinkWrites? fencedWrites = CreateFencedWrites(eventStore, @namespace, readModel, readModelDatabase);
 #pragma warning restore CA2000
