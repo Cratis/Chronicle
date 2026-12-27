@@ -883,8 +883,10 @@ public partial class Observer
                 onStamped(epoch);
 
                 // The observer can also have moved while the claim was stored, for example when a recovery finished its read.
+                // The partitions left out follow the new start. The reader has not asked yet, so none it is told to skip are lost.
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
+                _leftOutOfCatchUp = [.. Failures.Partitions.Select(_ => _.Partition)];
                 return request with { OwnershipEpoch = epoch };
             },
             IsObsolete,
