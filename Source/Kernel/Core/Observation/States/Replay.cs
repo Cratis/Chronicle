@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -29,7 +30,6 @@ public class Replay(
     ILogger<Replay> logger) : BaseObserverState
 {
     bool _startedReplayJob;
-    bool _skippedReplayJob;
 
     /// <inheritdoc/>
     public override ObserverRunningState RunningState => ObserverRunningState.Replaying;
@@ -82,10 +82,14 @@ public class Replay(
         StartRefusal = null;
         FoundReplayForDefinitionChange = false;
         _startedReplayJob = false;
-        _skippedReplayJob = false;
 
         using var scope = logger.BeginReplayScope(state.Identifier, observerKey);
         logger.Entering();
+
+        if (!await EarlierReplaysAreGone(StateMachine as Observer))
+        {
+            return state with { IsReplaying = true };
+        }
 
         try
         {
@@ -99,11 +103,6 @@ public class Replay(
         }
 
         if (LastStartedJobId != JobId.NotSet) (StateMachine as Observer)?.RequestedReplayRunsAs(LastStartedJobId);
-
-        if (_skippedReplayJob && _startedReplayJob && LastStartedJobId != JobId.NotSet)
-        {
-            await RemoveSkippedReplayJobs();
-        }
 
         await RemoveHandledCounts(state.Identifier);
 
@@ -119,39 +118,44 @@ public class Replay(
         };
     }
 
-    bool SkipsForRequestedReplay(Observer? observer, ReplayObserverRequest request)
-    {
-        var skips = observer?.PredatesRequestedReplay(request) == true;
-        _skippedReplayJob |= skips;
-        return skips;
-    }
-
     /// <summary>
-    /// Removes the stopped jobs a requested replay did not resume, so that a later replay does not resume them either.
+    /// Stops and removes the replay jobs the requested replay does not continue.
     /// </summary>
-    /// <returns>Awaitable task.</returns>
+    /// <param name="observer">The <see cref="Observer"/> the replay was requested for, or null when there is none.</param>
+    /// <returns>True when the requested replay can start; false while an earlier one is left.</returns>
     /// <remarks>
-    /// Called once the new job is known, as the observer then ignores the cancellation the removed job reports.
+    /// Stop and delete return while the steps of the job drain, so a replay started now would run beside it. The drain is
+    /// not awaited: the steps report to this observer, which answers one call at a time. The request stays stored, and
+    /// the watchdog enters replay again once the earlier job has gone.
     /// </remarks>
-    async Task RemoveSkippedReplayJobs()
+    async Task<bool> EarlierReplaysAreGone(Observer? observer)
     {
+        if (observer?.HasRequestedReplayWaiting != true) return true;
+
         try
         {
-            var jobs = await jobsManager.GetOutstandingJobsOf<IReplayObserver>();
-            foreach (var job in jobs.Where(job =>
-                job.Status == JobStatus.Stopped &&
-                job.Request is ReplayObserverRequest { OwnershipEpoch: null } request &&
-                request.ObserverKey == observerKey))
+            foreach (var job in await GetReplaysPredatingTheRequest(observer))
             {
+                await jobsManager.Stop(job.Id);
                 await jobsManager.Delete(job.Id);
             }
+
+            if ((await GetReplaysPredatingTheRequest(observer)).Count == 0) return true;
+            logger.RequestedReplayWaitsForEarlierReplay();
         }
         catch (Exception exception)
         {
-            // The new replay has already started, and a job that is left only matters to a later replay.
-            logger.FailedRemovingSkippedReplayJobs(exception);
+            logger.FailedRemovingEarlierReplay(exception);
         }
+
+        return false;
     }
+
+    async Task<IReadOnlyCollection<JobState>> GetReplaysPredatingTheRequest(Observer observer) =>
+        [.. (await jobsManager.GetOutstandingJobsOf<IReplayObserver>()).Where(job =>
+            job.Request is ReplayObserverRequest replay &&
+            replay.ObserverKey == observerKey &&
+            observer.PredatesRequestedReplay(replay))];
 
     async Task RemoveHandledCounts(ObserverId observerId)
     {
@@ -191,7 +195,7 @@ public class Replay(
         var replayJobId = await jobsManager.StartOrResumeObserverJobReportingDrops<IReplayObserver, ReplayObserverRequest>(
             logger,
             () => request,
-            requestPredicate: replay => (changeId is null || replay.DefinitionChangeId == changeId) && !SkipsForRequestedReplay(observer, replay),
+            requestPredicate: replay => (changeId is null || replay.DefinitionChangeId == changeId) && observer?.PredatesRequestedReplay(replay) != true,
             () =>
             {
                 FoundReplayForDefinitionChange = changeId is not null;

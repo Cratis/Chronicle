@@ -65,6 +65,11 @@ public partial class Observer
     }
 
     /// <summary>
+    /// Gets whether a requested replay is stored and still without a job.
+    /// </summary>
+    internal bool HasRequestedReplayWaiting => ObserverJobScope.HasRequestedReplayWaiting(State);
+
+    /// <summary>
     /// Gets whether a replay job was not started for the requested replay that is waiting for its job.
     /// </summary>
     /// <param name="request">The request of the job.</param>
