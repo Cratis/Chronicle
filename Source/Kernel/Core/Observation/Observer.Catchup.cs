@@ -518,6 +518,7 @@ public partial class Observer
     /// <param name="jobId">The <see cref="JobId"/> of the job that concluded.</param>
     /// <param name="lastHandledEventSequenceNumber">The last handled event sequence number the concluded job reports.</param>
     /// <param name="lastScannedEventSequenceNumber">The last scanned event sequence number the concluded job reports.</param>
+    /// <param name="storedConclusion">The stored state of the concluded job when it is settled without its own report; null when the job reports.</param>
     /// <returns>Whether the lap made progress; null if a newer catch-up owns what the job concluded.</returns>
     async Task<bool?> ApplyCatchUpConclusion(
         JobId jobId,
