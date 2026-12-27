@@ -376,6 +376,20 @@ public interface ISink
     Task LeaveReplay() => Task.CompletedTask;
 
     /// <summary>
+    /// Leave a replay another silo has promoted, and report the held-back writes that did not reach the read model.
+    /// </summary>
+    /// <remarks>
+    /// The observer has already moved past these writes, so the caller has to record the partitions for a retry.
+    /// A sink that only implements <see cref="LeaveReplay"/> reports none.
+    /// </remarks>
+    /// <returns>The partitions whose writes failed.</returns>
+    async Task<IEnumerable<FailedPartition>> LeavePromotedReplay()
+    {
+        await LeaveReplay();
+        return [];
+    }
+
+    /// <summary>
     /// Remove a read model occurrence container from the sink.
     /// </summary>
     /// <param name="containerName">The <see cref="ReadModelContainerName"/> to remove.</param>

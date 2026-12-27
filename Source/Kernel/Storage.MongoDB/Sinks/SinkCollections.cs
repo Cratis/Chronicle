@@ -224,6 +224,17 @@ public class SinkCollections(
         }
     }
 
+    /// <summary>Forgets that a container holds dates when text is requested, because another server may have replaced it.</summary>
+    internal void ForgetDatesWhenTextIsRequested()
+    {
+        if (RequestedFormat != TimeOfDayFormat.Text) return;
+
+        lock (_formatLock)
+        {
+            if (_primaryFormat == TimeOfDayFormat.Date || _replayFormat == TimeOfDayFormat.Date) ForgetFormat();
+        }
+    }
+
     /// <summary>
     /// Finishes a promotion that a server left behind after it had moved the primary collection aside, before anything
     /// creates an empty primary collection in its place (#7293).

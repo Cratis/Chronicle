@@ -192,6 +192,9 @@ public class SnapshotSink(
     public Task LeaveReplay() => inner.LeaveReplay();
 
     /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> LeavePromotedReplay() => inner.LeavePromotedReplay();
+
+    /// <inheritdoc/>
     public Task Remove(ReadModelContainerName containerName) => inner.Remove(containerName);
 
     /// <inheritdoc/>

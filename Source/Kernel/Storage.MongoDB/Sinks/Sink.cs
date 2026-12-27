@@ -529,6 +529,7 @@ public partial class Sink(
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
+        if (IsSentAtOnce(changeset, mode, drainedBatches)) TimeModes?.ForgetDatesWhenTextIsRequested();
         var timeMode = await CaptureMode();
         captured?.Value = timeMode;
         var partition = PartitionFor(key, changeset);
@@ -607,6 +608,18 @@ public partial class Sink(
     /// <returns>True if the writes run as one batch.</returns>
     bool WriteDirectlyInOneBatch(IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options) =>
         !CanBuffer(options) || changeset.HasJoined();
+
+    /// <summary>
+    /// Checks whether any write of a changeset is sent at once. The format of the container is checked again for a batch when it is sent.
+    /// </summary>
+    /// <param name="changeset">The changeset to write.</param>
+    /// <param name="mode">The <see cref="SinkWriteMode"/> of the write.</param>
+    /// <param name="drainedBatches">The batches drained for an immediate write; null when the write may be buffered.</param>
+    /// <returns>True if a write is sent at once.</returns>
+    bool IsSentAtOnce(IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteMode mode, HashSet<BulkBatch>? drainedBatches) =>
+        !_isBulkMode || drainedBatches is not null || writes.IsInBatch ||
+        mode is SinkWriteMode.ExactlyOnce or SinkWriteMode.FencedGlobal ||
+        changeset.HasJoined() || changeset.Changes.OfType<ChildRemovedFromAll>().Any();
 
     /// <summary>
     /// Checks whether a write may be buffered; inside a fenced batch nothing is, as it would be flushed outside the batch's transaction.
@@ -1460,7 +1473,10 @@ public partial class Sink(
     }
 
     /// <inheritdoc/>
-    public async Task LeaveReplay()
+    public Task LeaveReplay() => LeavePromotedReplay();
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<FailedPartition>> LeavePromotedReplay()
     {
         // Whatever is still held back belongs to a replay that has been promoted without it. Writing it to the replay
         // collection would lose it, so it goes to the read model's own collection once replay mode is left.
@@ -1469,6 +1485,8 @@ public partial class Sink(
         {
             logger.LeavingReplayWithFailedPartitions(readModel.Identifier, failedPartitions.Length, failedPartitions.Count(partition => partition.OutcomeUnknown));
         }
+
+        return failedPartitions;
     }
 
     /// <inheritdoc/>
@@ -2291,6 +2309,13 @@ public partial class Sink(
     async Task<IEnumerable<FailedPartition>> WriteBatch(BulkBatch batch, CancellationToken cancellationToken)
     {
         var remainingIndexes = Enumerable.Range(0, batch.Operations.Count).ToList();
+        if (await FindOtherTimeFormat(batch, cancellationToken) is { } current)
+        {
+            var reason = $"The write was not sent, as the container now holds times of day as {current} and not as {batch.TimeMode.Format}; the partition is retried";
+            AddFailedPartitions(remainingIndexes, batch.Metadata, batch.FailedPartitions, new(new Dictionary<int, string>(), reason));
+            remainingIndexes.Clear();
+        }
+
         while (remainingIndexes.Count > 0)
         {
             var remaining = remainingIndexes.ConvertAll(index => batch.Operations[index]);
@@ -2333,6 +2358,22 @@ public partial class Sink(
         return batch.FailedPartitions
             .Select(partition => new FailedPartition(partition.Key, partition.Value.SequenceNumber) { Reason = partition.Value.Reason, OutcomeUnknown = partition.Value.OutcomeUnknown })
             .ToArray();
+    }
+
+    /// <summary>
+    /// Finds the format of the container before a batch made for dates is sent, as the server refuses only batches made for text.
+    /// </summary>
+    /// <param name="batch">The batch to send.</param>
+    /// <param name="cancellationToken">Stops the wait for the answer.</param>
+    /// <returns>The format the container holds now; null when the batch can be sent.</returns>
+    async Task<TimeOfDayFormat?> FindOtherTimeFormat(BulkBatch batch, CancellationToken cancellationToken)
+    {
+        if (TimeModes is not { } modes || batch.TimeMode.Format != TimeOfDayFormat.Date) return null;
+
+        // Only ask the server. CaptureMode, SwitchState and DrainBulk wait for in-flight batches, and this batch is one.
+        // An error is handled as one from the write itself: every partition of the batch is reported with an unknown outcome.
+        var format = await modes.FindFormatForDates().AsTask().WaitAsync(cancellationToken);
+        return format == TimeOfDayFormat.Date ? null : format;
     }
 
     /// <summary>

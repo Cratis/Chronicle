@@ -111,7 +111,8 @@ public class ReducerReplayHandler(
 
             // The context is gone because another silo has already ended this replay and promoted the read model. This
             // silo's sink is still writing to the replay container, which nothing reads any more - it has to stop.
-            sink => sink.LeaveReplay());
+            // The observer has moved past what it still held back, so writes that fail now are only made good by a retry.
+            async sink => await ProjectionBulkFailures.Record(grainFactory, observerDetails, await sink.LeavePromotedReplay()));
 
         if (!foreignContext && (!result.TryGetError(out var error) || error != ICanHandleReplayForObserver.Error.CannotHandle))
         {

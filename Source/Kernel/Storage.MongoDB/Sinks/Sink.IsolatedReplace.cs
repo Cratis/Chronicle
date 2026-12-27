@@ -22,6 +22,8 @@ public partial class Sink
     /// <inheritdoc/>
     public async Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark)
     {
+        TimeModes?.ForgetDatesWhenTextIsRequested();
+
         // The write goes to the read model itself, but what is evicted belongs to the container the sink routes to.
         var stateMode = await CaptureMode();
         var timeMode = await CapturePrimaryMode(createMissing: state is not null);

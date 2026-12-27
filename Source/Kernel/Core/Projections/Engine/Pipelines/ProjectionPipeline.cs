@@ -155,19 +155,22 @@ public partial class ProjectionPipeline(
     }
 
     /// <inheritdoc/>
-    public async Task LeaveReplay()
+    public Task LeaveReplay() => LeavePromotedReplay();
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<FailedPartition>> LeavePromotedReplay()
     {
         ClearPreparedPage();
         _isReplaying = false;
         replayScopedCache.EndReplaySession();
         if (generation is not null)
         {
-            return;
+            return [];
         }
 
         try
         {
-            await sink.LeaveReplay();
+            return await sink.LeavePromotedReplay();
         }
         finally
         {

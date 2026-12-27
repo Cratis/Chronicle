@@ -42,6 +42,7 @@ public partial class Sink : ISinkPages
             return await ApplyOneByOne(pageWrites);
         }
 
+        TimeModes?.ForgetDatesWhenTextIsRequested();
         var timeMode = await CaptureMode();
 
         var page = new PageOperations();

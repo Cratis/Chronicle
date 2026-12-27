@@ -72,6 +72,27 @@ internal sealed class SinkTimeModes(SinkTimeMode requested, Func<SinkTimeMode> c
         return await collections.ResolveFormat();
     }
 
+    /// <summary>
+    /// Forgets that a container holds dates when text is requested, so the next capture asks the server.
+    /// </summary>
+    /// <remarks>
+    /// The server refuses a text write in a container of dates, but a delete, join or child removal made for dates matches
+    /// nothing in a container of text and looks like a success. The container only holds dates until its next replay ends.
+    /// </remarks>
+    internal void ForgetDatesWhenTextIsRequested() => collections.ForgetDatesWhenTextIsRequested();
+
+    /// <summary>
+    /// Finds the format of the container that writes made for dates are about to be sent to.
+    /// </summary>
+    /// <returns>The format; null when replay is refused, as nothing can be written then.</returns>
+    internal async ValueTask<TimeOfDayFormat?> FindFormatForDates()
+    {
+        if (collections.ReplayWasRefused) return null;
+
+        ForgetDatesWhenTextIsRequested();
+        return await collections.ResolveFormat();
+    }
+
     async ValueTask<SinkTimeMode> Resolve() => ModeFor(await collections.ResolveFormat());
 
     SinkTimeMode ModeFor(TimeOfDayFormat format) => format == Requested.Format ? Requested : _other.Value;

@@ -479,6 +479,19 @@ public class OverlaySink(
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<FailedPartition>> LeavePromotedReplay()
+    {
+        try
+        {
+            return await own.LeavePromotedReplay();
+        }
+        finally
+        {
+            _replay.End();
+        }
+    }
+
+    /// <inheritdoc/>
     /// <remarks>
     /// The name is the read model's, or a container a replay moved it aside to, as main names it; the rehearsal's or
     /// branch's version of it carries its suffix. Its removals only go with its own container.

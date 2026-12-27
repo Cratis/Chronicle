@@ -116,7 +116,8 @@ public class ProjectionReplayHandler(
 
         // The context is gone because another silo has already ended this replay and promoted the read model. This
         // silo's sink is still writing to the replay container, which nothing reads any more - it has to stop.
-        pipeline => pipeline.LeaveReplay());
+        // The observer has moved past what it still held back, so writes that fail now are only made good by a retry.
+        async pipeline => await ProjectionBulkFailures.Record(grainFactory, observerDetails, await pipeline.LeavePromotedReplay()));
 
     /// <inheritdoc/>
     public Task<Result<ICanHandleReplayForObserver.Error>> AbandonReplayFor(ObserverDetails observerDetails) =>

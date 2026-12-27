@@ -64,7 +64,8 @@ public class a_sink_choosing_its_time_mode : sink_collections_over_a_substituted
             return new(converter, expando, changesets, writes);
         }
 
-        _modes = new(ModeFor(TimeOfDayFormat.Date), () => ModeFor(TimeOfDayFormat.Text), _collections);
+        var other = Requested == TimeOfDayFormat.Date ? TimeOfDayFormat.Text : TimeOfDayFormat.Date;
+        _modes = new(ModeFor(Requested), () => ModeFor(other), _collections);
         var requested = _modes.Requested;
         _sink = new Sink(
             readModel,

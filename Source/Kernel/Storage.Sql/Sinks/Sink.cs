@@ -515,10 +515,13 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     }
 
     /// <inheritdoc/>
-    public async Task LeaveReplay()
+    public Task LeaveReplay() => LeavePromotedReplay();
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<FailedPartition>> LeavePromotedReplay()
     {
         _replayingTables.End(_eventStoreName, _namespace, _tableName);
-        await EndBulk();
+        return await EndBulk();
     }
 
     /// <inheritdoc/>
