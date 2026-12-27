@@ -33,10 +33,11 @@ public partial class Changeset<TSource, TTarget>
         var addition = new ChildAddition(childrenProperty, identifiedByProperty, key, arrayIndexers, ordering);
 
         // Check if there's already a ChildAdded change that matches this child in the same parent context
-        var parentKey = arrayIndexers.All.First().Identifier;
+        // The collection has to match too: one event can add the same key to several collections, and a plain value has no key.
+        var parentIndexer = arrayIndexers.All.First();
         var existingChildAdded = _changes
             .OfType<ChildAdded>()
-            .FirstOrDefault(_ => Equals(_.Key.ToString(), parentKey.ToString()));
+            .FirstOrDefault(_ => _.ChildrenProperty == parentIndexer.ArrayProperty && Equals(_.Key.ToString(), parentIndexer.Identifier.ToString()));
 
         if (existingChildAdded is not null)
         {
