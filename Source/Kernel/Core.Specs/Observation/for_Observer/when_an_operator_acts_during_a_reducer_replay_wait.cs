@@ -8,6 +8,7 @@ using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
+[PerFactSpecificationLifecycle]
 public class when_an_operator_acts_during_a_reducer_replay_wait : given.a_reducer_with_a_missing_replay_job
 {
     protected override void BeforeActivation()

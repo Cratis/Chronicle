@@ -421,8 +421,12 @@ public partial class Observer
         var position = await sink.GetLastHandledPosition(partition).WaitAsync(_ownerlessReplayTimeout, _clock);
         if (position.Outcome == LastHandledPositionOutcome.Unknown)
         {
+            // After a wait the watchdog looks again on every tick; only the first look is news.
+            if (hold.ReportedUnreadablePosition) return;
+
             logger.KeepingReplayHoldWithoutReadablePosition(partition);
             await RecommendReplayForHeldPartition();
+            hold.ReportedUnreadablePosition = true;
             return;
         }
 
@@ -580,6 +584,8 @@ public partial class Observer
     sealed record ReplayHold(ulong? Epoch, EventSequenceNumber? HeldBackFrom = null)
     {
         public bool Reported { get; set; }
+
+        public bool ReportedUnreadablePosition { get; set; }
 
         public long WaitingSince { get; init; }
 

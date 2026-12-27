@@ -7,6 +7,7 @@ using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
+[PerFactSpecificationLifecycle]
 public class when_the_claim_for_a_reducer_replay_wait_cannot_be_stored_at_first : given.a_reducer_with_a_missing_replay_job
 {
     readonly given.faultable_observer_state_storage _faultable = new();

@@ -3,6 +3,7 @@
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
+[PerFactSpecificationLifecycle]
 public class when_a_reducer_replay_wait_is_restored : given.a_reducer_with_a_missing_replay_job
 {
     [Theory]
