@@ -20,6 +20,7 @@ public class an_observer_ending_a_replay : an_observer_with_subscription_for_spe
     protected static readonly JobId _replayJob = JobId.New();
     protected readonly faultable_observer_state_storage _faultable = new();
     protected Func<bool> _tailCannotBeRead = () => false;
+    protected Func<Task> _whenSubscribing = () => Task.CompletedTask;
     protected int _subscriptions;
     protected bool _isOnTheQueue;
 
@@ -35,8 +36,9 @@ public class an_observer_ending_a_replay : an_observer_with_subscription_for_spe
         _eventSequence.Configure().GetTailSequenceNumber()
             .Returns(_ => _tailCannotBeRead() ? throw new InvalidOperationException("sequence unavailable") : (EventSequenceNumber)42UL);
         _appendedEventsQueues.Configure().Subscribe(Arg.Any<ObserverKey>(), Arg.Any<EventTypeSet>(), Arg.Any<ObserverFilters?>())
-            .Returns(call =>
+            .Returns(async call =>
             {
+                await _whenSubscribing();
                 _subscriptions++;
                 _isOnTheQueue = true;
                 return new AppendedEventsQueueSubscription(call.Arg<ObserverKey>(), 0);

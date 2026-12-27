@@ -31,16 +31,19 @@ public class and_the_same_report_comes_again_after_a_walk_that_ended_at_once : g
             .Returns(Result<EventSequenceNumber, GetSequenceNumberError>.Success(43UL));
         var walk = JobId.New();
         _jobStorage.GetJob(walk).Returns(JobError.NotFound);
-        _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>()).Returns(async call =>
+        _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>()).Returns(call =>
         {
-            var request = call.Arg<CatchUpObserverRequest>();
-            _catchUps.Add(request);
-            if (_catchUps.Count > 1) return Result<JobId, StartJobError>.Success(JobId.New());
-
-            _walkAccepted = await _observer.RegisterCatchingUpPartitions(walk, request.OwnershipEpoch, [], true, preparingSteps: true);
-            return Result<JobId, StartJobError>.Success(walk);
+            _catchUps.Add(call.Arg<CatchUpObserverRequest>());
+            return Result<JobId, StartJobError>.Success(_catchUps.Count == 1 ? walk : JobId.New());
         });
-        _faultable.FailNextWriteOf(ObserverRunningState.Active, new InvalidOperationException("storage unavailable"));
+
+        // The replay owns the observer until routing is saved, so the walk cannot register before the observer starts observing.
+        _whenSubscribing = async () =>
+        {
+            if (_walkAccepted) return;
+            _walkAccepted = await _observer.RegisterCatchingUpPartitions(walk, _catchUps[0].OwnershipEpoch, [], true, preparingSteps: true);
+            _faultable.FailNextWriteOf(ObserverRunningState.Active, new InvalidOperationException("storage unavailable"));
+        };
         _firstReport = await FailToReportEndOfReplay();
         _catchUpsByFirstReport = _catchUps.Count;
     }
