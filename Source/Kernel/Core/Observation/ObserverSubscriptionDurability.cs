@@ -35,10 +35,6 @@ public static class ObserverSubscriptionDurability
         _ => null
     };
 
-    // In-kernel observers, captures and forwarding keep the original values even when they share the release path.
-    internal static bool UsesClientReleaseValues(this ObserverSubscriptionKind? kind) => kind is
-        ObserverSubscriptionKind.ClientReactor or ObserverSubscriptionKind.ClientReducer or ObserverSubscriptionKind.Webhook;
-
     /// <summary>
     /// Gets whether an observer of this kind can be released while it is dormant (decision 0034).
     /// </summary>
@@ -101,6 +97,14 @@ public static class ObserverSubscriptionDurability
             ObserverDurableSubscriptionFilters.From(subscription.Filters),
             [.. targets]);
     }
+
+    /// <summary>
+    /// Gets whether an observer of this kind receives readable placeholders for erased values.
+    /// </summary>
+    /// <param name="kind">The <see cref="ObserverSubscriptionKind"/> of the observer.</param>
+    /// <returns>True for client reactors, client reducers and webhooks. In-kernel observers, captures and forwarding keep the original values even when they share the release path.</returns>
+    internal static bool UsesClientReleaseValues(this ObserverSubscriptionKind? kind) => kind is
+        ObserverSubscriptionKind.ClientReactor or ObserverSubscriptionKind.ClientReducer or ObserverSubscriptionKind.Webhook;
 
     static bool IsKernelReactor(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Reactors.Kernel.IReactorObserverSubscriber<>);

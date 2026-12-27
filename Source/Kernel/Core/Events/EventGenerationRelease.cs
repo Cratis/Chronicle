@@ -40,11 +40,15 @@ public class EventGenerationRelease(
         Release(eventStore, new(pins, schemas), events, strict: false);
 
     Task<AppendedEvent[]> IEventGenerationRelease.ReleaseForExternalObserver(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
-        Release(eventStore, new(pins, schemas), events, strict: false, normalizeForClient: true);
+        ReleaseForExternalObserver(eventStore, pins, schemas, events);
 
     /// <inheritdoc/>
     public Task<AppendedEvent[]> ReleaseStrict(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
         Release(eventStore, new(pins, schemas), events, strict: true);
+
+    /// <inheritdoc cref="IEventGenerationRelease.ReleaseForExternalObserver"/>
+    protected Task<AppendedEvent[]> ReleaseForExternalObserver(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
+        Release(eventStore, new(pins, schemas), events, strict: false, normalizeForClient: true);
 
     static (string Content, EventHash Hash) GetRevisionContent(AppendedEvent @event, EventType revisionType)
     {
@@ -118,11 +122,17 @@ public class EventGenerationRelease(
             using var releaseScope = ReleaseKeys.BeginScope();
             await eventTypes.EnsureSchemasFor(schemas, [@event]);
             var released = await ReleasePinned(@event, eventStore, pin, definition, schema, protectedMigrations, strict, normalizeForClient);
-            released = strict
-                ? await eventCompliance.ReleaseHistoryStrict(released, schemas)
-                : normalizeForClient
+            if (strict)
+            {
+                released = await eventCompliance.ReleaseHistoryStrict(released, schemas);
+            }
+            else
+            {
+                released = normalizeForClient
                     ? await eventCompliance.ReleaseHistoryForExternalObserver(released, schemas)
                     : await eventCompliance.ReleaseHistory(released, schemas);
+            }
+
             if (normalizeForClient)
             {
                 var effective = await schemaCache.GetProtectionSchemaFor(eventStore, pin.Id, pin.Generation, schema);
@@ -162,11 +172,14 @@ public class EventGenerationRelease(
                 return eventCompliance.ReleaseReportingErasure(selected, schema);
             }
 
-            return strict
-                ? eventCompliance.ReleaseStrict(selected, schema)
-                : normalizeForClient
-                    ? eventCompliance.ReleaseCurrentForExternalObserver(selected, schema)
-                    : eventCompliance.Release(selected, schema);
+            if (strict)
+            {
+                return eventCompliance.ReleaseStrict(selected, schema);
+            }
+
+            return normalizeForClient
+                ? eventCompliance.ReleaseCurrentForExternalObserver(selected, schema)
+                : eventCompliance.Release(selected, schema);
         }
     }
 

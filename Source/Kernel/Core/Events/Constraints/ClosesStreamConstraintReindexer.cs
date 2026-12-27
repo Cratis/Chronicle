@@ -105,8 +105,10 @@ internal sealed class ClosesStreamConstraintReindexer(IClosedStreamsConstraintSt
                 continue;
             }
 
-            var context = new ConstraintValidationContext([], @event.Context.EventSourceId, eventType, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId);
-            context.BlankedPaths = blanked ?? [];
+            var context = new ConstraintValidationContext([], @event.Context.EventSourceId, eventType, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId)
+            {
+                BlankedPaths = blanked ?? []
+            };
             if (!rebuild.Definition.TryResolveScope(context, out var scope)) throw new InvalidClosingStreamScope(rebuild.Definition.Name);
             var existing = snapshot.FirstOrDefault(closure => closure.Scope == scope);
             var closureTime = existing?.ClosedAt ?? (redacted ? OriginalOccurred(@event) : @event.Context.Occurred);

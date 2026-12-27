@@ -1348,11 +1348,14 @@ public partial class HandleEventsForObserver(
         if (_subscription.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
             var release = eventGenerationRelease ?? throw new EventGenerationDeliveryNotSupported();
-            return strict
-                ? await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events))
-                : external
-                    ? await release.ReleaseForExternalObserver(_generationEventStore, _generationPins, _eventTypeSchemas, events)
-                    : await release.Release(_generationEventStore, _generationPins, _eventTypeSchemas, events);
+            if (strict)
+            {
+                return await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events));
+            }
+
+            return external
+                ? await release.ReleaseForExternalObserver(_generationEventStore, _generationPins, _eventTypeSchemas, events)
+                : await release.Release(_generationEventStore, _generationPins, _eventTypeSchemas, events);
         }
 
         // The schemas read up front are those of the generations the observer subscribes to, while the events carry the
@@ -1363,11 +1366,14 @@ public partial class HandleEventsForObserver(
             await _eventTypes.EnsureSchemasFor(_eventTypeSchemas, eventsToDecrypt);
         }
 
-        return strict
-            ? await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas))
-            : external
-                ? await eventCompliance.ReleaseForExternalObserver(eventsToDecrypt, _eventTypeSchemas)
-                : await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
+        if (strict)
+        {
+            return await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas));
+        }
+
+        return external
+            ? await eventCompliance.ReleaseForExternalObserver(eventsToDecrypt, _eventTypeSchemas)
+            : await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
     }
 
     /// <summary>

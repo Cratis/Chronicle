@@ -16,12 +16,31 @@ namespace Cratis.Chronicle.Schemas;
 /// </summary>
 internal static class ReleasedClientValues
 {
+    /// <summary>
+    /// Replaces blanked values with placeholders the client can read.
+    /// </summary>
+    /// <param name="value">The released content.</param>
+    /// <param name="schema">The schema with the protection marks.</param>
+    /// <returns>The content with placeholders, or the same instance when the schema has no protected values.</returns>
     internal static ExpandoObject Normalize(ExpandoObject value, JsonSchema schema) =>
         schema.HasSchemaMetadata() ? (ExpandoObject)NormalizeValue(value, schema, false)! : value;
 
+    /// <summary>
+    /// Replaces blanked values with placeholders the client can read.
+    /// </summary>
+    /// <param name="value">The released content.</param>
+    /// <param name="schema">The schema with the protection marks.</param>
+    /// <returns>The content with placeholders, or the same instance when the schema has no protected values.</returns>
     internal static JsonObject Normalize(JsonObject value, JsonSchema schema) =>
         schema.HasSchemaMetadata() ? (JsonObject)NormalizeValue(value, schema, false)! : value;
 
+    /// <summary>
+    /// Converts released JSON to content with placeholders the client can read.
+    /// </summary>
+    /// <param name="released">The released JSON.</param>
+    /// <param name="schema">The schema with the protection marks.</param>
+    /// <param name="converter">The content converter.</param>
+    /// <returns>The converted content.</returns>
     internal static ExpandoObject ToClientContent(JsonObject released, JsonSchema schema, IExpandoObjectConverter converter)
     {
         var normalized = Normalize(released, schema);
@@ -34,13 +53,19 @@ internal static class ReleasedClientValues
         return content;
     }
 
+    /// <summary>
+    /// Serializes released content with placeholders the client can read.
+    /// </summary>
+    /// <param name="value">The released content.</param>
+    /// <param name="schema">The schema with the protection marks.</param>
+    /// <returns>The JSON text.</returns>
     internal static string Serialize(ExpandoObject value, JsonSchema schema) =>
         JsonSerializer.Serialize(Normalize(value, schema));
 
-    // Conversion can omit an explicit null for a non-nullable reference, or read a zero string as a CLR value.
-    // Restore only the changed wire values; other fields retain the converter's existing representation.
     static void PreservePlaceholders(JsonNode? before, JsonNode? after, object? target)
     {
+        // Conversion can omit an explicit null for a non-nullable reference, or read a zero string as a CLR value.
+        // Restore only the changed wire values; other fields retain the converter's existing representation.
         if (before is JsonObject original && after is JsonObject normalized && target is IDictionary<string, object?> properties)
         {
             foreach (var (key, value) in original)

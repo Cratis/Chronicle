@@ -146,7 +146,7 @@ public partial class JsonSchemaMetadataManager(
         using var scope = ReleaseKeys.BeginScope();
         var result = (JsonObject)json.DeepClone();
         var blanked = new HashSet<string>(StringComparer.Ordinal);
-        await WalkObject(new MetadataWalk
+        var walk = new MetadataWalk
         {
             Identifier = identifier,
             ActionName = SchemaMetadataActionFailed.ReleaseAction,
@@ -154,7 +154,8 @@ public partial class JsonSchemaMetadataManager(
             Blanked = blanked,
             ReleaseAddress = (eventStore, keysNamespace),
             LegacyTypes = new()
-        }, schema, result, string.Empty);
+        };
+        await WalkObject(walk, schema, result, string.Empty);
         return await ReleaseKeys.Complete<(JsonObject, IReadOnlyList<string>)>(() => (result, blanked.Order(StringComparer.Ordinal).ToArray()));
     }
 
@@ -796,6 +797,13 @@ public partial class JsonSchemaMetadataManager(
             return ComparisonTransform is null ? Action(handler, Identifier, value) : Compare(ComparisonTransform, handler, schema, value);
         }
 
+        static async Task<JsonNode> Compare(
+            Func<JsonSchema, IJsonSchemaMetadataValueHandler, JsonNode, Task<JsonNode?>> comparisonTransform,
+            IJsonSchemaMetadataValueHandler handler,
+            JsonSchema schema,
+            JsonNode value) =>
+            await comparisonTransform(schema, handler, value) ?? throw new InvalidOperationException("Protected value cannot be compared.");
+
         async Task<JsonNode> ReleaseTrackingBlanked(IJsonSchemaMetadataValueHandler handler, JsonNode value, string path)
         {
             var (store, ns) = ReleaseAddress!.Value;
@@ -804,13 +812,6 @@ public partial class JsonSchemaMetadataManager(
             else Blanked!.Remove(path);
             return result.Value;
         }
-
-        static async Task<JsonNode> Compare(
-            Func<JsonSchema, IJsonSchemaMetadataValueHandler, JsonNode, Task<JsonNode?>> comparisonTransform,
-            IJsonSchemaMetadataValueHandler handler,
-            JsonSchema schema,
-            JsonNode value) =>
-            await comparisonTransform(schema, handler, value) ?? throw new InvalidOperationException("Protected value cannot be compared.");
     }
 
     sealed class ClassifiedMetadata(bool cacheable)

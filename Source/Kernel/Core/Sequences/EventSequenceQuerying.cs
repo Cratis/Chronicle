@@ -346,7 +346,10 @@ internal static class EventSequenceQuerying
         IStorage storage,
         string eventStore,
         IEventCompliance eventCompliance,
-        bool normalizeForClient = false) => ReleaseCompliance(events, storage, eventStore,
+        bool normalizeForClient = false) => ReleaseCompliance(
+            events,
+            storage,
+            eventStore,
             normalizeForClient ? (batch, schemas) => eventCompliance.ReleaseForClientRead(batch, schemas) : eventCompliance.ReleaseForPublicRead);
 
     static DateTimeOffset EarliestHistogramStart(DateTimeOffset to, HistogramResolution resolution, int maximumBuckets)

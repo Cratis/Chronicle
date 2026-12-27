@@ -65,10 +65,6 @@ public record ConstraintValidationContext
     /// </summary>
     public ExpandoObject Content { get; }
 
-    internal IReadOnlyList<string> BlankedPaths { get; set; } = [];
-
-    internal bool WasBlanked(string property) => BlankedPaths.Any(path => V2.ErasedComponentPaths.Overlaps(property, path));
-
     /// <summary>
     /// Gets the <see cref="EventSourceType"/> of the event being validated.
     /// </summary>
@@ -108,6 +104,11 @@ public record ConstraintValidationContext
     /// Gets the top-level properties of the event that carry personal data according to its schema.
     /// </summary>
     public IReadOnlyCollection<string> PersonalProperties { get; init; } = [];
+
+    /// <summary>
+    /// Gets or sets the paths whose protected values were blanked when the content was released.
+    /// </summary>
+    internal IReadOnlyList<string> BlankedPaths { get; set; } = [];
 
     /// <summary>
     /// Perform validation on a <see cref="EventToValidateForConstraints"/>.
@@ -165,6 +166,13 @@ public record ConstraintValidationContext
 
         return await Task.WhenAll(attempts);
     }
+
+    /// <summary>
+    /// Determines whether a property overlaps a value that was blanked when the content was released.
+    /// </summary>
+    /// <param name="property">The property path.</param>
+    /// <returns>True when the property was blanked, contains a blanked value or is inside one.</returns>
+    internal bool WasBlanked(string property) => BlankedPaths.Any(path => V2.ErasedComponentPaths.Overlaps(property, path));
 
     static async Task<ConstraintIndexUpdateResult> Attempt(IUpdateConstraintIndex updater, EventSequenceNumber eventSequenceNumber, TimeSpan attemptTimeout, CancellationToken cancellationToken)
     {

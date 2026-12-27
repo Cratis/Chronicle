@@ -24,20 +24,6 @@ namespace Cratis.Chronicle.Events.Constraints;
 public class StoredConstraintEventContent(EventStoreName eventStore, EventStoreNamespaceName @namespace, IEventTypesStorage eventTypes, IJsonSchemaMetadataManager metadata, IExpandoObjectConverter converter, IEventTypeSchemaCache schemaCache)
 {
     /// <summary>
-    /// Identifies blanked or empty inputs that cannot produce a claim.
-    /// </summary>
-    /// <param name="definition">The unique declaration.</param>
-    /// <param name="context">The released event context.</param>
-    /// <returns>Whether reindexing and replay should skip the claim.</returns>
-    internal static bool CannotClaim(UniqueConstraintDefinition definition, ConstraintValidationContext context) =>
-        definition.SupportsEventType(context.EventTypeId) && !definition.RemovedWith.Contains(context.EventTypeId) &&
-        (ClaimWasBlanked(definition, context) || definition.GetPropertiesAndValues(context).Any(property => string.IsNullOrEmpty(property.Value)));
-
-    internal static bool ClaimWasBlanked(UniqueConstraintDefinition definition, ConstraintValidationContext context) =>
-        context.BlankedPaths.Count > 0 && definition.EventDefinitions
-            .Single(item => item.EventTypeId == context.EventTypeId).Properties.Any(context.WasBlanked);
-
-    /// <summary>
     /// Releases personal data before constraint hashing.
     /// </summary>
     /// <param name="event">The stored event.</param>
@@ -61,6 +47,26 @@ public class StoredConstraintEventContent(EventStoreName eventStore, EventStoreN
     /// <returns>The property names.</returns>
     public async Task<IReadOnlyCollection<string>> PersonalPropertiesOf(AppendedEvent @event, CancellationToken cancellationToken = default) =>
         await SchemaFor(@event, cancellationToken) is { } schema ? ConstraintPersonalData.PropertiesOf(schema) : [];
+
+    /// <summary>
+    /// Identifies blanked or empty inputs that cannot produce a claim.
+    /// </summary>
+    /// <param name="definition">The unique declaration.</param>
+    /// <param name="context">The released event context.</param>
+    /// <returns>Whether reindexing and replay should skip the claim.</returns>
+    internal static bool CannotClaim(UniqueConstraintDefinition definition, ConstraintValidationContext context) =>
+        definition.SupportsEventType(context.EventTypeId) && !definition.RemovedWith.Contains(context.EventTypeId) &&
+        (ClaimWasBlanked(definition, context) || definition.GetPropertiesAndValues(context).Any(property => string.IsNullOrEmpty(property.Value)));
+
+    /// <summary>
+    /// Determines whether a claimed property was blanked when the content was released.
+    /// </summary>
+    /// <param name="definition">The unique declaration, which must cover the event type.</param>
+    /// <param name="context">The released event context.</param>
+    /// <returns>Whether any claimed property was blanked.</returns>
+    internal static bool ClaimWasBlanked(UniqueConstraintDefinition definition, ConstraintValidationContext context) =>
+        context.BlankedPaths.Count > 0 && definition.EventDefinitions
+            .Single(item => item.EventTypeId == context.EventTypeId).Properties.Any(context.WasBlanked);
 
     async Task<JsonSchema?> SchemaFor(AppendedEvent @event, CancellationToken cancellationToken)
     {

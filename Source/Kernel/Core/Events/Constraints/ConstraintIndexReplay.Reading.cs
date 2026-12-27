@@ -215,8 +215,10 @@ public partial class ConstraintIndexReplay
             return;
         }
 
-        var context = new ConstraintValidationContext([], @event.Context.EventSourceId, type, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId);
-        context.BlankedPaths = blanked;
+        var context = new ConstraintValidationContext([], @event.Context.EventSourceId, type, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId)
+        {
+            BlankedPaths = blanked
+        };
         if (!definition.TryResolveScope(context, out var scope)) throw new InvalidClosingStreamScope(definition.Name);
         var occurred = redacted ? ClosesStreamConstraintReindexer.OriginalOccurred(@event) ?? @event.Context.Occurred : @event.Context.Occurred;
         SetClosing(definition.Name, scope, reopening ? null : new(scope, definition.Name.Value, @event.Context.SequenceNumber, occurred), @event.Context.SequenceNumber);

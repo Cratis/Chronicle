@@ -85,19 +85,16 @@ public class EventCompliance(
         IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => ReleaseBatch(events, eventTypeSchemas, ReleaseMode.PublicRead);
 
     Task<AppendedEvent[]> IEventCompliance.ReleaseForClientRead(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas, bool reportErasure) =>
-        ReleaseBatch(events, schemas, reportErasure ? ReleaseMode.ReportErasure : ReleaseMode.PublicRead, normalizeForClient: true);
+        ReleaseForClientRead(events, schemas, reportErasure);
 
     Task<AppendedEvent[]> IEventCompliance.ReleaseForExternalObserver(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas) =>
-        ReleaseBatch(events, schemas, ReleaseMode.Lenient, normalizeForClient: true);
+        ReleaseForExternalObserver(events, schemas);
 
-    async Task<AppendedEvent> IEventCompliance.ReleaseCurrentForExternalObserver(AppendedEvent @event, JsonSchema schema)
-    {
-        var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema);
-        return await ReleaseWithEffective(@event, effective, normalizeForClient: true);
-    }
+    Task<AppendedEvent> IEventCompliance.ReleaseCurrentForExternalObserver(AppendedEvent @event, JsonSchema schema) =>
+        ReleaseCurrentForExternalObserver(@event, schema);
 
     Task<AppendedEvent> IEventCompliance.ReleaseHistoryForExternalObserver(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> schemas) =>
-        ReleaseHistory(@event, schemas, ReleaseMode.Lenient, normalizeForClient: true);
+        ReleaseHistoryForExternalObserver(@event, schemas);
 
     /// <inheritdoc/>
     public Task<AppendedEvent[]> ReleaseStrict(
@@ -150,6 +147,25 @@ public class EventCompliance(
     /// <inheritdoc cref="IEventCompliance.ReleaseJoinHistory"/>
     protected Task<AppendedEvent> ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
         ReleaseHistory(@event, eventTypeSchemas, ReleaseMode.Lenient, fillRecordedDefaults: true);
+
+    /// <inheritdoc cref="IEventCompliance.ReleaseForClientRead"/>
+    protected Task<AppendedEvent[]> ReleaseForClientRead(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas, bool reportErasure) =>
+        ReleaseBatch(events, schemas, reportErasure ? ReleaseMode.ReportErasure : ReleaseMode.PublicRead, normalizeForClient: true);
+
+    /// <inheritdoc cref="IEventCompliance.ReleaseForExternalObserver"/>
+    protected Task<AppendedEvent[]> ReleaseForExternalObserver(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas) =>
+        ReleaseBatch(events, schemas, ReleaseMode.Lenient, normalizeForClient: true);
+
+    /// <inheritdoc cref="IEventCompliance.ReleaseCurrentForExternalObserver"/>
+    protected async Task<AppendedEvent> ReleaseCurrentForExternalObserver(AppendedEvent @event, JsonSchema schema)
+    {
+        var effective = await GetEffectiveSchema(@event, @event.Context.EventType, schema);
+        return await ReleaseWithEffective(@event, effective, normalizeForClient: true);
+    }
+
+    /// <inheritdoc cref="IEventCompliance.ReleaseHistoryForExternalObserver"/>
+    protected Task<AppendedEvent> ReleaseHistoryForExternalObserver(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> schemas) =>
+        ReleaseHistory(@event, schemas, ReleaseMode.Lenient, normalizeForClient: true);
 
     /// <summary>
     /// Describes an exception and its causes by type only, so no message reaches diagnostics.
