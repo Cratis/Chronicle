@@ -50,7 +50,7 @@ internal sealed class BoundedEventCursor : IEventCursor
     /// <inheritdoc/>
     public async Task<bool> MoveNext()
     {
-        if (_position >= _buffer.Length)
+        while (_position >= _buffer.Length)
         {
             if (!await _inner.MoveNext())
             {
@@ -60,14 +60,8 @@ internal sealed class BoundedEventCursor : IEventCursor
                 return false;
             }
 
-            // An empty inner batch is passed through as one empty slice, as the job steps handle it today.
             _buffer = [.. _inner.Current];
             _position = 0;
-            if (_buffer.Length == 0)
-            {
-                Current = [];
-                return true;
-            }
         }
 
         var count = Math.Min(_maximumEventsPerBatch, _buffer.Length - _position);
