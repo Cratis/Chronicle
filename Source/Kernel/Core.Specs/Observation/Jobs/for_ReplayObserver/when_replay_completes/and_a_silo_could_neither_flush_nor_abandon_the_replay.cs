@@ -8,6 +8,8 @@ namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.when_replay_compl
 
 public class and_a_silo_could_neither_flush_nor_abandon_the_replay : given.a_replay_observer_job
 {
+    Exception _error;
+
     void Establish()
     {
         _stateStorage.State.LastHandledEventSequenceNumber = 42UL;
@@ -22,10 +24,11 @@ public class and_a_silo_could_neither_flush_nor_abandon_the_replay : given.a_rep
     async Task Because()
     {
         await _job.Start(_request);
-        await _job.CompleteForTesting();
+        _error = await Catch.Exception(_job.CompleteForTesting);
         await _job.CompletionNotification;
     }
 
+    [Fact] void should_fail_the_job() => _error.ShouldNotBeNull();
     [Fact] void should_try_to_finish_the_replay_once() => _replayServiceClient.Received(1).EndReplayFor(Arg.Any<ObserverDetails>());
     [Fact] async Task should_not_release_the_observer() => await _observer.DidNotReceive().ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
     [Fact] void should_not_move_the_observer_past_the_replayed_events() => _observer.DidNotReceive().Replayed(Arg.Any<EventSequenceNumber>(), Arg.Any<ulong?>(), Arg.Any<JobId>());
