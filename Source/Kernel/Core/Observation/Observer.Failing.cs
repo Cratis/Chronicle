@@ -21,6 +21,8 @@ public partial class Observer
     /// </summary>
     static readonly TimeSpan _minimumRetryReminderPeriod = TimeSpan.FromMinutes(1);
 
+    bool _partitionFailureQuarantinePending;
+
     /// <inheritdoc/>
     public Task PartitionFailed(
         Key partition,
@@ -350,9 +352,10 @@ public partial class Observer
         FailureKind kind,
         FailedPartitionId? episodeId,
         Guid? deferralId,
-        PartitionFailureContext context)
+        PartitionFailureContext context,
+        bool deferQuarantine = false)
     {
-        if (!await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context))
+        if (!await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context, deferQuarantine))
         {
             logger.FailureNotStoredForMovedDefinition(partition, sequenceNumber, _observerId);
         }
@@ -366,7 +369,8 @@ public partial class Observer
         FailureKind kind,
         FailedPartitionId? episodeId,
         Guid? deferralId,
-        PartitionFailureContext context)
+        PartitionFailureContext context,
+        bool deferQuarantine)
     {
         // An activation that does not own the definition is not the observer that failed; it records nothing.
         if (IsRetired || _removed)
@@ -529,11 +533,33 @@ public partial class Observer
         // source mutation lock over those calls. The separate reporting turn runs after this transition commits.
         if (quarantineObserver)
         {
-            ArmWebhookProbeAfterFailure();
-            await TransitionTo<QuarantinedObserver>();
+            if (deferQuarantine || _catchUpConclusionsInFlight != 0)
+            {
+                _partitionFailureQuarantinePending = true;
+                // Abandonment can run from a state transition's catch-up acquisition. That transition must
+                // finish before quarantine can enter; returning its task would make the acquisition wait on itself.
+                if (_catchUpConclusionsInFlight == 0) this.ScheduleInSeparateTurn(ApplyPendingPartitionFailureQuarantine);
+            }
+            else
+            {
+                await EnterPartitionFailureQuarantine();
+            }
         }
 
         return stored;
+    }
+
+    Task ApplyPendingPartitionFailureQuarantine()
+    {
+        if (!_partitionFailureQuarantinePending || _catchUpConclusionsInFlight != 0) return Task.CompletedTask;
+        _partitionFailureQuarantinePending = false;
+        return IsObserverLive() && KeyOwnsDefinition && !IsQuarantined ? EnterPartitionFailureQuarantine() : Task.CompletedTask;
+    }
+
+    Task EnterPartitionFailureQuarantine()
+    {
+        ArmWebhookProbeAfterFailure();
+        return TransitionTo<QuarantinedObserver>();
     }
 
     Task<Observers> GetRetryConfiguration() =>

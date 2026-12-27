@@ -455,6 +455,7 @@ public partial class Observer
         finally
         {
             EndCatchUpConclusion();
+            await ApplyPendingPartitionFailureQuarantine();
         }
 
         if (concluded is not bool madeProgress || _isFastForwarding) return;
@@ -986,9 +987,9 @@ public partial class Observer
         // The hold and claim are persisted before the job starts, so admission finds the claim the job is stamped with.
         using var start = BeginPartitionJobStart();
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionCatchUp, nextEventSequenceNumber);
-        if (PartitionJobStartAbandoned()) return PartitionCatchUpStart.Deferred;
         var epoch = epochs[partition];
         onClaimed?.Invoke(epoch);
+        if (PartitionJobStartAbandoned()) return PartitionCatchUpStart.Deferred;
         var started = await _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
             new(_observerKey, Definition.Type, partition, nextEventSequenceNumber, Definition.EventTypes) { ReaderScope = ReaderScope, OwnershipEpoch = epoch });
         return started is not null && started.TryGetResult(out var jobId) && jobId != JobId.NotSet ? PartitionCatchUpStart.Started : PartitionCatchUpStart.Failed;

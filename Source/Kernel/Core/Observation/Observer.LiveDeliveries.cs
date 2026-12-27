@@ -43,6 +43,8 @@ public partial class Observer
 
             await AbandonCatchUpSkipRound(_catchUpSkipRound);
             if (version != _catchUpRegistrationVersion || claim != _shadowClaims.ObserverWide) continue;
+            if (!IsWalkingEveryPartition) return false;
+            if (_catchUpConclusionsInFlight != 0) return true;
 
             // Keep holding live events until routing has checked for a gap left by the walk.
             _registeredCatchUpJob = JobId.NotSet;

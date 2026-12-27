@@ -144,10 +144,12 @@ public partial class Observer
                         ownershipEpoch = epoch;
                     });
                     if (result is PartitionCatchUpStart.Started or PartitionCatchUpStart.OwnedByReplay) return;
-                    if (result == PartitionCatchUpStart.Deferred && !CanSettleCatchUpSkips()) return;
-
+                    // Both refusal and deferral are rechecked for an owner below. Deferral alone is not
+                    // evidence that a job was refused, or that the client is missing.
                     waitingForClient = IsWithoutClient;
-                    messages = ["Could not start catch-up for a partition skipped by the catch-up walk"];
+                    messages = result == PartitionCatchUpStart.Deferred
+                        ? ["Catch-up could not start yet for a partition skipped by the catch-up walk"]
+                        : ["Could not start catch-up for a partition skipped by the catch-up walk"];
                 }
                 else
                 {
@@ -177,8 +179,13 @@ public partial class Observer
             }
 
             // Use the same guarded failure-write path as missed-delivery repair.
-            await PartitionFailed(partition, from, messages, stackTrace);
-            await DrainCatchUpPartitionReplay(partition, from);
+            await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, deferQuarantine: true);
+            // A replay can call back through its subscriber. Its start must not hold the conclusion open.
+            if (_pendingPartitionReplays.ContainsKey(partition))
+            {
+                this.ScheduleInSeparateTurn(() => DrainCatchUpPartitionReplay(partition, from));
+            }
+
             return;
         }
     }
