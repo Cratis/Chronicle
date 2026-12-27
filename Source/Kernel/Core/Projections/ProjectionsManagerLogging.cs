@@ -96,4 +96,7 @@ internal static partial class ProjectionsManagerLogging
 
     [LoggerMessage(LogLevel.Information, "Silos {Silos} left the cluster; reconciling every projection subscription in event store {EventStore}")]
     internal static partial void SilosLeftReconcilingSubscriptions(this ILogger<ProjectionsManager> logger, IEnumerable<string> silos, EventStoreName eventStore);
+
+    [LoggerMessage(LogLevel.Warning, "Read model '{ReadModel}' in event store '{EventStore}' keeps times of day as text and has a join that looks documents up by '{Property}', which is not the first property of any index. Every event of the join reads the whole container. Declare an index on '{Property}'")]
+    internal static partial void JoinReadsWholeContainer(this ILogger<ProjectionsManager> logger, EventStoreName eventStore, ReadModelIdentifier readModel, string property);
 }

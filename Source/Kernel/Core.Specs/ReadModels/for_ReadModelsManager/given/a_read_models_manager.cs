@@ -29,6 +29,7 @@ public class a_read_models_manager : Specification
     protected IReadModelSinkProvenance _provenance;
     protected IReadModelDefinitionsStorage _readModelsStorage;
     protected INamespaceStorage _namespacesStorage;
+    protected ISinks _sinks;
 
     protected static readonly EventStoreName _eventStore = "some-event-store";
 
@@ -58,6 +59,10 @@ public class a_read_models_manager : Specification
         _namespacesStorage = Substitute.For<INamespaceStorage>();
         eventStoreStorage.ReadModels.Returns(_readModelsStorage);
         eventStoreStorage.Namespaces.Returns(_namespacesStorage);
+        _sinks = Substitute.For<ISinks>();
+        var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
+        namespaceStorage.Sinks.Returns(_sinks);
+        eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(namespaceStorage);
         _silo.AddService(storage);
 
         _provenance = Substitute.For<IReadModelSinkProvenance>();

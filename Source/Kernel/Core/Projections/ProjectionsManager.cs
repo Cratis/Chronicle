@@ -540,6 +540,8 @@ public partial class ProjectionsManager(
 
         await PersistRegistrants(definitionList, failures);
 
+        await ReportJoinsWithoutIndex(definitionList.Where(definition => !failures.ContainsKey(definition.Identifier)));
+
         // Existing namespaces are repaired off the registration turn: a whole-store pass can outlast
         // the caller's timeout. Changed definitions above and newly discovered namespaces below are
         // awaited; unrelated startup repair remains scheduled.
