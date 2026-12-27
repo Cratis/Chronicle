@@ -84,10 +84,10 @@ public static class ClusterReleaseBoundary
     /// </summary>
     /// <remarks>
     /// An earlier silo cannot serve the parking calls and does not check parked futures for duplicates, so futures are parked only
-    /// while every silo runs a release at or after this one. The lowest prerelease of 19.277.0 is used, so that the prerelease images
+    /// while every silo runs a release at or after this one. The lowest prerelease of 19.279.0 is used, so that the prerelease images
     /// continuous integration builds before the release also reach it.
     /// </remarks>
-    public static readonly SemanticVersion ProjectionFutureParking = new(19, 277, 0, "0");
+    public static readonly SemanticVersion ProjectionFutureParking = new(19, 279, 0, "0");
 
     /// <summary>
     /// The first release whose observer grain service can settle the writes it holds back for a read model key.
