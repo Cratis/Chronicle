@@ -124,6 +124,7 @@ static class EncryptedValueOperations
     /// <param name="value">The <see cref="JsonNode"/> to decrypt.</param>
     /// <param name="strict">Whether a missing key must fail instead of returning an empty value.</param>
     /// <returns>The decrypted value and whether it was blanked.</returns>
+    /// <exception cref="MissingEncryptionKey">Strict release cannot find the confidentiality key.</exception>
     internal static async Task<(JsonNode Value, bool Blanked)> ReleaseReportingBlankedValue(
         IEncryptionKeyStorage encryptionKeyStore,
         IEncryption encryption,
