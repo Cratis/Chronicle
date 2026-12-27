@@ -201,7 +201,8 @@ public partial class Observer
     /// </summary>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// Routing that failed is still owed, so the report that comes again because of it routes the observer.
+    /// Routing that failed is still owed, so the report that comes again because of it routes the observer. An observer that is on
+    /// the queue and only owes a look for missed events keeps its subscription until that look finds one.
     /// </remarks>
     async Task RouteAfterReplay()
     {
@@ -209,6 +210,13 @@ public partial class Observer
         if (!replay.IsRoutingOwed || IsRetired || _removed || IsQuarantined) return;
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
+        if (await GetCurrentState() is Observing { MissedEventsCheckOwed: true })
+        {
+            // What cannot be checked now stays owed, and the watchdog repeats it.
+            await CheckOwedMissedEvents();
+            return;
+        }
+
         await TransitionTo<Routing>();
         replay.IsRoutingOwed = false;
     }

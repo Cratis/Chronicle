@@ -40,7 +40,7 @@ public class and_the_same_report_comes_again_after_routing_for_a_missed_event_co
                 // The event is redacted before the next lookup, so routing has nothing to catch up on.
                 var next = _missesAnEvent ? (EventSequenceNumber)43UL : EventSequenceNumber.Unavailable;
                 _missesAnEvent = false;
-                return next;
+                return Result<EventSequenceNumber, GetSequenceNumberError>.Success(next);
             });
         _appendedEventsQueues.Configure().Subscribe(Arg.Any<ObserverKey>(), Arg.Any<EventTypeSet>(), Arg.Any<ObserverFilters?>())
             .Returns(call =>
@@ -70,5 +70,5 @@ public class and_the_same_report_comes_again_after_routing_for_a_missed_event_co
     [Fact] void should_have_been_on_the_queue_once_during_the_first_report() => _subscriptionsByFirstReport.ShouldEqual(1);
     [Fact] void should_subscribe_to_the_queue_again() => _subscriptions.ShouldEqual(2);
     [Fact] void should_be_active() => _faultable.Persisted!.RunningState.ShouldEqual(ObserverRunningState.Active);
-    [Fact] void should_keep_the_position_the_replay_reached() => _faultable.Persisted!.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)43UL);
+    [Fact] void should_continue_after_the_redacted_event() => _faultable.Persisted!.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)44UL);
 }
