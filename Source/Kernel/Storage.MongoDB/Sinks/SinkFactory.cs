@@ -45,6 +45,16 @@ public class SinkFactory(
     readonly Lazy<IExpandoObjectConverter> _expandoObjectConverter = new(() => new ExpandoObjectConverter(typeFormats));
     readonly Lazy<IReadModelChangeStreams> _changeStreams = new(() => new ReadModelChangeStreams(serviceProvider.GetRequiredService<ILogger<ReadModelChangeStreams>>()));
 
+    /// <summary>
+    /// Gets the format to store times of day in instead of the chosen one. Only specifications set it until the choice is public.
+    /// </summary>
+    internal TimeOfDayFormat? RequestedTimeOfDayFormat { get; init; }
+
+    /// <summary>
+    /// Gets the decoration of the write executor, letting a specification act between the conversion and the write.
+    /// </summary>
+    internal Func<ISinkWrites, ISinkWrites>? DecorateWrites { get; init; }
+
     /// <inheritdoc/>
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
 
@@ -88,7 +98,7 @@ public class SinkFactory(
         // A named sink stores to MongoDB whatever engine the kernel runs on, and the kernel removes the MongoDB storage services
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
         // The shared converter writes dates, so a read model stored as text gets one of its own.
-        var timeOfDayFormat = ChooseTimeOfDayFormat();
+        var timeOfDayFormat = RequestedTimeOfDayFormat ?? ChooseTimeOfDayFormat();
         var expandoObjectConverter = timeOfDayFormat == TimeOfDayFormat.Text
             ? new ExpandoObjectConverter(typeFormats, timeOfDayFormat)
             : serviceProvider.GetService<IExpandoObjectConverter>() ?? _expandoObjectConverter.Value;
@@ -101,6 +111,7 @@ public class SinkFactory(
             timeOfDayFormat);
 
         var writes = CreateWrites(eventStore, @namespace, readModel, readModelDatabase);
+        writes = DecorateWrites?.Invoke(writes) ?? writes;
         var mongoDBSinkCollections = new SinkCollections(
             readModel,
             readModelDatabase,
