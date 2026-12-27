@@ -27,8 +27,11 @@ public class a_new_client_observer : an_observer
     protected IEnumerable<IReadOnlyDictionary<string, object?>> FirstPositions => _logs.StructuredInformation("ObserverFirstPositioned");
     protected Task Subscribe(ObserverType type = ObserverType.Reactor) => _observer.Subscribe<IClientOwnedObserverSubscriber>(type, [EventType.Unknown], SiloAddress.Zero);
 
-    // Activation stores a record for the observer, because the base fixture reports it as existing. Remove it, so the observer is new.
-    Task Establish() => _snapshots.ClearStateAsync();
+    async Task Establish()
+    {
+        // Activation stores a record for the observer, because the base fixture reports it as existing. Remove it, so the observer is new.
+        await _snapshots.ClearStateAsync();
+    }
 
     void Destroy() => _measurements.Dispose();
 }
