@@ -47,7 +47,7 @@ When a step fails, see Diagnose a tool call in your language reference.
 - **Endpoint group and gate** — MCP is served only on the capabilities port. By default the whole port is gated after routing; when the host selects individual gated endpoints, MCP adds its own endpoint to the selection.
 - **Path** — change `/mcp` only for a deployment-specific route; it must start with `/`. POST exactly one JSON-RPC object per request: batch arrays and duplicate members are refused.
 - **Profile** — PAT-only by default; choose OAuth-only for verified OAuth grants or combined for both. A valid credential of a kind the profile does not accept gets the same 401 as no credential. Selecting a profile does not install the credential verifier.
-- **Application name** — supplies the PAT challenge realm and derives the read and write scopes when they are not set. With neither a name nor explicit scopes, startup fails.
+- **Application name** — supplies the PAT challenge realm and derives the read and write scopes when they are not set. When an exposed command or query has no scope for its kind (no name and no explicit read or write scope), startup fails.
 - **Read scope** — override when every mapped query should require another named scope.
 - **Write scope** — override when every mapped command should require another named scope; keep it distinct from read.
 - **Additional write scopes** — other scopes that qualify a curated write. No blanks, repeats or the read scope. This grants no caller any scope.

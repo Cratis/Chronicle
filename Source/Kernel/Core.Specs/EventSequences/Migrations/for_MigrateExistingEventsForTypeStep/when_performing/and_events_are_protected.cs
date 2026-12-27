@@ -7,7 +7,7 @@ public class and_events_are_protected : given.protected_events
 {
     async Task Because() => await Perform();
 
-    [Fact] void should_complete_without_an_exception() => _result.TryGetException(out _).ShouldBeFalse();
+    [Fact] void should_complete_without_an_exception() => (_result.TryGetException(out _) || _result.GetResult().TryGetError(out _)).ShouldBeFalse();
     [Fact] void should_replace_both_events() => _stored.Values.All(generations => generations.ContainsKey(2)).ShouldBeTrue();
     [Fact] void should_migrate_plaintext() => _migrationInputs.ShouldContainOnly("Jane", "Jane");
     [Fact] void should_store_protected_target_content() => Target(1)["renamed"]!.GetValue<string>().ShouldNotEqual("Jane migrated");

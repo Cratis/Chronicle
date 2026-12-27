@@ -32,7 +32,7 @@ A workflow is a business process written as data: a versioned graph of nodes, wi
 | Trigger | The entry point. Exactly one per graph; its output is the trigger's payload | `next` |
 | Action | Performs a named capability in your code, normally by sending a command | `next`, or `failed` |
 | Decision | A capability in your code that picks one of the node's own outlets | the outlets you name, or `failed` |
-| Wait | Waits for a signal or for time to pass | `resumed` or `expired` (signal), `elapsed` (timer) |
+| Wait | Waits for a signal or for time to pass | `resumed`, `cancelled` or `expired` (signal), `elapsed` (timer) |
 | Approval | Waits for a person to approve or reject | `approved`, `rejected`, `expired` |
 | ForEach | Fans out over a list, one branch per item, with bounded parallelism | `each` |
 | Join | Gathers the branches of one ForEach: all, any or at least a number | `completed`, `partial` |

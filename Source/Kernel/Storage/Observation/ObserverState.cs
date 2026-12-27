@@ -118,6 +118,10 @@ public record ObserverState(
     /// <summary>
     /// Gets the source-owned lifecycle token, replaced on subscription but not activation.
     /// </summary>
+    /// <remarks>
+    /// Every accepted subscription has to replace it before it is installed. <see cref="DurableSubscription"/> is only resumed
+    /// from while it carries the same token, which is how a record that an older silo left behind is recognized.
+    /// </remarks>
     [Id(16)]
     public Guid AlertLifecycleId { get; init; }
 

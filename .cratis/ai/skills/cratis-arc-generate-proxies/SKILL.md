@@ -57,7 +57,7 @@ Use only the controls listed in the project reference. The following choices are
 - **Server metadata:** publish inferred bindings alongside the proxies when the server imports them.
 - **Client-only inference:** infer those bindings without publishing a server module.
 - **Metadata check:** compare the server metadata module to current source without writing proxies.
-- **Proxy check:** compare generated output without writing when checking committed artifacts.
+- **Proxy check:** compare committed artifacts without writing when the SDK provides a drift check. Read its reference for which paths the check owns, which outputs it compares, and whether drift changes the exit status. A write preview alone may exit successfully when output differs.
 - **Validation projection report:** inspect which rules travel to the client separately from drift checking.
 - **Client validation mode:** stop emitting generated client rule validators when validation messages must be worded per request by the server's own validation.
 - **Watch:** regenerate after relevant source edits during development.

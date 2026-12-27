@@ -28,10 +28,11 @@
     "Anything under the group that is on neither list is blocked as unknown: the guard fails closed, so a",
     "command added by a newer CLI is refused until someone classifies it here."
   ],
-  "verifiedAgainst": "cratis 3.53.1",
-  "source": "https://github.com/Cratis/cli/blob/v3.53.1/Documentation/reference/llm-context.md",
+  "verifiedAgainst": "cratis 3.193.3",
+  "source": "https://github.com/Cratis/cli/blob/v3.193.3/Documentation/reference/llm-context.md",
   "policyExceptions": [
-    "report-error is cataloged read-only, but blocked because it opens an external browser issue form"
+    "report-error is cataloged read-only, but blocked because it opens an external browser issue form",
+    "login is cataloged local, not read-only, but allowed because it only caches a token on this machine and every read against a secured server needs it"
   ],
   "group": "chronicle",
   "helpOptions": [
@@ -56,7 +57,8 @@
     "-e",
     "--event-store",
     "-n",
-    "--namespace"
+    "--namespace",
+    "--environment"
   ],
   "readOnly": [
     {
@@ -66,6 +68,14 @@
     {
       "command": "auth status",
       "reason": "shows the cached token\u0027s expiry and identity"
+    },
+    {
+      "command": "check-release",
+      "reason": "checks a release against the selected server and registers nothing"
+    },
+    {
+      "command": "login",
+      "reason": "authenticates and caches a token on this machine only; it changes nothing in the store, and reads against a secured server need it"
     },
     {
       "command": "applications list",
@@ -194,6 +204,14 @@
       "effect": "clears a failed partition\u0027s quarantine and resets its retry budget; retries the handler at once unless --no-retry is given, and automatic retries resume on the normal retry schedule either way"
     },
     {
+      "command": "observers fast-forward",
+      "effect": "skips every event the observer has not yet handled without observing it and discards its failed partitions; read models keep their state but miss the skipped events"
+    },
+    {
+      "command": "constraints reindex",
+      "effect": "rebuilds unique and closing constraint indexes as a server-side job, and governed appends to the event sequence are refused while it runs"
+    },
+    {
       "command": "observers remove",
       "effect": "deletes an observer\u0027s definition, state, handled counts, failed partitions and projection definition across every namespace of the event store; leaves read model data"
     },
@@ -244,10 +262,6 @@
     {
       "command": "applications remove",
       "effect": "removes an application registration from the server"
-    },
-    {
-      "command": "login",
-      "effect": "authenticates with a username and password and caches a token that later commands use"
     },
     {
       "command": "logout",
