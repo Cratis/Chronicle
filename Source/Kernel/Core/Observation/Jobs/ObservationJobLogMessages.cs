@@ -28,6 +28,9 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Warning, "Replay job {JobId} for observer {ObserverId} in event store {EventStore}, namespace {Namespace} is held because earlier replay work may still be running. Before removing the job, stop or restart every silo that ran it")]
     internal static partial void ReplayResumeHeld(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 
+    [LoggerMessage(LogLevel.Warning, "Replay job {JobId} for observer {ObserverId} in event store {EventStore}, namespace {Namespace} was prepared by an earlier version, so events appended while it runs may be skipped or handled twice. Replay the observer again once every server is upgraded")]
+    internal static partial void ResumingReplayWithoutEnd(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
+
     [LoggerMessage(LogLevel.Information, "Replay job {JobId} for observer {ObserverId} was replaced by a newer replay; it does not run")]
     internal static partial void ReplacedReplaySkipsStart(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId);
 

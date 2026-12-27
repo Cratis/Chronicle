@@ -323,6 +323,12 @@ public partial class ReplayObserver(
             throw;
         }
 
+        // Only a replay an earlier version prepared, or wrote the state of, has partition steps without an end.
+        if (State.ReplaysThrough is null && State.ReplayPartitionSteps.Count > 0)
+        {
+            logger.ResumingReplayWithoutEnd(JobId, Request.ObserverKey.ObserverId, Request.ObserverKey.EventStore, Request.ObserverKey.Namespace);
+        }
+
         _lastHeldWarning = null;
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
