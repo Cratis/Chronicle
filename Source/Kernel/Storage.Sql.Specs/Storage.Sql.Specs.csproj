@@ -15,6 +15,7 @@
         <Compile Include="../Core.Specs/Sequences/for_AppendedEvent/when_reading_protected_revision_history.cs" Link="EventSequences/for_AppendedEvent/when_reading_protected_revision_history.cs" />
         <Compile Include="../Core.Specs/Compliance/given/protected_values.cs" Link="Compliance/given/protected_values.cs" />
         <ProjectReference Include="../Core/Core.csproj" />
+        <ProjectReference Include="../Grpc/Grpc.csproj" />
         <PackageReference Include="Testcontainers" />
         <Compile Include="../../../Integration/Client/SqlServerContainerImage.cs" Link="SqlServerContainerImage.cs" />
         <Compile Include="../../../Integration/Client/ContainerStartup.cs" Link="ContainerStartup.cs" />
