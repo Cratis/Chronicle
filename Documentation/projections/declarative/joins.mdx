@@ -78,4 +78,6 @@ Per-join `automap` and `no automap` are declaration-language only: the .NET `Joi
 
 A joined event can update several read models that refer to the same key. Consider how many instances share each relationship and how often the joined data changes when choosing what belongs in the projection.
 
+When a joined event changes data beneath children, Chronicle works out the changes to every matching read model before it saves the first one. If one of those mappings fails, the children in all of them stay unchanged. The read models are then saved one at a time. If the store refuses one of those writes, Chronicle handles the event again, and the read models saved before the failure receive it a second time. A property that is set gets the same value again, but a value that is added, subtracted or counted is wrong until you [replay the projection](../../scenarios/rebuild-a-read-model).
+
 For related data owned by one parent, compare [Children](children) and [Nested objects](nested). They model collections and optional objects within the parent rather than joining independent streams.

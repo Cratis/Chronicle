@@ -22,12 +22,21 @@ public partial class SaveChanges
     /// <param name="projection">The root projection.</param>
     /// <param name="context">The event context with the requested mappings.</param>
     /// <returns>A task that completes after the matching parents are processed.</returns>
+    /// <remarks>
+    /// The changes to every parent are worked out before the first one is saved. An event that can't be applied to one of the
+    /// parents is handled again, and would otherwise be applied a second time to the parents saved before it.
+    /// </remarks>
     async Task SaveChildJoinParents(IProjection projection, ProjectionEventContext context)
     {
-        var parents = await FindChildJoinParents(context);
-        foreach (var (key, updates) in parents)
+        var changedParents = new List<ProjectionEventContext>();
+        foreach (var (key, updates) in await FindChildJoinParents(context))
         {
-            if (!await SaveChildJoinParent(projection, context, key, updates)) break;
+            if (await ChangeChildJoinParent(projection, context, key, updates) is { } changedParent) changedParents.Add(changedParent);
+        }
+
+        foreach (var changedParent in changedParents)
+        {
+            if (!await SaveChildJoinParent(projection, context, changedParent)) break;
         }
     }
 
@@ -60,17 +69,17 @@ public partial class SaveChanges
     }
 
     /// <summary>
-    /// Reads, maps, and saves an existing root without merging changes from unrelated parents.
+    /// Reads and maps an existing root without merging changes from unrelated parents. Nothing is saved.
     /// </summary>
     /// <param name="projection">The root projection.</param>
     /// <param name="context">The original event context.</param>
     /// <param name="key">The matched root's key.</param>
     /// <param name="updates">Ancestor mappings to evaluate on this root.</param>
-    /// <returns>Whether processing can continue to the next parent.</returns>
-    async Task<bool> SaveChildJoinParent(IProjection projection, ProjectionEventContext context, Key key, List<ChildJoinUpdate> updates)
+    /// <returns>The context holding the root's changes, or null if there is nothing to save.</returns>
+    async Task<ProjectionEventContext?> ChangeChildJoinParent(IProjection projection, ProjectionEventContext context, Key key, List<ChildJoinUpdate> updates)
     {
         // Persisted candidates can be stale relative to bulk state. Never materialize a missing root here.
-        if (await _sink.FindOrDefault(key) is not { } state) return true;
+        if (await _sink.FindOrDefault(key) is not { } state) return null;
         var comparer = ChildJoinProtection?.Comparer ?? new ObjectComparer();
         var changeset = new Changeset<AppendedEvent, ExpandoObject>(comparer, context.Event, state);
         var parentContext = new ProjectionEventContext(key, context.Event, changeset, ProjectionOperationType.Join, NeedsInitialState: false)
@@ -87,8 +96,20 @@ public partial class SaveChanges
             }
         }
 
-        if (!changeset.HasChanges) return true;
+        if (!changeset.HasChanges) return null;
         if (ChildJoinProtection is { } writeProtection) await writeProtection.Protect.Perform(projection, parentContext);
+        return parentContext;
+    }
+
+    /// <summary>
+    /// Saves the changes worked out for one root.
+    /// </summary>
+    /// <param name="projection">The root projection.</param>
+    /// <param name="context">The original event context, which receives the failures of the write.</param>
+    /// <param name="parentContext">The context holding the root's changes.</param>
+    /// <returns>Whether processing can continue to the next parent.</returns>
+    async Task<bool> SaveChildJoinParent(IProjection projection, ProjectionEventContext context, ProjectionEventContext parentContext)
+    {
         try
         {
             return await SaveMainChanges(projection, parentContext, []);
