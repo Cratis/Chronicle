@@ -81,7 +81,10 @@ public partial class SinkCollections
     {
         for (var attempt = 0; attempt < MaxPromotionAttempts; attempt++)
         {
-            if (await CollectionExists(ReplayCollectionName))
+            // A rename keeps the identity of a collection. Reading it before the claim makes it known even when another silo
+            // finishes this promotion right after the claim.
+            var replay = await Describe(ReplayCollectionName);
+            if (replay.Exists)
             {
                 // A collection that another silo claims in between looks empty here, so an empty replay is claimed as well, and only then believed.
                 var hasDocuments = await CollectionHasDocuments(ReplayCollectionName);
@@ -92,7 +95,7 @@ public partial class SinkCollections
 
                 if (await TryClaimReplayCollection(replaceLeftover: hasDocuments))
                 {
-                    _claimed = await CollectionUuid(PromotingCollectionName);
+                    _claimed = replay.Id;
                     await PromoteClaimed(context, _claimed);
                     return;
                 }
@@ -121,6 +124,7 @@ public partial class SinkCollections
                 // Promoted by the other silo, or nothing was replayed. What this silo moved aside before is not the read model to go back to any more.
                 _unrestored = null;
                 _claimed = null;
+                await PutPreviousBackWhenNothingIsLive(context.RevertContainerName.Value);
                 return;
             }
 
@@ -131,6 +135,31 @@ public partial class SinkCollections
             SinkCollectionOperation.Rename,
             ReplayCollectionName,
             "other silos kept claiming the replay without finishing it"));
+    }
+
+    /// <summary>
+    /// Puts back what this replay moved aside when the rebuilt collection is gone and nothing is live.
+    /// </summary>
+    /// <param name="revert">The exact name of the collection this replay moved aside.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task PutPreviousBackWhenNothingIsLive(string revert)
+    {
+        var names = await ExistingAmong(_names.Primary, revert);
+        if (names.Contains(_names.Primary) || !names.Contains(revert)) return;
+
+        try
+        {
+            await Rename(revert, _names.Primary);
+            _logger.PreviousCollectionPutBack(readModel.Identifier, _names.Primary, revert);
+        }
+        catch (MongoCommandException exception) when (IsNamespaceConflict(exception))
+        {
+            // Another silo or a writer got there first, and a read model that is there is enough.
+            if (!await CollectionExists(_names.Primary))
+            {
+                throw;
+            }
+        }
     }
 
     /// <summary>
@@ -266,10 +295,18 @@ public partial class SinkCollections
     /// </remarks>
     /// <param name="claimed">The UUID of the claimed collection.</param>
     /// <returns>True when the claimed collection is the read model now.</returns>
-    async Task<bool> TryFinishFor(BsonValue claimed) =>
-        !await CollectionExists(_names.Primary) &&
-        await CollectionHasDocuments(PromotingCollectionName) &&
-        await TryMoveClaimedIntoPlace(claimed);
+    async Task<bool> TryFinishFor(BsonValue claimed)
+    {
+        if (await CollectionExists(_names.Primary) ||
+            !await CollectionHasDocuments(PromotingCollectionName) ||
+            !await TryMoveClaimedIntoPlace(claimed))
+        {
+            return false;
+        }
+
+        _logger.InterruptedPromotionFinished(readModel.Identifier, _names.Primary);
+        return true;
+    }
 
     async Task<bool> TryMovePrimaryAside(string revert)
     {

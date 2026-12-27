@@ -16,4 +16,10 @@ internal static partial class SinkCollectionsLogging
 
     [LoggerMessage(LogLevel.Error, "Could not rename '{Promoting}' to '{Collection}' for read model '{ReadModel}' to finish an earlier promotion before a new replay")]
     internal static partial void CouldNotFinishEarlierPromotion(this ILogger<SinkCollections> logger, string promoting, string collection, ReadModelIdentifier readModel, Exception exception);
+
+    [LoggerMessage(LogLevel.Information, "A replay of read model '{ReadModel}' was cut short while its result was being published. The rebuilt collection is now in place as '{Collection}'")]
+    internal static partial void InterruptedPromotionFinished(this ILogger<SinkCollections> logger, ReadModelIdentifier readModel, string collection);
+
+    [LoggerMessage(LogLevel.Warning, "The rebuilt collection of read model '{ReadModel}' is gone. The collection from before the replay, '{PreviousCollection}', is put back as '{Collection}'")]
+    internal static partial void PreviousCollectionPutBack(this ILogger<SinkCollections> logger, ReadModelIdentifier readModel, string collection, string previousCollection);
 }

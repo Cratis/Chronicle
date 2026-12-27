@@ -1643,6 +1643,12 @@ public partial class Sink(
         {
             using var cursor = await collection.Indexes.ListAsync();
             var existingIndexes = await cursor.ToListAsync();
+            if (existingIndexes.Count == 0 && await FinishInterruptedPromotion())
+            {
+                using var refreshed = await collection.Indexes.ListAsync();
+                existingIndexes = await refreshed.ToListAsync();
+            }
+
             var collation = new Lazy<Task<BsonValue>>(() => GetCollectionCollation(collection));
 
             var initializedIndex = new IndexDefinition(WellKnownProperties.ReadModelInstanceInitialized);
@@ -1672,6 +1678,27 @@ public partial class Sink(
         }
 
         authorizationDiagnostics.Clear(collection.CollectionNamespace.DatabaseNamespace.DatabaseName, collection.CollectionNamespace.CollectionName);
+    }
+
+    /// <summary>
+    /// Finishes a promotion that was cut short before indexes are created on the primary collection. Creating an index
+    /// creates a missing collection, and an empty primary would hide the rebuilt collection beside it (#7293).
+    /// </summary>
+    /// <returns>True when the primary collection may have been put in place and its indexes must be listed again.</returns>
+    async Task<bool> FinishInterruptedPromotion()
+    {
+        if (collections is not SinkCollections { WritesToPrimary: true } sinkCollections)
+        {
+            return false;
+        }
+
+        if (!await sinkCollections.FinishInterruptedPromotion())
+        {
+            return false;
+        }
+
+        _primaryState = null;
+        return true;
     }
 
     static async Task<bool> IsIndexPresent(List<BsonDocument> existingIndexes, BsonDocument keys, Lazy<Task<BsonValue>> collation)

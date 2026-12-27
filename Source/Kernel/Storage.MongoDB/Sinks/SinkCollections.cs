@@ -76,6 +76,9 @@ public partial class SinkCollections(
     /// <summary>Gets whether replay admission failed and implicit collection access must be refused.</summary>
     internal bool ReplayWasRefused => _routing == ReplayRouting.Refused;
 
+    /// <summary>Gets whether the sink works on the primary collection, and not on a replay.</summary>
+    internal bool WritesToPrimary => _routing == ReplayRouting.Primary;
+
     string ReplayCollectionName => _names.Replay;
 
     /// <inheritdoc/>
@@ -152,6 +155,39 @@ public partial class SinkCollections(
 
     /// <summary>Reopens the shadow after ownership has been checked for this transition.</summary>
     internal void ResumeValidatedReplay() => _routing = ReplayRouting.Shadow;
+
+    /// <summary>
+    /// Finishes a promotion that a server left behind after it had moved the primary collection aside, before anything
+    /// creates an empty primary collection in its place (#7293).
+    /// </summary>
+    /// <returns>True when there was a promotion to finish; false when nothing was done.</returns>
+    /// <remarks>
+    /// Nothing has checked who owns the replay names when a read model is first used, so the promoting collection may be
+    /// another read model's own. It is left alone then, and the refusal is logged. Another server may also be in the middle
+    /// of its renames, so nothing is done before it has had the time to finish them, or to put the read model back.
+    /// </remarks>
+    internal async Task<bool> FinishInterruptedPromotion()
+    {
+        if (!await IsPromotionInterrupted() || !await OwnsReplayNames()) return false;
+
+        if (await CollectionUuid(PromotingCollectionName) is { } claimed && await StaysClaimed(claimed))
+        {
+            try
+            {
+                await TryFinishFor(claimed);
+            }
+            catch (Exception exception) when (exception is SinkCollectionOperationRefused or MongoCommandException { Code: NamespaceNotFound })
+            {
+                // The other server put the read model back after all, which leaves nothing to finish.
+                if (!await CollectionExists(_names.Primary))
+                {
+                    throw;
+                }
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Clears the admitted shadow when beginning a fresh replay.</summary>
     /// <returns>A task that completes when the shadow is ready.</returns>
@@ -323,9 +359,21 @@ public partial class SinkCollections(
     /// <returns>True when there is nothing left of the replay.</returns>
     async Task<bool> ReplayIsGone()
     {
-        var filter = new BsonDocument("name", new BsonDocument("$in", new BsonArray { ReplayCollectionName, PromotingCollectionName }));
-        var names = await (await database.ListCollectionNamesAsync(new ListCollectionNamesOptions { Filter = filter })).ToListAsync();
+        var names = await ExistingAmong(ReplayCollectionName, PromotingCollectionName);
         return names.Count == 0;
+    }
+
+    async Task<bool> IsPromotionInterrupted()
+    {
+        var names = await ExistingAmong(_names.Primary, PromotingCollectionName);
+        return !names.Contains(_names.Primary) && names.Contains(PromotingCollectionName);
+    }
+
+    async Task<IReadOnlyCollection<string>> ExistingAmong(params string[] names)
+    {
+        var filter = new BsonDocument("name", new BsonDocument("$in", new BsonArray(names)));
+        using var cursor = await database.ListCollectionNamesAsync(new ListCollectionNamesOptions { Filter = filter });
+        return await cursor.ToListAsync();
     }
 
     async Task<bool> CollectionExists(string name)
