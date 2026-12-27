@@ -4,6 +4,7 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Observation.for_Observer.when_waking_from_dormancy.given;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage.EventSequences;
