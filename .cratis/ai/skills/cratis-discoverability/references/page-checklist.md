@@ -134,7 +134,7 @@ Run these in the docs site's `web` folder after syncing content. Each must exit 
 | `npm run lint:seo` with `SEO_LINT_ENFORCE=1` | Errors when duplicate browser titles within a section exceed the baseline; without it they warn |
 | `npm run lint:seo` | Warns when pages without an authored or derivable description exceed the baseline |
 | `npm run lint:seo -- --update-baseline` | Records current counts; use it only to lower a baseline after a fix |
-| `npm run build` with `LLM_BUDGET_ENFORCE=1` | Fails when any `llms-small.txt` exceeds 400,000 bytes or any `llms-full.txt` exceeds 19,000,000 bytes, site-wide or per product or family; without it the build warns |
+| `npm run build` with `LLM_BUDGET_ENFORCE=1` | Fails when any `llms-small.txt` exceeds 400,000 bytes or any `llms-full.txt` exceeds 19,000,000 bytes or any `llms-quick.txt` 15,000 bytes, site-wide or per product or family; without it the build warns |
 | `npm run check:links` | Internal links resolve in the built site |
 
 Pull requests run with all three variables set.

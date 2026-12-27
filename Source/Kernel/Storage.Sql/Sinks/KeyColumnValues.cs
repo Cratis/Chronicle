@@ -18,11 +18,18 @@ internal static class KeyColumnValues
     /// </summary>
     /// <param name="column">The key column.</param>
     /// <param name="value">The key value, typed or as text.</param>
-    /// <param name="databaseType">The type of database.</param>
+    /// <param name="databaseType">The type of database, or null when matching in memory.</param>
     /// <returns>The value in the type of the column, or the value as given when it cannot be converted.</returns>
-    internal static object? For(ProjectedColumn column, object? value, DatabaseType databaseType)
+    internal static object? For(ProjectedColumn column, object? value, DatabaseType? databaseType)
     {
         var coerced = CoerceForColumn(column, value);
+        if (column.ClrType == typeof(string))
+        {
+            // A value without a text form of its own, such as a byte array, stays as it is and is refused when it is stored.
+            // Its type name as text would give different keys the same row.
+            return coerced is IFormattable ? FormatText(coerced) : coerced;
+        }
+
         if (databaseType != DatabaseType.PostgreSql)
         {
             return coerced;
@@ -46,20 +53,22 @@ internal static class KeyColumnValues
     /// <returns>The text of the key.</returns>
     internal static string ToText(ProjectedColumn? column, object value)
     {
-        if (column is null || column.ClrType == typeof(string))
+        if (column is null)
         {
             return value.ToString() ?? string.Empty;
         }
 
         // Take the text of the value that is written. A float in a double column, for example, has other digits there.
-        return CoerceForColumn(column, value) switch
-        {
-            TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
-            DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
-            DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
-            DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-            var other => other?.ToString() ?? string.Empty
-        };
+        return FormatText(CoerceForColumn(column, value)) ?? string.Empty;
     }
+
+    static string? FormatText(object? coerced) => coerced switch
+    {
+        TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
+        DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
+        DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
+        DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => Convert.ToString(coerced, CultureInfo.InvariantCulture)
+    };
 }

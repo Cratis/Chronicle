@@ -161,7 +161,7 @@ Callers then wrap their work, for example `await runBlocking(() => exportCommand
 
 ## Topic references
 
-- [Dialog prop mapping](dialog-props.md): migrate a PrimeReact dialog’s width, buttons and close handlers.
+- [Dialog props](dialog-props.md): every prop of the Components `Dialog`, its values and its types.
 - [Custom dialogs](typescript-dialogs.md): dialogs that return a value, async confirm with `isBusy` and `refusalFeedback`, side sheets, irreversible confirmation, app-wide header actions and labels.
 - [Notifications](typescript-notifications.md): toast calls, updating and promise tracking, `toastCommandResult` options, the toaster and routing toasts in tests.
 

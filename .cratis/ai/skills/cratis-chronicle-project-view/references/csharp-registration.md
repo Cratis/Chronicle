@@ -42,7 +42,7 @@ Chronicle has no synchronous projection: an append does not wait for a stored re
 
 ## Registration and identity
 
-- Automatic discovery submits model-bound read models and `IProjectionFor<T>` definitions on connect. A full set retires omitted projections owned by that application without deleting sink data; runtime registration and discovery batches with local build failures are partial and retire nothing.
+- Automatic discovery submits model-bound read models and `IProjectionFor<T>` definitions on connect. A full set retires omitted projections owned by that application without deleting sink data. By default that covers only projections the same registrant registered since the kernel activated the event store, so one dropped across a kernel restart stays registered; the opt-in kernel setting `registration.claimBasedRetirement` covers those too. Runtime registration and discovery batches with local build failures are partial and retire nothing.
 - The default projection id is the fully qualified type name of the read model (model-bound) or of the projection class (fluent). Put `[Projection("id")]` on it before renaming or moving the type, using the previous id, so the kernel keeps treating it as the same projection.
 - Two local projections cannot share an id; registration fails naming the id and both owners.
 - Runtime registration for a type that discovery cannot see: `await eventStore.Projections.Register<Order>()` (model-bound) or `await eventStore.Projections.Register<Order>(builder => builder.From<OrderPlaced>(), id)` (callback-defined).

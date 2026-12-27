@@ -12,7 +12,7 @@ const action = usualNow[0]?.facets[FacetName.CommandType];
 const context: FacetSet = { [FacetName.Day]: DayOfWeek.Monday, [FacetName.TimeBucket]: TimeBucket.Morning };
 const usual = await store.patterns.getUsualActions(userId, context);
 const isNormal = await store.patterns.getPatterns(userId,
-    { ...context, [FacetName.CommandType]: 'RegisterInvoice' }, { minimumConfidence: 0.8, maximumResults: 10 });
+    { ...context, [FacetName.CommandType]: 'Command: RegisterInvoice' }, { minimumConfidence: 0.8, maximumResults: 10 });
 ```
 
 | Method | Answers |

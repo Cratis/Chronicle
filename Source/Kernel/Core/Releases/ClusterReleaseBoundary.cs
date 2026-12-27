@@ -27,7 +27,7 @@ public static class ClusterReleaseBoundary
     /// <remarks>
     /// Dormant observers are released and woken only while every silo of the cluster runs one release at or after this one.
     /// </remarks>
-    public static readonly SemanticVersion DormantObservers = new(19, 173, 0);
+    public static readonly SemanticVersion DormantObservers = new(19, 178, 0);
 
     /// <summary>
     /// Gets the first release that writes protected values with a verifiable managed-key identity (#4619).

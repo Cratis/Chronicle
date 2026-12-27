@@ -70,6 +70,8 @@ Compare every mapped field against a distinguishing input; default values alone 
 | `WithProjection(builder => ...)` | Inline definition for a model with none of its own |
 | `Dispose()` | Release the scenario |
 
+An update-only event for an instance that does not exist is discarded, as at runtime; seed the creating event first.
+
 A green scenario proves the mapping in process. When `Substitutions` is not empty, the listed behavior is only proven against a running store (see Running kernel and HTTP host).
 
 | `Layer` | Reported when the model | What the harness does instead |

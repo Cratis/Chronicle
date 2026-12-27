@@ -22,7 +22,7 @@
 
 ## What Elixir gives you
 
-The Chronicle client creates OpenTelemetry spans through the OpenTelemetry API, emits `:telemetry` events for the same operations and propagates trace context to the kernel. Arc emits `:telemetry` events and `Logger` metadata only; it creates no OpenTelemetry spans. Neither library creates OpenTelemetry metrics: metrics come from the `:telemetry` events. Names such as `MyApp`, `PlaceOrder`, `OrderPlaced` and `acme.shop` are illustrative.
+The Chronicle client creates OpenTelemetry spans through the OpenTelemetry API, emits `:telemetry` events for the same operations and propagates trace context to the kernel. Arc emits `:telemetry` events and `Logger` metadata and creates no OpenTelemetry spans of its own. Every request Arc admits emits `[:cratis, :arc, :request, :admitted]` (`tenant`, `rehearsal`, `elevated?`), and each audited action emits `[:cratis, :arc, :audit]`. When the application has `opentelemetry_api`, an admitted request also tags the current span with `cratis.tenant`, `cratis.rehearsal` and `cratis.selection.elevated`, and each audited action adds a `cratis.audit` span event. Neither library creates OpenTelemetry metrics: metrics come from the `:telemetry` events. Names such as `MyApp`, `PlaceOrder`, `OrderPlaced` and `acme.shop` are illustrative.
 
 ## Setup
 
@@ -47,7 +47,7 @@ The Chronicle client depends only on the OpenTelemetry API. Until the host start
 Send one `PlaceOrder` command over HTTP. Done when the backend shows one trace that contains:
 
 - the HTTP server span;
-- below it, `cratis.chronicle.client.event_sequence.append` for one event, or `…append_many` when the command returns several events for one event source;
+- below it, `cratis.chronicle.client.event_sequence.append` for a single-event command without schedules, or `cratis.chronicle.client.event_sequence.append_many` for several events of one source or any schedule;
 - below that, the kernel's append span (kernel export is configured separately, see `references/chronicle-kernel-export.md`).
 
 Your `[:arc, :command, :stop]` handler must also have seen `success?: true` for `MyApp.Orders.PlaceOrder`. A missing kernel span means propagation or kernel export; see Trace propagation.
@@ -58,7 +58,7 @@ Arc wraps every command and query run in `:telemetry.span/3`. This covers HTTP, 
 
 | Event | Metadata |
 | --- | --- |
-| `[:arc, :command, :start \| :stop]` | `command` (module), `correlation_id`; `:stop` adds `success?` |
+| `[:arc, :command, :start \| :stop]` | `command` (module), `correlation_id`, `rehearsal`; `:stop` adds `success?` |
 | `[:arc, :query, :start \| :stop]` | `read_model` (module), `query` (name), `correlation_id`; `:stop` adds `success?` |
 
 - `:stop` carries `duration` in native time units. Arc catches handler exceptions, logs them and returns them as results, so a failure is a `:stop` with `success?: false`, not an `:exception` event.
@@ -71,8 +71,9 @@ Arc wraps every command and query run in `:telemetry.span/3`. This covers HTTP, 
 | Span | Kind | Created for |
 | --- | --- | --- |
 | `cratis.chronicle.client.event_sequence.append` | client | A single-event append (`append`, `append_with_result`, `append_and_wait_for_completion`) |
-| `cratis.chronicle.client.event_sequence.append_many` | client | `append_many`, `append_many_with_result`, `append_many_for_event_sources`, a non-empty unit-of-work commit |
+| `cratis.chronicle.client.event_sequence.append_many` | client | `append_many`, `append_many_with_result`, `append_many_for_event_sources`, `append_many_with_schedules` and a non-empty unit-of-work commit |
 | `cratis.chronicle.client.event_sequence.compensate` | client | `EventLog.compensate/3` |
+| `cratis.chronicle.client.event_sequence.schedule_append` | client | `EventLog.schedule_append/5`: the registration, not the later delivery |
 | `cratis.chronicle.client.reactor.handle` | consumer | Each event passed to a reactor's `handle/2` or `handle_replay/2` |
 | `cratis.chronicle.client.reactor.handle_batch` | consumer | Each call of a reactor batch function |
 | `cratis.chronicle.client.reducer.reduce` | consumer | Each event passed to a reducer's `reduce/3` |
@@ -80,14 +81,14 @@ Arc wraps every command and query run in `:telemetry.span/3`. This covers HTTP, 
 
 Attributes:
 
-- Append, append-many and compensate spans carry `cratis.event_store.name`, `cratis.event_store.namespace`, `cratis.event_sequence.id` and `cratis.correlation_id`. Append and compensate spans add `cratis.event_type.id`, and append-many spans add `cratis.event.count`. `cratis.event_source.id` appears only when enabled (see Event source ids).
+- Append, append-many, schedule-append and compensate spans carry `cratis.event_store.name`, `cratis.event_store.namespace`, `cratis.event_sequence.id` and `cratis.correlation_id`. Append, schedule-append and compensate spans add `cratis.event_type.id`, and append-many spans add `cratis.event.count`. `cratis.event_source.id` appears only when enabled (see Event source ids).
 - Per-event reactor and reducer spans carry `cratis.event_sequence.id`, `cratis.event_type.id`, `cratis.observer.id` and the handled event's `cratis.correlation_id`. Batch spans carry only `cratis.event_sequence.id` and `cratis.observer.id`.
 
 Behaviour:
 
 - A call that returns `{:error, _}` sets status Error. The description is a fixed classification: the error tuple's first atom or the struct's module. A raised exception adds an `exception` event carrying only `exception.type` and is re-raised. Messages, reasons and stacktraces are never recorded, and no `error.type` attribute is set.
 - A reactor or reducer handler that raises is caught and becomes an error result, so it shows as status Error.
-- Rejection and failure are not separated consistently. A rejected append-many (constraint, concurrency or append errors) sets Error. A rejected single append or unit-of-work commit does not. Decide between rejection and failure from the call's return value.
+- Rejection and failure are not separated consistently. A rejected append-many or unit-of-work commit (constraint, concurrency or append errors) sets Error. A rejected single append does not. Decide between rejection and failure from the call's return value.
 - Inside an active unit of work, appends are buffered and have no span of their own. The commit creates one `append_many` span carrying the unit of work's correlation id. A rollback or an empty commit creates no span.
 
 ## Chronicle telemetry events
@@ -97,6 +98,7 @@ Spans emit `:start`, `:stop` and `:exception`. Their `duration` is in native uni
 | Event | Measurements | Metadata |
 | --- | --- | --- |
 | `[:cratis, :chronicle, :client, :append, …]` (append, append-many, commit, compensate) | `duration` | `event_sequence_id`, `event_count`; `error: true` on a `:stop` whose call returned `{:error, _}` |
+| `[:cratis, :chronicle, :client, :schedule_append, …]` (`schedule_append/5`) | `duration` | `event_sequence_id`, `event_count`, `error` as above |
 | `[:cratis, :chronicle, :client, :reactor, :handle, …]` | `duration` | `reactor_id`, `event_type_id`, `error` as above |
 | `[:cratis, :chronicle, :client, :reactor, :handle_batch, …]` | `duration` | `reactor_id`, `function`, `event_count`, `error` |
 | `[:cratis, :chronicle, :client, :reducer, :reduce, …]` | `duration` | `reducer_id`, `event_type_id`, `error` |
@@ -207,7 +209,7 @@ A reactor's `handle/2` runs inside its `reactor.handle` span. Appends it makes, 
   - `debug`: a skipped lag poll.
 
   The client adds no correlation metadata to its logs.
-- **Arc** sets `:arc_correlation_id` and `:arc_tenant` (the resolved tenant) as Logger metadata while a run executes, then restores the previous metadata. Show them with `config :logger, :default_formatter, metadata: [:arc_correlation_id, :arc_tenant]`.
+- **Arc** sets `:arc_correlation_id`, `:arc_tenant` (the resolved tenant) and `:arc_rehearsal` as Logger metadata while a run executes, then restores the previous metadata. Show them with `config :logger, :default_formatter, metadata: [:arc_correlation_id, :arc_tenant, :arc_rehearsal]`.
 - **Arc error logs.** Arc logs a handler exception at `error` with its message and stacktrace. It logs an artifact's non-validation error at `warning` with the inspected value. Both can contain payload values, so redact or drop them before logs leave the machine. Keep `expose_exceptions` off outside development.
 
 ## Application-authored signals

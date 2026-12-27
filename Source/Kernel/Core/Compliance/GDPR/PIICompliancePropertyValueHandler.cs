@@ -150,6 +150,7 @@ public class PIICompliancePropertyValueHandler(
         {
             // Preserve diagnostic classification without changing the caller-visible exception or its cause.
             original.UnrecoverableAttempts = failure.AttemptedRevisions;
+            original.RevisionWasRecorded = failure.RevisionWasRecorded;
             ExceptionDispatchInfo.Throw(original);
             throw;
         }

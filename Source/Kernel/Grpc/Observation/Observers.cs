@@ -710,6 +710,9 @@ internal sealed class Observers(
                 }
             }
 
+            // A cancelled cursor ends as if it had read the whole page, so what it found says nothing.
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (lastMatch is not null || pageStart <= start)
             {
                 return lastMatch;

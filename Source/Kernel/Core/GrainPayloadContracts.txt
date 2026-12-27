@@ -1550,6 +1550,7 @@ enum Cratis.Chronicle.Sequences.ReopenStreamScopeError : int
   None = 0
   NotCompleted = 1
 orleans [Alias("Cratis.Chronicle.Storage.Imports.ImportChunkSummary")] Cratis.Chronicle.Storage.Imports.ImportChunkSummary
+  [Id(5)] CheckedFor: Cratis.Chronicle.Concepts.EventSequences.EventSequenceId
   [Id(0,Level=0,Constructor=true)] ChunkIndex: int
   [Id(1,Level=0,Constructor=true)] FirstEventIndex: long
   [Id(2,Level=0,Constructor=true)] EventsReceived: int
@@ -1616,6 +1617,7 @@ orleans [Alias("Cratis.Chronicle.Storage.Observation.ObserverDurableSubscription
   [Id(2,Level=0,Constructor=true)] Filters: Cratis.Chronicle.Storage.Observation.ObserverDurableSubscriptionFilters
   [Id(3,Level=0,Constructor=true)] Targets: System.Collections.Generic.IReadOnlyList<Cratis.Chronicle.Storage.Observation.ObserverDurableSubscriptionTarget>
   [Id(4,Level=0,Constructor=true)] Standbys: System.Collections.Generic.IReadOnlyList<Cratis.Chronicle.Storage.Observation.ObserverDurableSubscriptionStandby>
+  [Id(5,Level=0,Constructor=true)] AlertLifecycleId: System.Guid?
 orleans [Alias("Cratis.Chronicle.Storage.Observation.ObserverDurableSubscriptionFilters")] Cratis.Chronicle.Storage.Observation.ObserverDurableSubscriptionFilters
   [Id(0,Level=0,Constructor=true)] Tags: System.Collections.Generic.IReadOnlyList<string>
   [Id(1,Level=0,Constructor=true)] EventSourceType: string

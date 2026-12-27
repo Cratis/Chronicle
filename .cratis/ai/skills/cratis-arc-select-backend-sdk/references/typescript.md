@@ -13,7 +13,7 @@ Choose `@cratis/arc.core` for a TypeScript **Node server**. If the TypeScript pr
 
 ## Set up the server project
 
-Arc packages are ES modules only, so `package.json` needs `"type": "module"`. No database, container or event store is needed for this proof.
+Use Node.js 22 or newer. Arc packages are ES modules only, so `package.json` needs `"type": "module"`. No database, container or event store is needed for this proof.
 
 ```sh
 npm install @cratis/arc.core @cratis/fundamentals @opentelemetry/api
@@ -110,7 +110,7 @@ npx arc-proxygenerator --project "$PWD/tsconfig.json" --artifacts "$PWD/Features
 npx tsx main.ts
 ```
 
-Commit the generated metadata and never edit it. Regenerate after every change to a command, read model, validator or handler signature: the host refuses to start on stale metadata. As a gate, run the same generator command with `--check-metadata` appended; it fails when the committed module is stale. Add `--watch` instead for a development loop. Plain `node main.ts` cannot run decorators; use `tsx` while developing, or compile and run the emitted JavaScript. If an operation is missing, check that the discovered folder contains it and that the handler requests the same `Tasks` token the host registers; the singleton lets the query see the command's write.
+Commit the generated metadata and never edit it. Regenerate after every change to a command, read model, validator or handler signature. Startup checks the emitted runtime shape, so it may miss a type-only change, such as a different service type on a handler parameter. Gate the committed module by running the same generator command with `--check-metadata` appended; it re-analyzes the source and fails on stale output. Add `--watch` instead for a development loop. Plain `node main.ts` cannot run decorators; use `tsx` while developing, or compile and run the emitted JavaScript. If an operation is missing, check that the discovered folder contains it and that the handler requests the same `Tasks` token the host registers; the singleton lets the query see the command's write.
 
 ## Check the HTTP contract
 

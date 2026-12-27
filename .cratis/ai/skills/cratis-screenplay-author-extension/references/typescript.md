@@ -62,6 +62,6 @@ Keep each ability's logic in a plain module that takes the input and setting val
 
 ## Not supported in this SDK
 
-- Correlation key on `trigger`: a trigger raised from this SDK resumes no waiting workflow run. Use a C# backend when a webhook must resume a workflow.
+- Correlation key on `trigger`: a trigger raised from this SDK resumes no waiting workflow run. Use a C# backend when an ability call must resume one. No SDK's HTTP route handler can raise a trigger.
 - Webhook signature helper: verify with Node's `crypto.createHmac('sha256', secret)` over the raw body and compare with `crypto.timingSafeEqual`.
 - Delivery identity and attempt on `HttpCall`: deduplicate on the provider's own event id from the payload.

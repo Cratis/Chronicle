@@ -292,7 +292,7 @@ class [GrainType("generationinitializer")] Cratis.Chronicle.Generations.Enableme
 interface [GrainInterfaceType("Cratis.Chronicle.Generations.Enablement.IGenerationInitializer")] Cratis.Chronicle.Generations.Enablement.IGenerationInitializer [Version(0)]
   821C1699: Initialize(Cratis.Chronicle.Concepts.EventStoreName) -> Task<GenerationInitializationResult>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chronicle.Imports.IImport [Version(3)]
+interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chronicle.Imports.IImport [Version(4)]
   66C19E1C: Abandon(string) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   CA401AC6: AbandonIfExpired() -> Task<bool>
   D92C09C3: Begin(Cratis.Chronicle.Concepts.EventSequences.EventSequenceId, Cratis.Chronicle.Concepts.Imports.OnInvalidEvent) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
@@ -308,6 +308,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chroni
   326570E4: Fail(string) -> Task
   53C69EC7: FailIfStalled() -> Task<bool>
   0D08411E: Get() -> Task<Cratis.Chronicle.Storage.Imports.ImportRecord>
+  724EC1CF: RemoveChunkCheckedForAnotherSequence(int) -> Task
   87858093: RemoveIfExpired() -> Task<bool>
   E7D223B9: ValidationRejected(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.Imports.ImportRejection>) -> Task
 

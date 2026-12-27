@@ -13,4 +13,10 @@ internal static partial class SinkCollectionsLogging
 
     [LoggerMessage(LogLevel.Warning, "Collection '{Collection}' of read model '{ReadModel}' holds times of day as dates although text is requested. A replay that writes at least one document is needed to store them as text")]
     internal static partial void ContainerHoldsTimesOfDayAsDates(this ILogger<SinkCollections> logger, string collection, ReadModelIdentifier readModel);
+
+    [LoggerMessage(LogLevel.Information, "A replay of read model '{ReadModel}' was cut short while its result was being published. The rebuilt collection is now in place as '{Collection}'")]
+    internal static partial void InterruptedPromotionFinished(this ILogger<SinkCollections> logger, ReadModelIdentifier readModel, string collection);
+
+    [LoggerMessage(LogLevel.Warning, "The rebuilt collection of read model '{ReadModel}' is gone. The collection from before the replay, '{PreviousCollection}', is put back as '{Collection}'")]
+    internal static partial void PreviousCollectionPutBack(this ILogger<SinkCollections> logger, ReadModelIdentifier readModel, string collection, string previousCollection);
 }
