@@ -115,12 +115,22 @@ public partial class Observer
 
         var from = FirstUnsettledEvent(round, skip);
 
-        // An abandoned or unbounded round did not advance the cursor. Repair only a position passed by other work.
-        var owesSkip = through is { IsActualValue: true }
-            ? from <= through
-            : State.NextEventSequenceNumber.IsActualValue && from < State.NextEventSequenceNumber;
-        return owesSkip ? from : EventSequenceNumber.Unavailable;
+        return IsPassedByObserver(from, through) ? from : EventSequenceNumber.Unavailable;
     }
+
+    /// <summary>
+    /// Checks whether nothing but a settlement will read a position of a skipped partition.
+    /// </summary>
+    /// <param name="position">The position to check.</param>
+    /// <param name="through">The furthest event the round read, if it concluded with one.</param>
+    /// <returns>True if the round read past the position, or if other work moved the observer past it.</returns>
+    /// <remarks>
+    /// A round that ends at a fixed event can conclude behind a cursor that live delivery of other partitions has moved on, and
+    /// an abandoned round does not move the cursor at all.
+    /// </remarks>
+    bool IsPassedByObserver(EventSequenceNumber position, EventSequenceNumber? through) =>
+        (through is { IsActualValue: true } end && position <= end) ||
+        (State.NextEventSequenceNumber.IsActualValue && position < State.NextEventSequenceNumber);
 
     async Task SettleCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber? through)
     {
@@ -138,7 +148,7 @@ public partial class Observer
                 if (PendingCatchUpSkip(round, partition, through) != from) continue;
                 if (next.TryGetResult(out var first))
                 {
-                    if (!first.IsActualValue || (through is { IsActualValue: true } ? first > through : first >= State.NextEventSequenceNumber)) return;
+                    if (!first.IsActualValue || !IsPassedByObserver(first, through)) return;
                     starting = true;
                     var result = await TryStartCatchupJob(partition, from, epoch =>
                     {
