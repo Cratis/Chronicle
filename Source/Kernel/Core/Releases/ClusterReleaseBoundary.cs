@@ -97,6 +97,15 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion PostgreSqlDateTimeKeys = new(19, 276, 6, "0");
 
     /// <summary>
+    /// The first release that knows that the end of a step in a whole-observer replay is not a limit for its retry (#7340).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo reports the end as the limit of the retry, which then never rebuilds the read model of a reducer. The lowest
+    /// prerelease, so CI images built before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion WholeReplayEnd = new(19, 278, 2, "0");
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>
