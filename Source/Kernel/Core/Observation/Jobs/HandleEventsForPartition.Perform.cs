@@ -434,7 +434,7 @@ public partial class HandleEventsForPartition
             handledCount = (batch.Dispatched ?? plan.Events.Current).Count(_ => _.Context.SequenceNumber <= eventObserverResult.LastSuccessfulObservation);
         }
 
-        var refusedRetry = plan.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } stored, RetryPositionDestination: not null } &&
+        var refusedRetry = plan.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } stored } &&
             eventObserverResult.RefusedRetry is { } reported && reported.StoredPosition == stored
                 ? eventObserverResult.RefusedRetry
                 : null;
@@ -593,7 +593,6 @@ public partial class HandleEventsForPartition
             ReplayEpoch = currentState.ReplayEpoch,
             RetriesFailedPartition = currentState.RetriesFailedPartition,
             RetryPosition = currentState.RetryPosition,
-            RetryPositionDestination = currentState.RetryPositionDestination,
             Origin = currentState.EpisodeId is not null || currentState.DeferralId is not null
                 ? ObservationOrigin.Retry
                 : currentState.EventObservationState.ToObservationOrigin()

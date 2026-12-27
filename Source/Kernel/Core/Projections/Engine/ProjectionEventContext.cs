@@ -7,7 +7,6 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
-using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Projections.Engine;
@@ -30,7 +29,7 @@ public record ProjectionEventContext(
     object? JoinKey = null)
 {
     /// <summary>Gets the position captured for the retry step that delivered this event.</summary>
-    internal RetryPosition? RetryPosition { get; init; }
+    internal EventSequenceNumber? RetryPosition { get; init; }
 
     /// <summary>Gets the stored position that refused this event, if any.</summary>
     internal EventSequenceNumber? RefusedBy { get; init; }

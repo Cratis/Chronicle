@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
@@ -35,7 +36,6 @@ public partial class HandleEventsForPartition
             catch
             {
                 State.RetryPositionCaptured = false;
-                State.RetryPositionDestination = null;
                 State.RetryPosition = null;
                 throw;
             }
@@ -46,14 +46,13 @@ public partial class HandleEventsForPartition
         return true;
     }
 
-    static void SetCapturedPosition(HandleEventsForPartitionState state, RetryPosition? position)
+    static void SetCapturedPosition(HandleEventsForPartitionState state, EventSequenceNumber? position)
     {
         state.RetryPositionCaptured = true;
-        state.RetryPositionDestination = position?.Destination;
-        state.RetryPosition = position?.Position;
+        state.RetryPosition = position;
     }
 
-    async Task<RetryPosition?> ReadRetryPosition(HandleEventsForPartitionState currentState, ObserverSubscription subscription)
+    async Task<EventSequenceNumber?> ReadRetryPosition(HandleEventsForPartitionState currentState, ObserverSubscription subscription)
     {
         if (options?.Value.ReadModels.GuardSinkWritesOnWatermark == false || sinkProvenance is null) return null;
 
@@ -64,34 +63,31 @@ public partial class HandleEventsForPartition
             : await ResolveProjectionTarget(observer, eventStore);
         if (target is not { } resolved) return null;
 
-        var (readModel, scope, fingerprint) = resolved;
+        var (readModel, scope) = resolved;
         var sinkNamespace = scope == ProjectionScope.Global ? EventStoreNamespaceName.NotSet : observer.Namespace;
         await sinkProvenance.EnsureReadable(observer.EventStore, sinkNamespace, readModel);
         var sink = await eventStore.GetNamespace(sinkNamespace).Sinks.GetFor(readModel);
         var position = await sink.GetLastHandledPosition(currentState.Partition);
-        return position.Outcome switch
-        {
-            LastHandledPositionOutcome.Position when position.SequenceNumber.IsActualValue => new(RetryPosition.DestinationOf(readModel, scope, fingerprint), position.SequenceNumber),
-            LastHandledPositionOutcome.NoRow => new(RetryPosition.DestinationOf(readModel, scope, fingerprint), null),
-            _ => new(null, null)
-        };
+        return position is { Outcome: LastHandledPositionOutcome.Position, SequenceNumber.IsActualValue: true }
+            ? position.SequenceNumber
+            : null;
     }
 
-    async Task<(ReadModelDefinition ReadModel, ProjectionScope Scope, string? Fingerprint)?> ResolveReducerTarget(ObserverKey observer, IEventStoreStorage eventStore)
+    async Task<(ReadModelDefinition ReadModel, ProjectionScope Scope)?> ResolveReducerTarget(ObserverKey observer, IEventStoreStorage eventStore)
     {
         if (!await eventStore.Reducers.Has(observer.ObserverId.Value)) return null;
         var definition = await eventStore.Reducers.Get(observer.ObserverId.Value);
-        return (await GetReadModel(definition.ReadModel, observer), ProjectionScope.Namespaced, null);
+        return (await GetReadModel(definition.ReadModel, observer), ProjectionScope.Namespaced);
     }
 
-    async Task<(ReadModelDefinition ReadModel, ProjectionScope Scope, string? Fingerprint)?> ResolveProjectionTarget(ObserverKey observer, IEventStoreStorage eventStore)
+    async Task<(ReadModelDefinition ReadModel, ProjectionScope Scope)?> ResolveProjectionTarget(ObserverKey observer, IEventStoreStorage eventStore)
     {
         if (projectionFactory is null || !await eventStore.Projections.Has(observer.ObserverId)) return null;
         var definition = await eventStore.Projections.Get(observer.ObserverId);
         var readModel = await GetReadModel(definition.ReadModel, observer);
         var projection = await projectionFactory.Create(observer.EventStore, observer.Namespace, definition, readModel);
         return projection.IsEventSourceKeyed && !projection.SupportsFencedGlobalWrites && projection.Graph is null
-            ? (projection.ReadModel, projection.Scope, projection.DefinitionFingerprint)
+            ? (projection.ReadModel, projection.Scope)
             : null;
     }
 

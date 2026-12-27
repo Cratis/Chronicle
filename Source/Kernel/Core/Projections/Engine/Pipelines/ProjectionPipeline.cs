@@ -7,7 +7,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections.Generations;
 using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.ReadModels;
@@ -228,9 +227,9 @@ public partial class ProjectionPipeline(
     /// <param name="event">The event to handle.</param>
     /// <param name="position">The position captured before the retry first delivered.</param>
     /// <returns>The outcome of handling the event.</returns>
-    internal Task<ProjectionEventContext> HandleRetry(AppendedEvent @event, RetryPosition position) => Handle(@event, IsReplaying() || generation is not null ? null : position);
+    internal Task<ProjectionEventContext> HandleRetry(AppendedEvent @event, EventSequenceNumber position) => Handle(@event, IsReplaying() || generation is not null ? null : position);
 
-    async Task<ProjectionEventContext> Handle(AppendedEvent @event, RetryPosition? retryPosition)
+    async Task<ProjectionEventContext> Handle(AppendedEvent @event, EventSequenceNumber? retryPosition)
     {
         await EnsureProvenance();
         Interlocked.Increment(ref _activity);
@@ -301,7 +300,7 @@ public partial class ProjectionPipeline(
         return states;
     }
 
-    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, RetryPosition? retryPosition)
+    async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, EventSequenceNumber? retryPosition)
     {
         var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
         {

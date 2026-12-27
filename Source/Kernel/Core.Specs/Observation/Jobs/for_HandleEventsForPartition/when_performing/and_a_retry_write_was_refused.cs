@@ -22,7 +22,6 @@ public class and_a_retry_write_was_refused : given.a_performing_job_step
         if (positionKnown)
         {
             _performState.RetryPositionCaptured = true;
-            _performState.RetryPositionDestination = "read model";
             _performState.RetryPosition = 12UL;
         }
         _eventCursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(10UL)]);
@@ -51,7 +50,7 @@ public class and_a_retry_write_was_refused : given.a_performing_job_step
         await _observerSubscriber.Received(1).OnNext(
             _performState.Partition, Arg.Any<IEnumerable<AppendedEvent>>(),
             Arg.Is<ObserverSubscriberContext>(context => context.RetriesFailedPartition == true &&
-                context.RetryPosition == null && context.RetryPositionDestination == null));
+                context.RetryPosition == null));
         _stateStorage.State.RetryPositionCaptured.ShouldBeFalse();
     }
 }

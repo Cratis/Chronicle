@@ -51,8 +51,7 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
         {
             Origin = marked == true ? ObservationOrigin.CatchUp : ObservationOrigin.Retry,
             RetriesFailedPartition = marked,
-            RetryPosition = storedPosition is { } position ? (EventSequenceNumber)(ulong)position : null,
-            RetryPositionDestination = marked == true ? RetryPosition.DestinationOf(_projection.ReadModel, _projection.Scope, _projection.DefinitionFingerprint) : null
+            RetryPosition = storedPosition is { } position ? (EventSequenceNumber)(ulong)position : null
         });
 
         await _sink.DidNotReceive().GetLastHandledPosition(Arg.Any<Key>());

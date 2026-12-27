@@ -83,7 +83,6 @@ public class and_the_retry_times_out_after_its_write : given.a_performing_job_st
             EventObservationState = _performState.EventObservationState,
             RetriesFailedPartition = _performState.RetriesFailedPartition,
             RetryPositionCaptured = _stateStorage.State.RetryPositionCaptured,
-            RetryPositionDestination = _stateStorage.State.RetryPositionDestination,
             RetryPosition = _stateStorage.State.RetryPosition
         });
         retried.TryGetResult(out var stepResult).ShouldBeTrue();
@@ -96,8 +95,7 @@ public class and_the_retry_times_out_after_its_write : given.a_performing_job_st
 
     [Fact] void should_redeliver_with_the_saved_absence_rather_than_its_own_position()
     {
-        _resumedDelivery.RetryPositionDestination.ShouldEqual(_stateStorage.State.RetryPositionDestination);
-        _resumedDelivery.RetryPositionDestination.ShouldNotBeNull();
+        _stateStorage.State.RetryPositionCaptured.ShouldBeTrue();
         _resumedDelivery.RetryPosition.ShouldBeNull();
     }
 }

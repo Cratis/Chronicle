@@ -89,8 +89,4 @@ public record ObserverSubscriberContext([Id(0)] object? Metadata)
     /// <summary>Gets the position captured before the retry step first delivered.</summary>
     [Id(9)]
     public EventSequenceNumber? RetryPosition { get; init; }
-
-    /// <summary>Gets the destination whose position was read, or null for an unknown result.</summary>
-    [Id(10)]
-    public string? RetryPositionDestination { get; init; }
 }

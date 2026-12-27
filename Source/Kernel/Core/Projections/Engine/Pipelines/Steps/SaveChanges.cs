@@ -7,7 +7,6 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
@@ -81,10 +80,8 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
 
         GuardFencedFutures(projection, context);
 
-        if (context.RetryPosition is { Position: { } stored, Destination: { } destination, Partition: { } partition } &&
-            Equals(partition.Value, context.Key.Value) && context.HasMainChanges && projection.IsEventSourceKeyed &&
+        if (context.RetryPosition is { } stored && context.HasMainChanges && projection.IsEventSourceKeyed &&
             await WriteModeFor(projection, context) == SinkWriteMode.OnlyWhenAdvancingWatermark &&
-            destination == RetryPosition.DestinationOf(projection.ReadModel, projection.Scope, projection.DefinitionFingerprint) &&
             stored > context.Event.Context.SequenceNumber)
         {
             return context with { RefusedBy = stored };

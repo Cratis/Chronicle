@@ -87,17 +87,16 @@ public partial class ReducerPipeline(
     /// <param name="position">The position captured before the retry step first delivered.</param>
     /// <param name="lastInBatch">The position the batch would write.</param>
     /// <returns>The position that would refuse the batch, if known.</returns>
-    internal async Task<EventSequenceNumber?> PositionRefusingRetry(RetryPosition position, EventSequenceNumber lastInBatch)
+    internal async Task<EventSequenceNumber?> PositionRefusingRetry(EventSequenceNumber position, EventSequenceNumber lastInBatch)
     {
         // Equality does not prove the earlier events of this batch were applied with its last event.
-        if (!guardWritesOnWatermark || position.Position is not { } stored || stored < lastInBatch ||
-            position.Destination != RetryPosition.DestinationOf(ReadModel))
+        if (!guardWritesOnWatermark || position < lastInBatch)
         {
             return null;
         }
 
         await EnsureProvenance();
-        return stored;
+        return position;
     }
 
     /// <inheritdoc/>

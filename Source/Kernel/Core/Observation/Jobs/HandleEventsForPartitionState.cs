@@ -25,9 +25,6 @@ public class HandleEventsForPartitionState : JobStepState
     /// <summary>Gets or sets whether the first read of the retry's position has been persisted.</summary>
     public bool RetryPositionCaptured { get; set; }
 
-    /// <summary>Gets or sets the destination whose position was read, or null for an unknown result.</summary>
-    public string? RetryPositionDestination { get; set; }
-
     /// <summary>Gets or sets the last handled event before delivery, or null for absence or an unknown result.</summary>
     public EventSequenceNumber? RetryPosition { get; set; }
 
