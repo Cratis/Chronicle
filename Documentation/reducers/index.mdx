@@ -62,6 +62,10 @@ instance reducer and infer its single read model from supported method signature
 `RegisterReducer` APIs accept that form and a [self reducer](self-reducing-read-models); follow
 [explicit artifact registration](../clients/dotnet/explicit-artifacts) for setup.
 
+## Rename a .NET reducer
+
+Declare its exact former id with `FormerlyKnownAs` to report the former progress and the new reducer's start policy before registration. The finding is informational, even under `Fail`. The declaration does not move the old position or prevent the new reducer from rebuilding its read model. See [.NET discovery reports](../clients/dotnet/discovery-report.md#inspect-a-declared-reactor-or-reducer-rename).
+
 ## Topics
 
 - [Getting Started](getting-started) - Build a separate reducer when you need injected services or separation from the model

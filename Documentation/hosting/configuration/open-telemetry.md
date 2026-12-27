@@ -200,6 +200,10 @@ The background gauges appear when the work finishes or exhausts its retries. The
 
 The shared OpenTelemetry resource also carries `service.version` with the same version (without build metadata). This makes the kernel version available on traces and logs even when the metrics backend does not expose resource attributes as metric labels.
 
+### Initial observer positioning
+
+The kernel counts new client reactors and reducers whose initial position is saved on a sequence that already has events. The legacy instrument is `chronicle-observer-first-positions`; the convention name is `cratis.chronicle.observer.first_positions`. It uses the same observer scope as the failure counters, without a partition or event source tag. This is an activity counter, not a failure alert.
+
 ### Observer failure metrics
 
 Chronicle counts observer failures on the `Cratis.Chronicle` meter. Every one of these instruments carries the tags `EventStore`, `Namespace`, `ObserverId` and `EventSequenceId`, and no others. Neither the partition nor the event source id is a tag, so the number of series depends on the number of observers and never on how many partitions fail.
@@ -213,7 +217,7 @@ Chronicle counts observer failures on the `Cratis.Chronicle` meter. Every one of
 
 The Prometheus names are what the OpenTelemetry Collector's Prometheus exporter and Prometheus's own OTLP receiver produce by default. These four instruments have no unit and carry their description, so a Prometheus `HELP` line explains each of them. Earlier Kernels created them with the description in the unit position, which gave them long names such as `chronicle_observer_partitions_failed_Number_of_failed_partitions_per_observer_in_a_given_event_store_and_namespace_total` and an empty `HELP`.
 
-An observer has a series on these instruments from its first failure, not before: Chronicle records nothing when an observer starts, so healthy observers add no series and the number of series follows the number of observers that fail. The first value a backend receives for an observer is therefore already `1`, and alerts on these counters should not depend on seeing a `0` first. The [alerting guide](../alerting-on-observer-failures.md) shows how.
+An observer has a series on these instruments from its first failure, not before: Chronicle records no failure measurement when an observer starts, so healthy observers add no series to the failure instruments and the number of series follows the number of observers that fail. The first value a backend receives for an observer is therefore already `1`, and alerts on these counters should not depend on seeing a `0` first. The [alerting guide](../alerting-on-observer-failures.md) shows how.
 
 The SDK limits each instrument to `Telemetry:MetricSeriesLimit` series, 500 by default. Beyond that it folds the excess into one series without the tags, carrying only the attribute `otel.metric.overflow=true`, which can no longer be attributed to an observer. That takes more than 500 failing observer instances since the process started, counted across observers, namespaces and event stores. [How many series to expect](#how-many-series-to-expect) explains how to raise the limit.
 
