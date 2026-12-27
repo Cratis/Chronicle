@@ -2,15 +2,16 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Storage.MongoDB.EventSequences;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_SinkCollections.when_a_publish_was_cut_short;
 
 /// <summary>
 /// The format is looked up while the live collection is missing, before the rebuilt one is put in place.
 /// </summary>
-/// <param name="fixture">The <see cref="MongoDBFixture"/>.</param>
-[Collection(MongoDBCollection.Name)]
-public class and_the_rebuilt_collection_holds_times_as_text(MongoDBFixture fixture) : given.a_publish_cut_short(fixture)
+/// <param name="fixture">The <see cref="ReplicaSetMongoDBFixture"/>.</param>
+[Collection(ReplicaSetMongoDBCollection.Name)]
+public class and_the_rebuilt_collection_holds_times_as_text(ReplicaSetMongoDBFixture fixture) : given.a_publish_cut_short(fixture)
 {
     TimeOfDayFormat _before;
     TimeOfDayFormat _after;
