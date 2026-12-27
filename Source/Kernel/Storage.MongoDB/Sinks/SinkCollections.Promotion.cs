@@ -43,6 +43,15 @@ public partial class SinkCollections
         Missing = 3
     }
 
+    enum ClaimedPlacement
+    {
+        NotInPlace = 0,
+        PutInPlace = 1,
+
+        /// <summary>Another silo did the rename.</summary>
+        AlreadyInPlace = 2
+    }
+
     /// <summary>
     /// Makes sure the read model is there before a replay is left, putting back what an unfinished promotion moved aside.
     /// </summary>
@@ -239,6 +248,12 @@ public partial class SinkCollections
 
         _claimed = null;
         await ThrowIfReadModelStaysAside();
+
+        // Resuming a replay creates an empty replay collection, which hides that the rebuilt one is gone. A replay that wrote nothing moves nothing aside.
+        if (await IsOnlyPreviousLeft(context.RevertContainerName.Value))
+        {
+            await FailLostReplay(context.RevertContainerName.Value);
+        }
     }
 
     /// <summary>
@@ -323,7 +338,7 @@ public partial class SinkCollections
                 break;
             }
 
-            if (await TryMoveClaimedIntoPlace(claimed))
+            if (await MoveClaimedIntoPlace(claimed) != ClaimedPlacement.NotInPlace)
             {
                 return;
             }
@@ -347,15 +362,18 @@ public partial class SinkCollections
     /// <returns>True when the claimed collection is the read model now.</returns>
     async Task<bool> TryFinishFor(BsonValue claimed)
     {
-        if (await CollectionExists(_names.Primary) ||
-            !await CollectionHasDocuments(PromotingCollectionName) ||
-            !await TryMoveClaimedIntoPlace(claimed))
+        if (await CollectionExists(_names.Primary) || !await CollectionHasDocuments(PromotingCollectionName))
         {
             return false;
         }
 
-        _logger.InterruptedPromotionFinished(readModel.Identifier, _names.Primary);
-        return true;
+        var placement = await MoveClaimedIntoPlace(claimed);
+        if (placement == ClaimedPlacement.PutInPlace)
+        {
+            _logger.InterruptedPromotionFinished(readModel.Identifier, _names.Primary);
+        }
+
+        return placement != ClaimedPlacement.NotInPlace;
     }
 
     async Task<bool> TryMovePrimaryAside(string revert)
@@ -373,27 +391,34 @@ public partial class SinkCollections
         return true;
     }
 
-    async Task<bool> TryMoveClaimedIntoPlace(BsonValue? claimed)
+    async Task<ClaimedPlacement> MoveClaimedIntoPlace(BsonValue? claimed)
     {
+        // Another silo that finishes the same promotion takes the claimed collection with it. Nothing is refused then.
+        var current = await CollectionUuid(PromotingCollectionName);
+        if (claimed?.Equals(current) != true && await IsPromoted(claimed))
+        {
+            return ClaimedPlacement.AlreadyInPlace;
+        }
+
         try
         {
-            await ThrowIfPromotingCollectionChanged(claimed);
+            Guard(SinkCollectionOperation.Rename, PromotingCollectionName, () => SinkCollectionGuards.ThrowIfPromotingCollectionChanged(_names, claimed, current));
             await Rename(PromotingCollectionName, _names.Primary);
+            return ClaimedPlacement.PutInPlace;
         }
         catch (MongoCommandException exception) when (exception.Code == NamespaceExists)
         {
-            return await IsPromoted(claimed);
+            return await IsPromoted(claimed) ? ClaimedPlacement.AlreadyInPlace : ClaimedPlacement.NotInPlace;
         }
         catch (Exception exception) when (exception is SinkCollectionOperationRefused or MongoCommandException { Code: NamespaceNotFound })
         {
-            // Another silo that finishes the same promotion takes the claimed collection with it.
             if (!await IsPromoted(claimed))
             {
                 throw;
             }
-        }
 
-        return true;
+            return ClaimedPlacement.AlreadyInPlace;
+        }
     }
 
     /// <summary>
