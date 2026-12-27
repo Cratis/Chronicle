@@ -362,6 +362,10 @@ public partial class JsonSchemaMetadataManager(
         return classified;
     }
 
+    static bool IsUnreadableContent(Exception exception) => exception is
+        CryptographicException or EncryptionKeyUnrecoverable or EncryptionKeyUnwrapFailed or EncryptionEnvelopeBindingFailed or
+        FormatException or JsonException or ArgumentException or NotSupportedException;
+
     static ProtectionKeyLocation ProtectionLocation(string path, IJsonSchemaMetadataValueHandler[] handlers, string identifier)
     {
         if (handlers.Length != 1 || handlers[0].KeyLocationFor(identifier) is not { } location)
@@ -742,10 +746,6 @@ public partial class JsonSchemaMetadataManager(
 
     JsonNode? RestoreForAction(MetadataWalk walk, JsonNode handled, JsonSchema schema) =>
         walk.ActionName == SchemaMetadataActionFailed.ReleaseAction ? RestoreReleasedContainerShape(handled, schema) : handled;
-
-    static bool IsUnreadableContent(Exception exception) => exception is
-        CryptographicException or EncryptionKeyUnrecoverable or EncryptionKeyUnwrapFailed or EncryptionEnvelopeBindingFailed or
-        FormatException or JsonException or ArgumentException or NotSupportedException;
 
     JsonNode? DegradeOrThrow(MetadataWalk walk, string path, JsonSchema schema, Exception exception)
     {

@@ -13,6 +13,7 @@ namespace Cratis.Chronicle.Schemas;
 internal static class ReleasedFormattedText
 {
     const int MaxDepth = 8;
+    static readonly string[] _formatsWithoutQuotes = ["guid", "uuid", "date-time", "date-time-offset", "date", "time"];
 
     /// <summary>
     /// Removes the JSON quotes from a released value whose format can never contain them.
@@ -62,5 +63,5 @@ internal static class ReleasedFormattedText
     static bool IsNull(JsonSchema branch) => (branch.HasReference ? branch.ActualTypeSchema : branch).Type == JsonObjectType.Null;
 
     static bool IsFormatWithoutQuotes(string format) =>
-        format.TrimEnd('?').ToLowerInvariant() is "guid" or "uuid" or "date-time" or "date-time-offset" or "date" or "time";
+        _formatsWithoutQuotes.Contains(format.TrimEnd('?'), StringComparer.OrdinalIgnoreCase);
 }
