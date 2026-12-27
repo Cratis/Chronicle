@@ -111,6 +111,26 @@ public partial class HandleEventsForPartition
         _isCollapsingProjection = subscription.IsCollapsingProjection;
     }
 
+    /// <summary>
+    /// Points the step at the activation that live delivery uses for a collapsing projection.
+    /// </summary>
+    /// <param name="partition">The <see cref="Key">partition</see> the step handles.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
+    /// while the step is running. Without a subscription there is no other delivery to agree with, so the step keeps the address it
+    /// has. A failing question fails the step rather than the batch: the events were never handed to the projection.
+    /// </remarks>
+    async Task FollowCollapsingProjection(Key partition)
+    {
+        if (!_isCollapsingProjection) return;
+        var subscription = await _observer.GetSubscription();
+        if (subscription.IsSubscribed && subscription.IsCollapsingProjection)
+        {
+            RefreshSubscriber(subscription, partition);
+        }
+    }
+
     async Task ResolveEventTypesToRead(HandleEventsForPartitionState currentState, ObserverSubscription subscription, PerformProgress progress)
     {
         var scopedEventTypes = ObserverReaderScope
@@ -226,6 +246,7 @@ public partial class HandleEventsForPartition
                     }
                 }
 
+                await FollowCollapsingProjection(plan.State.Partition);
                 var slice = slices[sliceIndex];
                 var handleEventsResult = await HandleBatch(InRebuild(plan, progress.Rebuild), slice, cancellationToken);
                 if (_subscriber is IWebhookObserverSubscriber && cancellationToken.IsCancellationRequested)

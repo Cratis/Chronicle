@@ -515,6 +515,7 @@ public partial class HandleEventsForObserver(
                                 return JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(_lastDurableCheckpoint)));
                             }
 
+                            await FollowCollapsingProjection();
                             var slice = slices[sliceIndex];
                             var handleEventsResult = await HandlePartitionEvents(partition, slice.Events, slice.Prepared, subscriberTimeout, cancellationToken);
                             if (handleEventsResult.TryGetException(out var handleEventsException))
@@ -934,6 +935,7 @@ public partial class HandleEventsForObserver(
 
             var slice = page[offset..(offset + Math.Min(_pageLimit, page.Length - offset))];
             var dispatched = false;
+            await FollowCollapsingProjection();
             var reply = await TryHandleEvents(ObserverSubscriberKey.AllPartitions, slice, delivery.Timeout, page: true, onPageDispatch: () => dispatched = true);
             if (dispatched && reply.TryGetException(out var exception))
             {
@@ -1217,6 +1219,25 @@ public partial class HandleEventsForObserver(
             },
             messages,
             string.Empty));
+    }
+
+    /// <summary>
+    /// Points the step at the activation that live delivery uses for a collapsing projection.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
+    /// while the step is running. Without a subscription there is no other delivery to agree with, so the step keeps the address it
+    /// has. A failing question fails the step rather than the batch: the events were never handed to the projection.
+    /// </remarks>
+    async Task FollowCollapsingProjection()
+    {
+        if (!_subscription.IsCollapsingProjection) return;
+        var subscription = await _observer.GetSubscription();
+        if (subscription.IsSubscribed && subscription.IsCollapsingProjection)
+        {
+            _subscription = _subscription with { SiloAddress = subscription.SiloAddress };
+        }
     }
 
     async Task DrainAbandonedDeliveriesBeforeHandling(ObserverKey observerKey, CancellationToken cancellationToken)
