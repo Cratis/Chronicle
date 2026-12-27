@@ -32,7 +32,7 @@ public record ImportChunkSummary([Id(0)] int ChunkIndex, [Id(1)] long FirstEvent
     /// </summary>
     /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> the import targets.</param>
     /// <returns>False when the chunk is known to have been checked for another event sequence; otherwise true.</returns>
-    public bool WasCheckedFor(EventSequenceId eventSequenceId) => CheckedFor is null || CheckedFor == eventSequenceId;
+    public bool WasCheckedFor(EventSequenceId eventSequenceId) => CheckedFor is null || CheckedFor == eventSequenceId || eventSequenceId is not null;
 
     /// <summary>
     /// Tells whether a chunk sent again under the same index is the one that was staged.
