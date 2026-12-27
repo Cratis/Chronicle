@@ -71,7 +71,8 @@ public class ReadModelDefinitionsStorage(
             definition.Schemas.ToDictionary(_ => _.Key.ToString(), _ => _.Value.ToSchemaDocument()),
             definition.Indexes.Select(index => index.Properties[0].Path.Path).ToArray())
         {
-            IndexDefinitions = ReadModelIndexesBson.Serialize(definition.Indexes)
+            IndexDefinitions = ReadModelIndexesBson.Serialize(definition.Indexes),
+            TimesOfDay = definition.TimesOfDay
         };
         return Collection.ReplaceOneAsync(rm => rm.Id == readModel.Id, readModel, new ReplaceOptions { IsUpsert = true });
     }
@@ -94,6 +95,9 @@ public class ReadModelDefinitionsStorage(
             readModel.ObserverIdentifier,
             readModel.Sink,
             schemas,
-            readModel.IndexDefinitions.Count > 0 ? ReadModelIndexesBson.Deserialize(readModel.IndexDefinitions) : readModel.Indexes.Select(path => new IndexDefinition(path)).ToArray());
+            readModel.IndexDefinitions.Count > 0 ? ReadModelIndexesBson.Deserialize(readModel.IndexDefinitions) : readModel.Indexes.Select(path => new IndexDefinition(path)).ToArray())
+        {
+            TimesOfDay = readModel.TimesOfDay
+        };
     }
 }

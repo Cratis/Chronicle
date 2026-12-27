@@ -36,4 +36,9 @@ public record ReadModel(
     /// Gets the ordered index definitions, absent on definitions written by older kernels.
     /// </summary>
     public BsonArray IndexDefinitions { get; init; } = [];
+
+    /// <summary>
+    /// Gets how the read model stores times of day.
+    /// </summary>
+    public TimeOfDayFormat TimesOfDay { get; init; } = TimeOfDayFormat.Date;
 }

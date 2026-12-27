@@ -64,6 +64,11 @@ public class ReadModelDefinition
     public string SinkName { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets how the read model stores times of day.
+    /// </summary>
+    public TimeOfDayFormat TimesOfDay { get; set; } = TimeOfDayFormat.Date;
+
+    /// <summary>
     /// Gets or sets the indexed property paths serialized as JSON.
     /// </summary>
     public string IndexesJson { get; set; } = "[]";

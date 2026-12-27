@@ -29,6 +29,7 @@ public static class ReadModelDefinitionConverters
             SinkType = definition.Sink.Type,
             SinkConfigurationId = definition.Sink.Configuration,
             SinkName = definition.Sink.Name?.Value ?? string.Empty,
+            TimesOfDay = definition.TimesOfDay,
             IndexesJson = ReadModelIndexesJson.Serialize(definition.Indexes),
             Schemas = definition.Schemas.ToDictionary(kvp => (uint)kvp.Key, kvp => kvp.Value.ToJson())
         };
@@ -52,5 +53,8 @@ public static class ReadModelDefinitionConverters
                 Name = schema.SinkName ?? string.Empty
             },
             schema.Schemas.ToDictionary(kvp => (ReadModelGeneration)kvp.Key, kvp => JsonSchema.FromJson(kvp.Value)),
-            ReadModelIndexesJson.Deserialize(schema.IndexesJson));
+            ReadModelIndexesJson.Deserialize(schema.IndexesJson))
+        {
+            TimesOfDay = schema.TimesOfDay
+        };
 }

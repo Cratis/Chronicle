@@ -46,6 +46,7 @@ public class when_upgrading_sink_names : Specification
     async Task Because()
     {
         await Apply(new v19_144_0());
+        await Apply(new v19_278_0());
         _context.ReadModels.Add(_definition.ToSql());
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
@@ -74,4 +75,5 @@ public class when_upgrading_sink_names : Specification
     [Fact] void should_round_trip_the_sink_name() => _roundTripped.Sink.Name.ShouldEqual(new SinkName("reporting"));
     [Fact] void should_round_trip_the_sink_type() => _roundTripped.Sink.Type.ShouldEqual(WellKnownSinkTypes.SQL);
     [Fact] void should_give_existing_rows_the_default_sink() => _legacy.Sink.Name.IsDefault.ShouldBeTrue();
+    [Fact] void should_read_pre_format_rows_as_dates() => _legacy.TimesOfDay.ShouldEqual(TimeOfDayFormat.Date);
 }
