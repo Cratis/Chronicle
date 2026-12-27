@@ -28,8 +28,8 @@ public class when_releasing_values_for_the_client : Specification
     [InlineData(typeof(DateOnly), typeof(DateOnly?), "\"2026-05-01\"", "\"0001-01-01\"")]
     [InlineData(typeof(TimeOnly), typeof(TimeOnly?), "\"12:30:00.0000000\"", "\"00:00:00.0000000\"")]
     [InlineData(typeof(TimeSpan), typeof(TimeSpan?), "\"00:15:00\"", "\"00:00:00\"")]
-    [InlineData(typeof(ProtectedId), null, "\"6936c08e-530d-4fa7-a642-1aa69fbd2e6f\"", "\"00000000-0000-0000-0000-000000000000\"")]
-    [InlineData(typeof(ProtectedInstant), null, "\"2026-05-01T12:30:00+02:00\"", "\"0001-01-01T00:00:00+00:00\"")]
+    [InlineData(typeof(ProtectedId), null, "\"6936c08e-530d-4fa7-a642-1aa69fbd2e6f\"", "\"00000000-0000-0000-0000-000000000000\"", "null", typeof(RequiredIds))]
+    [InlineData(typeof(ProtectedInstant), null, "\"2026-05-01T12:30:00+02:00\"", "\"0001-01-01T00:00:00+00:00\"", "null", typeof(RequiredInstants))]
     [InlineData(typeof(Uri), null, "\"https://example.com\"", "null")]
     [InlineData(typeof(Point), null, "{\"type\":\"Point\",\"coordinates\":[1,2]}", "null")]
     [InlineData(typeof(LineString), null, "{\"type\":\"LineString\",\"coordinates\":[[1,2],[3,4]]}", "null")]
@@ -38,12 +38,13 @@ public class when_releasing_values_for_the_client : Specification
     [InlineData(typeof(string), null, "\"unchanged\"", "\"\"", "\"\"")]
     [InlineData(typeof(int), typeof(int?), "42", "0")]
     [InlineData(typeof(bool), typeof(bool?), "true", "false")]
-    async Task should_read_a_released_value_in_every_position(Type type, Type? optionalType, string original, string erased, string optionalErased = "null")
+    async Task should_read_a_released_value_in_every_position(Type type, Type? optionalType, string original, string erased, string optionalErased = "null", Type? requiredModel = null)
     {
         using var client = CreateClient();
         var options = client.Options.JsonSerializerOptions;
-        await Verify(type, typeof(Values<>), original, erased, options);
-        await Verify(optionalType ?? type, optionalType is null ? typeof(OptionalReferences<>) : typeof(Values<>), original, optionalErased, options);
+        var optionalModel = (optionalType is null ? typeof(OptionalReferences<>) : typeof(Values<>)).MakeGenericType(optionalType ?? type);
+        await Verify(requiredModel ?? typeof(Values<>).MakeGenericType(type), original, erased, options);
+        await Verify(optionalModel, original, optionalErased, options);
     }
 
     [Theory]
@@ -80,9 +81,8 @@ public class when_releasing_values_for_the_client : Specification
         [ComplianceJsonSchemaExtensions.ComplianceKey] = new ComplianceSchemaMetadata[] { new(ComplianceMetadataType.PII.Value, string.Empty) }
     };
 
-    static async Task Verify(Type valueType, Type modelDefinition, string original, string erased, JsonSerializerOptions options)
+    static async Task Verify(Type model, string original, string erased, JsonSerializerOptions options)
     {
-        var model = modelDefinition.MakeGenericType(valueType);
         var schema = SchemaFor(model);
         Mark(schema.Properties["value"]);
         Mark(schema.Properties["items"].ActualTypeSchema.Item!);
@@ -101,6 +101,10 @@ public class when_releasing_values_for_the_client : Specification
 
     public record ProtectedId(Guid Value) : ConceptAs<Guid>(Value);
     public record ProtectedInstant(DateTimeOffset Value) : ConceptAs<DateTimeOffset>(Value);
+    public record RequiredIds(ProtectedId Value, ProtectedId[] Items, RequiredIdMember Nested);
+    public record RequiredIdMember(ProtectedId Value);
+    public record RequiredInstants(ProtectedInstant Value, ProtectedInstant[] Items, RequiredInstantMember Nested);
+    public record RequiredInstantMember(ProtectedInstant Value);
     public record Values<T>(T Value, T[] Items, Member<T> Nested);
     public record Member<T>(T Value);
     public record OptionalReferences<T>(T? Value, T?[] Items, OptionalMember<T> Nested) where T : class;

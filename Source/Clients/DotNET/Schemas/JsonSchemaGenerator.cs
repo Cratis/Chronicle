@@ -351,26 +351,18 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
             .OfType<JsonObject>()
             .Any(_ => _[nameof(ComplianceSchemaMetadata.metadataType)]?.GetValue<string>() == metadataType);
 
-    static bool IsAnnotatedNullable(ICustomAttributeProvider? attributeProvider)
+    static NullabilityInfo? GetNullability(ICustomAttributeProvider? attributeProvider) => attributeProvider switch
     {
-        var nullabilityCtx = new NullabilityInfoContext();
-        switch (attributeProvider)
-        {
-            case ParameterInfo paramInfo:
-                var paramNullability = nullabilityCtx.Create(paramInfo);
-                return paramNullability.ReadState == NullabilityState.Nullable ||
-                       paramNullability.WriteState == NullabilityState.Nullable;
-            case PropertyInfo propInfo:
-                var propNullability = nullabilityCtx.Create(propInfo);
-                return propNullability.ReadState == NullabilityState.Nullable ||
-                       propNullability.WriteState == NullabilityState.Nullable;
-            default:
-                return false;
-        }
-    }
+        ParameterInfo parameter => new NullabilityInfoContext().Create(parameter),
+        PropertyInfo property => new NullabilityInfoContext().Create(property),
+        _ => null
+    };
+
+    static bool IsNullable(NullabilityInfo? info) =>
+        info?.ReadState == NullabilityState.Nullable || info?.WriteState == NullabilityState.Nullable;
 
     static bool PropertyIsNullable(Type type, ICustomAttributeProvider? attributeProvider) =>
-        Nullable.GetUnderlyingType(type) is not null || IsAnnotatedNullable(attributeProvider);
+        Nullable.GetUnderlyingType(type) is not null || IsNullable(GetNullability(attributeProvider));
 
     static bool HasOnlyDefaultValue(JsonObject propertySchema) =>
         propertySchema.Count == 1 && propertySchema.ContainsKey("default");
@@ -693,6 +685,11 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
         if (itemSchema is JsonObject itemSchemaObject)
         {
             AddTypeMetadata(itemSchemaObject, elementType);
+            // The substituted primitive schema has no access to the array element's annotation.
+            if (IsNullable(GetNullability(attributeProvider)?.ElementType))
+            {
+                MakeSchemaNullable(itemSchemaObject, preserveUnformattedNullability);
+            }
         }
 
         var arraySchema = new JsonObject
