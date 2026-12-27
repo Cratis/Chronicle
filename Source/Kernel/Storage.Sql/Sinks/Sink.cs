@@ -553,10 +553,9 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var physicalName = recordedName ?? truncatedName;
-        return !await BelongsToAnotherReplay(scope.DbContext, physicalName, revertName)
-            && await TableExists(scope.DbContext.Database, databaseType, physicalName)
-            ? ContainerPresence.Present
-            : ContainerPresence.Missing;
+        var hasRevertTable = !await BelongsToAnotherReplay(scope.DbContext, physicalName, revertName)
+            && await TableExists(scope.DbContext.Database, databaseType, physicalName);
+        return hasRevertTable ? ContainerPresence.Present : ContainerPresence.Missing;
     }
 
     /// <inheritdoc/>

@@ -44,8 +44,9 @@ public class a_read_model_replay_manager : Specification
 
     async Task Establish()
     {
+        var key = new ReadModelReplayManagerGrainKey("some-event-store", "default", "totals");
         var readModel = new ReadModelDefinition(
-            "totals",
+            key.ReadModel,
             "totals",
             "Totals",
             ReadModelOwner.None,
@@ -61,18 +62,18 @@ public class a_read_model_replay_manager : Specification
         var readModels = Substitute.For<IReadModelDefinitionsStorage>();
         _sinks = Substitute.For<ISinks>();
         _sink = Substitute.For<ISink>();
-        storage.GetEventStore("some-event-store").Returns(eventStoreStorage);
-        eventStoreStorage.GetNamespace("default").Returns(namespaceStorage);
+        storage.GetEventStore(key.EventStore).Returns(eventStoreStorage);
+        eventStoreStorage.GetNamespace(key.Namespace).Returns(namespaceStorage);
         eventStoreStorage.ReadModels.Returns(readModels);
         namespaceStorage.Sinks.Returns(_sinks);
-        readModels.Get("totals").Returns(readModel);
+        readModels.Get(key.ReadModel).Returns(readModel);
         _sinks.GetWithoutProvisioning(readModel).Returns(_sink);
         _silo.AddService(storage);
 
         _seeded = OccurrencesToSeed.ToArray();
         _stateStorage = _silo.StorageManager.GetStorage<ReadModelReplayManagerState>(typeof(ReadModelReplayManager).FullName!);
         _stateStorage.State = new ReadModelReplayManagerState { Occurrences = _seeded.ToList() };
-        _manager = await _silo.CreateGrainAsync<ReadModelReplayManager>("some-event-store+default+totals");
+        _manager = await _silo.CreateGrainAsync<ReadModelReplayManager>(key);
         _storageStats = _silo.StorageStats<ReadModelReplayManager, ReadModelReplayManagerState>();
     }
 }
