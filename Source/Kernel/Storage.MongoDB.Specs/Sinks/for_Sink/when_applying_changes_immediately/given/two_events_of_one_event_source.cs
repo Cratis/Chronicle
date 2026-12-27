@@ -29,9 +29,9 @@ public class two_events_of_one_event_source(MongoDBFixture fixture) : a_controll
         _remainingFailures = (await _sink.EndBulk()).ToArray();
     }
 
-    protected Changeset<AppendedEvent, ExpandoObject> ChangesFrom(int count)
+    protected Changeset<AppendedEvent, ExpandoObject> ChangesFrom(int count, ulong sequenceNumber = 0UL)
     {
-        var @event = new AppendedEvent(EventContext.EmptyWithEventSourceId(_eventSourceId), new ExpandoObject());
+        var @event = new AppendedEvent(EventContext.EmptyWithEventSourceId(_eventSourceId) with { SequenceNumber = sequenceNumber }, new ExpandoObject());
         var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), @event, new ExpandoObject());
         changeset.SetProperties([PropertyMappers.FromEventValueProvider("count", _ => count)], ArrayIndexers.NoIndexers);
         return changeset;
