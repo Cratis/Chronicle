@@ -145,11 +145,19 @@ public partial class Observer
         }
     }
 
-    // A live job needs no start. A newly listed stopped job may also own the waiting epoch, but retrying
-    // a resume that already failed for that job must wait for the delay.
+    /// <summary>
+    /// Gets whether a job already listed can take over the waiting replay without waiting for the start delay.
+    /// </summary>
+    /// <param name="jobs">The jobs of the observer.</param>
+    /// <param name="now">The time to judge liveness at.</param>
+    /// <returns>True if one can.</returns>
+    /// <remarks>
+    /// A live job needs no start. A newly listed stopped job may also own the waiting epoch, but retrying
+    /// a resume that already failed for that job must wait for the delay.
+    /// </remarks>
     bool CanTakeOverWaitingReplayJob(IImmutableList<JobState> jobs, DateTimeOffset now) =>
         jobs.Any(job => job.IsLive(now)) ||
-        (jobs.FirstOrDefault() is { Status: JobStatus.Stopped } stopped && stopped.Id != _lastWaitingReplayResume);
+        (jobs.Count > 0 && jobs[0] is { Status: JobStatus.Stopped } stopped && stopped.Id != _lastWaitingReplayResume);
 
     void ResetWaitingReplayStartBackoff()
     {
