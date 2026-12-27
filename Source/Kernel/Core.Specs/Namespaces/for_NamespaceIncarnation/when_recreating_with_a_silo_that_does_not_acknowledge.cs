@@ -20,43 +20,40 @@ public class when_recreating_with_a_silo_that_does_not_acknowledge : given.an_ow
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task should_wait_for_the_silo_only_if_it_is_still_active(bool isActive)
+    public async Task should_allow_another_ensure_once_the_silo_replies_or_leaves(bool leaves)
     {
         var previous = NamespaceIncarnationId.New();
-        _state = NamespaceLifecycle.Open(_name, previous, _clock.GetUtcNow()) with { Status = NamespaceLifecycleStatus.Removed };
+        var removed = NamespaceLifecycle.Open(_name, previous, _clock.GetUtcNow()) with { Status = NamespaceLifecycleStatus.Removed };
+        _state = removed;
         _markerState = new(previous, false, 0);
-        var active = new Dictionary<SiloAddress, SiloStatus> { [_reachable] = SiloStatus.Active };
-        if (isActive) active.Add(_unreachable, SiloStatus.Active);
-        _management.GetHosts(onlyActive: true).Returns(active);
-        _management.GetHosts(onlyActive: false).Returns(new Dictionary<SiloAddress, SiloStatus>(active)
-        {
-            [_unreachable] = isActive ? SiloStatus.Active : SiloStatus.Dead
-        });
+        var reachableOnly = new Dictionary<SiloAddress, SiloStatus> { [_reachable] = SiloStatus.Active };
+        var bothActive = new Dictionary<SiloAddress, SiloStatus>(reachableOnly) { [_unreachable] = SiloStatus.Active };
+        _management.GetHosts(onlyActive: true).Returns(bothActive);
+        _management.GetHosts(onlyActive: false).Returns(bothActive);
 
-        if (isActive)
-        {
-            await Assert.ThrowsAsync<NamespacePredecessorCachesNotReleased>(() => _owner.Ensure(_name));
-            _state.Status.ShouldEqual(NamespaceLifecycleStatus.Preparing);
-            _markerState.ShouldEqual(new NamespaceMarker(previous, false, 0));
-            var prepared = _state.Incarnation;
-            var warning = Assert.Single(_logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log) &&
-                (LogLevel)call.GetArguments()[0]! == LogLevel.Warning);
-            var properties = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(warning.GetArguments()[2]);
-            Assert.Contains(properties, property => Equals(property.Value, _unreachable));
+        await Assert.ThrowsAsync<NamespacePredecessorCachesNotReleased>(() => _owner.Ensure(_name));
+        _state.ShouldEqual(removed);
+        _writes.ShouldBeEmpty();
+        _markerState.ShouldEqual(new NamespaceMarker(previous, false, 0));
+        var warning = Assert.Single(_logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log) &&
+            (LogLevel)call.GetArguments()[0]! == LogLevel.Warning);
+        var properties = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(warning.GetArguments()[2]);
+        Assert.Contains(properties, property => Equals(property.Value, _unreachable));
 
-            _unreachableCaches.Forget(_eventStore, _name).Returns(true);
-            await _owner.Wake();
-            _state.Incarnation.ShouldEqual(prepared);
-            await _unreachableCaches.Received(2).Forget(_eventStore, _name);
-            await _reachableCaches.Received(2).Forget(_eventStore, _name);
+        if (leaves)
+        {
+            _management.GetHosts(onlyActive: true).Returns(reachableOnly);
+            _management.GetHosts(onlyActive: false).Returns(new Dictionary<SiloAddress, SiloStatus>(reachableOnly) { [_unreachable] = SiloStatus.Dead });
         }
         else
         {
-            await _owner.Ensure(_name);
-            await _reachableCaches.Received(1).Forget(_eventStore, _name);
-            await _unreachableCaches.DidNotReceive().Forget(_eventStore, _name);
+            _unreachableCaches.Forget(_eventStore, _name).Returns(true);
         }
 
+        await _owner.Ensure(_name);
+
+        await _reachableCaches.Received(2).Forget(_eventStore, _name);
+        await _unreachableCaches.Received(leaves ? 1 : 2).Forget(_eventStore, _name);
         _state.Status.ShouldEqual(NamespaceLifecycleStatus.Open);
     }
 

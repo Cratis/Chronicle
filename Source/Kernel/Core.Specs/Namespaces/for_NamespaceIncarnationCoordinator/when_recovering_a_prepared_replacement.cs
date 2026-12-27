@@ -18,8 +18,8 @@ public class when_recovering_a_prepared_replacement : given.a_coordinator
 
     async Task Because() => _result = await CreateCoordinator().Ensure(true);
 
-    [Fact] void should_repeat_the_release_before_retrying_the_marker() =>
-        _order.ShouldEqual(["Wake", "ForgetPredecessor", "OpenMarker", "Create", "WriteOpen"]);
+    [Fact] void should_recover_the_reserved_incarnation_without_repeating_the_release() =>
+        _order.ShouldEqual(["Wake", "OpenMarker", "Create", "WriteOpen"]);
 
     [Fact] void should_reuse_the_prepared_identity_after_a_lost_marker_reply() => _result.Incarnation.ShouldEqual(_reserved);
     [Fact] void should_not_reserve_another_revision_before_marker_retry() => _writes.Count.ShouldEqual(1);

@@ -18,8 +18,8 @@ public class when_recreating_a_removed_namespace : given.a_coordinator
 
     async Task Because() => _result = await _coordinator.Ensure(true);
 
-    [Fact] void should_forget_the_predecessor_before_opening_the_marker() =>
-        _order.ShouldEqual(["Wake", "WritePreparing", "ForgetPredecessor", "OpenMarker", "Create", "WriteOpen"]);
+    [Fact] void should_forget_the_predecessor_before_reserving_its_replacement() =>
+        _order.ShouldEqual(["ForgetPredecessor", "Wake", "WritePreparing", "OpenMarker", "Create", "WriteOpen"]);
 
     [Fact] void should_never_reuse_the_retired_identity() => _result.Incarnation.ShouldNotEqual(_previous);
     [Fact] void should_keep_monotonic_control_revisions() => _result.Revision.ShouldEqual(43);

@@ -16,6 +16,7 @@ public class when_releasing_the_predecessor_invalidates_the_marker_handle : give
         var previous = NamespaceIncarnationId.New();
         _state = NamespaceLifecycle.Open(_name, previous, _clock.GetUtcNow()) with { Status = NamespaceLifecycleStatus.Removed };
         var oldMarker = Substitute.For<INamespaceMarkerStorage>();
+        oldMarker.Get().Returns(_ => Task.FromException<NamespaceMarker?>(new ObjectDisposedException(nameof(INamespaceMarkerStorage))));
         oldMarker.TryOpen(Arg.Any<NamespaceIncarnationId>(), Arg.Any<NamespaceIncarnationId?>())
             .Returns(_ => Task.FromException<bool>(new ObjectDisposedException(nameof(INamespaceMarkerStorage))));
         var store = Substitute.For<IEventStoreStorage, IHaveNamespaceIncarnations>();
@@ -29,9 +30,13 @@ public class when_releasing_the_predecessor_invalidates_the_marker_handle : give
         _coordinator = new(_name, _lifecycle, oldMarker, _effects, _clock, store: store);
     }
 
-    async Task Because() => _failure = await Catch.Exception(async () => _result = await _coordinator.Ensure(false));
+    async Task Because() => _failure = await Catch.Exception(async () =>
+    {
+        _result = await _coordinator.Ensure(false);
+        await _coordinator.Ensure(true);
+    });
 
-    [Fact] void should_reopen_the_namespace_with_a_live_marker_handle()
+    [Fact] void should_reopen_and_verify_the_namespace_with_a_live_marker_handle()
     {
         _failure.ShouldBeNull();
         _result.Status.ShouldEqual(NamespaceLifecycleStatus.Open);
