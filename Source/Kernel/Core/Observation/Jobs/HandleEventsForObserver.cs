@@ -64,8 +64,13 @@ public partial class HandleEventsForObserver(
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly SemaphoreSlim _flushGate = new(1, 1);
 
-    // Where the recovery of each partition deferred by this step takes over. Kept between runs of the step: a replay does not
-    // skip failed partitions, so a run that starts over would otherwise deliver what the recovery also delivers.
+    /// <summary>
+    /// Where the recovery of each partition deferred by this step takes over.
+    /// </summary>
+    /// <remarks>
+    /// Kept between runs of the step: a replay does not skip failed partitions, so a run that starts over would otherwise
+    /// deliver what the recovery also delivers.
+    /// </remarks>
     readonly Dictionary<Key, EventSequenceNumber> _deferredFrom = [];
     TimeSpan _abandonedDeliveryHold;
     PageBounds _legacyCallBounds = PageBounds.Unbounded;
@@ -1098,13 +1103,14 @@ public partial class HandleEventsForObserver(
             lastHandled = answer.LastSuccessfulObservation;
         }
 
+        var hadFailed = (await _observer.GetFailedPartitionKeys()).Contains(partition);
         await (currentState.ReplayJobId is { } replayJobId
             ? _observer.PartitionDeferred(partition, deferral, null, null, new PartitionFailureContext { ReplayJobId = replayJobId })
             : _observer.PartitionDeferred(partition, deferral));
 
         // A retired, removed or quarantined observer records nothing and does not say so. Nobody would deliver the events
         // then, so the step stops in front of them.
-        if (!(await _observer.GetFailedPartitionKeys()).Contains(partition))
+        if (!await IsDeferralRecorded(currentState.ObserverKey, partition, deferral, hadFailed))
         {
             logger.DeferralNotRecorded(partition, deferral.ResumeFrom);
             if (!await FlushReplayReports() || !Advanced(await FlushFromWork()))
@@ -1122,6 +1128,29 @@ public partial class HandleEventsForObserver(
 
         if (deferral.ResumeFrom.IsActualValue) _deferredFrom[partition] = deferral.ResumeFrom;
         return (null, lastHandled);
+    }
+
+    /// <summary>
+    /// Gets whether the recovery of a deferred partition starts at or before the first event that was not handled.
+    /// </summary>
+    /// <param name="observerKey">The observer the deferral was reported to.</param>
+    /// <param name="partition">The deferred partition.</param>
+    /// <param name="deferral">The reported deferral.</param>
+    /// <param name="hadFailed">Whether the observer already held the partition as failed before the report.</param>
+    /// <returns>True when nothing is left behind, false otherwise.</returns>
+    /// <remarks>
+    /// An observer that already held the partition can have turned the report away and kept a recovery that starts later. An
+    /// observer on a silo with an earlier version does that during a rolling upgrade, so what it stored is read.
+    /// </remarks>
+    async Task<bool> IsDeferralRecorded(ObserverKey observerKey, Key partition, PartitionDeferral deferral, bool hadFailed)
+    {
+        if (!(await _observer.GetFailedPartitionKeys()).Contains(partition)) return false;
+        if (!hadFailed) return true;
+
+        var stored = await storage.GetEventStore(observerKey.EventStore).GetNamespace(observerKey.Namespace).FailedPartitions.GetFor(observerKey.ObserverId);
+        return stored.TryGet(partition, out var failure) &&
+            (failure.RetryStart?.Position ?? failure.Deferral?.ResumeFrom) is { } start &&
+            start <= deferral.ResumeFrom;
     }
 
     async Task<bool> RecordAndReportHandledEvents(Key partition, AppendedEvent[] handledEvents, EventSequenceNumber handledUpTo, CancellationToken cancellationToken)
