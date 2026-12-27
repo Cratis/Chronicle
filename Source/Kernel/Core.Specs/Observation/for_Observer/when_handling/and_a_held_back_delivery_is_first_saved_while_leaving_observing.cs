@@ -36,7 +36,7 @@ public class and_a_held_back_delivery_is_first_saved_while_leaving_observing : g
         var transition = _observer.TransitionTo<Disconnected>();
         try
         {
-            await _leaving.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await _leaving.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System);
             _floorIsReached = true;
             await _observer.RegisterCatchingUpPartitions(["C"]);
         }
@@ -46,7 +46,7 @@ public class and_a_held_back_delivery_is_first_saved_while_leaving_observing : g
             _leave.SetResult();
         }
 
-        await transition.WaitAsync(TimeSpan.FromSeconds(5));
+        await transition.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System);
     }
 
     [Fact] void should_keep_the_range_saved_while_the_transition_waited() =>
