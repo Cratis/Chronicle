@@ -475,7 +475,7 @@ public partial class Observer
 
         // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. Only a catch-up whose every step
         // completed reports a scanned position; otherwise a step may have stopped before events that another step passed.
-        if (_preparingCatchUpFrom is { } roundFrom && lastScannedEventSequenceNumber.IsActualValue &&
+        if (_preparingCatchUpFrom is { } roundFrom &&
             CoveredThrough(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber)) is { IsActualValue: true } through)
         {
             _lastCatchUpCoverage = (roundFrom, through);

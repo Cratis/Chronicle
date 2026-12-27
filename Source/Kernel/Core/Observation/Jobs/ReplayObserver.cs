@@ -173,7 +173,7 @@ public partial class ReplayObserver(
         // The steps finish at different times, and the furthest event any of them handled moves the observer. They all end at the same
         // event, read before the event sources are listed, and the catch-up that follows the replay handles what was appended later (#7340).
         // A silo of an earlier release would take that end for a limit of the retry, so while there is one the steps have no end.
-        var end = WholeReplayEndFloor.IsReached(clusterReleases)
+        var end = clusterReleases is not null
             ? await namespaceStorage.GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber()
             : EventSequenceNumber.Max;
         if (!end.IsActualValue) return [];
