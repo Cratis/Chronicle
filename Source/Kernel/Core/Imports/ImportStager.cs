@@ -148,9 +148,11 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         var current = await import.Get();
         if (current is not null && current.Created != accepts.Record!.Created)
         {
-            if (!kept) return ImportReplaced(key, chunkIndex);
-            if (!chunk.WasCheckedFor(current.EventSequenceId)) await import.RemoveChunkCheckedForAnotherSequence(chunkIndex);
-            return Option<ImportChunkStagingResult>.None();
+            // The new import keeps the chunk, or drops it because it was checked for another event sequence. Both are settled
+            // by staging again; any other refusal is for the caller.
+            return kept || !chunk.WasCheckedFor(current.EventSequenceId)
+                ? Option<ImportChunkStagingResult>.None()
+                : ImportReplaced(key, chunkIndex);
         }
 
         return kept && current is not null && AcceptsOrCounted(current, chunkIndex)

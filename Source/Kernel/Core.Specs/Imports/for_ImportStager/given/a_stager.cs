@@ -49,7 +49,13 @@ public class a_stager : Specification
         _import = Substitute.For<IImport>();
         _import.Get().Returns(_ => _record);
         _import.EnsureAcceptsChunks().Returns(_ => new ImportOperationResult(_record));
-        _import.ChunkStaged(Arg.Any<ImportChunkSummary>()).Returns(true);
+        _import.ChunkStaged(Arg.Any<ImportChunkSummary>()).Returns(async call =>
+        {
+            var summary = call.Arg<ImportChunkSummary>();
+            if (summary.WasCheckedFor(_record.EventSequenceId)) return true;
+            await _imports.RemoveChunk(_key.ImportId, summary.ChunkIndex);
+            return false;
+        });
         _import.RemoveChunkCheckedForAnotherSequence(Arg.Any<int>()).Returns(call => _imports.RemoveChunk(_key.ImportId, call.Arg<int>()));
         var grainFactory = Substitute.For<IGrainFactory>();
         grainFactory.GetGrain<IImport>((string)_key, null).Returns(_import);
