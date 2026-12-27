@@ -22,6 +22,7 @@ public class when_updating_many : given.a_text_time_container_collection
 
     async Task Because() => _result = await Join();
 
+    [Fact] void should_look_until_nothing_new_matches() => _lookups.Count.ShouldEqual(3);
     [Fact] void should_let_the_server_choose_the_index_to_find_the_matches_with() => _lookups.TrueForAll(options => options.Hint is null).ShouldBeTrue();
     [Fact] void should_hint_the_container_index_and_bypass_the_validator() => _sent.TrueForAll(write => write == (TextTimeContainer.IndexName, true)).ShouldBeTrue();
     [Fact] void should_keep_the_condition_of_the_join() => _filters.TrueForAll(filter => filter["author"] == "value").ShouldBeTrue();

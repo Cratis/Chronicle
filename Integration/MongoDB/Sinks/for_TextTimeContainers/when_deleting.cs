@@ -17,6 +17,7 @@ public class when_deleting(context context) : MongoDBGiven<context>(context)
 
         public Exception SingleInDates;
         public Exception BulkInDates;
+        public Exception SingleInMissing;
         public IEnumerable<BsonDocument> Documents;
         public IEnumerable<BsonDocument> DocumentsInDates;
 
@@ -40,6 +41,8 @@ public class when_deleting(context context) : MongoDBGiven<context>(context)
             SingleInDates = await Catch.Exception(() => DeleteSingle(DateContainer));
             BulkInDates = await Catch.Exception(() => DeleteInBulk(DateContainer));
             DocumentsInDates = await DocumentsIn(DateContainer);
+
+            SingleInMissing = await Catch.Exception(() => DeleteSingle("missing"));
         }
 
         Task DeleteSingle(string container) => new TextTimeSinkWrites().DeleteOne(Container(container), WithId("single"));
@@ -51,5 +54,6 @@ public class when_deleting(context context) : MongoDBGiven<context>(context)
     [Fact] void should_delete_in_a_container_that_holds_text() => Context.Documents.ShouldBeEmpty();
     [Fact] void should_refuse_a_single_delete_in_a_container_that_holds_dates() => TimeFormatRefusal.IsMissingHint(Context.SingleInDates).ShouldBeTrue();
     [Fact] void should_refuse_a_bulk_delete_in_a_container_that_holds_dates() => TimeFormatRefusal.IsMissingHint(Context.BulkInDates).ShouldBeTrue();
+    [Fact] void should_not_refuse_a_delete_in_a_container_that_does_not_exist() => Context.SingleInMissing.ShouldBeNull();
     [Fact] void should_keep_the_documents_there() => Context.DocumentsInDates.Count().ShouldEqual(2);
 }
