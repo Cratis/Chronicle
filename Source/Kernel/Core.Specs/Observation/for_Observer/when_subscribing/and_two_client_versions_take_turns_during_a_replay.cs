@@ -31,7 +31,6 @@ public class and_two_client_versions_take_turns_during_a_replay : given.a_replay
             _jobs.Add(job);
             return Task.FromResult(Result<JobId, StartJobError>.Success(job.Id));
         });
-        _jobsManager.Resume(Arg.Any<JobId>()).Returns(true);
         await DisconnectClient();
         _jobsManager.ClearReceivedCalls();
     }
@@ -45,9 +44,9 @@ public class and_two_client_versions_take_turns_during_a_replay : given.a_replay
         await Connect([event_type, _added]);
     }
 
-    [Fact] void should_start_the_replay_again_only_once() => _jobsManager.Received(1).Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>());
-    [Fact] void should_keep_one_replay() => _jobs.Count.ShouldEqual(1);
-    [Fact] void should_resume_the_replacement_for_its_own_version() => _jobsManager.Received(1).Resume(_jobs[0].Id);
+    [Fact] void should_start_the_replay_again_only_twice() => _jobsManager.Received(2).Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>());
+    [Fact] void should_keep_the_last_paused_replay() => _jobs.Single().Status.ShouldEqual(JobStatus.Stopped);
+    [Fact] void should_not_resume_it_for_the_other_version() => _jobsManager.DidNotReceive().Resume(Arg.Any<JobId>());
 
     Task Connect(EventType[] eventTypes) =>
         _observer.Subscribe<IClientOwnedObserverSubscriber>(ObserverType.Reducer, eventTypes, SiloAddress.Zero, _connectedClient);
