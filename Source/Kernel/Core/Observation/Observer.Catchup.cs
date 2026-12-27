@@ -971,6 +971,7 @@ public partial class Observer
     {
         await ForgetFinishedConcludedCatchUpJobs();
         var subscription = await GetSubscription();
+        var mayStart = true;
         return await _jobsManager.StartOrResumeObserverJobReportingDrops<ICatchUpObserver, CatchUpObserverRequest>(
             logger,
 
@@ -1017,6 +1018,13 @@ public partial class Observer
                 // A job that concluded during the lookup was excluded before its position was applied (#6145).
                 await CatchUpConclusionsApplied();
                 await AbandonCatchUpSkipRound(_catchUpSkipRound);
+                // The job may have become terminal while the outstanding-jobs lookup was in flight.
+                // Check again at the replacement boundary, before overwriting its durable claim.
+                if (!await RecoverTerminalCatchUp() || IsBackingOffIncompleteCatchUp)
+                {
+                    mayStart = false;
+                    return request;
+                }
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 _preparingCatchUpTail = tail;
@@ -1031,6 +1039,7 @@ public partial class Observer
             },
             IsObsolete,
             AdoptRunningCatchUp,
+            canStart: () => mayStart,
             isSuperseded: IsSupersededCatchUp);
     }
 
