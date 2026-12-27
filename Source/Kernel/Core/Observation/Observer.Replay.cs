@@ -45,6 +45,12 @@ public partial class Observer
             return JobId.NotSet;
         }
 
+        if (await IsHeldByFailedReplay())
+        {
+            // The observer owes a replay that no job owns. Routing starts it now instead of after the watchdog's delay.
+            await TransitionTo<Routing>();
+        }
+
         // Nothing from here until the transition has marked itself in progress may yield: CanTransitionTo completes
         // synchronously and the transition is marked in progress before its first await, so no handover can start
         // routing in between and replace it.

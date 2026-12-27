@@ -13,11 +13,30 @@ namespace Cratis.Chronicle.Observation.for_Observer.given;
 public class blockable_observer_state_write : IStorage<ObserverState>, IStorageStats
 {
     readonly Lock _completion = new();
+    ObserverState _state = new();
     TaskCompletionSource _nextCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public ObserverState State { get; set; } = new();
+    public ObserverState State
+    {
+        get
+        {
+            return _state;
+        }
+
+        set
+        {
+            _state = value;
+            StateChanged?.Invoke(value);
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets what to call when the observer changes its state, before it is written.
+    /// </summary>
+    public Action<ObserverState>? StateChanged { get; set; }
+
     public TestStorageStats Stats { get; } = new() { Reads = -1 };
     public string Etag => string.Empty;
     public bool RecordExists { get; private set; }
