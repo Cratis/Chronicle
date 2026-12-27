@@ -23,5 +23,6 @@ public class and_a_step_failed_and_the_earlier_replays_cannot_be_read : given.a_
     }
 
     [Fact] void should_fail_the_job() => _error.ShouldBeOfExactType<ReplayCouldNotBeEnded>();
+    [Fact] void should_let_the_next_replay_see_that_a_promotion_may_not_be_confirmed() => ReplayCouldNotBeEnded.IsPromotionNotConfirmed(_error.GetAllMessages()).ShouldBeTrue();
     [Fact] async Task should_not_release_the_observer() => await _observer.DidNotReceive().ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
 }

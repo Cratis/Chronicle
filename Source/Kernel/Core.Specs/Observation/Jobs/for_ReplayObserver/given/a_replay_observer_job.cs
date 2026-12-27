@@ -52,11 +52,21 @@ public class a_replay_observer_job : Specification
     {
     }
 
-    protected void GivenEarlierReplays(params JobState[] replays) => _jobStorage.GetJobs(Arg.Any<JobQuery>())
-        .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Success(replays.ToImmutableList())));
+    protected void GivenEarlierReplays(params JobStateWithLastHandledEvent[] replays)
+    {
+        _jobStorage.GetJobs(Arg.Any<JobQuery>())
+            .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Success(replays.Cast<JobState>().ToImmutableList())));
+        _jobStorage.GetJobs<IReplayObserver, JobStateWithLastHandledEvent>(Arg.Any<JobStatus[]>())
+            .Returns(Task.FromResult(Catch<IImmutableList<JobStateWithLastHandledEvent>, Cratis.Choreography.Storage.Jobs.JobError>.Success(replays.ToImmutableList())));
+    }
 
-    protected void GivenEarlierReplaysCannotBeRead() => _jobStorage.GetJobs(Arg.Any<JobQuery>())
-        .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Failed(new TimeoutException())));
+    protected void GivenEarlierReplaysCannotBeRead()
+    {
+        _jobStorage.GetJobs(Arg.Any<JobQuery>())
+            .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Failed(new TimeoutException())));
+        _jobStorage.GetJobs<IReplayObserver, JobStateWithLastHandledEvent>(Arg.Any<JobStatus[]>())
+            .Returns(Task.FromResult<Catch<IImmutableList<JobStateWithLastHandledEvent>, Cratis.Choreography.Storage.Jobs.JobError>>(new TimeoutException()));
+    }
 
     /// <summary>
     /// Creates a replay of the observer that ended before this job, an hour after it started.
@@ -65,7 +75,7 @@ public class a_replay_observer_job : Specification
     /// <param name="status">How it ended.</param>
     /// <param name="failure">What failed it, if anything did.</param>
     /// <returns>The stored job.</returns>
-    protected JobState EarlierReplay(int hoursAgo, JobStatus status, Exception? failure = null) => new()
+    protected JobStateWithLastHandledEvent EarlierReplay(int hoursAgo, JobStatus status, Exception? failure = null) => new()
     {
         Id = JobId.New(),
         Status = status,
@@ -82,7 +92,19 @@ public class a_replay_observer_job : Specification
         Request = _request
     };
 
-    protected JobState UnconfirmedReplay(int hoursAgo) => EarlierReplay(hoursAgo, JobStatus.Failed, ReplayCouldNotBeEnded.PromotionNotConfirmed(null));
+    protected JobStateWithLastHandledEvent UnconfirmedReplay(int hoursAgo) => EarlierReplay(hoursAgo, JobStatus.Failed, ReplayCouldNotBeEnded.PromotionNotConfirmed(null));
+
+    /// <summary>
+    /// Creates a replay of the observer that put its read model in place.
+    /// </summary>
+    /// <param name="hoursAgo">How long ago it started.</param>
+    /// <returns>The stored job.</returns>
+    protected JobStateWithLastHandledEvent PromotedReplay(int hoursAgo)
+    {
+        var replay = EarlierReplay(hoursAgo, JobStatus.CompletedSuccessfully);
+        replay.ReadModelReplaced = true;
+        return replay;
+    }
 
     async Task Establish()
     {
