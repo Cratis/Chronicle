@@ -17,4 +17,13 @@ public class a_one_sweep_catch_up_job_run : Jobs.for_CatchUpObserver.given.a_cat
         await StartAndLetTheStepsCome();
         return (HandleEventsForObserverArguments)_job.PreparedSteps!.Single().Request;
     }
+
+    /// <summary>
+    /// Has the job register its walk with the real observer.
+    /// </summary>
+    /// <param name="observer">The observer that started the job.</param>
+    /// <param name="jobId">The identifier the observer knows the job by.</param>
+    public void RegisterWith(IObserver observer, Cratis.Choreography.Jobs.JobId jobId) =>
+        _observer.RegisterCatchingUpPartitions(default!, default, default!, default, default)
+            .ReturnsForAnyArgs(call => observer.RegisterCatchingUpPartitions(jobId, call.ArgAt<ulong?>(1), call.ArgAt<IEnumerable<Cratis.Chronicle.Concepts.Keys.Key>>(2), call.ArgAt<bool>(3), call.ArgAt<bool>(4)));
 }
