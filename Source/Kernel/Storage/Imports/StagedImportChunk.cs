@@ -30,7 +30,7 @@ public record StagedImportChunk(
     /// </summary>
     /// <param name="eventSequenceId">The <see cref="Concepts.EventSequences.EventSequenceId"/> the import targets.</param>
     /// <returns>False when the chunk is known to have been checked for another event sequence; otherwise true.</returns>
-    public bool WasCheckedFor(EventSequenceId eventSequenceId) => EventSequenceId is null || EventSequenceId == eventSequenceId;
+    public bool WasCheckedFor(EventSequenceId eventSequenceId) => EventSequenceId is null || eventSequenceId is not null;
 
     /// <summary>
     /// Gets the summary of the chunk.

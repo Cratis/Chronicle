@@ -63,7 +63,7 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         if (chunk is null)
         {
             // An open import only loses a chunk that was checked for another event sequence, which leaves the index free.
-            return after?.State.AcceptsChunks() == true ? Option<ImportChunkStagingResult>.None() : ConflictingChunk(chunkIndex);
+            return ConflictingChunk(chunkIndex);
         }
 
         if (after is null || !AcceptsOrCounted(after, chunkIndex))
