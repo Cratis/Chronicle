@@ -416,11 +416,17 @@ public partial class ReplayObserver(
             }
         }
 
-        if (ending is ReplayEnding.Held or ReplayEnding.Replaced)
+        if (ending == ReplayEnding.Replaced)
         {
-            // Returning, not throwing: a failed job is never resumed. The observer stays in replay without a job, which its
-            // watchdog answers with a new replay, or a newer replay owns it already.
+            // A newer replay owns the observer already.
             return;
+        }
+
+        if (_hold is not null)
+        {
+            // Fails the job, which is never resumed. The observer stays in replay without a job, which its watchdog answers with
+            // a new replay. The job is kept, so an operator can see it and the watchdog can space out the replays that follow.
+            throw _hold;
         }
 
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
@@ -637,7 +643,9 @@ public partial class ReplayObserver(
 
         // Another replay job is deleted only when its epoch is strictly older than this job's. A job without an epoch on
         // either side falls back to creation order.
-        var deletable = jobs.Where(job => job.Id != State.Id && !IsKeptBeside(job)).ToList();
+        // The last failed replays are kept as well: the observer's watchdog counts them to space out the next ones.
+        var failedReplays = FailedReplays.Of(jobs, observerDetails.Key).Take(FailedReplays.MaximumKept).Select(job => job.Id).ToHashSet();
+        var deletable = jobs.Where(job => job.Id != State.Id && !failedReplays.Contains(job.Id) && !IsKeptBeside(job)).ToList();
 
         // Ownership may have moved to a newer replay while the jobs were listed. Then nothing here is this job's to delete.
         await EnsureNotReplaced();

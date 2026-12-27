@@ -33,6 +33,9 @@ public partial class ReplayObserver
         Unconfirmed = 5
     }
 
+    Exception? _lastFinalizationFailure;
+    ReplayCouldNotBeEnded? _hold;
+
     static bool MayTryAgain(int attempt, long started) =>
         attempt < MaximumFinalizationAttempts && Stopwatch.GetElapsedTime(started) < _finalizationBudget;
 
@@ -62,6 +65,7 @@ public partial class ReplayObserver
             // The rebuilt read model may be live already. From the earlier position the observer would then add to it, and count
             // in it, what the replay already did. A new replay is right whichever read model is in place.
             logger.UnconfirmedReplayKeptReplaying(Request.ObserverKey.ObserverId);
+            _hold = ReplayCouldNotBeEnded.PromotionNotConfirmed(_lastFinalizationFailure);
             return ReplayEnding.Held;
         }
 
@@ -96,6 +100,7 @@ public partial class ReplayObserver
             catch (ReplayAbandoned exception)
             {
                 // Every silo flushes before any of them promotes, so this attempt promoted nothing. An earlier one can have.
+                _lastFinalizationFailure = exception;
                 logger.ReplayAbandonedAfterFailedFlush(exception);
                 return attempt == 1 ? ReplayEnding.Abandoned : ReplayEnding.Unconfirmed;
             }
@@ -103,6 +108,7 @@ public partial class ReplayObserver
             {
                 // Also when no silo has the replay context any more. That does not prove the replay was promoted: a silo running
                 // an earlier version drops the context while another one is still promoting.
+                _lastFinalizationFailure = exception;
                 logger.ReplayFinalizationFailed(exception);
                 if (!MayTryAgain(attempt, started))
                 {
@@ -139,6 +145,7 @@ public partial class ReplayObserver
                 if (!MayTryAgain(attempt, started))
                 {
                     logger.UnfinishedReplayKeptReplaying(Request.ObserverKey.ObserverId);
+                    _hold = ReplayCouldNotBeEnded.NotEndedOnEverySilo(exception);
                     return ReplayEnding.Held;
                 }
             }
