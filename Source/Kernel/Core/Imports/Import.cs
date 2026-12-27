@@ -83,17 +83,22 @@ public class Import(
     /// <inheritdoc/>
     public async Task<bool> ChunkStaged(ImportChunkSummary summary)
     {
-        if (Record is null) return false;
-        if (!Record.State.AcceptsChunks())
+        if (Record is { } record)
         {
-            // Counts are taken from staging when the import completes, so a chunk that completion counted is kept; any
-            // other chunk arrived after the import closed and would never be committed or removed.
-            return Record.State is ImportState.Validating or ImportState.Committing && summary.ChunkIndex < Record.ExpectedChunks;
+            if (record.State.AcceptsChunks())
+            {
+                state.State.Record = record with { State = ImportState.Staging, LastActivity = _time.GetUtcNow() };
+                await WriteState();
+                return true;
+            }
+
+            // Completion took its counts from staging, so keep a counted chunk for validation or commit.
+
+            if (record.State is ImportState.Validating or ImportState.Committing && summary.ChunkIndex < record.ExpectedChunks) return true;
         }
 
-        state.State.Record = Record with { State = ImportState.Staging, LastActivity = _time.GetUtcNow() };
-        await WriteState();
-        return true;
+        await ImportStorage.RemoveChunk(_key.ImportId, summary.ChunkIndex);
+        return false;
     }
 
     /// <inheritdoc/>
