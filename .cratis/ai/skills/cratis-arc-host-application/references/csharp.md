@@ -87,7 +87,7 @@ app.UseCratisArc();
 await app.RunAsync();
 ```
 
-`Hosting.ApplicationUrl` applies to this host only and defaults to `http://+:5001/`, which binds every interface; set a loopback URL locally. `ArcApplicationBuilder` exposes `Services`, `Configuration`, `Environment`, `Logging` and `Metrics`; register hosted services with `AddHostedService<T>()`. ASP.NET Core hosts use their own listener settings.
+`Hosting.ApplicationUrl` applies to this host only and defaults to `http://+:5001/`, which binds every interface; set a loopback URL locally. `ArcApplicationBuilder` exposes `Services`, `Configuration`, `Environment`, `Logging` and `Metrics`; register hosted services with `builder.Services.AddHostedService<T>()`. ASP.NET Core hosts use their own listener settings.
 
 `AddCratisArc(configureOptions, configureBuilder, configSectionPath)` binds the `Cratis:Arc` section, then runs `configureOptions`, so code wins over configuration. `configureBuilder` receives the `IArcBuilder` used for the add-ons below.
 

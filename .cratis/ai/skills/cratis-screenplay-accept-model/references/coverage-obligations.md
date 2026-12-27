@@ -9,7 +9,7 @@ List the qualified declaration, expected decision or state change, and the witne
 | Rule or validation | The boundary and an isolated rejection with its expected message. |
 | Gate | For AND, isolate each missing conjunct with the others satisfied. For OR, each alternative alone can admit, and denial occurs only when the whole gate is false. |
 | Unique with release | A competing claim, then release and successful reclaim. For unreleased uniqueness check the competing claim. A sequential fixture is not concurrency proof. |
-| `produces when` | True and false results, including equality at a threshold. |
+| `produces when` | True and false results, including equality at a threshold. For a `null` test: the input supplied and omitted. |
 | Projection | Changed values and consequential preserved values. |
 | `remove with` | Removed row and a row that survives. |
 

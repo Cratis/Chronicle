@@ -32,7 +32,7 @@ defmodule EarliestArrival do
 end
 ```
 
-Add `reduce/3` clauses matching other event structs; the handled types are read from each clause's `%Event{}` pattern, and a catch-all `_event` clause folds nothing. Return the whole model, not `{:ok, model}`; return the previous struct for a deliberate no-op. Returning `nil` from `reduce/3` removes the stored instance for that source, and the next event for it arrives with `nil` state. Raise for unexpected input rather than returning an error tuple from `reduce/3`. The `EventContext` also carries `sequence_number`, `occurred`, `caused_by`, `causation`, `correlation_id`, `tags` and `observation_state`; use recorded values, not process state or the clock. The model ID defaults to the last module-name segment; the reducer ID defaults to the full module name and discovery warns about that default.
+Add `reduce/3` clauses matching other event structs; the handled types are read from each clause's `%Event{}` pattern, and a catch-all `_event` clause folds nothing. Return the whole model, not `{:ok, model}`; return the previous struct for a deliberate no-op. Returning `nil` from `reduce/3` removes the stored instance for that source, and the next event for it arrives with `nil` state. Raise for unexpected input rather than returning an error tuple from `reduce/3`. The `EventContext` also carries `sequence_number`, `occurred`, `caused_by`, `causation`, `correlation_id`, `tags` and `observation_state`; use recorded values, not process state or the clock. The model ID derives from the last module segment and the reducer ID from the full module path, kebab-cased by default (`mix chronicle.ids` lists them); pin `id:` before deploying.
 
 Add this child to the application supervisor, with the project's OTP application and store:
 
@@ -45,7 +45,7 @@ Without `otp_app:` discovery scans loaded modules. To avoid discovery use client
 
 ## Optional reducer settings
 
-- **On demand:** add `active: false` to the reducer when it should not continuously maintain state; read by key with `ReadModels.get_instance_by_id(FirstArrival, slot_id)` (alias `get`, under `Cratis.Chronicle`). The default is active. The model's `passive: true` projection option is not the reducer switch; reducer model registration still specifies the default sink.
+- **Inactive:** `active: false` stops maintenance only (default active). Reducer models register with the default sink, so `ReadModels.get_instance_by_id(FirstArrival, slot_id)` then returns the stored instance (usually none), not an on-demand fold. The model's `passive: true` projection option is not a reducer switch.
 - **Bounded history:** `Cratis.Chronicle.ReadModels.get_instances(FirstArrival, event_count: 100)` (alias `all`) reconstructs instances across keys using at most 100 events, unlimited if omitted. This is not a time bound or a limit on result rows.
 - **Generation:** set `generation_delivery: :pinned` on the reducer only when it needs the subscribed generation. Compatibility delivery is the default; the client option `event_generation_delivery: :pinned` sets the default for reducers without an override. Do not subscribe to two generations of one ID in pinned mode. `ctx.appended_generation` identifies the original generation (0 means unknown).
 - **Middleware:** add `middleware: [Transit.MeasureFold]` on the reducer for per-event instrumentation. Implement `Cratis.Chronicle.Middleware.call/3` in that module as `def call(event, ctx, next), do: next.(event, ctx)` with instrumentation around the call. Application-wide `config :cratis_chronicle, middleware: [Transit.Trace]` runs outside module middleware. Preserve the returned model.
@@ -81,6 +81,7 @@ With `alias Cratis.Chronicle.{Observers, FailedPartitions}`, use `Observers.get_
 
 ## Not supported in this SDK
 
+- On-demand (passive) reducer reads through `ReadModels`: keep the reducer active and read the stored instance, or fold an inactive one with `DecisionReads.get/2` in a unit of work or `DecisionReads.get_detached/2` outside one.
 - Model-owned reducer discovery or instance activation: use a separate reducer module; use middleware for instrumentation.
 - Reducer sequence selection or foreign-store inbox routing: register against the owning store's event log or use an SDK with reducer routing. A query's `event_sequence_id:` does not retarget the reducer.
 - Reducer labels and server-side tag, source-type or stream-type filters: registration sends empty tags and filters. Subscribe to distinct event types where possible; a context guard may preserve state but does not narrow delivery.
