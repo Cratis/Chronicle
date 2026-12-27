@@ -16,7 +16,7 @@
 ## Setup
 
 - An Arc application depends on `cratis_arc`, which brings `cratis_chronicle` and with it `Cratis.Chronicle.Concept`. A Chronicle-only application depends on `cratis_chronicle`.
-- The one Cratis generator is `Cratis.Arc.new_id/0` (Arc only): a random UUID version 4 as a lowercase canonical string, drawn from `:crypto.strong_rand_bytes/1`.
+- The one Cratis generator is `Cratis.Arc.new_id/1` (Arc only), returning a lowercase canonical UUID string: `new_id()` or `new_id(:v4)` is a random version 4 drawn from `:crypto.strong_rand_bytes/1`; `new_id(:v7)` is a time-ordered version 7.
 - Every other strategy uses OTP's `:crypto` directly (see Values without a Cratis generator). When your code calls `:crypto`, list `:crypto` in `extra_applications` in `mix.exs` so releases include it.
 - Never use `:rand` with its default seed, `Enum.random/1`, `System.unique_integer/1` or a timestamp for identities, codes or secrets: they are predictable. `:rand` is safe only with the `:crypto.rand_seed_s()` state shown below.
 
@@ -145,7 +145,7 @@ end
 | Strategy | Elixir |
 | --- | --- |
 | Random UUID | `Cratis.Arc.new_id()`; without Arc `uuid_v4()` |
-| Time-ordered UUID | `uuid_v7()`; reveals the creation time and is not ordered within one millisecond |
+| Time-ordered UUID | `Cratis.Arc.new_id(:v7)` with Arc, otherwise `uuid_v7()`; reveals the creation time and is not ordered within one millisecond |
 | ULID or TypeID | Not available: use `uuid_v7()` for a sortable identity and let the concept name the kind |
 | NanoID | `code(21, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")` |
 | Code people read or type | `code(8, "23456789ABCDEFGHJKMNPQRSTUVWXYZ")` (no look-alikes), backed by a unique constraint |
@@ -163,7 +163,7 @@ Arc records no command field in the causation chain: each append carries the req
 
 ## Not supported in this SDK
 
-- Generators other than the random UUID of `Cratis.Arc.new_id/0`: time-ordered UUID, ULID, TypeID, name-based UUID, NanoID, random bytes, integer, pattern, check validation and SHA-256. Use the OTP equivalents above.
+- Generators other than the v4 and v7 UUIDs of `Cratis.Arc.new_id/1`: ULID, TypeID, name-based UUID, NanoID, random bytes, integer, pattern, check validation and SHA-256. Use the OTP equivalents above.
 - Generation context, its default-tenant constant and the generatable contracts. Use a `new/0` factory, or one taking the time and tenant as arguments.
 - Generated handler parameters, freshness, captured generated values and their failure types. Generate in `handle/2` and enforce uniqueness of low-entropy codes with a unique constraint.
 - Pinning a generated value, allowing generation and fixing the clock in a scenario. Assert the response's format and event source; unit-test factories with fixed arguments.

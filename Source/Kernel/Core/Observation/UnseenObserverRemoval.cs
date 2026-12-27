@@ -115,8 +115,8 @@ public sealed class UnseenObserverRemoval(
 
     static async Task<RecordVerdict> VerdictFor(SweepPass pass, Storage.Observation.ObserverDurableSubscription record)
     {
-        // A kernel-served record names no client to check, and a client kind that names none holds nothing.
-        if (!record.Kind.IsServedByClient() || record.Targets.Count == 0)
+        // Even without targets, a client record can name standbys or be waiting for a last-seen write.
+        if (!record.Kind.IsServedByClient())
         {
             return RecordVerdict.None;
         }

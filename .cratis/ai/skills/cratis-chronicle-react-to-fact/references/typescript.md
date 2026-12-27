@@ -125,7 +125,7 @@ Batch declaration mistakes fail registration; outcome mistakes fail the page:
 
 ## Occurrences and effect receipts
 
-Declare a trigger payload with `@trigger(id)` and its handler with `@occurrenceHandler(Trigger)`. Record ingress with `store.occurrences.record(triggerId, payload, idempotencyId)`; it throws `OccurrencesNotSupported` when the kernel lacks occurrences. In the handler, derive a key with `context.effectKey(name)` and store the receipt in the same unit of work with `unitOfWork.useEffectReceipt(key, response?)`; read it back with `store.occurrences.getEffectReceipt(key)`. The SDK has no effect epoch.
+Declare a trigger payload with `@trigger(id)` and its handler with `@occurrenceHandler(Trigger)`. Record ingress with `store.occurrences.record(triggerId, payload, idempotencyId)`; it throws `OccurrencesNotSupported` when the kernel lacks occurrences. In the handler, derive a key with `context.effectKey(name)` and store the receipt in the same unit of work with `unitOfWork.useEffectReceipt(key, response?)`; read it back with `store.occurrences.getEffectReceipt(key)`. The SDK has no effect epoch. A commit that throws `EffectReceiptMissing` (a subtype of `EffectReceiptNotValid`) may already have written: read the receipt back before retrying.
 
 ## Not supported in this SDK
 

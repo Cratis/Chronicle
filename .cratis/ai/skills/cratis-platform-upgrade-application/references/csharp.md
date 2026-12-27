@@ -38,7 +38,7 @@ Default: central package management in `Directory.Packages.props`, with transiti
 </Project>
 ```
 
-Replace each `{...}` placeholder with a concrete version; never leave a floating one. Inspect a freshly scaffolded `.csproj` too: a post-creation step that failed can leave a floating version in it. A single-project scaffold keeps its versions in the `.csproj`; that is fine until there is a second project.
+Replace each `{...}` placeholder with a concrete version; never leave a floating one. A `cratis` scaffold already has `Directory.Packages.props` with major ranges (`25.*`): set concrete versions and remove `CentralPackageFloatingVersionsEnabled`. Elsewhere, check the `.csproj` for a version a failed step left floating.
 
 ## Raise the packages
 

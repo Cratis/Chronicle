@@ -134,7 +134,7 @@ The kernel hashes with a random per-process key unless configured, so its defaul
 | Orleans tracing | Opt-in export of Orleans runtime and grain-call spans; context still propagates when off | Diagnosing grain calls; off otherwise for volume |
 | Outbound gRPC tracing | Opt-in spans for the kernel's own gRPC calls | Diagnosing kernel-to-client calls; check it first when span volume is high |
 | Metric naming mode | `Legacy` (default), `Convention` or `Both` for kernel metric names, units and keys | Moving to `cratis.chronicle.*` names; `Both` only during migration |
-| Metric series limit | Series per instrument (default 500) | Many active observers overflow the limit |
+| Metric series limit | Series per instrument (default 500, or 1000 with MongoDB command metrics) | Many active observers overflow the limit |
 | Observer failure counters | Failed attempts, quarantined partitions, quarantined observers | Alerting on stuck read models and reactors |
 | Observer and job state gauges | Failing and quarantined partitions now, abnormal state, lag distance, stalled, resident and dormant observers, running jobs and job progress | Dashboards of current health rather than event counts |
 | Kernel append duration | Records append latency as a histogram | Separating kernel latency from request or client latency |

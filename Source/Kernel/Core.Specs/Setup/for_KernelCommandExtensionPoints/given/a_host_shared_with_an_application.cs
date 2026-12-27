@@ -23,13 +23,22 @@ public class a_host_shared_with_an_application : Specification, IDisposable
         var services = new ServiceCollection();
         services.AddOptions();
         services.AddLogging();
-        services.Configure<ArcOptions>(_ => { });
+        services.Configure<ArcOptions>(ConfigureArc);
         services.AddCratisArcCore();
         services.AddKernelSideCommandExtensionPointsForKernelCommands();
         services.AddSingleton(_recorder);
+        ConfigureServices(services);
         _provider = services.BuildServiceProvider();
         _pipeline = _provider.GetRequiredService<ICommandPipeline>();
     }
 
     public void Dispose() => _provider.Dispose();
+
+    protected virtual void ConfigureArc(ArcOptions options)
+    {
+    }
+
+    protected virtual void ConfigureServices(IServiceCollection services)
+    {
+    }
 }

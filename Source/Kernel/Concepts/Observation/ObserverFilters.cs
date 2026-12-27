@@ -24,6 +24,15 @@ public record ObserverFilters(
     public static readonly ObserverFilters None = new([]);
 
     /// <summary>
+    /// Check whether the filters can exclude an event. Filters that name nothing let every event through.
+    /// </summary>
+    /// <returns>True when there is an event the filters exclude.</returns>
+    public bool CanExcludeEvents() =>
+        Tags.Any() ||
+        (EventSourceType is not null && EventSourceType != Events.EventSourceType.Unspecified) ||
+        EventStreamType is { IsAll: false };
+
+    /// <summary>
     /// Check whether an appended event passes all observer filters.
     /// </summary>
     /// <param name="appendedEvent">The event to check.</param>

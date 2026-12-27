@@ -28,7 +28,7 @@ such as `Development` or `Production` on the container does not switch it.
 | Client credentials | A development client application is created automatically, so local SDK clients connect without configuration | None; define `clients` or add applications |
 | Webhook and external service destination validation | `Warn` | `BlockLocalAddresses` |
 | Reset kernel state (Workbench Development Tools) | Available | Does nothing |
-| `observers.subscriberTimeout` | 5 seconds | 30 seconds |
+| `observers.subscriberTimeout` | 5 seconds from the bundled `/app/chronicle.json` (30, the code default, when you mount your own file) | 30 seconds |
 | Storage | Full image: bundled MongoDB. Slim image: must be configured | Must be configured |
 | Shell and `curl` in the container | Not relied on | None; probe over HTTP from outside |
 

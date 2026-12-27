@@ -18,4 +18,4 @@ The Arc Chronicle integration appends a `Command` causation entry with the comma
 
 ## Not supported in this SDK
 
-- Arc verified-caller capability installers and signed v2 nonce stores: use host credential verification or route to the capability-owning service. The platform bridge is not signature verification.
+- Arc verified-caller capability installers: use host credential verification or route to the capability-owning service. The platform bridge is not signature verification; review signed v2 via `cratis.arc.forwarded-identity.v2` and its `ForwardedIdentityNonceStore` bean.
