@@ -449,7 +449,7 @@ public partial class ReplayObserver(
                 // A projection's single ordered step covers every partition up to its own global watermark.
                 // Reactors and reducers have independent steps: only a successful result from that partition counts.
                 coveredPartitions = Request.ObserverType == ObserverType.Projection || State.ReplayedInOneSweep
-                    ? State.FailedPartitionKeys.ToDictionary(_ => _, _ => State.LastHandledEventSequenceNumber)
+                    ? State.FailedPartitionKeys.Union(await PartitionsHeldBack(observer)).ToDictionary(_ => _, _ => State.LastHandledEventSequenceNumber)
                     : State.ReplayPartitionSteps
                         .Where(_ => _.LastHandledEventSequenceNumber.IsActualValue)
                         .ToDictionary(_ => _.Partition, _ => _.LastHandledEventSequenceNumber);
@@ -470,6 +470,24 @@ public partial class ReplayObserver(
         CompletionNotification = release
             ? NotifyObserverOfRefusal(observer, Request)
             : NotifyObserverOfCompletion(observer, canResolve, coveredPartitions, eventTypes, State.LastHandledEventSequenceNumber);
+    }
+
+    /// <summary>
+    /// Gets the partitions the observer holds deliveries back for, so it does not read again what a walk of every partition has read (#7336).
+    /// </summary>
+    /// <param name="observer">The observer that was replayed.</param>
+    /// <returns>The partitions; none when the observer does not answer, which only costs it another read.</returns>
+    async Task<IEnumerable<Key>> PartitionsHeldBack(IObserver observer)
+    {
+        try
+        {
+            return (await observer.GetState()).HeldBackDeliveries?.Select(_ => _.Partition).ToArray() ?? [];
+        }
+        catch (Exception exception)
+        {
+            logger.HeldBackPartitionsNotRead(exception, Request.ObserverKey.ObserverId);
+            return [];
+        }
     }
 
     /// <inheritdoc/>
