@@ -249,6 +249,16 @@ public partial class ReducerObserverSubscriber(
 
             // Nobody is told about a rebuild until it is committed.
             var pipeline = rebuild is null ? _pipeline : _pipeline?.OnSink(rebuild.Sink);
+            if (context.Origin == ObservationOrigin.Retry && rebuild is null && pipeline is ReducerPipeline retryPipeline &&
+                rehearsal.Events.Count > 0 &&
+                await retryPipeline.PositionRefusingRetry(partition, rehearsal.Events[^1].Context.SequenceNumber) is { } storedPosition)
+            {
+                return ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, ObserverSubscriberResult.RefusedRetryReason) with
+                {
+                    RefusedRetry = (rehearsal.Events[0].Context.SequenceNumber, storedPosition)
+                };
+            }
+
             var createNotification = rebuild is null && await IsWatched();
             var notification = pipeline is null ? null : await pipeline.Reduce(reducerContext, CreateReducerDelegate(reducerContext, connectedClient, context, tcs), createNotification);
             return ProductionEventsInRehearsals.Settled(await NotifyChange(await tcs.Task, notification), rehearsal.Events, batch);
