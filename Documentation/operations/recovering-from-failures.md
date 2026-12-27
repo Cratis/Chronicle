@@ -96,9 +96,11 @@ A replay of a projection or reducer builds the new read model beside the one you
 | The exchange | What Chronicle does | What you do |
 |---|---|---|
 | Never started, because the last writes of the replay could not be stored | The read model from before the replay stays in place, and the observer continues from the position it had then. Chronicle logs an error and [recommends a new replay](/chronicle/concepts/observers/). | Fix the cause, then perform the recommended replay. |
-| Started, but Chronicle could not confirm that it succeeded | The observer stays in replay and handles no events, because Chronicle does not know which read model is in place. Continuing could count events twice. Chronicle logs an error and starts a new replay by itself while a client is connected, with growing pauses if it keeps failing. | Fix the cause. The next replay then puts the read model in place, and the observer catches up with the events that arrived in the meantime. |
+| Started, but Chronicle could not confirm that it succeeded | The observer stays in replay and handles no events, because Chronicle does not know which read model is in place. Continuing could count events twice. The replay job is marked `Failed`. Chronicle starts a new replay by itself while a client is connected. If replays keep failing, it waits longer before each new one, up to one hour. For every failed replay, it logs an error with the reason and the earliest time of the next one. | Fix the cause. The next replay then puts the read model in place, and the observer catches up with the events that arrived in the meantime. To avoid waiting for it, replay the observer yourself. |
 
 No event is skipped in either case.
+
+The pauses also hold after a server restart: Chronicle counts the failed replay jobs, and keeps the last eight of each observer. A restart, or a client that connects again, starts one replay at once.
 
 While the read model from before the replay is still in place, a change to the projection or reducer that caused the replay does not show for older events until a replay succeeds.
 

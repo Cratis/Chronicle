@@ -360,7 +360,7 @@ internal static partial class ObserverLogMessages
     internal static partial void WatchdogRestartingReplayWithBackoff(this ILogger<Observer> logger, int attempts, TimeSpan delay);
 
     [LoggerMessage(LogLevel.Error, "The replay of observer {ObserverId} (event store {EventStore}, namespace {Namespace}) failed. Failed replays in a row: {Count}, the last one in job {JobId}: {Reason} The observer handles no live events until a replay ends. The next replay starts at {NextReplay} at the earliest; to start it sooner, replay the observer.")]
-    internal static partial void ReplayFailedAndObserverIsHeld(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, int count, JobId jobId, string reason, DateTimeOffset nextReplay);
+    internal static partial void ReplayFailedAndObserverIsHeld(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, int count, JobId jobId, string reason, string nextReplay);
 
     [LoggerMessage(LogLevel.Warning, "Could not read the failed replays of the observer. The next replay is held back only for the restarts this activation remembers.")]
     internal static partial void FailedReplaysNotRead(this ILogger<Observer> logger, Exception exception);

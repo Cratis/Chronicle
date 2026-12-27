@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
@@ -54,7 +55,7 @@ public partial class Observer
                 failed.Count,
                 failed.LastJob,
                 failed.Reason,
-                failed.NextReplay > now ? failed.NextReplay : now);
+                (failed.NextReplay > now ? failed.NextReplay : now).ToString("u", CultureInfo.InvariantCulture));
         }
 #pragma warning disable CA1031 // A replay is owed; not knowing how many failed must not keep it from starting.
         catch (Exception exception)
