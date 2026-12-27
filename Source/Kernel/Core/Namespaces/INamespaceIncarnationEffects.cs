@@ -15,7 +15,7 @@ public interface INamespaceIncarnationEffects
     Task EnsureWake(long revision);
 
     /// <summary>Requires every active silo to release the predecessor namespace's caches.</summary>
-    /// <param name="state">The preparing replacement.</param>
+    /// <param name="state">The removed predecessor, before any replacement is reserved.</param>
     /// <returns>A task that completes once every active silo has acknowledged the cache release.</returns>
     /// <exception cref="NamespacePredecessorCachesNotReleased">Not all active silos acknowledged the cache release.</exception>
     Task ForgetPredecessor(NamespaceLifecycle state);

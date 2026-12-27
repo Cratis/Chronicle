@@ -6,8 +6,8 @@ using Cratis.Chronicle.Concepts;
 namespace Cratis.Chronicle.Namespaces;
 
 /// <summary>Thrown when not all active silos acknowledge cache release before a namespace is reopened.</summary>
-/// <remarks>The replacement remains preparing so the durable wake can retry the release.</remarks>
+/// <remarks>No replacement lifecycle is written and no wake is installed. The next Ensure call attempts the release again.</remarks>
 /// <param name="eventStore">The event store that owns the namespace.</param>
 /// <param name="namespace">The namespace being reopened.</param>
 public class NamespacePredecessorCachesNotReleased(EventStoreName eventStore, EventStoreNamespaceName @namespace)
-    : Exception($"Could not release the predecessor caches for namespace '{@namespace}' in event store '{eventStore}' on every active silo.");
+    : Exception($"Namespace '{@namespace}' in event store '{eventStore}' was not created because at least one active server did not confirm that it cleared its caches. Try again.");

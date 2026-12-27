@@ -66,7 +66,7 @@ public sealed partial class NamespaceIncarnationCoordinator
     {
         var current = await RecoveryState(operation, revision);
         RequireAbortable(current);
-        if (!await marker.TryClose(current.Incarnation)) throw new NamespaceRecoveryRequired(name);
+        if (!await Marker.TryClose(current.Incarnation)) throw new NamespaceRecoveryRequired(name);
         var next = new NamespaceLifecycle(current.Namespace, new NamespaceIncarnationId(Guid.NewGuid()), clock.GetUtcNow())
         {
             Revision = current.Revision + 1,
