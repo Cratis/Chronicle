@@ -70,4 +70,13 @@ public interface ISinks
     /// <param name="readModel"><see cref="ReadModelDefinition"/> of the graph read model.</param>
     /// <returns><see cref="IGraphSink"/> instance, with its schema ensured.</returns>
     Task<IGraphSink> GetGraphFor(ReadModelDefinition readModel);
+
+    /// <summary>
+    /// Performs a replacement of the sink of a read model that was postponed because the sink had an open window.
+    /// </summary>
+    /// <param name="readModel">The <see cref="ReadModelDefinition"/> the sink is for.</param>
+    /// <param name="startingReplay">Whether a new replay is about to begin, which ends whatever window is still open.</param>
+    /// <returns>The partitions that failed while the replaced sink sent what it held back.</returns>
+    Task<IEnumerable<FailedPartition>> SettleReplacement(ReadModelDefinition readModel, bool startingReplay) =>
+        Task.FromResult<IEnumerable<FailedPartition>>([]);
 }

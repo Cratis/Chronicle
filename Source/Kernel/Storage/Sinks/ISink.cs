@@ -39,6 +39,15 @@ public interface ISink
     bool IsInBulkMode => false;
 
     /// <summary>
+    /// Gets a value indicating whether the sink has a bulk or replay window that has not ended, so it cannot be replaced
+    /// without losing what the window holds.
+    /// </summary>
+    /// <remarks>
+    /// A replay window stays open after its bulk writes are flushed, until the replay ends or is left.
+    /// </remarks>
+    bool HasOpenWindow => IsInBulkMode;
+
+    /// <summary>
     /// Gets whether the sink keeps a time of day as text with every digit, in a store that otherwise keeps fewer.
     /// </summary>
     /// <remarks>
