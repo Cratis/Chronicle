@@ -317,6 +317,9 @@ public partial class Observer
         var subscription = _subscription;
         var run = _partitionProgressRun;
         var invalidations = _partitionProgressInvalidations;
+
+        // An older server reports without a job id, so this replay's own job can still be tracked here. It is not a newer replay.
+        var completedJob = _partitionReplayJobs.GetValueOrDefault(partition);
         _countsRemovedForReplay.Remove(partition);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         var replayReach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
@@ -387,7 +390,7 @@ public partial class Observer
         if (sameRun) await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
         if (IsRetired || _removed) return;
         await WriteStateAsync();
-        if (IsRetired || _removed || _partitionReplayJobs.ContainsKey(partition)) return;
+        if (IsRetired || _removed || (_partitionReplayJobs.TryGetValue(partition, out var currentJob) && currentJob != completedJob)) return;
 
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.
