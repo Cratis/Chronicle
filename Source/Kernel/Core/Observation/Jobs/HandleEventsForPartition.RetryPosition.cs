@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
+using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Sinks;
@@ -24,7 +25,7 @@ public partial class HandleEventsForPartition
 
     async Task<bool> CaptureRetryPosition(HandleEventsForPartitionState currentState, ObserverSubscription subscription, CancellationToken cancellationToken)
     {
-        var position = await ReadRetryPosition(currentState, subscription);
+        var position = await ReadRetryPosition(currentState, subscription, cancellationToken);
         var written = await TryInvokeOnActivation(async () =>
         {
             SetCapturedPosition(State, position);
@@ -52,7 +53,7 @@ public partial class HandleEventsForPartition
         state.RetryPosition = position;
     }
 
-    async Task<EventSequenceNumber?> ReadRetryPosition(HandleEventsForPartitionState currentState, ObserverSubscription subscription)
+    async Task<EventSequenceNumber?> ReadRetryPosition(HandleEventsForPartitionState currentState, ObserverSubscription subscription, CancellationToken cancellationToken)
     {
         if (options?.Value.ReadModels.GuardSinkWritesOnWatermark == false || sinkProvenance is null) return null;
 
@@ -60,7 +61,7 @@ public partial class HandleEventsForPartition
         var eventStore = storage.GetEventStore(observer.EventStore);
         var target = subscription.SubscriberType.IsAssignableTo(typeof(IReducerObserverSubscriber))
             ? await ResolveReducerTarget(observer, eventStore)
-            : await ResolveProjectionTarget(observer, eventStore);
+            : await ResolveProjectionTarget(observer, eventStore, cancellationToken);
         if (target is not { } resolved) return null;
 
         var (readModel, scope) = resolved;
@@ -80,12 +81,23 @@ public partial class HandleEventsForPartition
         return (await GetReadModel(definition.ReadModel, observer), ProjectionScope.Namespaced);
     }
 
-    async Task<(ReadModelDefinition ReadModel, ProjectionScope Scope)?> ResolveProjectionTarget(ObserverKey observer, IEventStoreStorage eventStore)
+    async Task<(ReadModelDefinition ReadModel, ProjectionScope Scope)?> ResolveProjectionTarget(ObserverKey observer, IEventStoreStorage eventStore, CancellationToken cancellationToken)
     {
         if (projectionFactory is null || !await eventStore.Projections.Has(observer.ObserverId)) return null;
         var definition = await eventStore.Projections.Get(observer.ObserverId);
         var readModel = await GetReadModel(definition.ReadModel, observer);
-        var projection = await projectionFactory.Create(observer.EventStore, observer.Namespace, definition, readModel);
+        IProjection projection;
+        try
+        {
+            projection = await projectionFactory.Create(observer.EventStore, observer.Namespace, definition, readModel);
+        }
+        catch (Exception error) when (error is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            // The subscriber can keep using its already built pipeline when an extra build here fails.
+            logger.RetryPositionProjectionUnavailable(error.GetType().Name);
+            return null;
+        }
+
         return projection.IsEventSourceKeyed && !projection.SupportsFencedGlobalWrites && projection.Graph is null
             ? (projection.ReadModel, projection.Scope)
             : null;
