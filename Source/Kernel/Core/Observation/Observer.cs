@@ -578,15 +578,16 @@ public partial class Observer(
         PublishFailedPartitionsGauge();
         await PositionAtForkPointWhenNew(storageWasReset);
         await ApplyPendingStartAtTail(storageWasReset);
-        await BeginAlertLifecycle();
-        if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
-        {
-            await LeaveQuarantineForSubscription();
-        }
-
-        _subscriptionSetupFailed = true;
         try
         {
+            // The lifecycle is renewed for this subscription, so a failure from here on leaves the earlier one outdated.
+            await BeginAlertLifecycle();
+            if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
+            {
+                await LeaveQuarantineForSubscription();
+            }
+
+            _subscriptionSetupFailed = true;
             await SetUpAllEventsSubscription<TObserverSubscriber>(type, siloAddress, subscriberArgs, isReplayable);
             await RecoverAfterSubscribing(leavesQuarantine: !HoldsCursorAheadOfTail);
             _subscriptionSetupFailed = await GetCurrentState() is CatchingUpInFlight;
@@ -694,6 +695,7 @@ public partial class Observer(
             {
                 LogClientDisconnected(connectionId, "not a current target, dropping any superseded registration");
                 DropSupersededRegistration(connectionId);
+                await PersistClientDeparture(connectionId);
                 return;
             }
 
@@ -706,6 +708,7 @@ public partial class Observer(
                     Arguments = remaining[0].ConnectedClient,
                     Targets = remaining
                 };
+                await PersistClientDeparture(connectionId);
                 return;
             }
 
@@ -720,6 +723,7 @@ public partial class Observer(
         {
             LogClientDisconnected(connectionId, "not the subscribed client, dropping any superseded registration");
             DropSupersededRegistration(connectionId);
+            await PersistClientDeparture(connectionId);
             return;
         }
 
@@ -729,6 +733,7 @@ public partial class Observer(
             // identifier says nothing about it. Only the registration that connection superseded can go.
             LogClientDisconnected(connectionId, "not served by a connected client, dropping any superseded registration");
             DropSupersededRegistration(connectionId);
+            await PersistClientDeparture(connectionId);
             return;
         }
 
@@ -738,6 +743,7 @@ public partial class Observer(
             // promotion unsubscribes the observer itself when no standby is left (#7151).
             LogClientDisconnected(connectionId, "a standby is about to take over, dropping any superseded registration");
             DropSupersededRegistration(connectionId);
+            await PersistClientDeparture(connectionId);
             return;
         }
 

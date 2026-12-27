@@ -344,6 +344,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Restoring the subscription of client {ConnectionId}, which this observer activation does not know about")]
     internal static partial void RestoringClientSubscription(this ILogger<Observer> logger, ConnectionId connectionId);
 
+    [LoggerMessage(LogLevel.Information, "The stored subscription may have been replaced by a later one, so the observer does not resume from it and waits to be subscribed again")]
+    internal static partial void DurableSubscriptionIsOutdated(this ILogger<Observer> logger);
+
     [LoggerMessage(LogLevel.Information, "The client that owned the subscription has left. Handing the observer over to the superseded client {ConnectionId} that is still connected.")]
     internal static partial void PromotingSupersededClient(this ILogger<Observer> logger, ConnectionId connectionId);
 

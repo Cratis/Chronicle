@@ -55,9 +55,11 @@ public partial class Observer
             checkpoint.ThrowIfInvalidated();
             if (!CanContinueStateWrite()) return;
             PrepareStateWrite();
+            var recordRemovals = _recordRemovals;
             var revision = _alertRevision;
             var ledgerVersion = _heldBackLedgerVersion;
             if (!await PersistStateWithOwnershipRecovery(checkpoint, WriteSnapshot)) return;
+            _recordRemovalsPersisted = Math.Max(_recordRemovalsPersisted, recordRemovals);
             PublishSavedInitialPosition(firstPosition, savedCapturedPosition);
             await CompleteStateWrite(checkpoint, revision);
             _heldBackLedgerPersistedVersion = Math.Max(_heldBackLedgerPersistedVersion, ledgerVersion);
