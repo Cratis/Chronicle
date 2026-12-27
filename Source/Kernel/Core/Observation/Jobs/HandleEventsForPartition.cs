@@ -186,6 +186,7 @@ public partial class HandleEventsForPartition(
         State.Partition = request.Partition;
         State.StartEventSequenceNumber = request.StartEventSequenceNumber;
         State.EndEventSequenceNumber = request.EndEventSequenceNumber;
+        State.ReadsThrough = request.ReadsThrough;
         return ValueTask.CompletedTask;
     }
 

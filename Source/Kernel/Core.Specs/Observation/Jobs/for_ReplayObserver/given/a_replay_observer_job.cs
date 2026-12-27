@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Keys;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
@@ -82,6 +83,16 @@ public class a_replay_observer_job : Specification
 
         _keyIndexes.GetFor(Arg.Any<ObserverKey>(), Arg.Any<ObserverReaderScope>()).Returns(Task.FromResult(_keyIndex));
         _keyIndex.GetKeys(Arg.Any<EventSequenceNumber>()).Returns(CreateKeys());
+
+        // Far above every position a specification reports, so the end of a replay only limits those that set their own.
+        var eventSequence = Substitute.For<IEventSequenceStorage>();
+        eventSequence.GetTailSequenceNumber(
+            Arg.Any<IEnumerable<EventType>>(),
+            Arg.Any<EventSourceId>(),
+            Arg.Any<EventSourceType>(),
+            Arg.Any<EventStreamId>(),
+            Arg.Any<EventStreamType>()).Returns(Task.FromResult<EventSequenceNumber>(1_000_000UL));
+        _namespaceStorage.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(eventSequence);
 
         _jobStepStorage.GetForJob(Arg.Any<JobId>(), Arg.Any<JobStepStatus[]>())
             .Returns(Task.FromResult(Catch<IImmutableList<JobStepState>>.Success(ImmutableList<JobStepState>.Empty)));

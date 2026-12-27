@@ -56,4 +56,13 @@ public record HandleEventsForPartitionArguments(
     /// </summary>
     [Id(11)]
     public bool RebuildsReadModel { get; init; }
+
+    /// <summary>
+    /// Gets the last event sequence number the step reads, or null when only <see cref="EndEventSequenceNumber"/> limits it.
+    /// </summary>
+    /// <remarks>
+    /// This is not a limit on the partition: a failure is still reported without one, and its retry reads to the end of the sequence.
+    /// </remarks>
+    [Id(12)]
+    public EventSequenceNumber? ReadsThrough { get; init; }
 }

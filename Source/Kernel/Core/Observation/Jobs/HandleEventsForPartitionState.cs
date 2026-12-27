@@ -55,6 +55,14 @@ public class HandleEventsForPartitionState : JobStepState
     public EventSequenceNumber EndEventSequenceNumber { get; set; } = EventSequenceNumber.Unavailable;
 
     /// <summary>
+    /// Gets or sets the last event sequence number the step reads, or null when only <see cref="EndEventSequenceNumber"/> limits it.
+    /// </summary>
+    /// <remarks>
+    /// This is not a limit on the partition: a failure is still reported without one, and its retry reads to the end of the sequence.
+    /// </remarks>
+    public EventSequenceNumber? ReadsThrough { get; set; }
+
+    /// <summary>
     /// Gets or sets the <see cref="EventObservationState"/>.
     /// </summary>
     public EventObservationState EventObservationState { get; set; } = EventObservationState.None;

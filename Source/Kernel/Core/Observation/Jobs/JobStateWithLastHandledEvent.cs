@@ -83,6 +83,14 @@ public class JobStateWithLastHandledEvent : JobState
     public DateTimeOffset ReplayStartedAt { get; set; } = DateTimeOffset.MinValue;
 
     /// <summary>
+    /// Gets or sets the last event sequence number a replay with one step per partition covers, read before its partitions
+    /// were listed. Null when it was not recorded: the replay runs in one sweep, had nothing to replay, or was prepared by an
+    /// earlier version.
+    /// </summary>
+    /// <remarks>Catch-up handles every event after it, also for partitions the replay has no step for.</remarks>
+    public EventSequenceNumber? ReplaysThrough { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether the step completed successfully without handling a single event.
     /// </summary>
     /// <remarks>

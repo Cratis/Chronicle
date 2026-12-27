@@ -158,7 +158,22 @@ public partial class ReplayObserver(
         }
 
         var eventStoreStorage = storage.GetEventStore(JobKey.Scope);
-        var observerKeyIndexes = eventStoreStorage.GetNamespace(JobKey.Namespace).ObserverKeyIndexes;
+        var namespaceStorage = eventStoreStorage.GetNamespace(JobKey.Namespace);
+
+        // Read before the partitions are listed, so every partition holding an event at or below the end gets a step.
+        if (State.ReplaysThrough is null)
+        {
+            var tail = await namespaceStorage.GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber();
+            if (!tail.IsActualValue)
+            {
+                // Nothing to replay. An unavailable tail is the largest number there is, so it can never be an end.
+                return [];
+            }
+
+            State.ReplaysThrough = tail;
+        }
+
+        var observerKeyIndexes = namespaceStorage.ObserverKeyIndexes;
 
         // Legacy key enumeration used the stored definition at preparation time, not the request's types.
         var readerScope = request.ReaderScope ?? ObserverReaderScope.For(
@@ -183,7 +198,8 @@ public partial class ReplayObserver(
                     request.EventTypes)
                 {
                     ReaderScope = request.ReaderScope,
-                    ReplayEpoch = new ReplayEpoch(JobId.Value)
+                    ReplayEpoch = new ReplayEpoch(JobId.Value),
+                    ReadsThrough = State.ReplaysThrough
                 });
             steps.Add(step);
             if (failedKeys.Contains(key))
@@ -324,6 +340,15 @@ public partial class ReplayObserver(
     {
         await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), replayJobId: JobId);
         State.HandleResult(result, jsonSerializerOptions);
+
+        // Catch-up takes over after the end, so a step that read past it, on a server without the end, is not reported past it.
+        if (State.ReplaysThrough is { } replaysThrough &&
+            State.LastHandledEventSequenceNumber.IsActualValue &&
+            State.LastHandledEventSequenceNumber > replaysThrough)
+        {
+            State.LastHandledEventSequenceNumber = replaysThrough;
+        }
+
         var handled = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
         if (handled?.LastHandledEventSequenceNumber.IsActualValue == true)
         {
