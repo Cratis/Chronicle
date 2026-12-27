@@ -147,6 +147,7 @@ public sealed partial class NamespaceIncarnationCoordinator(
     async Task ReleasePredecessor(NamespaceLifecycle removed)
     {
         await effects.ForgetPredecessor(removed);
+
         // The release can dispose the namespace database handle held by the original marker.
         if (store is IHaveNamespaceIncarnations capability) _refreshedMarker = capability.GetNamespaceMarker(removed.Namespace);
     }
