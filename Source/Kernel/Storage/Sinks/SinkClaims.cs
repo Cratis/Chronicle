@@ -46,7 +46,9 @@ internal static class SinkClaims
     }
 
     /// <summary>
-    /// Gets the claims that a new claim by the same writer and partition replaces.
+    /// Gets the claims that a new claim by the same writer and partition replaces: those of earlier events, and those of
+    /// the same event in another replay epoch. The claim of a later event stays, so an event that arrives late does not
+    /// make a redelivery of the later one look new.
     /// </summary>
     /// <param name="stored">The stored claims, or null when there are none.</param>
     /// <param name="token">The new claim.</param>
@@ -60,11 +62,12 @@ internal static class SinkClaims
 
         var ownerEnd = token.IndexOf('.');
         var eventEnd = token.LastIndexOf('.');
+        var position = Position(token, ownerEnd);
         foreach (var entry in stored.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             var sameOwner = entry.AsSpan().StartsWith(token.AsSpan(0, ownerEnd + 1), StringComparison.Ordinal);
             var sameEvent = entry.AsSpan().StartsWith(token.AsSpan(0, eventEnd + 1), StringComparison.Ordinal);
-            if (IsMainOrParent(entry) && sameOwner && !sameEvent)
+            if (IsMainOrParent(entry) && sameOwner && !sameEvent && Position(entry, ownerEnd) <= position)
             {
                 yield return $"{entry};";
             }
@@ -72,6 +75,12 @@ internal static class SinkClaims
     }
 
     static bool IsMainOrParent(string entry) => entry.EndsWith(".m", StringComparison.Ordinal) || entry.EndsWith(".p", StringComparison.Ordinal);
+
+    static ulong Position(string entry, int ownerEnd)
+    {
+        var start = ownerEnd + 1;
+        return ulong.Parse(entry.AsSpan(start, entry.IndexOf('.', start) - start), NumberStyles.None, CultureInfo.InvariantCulture);
+    }
 
     static string Digest(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }
