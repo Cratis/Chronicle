@@ -189,7 +189,7 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
                 var connection = new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017)));
                 var error = (BulkWriteError)Activator.CreateInstance(typeof(BulkWriteError), BindingFlags.Instance | BindingFlags.NonPublic, null,
                     [index, ServerErrorCategory.DuplicateKey, 11000, "Rejected update", new BsonDocument()], null)!;
-                var result = new BulkWriteResult<BsonDocument>.Acknowledged(requests.Count, 0, 0, 0, 0, requests.Take(index + 1), []);
+                var result = new BulkWriteResult<BsonDocument>.Acknowledged(requests.Count, 0, 0, 0, 0, requests.Take(index + 1).ToArray(), []);
                 throw new MongoBulkWriteException<BsonDocument>(connection, result, [error], null, requests.Skip(index + 1));
             }
 
