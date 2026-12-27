@@ -241,6 +241,7 @@ public partial class EventSequence
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (found.Count >= indexes.Count) break;
         }
 

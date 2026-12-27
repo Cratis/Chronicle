@@ -119,6 +119,12 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
         await UseNewActivation();
     }
 
+    /// <summary>
+    /// Gets a value indicating whether the step says that it replaced the stored read model.
+    /// </summary>
+    protected bool ReportedReadModelReplaced =>
+        _result.TryGetResult(out var stepResult) && HandleEventsStepResults.ReadProgress(stepResult, new()) is { ReadModelReplaced: true };
+
     protected async Task Perform() => _result = await _jobStep.InvokePerformStep(_performState);
 
     protected async Task UseNewActivation()

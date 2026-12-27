@@ -139,11 +139,11 @@ public class the_job_step : Specification
         return new AppendedEvent(context, (ExpandoObject)content);
     }
 
-    protected async Task Perform()
+    protected async Task Perform(CancellationToken cancellationToken = default)
     {
         await _jobStep.Prepare(_request);
         _result = await (Task<Catch<JobStepResult>>)typeof(CopyEventSourceEventsStep)
-            .GetMethod("PerformStep", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_jobStep, [_stateStorage.State, CancellationToken.None])!;
+            .GetMethod("PerformStep", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_jobStep, [_stateStorage.State, cancellationToken])!;
     }
 
     static IEventCursor CursorOver(IEnumerable<AppendedEvent> events)
