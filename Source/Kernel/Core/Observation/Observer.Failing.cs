@@ -383,6 +383,9 @@ public partial class Observer
             }
             var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart, Definition.Type);
 
+            // The current retry has now reached the handler. Its first real failure replaces the client wait.
+            if (failure.Deferral?.Reason == PartitionDeferralReason.WaitingForClient) failure.Deferral = null;
+
             // The epoch is an identity tag: a failure from a non-replay delivery never clears it.
             if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))
             {
@@ -777,7 +780,7 @@ public partial class Observer
         new(_observerKey, Definition.Type, failedPartition.Partition, RetryStartOf(failedPartition), Definition.EventTypes)
         {
             ReaderScope = ReaderScope,
-            EpisodeId = usesDeferrals ? failedPartition.Id : null,
+            EpisodeId = usesDeferrals || failedPartition.Deferral?.Reason == PartitionDeferralReason.WaitingForClient ? failedPartition.Id : null,
             DeferralId = failedPartition.Deferral?.Id,
             ReplayEpoch = failedPartition.ReplayEpoch,
             ReplayUpTo = failedPartition.ReplayUpTo,

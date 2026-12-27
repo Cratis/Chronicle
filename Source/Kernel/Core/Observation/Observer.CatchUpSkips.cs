@@ -29,7 +29,6 @@ public partial class Observer
 
     CatchUpSkipRound BeginRecordingCatchUpSkips(EventSequenceNumber from)
     {
-        AbandonCatchUpSkipRound(_catchUpSkipRound);
         var round = new CatchUpSkipRound(from);
         _catchUpSkipRound = round;
         foreach (var failure in Failures.Partitions)
@@ -40,35 +39,7 @@ public partial class Observer
         return round;
     }
 
-    void AbandonCatchUpSkipRound(CatchUpSkipRound? round)
-    {
-        if (round is null || !ReferenceEquals(round, _catchUpSkipRound)) return;
-        _catchUpSkipRound = null;
-
-        // A refused start or registration does not advance the cursor itself. Other partitions can
-        // advance it while the job start is in flight, so only forget work the cursor has not passed.
-        var next = State.NextEventSequenceNumber;
-        if (!next.IsActualValue) return;
-        var handedOver = false;
-        foreach (var (partition, skip) in round.Skips)
-        {
-            if (!skip.HandedOut || CatchUpSkipHasOwner(partition)) continue;
-            var from = FirstUnsettledEvent(round, skip);
-            if (from >= next) continue;
-
-            QueueHeldBackRange(partition, from, next - 1UL);
-            handedOver = true;
-        }
-
-        if (handedOver) this.ScheduleInSeparateTurn(RepairAbandonedCatchUpSkips);
-    }
-
-    async Task RepairAbandonedCatchUpSkips()
-    {
-        // A mixed-release cluster cannot store the ledger; save the cursor rewind instead.
-        if (!HeldBackPersistenceAllowed && !CannotWriteState()) await WriteStateAsync();
-        await RepairMissedDeliveries();
-    }
+    Task AbandonCatchUpSkipRound(CatchUpSkipRound? round) => FinishCatchUpSkips(round);
 
     bool HasCatchUpSkip(Key partition) => _catchUpSkipRound?.Skips.GetValueOrDefault(partition).HandedOut == true;
 
@@ -103,93 +74,142 @@ public partial class Observer
         }
     }
 
-    async Task FinishCatchUpSkips(CatchUpSkipRound? round, EventSequenceNumber through)
+    async Task FinishCatchUpSkips(CatchUpSkipRound? round, EventSequenceNumber? through = null)
     {
-        if (round is not { Concluding: false } || !ReferenceEquals(round, _catchUpSkipRound))
-        {
-            await DrainCatchUpPartitionReplays();
-            return;
-        }
+        if (round is null || !ReferenceEquals(round, _catchUpSkipRound)) return;
 
-        round.Concluding = true;
+        var settlement = round.Settlement ??= SettleCatchUpSkips(round, through);
         try
         {
-            await DrainCatchUpPartitionReplays();
-            await SettleCatchUpSkips(round, through);
+            await settlement;
         }
-        finally
+        catch
         {
-            AbandonCatchUpSkipRound(round);
+            // The conclusion cannot advance if the durable handoff failed. Keep its keys for a later retry.
+            if (ReferenceEquals(round.Settlement, settlement)) round.Settlement = null;
+            throw;
         }
     }
 
-    async Task SettleCatchUpSkips(CatchUpSkipRound round, EventSequenceNumber through)
+    async Task SettleCatchUpSkips(CatchUpSkipRound round, EventSequenceNumber? through)
     {
-        if (!through.IsActualValue) return;
+        round.Concluding = true;
         foreach (var partition in round.Skips.Keys.ToArray())
         {
             if (!ReferenceEquals(round, _catchUpSkipRound)) return;
-            var skip = round.Skips[partition];
-            if (skip.HandedOut && !CatchUpSkipHasOwner(partition))
-            {
-                var from = FirstUnsettledEvent(round, skip);
-                if (from <= through && !await SettleCatchUpSkip(round, partition, from, through) &&
-                    ReferenceEquals(round, _catchUpSkipRound) && !CatchUpSkipHasOwner(partition))
-                {
-                    QueueHeldBackRange(partition, from, through);
-                }
-            }
-
+            await SettleCatchUpSkip(round, partition, through);
             round.Skips.Remove(partition);
         }
+
+        if (ReferenceEquals(round, _catchUpSkipRound)) ClearCatchUpSkips();
     }
 
-    async Task<bool> SettleCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber from, EventSequenceNumber through)
+    EventSequenceNumber PendingCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber? through, bool releasedOwnClaim = false)
     {
-        string[] messages;
-        var stackTrace = string.Empty;
-        var starting = false;
-        try
+        if (!CanSettleCatchUpSkips() || !ReferenceEquals(round, _catchUpSkipRound) ||
+            !round.Skips.TryGetValue(partition, out var skip) || !skip.HandedOut || CatchUpSkipHasOwner(partition, releasedOwnClaim))
         {
-            var next = await NextEventForPartitionCatchUp(partition, from);
-            if (!ReferenceEquals(round, _catchUpSkipRound) || CatchUpSkipHasOwner(partition)) return true;
-            if (next.TryGetResult(out var first))
-            {
-                if (!first.IsActualValue || first > through) return true;
-                starting = true;
-                var result = await TryStartCatchupJob(partition, from);
-                if (result is PartitionCatchUpStart.Started or PartitionCatchUpStart.OwnedByReplay) return true;
-                if (result == PartitionCatchUpStart.Deferred) return false;
-                messages = ["Could not start catch-up for a partition skipped by the catch-up walk"];
-            }
-            else
-            {
-                if (next.TryGetError(out var error) && error == GetSequenceNumberError.NotFound) return true;
-                messages = ["Could not look up events for a partition skipped by the catch-up walk"];
-            }
-        }
-        catch (Exception exception)
-        {
-            messages = [exception.Message];
-            stackTrace = exception.StackTrace ?? string.Empty;
+            return EventSequenceNumber.Unavailable;
         }
 
-        if (!ReferenceEquals(round, _catchUpSkipRound) || (!starting && CatchUpSkipHasOwner(partition))) return true;
-        if (!IsObserverLive() || _isFastForwarding) return false;
-        if (starting)
-        {
-            if (Failures.IsFailed(partition) || State.ReplayingPartitions.Contains(partition)) return true;
-            ReleaseCatchUpHold(partition);
-        }
-
-        // Use the same guarded failure-write path as missed-delivery repair.
-        await PartitionFailed(partition, from, messages, stackTrace);
-        await DrainCatchUpPartitionReplay(partition, from);
-        return true;
+        var from = FirstUnsettledEvent(round, skip);
+        // An abandoned or unbounded round did not advance the cursor. Repair only a position passed by other work.
+        var owesSkip = through is { IsActualValue: true }
+            ? from <= through
+            : State.NextEventSequenceNumber.IsActualValue && from < State.NextEventSequenceNumber;
+        return owesSkip ? from : EventSequenceNumber.Unavailable;
     }
 
-    bool CatchUpSkipHasOwner(Key partition) =>
-        Failures.IsFailed(partition) || State.CatchingUpPartitions.Contains(partition) || HasPartitionCatchUpClaim(partition) ||
+    async Task SettleCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber? through)
+    {
+        while (PendingCatchUpSkip(round, partition, through) is { IsActualValue: true } from)
+        {
+            string[] messages;
+            var stackTrace = string.Empty;
+            var starting = false;
+            var waitingForClient = false;
+            var claimed = false;
+            ulong? ownershipEpoch = null;
+            try
+            {
+                var next = await NextEventForPartitionCatchUp(partition, from);
+                if (PendingCatchUpSkip(round, partition, through) != from) continue;
+                if (next.TryGetResult(out var first))
+                {
+                    if (!first.IsActualValue || (through is { IsActualValue: true } ? first > through : first >= State.NextEventSequenceNumber)) return;
+                    starting = true;
+                    var result = await TryStartCatchupJob(partition, from, epoch =>
+                    {
+                        claimed = true;
+                        ownershipEpoch = epoch;
+                    });
+                    if (result is PartitionCatchUpStart.Started or PartitionCatchUpStart.OwnedByReplay) return;
+                    if (result == PartitionCatchUpStart.Deferred && !CanSettleCatchUpSkips()) return;
+
+                    waitingForClient = IsWithoutClient;
+                    messages = ["Could not start catch-up for a partition skipped by the catch-up walk"];
+                }
+                else
+                {
+                    if (next.TryGetError(out var error) && error == GetSequenceNumberError.NotFound) return;
+                    messages = ["Could not look up events for a partition skipped by the catch-up walk"];
+                }
+            }
+            catch (Exception exception)
+            {
+                waitingForClient = starting && IsWithoutClient;
+                messages = [exception.Message];
+                stackTrace = exception.StackTrace ?? string.Empty;
+            }
+
+            if (!CanSettleCatchUpSkips() || !ReferenceEquals(round, _catchUpSkipRound)) return;
+            if (starting)
+            {
+                if (Failures.IsFailed(partition) || IsPartitionReplaying(partition) || IsHeldByNewerClaim(partition, ownershipEpoch)) return;
+                if (claimed) ReleaseCatchUpHold(partition);
+            }
+
+            if (PendingCatchUpSkip(round, partition, through, releasedOwnClaim: claimed) != from) continue;
+            if (waitingForClient)
+            {
+                await DeferSkippedPartition(round, partition, from, through, claimed ? ownershipEpoch : null, claimed);
+                return;
+            }
+
+            // Use the same guarded failure-write path as missed-delivery repair.
+            await PartitionFailed(partition, from, messages, stackTrace);
+            await DrainCatchUpPartitionReplay(partition, from);
+            return;
+        }
+    }
+
+    async Task DeferSkippedPartition(
+        CatchUpSkipRound round,
+        Key partition,
+        EventSequenceNumber from,
+        EventSequenceNumber? through,
+        ulong? releasedEpoch,
+        bool releasedOwnClaim)
+    {
+        var config = await GetRetryConfiguration();
+        var now = DateTimeOffset.UtcNow;
+        var delay = TimeSpan.FromSeconds(Math.Max(config.MaximumBackoffDelay, _minimumRetryReminderPeriod.TotalSeconds));
+        await RecordPartitionDeferral(
+            partition,
+            new(Guid.NewGuid(), PartitionDeferralReason.WaitingForClient, now, now + delay, ResumeFrom: from),
+            null,
+            null,
+            default,
+            false,
+            () => IsHeldByNewerClaim(partition, releasedEpoch)
+                ? EventSequenceNumber.Unavailable
+                : PendingCatchUpSkip(round, partition, through, releasedOwnClaim));
+    }
+
+    bool CanSettleCatchUpSkips() => IsObserverLive() && KeyOwnsDefinition && !_isFastForwarding && !IsObserverReplaying();
+
+    bool CatchUpSkipHasOwner(Key partition, bool releasedOwnClaim) =>
+        Failures.IsFailed(partition) || State.CatchingUpPartitions.Contains(partition) || (!releasedOwnClaim && HasPartitionCatchUpClaim(partition)) ||
         State.RunningState == ObserverRunningState.Replaying || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
     readonly record struct CatchUpSkip(EventSequenceNumber? Reach, bool HandedOut);
@@ -201,5 +221,7 @@ public partial class Observer
         public Dictionary<Key, CatchUpSkip> Skips { get; } = [];
 
         public bool Concluding { get; set; }
+
+        public Task? Settlement { get; set; }
     }
 }

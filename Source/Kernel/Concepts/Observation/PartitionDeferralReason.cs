@@ -31,5 +31,10 @@ public enum PartitionDeferralReason
     /// <summary>
     /// The observer asked for the partition to be delivered again later, without failing it.
     /// </summary>
-    RequestedByObserver = 4
+    RequestedByObserver = 4,
+
+    /// <summary>
+    /// Catch-up left work for the partition while its client was disconnected.
+    /// </summary>
+    WaitingForClient = 5
 }

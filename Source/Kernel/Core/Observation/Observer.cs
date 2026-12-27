@@ -1619,10 +1619,6 @@ public partial class Observer(
             await TryRecoverAllFailedPartitions();
             SeedSuspectedSkipOwnership();
             await TransitionTo<CatchingUpInFlight>();
-            if (!IsRecoverySuperseded(recovery) && _catchUpSkipRanges.Count != 0)
-            {
-                this.ScheduleInSeparateTurn(RepairMissedDeliveries);
-            }
         }
         finally
         {

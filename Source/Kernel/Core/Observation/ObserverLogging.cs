@@ -90,6 +90,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} failure details: {ExceptionMessages}. StackTrace: {StackTrace}")]
     internal static partial void PartitionFailureDetails(this ILogger<Observer> logger, Key partition, IEnumerable<string> exceptionMessages, string stackTrace);
 
+    [LoggerMessage(LogLevel.Information, "Catch-up for partition {Partition} from {SequenceNumber} is waiting for the client")]
+    internal static partial void PartitionCatchUpWaitingForClient(this ILogger<Observer> logger, Key partition, EventSequenceNumber sequenceNumber);
+
     [LoggerMessage(LogLevel.Information, "Manual retry overrides deferral for partition {Partition}: {Reason} until {Deadline}")]
     internal static partial void PartitionDeferralOverridden(this ILogger<Observer> logger, Key partition, PartitionDeferralReason reason, DateTimeOffset deadline);
 
