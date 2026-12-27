@@ -66,6 +66,17 @@ public class ReactorObserverSubscriber(
         new(batches.ToDictionary(_ => _.Partition, _ => result));
 
     /// <summary>
+    /// Corrects a failed call against the events it sent, as only the caller of a split delivery sees more events than these.
+    /// </summary>
+    /// <param name="result">The <see cref="ObserverSubscriberResult"/> the client reported.</param>
+    /// <param name="events">The events sent in the call.</param>
+    /// <returns>The result, with the last handled event corrected when the call failed.</returns>
+    static ObserverSubscriberResult KeepingTheFailedEvent(ObserverSubscriberResult result, IEnumerable<AppendedEvent> events) =>
+        result.State == ObserverSubscriberState.Failed
+            ? result with { LastSuccessfulObservation = FailedDelivery.LastHandled(result.LastSuccessfulObservation, [.. events]) }
+            : result;
+
+    /// <summary>
     /// Gets the bounds of the pages the connection receives: the bounds the client declared, capped by the kernel's maximums.
     /// </summary>
     /// <param name="context">The <see cref="ObserverSubscriberContext"/> of the delivery.</param>
@@ -176,12 +187,6 @@ public class ReactorObserverSubscriber(
             }
         }
     }
-
-    // A failed call is corrected against the events it sent, as only the caller of a split delivery sees more events than these.
-    static ObserverSubscriberResult KeepingTheFailedEvent(ObserverSubscriberResult result, IEnumerable<AppendedEvent> events) =>
-        result.State == ObserverSubscriberState.Failed
-            ? result with { LastSuccessfulObservation = FailedDelivery.LastHandled(result.LastSuccessfulObservation, [.. events]) }
-            : result;
 
     ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
     {
