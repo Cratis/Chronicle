@@ -74,6 +74,10 @@ public class CatchingUpInFlight(
         var startFrom = state.LastHandledEventSequenceNumber.IsActualValue
             ? state.LastHandledEventSequenceNumber.Next()
             : EventSequenceNumber.First;
+        if (state.NextEventSequenceNumber.IsActualValue && state.NextEventSequenceNumber < startFrom)
+        {
+            startFrom = state.NextEventSequenceNumber;
+        }
 
         // A catch-up hold is granted and persisted before its job starts, so a crash in between leaves a hold no job owns.
         // Only a durable job relieves the marker; without one, recovery restarts from the saved position.

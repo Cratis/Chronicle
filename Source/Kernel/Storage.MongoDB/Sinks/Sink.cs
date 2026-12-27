@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Dynamic;
 using System.Reactive.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using Cratis.Chronicle.Changes;
@@ -135,6 +136,7 @@ public partial class Sink(
     /// </summary>
     const int MaxBulkSizeInBytes = 48 * 1024 * 1024;
 
+    readonly SinkTimeMode _fixedMode = new(converter, expandoObjectConverter, changesetConverter, writes);
     readonly Lock _bulkLock = new();
     readonly CancellationTokenSource _bulkCancellation = new();
     readonly List<WriteModel<BsonDocument>> _bulkOperations = [];
@@ -142,11 +144,9 @@ public partial class Sink(
     readonly List<BulkBatch> _inFlight = [];
     readonly Dictionary<BulkBatch, BulkOutcome> _unreportedBulkOutcomes = [];
     readonly Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> _bulkOperationMetadata = [];
-    readonly SinkPagePrefetch _pagePrefetch = new(converter);
     readonly ConcurrentDictionary<string, Key> _prefetchedCacheKeys = new();
     readonly ConcurrentDictionary<string, ExpandoObject> _bulkStateCache = new();
     readonly ConcurrentDictionary<string, Key> _bulkKeysByCacheKey = new();
-    readonly BulkStateChildIndex _bulkChildIndex = new(converter.TimeOfDayFormat);
     readonly BulkStateCacheUsage _bulkCacheUsage = new();
     readonly BulkStateCacheMetrics? _bulkCacheMetrics;
 
@@ -174,8 +174,20 @@ public partial class Sink(
     /// that a queued delete has logically discarded.
     /// </remarks>
     readonly ConcurrentDictionary<string, long> _bulkPendingDeletes = new();
+    readonly ConcurrentDictionary<SinkTimeMode, SinkMultiDocumentWrites> _directWrites = new();
     long _pendingDeleteVersion;
-    SinkMultiDocumentWrites? _directWrites;
+
+    /// <summary>
+    /// The mode of the operations waiting in the bulk queue. Guarded by <see cref="_bulkLock"/>.
+    /// </summary>
+    SinkTimeMode? _queuedMode;
+
+    /// <summary>
+    /// The format of the mode the bulk caches belong to. Changed under <see cref="_bulkLock"/> once nothing is queued or in flight.
+    /// </summary>
+    volatile TimeOfDayFormat _stateMode = converter.TimeOfDayFormat;
+    SinkPagePrefetch _pagePrefetch = new(converter);
+    BulkStateChildIndex _bulkChildIndex = new(converter.TimeOfDayFormat);
     int _currentBulkSize;
     volatile bool _isBulkMode;
     volatile CollectionState? _primaryState;
@@ -202,18 +214,24 @@ public partial class Sink(
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
 
     /// <inheritdoc/>
+    public bool KeepsTimeOfDayAsText => CurrentMode.Format == TimeOfDayFormat.Text;
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Writing a <see cref="DateTime"/> converts it to UTC, taking one without a kind as local time, and it is read back as UTC.
     /// </remarks>
     public long KeptTime(object time) => time is DateTime dateTime
         ? new BsonDateTime(dateTime).MillisecondsSinceEpoch
-        : BulkStateValueMatch.Kept(time, converter.TimeOfDayFormat);
+        : BulkStateValueMatch.Kept(time, CurrentMode.Format);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => collections.EnsureProvenance();
 
     /// <inheritdoc/>
     public bool IsInBulkMode => _isBulkMode;
+
+    /// <summary>Gets the choice of time mode from the format of the container. Without it the constructor's collaborators are used.</summary>
+    internal SinkTimeModes? TimeModes { get; init; }
 
     /// <summary>Registers this sink with the shared bulk cache gauges on creation.</summary>
     internal BulkStateCacheMetrics? BulkCacheMetrics
@@ -237,11 +255,20 @@ public partial class Sink(
     /// </summary>
     /// <param name="keys">The page's root keys.</param>
     /// <returns>A task representing the read-only prefetch.</returns>
-    public Task PrefetchPage(IEnumerable<Key> keys)
+    public async Task PrefetchPage(IEnumerable<Key> keys)
     {
-        if (!_isBulkMode) return Task.CompletedTask;
+        if (!_isBulkMode) return;
+        var timeMode = await CaptureMode();
         ClearPrefetchPage();
-        return _pagePrefetch.Prefetch(Collection, keys, SeedPrefetchedState);
+        SinkPagePrefetch prefetch;
+        lock (_bulkLock)
+        {
+            // Another operation switched the format: a prefetch of that one must not learn misses from keys of this one.
+            if (timeMode.Format != _stateMode) return;
+            prefetch = _pagePrefetch;
+        }
+
+        await prefetch.Prefetch(Collection, keys, (key, instance) => SeedPrefetchedState(key, instance, timeMode));
     }
 
     /// <summary>
@@ -254,35 +281,37 @@ public partial class Sink(
             var prefetched = _prefetchedCacheKeys.ToArray();
             _prefetchedCacheKeys.Clear();
             _pagePrefetch.Clear();
-            foreach (var (cacheKey, key) in prefetched)
+            foreach (var (cacheKey, _) in prefetched)
             {
-                if (!_bulkPendingDeletes.ContainsKey(cacheKey)) EvictBulkState(key);
+                if (!_bulkPendingDeletes.ContainsKey(cacheKey)) EvictBulkState(cacheKey);
             }
         }
     }
 
-    void SeedPrefetchedState(Key key, BsonDocument instance)
+    void SeedPrefetchedState(Key key, BsonDocument instance, SinkTimeMode timeMode)
     {
-        var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
+        var cacheKey = SinkCacheKey.For(timeMode.Converter.ToBsonValue(key));
         lock (_bulkLock)
         {
-            if (_bulkPendingDeletes.ContainsKey(cacheKey))
+            if (timeMode.Format != _stateMode || _bulkPendingDeletes.ContainsKey(cacheKey))
             {
                 return;
             }
 
-            var state = expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
+            var state = timeMode.ExpandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
             if (_bulkStateCache.TryAdd(cacheKey, state))
             {
                 RecordBulkState(cacheKey, key, state);
                 _prefetchedCacheKeys[cacheKey] = key;
-                SeedBulkWatermark(key, instance);
+                SeedBulkWatermark(key, instance, timeMode);
             }
         }
     }
 
     /// <inheritdoc/>
-    public async Task<ExpandoObject?> FindOrDefault(Key key)
+    public async Task<ExpandoObject?> FindOrDefault(Key key) => await FindOrDefaultUsing(key, await CaptureMode());
+
+    async Task<ExpandoObject?> FindOrDefaultUsing(Key key, SinkTimeMode timeMode)
     {
         await SettleGuardedBulkReads();
         if (_isBulkMode && readModel.GetSchemaForLatestGeneration().HasSchemaMetadata())
@@ -291,19 +320,19 @@ public partial class Sink(
             // Parent notifications must read the stored protection and subject lineage, even inside a bulk window.
             await DrainBulk();
         }
-        else if (_isBulkMode && TryAnswerFromBulk(key, out var bulkAnswer))
+        else if (_isBulkMode && TryAnswerFromBulk(key, timeMode, out var bulkAnswer))
         {
             return bulkAnswer;
         }
 
         var collection = Collection;
 
-        using var result = await collection.FindAsync(FilterForKey(key));
+        using var result = await collection.FindAsync(FilterForKey(key, timeMode));
         var instance = result.SingleOrDefault();
         if (instance != default)
         {
-            SeedBulkWatermark(key, instance);
-            return expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
+            SeedBulkWatermark(key, instance, timeMode);
+            return timeMode.ExpandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
         }
 
         return default;
@@ -311,12 +340,16 @@ public partial class Sink(
 
     /// <inheritdoc/>
     /// <exception cref="ReadModelPrimaryIsChanging">Promotion prevents a reliable answer; the caller can retry.</exception>
-    public Task<ExpandoObject?> FindInPrimaryOrDefault(Key key) => WithPrimaryRetry(async () =>
+    public async Task<ExpandoObject?> FindInPrimaryOrDefault(Key key)
     {
-        var documents = await ReadPrimary(FilterForKey(key), 0);
-        var instance = documents.SingleOrDefault();
-        return instance is null ? null : expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
-    });
+        var timeMode = await CapturePrimaryMode();
+        return await WithPrimaryRetry(async () =>
+        {
+            var documents = await ReadPrimary(FilterForKey(key, timeMode), 0);
+            var instance = documents.SingleOrDefault();
+            return instance is null ? null : timeMode.ExpandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
+        });
+    }
 
     async Task<T> WithPrimaryRetry<T>(Func<Task<T>> read)
     {
@@ -376,9 +409,9 @@ public partial class Sink(
         return state;
     }
 
-    bool TryAnswerFromBulk(Key key, out ExpandoObject? answer)
+    bool TryAnswerFromBulk(Key key, SinkTimeMode timeMode, out ExpandoObject? answer)
     {
-        var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
+        var cacheKey = SinkCacheKey.For(timeMode.Converter.ToBsonValue(key));
         if (_bulkStateCache.TryGetValue(cacheKey, out var cachedState))
         {
             _bulkChildIndex.MarkDirty(cacheKey);
@@ -390,7 +423,7 @@ public partial class Sink(
         return _bulkPendingDeletes.ContainsKey(cacheKey) || _pagePrefetch.IsKnownMiss(cacheKey);
     }
 
-    void SeedBulkWatermark(Key key, BsonDocument instance)
+    void SeedBulkWatermark(Key key, BsonDocument instance, SinkTimeMode timeMode)
     {
         if (!_isBulkMode)
         {
@@ -399,7 +432,12 @@ public partial class Sink(
 
         if (instance.TryGetValue(WellKnownProperties.LastHandledEventSequenceNumber, out var watermark) && watermark.IsNumeric)
         {
-            RecordBulkWatermark(SinkCacheKey.For(converter.ToBsonValue(key)), (ulong)watermark.ToInt64());
+            var cacheKey = SinkCacheKey.For(timeMode.Converter.ToBsonValue(key));
+            lock (_bulkLock)
+            {
+                // A position read through another format must not let a write be skipped in this one.
+                if (timeMode.Format == _stateMode) RecordBulkWatermark(cacheKey, (ulong)watermark.ToInt64());
+            }
         }
     }
 
@@ -432,7 +470,7 @@ public partial class Sink(
         // An exactly-once write is made on its own, in a transaction, so what the window holds is written first and it is never buffered.
         return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode) || (mode == SinkWriteMode.ExactlyOnce && _isBulkMode)
             ? ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
-            : ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
+            : ApplyChangesCore(key, changeset, eventSequenceNumber, mode);
     }
 
     bool IsGuardedWithUnknownWatermark(Key key, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
@@ -440,7 +478,7 @@ public partial class Sink(
         !writes.IsInBatch &&
         mode == SinkWriteMode.OnlyWhenAdvancingWatermark &&
         eventSequenceNumber.IsActualValue &&
-        !_bulkWatermarks.ContainsKey(SinkCacheKey.For(converter.ToBsonValue(key)));
+        !_bulkWatermarks.ContainsKey(SinkCacheKey.For(CurrentMode.Converter.ToBsonValue(key)));
 
     /// <inheritdoc/>
     public async Task<IEnumerable<FailedPartition>> ApplyChangesImmediately(
@@ -473,14 +511,15 @@ public partial class Sink(
             return SinkWriteResult.Applied([.. otherFailures, FailureOfSkippedWrite(ownFailures, changeset, eventSequenceNumber)]);
         }
 
+        var captured = new StrongBox<SinkTimeMode>();
         SinkWriteResult result;
         try
         {
-            result = await ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode, drainedBatches));
+            result = await ApplyChangesCore(key, changeset, eventSequenceNumber, mode, drainedBatches, captured);
         }
         catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null)
         {
-            EvictBulkState(key);
+            EvictBulkState(key, captured.Value ?? CurrentMode);
             var error = exception.WriteError;
             result = SinkWriteResult.Applied([new FailedPartition(partition, eventSequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
         }
@@ -494,14 +533,19 @@ public partial class Sink(
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
-        SinkWriteOptions options)
+        SinkWriteMode mode,
+        HashSet<BulkBatch>? drainedBatches = null,
+        StrongBox<SinkTimeMode>? captured = null)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
-        options = options with { Partition = PartitionFor(key, changeset), Mode = await ResolveExactlyOnce(changeset, eventSequenceNumber, options.Mode) };
+        var timeMode = await CaptureMode();
+        captured?.Value = timeMode;
+        var partition = PartitionFor(key, changeset);
+        var options = new SinkWriteOptions(timeMode, await ResolveExactlyOnce(changeset, eventSequenceNumber, mode), drainedBatches, partition);
         if (options.Mode == SinkWriteMode.FencedGlobal)
         {
-            return SinkWriteResult.Applied(await ApplyFencedGlobal(key, changeset, eventSequenceNumber));
+            return SinkWriteResult.Applied(await ApplyFencedGlobal(key, changeset, eventSequenceNumber, timeMode));
         }
 
         if (options.Mode == SinkWriteMode.ExactlyOnce)
@@ -509,19 +553,19 @@ public partial class Sink(
             return await ApplyExactlyOnce(key, changeset, eventSequenceNumber, options);
         }
 
-        var plan = PlanWrite(key, changeset);
+        var plan = PlanWrite(key, changeset, timeMode);
 
         if (changeset.HasBeenRemoved())
         {
             var removalFilter = options.Mode == SinkWriteMode.GuardedUpsert
-                ? Builders<BsonDocument>.Filter.And(plan.Filter, BelowWatermark(eventSequenceNumber))
+                ? Builders<BsonDocument>.Filter.And(plan.Filter, BelowWatermark(eventSequenceNumber, timeMode))
                 : plan.Filter;
             return SinkWriteResult.Applied(await ApplyRemoval(key, eventSequenceNumber, removalFilter, options));
         }
 
         // Existing conditional updates never insert. GuardedUpsert also admits an absent instance;
         // a duplicate primary key from its guarded filter is a watermark no-op, including in ordered bulk writes.
-        var guardedPlan = GuardWithWatermark(plan, key, options.Mode, eventSequenceNumber);
+        var guardedPlan = GuardWithWatermark(plan, key, options.Mode, eventSequenceNumber, timeMode);
         if (guardedPlan is null)
         {
             return options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark ? SinkWriteResult.Superseded : SinkWriteResult.Applied([]);
@@ -529,7 +573,7 @@ public partial class Sink(
 
         // A dropped join flush reports every partition of its batch, not just this writer's, and the write still runs.
         // Its outcome is claimed only on a returning path: an exception leaves it in the ledger for the next drain or EndBulk.
-        InvalidatePrefetchBeforeJoin(changeset);
+        InvalidatePrefetchBeforeJoin(changeset, timeMode);
         var joinBatch = await FlushBeforeJoin(changeset, options);
         var result = await WriteTranslatingFailures(key, changeset, eventSequenceNumber, guardedPlan, options);
         return joinBatch is null ? result : result with { FailedPartitions = TakeBulkFailures([joinBatch]).Concat(result.FailedPartitions).ToArray() };
@@ -550,7 +594,7 @@ public partial class Sink(
         }
         catch (MongoWriteException exception) when (options.Mode == SinkWriteMode.GuardedUpsert && IsDuplicateId(exception))
         {
-            EvictBulkState(key);
+            EvictBulkState(key, options.TimeMode);
             return SinkWriteResult.Applied([]);
         }
         catch (NonIdempotentWriteCannotBeSplit error)
@@ -606,9 +650,9 @@ public partial class Sink(
         };
     }
 
-    void InvalidatePrefetchBeforeJoin(IChangeset<AppendedEvent, ExpandoObject> changeset)
+    void InvalidatePrefetchBeforeJoin(IChangeset<AppendedEvent, ExpandoObject> changeset, SinkTimeMode timeMode)
     {
-        if (changeset.HasJoined()) DirectWrites.BeforeWrite();
+        if (changeset.HasJoined()) DirectWritesFor(timeMode).BeforeWrite();
     }
 
     async Task<SinkWriteResult> WriteAfterJoin(
@@ -618,24 +662,24 @@ public partial class Sink(
         WritePlan plan,
         SinkWriteOptions options)
     {
-        if (changeset.HasJoined() && changesetConverter is IChangesetConverterWithDirectWrites orderedConverter)
+        if (changeset.HasJoined() && options.TimeMode.ChangesetConverter is IChangesetConverterWithDirectWrites orderedConverter)
         {
             return SinkWriteResult.Applied(await WriteInOrder(changeset, orderedConverter, new OrderedWrite(key, eventSequenceNumber, plan, options)));
         }
 
         UpdateDefinitionAndArrayFilters converted;
-        if (changesetConverter is IChangesetConverterWithDirectWrites converterWithDirectWrites)
+        if (options.TimeMode.ChangesetConverter is IChangesetConverterWithDirectWrites converterWithDirectWrites)
         {
-            converted = await converterWithDirectWrites.ToUpdateDefinition(key, changeset, eventSequenceNumber, DirectWrites);
+            converted = await converterWithDirectWrites.ToUpdateDefinition(key, changeset, eventSequenceNumber, DirectWritesFor(options.TimeMode));
         }
         else
         {
             // Alternate converters cannot expose their affected keys; do not retain read-only prefetch across them.
-            DirectWrites.BeforeWrite();
-            converted = await changesetConverter.ToUpdateDefinition(key, changeset, eventSequenceNumber);
+            DirectWritesFor(options.TimeMode).BeforeWrite();
+            converted = await options.TimeMode.ChangesetConverter.ToUpdateDefinition(key, changeset, eventSequenceNumber);
         }
 
-        await RemoveChildrenFromAll(changeset);
+        await RemoveChildrenFromAll(changeset, options.TimeMode);
 
         // ChangesetConverter has already executed the correctly filtered UpdateMany for the root join.
         // Any remaining direct root PropertiesChanged have no single _id target, so issuing the follow-up
@@ -679,25 +723,25 @@ public partial class Sink(
         return await CompleteNextBulkBatch();
     }
 
-    WritePlan? GuardWithWatermark(WritePlan plan, Key key, SinkWriteMode mode, EventSequenceNumber eventSequenceNumber)
+    WritePlan? GuardWithWatermark(WritePlan plan, Key key, SinkWriteMode mode, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
     {
         if (!IsGuardedWrite(mode, plan, eventSequenceNumber))
         {
             return plan;
         }
 
-        if (IsAlreadyApplied(key, eventSequenceNumber))
+        if (IsAlreadyApplied(key, eventSequenceNumber, timeMode))
         {
             return null;
         }
 
-        return plan with { Filter = Builders<BsonDocument>.Filter.And(plan.Filter, BelowWatermark(eventSequenceNumber)), IsUpsert = mode == SinkWriteMode.GuardedUpsert && plan.IsUpsert };
+        return plan with { Filter = Builders<BsonDocument>.Filter.And(plan.Filter, BelowWatermark(eventSequenceNumber, timeMode)), IsUpsert = mode == SinkWriteMode.GuardedUpsert && plan.IsUpsert };
     }
 
     static bool IsGuardedWrite(SinkWriteMode mode, WritePlan plan, EventSequenceNumber eventSequenceNumber) =>
         mode is SinkWriteMode.OnlyWhenAdvancingWatermark or SinkWriteMode.GuardedUpsert && !plan.UsesJoinTargetsOnlyFilter && eventSequenceNumber.IsActualValue;
 
-    WritePlan PlanWrite(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset)
+    WritePlan PlanWrite(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkTimeMode timeMode)
     {
         var hasDirectKeyScopedChanges = changeset.Changes.Any(IsDirectKeyScopedChange);
         var hasConstructiveChanges = changeset.Changes.Any(IsConstructiveChange);
@@ -727,7 +771,7 @@ public partial class Sink(
         var usesJoinTargetsOnlyFilter = (hasJoined && !hasDirectKeyScopedChanges) || onlyPropertyUpdatesAlongsideJoin;
         var filter = usesJoinTargetsOnlyFilter
             ? FilterDefinition<BsonDocument>.Empty
-            : FilterForKey(key);
+            : FilterForKey(key, timeMode);
 
         // A ROOT-level join (no array indexers) never CONSTRUCTS a root document — it only enriches an
         // existing root matched by the join column; the root's own key is set by its From/[FromEvent] source.
@@ -746,9 +790,9 @@ public partial class Sink(
         return new(filter, isUpsert, usesJoinTargetsOnlyFilter, shouldSuppressRootUpdateAfterRootLevelJoin);
     }
 
-    FilterDefinition<BsonDocument> FilterForKey(Key key) => key is FlatCompositeKey flat
-        ? FlatCompositeKeyFilter.Create(flat, converter)
-        : Builders<BsonDocument>.Filter.Eq("_id", converter.ToBsonValue(key));
+    static FilterDefinition<BsonDocument> FilterForKey(Key key, SinkTimeMode timeMode) => key is FlatCompositeKey flat
+        ? FlatCompositeKeyFilter.Create(flat, timeMode.Converter)
+        : Builders<BsonDocument>.Filter.Eq("_id", timeMode.Converter.ToBsonValue(key));
 
     static bool IsUpsertWrite(bool onlyPropertyUpdatesAlongsideJoin, bool isRootLevelJoin, bool hasKeyedFrom) =>
         !onlyPropertyUpdatesAlongsideJoin && (!isRootLevelJoin || hasKeyedFrom);
@@ -763,12 +807,12 @@ public partial class Sink(
 
         if (CanBuffer(options))
         {
-            var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
-            if (await AddToBulk(new DeleteOneModel<BsonDocument>(filter), key, options.PartitionOr(key), eventSequenceNumber, () =>
+            var cacheKey = SinkCacheKey.For(options.TimeMode.Converter.ToBsonValue(key));
+            if (await AddToBulk(new DeleteOneModel<BsonDocument>(filter), key, options.PartitionOr(key), eventSequenceNumber, options.TimeMode, () =>
             {
                 if (options.Mode == SinkWriteMode.GuardedUpsert)
                 {
-                    InvalidateGuardedBulkState(key);
+                    InvalidateGuardedBulkState(key, options.TimeMode);
                 }
                 else
                 {
@@ -780,16 +824,16 @@ public partial class Sink(
             }
         }
 
-        await writes.DeleteOne(Collection, filter);
+        await options.TimeMode.Writes.DeleteOne(Collection, filter);
         if (options.IsImmediate)
         {
-            writes.AfterCommit(() => EvictBulkState(key));
+            writes.AfterCommit(() => EvictBulkState(key, options.TimeMode));
         }
 
         return [];
     }
 
-    void EvictBulkState(Key key) => EvictBulkState(SinkCacheKey.For(converter.ToBsonValue(key)));
+    void EvictBulkState(Key key, SinkTimeMode timeMode) => EvictBulkState(SinkCacheKey.For(timeMode.Converter.ToBsonValue(key)));
 
     void EvictBulkState(string cacheKey)
     {
@@ -815,9 +859,9 @@ public partial class Sink(
     {
         lock (_bulkLock)
         {
-            foreach (var key in batches.SelectMany(batch => batch.Metadata.Values).Select(metadata => metadata.ReadModelKey).Distinct())
+            foreach (var (timeMode, key) in batches.SelectMany(batch => batch.Metadata.Values.Select(metadata => (batch.TimeMode, metadata.ReadModelKey))).Distinct())
             {
-                EvictBulkCache(SinkCacheKey.For(converter.ToBsonValue(key)));
+                EvictBulkCache(SinkCacheKey.For(timeMode.Converter.ToBsonValue(key)));
             }
         }
     }
@@ -831,9 +875,9 @@ public partial class Sink(
         _bulkPendingDeletes[cacheKey] = ++_pendingDeleteVersion;
     }
 
-    bool IsAlreadyApplied(Key key, EventSequenceNumber eventSequenceNumber) =>
+    bool IsAlreadyApplied(Key key, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode) =>
         _isBulkMode &&
-        _bulkWatermarks.TryGetValue(SinkCacheKey.For(converter.ToBsonValue(key)), out var applied) &&
+        _bulkWatermarks.TryGetValue(SinkCacheKey.For(timeMode.Converter.ToBsonValue(key)), out var applied) &&
         applied >= eventSequenceNumber.Value;
 
     async Task UnsetNullParents(UpdateWrite write, SinkWriteOptions options)
@@ -857,7 +901,7 @@ public partial class Sink(
             var operation = new UpdateOneModel<BsonDocument>(nullFilter, unset) { ArrayFilters = parent.Filters };
             if (!await TryBufferOperation(operation, write, options))
             {
-                await writes.UpdateOne(Collection, nullFilter, unset, new UpdateOptions { ArrayFilters = parent.Filters });
+                await options.TimeMode.Writes.UpdateOne(Collection, nullFilter, unset, new UpdateOptions { ArrayFilters = parent.Filters });
             }
         }
     }
@@ -875,7 +919,7 @@ public partial class Sink(
             return false;
         }
 
-        return await AddToBulk(operation, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber);
+        return await AddToBulk(operation, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber, options.TimeMode);
     }
 
     async Task<(IEnumerable<FailedPartition> Failures, UpdateResult? Result)> WriteUpdate(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
@@ -886,7 +930,7 @@ public partial class Sink(
             {
                 Converted = write.Converted with
                 {
-                    UpdateDefinition = Builders<BsonDocument>.Update.Combine(write.Converted.UpdateDefinition, Builders<BsonDocument>.Update.SetOnInsert("_id", converter.ToBsonValue(write.Key)))
+                    UpdateDefinition = Builders<BsonDocument>.Update.Combine(write.Converted.UpdateDefinition, Builders<BsonDocument>.Update.SetOnInsert("_id", options.TimeMode.Converter.ToBsonValue(write.Key)))
                 }
             };
         }
@@ -897,7 +941,7 @@ public partial class Sink(
             return (failures, null);
         }
 
-        var result = await writes.UpdateOne(
+        var result = await options.TimeMode.Writes.UpdateOne(
             Collection,
             write.Filter,
             write.Converted.UpdateDefinition,
@@ -931,7 +975,7 @@ public partial class Sink(
         }
 
         var hasJoined = changeset.HasJoined();
-        var cacheState = hasJoined || options.Mode == SinkWriteMode.GuardedUpsert ? null : CreateCacheState(write.Key, changeset, write.EventSequenceNumber);
+        var cacheState = hasJoined || options.Mode == SinkWriteMode.GuardedUpsert ? null : CreateCacheState(write.Key, changeset, write.EventSequenceNumber, options.TimeMode);
 
         void WhenQueued()
         {
@@ -939,7 +983,7 @@ public partial class Sink(
             // watermark is a safe answer for another operation in this bulk window.
             if (options.Mode == SinkWriteMode.GuardedUpsert)
             {
-                InvalidateGuardedBulkState(write.Key);
+                InvalidateGuardedBulkState(write.Key, options.TimeMode);
                 if (updateModel.IsUpsert)
                 {
                     _guardedBulkUpserts.Add(updateModel);
@@ -951,7 +995,7 @@ public partial class Sink(
             }
         }
 
-        if (await AddToBulk(updateModel, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber, WhenQueued))
+        if (await AddToBulk(updateModel, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber, options.TimeMode, WhenQueued))
         {
             return hasJoined ? await ExecuteBulk() : await FlushBulkIfNeeded();
         }
@@ -970,21 +1014,24 @@ public partial class Sink(
         var rejected = options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark && result.MatchedCount == 0;
         if (options.Mode == SinkWriteMode.GuardedUpsert || rejected)
         {
-            writes.AfterCommit(() => EvictBulkState(write.Key));
+            writes.AfterCommit(() => EvictBulkState(write.Key, options.TimeMode));
         }
         else if (_isBulkMode && !changeset.HasJoined())
         {
-            writes.AfterCommit(CreateCacheState(write.Key, changeset, write.EventSequenceNumber));
+            writes.AfterCommit(CreateCacheState(write.Key, changeset, write.EventSequenceNumber, options.TimeMode));
         }
     }
 
-    Action CreateCacheState(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber)
+    Action CreateCacheState(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
     {
-        var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
+        var cacheKey = SinkCacheKey.For(timeMode.Converter.ToBsonValue(key));
         return () =>
         {
             lock (_bulkLock)
             {
+                // The caches have moved on to another format, so nothing of this write belongs in them.
+                if (timeMode.Format != _stateMode) return;
+
                 _prefetchedCacheKeys.TryRemove(cacheKey, out _);
                 var state = changeset.CurrentState;
                 _bulkStateCache[cacheKey] = state;
@@ -1462,6 +1509,7 @@ public partial class Sink(
     /// <inheritdoc/>
     public async Task<Option<Key>> TryFindRootKeyByChildValue(PropertyPath childPropertyPath, object childValue)
     {
+        var timeMode = await CaptureMode();
         await SettleGuardedBulkReads();
         if (_isBulkMode)
         {
@@ -1498,7 +1546,7 @@ public partial class Sink(
         // branch, a parity pass over the SQL and in-memory sinks, and specs covering a root-level join on a
         // string column against a Guid-keyed read model in every one of them.
         // ChildIdentifierFilter converts composites to their stored shape and matches them order-tolerantly (#6329); scalars stay raw.
-        var filter = ChildIdentifierFilter.MatchingInRoot(mongoPropertyPath, childValue, converter, childPropertyPath);
+        var filter = ChildIdentifierFilter.MatchingInRoot(mongoPropertyPath, childValue, timeMode.Converter, childPropertyPath);
 
         using var result = await collection.FindAsync(
             filter,
@@ -1512,7 +1560,7 @@ public partial class Sink(
 
         if (document is not null && document.TryGetValue("_id", out var idValue))
         {
-            return new Option<Key>(KeyFromStoredId(idValue));
+            return new Option<Key>(KeyFromStoredId(idValue, timeMode));
         }
 
         return Option<Key>.None();
@@ -1526,6 +1574,7 @@ public partial class Sink(
     /// </remarks>
     public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
     {
+        var timeMode = await CaptureMode();
         if (_isBulkMode)
         {
             // Failures of the flushed batch stay in the ledger until the window drains, where they are reported.
@@ -1540,7 +1589,7 @@ public partial class Sink(
             await Task.WhenAll(inFlight.Select(batch => batch.Completion.Task));
         }
 
-        var target = JoinFilterTarget.ForRoot(converter, joinOnProperty, joinValue, () => { });
+        var target = JoinFilterTarget.ForRoot(timeMode.Converter, joinOnProperty, joinValue, () => { });
         if (target.HasNoValue)
         {
             return false;
@@ -1555,17 +1604,18 @@ public partial class Sink(
     /// <inheritdoc/>
     public async Task<IReadOnlyCollection<Key>> FindKeysHoldingChild(ChildRemovedFromAll childRemoved)
     {
+        var timeMode = await CaptureMode();
         await SettleGuardedBulkReads();
-        var (keys, cachedIdentities) = CollectCachedChildHolders(childRemoved);
+        var (keys, cachedIdentities) = CollectCachedChildHolders(childRemoved, timeMode);
 
         using var cursor = await Collection.FindAsync(
-            ChildHolderFilter(childRemoved),
+            ChildHolderFilter(childRemoved, timeMode),
             new FindOptions<BsonDocument> { Projection = Builders<BsonDocument>.Projection.Include("_id") });
 
         foreach (var document in await cursor.ToListAsync())
         {
             if (!document.TryGetValue("_id", out var idValue)) continue;
-            if (!cachedIdentities.Contains(SinkCacheKey.Identity(idValue))) keys.Add(KeyFromChildHolderId(idValue));
+            if (!cachedIdentities.Contains(SinkCacheKey.Identity(idValue))) keys.Add(KeyFromChildHolderId(idValue, timeMode));
         }
 
         return keys;
@@ -1575,14 +1625,15 @@ public partial class Sink(
     /// Collects pending child holders and their BSON identities so a persisted hit cannot repeat a cached parent.
     /// </summary>
     /// <param name="childRemoved">The child location and identity to match.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <returns>The pending roots and their stored identities.</returns>
-    (HashSet<Key> Keys, HashSet<BsonValue> Identities) CollectCachedChildHolders(ChildRemovedFromAll childRemoved)
+    (HashSet<Key> Keys, HashSet<BsonValue> Identities) CollectCachedChildHolders(ChildRemovedFromAll childRemoved, SinkTimeMode timeMode)
     {
         var keys = new HashSet<Key>();
         var cachedIdentities = new HashSet<BsonValue>();
-        foreach (var cachedKey in FindBulkKeysHoldingChild(childRemoved))
+        foreach (var cachedKey in FindBulkKeysHoldingChild(childRemoved, timeMode))
         {
-            var id = converter.ToBsonValue(cachedKey);
+            var id = timeMode.Converter.ToBsonValue(cachedKey);
             if (!cachedIdentities.Add(SinkCacheKey.Identity(id))) continue;
             keys.Add(id is BsonDocument document ? new ChildHolderDocumentKey(cachedKey.Value, document) : cachedKey);
         }
@@ -1594,17 +1645,18 @@ public partial class Sink(
     /// Restores a child holder's key for subsequent keyed reads and writes.
     /// </summary>
     /// <param name="id">The holder's stored identity.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <returns>The root key with no child indexers.</returns>
-    Key KeyFromChildHolderId(BsonValue id)
+    Key KeyFromChildHolderId(BsonValue id, SinkTimeMode timeMode)
     {
         if (id is not BsonDocument document)
         {
-            return KeyFromStoredId(id);
+            return KeyFromStoredId(id, timeMode);
         }
 
         var schema = readModel.GetSchemaForLatestGeneration();
         var keyName = schema.HasKeyProperty() ? schema.GetKeyProperty().Name : schema.GetLikelyKeyPropertyName();
-        var parts = expandoObjectConverter.ToExpandoObject(document, keyName is null ? new() : schema.GetSchemaForPropertyPath(keyName));
+        var parts = timeMode.ExpandoObjectConverter.ToExpandoObject(document, keyName is null ? new() : schema.GetSchemaForPropertyPath(keyName));
         return new ChildHolderDocumentKey(parts, document);
     }
 
@@ -1612,11 +1664,12 @@ public partial class Sink(
     /// Restores a root key from its stored identity, so that keyed reads and writes reach the same root.
     /// </summary>
     /// <param name="id">The root's stored identity.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <returns>The root key with no child indexers.</returns>
     /// <remarks>
     /// A date is read back as the type the schema gives the key. Its text matches no stored identity.
     /// </remarks>
-    Key KeyFromStoredId(BsonValue id)
+    Key KeyFromStoredId(BsonValue id, SinkTimeMode timeMode)
     {
         if (id.IsGuid)
         {
@@ -1632,11 +1685,11 @@ public partial class Sink(
         var keyName = schema.HasKeyProperty() ? schema.GetKeyProperty().Name : schema.GetLikelyKeyPropertyName();
         IDictionary<string, object?> typed = string.IsNullOrEmpty(keyName)
             ? new ExpandoObject()
-            : expandoObjectConverter.ToExpandoObject(new BsonDocument(keyName, id), schema);
+            : timeMode.ExpandoObjectConverter.ToExpandoObject(new BsonDocument(keyName, id), schema);
         return new Key(typed.Values.FirstOrDefault() ?? id.ToString()!, ArrayIndexers.NoIndexers);
     }
 
-    IEnumerable<Key> FindBulkKeysHoldingChild(ChildRemovedFromAll childRemoved)
+    IEnumerable<Key> FindBulkKeysHoldingChild(ChildRemovedFromAll childRemoved, SinkTimeMode timeMode)
     {
         if (!_isBulkMode)
         {
@@ -1646,7 +1699,7 @@ public partial class Sink(
         var pathSegments = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments).ToArray();
         foreach (var (cacheKey, cachedState) in _bulkStateCache)
         {
-            if (BulkStateValueMatch.TryFindValueInDocument(cachedState, pathSegments, 0, childRemoved.Key, converter.TimeOfDayFormat) && _bulkKeysByCacheKey.TryGetValue(cacheKey, out var cachedKey))
+            if (BulkStateValueMatch.TryFindValueInDocument(cachedState, pathSegments, 0, childRemoved.Key, timeMode.Format) && _bulkKeysByCacheKey.TryGetValue(cacheKey, out var cachedKey))
             {
                 // The cached write key may carry child array indexers; the parent document is identified by its root key only.
                 yield return cachedKey with { ArrayIndexers = ArrayIndexers.NoIndexers };
@@ -1660,8 +1713,25 @@ public partial class Sink(
         var collection = Collection;
         try
         {
+            // Capturing comes before the first index, so a missing text container is not created implicitly as one of dates.
+            var timeMode = await CaptureMode();
+
             using var cursor = await collection.Indexes.ListAsync();
             var existingIndexes = await cursor.ToListAsync();
+            if (existingIndexes.Count == 0 && await FinishInterruptedPromotion())
+            {
+                timeMode = await CaptureMode();
+                using var refreshed = await collection.Indexes.ListAsync();
+                existingIndexes = await refreshed.ToListAsync();
+            }
+
+            if (timeMode.Format == TimeOfDayFormat.Text && !TextTimeContainer.HasContainerIndex(existingIndexes))
+            {
+                // Creating it here would mark a container that has replaced the one the format was read from.
+                TimeModes?.Forget();
+                throw new IncompleteTextTimeContainer(collection.CollectionNamespace.CollectionName);
+            }
+
             var collation = new Lazy<Task<BsonValue>>(() => GetCollectionCollation(collection));
 
             var initializedIndex = new IndexDefinition(WellKnownProperties.ReadModelInstanceInitialized);
@@ -1691,6 +1761,27 @@ public partial class Sink(
         }
 
         authorizationDiagnostics.Clear(collection.CollectionNamespace.DatabaseNamespace.DatabaseName, collection.CollectionNamespace.CollectionName);
+    }
+
+    /// <summary>
+    /// Finishes a promotion that was cut short before indexes are created on the primary collection. Creating an index
+    /// creates a missing collection, and an empty primary would hide the rebuilt collection beside it (#7293).
+    /// </summary>
+    /// <returns>True when the primary collection may have been put in place and its indexes must be listed again.</returns>
+    async Task<bool> FinishInterruptedPromotion()
+    {
+        if (collections is not SinkCollections { RoutesToPrimary: true } sinkCollections)
+        {
+            return false;
+        }
+
+        if (!await sinkCollections.FinishInterruptedPromotion())
+        {
+            return false;
+        }
+
+        _primaryState = null;
+        return true;
     }
 
     static async Task<bool> IsIndexPresent(List<BsonDocument> existingIndexes, BsonDocument keys, Lazy<Task<BsonValue>> collation)
@@ -1736,13 +1827,14 @@ public partial class Sink(
         string containerName = occurrence ?? readModel.ContainerName;
         var collection = collections.GetCollection(containerName);
         var request = new PageRequest(collection, containerName, occurrence is null, skip, take, visibility);
-        return await (occurrence is null ? WithPrimaryRetry(() => ReadPrimaryInstances(request)) : ReadInstances(request));
+        var timeMode = occurrence is null ? await CapturePrimaryMode() : await CaptureMode();
+        return await (occurrence is null ? WithPrimaryRetry(() => ReadPrimaryInstances(request, timeMode)) : ReadInstances(request, timeMode));
     }
 
-    async Task<ReadModelInstances> ReadPrimaryInstances(PageRequest request)
+    async Task<ReadModelInstances> ReadPrimaryInstances(PageRequest request, SinkTimeMode timeMode)
     {
         var before = _primaryState ??= await GetPrimaryState(request.Collection.Database);
-        var result = await ReadInstances(request);
+        var result = await ReadInstances(request, timeMode);
 
         // The count and the page are separate reads, so even a page with rows can carry the count of the primary it replaced.
         var after = await GetPrimaryState(request.Collection.Database);
@@ -1754,10 +1846,10 @@ public partial class Sink(
         return result;
     }
 
-    async Task<ReadModelInstances> ReadInstances(PageRequest request)
+    async Task<ReadModelInstances> ReadInstances(PageRequest request, SinkTimeMode timeMode)
     {
         var totalCount = await request.Collection.CountDocumentsAsync(VisibleInstancesFilter(request.Visibility));
-        var instances = await ReadPage(request, CancellationToken.None);
+        var instances = await ReadPage(request, timeMode, CancellationToken.None);
         return new ReadModelInstances(instances, totalCount);
     }
 
@@ -1813,9 +1905,10 @@ public partial class Sink(
     {
         var collection = request.Collection;
         var containerName = request.ContainerName;
+        var timeMode = request.IsPrimary ? await CapturePrimaryMode() : await CaptureMode();
         if (!request.IsPrimary)
         {
-            return await ReadPage(request, cancellationToken);
+            return await ReadPage(request, timeMode, cancellationToken);
         }
 
         var before = await GetCollectionState(collection.Database, containerName, cancellationToken);
@@ -1824,7 +1917,7 @@ public partial class Sink(
             return null;
         }
 
-        var page = await ReadPage(request, cancellationToken);
+        var page = await ReadPage(request, timeMode, cancellationToken);
         if (page.Any())
         {
             return page;
@@ -1867,7 +1960,7 @@ public partial class Sink(
             ? FilterDefinition<BsonDocument>.Empty
             : new BsonDocument(WellKnownProperties.ReadModelInstanceInitialized, new BsonDocument("$ne", false));
 
-    async Task<IEnumerable<ExpandoObject>> ReadPage(PageRequest request, CancellationToken cancellationToken)
+    async Task<IEnumerable<ExpandoObject>> ReadPage(PageRequest request, SinkTimeMode timeMode, CancellationToken cancellationToken)
     {
         var documents = await request.Collection
             .Find(VisibleInstancesFilter(request.Visibility))
@@ -1877,7 +1970,7 @@ public partial class Sink(
             .ToListAsync(cancellationToken);
 
         var schema = readModel.GetSchemaForLatestGeneration();
-        return documents.Select(document => expandoObjectConverter.ToExpandoObject(document, schema)).ToArray();
+        return documents.Select(document => timeMode.ExpandoObjectConverter.ToExpandoObject(document, schema)).ToArray();
     }
 
     /// <summary>
@@ -1915,15 +2008,16 @@ public partial class Sink(
     /// Builds the clause that restricts a write to documents that have not yet observed the given event.
     /// </summary>
     /// <param name="eventSequenceNumber">The <see cref="EventSequenceNumber"/> about to be applied.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <returns>The <see cref="FilterDefinition{TDocument}"/> matching documents behind the watermark.</returns>
     /// <remarks>
     /// Documents written before the watermark property existed carry no value at all, which the
     /// <c language="csharp">$exists</c> clause admits so they establish it on their first guarded write.
     /// </remarks>
-    FilterDefinition<BsonDocument> BelowWatermark(EventSequenceNumber eventSequenceNumber) =>
+    static FilterDefinition<BsonDocument> BelowWatermark(EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode) =>
         Builders<BsonDocument>.Filter.Or(
             Builders<BsonDocument>.Filter.Exists(WellKnownProperties.LastHandledEventSequenceNumber, false),
-            Builders<BsonDocument>.Filter.Lt(WellKnownProperties.LastHandledEventSequenceNumber, converter.ToBsonValue(eventSequenceNumber)));
+            Builders<BsonDocument>.Filter.Lt(WellKnownProperties.LastHandledEventSequenceNumber, timeMode.Converter.ToBsonValue(eventSequenceNumber)));
 
     void RecordBulkWatermark(string cacheKey, ulong eventSequenceNumber) =>
         _bulkWatermarks.AddOrUpdate(
@@ -1967,6 +2061,7 @@ public partial class Sink(
     /// <param name="key">The <see cref="Key"/> the operation is for.</param>
     /// <param name="partition">The event source id of the partition the operation is reported under if its batch fails.</param>
     /// <param name="eventSequenceNumber">The <see cref="EventSequenceNumber"/> the operation applies.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <param name="whenQueued">Optional update of the bulk state, made atomically with queueing the operation.</param>
     /// <returns>True if the operation was queued; false if no bulk window is open and the caller must write directly.</returns>
     /// <exception cref="BulkWindowLost">The replay transition refused ownership while this write was waiting.</exception>
@@ -1974,7 +2069,7 @@ public partial class Sink(
     /// Checking the window and queueing happen under one lock, so <see cref="EndBulk()"/> either flushes the operation or
     /// never admits it. While a window is closing, the caller waits for it to finish before it is told to write directly.
     /// </remarks>
-    async Task<bool> AddToBulk(WriteModel<BsonDocument> operation, Key key, Key partition, EventSequenceNumber eventSequenceNumber, Action? whenQueued = null)
+    async Task<bool> AddToBulk(WriteModel<BsonDocument> operation, Key key, Key partition, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode, Action? whenQueued = null)
     {
         while (true)
         {
@@ -1990,8 +2085,8 @@ public partial class Sink(
                 closing = _closing?.Task;
                 if (closing is null)
                 {
-                    var destination = writes.MaxBatchSize.HasValue ? converter.ToBsonValue(key) : null;
-                    if (TryQueueBulkWrite(operation, (key, partition, eventSequenceNumber), destination))
+                    var destination = writes.MaxBatchSize.HasValue ? timeMode.Converter.ToBsonValue(key) : null;
+                    if (TryQueueBulkWrite(operation, (key, partition, eventSequenceNumber), destination, timeMode))
                     {
                         whenQueued?.Invoke();
                         return true;
@@ -2014,8 +2109,14 @@ public partial class Sink(
         }
     }
 
-    bool TryQueueBulkWrite(WriteModel<BsonDocument> operation, (Key Key, Key Partition, EventSequenceNumber SequenceNumber) metadata, BsonValue? destination)
+    bool TryQueueBulkWrite(WriteModel<BsonDocument> operation, (Key Key, Key Partition, EventSequenceNumber SequenceNumber) metadata, BsonValue? destination, SinkTimeMode timeMode)
     {
+        // One batch has one mode, so a queue made with another mode is detached first.
+        if (_bulkOperations.Count > 0 && _queuedMode != timeMode)
+        {
+            return false;
+        }
+
         if (writes.MaxBatchSize is { } cap && _bulkDestinations.Count >= cap && !_bulkDestinations.Contains(destination!))
         {
             return false;
@@ -2023,6 +2124,7 @@ public partial class Sink(
 
         _bulkOperationMetadata[_bulkOperations.Count] = metadata;
         _bulkOperations.Add(operation);
+        _queuedMode = timeMode;
         if (destination is not null) _bulkDestinations.Add(destination);
         _currentBulkSize += EstimateOperationSize(operation);
         return true;
@@ -2148,7 +2250,7 @@ public partial class Sink(
                 .Distinct();
             foreach (var readModelKey in failedReadModels)
             {
-                EvictBulkCache(SinkCacheKey.For(converter.ToBsonValue(readModelKey)));
+                EvictBulkCache(SinkCacheKey.For(batch.TimeMode.Converter.ToBsonValue(readModelKey)));
             }
         }
     }
@@ -2233,7 +2335,7 @@ public partial class Sink(
 
             // Only the marks that exist now can belong to operations in this snapshot; a mark added afterwards
             // belongs to a delete still queued and must survive the flush.
-            var batch = new BulkBatch([.. _bulkOperations], new(_bulkOperationMetadata), [.. _bulkPendingDeletes], _inFlight.Select(batch => batch.Completion.Task).ToArray(), new HashSet<WriteModel<BsonDocument>>(_guardedBulkUpserts));
+            var batch = new BulkBatch(_queuedMode!, [.. _bulkOperations], new(_bulkOperationMetadata), [.. _bulkPendingDeletes], _inFlight.Select(batch => batch.Completion.Task).ToArray(), new HashSet<WriteModel<BsonDocument>>(_guardedBulkUpserts));
             ClearBulkOperations();
             _inFlight.Add(batch);
             return batch;
@@ -2249,11 +2351,17 @@ public partial class Sink(
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await writes.BulkWrite(Collection, remaining, batch.GuardedUpserts, cancellationToken).WaitAsync(cancellationToken);
+                await batch.TimeMode.Writes.BulkWrite(Collection, remaining, batch.GuardedUpserts, cancellationToken).WaitAsync(cancellationToken);
                 break;
             }
             catch (MongoBulkWriteException<BsonDocument> ex)
             {
+                if (await FindChangedTimeFormat(batch, ex, cancellationToken) is { } format)
+                {
+                    FailFromRefusedOperation(batch, ex, SkipResubmitted(batch, ex, remaining, remainingIndexes).Indexes, format);
+                    break;
+                }
+
                 var resumeFrom = ResumeAfterFailure(batch, ex, remaining, remainingIndexes);
                 if (resumeFrom is null)
                 {
@@ -2264,6 +2372,12 @@ public partial class Sink(
             }
             catch (MongoBulkWriteException ex)
             {
+                if (await FindChangedTimeFormat(batch, ex, cancellationToken) is { } format)
+                {
+                    FailFromRefusedOperation(batch, ex, remainingIndexes, format);
+                    break;
+                }
+
                 var reasons = ReportBulkWriteErrors(ex, remainingIndexes, batch.Metadata);
                 AddFailedPartitions(remainingIndexes, batch.Metadata, batch.FailedPartitions, reasons, ex.WriteConcernError is not null);
                 break;
@@ -2276,6 +2390,82 @@ public partial class Sink(
     }
 
     /// <summary>
+    /// Finds the format of the container again after a write it may have refused for holding another one.
+    /// </summary>
+    /// <param name="batch">The batch that was written.</param>
+    /// <param name="exception">The failure the server reported.</param>
+    /// <param name="cancellationToken">Stops the wait for the answer.</param>
+    /// <returns>The format the container holds now; null when the failure is to be handled as any other.</returns>
+    async Task<TimeOfDayFormat?> FindChangedTimeFormat(BulkBatch batch, MongoBulkWriteException exception, CancellationToken cancellationToken)
+    {
+        if (TimeModes is not { } modes || !TimeFormatRefusal.IsRefusal(exception)) return null;
+
+        try
+        {
+            // Only ask the server. CaptureMode, SwitchState and DrainBulk wait for in-flight batches, and this batch is one.
+            var format = await modes.FindFormatAgain().AsTask().WaitAsync(cancellationToken);
+            return format == batch.TimeMode.Format ? null : format;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // The failure of the write is what gets reported; this one only says why the format stays unknown.
+            logger.TimeFormatNotFoundAfterRefusal(readModel.Identifier, error.GetType().Name);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Records the refused operation and every one after it as failed. Nothing is sent again: the operations were made
+    /// for a format the container no longer holds.
+    /// </summary>
+    /// <param name="batch">The batch that was refused.</param>
+    /// <param name="exception">The failure the server reported.</param>
+    /// <param name="sentIndexes">The index in the batch of each operation that was sent.</param>
+    /// <param name="format">The format the container holds now.</param>
+    void FailFromRefusedOperation(BulkBatch batch, MongoBulkWriteException exception, List<int> sentIndexes, TimeOfDayFormat format)
+    {
+        ReportBulkWriteErrors(exception, sentIndexes, batch.Metadata);
+        var reason = $"MongoDB refused the write, as the container now holds times of day as {format} and not as {batch.TimeMode.Format}; the partition is retried";
+        var failedOffset = exception.WriteErrors.Count > 0 ? exception.WriteErrors[0].Index : 0;
+        if (failedOffset < 0 || failedOffset >= sentIndexes.Count) failedOffset = 0;
+
+        AddFailedPartitions(
+            sentIndexes.Skip(failedOffset),
+            batch.Metadata,
+            batch.FailedPartitions,
+            new(new Dictionary<int, string>(), reason),
+            exception.WriteConcernError is not null);
+    }
+
+    /// <summary>
+    /// Drops what was committed before the failing request was submitted. The write seam may already have committed a
+    /// prefix and rejected a guarded upsert before a later request failed. Driver error indexes then belong to that
+    /// resubmitted suffix.
+    /// </summary>
+    /// <param name="batch">The batch being written.</param>
+    /// <param name="exception">The failure the server reported.</param>
+    /// <param name="remaining">The operations that were sent.</param>
+    /// <param name="remainingIndexes">The index in the batch of each operation that was sent.</param>
+    /// <returns>The operations still to be judged, and their indexes in the batch.</returns>
+    static (List<WriteModel<BsonDocument>> Operations, List<int> Indexes) SkipResubmitted(
+        BulkBatch batch,
+        MongoBulkWriteException<BsonDocument> exception,
+        List<WriteModel<BsonDocument>> remaining,
+        List<int> remainingIndexes)
+    {
+        if (batch.GuardedUpserts.Count > 0 && exception.Result?.ProcessedRequests.Count > 0)
+        {
+            var skipped = remaining.IndexOf(exception.Result.ProcessedRequests[0]);
+            if (skipped > 0)
+            {
+                return (remaining.Skip(skipped).ToList(), remainingIndexes.Skip(skipped).ToList());
+            }
+        }
+
+        return (remaining, remainingIndexes);
+    }
+
+    /// <summary>
     /// Records the failure of an ordered bulk write and works out which operations can still be written.
     /// </summary>
     /// <returns>The indexes still to write, or null when the write cannot be resumed.</returns>
@@ -2285,17 +2475,7 @@ public partial class Sink(
         List<WriteModel<BsonDocument>> remaining,
         List<int> remainingIndexes)
     {
-        // The write seam may already have committed a prefix and rejected a guarded upsert before
-        // a later request failed. Driver error indexes then belong to that resubmitted suffix.
-        if (batch.GuardedUpserts.Count > 0 && exception.Result?.ProcessedRequests.Count > 0)
-        {
-            var skipped = remaining.IndexOf(exception.Result.ProcessedRequests[0]);
-            if (skipped > 0)
-            {
-                remaining = remaining.Skip(skipped).ToList();
-                remainingIndexes = remainingIndexes.Skip(skipped).ToList();
-            }
-        }
+        (remaining, remainingIndexes) = SkipResubmitted(batch, exception, remaining, remainingIndexes);
         var reasons = ReportBulkWriteErrors(exception, remainingIndexes, batch.Metadata);
 
         if (!CanResumeAfter(exception, remaining))
@@ -2459,24 +2639,24 @@ public partial class Sink(
         };
     }
 
-    async Task RemoveChildrenFromAll(IChangeset<AppendedEvent, ExpandoObject> changeset)
+    async Task RemoveChildrenFromAll(IChangeset<AppendedEvent, ExpandoObject> changeset, SinkTimeMode timeMode)
     {
         foreach (var childRemoved in changeset.Changes.OfType<ChildRemovedFromAll>())
         {
-            await RemoveChildFromAll(childRemoved);
+            await RemoveChildFromAll(childRemoved, timeMode);
         }
     }
 
-    async Task RemoveChildFromAll(ChildRemovedFromAll childRemoved)
+    async Task RemoveChildFromAll(ChildRemovedFromAll childRemoved, SinkTimeMode timeMode)
     {
         var (path, arrayFilters, filter) = BuildChildPath(childRemoved.ChildrenProperty.Segments.ToArray());
 
         var identifiedByProperty = childRemoved.IdentifiedByProperty.ToMongoDB();
         var identifierPath = childRemoved.ChildrenProperty + childRemoved.IdentifiedByProperty;
-        var childFilter = ChildIdentifierFilter.Matching(identifiedByProperty, childRemoved.Key, converter, identifierPath);
+        var childFilter = ChildIdentifierFilter.Matching(identifiedByProperty, childRemoved.Key, timeMode.Converter, identifierPath);
         var update = Builders<BsonDocument>.Update.PullFilter(string.Join('.', path), childFilter);
-        filter = Builders<BsonDocument>.Filter.And(filter, ChildHolderFilter(childRemoved));
-        await DirectWrites.UpdateManyAsync(filter, update, new UpdateOptions { ArrayFilters = arrayFilters.Count == 0 ? null : arrayFilters });
+        filter = Builders<BsonDocument>.Filter.And(filter, ChildHolderFilter(childRemoved, timeMode));
+        await DirectWritesFor(timeMode).UpdateManyAsync(filter, update, new UpdateOptions { ArrayFilters = arrayFilters.Count == 0 ? null : arrayFilters });
 
         if (_isBulkMode && !_bulkStateCache.IsEmpty)
         {
@@ -2485,7 +2665,7 @@ public partial class Sink(
                 // Dirty parents own queued writes that MongoDB cannot answer yet; preserve their state in place.
                 foreach (var (cacheKey, state) in _bulkStateCache)
                 {
-                    if (CachedChildRemoval.Remove(state, childRemoved, converter.TimeOfDayFormat))
+                    if (CachedChildRemoval.Remove(state, childRemoved, timeMode.Format))
                     {
                         _bulkCacheUsage.Record(cacheKey, state);
                     }
@@ -2494,12 +2674,12 @@ public partial class Sink(
         }
     }
 
-    FilterDefinition<BsonDocument> ChildHolderFilter(ChildRemovedFromAll childRemoved)
+    static FilterDefinition<BsonDocument> ChildHolderFilter(ChildRemovedFromAll childRemoved, SinkTimeMode timeMode)
     {
         var names = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments)
             .Select(segment => segment.Value.ToMongoDBPropertyName());
         var identifierPath = childRemoved.ChildrenProperty + childRemoved.IdentifiedByProperty;
-        return ChildIdentifierFilter.MatchingInRoot(string.Join('.', names), childRemoved.Key, converter, identifierPath);
+        return ChildIdentifierFilter.MatchingInRoot(string.Join('.', names), childRemoved.Key, timeMode.Converter, identifierPath);
     }
 
     static (List<string> Path, List<BsonDocumentArrayFilterDefinition<BsonDocument>> ArrayFilters, FilterDefinition<BsonDocument> Filter) BuildChildPath(IPropertyPathSegment[] segments)
@@ -2552,7 +2732,55 @@ public partial class Sink(
 
     IMongoCollection<BsonDocument> Collection => collections.GetCollection();
 
-    SinkMultiDocumentWrites DirectWrites => _directWrites ??= new(collections, writes, ClearPrefetchPage);
+    SinkTimeMode CurrentMode => TimeModes?.Current ?? _fixedMode;
+
+    async ValueTask<SinkTimeMode> CaptureMode()
+    {
+        if (TimeModes is not { } modes) return _fixedMode;
+
+        var timeMode = await modes.Capture();
+        if (timeMode.Format != _stateMode) await SwitchState(timeMode);
+
+        return timeMode;
+    }
+
+    /// <summary>
+    /// Captures the mode for an operation on the read model itself, which holds its own format while a replay fills the shadow.
+    /// </summary>
+    /// <param name="createMissing">Whether to create a missing container during a replay when text is requested.</param>
+    /// <returns>The mode. What the bulk window holds belongs to the shadow then, so its state keeps its own mode.</returns>
+    async ValueTask<SinkTimeMode> CapturePrimaryMode(bool createMissing = false)
+    {
+        if (TimeModes is not { } modes) return _fixedMode;
+
+        return modes.RoutesToPrimary ? await CaptureMode() : await modes.CapturePrimary(createMissing);
+    }
+
+    async Task SwitchState(SinkTimeMode timeMode)
+    {
+        while (true)
+        {
+            // Outcomes stay in the ledger, for whoever flushes or ends the window.
+            await DrainBulk();
+            lock (_bulkLock)
+            {
+                // What was queued or detached while draining is drained too, before the state describing it is dropped.
+                if (_stateMode == timeMode.Format) return;
+                if (_bulkOperations.Count > 0 || _inFlight.Count > 0) continue;
+
+                ClearBulkState();
+                _bulkChildIndex = new(timeMode.Format);
+                _pagePrefetch = new(timeMode.Converter);
+                _stateMode = timeMode.Format;
+                return;
+            }
+        }
+    }
+
+    SinkMultiDocumentWrites DirectWritesFor(SinkTimeMode timeMode) => _directWrites.GetOrAdd(
+        timeMode,
+        static (mode, sink) => new(sink.Collections, mode.Writes, sink.ClearPage),
+        (Collections: collections, ClearPage: (Action)ClearPrefetchPage));
 
     /// <summary>
     /// The reasons a bulk write failed: the error for each operation the server rejected, and the first error
@@ -2565,7 +2793,7 @@ public partial class Sink(
         public string For(int operationIndex) => ByOperation.TryGetValue(operationIndex, out var reason) ? reason : First;
     }
 
-    sealed record SinkWriteOptions(SinkWriteMode Mode, HashSet<BulkBatch>? DrainedBatches = null, Key? Partition = null, PageOperations? Page = null)
+    sealed record SinkWriteOptions(SinkTimeMode TimeMode, SinkWriteMode Mode, HashSet<BulkBatch>? DrainedBatches = null, Key? Partition = null, PageOperations? Page = null)
     {
         public bool IsImmediate => DrainedBatches is not null;
 
@@ -2590,6 +2818,7 @@ public partial class Sink(
     sealed record PageRequest(IMongoCollection<BsonDocument> Collection, string ContainerName, bool IsPrimary, int Skip, int Take, ReadModelInstanceVisibility Visibility);
 
     sealed record BulkBatch(
+        SinkTimeMode TimeMode,
         List<WriteModel<BsonDocument>> Operations,
         Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> Metadata,
         KeyValuePair<string, long>[] FlushedPendingDeletes,

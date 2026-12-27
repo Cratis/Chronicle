@@ -13,11 +13,14 @@ public class and_rows_are_reached_through_other_values_on_postgresql(PostgreSqlF
     static readonly PropertyPath _childId = "children.id";
 
     [Theory]
-    [InlineData(Summer)]
-    [InlineData(Winter)]
-    public async Task should_change_the_row_when_joining(string instant)
+    [InlineData(Summer, "Europe/Oslo", false)]
+    [InlineData(Winter, "Europe/Oslo", false)]
+    [InlineData(Summer, "Etc/UTC", false)]
+    [InlineData(Summer, "Europe/Oslo", true)]
+    [InlineData(Summer, "Etc/UTC", true)]
+    public async Task should_change_the_row_when_joining(string instant, string zone, bool legacyTable)
     {
-        await Arrange("Europe/Oslo");
+        await ArrangeTable(zone, legacyTable);
         await Apply(At(instant), 1, Set("joinId", "G"), AddChild("c1"));
 
         await Apply(At(instant), 2, Join("count", 5));
@@ -26,11 +29,14 @@ public class and_rows_are_reached_through_other_values_on_postgresql(PostgreSqlF
     }
 
     [Theory]
-    [InlineData(Summer)]
-    [InlineData(Winter)]
-    public async Task should_change_the_row_when_removing_a_child(string instant)
+    [InlineData(Summer, "Europe/Oslo", false)]
+    [InlineData(Winter, "Europe/Oslo", false)]
+    [InlineData(Summer, "Etc/UTC", false)]
+    [InlineData(Summer, "Europe/Oslo", true)]
+    [InlineData(Summer, "Etc/UTC", true)]
+    public async Task should_change_the_row_when_removing_a_child(string instant, string zone, bool legacyTable)
     {
-        await Arrange("Europe/Oslo");
+        await ArrangeTable(zone, legacyTable);
         await Apply(At(instant), 1, Set("joinId", "G"), AddChild("c1"));
 
         await Apply(At(instant), 2, RemoveChild("c1"));
@@ -69,5 +75,14 @@ public class and_rows_are_reached_through_other_values_on_postgresql(PostgreSqlF
         await _sink.PrepareInitialRun();
 
         (await Stored()).ShouldEqual(string.Empty);
+    }
+
+    async Task ArrangeTable(string zone, bool legacyTable)
+    {
+        await Arrange(zone);
+        if (legacyTable)
+        {
+            await CreateLegacyTable();
+        }
     }
 }
