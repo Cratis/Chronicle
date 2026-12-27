@@ -508,7 +508,7 @@ public partial class HandleEventsForObserver(
                         for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
                         {
                             // Asking for the address can take a while, so whether to stop is checked after it, also for the first slice.
-                            await FollowCollapsingProjection();
+                            await FollowCollapsingProjection(cancellationToken);
                             if (cancellationToken.IsCancellationRequested)
                             {
                                 if (!await FlushReplayReports()) return ClosedResult();
@@ -928,7 +928,7 @@ public partial class HandleEventsForObserver(
         var offset = 0;
         while (offset < page.Length)
         {
-            await FollowCollapsingProjection();
+            await FollowCollapsingProjection(delivery.Cancellation);
             if (delivery.Cancellation.IsCancellationRequested)
             {
                 return (await CancelPage(lastSuccessful), offset, lastSuccessful);
@@ -1224,6 +1224,7 @@ public partial class HandleEventsForObserver(
     /// <summary>
     /// Points the step at the activation that live delivery uses for a collapsing projection.
     /// </summary>
+    /// <param name="cancellationToken">The token that tells the step to stop. The observer is not asked once that has happened.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
@@ -1231,9 +1232,9 @@ public partial class HandleEventsForObserver(
     /// It also keeps the address it has when the observer has no subscription or does not answer, because not knowing about a newer
     /// address is no reason to stop, let alone to fail the partition.
     /// </remarks>
-    async Task FollowCollapsingProjection()
+    async Task FollowCollapsingProjection(CancellationToken cancellationToken)
     {
-        if (!_subscription.IsCollapsingProjection) return;
+        if (!_subscription.IsCollapsingProjection || cancellationToken.IsCancellationRequested) return;
         try
         {
             var subscription = await _observer.GetSubscription();
@@ -1295,7 +1296,7 @@ public partial class HandleEventsForObserver(
                 // A second attempt is a new call, and the address can have changed while the first one timed out.
                 if (retrying)
                 {
-                    await FollowCollapsingProjection();
+                    await FollowCollapsingProjection(cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
 

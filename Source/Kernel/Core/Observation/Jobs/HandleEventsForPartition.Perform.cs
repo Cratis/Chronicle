@@ -115,6 +115,7 @@ public partial class HandleEventsForPartition
     /// Points the step at the activation that live delivery uses for a collapsing projection.
     /// </summary>
     /// <param name="partition">The <see cref="Key">partition</see> the step handles.</param>
+    /// <param name="cancellationToken">The token that tells the step to stop. The observer is not asked once that has happened.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
@@ -122,9 +123,9 @@ public partial class HandleEventsForPartition
     /// It also keeps the address it has when the observer has no subscription or does not answer, because not knowing about a newer
     /// address is no reason to stop, let alone to fail the partition.
     /// </remarks>
-    async Task FollowCollapsingProjection(Key partition)
+    async Task FollowCollapsingProjection(Key partition, CancellationToken cancellationToken)
     {
-        if (!_isCollapsingProjection) return;
+        if (!_isCollapsingProjection || cancellationToken.IsCancellationRequested) return;
         try
         {
             var subscription = await _observer.GetSubscription();
@@ -240,7 +241,7 @@ public partial class HandleEventsForPartition
             for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
             {
                 // Asking for the address can take a while, so whether to stop is checked after it, also for the first slice.
-                await FollowCollapsingProjection(plan.State.Partition);
+                await FollowCollapsingProjection(plan.State.Partition, cancellationToken);
                 if (cancellationToken.IsCancellationRequested)
                 {
                     LogCancelled(progress.LastAttempted, plan.State.Partition);
@@ -335,7 +336,7 @@ public partial class HandleEventsForPartition
                 // A second attempt is a new call, and the address can have changed while the first one timed out.
                 if (retrying)
                 {
-                    await FollowCollapsingProjection(plan.State.Partition);
+                    await FollowCollapsingProjection(plan.State.Partition, cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
 
