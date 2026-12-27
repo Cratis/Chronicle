@@ -2223,7 +2223,7 @@ public partial class Sink(
         {
             foreach (var batch in pending.Where(batch => !batch.Completion.Task.IsCompleted))
             {
-                RecordBulkOutcome(batch, UnknownBatchOutcome(batch, exception));
+                RecordUnknownOutcome(batch, exception);
             }
         }
         return new(queued, pending);
@@ -2231,7 +2231,8 @@ public partial class Sink(
 
     async Task CompleteBulkBatch(BulkBatch batch)
     {
-        BulkOutcome outcome;
+        BulkOutcome? outcome = null;
+        Exception? error = null;
         try
         {
             await Task.WhenAll(batch.Predecessors).WaitAsync(_bulkCancellation.Token);
@@ -2239,12 +2240,20 @@ public partial class Sink(
         }
         catch (Exception exception)
         {
-            outcome = UnknownBatchOutcome(batch, exception);
+            error = exception;
         }
 
         try
         {
-            RecordBulkOutcome(batch, outcome);
+            if (outcome is not null)
+            {
+                RecordBulkOutcome(batch, outcome);
+            }
+            else
+            {
+                RecordUnknownOutcome(batch, error!);
+            }
+
             foreach (var pendingDelete in batch.FlushedPendingDeletes)
             {
                 // A newer mark belongs to a delete queued after this batch was detached.
@@ -2255,6 +2264,15 @@ public partial class Sink(
         {
             // The batch runs detached, so whoever awaits its completion must never be left waiting.
             batch.Completion.TrySetResult();
+        }
+    }
+
+    void RecordUnknownOutcome(BulkBatch batch, Exception error)
+    {
+        lock (_bulkLock)
+        {
+            // A shutdown deadline can record the outcome while the write still runs. Only the first one refuses events.
+            if (batch.Outcome is null) RecordBulkOutcome(batch, UnknownBatchOutcome(batch, error));
         }
     }
 
@@ -2271,6 +2289,9 @@ public partial class Sink(
             _unreportedBulkOutcomes.Add(batch, outcome);
             _bulkWindowHasFailedWrites |= outcome.Failures.Length > 0 || outcome.Error is not null;
             _inFlight.Remove(batch);
+
+            // The eviction below can drop the state of an instance that a later event has queued a write for.
+            _readsMustSettle |= outcome.Failures.Length > 0 && batch.Metadata.Values.Any(metadata => metadata.Event is not null);
             var failedPartitions = outcome.Failures.Select(failure => failure.EventSourceId).ToHashSet();
             var failedReadModels = batch.Metadata.Values
                 .Where(metadata => failedPartitions.Contains(metadata.EventSourceId))
@@ -2283,15 +2304,21 @@ public partial class Sink(
         }
     }
 
-    static BulkOutcome UnknownBatchOutcome(BulkBatch batch, Exception error)
+    BulkOutcome UnknownBatchOutcome(BulkBatch batch, Exception error)
     {
-        var failures = batch.Metadata.Values.GroupBy(metadata => metadata.EventSourceId)
-            .Select(partition => new FailedPartition(partition.Key, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
-            {
-                Reason = $"MongoDB bulk write outcome unknown ({error.GetType().Name})",
-                OutcomeUnknown = true
-            }).ToArray();
-        return new(failures, error);
+        lock (_bulkLock)
+        {
+            // Operations of an event that was refused before were never sent, and their failure is recorded already.
+            int[] sent = [.. batch.Metadata.Keys.Order().Where(index => !IsRefused(batch, index))];
+            var failures = sent.Select(index => batch.Metadata[index]).GroupBy(metadata => metadata.EventSourceId)
+                .Select(partition => new FailedPartition(partition.Key, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
+                {
+                    Reason = $"MongoDB bulk write outcome unknown ({error.GetType().Name})",
+                    OutcomeUnknown = true
+                }).ToArray();
+            RefuseDependents(batch, sent, _noOperations, failures);
+            return new(EarliestOfEachPartition(failures.Concat(FailuresOfOperations(batch)).Concat(batch.RefusedEvents)), error);
+        }
     }
 
     Exception? TakeBatchError(BulkBatch batch)
@@ -2367,8 +2394,12 @@ public partial class Sink(
     async Task<IEnumerable<FailedPartition>> WriteBatch(BulkBatch batch, CancellationToken cancellationToken)
     {
         var remainingIndexes = Enumerable.Range(0, batch.Operations.Count).ToList();
-        while (remainingIndexes.Count > 0)
+        while (true)
         {
+            // Checked before every send, as a rejection in an earlier batch or an earlier part of this one can refuse what follows.
+            remainingIndexes = WithoutRefused(batch, remainingIndexes);
+            if (remainingIndexes.Count == 0) break;
+
             var remaining = remainingIndexes.ConvertAll(index => batch.Operations[index]);
             try
             {
@@ -2401,14 +2432,15 @@ public partial class Sink(
                 }
 
                 var reasons = ReportBulkWriteErrors(ex, remainingIndexes, batch.Metadata);
-                AddFailedPartitions(remainingIndexes, batch.Metadata, batch.FailedPartitions, reasons, ex.WriteConcernError is not null);
+                FailOperations(batch, remainingIndexes, _noOperations, reasons, ex.WriteConcernError is not null);
                 break;
             }
         }
 
-        return batch.FailedPartitions
-            .Select(partition => new FailedPartition(partition.Key, partition.Value.RetryStart) { Reason = partition.Value.Reason, OutcomeUnknown = partition.Value.OutcomeUnknown })
-            .ToArray();
+        lock (_bulkLock)
+        {
+            return EarliestOfEachPartition(FailuresOfOperations(batch).Concat(batch.RefusedEvents));
+        }
     }
 
     /// <summary>
@@ -2451,10 +2483,10 @@ public partial class Sink(
         var failedOffset = exception.WriteErrors.Count > 0 ? exception.WriteErrors[0].Index : 0;
         if (failedOffset < 0 || failedOffset >= sentIndexes.Count) failedOffset = 0;
 
-        AddFailedPartitions(
-            sentIndexes.Skip(failedOffset),
-            batch.Metadata,
-            batch.FailedPartitions,
+        FailOperations(
+            batch,
+            [.. sentIndexes.Skip(failedOffset)],
+            _noOperations,
             new(new Dictionary<int, string>(), reason),
             exception.WriteConcernError is not null);
     }
@@ -2502,17 +2534,20 @@ public partial class Sink(
 
         if (!CanResumeAfter(exception, remaining))
         {
-            AddFailedPartitions(remainingIndexes, batch.Metadata, batch.FailedPartitions, reasons, exception.WriteConcernError is not null);
+            FailOperations(batch, remainingIndexes, _noOperations, reasons, exception.WriteConcernError is not null);
             return null;
         }
 
         var failedOffset = exception.WriteErrors[0].Index;
-        AddFailedPartitions([remainingIndexes[failedOffset]], batch.Metadata, batch.FailedPartitions, reasons);
+        List<int> unsent = [.. remainingIndexes.Skip(failedOffset + 1)];
+        FailOperations(batch, [remainingIndexes[failedOffset]], unsent, reasons);
 
         // The observer will replay a failed partition from its earliest failed sequence number.
         // Do not write any later changes for that partition ahead of the replayed change.
-        return remainingIndexes.Skip(failedOffset + 1)
+        // An event that is named is dropped as a whole by the next send instead.
+        return unsent
             .Where(index => !batch.Metadata.TryGetValue(index, out var metadata) ||
+                metadata.Event is not null ||
                 !batch.FailedPartitions.ContainsKey(metadata.EventSourceId))
             .ToList();
     }
@@ -2855,6 +2890,7 @@ public partial class Sink(
         IReadOnlySet<WriteModel<BsonDocument>> GuardedUpserts)
     {
         public Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
+        public List<FailedPartition> RefusedEvents { get; } = [];
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public BulkOutcome? Outcome { get; set; }
 
