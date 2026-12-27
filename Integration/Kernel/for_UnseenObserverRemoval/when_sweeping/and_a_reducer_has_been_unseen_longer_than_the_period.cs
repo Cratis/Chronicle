@@ -18,6 +18,7 @@ public class and_a_reducer_has_been_unseen_longer_than_the_period(context contex
         public given.Footprint Before = given.Footprint.None;
         public given.Footprint After = given.Footprint.None;
         public int RemovedBySweep;
+        public bool HasReducerDefinitionAfterSweep;
         public given.UnseenReadModel? ReadModelBefore;
         public given.UnseenReadModel? ReadModelAfter;
 
@@ -37,6 +38,7 @@ public class and_a_reducer_has_been_unseen_longer_than_the_period(context contex
 
             RemovedBySweep = await Sweeper.Sweep();
             After = await FootprintOf(ObserverId);
+            HasReducerDefinitionAfterSweep = await StoreStorage.Reducers.Has(ObserverId);
             ReadModelAfter = await ReadModel("source");
         }
     }
@@ -44,7 +46,8 @@ public class and_a_reducer_has_been_unseen_longer_than_the_period(context contex
     [Fact] void should_have_had_a_definition_and_a_state_before() => (Context.Before.HasDefinition && Context.Before.HasState).ShouldBeTrue();
     [Fact] void should_have_built_the_read_model_before() => Context.ReadModelBefore!.Count.ShouldEqual(3);
     [Fact] void should_remove_exactly_that_observer() => Context.RemovedBySweep.ShouldEqual(1);
-    [Fact] void should_remove_the_definition() => Context.After.HasDefinition.ShouldBeFalse();
+    [Fact] void should_keep_the_reducer_definition() => Context.HasReducerDefinitionAfterSweep.ShouldBeTrue();
+    [Fact] void should_remove_the_observer_definition() => Context.After.HasDefinition.ShouldBeFalse();
     [Fact] void should_remove_the_state() => Context.After.HasState.ShouldBeFalse();
     [Fact] void should_leave_no_failed_partitions() => Context.After.FailedPartitions.ShouldEqual(0);
     [Fact] void should_leave_no_jobs() => Context.After.Jobs.ShouldEqual(0);
