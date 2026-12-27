@@ -27,6 +27,9 @@ public partial class SinkCollections
     /// <summary>The collection this silo claimed and has neither put in place nor handed back.</summary>
     volatile BsonValue? _claimed;
 
+    /// <summary>The revert name, unique to a replay, of the replay whose rebuilt collection went away before it was in place.</summary>
+    volatile string? _lostReplay;
+
     enum ReadModelPlacement
     {
         InPlace = 0,
@@ -79,6 +82,12 @@ public partial class SinkCollections
 
     async Task PromoteReplayCollection(Chronicle.Storage.ReadModels.ReplayContext context)
     {
+        // The end of a replay is attempted more than once, and by then the read model from before it is back and nothing looks wrong.
+        if (_lostReplay == context.RevertContainerName.Value)
+        {
+            await FailLostReplay(context.RevertContainerName.Value);
+        }
+
         for (var attempt = 0; attempt < MaxPromotionAttempts; attempt++)
         {
             // A rename keeps the identity of a collection. Reading it before the claim makes it known even when another silo
@@ -121,10 +130,14 @@ public partial class SinkCollections
 
             if (await ReplayIsGone())
             {
+                if (await RebuiltCollectionIsLost(context.RevertContainerName.Value))
+                {
+                    await FailLostReplay(context.RevertContainerName.Value);
+                }
+
                 // Promoted by the other silo, or nothing was replayed. What this silo moved aside before is not the read model to go back to any more.
                 _unrestored = null;
                 _claimed = null;
-                await PutPreviousBackWhenNothingIsLive(context.RevertContainerName.Value);
                 return;
             }
 
@@ -138,14 +151,51 @@ public partial class SinkCollections
     }
 
     /// <summary>
+    /// Whether the rebuilt collection went away without becoming the read model, for a replay that is neither waiting nor claimed any more.
+    /// </summary>
+    /// <param name="revert">The exact name of the collection this replay moved aside.</param>
+    /// <returns>True when the replay has to be done again.</returns>
+    async Task<bool> RebuiltCollectionIsLost(string revert)
+    {
+        if (_claimed is { } own && !await IsPromoted(own))
+        {
+            return true;
+        }
+
+        return await IsOnlyPreviousLeft(revert);
+    }
+
+    async Task<bool> IsOnlyPreviousLeft(string revert)
+    {
+        var names = await ExistingAmong(_names.Primary, revert);
+        return !names.Contains(_names.Primary) && names.Contains(revert);
+    }
+
+    /// <summary>
+    /// Fails the end of a replay whose rebuilt collection is gone, after putting back what the replay moved aside. The read model
+    /// from before the replay lacks what happened since, so the observer must not continue after the replayed events.
+    /// </summary>
+    /// <param name="revert">The exact name of the collection this replay moved aside.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="SinkCollectionOperationRefused">Always, once the earlier read model is back.</exception>
+    async Task FailLostReplay(string revert)
+    {
+        _lostReplay = revert;
+        await PutPreviousBackWhenNothingIsLive(revert);
+        throw new SinkCollectionOperationRefused(
+            SinkCollectionOperation.Replay,
+            _names.Primary,
+            "the rebuilt collection is gone, so the replay has no result to put in place; start a new replay");
+    }
+
+    /// <summary>
     /// Puts back what this replay moved aside when the rebuilt collection is gone and nothing is live.
     /// </summary>
     /// <param name="revert">The exact name of the collection this replay moved aside.</param>
     /// <returns>Awaitable task.</returns>
     async Task PutPreviousBackWhenNothingIsLive(string revert)
     {
-        var names = await ExistingAmong(_names.Primary, revert);
-        if (names.Contains(_names.Primary) || !names.Contains(revert)) return;
+        if (!await IsOnlyPreviousLeft(revert)) return;
 
         try
         {
