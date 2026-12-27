@@ -54,7 +54,10 @@ public class EventStoreSubscriptionObserverSubscriber(
     /// </summary>
     readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), EventSequenceNumber> _notRegisteredThrough = [];
 
-    // Unlike a negative cache entry, a live definition can become invalid after a redaction at the same tail.
+    /// <summary>
+    /// The live registrations that name the source of this observer in another casing. Unlike an entry in
+    /// <see cref="_notRegisteredThrough"/>, one can become invalid after a redaction at the same tail, so the mutation epoch counts too.
+    /// </summary>
     readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), (EventSequenceNumber Tail, EventSequenceMutationEpoch Epoch, EventStoreSubscriptionDefinition Definition)> _otherCasingThrough = [];
 
     ObserverKey _key = ObserverKey.NotSet;
