@@ -9,7 +9,6 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Observation.Alerts;
-
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 using Cratis.Monads;
@@ -73,7 +72,7 @@ public class and_the_client_is_missing_at_handover : given.a_failing_partition_d
     public void should_record_the_first_skipped_position() => (Failure?.EffectiveRetryStart ?? EventSequenceNumber.Unavailable).ShouldEqual((EventSequenceNumber)8UL);
 
     [Fact]
-    public void should_explain_why_recovery_waits() => (Failure?.Deferral?.Reason ?? PartitionDeferralReason.None).ShouldEqual((PartitionDeferralReason)5);
+    public void should_explain_why_recovery_waits() => (Failure?.Deferral?.Reason ?? PartitionDeferralReason.None).ShouldEqual(PartitionDeferralReason.WaitingForClient);
 
     [Fact]
     public void should_not_advance_the_cursor_before_checking_the_skip() =>
