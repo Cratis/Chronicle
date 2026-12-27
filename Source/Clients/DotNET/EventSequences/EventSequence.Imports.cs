@@ -80,7 +80,10 @@ public partial class EventSequence
             EventStore = eventStoreName,
             Namespace = @namespace,
             ImportId = importId.Value
-        })).EnsureSuccess() ?? throw new ImportCouldNotBegin($"Import '{importId}' does not exist.");
+        })).EnsureSuccess();
+
+        // A response with no data has a default payload with an empty import ID.
+        if (progress is null || progress.ImportId == Guid.Empty) throw new ImportCouldNotBegin($"Import '{importId}' does not exist.");
         if (progress.EventSequenceId != eventSequenceId.Value)
             throw new ImportCouldNotBegin($"Import '{importId}' imports into event sequence '{progress.EventSequenceId}', not '{eventSequenceId}'.");
 

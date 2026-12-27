@@ -31,7 +31,7 @@ When someone's display name changes, rename the identity instead of changing the
 
 <ChronicleClientTabs snippet="concepts/correlation-identity-causation/renaming-an-identity" />
 
-Keep the existing subject when renaming so earlier events continue to resolve to the same identity.
+Keep the existing subject when renaming so earlier events continue to resolve to the same identity. If the kernel refuses the rename, the .NET client throws `CommandFailed` with the reason.
 
 ### Identity resolution on metadata reads
 
