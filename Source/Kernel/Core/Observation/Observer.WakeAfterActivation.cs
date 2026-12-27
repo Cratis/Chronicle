@@ -227,18 +227,11 @@ public partial class Observer
         _dormantGapInterrupted = true;
         _dormantRewindUnconfirmed = true;
         RewindCursorTo(_missedDeliveries.Values.Min()!);
-        var cursor = State.NextEventSequenceNumber;
         await WriteStateAsync();
         _dormantRewindUnconfirmed = false;
 
         // The cursor owns the range now; a job for the partition as well would deliver it twice.
-        // A failed partition is left out of a catch-up, so an event before its retry is not covered by the cursor.
-        foreach (var partition in _missedDeliveries.Where(_ => _.Value >= cursor).Select(_ => _.Key).ToArray())
-        {
-            if (TryGetDiscardBeforeRetry(partition, out _, out _)) continue;
-            _missedDeliveries.Remove(partition);
-            if (_discardNoticeFirsts.TryGetValue(partition, out var noticed) && noticed >= cursor) ForgetDiscardNotice(partition);
-        }
+        _missedDeliveries.Clear();
     }
 
     sealed record OwedWake(OwedWakeWork Work, bool WasHeldByClient);
