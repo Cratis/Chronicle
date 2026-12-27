@@ -168,7 +168,7 @@ Used as a step: `uses: Cratis/Workflows/.github/actions/<name>@<ref>`.
 | `yarn-cache` | The same for the Yarn cache, never `node_modules`: `working-directory`, `path`, `key-prefix`, `mode` |
 | `skip-if-already-ran` | Output `skip` when this workflow already passed for the commit: `events`, `sha`, `token`; also `previous-run-url` |
 | `pr-code-run-gate` | Fails a label or edit run unless the code run of the same head passed: `head-sha`, `workflow-file`, `code-marker`, `timeout-seconds`, `poll-seconds`, `token` |
-| `affected-cli` | Installs an exact Cratis CLI `version` for `cratis affected`; output `path` |
+| `affected-cli` | Installs an exact Cratis CLI `version` for `cratis affected`; needs `sdk-version`; output `path` |
 | `pulumi-guarded` | Runs one Pulumi command and withholds secret-bearing output: `command`, `stack-name`, `work-dir`, `args`, `output-file` |
 
 Both cache actions output `cache-hit`, `matched-key`, `key` and `mode`.

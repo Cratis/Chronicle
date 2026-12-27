@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -169,8 +170,8 @@ public partial class Observer
             if (!CanSettleCatchUpSkips() || !ReferenceEquals(round, _catchUpSkipRound)) return;
             if (starting)
             {
-                if (Failures.IsFailed(partition) || IsPartitionReplaying(partition) || IsHeldByNewerClaim(partition, ownershipEpoch)) return;
-                if (claimed) ReleaseCatchUpHold(partition);
+                if (Failures.IsFailed(partition) || IsPartitionReplaying(partition)) return;
+                if (claimed && !TryReleaseSkipCatchUp(partition, ownershipEpoch)) return;
             }
 
             if (PendingCatchUpSkip(round, partition, through, releasedOwnClaim: claimed) != from) continue;
@@ -181,7 +182,7 @@ public partial class Observer
             }
 
             // Use the same guarded failure-write path as missed-delivery repair.
-            await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, deferQuarantine: true);
+            await RecordPartitionFailure(partition, from, messages, stackTrace, FailureKind.Unknown, null, null, default, settlesCatchUpSkip: true);
 
             // A replay can call back through its subscriber. Its start must not hold the conclusion open.
             if (_pendingPartitionReplays.ContainsKey(partition))
@@ -191,6 +192,32 @@ public partial class Observer
 
             return;
         }
+    }
+
+    /// <summary>
+    /// Releases the hold and claim a settlement took for a catch-up that did not start.
+    /// </summary>
+    /// <param name="partition">The skipped partition.</param>
+    /// <param name="epoch">The epoch of the claim the settlement took.</param>
+    /// <returns>False if a newer catch-up claims the partition, which then keeps both.</returns>
+    bool TryReleaseSkipCatchUp(Key partition, ulong? epoch)
+    {
+        // The ledger has a newer claim before the write that saves it, so the state alone can not tell.
+        if (IsHeldByNewerClaim(partition, epoch) ||
+            (_shadowClaims.ClaimFor(partition) is { Holder: ClaimHolderKind.PartitionCatchUp } current && current.Epoch.Value > epoch))
+        {
+            return false;
+        }
+
+        ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
+
+        // A failed write leaves the claim in the state too, where a retried conclusion would take it for an owner.
+        State = State with
+        {
+            PartitionClaims = State.PartitionClaims?.Where(_ => _.Partition != partition || _.Holder != ClaimHolderKind.PartitionCatchUp).ToArray()
+        };
+        ReleaseCatchUpHold(partition);
+        return true;
     }
 
     async Task DeferSkippedPartition(
@@ -211,9 +238,56 @@ public partial class Observer
             null,
             default,
             false,
-            () => IsHeldByNewerClaim(partition, releasedEpoch)
+            pendingCatchUpSkip: () => IsHeldByNewerClaim(partition, releasedEpoch)
                 ? EventSequenceNumber.Unavailable
                 : PendingCatchUpSkip(round, partition, through, releasedOwnClaim));
+    }
+
+    /// <summary>
+    /// Remembers what is held of a partition's failure before a settlement changes it.
+    /// </summary>
+    /// <param name="partition">The skipped partition.</param>
+    /// <returns>Puts the failure back as it was, or removes one the settlement added.</returns>
+    Action RememberFailureBeforeSettlement(Key partition)
+    {
+        var count = State.FailedPartitionCount;
+        if (!Failures.TryGet(partition, out var failure))
+        {
+            return () =>
+            {
+                if (Failures.TryGet(partition, out var added)) _pendingRetryReminders.Remove(added.Id);
+                Failures.Remove(partition);
+                State = State with { FailedPartitionCount = count };
+                ChangeAlertState();
+            };
+        }
+
+        var attempts = failure.Attempts.ToArray();
+        var attemptsBeforeBudgetReset = failure.AttemptsBeforeBudgetReset;
+        var retryStart = failure.RetryStart;
+        var recoveryCursor = failure.RecoveryCursor;
+        var deferral = failure.Deferral;
+        var isQuarantined = failure.IsQuarantined;
+        var webhookDisposition = failure.WebhookDisposition;
+        var webhookRecoveryId = failure.WebhookRecoveryId;
+        return () =>
+        {
+            failure.Attempts = attempts;
+            failure.AttemptsBeforeBudgetReset = attemptsBeforeBudgetReset;
+            failure.RetryStart = retryStart;
+            failure.RecoveryCursor = recoveryCursor;
+            failure.Deferral = deferral;
+            failure.IsQuarantined = isQuarantined;
+            failure.WebhookDisposition = webhookDisposition;
+            failure.WebhookRecoveryId = webhookRecoveryId;
+            ChangeAlertState();
+        };
+    }
+
+    void ThrowIfSkippedPartitionRecoveryWasNotStored(Key partition, bool stored)
+    {
+        // An observer that lost its definition stops the conclusion itself; the new owner reads the events.
+        if (!stored && CanSettleCatchUpSkips()) throw new SkippedPartitionRecoveryNotStored(partition, _observerKey);
     }
 
     bool CanSettleCatchUpSkips() => IsObserverLive() && KeyOwnsDefinition && !_isFastForwarding && !IsObserverReplaying();

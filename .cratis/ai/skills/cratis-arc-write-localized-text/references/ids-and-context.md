@@ -23,7 +23,7 @@ Use `app.<feature>.<name>`:
 
 - Never reuse an ID for a different meaning. Add a new ID, and remove the old one when nothing uses it.
 - Changing the English wording keeps the ID. Rerun `cratis-l10n export` afterwards so translators receive the new text.
-- An authored failure sent by the server carries an ID too; clients that cannot resolve an ID show its fallback prose, so keep the ID unchanged once released.
+- Keep authored server failure IDs stable once released. If an ID does not resolve, the client uses the fallback for that failure type, which may be a generic message.
 
 ## Names that must not collide
 

@@ -18,18 +18,18 @@ license: MIT
 
 ## What this decides
 
-- **Identity.** Every fact belongs to one event-source instance: the history of one business identity. `for <identifier>` selects that instance explicitly. Decisions, `unique event` and protected reads work per instance. An `eventsource` declaration names the identity kind and can declare its identifier type. References say *stream* for an instance's history unless they say *declared stream*.
-- **Classification.** A declared `stream` is a named, optionally keyed partition of one source's facts, stored as stream type and stream id. It adds routing metadata that observers can filter on. It never changes which instance a fact belongs to and is not a consistency boundary in the model.
+- **Identity.** Every fact belongs to one event-source instance: the history of one business identity. `for <identifier>` selects it. Decisions, `unique event` and protected reads work per instance. An `eventsource` declaration names the identity kind and can declare its identifier type. References say *stream* for an instance's history unless they say *declared stream*.
+- **Classification.** A declared `stream` is a named, optionally keyed partition of one source's facts, stored as stream type and stream id. It adds routing metadata that observers can filter on. It never changes which instance a fact belongs to and is not a consistency boundary.
 - **Protection.** A rule holds only where the store decides it during the append: input-only rules in command validation, uniqueness in named constraints, state-dependent rules in protected reads. Anything else is stated intent.
 - **Evolution.** A stored fact's shape and stored name are a contract with every reader, including replay. Change it by adding a generation, pinning the old stored name or introducing a new event, never by editing it in place.
 
-Names here are illustrative. Model authoring uses the Screenplay DSL, not an application SDK. For host code, use the owning Chronicle skill.
+Names are illustrative. Model authoring uses the Screenplay DSL; for host code, use the owning Chronicle skill.
 
 ## How it behaves at run time
 
 - **One command, one append.** A command's productions commit together. One constraint violation rejects the whole command and none of its facts commit. Facts from an earlier reaction cascade stay.
 - **Evaluation order.** Authorization → property rules → required reads → derive/provide → `require` → routes → generated values → productions. Routes resolve eagerly, even for skipped conditional productions. A stream id that cannot be formatted rejects the command with no facts; see [stream-id rules](references/stream-id-rules.md).
-- **Constraint scope.** A constraint covers the whole event sequence of a namespace, not the declaring slice. A unique value belongs to the source that holds it. The holder may claim it again. A new value replaces the old one. An all-empty value claims nothing.
+- **Constraint scope.** A constraint covers the whole event sequence of a namespace, not the declaring slice. A unique value belongs to the source that holds it, which may claim it again. A new value replaces the old one. All-null values claim nothing (on Chronicle they release the previous claim); an empty string is a value.
 - **Constraint index.** The name keys the index. Renaming starts an empty index; a failed index update after append blocks governed appends until catch-up. Never put claimed values in a violation message.
 - **Protected reads.** A missing instance or refused key rejects before the decision. At commit a constraint rejection wins; otherwise an intervening fact of a handled type for that read key rejects with `Conflict` (`DecisionStateChanged`), even with no productions. See [consistency and concurrency](references/consistency-and-concurrency.md).
 - **Unprotected appends.** Chronicle applies optimistic concurrency to every append, narrowed by the routing metadata. It skips the first append into a scope unless the host turns on first-append checking or the append expects no matching event. A plain view read is never protection.

@@ -89,7 +89,7 @@ public class and_the_client_is_missing_at_handover : given.a_failing_partition_d
             return new ObserverAlertReceipt(report.LifecycleId, report.Revision, ObserverAlertReconciliation.Applied);
         });
         await ReportAlerts();
-        (snapshot is not null && !snapshot.FailedPartitions.Any(_ => _.Partition == Partition)).ShouldBeTrue();
+        (snapshot?.FailedPartitions.Any(_ => _.Partition == Partition)).ShouldEqual(false);
     }
 
     [Fact]
@@ -165,21 +165,18 @@ public class and_the_client_is_missing_at_handover : given.a_failing_partition_d
         (Failure?.EffectiveRetryStart ?? EventSequenceNumber.Unavailable).ShouldEqual((EventSequenceNumber)8UL);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task should_replace_the_wait_with_the_first_handler_failure(bool checkAttempts)
+    [Fact]
+    public async Task should_replace_the_wait_with_the_first_handler_failure()
     {
-        await Subscribe();
-        await _silo.TimerRegistry.FireAllAsync();
-        var request = _recoveries.Find(_ => _.FromSequenceNumber == 8UL);
-        if (request is not null)
-        {
-            await _observer.PartitionFailed(request.Key, 9UL, ["Handler failed"], string.Empty, FailureKind.Handling, request.EpisodeId, request.DeferralId);
-        }
+        await FailTheFirstRetry();
+        (Failure is { Deferral: null }).ShouldBeTrue();
+    }
 
-        if (checkAttempts) (Failure?.AttemptsInCurrentBudget ?? -1).ShouldEqual(1);
-        else (Failure is { Deferral: null }).ShouldBeTrue();
+    [Fact]
+    public async Task should_spend_one_attempt_on_the_first_handler_failure()
+    {
+        await FailTheFirstRetry();
+        (Failure?.AttemptsInCurrentBudget ?? -1).ShouldEqual(1);
     }
 
     [Fact]
@@ -197,6 +194,17 @@ public class and_the_client_is_missing_at_handover : given.a_failing_partition_d
         }
 
         _recoveries.Exists(_ => _.DeferralId is null && _.FromSequenceNumber == 8UL).ShouldBeTrue();
+    }
+
+    async Task FailTheFirstRetry()
+    {
+        await Subscribe();
+        await _silo.TimerRegistry.FireAllAsync();
+        var request = _recoveries.Find(_ => _.FromSequenceNumber == 8UL);
+        if (request is not null)
+        {
+            await _observer.PartitionFailed(request.Key, 9UL, ["Handler failed"], string.Empty, FailureKind.Handling, request.EpisodeId, request.DeferralId);
+        }
     }
 
     async Task ConcludeWithoutClient()

@@ -150,7 +150,7 @@ For in-process checks in a .NET host, read `references/<language>.md` for the pr
 - A draft accepted for discussion is not executable. Unanswered references can remain in a draft.
 - An unknown construct inside a slice surfaces only as Warning `PLAY0029` (the line is skipped), so a run without `--warnaserror` passes. Fix the spelling and confirm that the intended declaration exists.
 - A persona's unknown policy (`PLAY0167`) is an error during compilation and binding. Never read it as anonymous access.
-- An agent allowlist needs an explicit `agents` block. An empty block exposes nothing. A manifest exists only for a model that binds, but it proves neither target admission nor runtime authorization: exposure is not authorization.
+- An agent allowlist needs an explicit `agents` block. An empty block exposes nothing. `platform standard` only checks that the block declares `tokens personal`; it never adds operations (`PLAY1260`–`PLAY1262`). A manifest exists only for a model that binds, but it proves neither target admission nor runtime authorization: exposure is not authorization.
 - Use a model note for a question the acceptance gate must detect. A source comment is invisible to `--open-questions`.
 - If the model must change under review, identify its root and revision first. Re-read stale state rather than replaying a failed edit.
 - Render or hand off only after the owner accepts, never on a self-check.

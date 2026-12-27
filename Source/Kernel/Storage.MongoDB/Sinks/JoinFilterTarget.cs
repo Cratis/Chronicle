@@ -58,7 +58,7 @@ internal record JoinFilterTarget(string Property, BsonValue Value)
             // matches nothing, which is exactly what this filter did before the conversion was introduced;
             // throwing instead would fail the write and freeze the partition permanently.
             notConvertible();
-            return value.ToBsonValue();
+            return value.ToBsonValue(converter.TimeOfDayFormat);
         }
     }
 

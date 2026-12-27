@@ -507,8 +507,9 @@ public partial class HandleEventsForObserver(
                         var slices = await SlicesOf(partitionEvents);
                         for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
                         {
-                            // The first slice was checked with the partition above; later ones are checked like later partitions.
-                            if (sliceIndex > 0 && cancellationToken.IsCancellationRequested)
+                            // Asking for the address can take a while, so whether to stop is checked after it, also for the first slice.
+                            await FollowCollapsingProjection(cancellationToken);
+                            if (cancellationToken.IsCancellationRequested)
                             {
                                 if (!await FlushReplayReports()) return ClosedResult();
                                 LogCancelled(lastSuccessfullyHandledEventSequenceNumber);
@@ -670,7 +671,13 @@ public partial class HandleEventsForObserver(
     /// <exception cref="ObserverFlushFailed">A previous flush failed and the failure is still retained.</exception>
     bool RecordHandled(EventSequenceNumber lastHandled)
     {
-        _lastHandled = lastHandled;
+        // The partitions of a page settle one after the other, and one that settles later can have handled less. Everything
+        // up to the highest position is already handled or recorded as failed, so progress never moves back.
+        if (!_subscription.DeliversPartitionPages || !_lastHandled.IsActualValue || lastHandled > _lastHandled)
+        {
+            _lastHandled = lastHandled;
+        }
+
         if (_durableCheckpoints.Report(CheckpointAfterEveryBatch))
         {
             return true;
@@ -945,6 +952,7 @@ public partial class HandleEventsForObserver(
         var offset = 0;
         while (offset < page.Length)
         {
+            await FollowCollapsingProjection(delivery.Cancellation);
             if (delivery.Cancellation.IsCancellationRequested)
             {
                 return (await CancelPage(lastSuccessful), offset, lastSuccessful);
@@ -1281,6 +1289,34 @@ public partial class HandleEventsForObserver(
             string.Empty));
     }
 
+    /// <summary>
+    /// Points the step at the activation that live delivery uses for a collapsing projection.
+    /// </summary>
+    /// <param name="cancellationToken">The token that tells the step to stop. The observer is not asked once that has happened.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
+    /// while the step is running. Only the address is taken: the step keeps the event types, filters and subscriber it started with.
+    /// It also keeps the address it has when the observer has no subscription or does not answer, because not knowing about a newer
+    /// address is no reason to stop, let alone to fail the partition.
+    /// </remarks>
+    async Task FollowCollapsingProjection(CancellationToken cancellationToken)
+    {
+        if (!_subscription.IsCollapsingProjection || cancellationToken.IsCancellationRequested) return;
+        try
+        {
+            var subscription = await _observer.GetSubscription();
+            if (subscription.IsSubscribed && subscription.IsCollapsingProjection)
+            {
+                _subscription = _subscription with { SiloAddress = subscription.SiloAddress };
+            }
+        }
+        catch (Exception error)
+        {
+            logger.KeepingAddressOfCollapsingProjection(error);
+        }
+    }
+
     async Task DrainAbandonedDeliveriesBeforeHandling(ObserverKey observerKey, CancellationToken cancellationToken)
     {
         _abandonedDeliveryHold = _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
@@ -1314,14 +1350,34 @@ public partial class HandleEventsForObserver(
         }
     }
 
-    Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken) =>
-        _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
-            ? TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared)
-            : TransientTimeouts.RetryOnceOnTimeout(
-                () => TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared),
-                TransientRetryDelay,
-                timeout => logger.RetryingAfterTimeout(partition, TransientTimeouts.ShortMessageFor(timeout)),
-                cancellationToken);
+    async Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), OneOf.Types.None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken)
+    {
+        if (_subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient)))
+        {
+            return await TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared);
+        }
+
+        var retrying = false;
+        return await TransientTimeouts.RetryOnceOnTimeout(
+            async () =>
+            {
+                // A second attempt is a new call, and the address can have changed while the first one timed out.
+                if (retrying)
+                {
+                    await FollowCollapsingProjection(cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                return await TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared);
+            },
+            TransientRetryDelay,
+            timeout =>
+            {
+                retrying = true;
+                logger.RetryingAfterTimeout(partition, TransientTimeouts.ShortMessageFor(timeout));
+            },
+            cancellationToken);
+    }
 
     ObserverSubscriberContext CreateSubscriberContext(object? metadata, TimeSpan timeout, bool page) =>
         new ObserverSubscriberContext(metadata)

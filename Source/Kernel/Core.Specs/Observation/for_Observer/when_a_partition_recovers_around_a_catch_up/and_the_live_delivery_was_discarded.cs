@@ -19,10 +19,7 @@ public class and_the_live_delivery_was_discarded : given.a_failing_partition_dur
 
     Task Because() => _observer.LiveDeliveriesDiscarded([new((Key)Partition, 9UL, 9UL)]);
 
-    [Fact] void should_leave_the_event_owned_by_one_catch_up()
-    {
-        var catchUp = Assert.Single(_partitionCatchUps);
-        catchUp.Key.ShouldEqual((Key)Partition);
-        catchUp.FromSequenceNumber.ShouldEqual((EventSequenceNumber)8UL);
-    }
+    [Fact] void should_have_one_catch_up() => _partitionCatchUps.Count.ShouldEqual(1);
+    [Fact] void should_catch_up_the_skipped_partition() => _partitionCatchUps.Select(_ => _.Key).ShouldContainOnly((Key)Partition);
+    [Fact] void should_catch_up_from_the_first_skipped_position() => _partitionCatchUps.Select(_ => _.FromSequenceNumber).ShouldContainOnly((EventSequenceNumber)8UL);
 }

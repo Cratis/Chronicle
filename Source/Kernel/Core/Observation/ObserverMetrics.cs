@@ -25,6 +25,7 @@ internal sealed class ObserverMetrics(MetricSet metrics) : IDisposable
     MetricInstrument<int, CounterMetricRecorder<int>>? _failed;
     MetricInstrument<int, CounterMetricRecorder<int>>? _retryAttempt;
     MetricInstrument<int, CounterMetricRecorder<int>>? _partitionQuarantined;
+    MetricInstrument<int, CounterMetricRecorder<int>>? _firstPositions;
     MetricInstrument<int, CounterMetricRecorder<int>>? _quarantineCleared;
     MetricInstrument<int, CounterMetricRecorder<int>>? _observerQuarantined;
     MetricInstrument<int, CounterMetricRecorder<int>>? _skipped;
@@ -54,6 +55,9 @@ internal sealed class ObserverMetrics(MetricSet metrics) : IDisposable
 
     internal void LegacyPartitionRetryAttempt() =>
         (_retryAttempt ??= metrics.PartitionRetryAttempts()).Record(1);
+
+    internal void FirstPositioned() =>
+        (_firstPositions ??= metrics.Counter<int>(WellKnownMetricNames.ObserverFirstPositions, WellKnownMetricNames.ObserverFirstPositionsUnit, "Number of client observers initially positioned on a sequence with existing events")).Record(1);
 
     internal void PartitionQuarantined() =>
         (_partitionQuarantined ??= metrics.Counter<int>(WellKnownMetricNames.ObserverPartitionsQuarantined, WellKnownMetricNames.ObserverPartitionsQuarantinedUnit, "Number of partitions per observer that ran out of retry attempts and were quarantined. Does not count the observer itself being quarantined, see cratis.chronicle.observer.quarantines")).Record(1);

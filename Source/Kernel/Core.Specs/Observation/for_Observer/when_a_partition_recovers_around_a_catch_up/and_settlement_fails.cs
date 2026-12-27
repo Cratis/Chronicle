@@ -16,7 +16,31 @@ public class and_settlement_fails : given.a_failing_partition_during_a_catch_up_
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task should_record_one_failure(bool lookupFails)
+    {
+        await ConcludeWithoutSettling(lookupFails);
+        _failedPartitionsStorage.State.Partitions.Count().ShouldEqual(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_record_the_failure_for_the_skipped_partition(bool lookupFails)
+    {
+        await ConcludeWithoutSettling(lookupFails);
+        _failedPartitionsStorage.State.Partitions.Select(_ => _.Partition).ShouldContainOnly((Key)Partition);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task should_leave_recovery_at_the_first_unsettled_event(bool lookupFails)
+    {
+        await ConcludeWithoutSettling(lookupFails);
+        _failedPartitionsStorage.State.Partitions.Select(_ => _.EffectiveRetryStart).ShouldContainOnly((EventSequenceNumber)8UL);
+    }
+
+    async Task ConcludeWithoutSettling(bool lookupFails)
     {
         await StartWalk();
         await RetrySucceeds();
@@ -34,9 +58,5 @@ public class and_settlement_fails : given.a_failing_partition_during_a_catch_up_
         }
 
         await ConcludeWalk();
-
-        var failure = Assert.Single(_failedPartitionsStorage.State.Partitions);
-        failure.Partition.ShouldEqual((Key)Partition);
-        failure.EffectiveRetryStart.ShouldEqual((EventSequenceNumber)8UL);
     }
 }

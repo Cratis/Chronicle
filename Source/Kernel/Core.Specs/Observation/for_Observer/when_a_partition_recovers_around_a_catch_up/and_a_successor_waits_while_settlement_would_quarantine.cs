@@ -33,9 +33,9 @@ public class and_a_successor_waits_while_settlement_would_quarantine : given.a_f
             _partitionStartEntered.TrySetResult();
             return _partitionStart.Task;
         });
+
+        // Every job lookup ends in GetJobs. Stubbing the extension methods too would call it here and use up the successor's lookup.
         _jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(_ => LookupJobs());
-        _jobsManager.GetOutstandingJobs().Returns(_ => LookupJobs());
-        _jobsManager.GetUnfinishedJobs().Returns(_ => JobsAfterSuccessor());
     }
 
     async Task Because()
@@ -77,9 +77,9 @@ public class and_a_successor_waits_while_settlement_would_quarantine : given.a_f
         ? Task.FromResult<IImmutableList<JobState>>(ImmutableList<JobState>.Empty)
         : JobsAfterSuccessor();
 
-    // Quarantine's job cleanup cannot finish until the successor has left its acquisition.
     async Task<IImmutableList<JobState>> JobsAfterSuccessor()
     {
+        // Quarantine's job cleanup cannot finish until the successor has left its acquisition.
         await _successorFinished.Task.WaitAsync(_timeout, TimeProvider.System);
         return ImmutableList<JobState>.Empty;
     }

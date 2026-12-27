@@ -363,7 +363,7 @@ public partial class Observer
         RecordedHandlingState();
     }
 
-    async Task HandleLiveRun(Key partition, IEnumerable<AppendedEvent> events, LiveHandoff? handoff)
+    async Task HandleLiveRun(Key partition, IEnumerable<AppendedEvent> events, LiveHandoff? handoff, PageSettlement? page = null)
     {
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         if (!events.Any())
@@ -375,6 +375,7 @@ public partial class Observer
         {
             var remembered = RememberHeldBackDeliveries(partition, events);
             NoteHeldBackEvents(partition, events);
+            if (page is not null && RefusedEventsHaveOwner(partition, events)) SettlePagePartition(page, partition);
 
             // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
             if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
@@ -392,11 +393,14 @@ public partial class Observer
 
         try
         {
-            await HandleEventsForPartition(partition, events, span?.Activity, handoff);
+            await HandleEventsForPartition(partition, events, span?.Activity, handoff, page);
         }
         catch (Exception ex)
         {
             span?.Activity?.RecordFailure(ex);
+
+            // The repair below can write and start jobs, so it has to see the position the page is left at.
+            if (page is not null) LowerCursorToPendingPageEvent();
             throw;
         }
         finally
@@ -405,7 +409,7 @@ public partial class Observer
         }
     }
 
-    async Task HandleEventsForPartition(Key partition, IEnumerable<AppendedEvent> events, Activity? activity, LiveHandoff? handoff)
+    async Task HandleEventsForPartition(Key partition, IEnumerable<AppendedEvent> events, Activity? activity, LiveHandoff? handoff, PageSettlement? page)
     {
         var preparationContext = ContextForRunPreparation();
         if (handoff is not null)
@@ -422,6 +426,7 @@ public partial class Observer
         // path never applies to it.
         if (!prepared.IsApplicable)
         {
+            SettlePagePartition(page, partition);
             RecordInapplicableRun(partition, observedTailEventSequenceNumber);
             await WriteProgressStateDebounced();
             return;
@@ -436,13 +441,40 @@ public partial class Observer
         var exceptionStackTrace = string.Empty;
         var tailEventSequenceNumber = preparationContext.NextEventSequenceNumber;
 
+        if (handoff is null && await RepairDiscardedDeliveries(partition, events, tailEventSequenceNumber))
+        {
+            if (HasStoredOwner(partition)) SettlePagePartition(page, partition);
+            return;
+        }
+
         var eventsToHandle = prepared.EventsToHandle;
-        if (handoff is null && await RepairDiscardedDeliveries(partition, events, tailEventSequenceNumber)) return;
+        var rangeSubscription = _subscription;
+        var rangeRun = _partitionProgressRun;
+        var rangeInvalidations = _partitionProgressInvalidations;
+        if (eventsToHandle.Length > 0 && _partitionReadRanges.ContainsKey(partition))
+        {
+            eventsToHandle = eventsToHandle.Where(@event =>
+            {
+                if (!WasDeliveredByPartitionJob(partition, @event)) return true;
+                Skips.Delivered(partition, @event.Context.SequenceNumber);
+                return false;
+            }).ToArray();
+            if (eventsToHandle.Length == 0)
+            {
+                SettlePagePartition(page, partition);
+                if (await AdvanceThroughPartitionResults(partition, prepared.EventsToHandle[^1].Context.SequenceNumber)) await WriteProgressStateDebounced();
+                return;
+            }
+        }
         var configuration = await configurationProvider.GetFor(_observerKeyText).WaitAsync(handoff?.Deadline ?? CancellationToken.None);
         if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
+
+        // A catch-up that already held the partition can have read past these events, so only one started for them owns them.
+        var wasHeldByCatchUp = IsHeldByCatchUp(partition);
         if (ExceedsLiveBudget(configuration, eventsToHandle.Length) &&
             (handoff is not null || await HandOverLargeLiveBatchToCatchUp(partition, eventsToHandle)))
         {
+            if (!wasHeldByCatchUp && HasStoredOwner(partition)) SettlePagePartition(page, partition);
             return;
         }
 
@@ -472,7 +504,7 @@ public partial class Observer
             {
                 try
                 {
-                    var firstEvent = eventsToHandle[0];
+                    var firstEvent = prepared.EventsToHandle[0];
                     tailEventSequenceNumber = firstEvent.Context.SequenceNumber;
                     var decryptedEvents = await DecryptEvents(eventsToHandle);
                     if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
@@ -484,6 +516,14 @@ public partial class Observer
                     ObserverSubscriberResult result;
                     while (true)
                     {
+                        if (eventsToHandle.Length != prepared.EventsToHandle.Length &&
+                            (!IsPartitionProgressRun(rangeSubscription, rangeRun) || rangeInvalidations != _partitionProgressInvalidations))
+                        {
+                            eventsToHandle = prepared.EventsToHandle;
+                            decryptedEvents = await DecryptEvents(eventsToHandle);
+                            if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
+                        }
+
                         var target = subscriberSelector.Select(_subscription, partition);
 
                         // A webhook partition has one non-interleavable activation across live delivery and jobs,
@@ -494,6 +534,7 @@ public partial class Observer
                         var key = _subscription.GetSubscriberKeyFor(partition, siloAddress);
 
                         if (_prefetchedPartitions.Remove(partition, out var prefetched) &&
+                            eventsToHandle.All(@event => prefetched.Events.Any(_ => _.Context.SequenceNumber == @event.Context.SequenceNumber)) &&
                             !(prefetched.Failure is null && prefetched.Result!.State == ObserverSubscriberState.Disconnected && target.ConnectedClient is not null && _subscription.Targets.Count > 1))
                         {
                             // The page this partition belongs to has already been delivered; this is its settlement.
@@ -539,7 +580,7 @@ public partial class Observer
                     if (result.State == ObserverSubscriberState.Deferred)
                     {
                         if (handoff is not null) HoldLaterLiveRuns(handoff);
-                        await PartitionDeferred(partition, result.Deferral!);
+                        await RecordPartitionDeferral(partition, result.Deferral!, null, null, default, false, page);
                         if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
                         stateChanged = true;
                     }
@@ -568,10 +609,14 @@ public partial class Observer
                     {
                         // The batch is not advanced, so whatever subscription takes over catches up from the same position.
                         if (handoff is not null) return;
+                        SettleHandledPageEvents(page, partition, eventsToHandle, result);
+                        LowerCursorToPendingPageEvent();
                         if (_resumingFromDormancy) LeaveDepartedClientWhileWaking();
                         else await PromoteSupersededRegistrationOrUnsubscribe();
                         stateChanged = true;
                     }
+
+                    if (result.State == ObserverSubscriberState.Ok) SettleHandledPageEvents(page, partition, eventsToHandle, result);
 
                     if (numEventsSuccessfullyHandled > 0)
                     {
@@ -593,6 +638,10 @@ public partial class Observer
                         };
 
                         CompleteHeldBackDelivery(partition, result.LastSuccessfulObservation);
+
+                        // The handoff read everything from its start, so it also delivered what was held back in that range.
+                        // An ordinary live delivery says nothing about an earlier event that was skipped.
+                        if (handoff is not null) Skips.HandedOver(partition, handoff.Start, result.LastSuccessfulObservation);
                         var handledEvents = decryptedEvents.Where(_ => _.Context.SequenceNumber <= result.LastSuccessfulObservation);
                         handledCountsPerEventType = handledEvents.CountByEventType();
                         State = WithIncrementedRunningTotals(State, handledCountsPerEventType);
@@ -640,19 +689,28 @@ public partial class Observer
                 logger.ObserverFailedForUnknownReasonsAfterHandlingEvents(ex);
             }
 
-            Task RecordHandlingOutcome()
+            async Task RecordHandlingOutcome()
             {
                 if (!failed)
                 {
                     _metrics?.SuccessfulObservation(replay: false);
-                    return Task.CompletedTask;
+                    return;
                 }
 
                 if (handoff is not null) HoldLaterLiveRuns(handoff);
                 if (failureException is not null) activity?.RecordFailure(failureException);
                 else activity?.RecordFailure(FailureKindCode(failureKind));
-                return RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, new PartitionFailureContext(failurePolicy, deliveryFence) { WebhookGone = webhookGone });
+                if (await RecordPartitionFailure(partition, tailEventSequenceNumber, exceptionMessages, exceptionStackTrace, failureKind, null, null, new PartitionFailureContext(failurePolicy, deliveryFence) { WebhookGone = webhookGone }) &&
+                    HasStoredOwner(partition))
+                {
+                    SettlePagePartition(page, partition);
+                }
             }
+        }
+        else if (eventsToHandle.Length == 0 || HasStoredOwner(partition))
+        {
+            // Nothing was left to deliver, or the delivery is still fenced and the failure recorded for it owns the events.
+            SettlePagePartition(page, partition);
         }
     }
 
@@ -725,22 +783,28 @@ public partial class Observer
 
     void HandleNewLastHandledEvent(EventSequenceNumber lastHandledEvent)
     {
+        if (!RecordLastHandledEvent(lastHandledEvent)) return;
+        if (State.NextEventSequenceNumber <= lastHandledEvent)
+        {
+            State = State with { NextEventSequenceNumber = lastHandledEvent.Next() };
+            RecordedHandlingState();
+        }
+    }
+
+    bool RecordLastHandledEvent(EventSequenceNumber lastHandledEvent)
+    {
         if (!lastHandledEvent.IsActualValue)
         {
             logger.LastHandledEventIsNotActualValue();
-            return;
+            return false;
         }
 
         var advancesLastHandled = State.LastHandledEventSequenceNumber == EventSequenceNumber.Unavailable ||
                                   State.LastHandledEventSequenceNumber < lastHandledEvent;
         var newLastHandledEvent = advancesLastHandled ? lastHandledEvent : State.LastHandledEventSequenceNumber;
-        var nextEventSequenceNumber = State.NextEventSequenceNumber <= lastHandledEvent ? lastHandledEvent.Next() : State.NextEventSequenceNumber;
-        State = State with
-        {
-            LastHandledEventSequenceNumber = newLastHandledEvent,
-            NextEventSequenceNumber = nextEventSequenceNumber
-        };
+        State = State with { LastHandledEventSequenceNumber = newLastHandledEvent };
         RecordedHandlingState();
+        return true;
     }
 
     /// <summary>

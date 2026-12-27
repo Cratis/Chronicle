@@ -5,7 +5,7 @@ Use the kernel's own Workbench by default; no application package is needed to o
 
 ## Start a local listener
 
-In an ASP.NET Core web project, reference `Cratis.Chronicle.Workbench`. For a standalone host, also reference `Cratis.Chronicle.Connections` and supply `Cratis:Chronicle:ConnectionString` through trusted configuration. Names in examples are illustrative.
+In an ASP.NET Core web project, reference `Cratis.Chronicle.Workbench`. The listener uses the `IServices` that `AddCratisChronicleConnection` (`Cratis.Chronicle.Connections`) registers; the regular Chronicle client registration does not provide it, so call `AddCratisChronicleConnection` in every host and supply `Cratis:Chronicle:ConnectionString` through trusted configuration. Names in examples are illustrative.
 
 ```csharp
 using System;
@@ -22,7 +22,7 @@ builder.UseCratisChronicleWorkbench(options => options.Address = "localhost");
 await builder.Build().RunAsync();
 ```
 
-If the application already registers Chronicle connection services, reuse them; add only the Workbench registration. Open `http://localhost:9876/` and verify that the expected store and namespace load. The listener starts in the background: a running application does not prove that the listener bound successfully. Check the host logs for a bind failure if the UI is unreachable; check the host's Chronicle connection if assets load but data does not.
+If the application already calls `AddCratisChronicleConnection`, reuse it; add only the Workbench registration. Open `http://localhost:9876/` and verify that the expected store and namespace load. The listener starts in the background: a running application does not prove that the listener bound successfully. Check the host logs for a bind failure if the UI is unreachable; check the host's Chronicle connection if assets load but data does not.
 
 ## Listener options
 

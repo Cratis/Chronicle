@@ -63,10 +63,10 @@ In a command body, `approve by <word>` with `optional`, `identifier`, `generated
 | --- | --- |
 | `reads Desk` | Looks the view up by the command's identifier (requires the `command reads protected` preamble). |
 | `reads Desk by deskId` | Looks it up by a named command property. |
-| `reads Account as source by sourceId` | Aliased read. Every read of the same view needs an alias once there are two. |
+| `reads Account as source by sourceId` | Aliased read. Every read of the same view needs an alias once there are two. The alias starts with a lowercase letter or an underscore; otherwise the line is refused with `PLAY0175`. |
 | `reads ResourceMonth as totals` followed by an indented `by` block of `part = source` lines | Composite key: every key part mapped once from a required scalar command property. |
 
-Refer to the state as `<alias>.<property>` or, for an unaliased read, `<ReadModel>.<property>`, in `require` conditions and in production mappings. A `produces when` condition cannot use it; it tests only command properties, literals, enum members and clock operands.
+Refer to the state as `<alias>.<property>` or, for an unaliased read, `<ReadModel>.<property>`, in `require` conditions and in production mappings. A `produces when` condition cannot use it; it tests only command properties (also [whether an optional one was supplied](#record-a-fact-only-when-an-optional-input-was-supplied)), literals, enum members and clock operands. The Cratis target refuses an enum operand there (`STAGE-ESM-006`, with a message about destinations and mappings) but accepts one in `require`. When each member records a different fact, use a command per outcome, such as `CloseDealAsWon` and `CloseDealAsLost`.
 
 Declare the application-root `command reads protected` preamble whenever a command decides from a read. With it, the decision is guarded against the view changing between the read and the append, a missing instance rejects with `<ReadModel> does not exist.`, and read paths may feed event mappings. Without it, a read-fed decision is authoring intent only and executable binding refuses it.
 
@@ -74,10 +74,12 @@ A view a command reads has exactly one admitted shape, because the guard watches
 
 - Every instance is routed by event-source identity: the view has one `key` property filled from `$eventSourceId`, and no `from` or `remove with` carries a payload `key`.
 - The command looks it up by one required, non-generated scalar command property of type `String`, `Uuid` or a non-enum concept backed by either. Its type must match the view's key. An unsupported or incompatible key is refused with `PLAY0781`. The message names the refusal reason keyword and states the documented fix next to it, so read the message before looking up the reason table.
+- For the Cratis target its key property is named `id`. Any other name compiles and passes `screenplay specs`, but Stage refuses the command (`STAGE-ESM-044`) because Chronicle finds a decision view's key only under that name. Rename the key with every query argument, specification and sample row that uses it, or give the decision its own view keyed `id`.
+- A screen that also needs joined or nested data gets a second read model over the same events. Keep the decision view plain, and point the query at the second one.
 - It handles a finite, non-empty set of events, each named in an explicit `from <Event>`.
-- It declares removal: `remove with <Event>`.
+- It declares removal: `remove with <Event>`. If nobody has said the thing can be removed, that is a question for the owner; do not invent a delete command to satisfy the check.
 
-Never key such a view by a payload property (`from <Event> key <property>`), not even when the payload value happens to equal the identity the command addresses. A payload key, a join, a reducer with a `from` filter or more than one builder, `children`, `every`/`all`, a composite, generated, optional or collection key, a named source or stream outside a stream read (below), a singleton view or a missing `remove with` is refused (`PLAY0781`, error, with the reason). There is no advisory or unguarded fallback. When the rule needs facts from another history, do not bend the view. Move the decision to the history that owns the state, give each scarce thing its own identity and claim it with a uniqueness constraint, or accept and compensate with the business's agreement. The `cratis-screenplay-streams-and-consistency` (profile `cratis/screenplay`) skill owns the refusal reasons and these alternatives.
+Never key such a view by a payload property (`from <Event> key <property>`), not even when the payload value happens to equal the identity the command addresses. A payload key, a join, a reducer with a `from` filter or more than one builder, `children`, `every`/`all`, a composite, generated, optional or collection key, a named source or stream outside a stream read (below), a singleton view or a missing `remove with` is refused (`PLAY0781`, error, with the reason). There is no advisory or unguarded fallback. When the rule needs facts from another history, do not bend the view. Record a fact on the source that owns the count and build the view from it (one command can produce a fact on each source with `for`; see "Limit a count across event sources" in `cratis-screenplay-streams-and-consistency`, `references/consistency-and-concurrency.md`), move the decision to the history that owns the state, give each scarce thing its own identity and claim it with a uniqueness constraint, or accept and compensate with the business's agreement. The `cratis-screenplay-streams-and-consistency` (profile `cratis/screenplay`) skill owns the refusal reasons and these alternatives.
 
 For state that exists only so that commands can decide, declare the read model `passive` on its own line inside the declaration.
 
@@ -153,9 +155,9 @@ validate
 
 - Comparisons: `==`, `!=`, `>`, `>=`, `<`, `<=`, `contains`, `starts with`.
 - Combine with `and`, `or` and parentheses; `and` binds tighter than `or`.
-- Operands: properties, literals, enum members and clock operands. A read path (`<alias>.<property>`) is admitted in two places only:
+- Operands: required properties, literals, enum members and clock operands. An optional property is admitted only in the `null` test of `produces when` [below](#record-a-fact-only-when-an-optional-input-was-supplied). A read path (`<alias>.<property>`) is admitted in two places only:
   - A command `require` under `command reads protected`, on either side of a comparison of numbers, text, enum members or booleans, or of `==`/`!=` between required scalar Uuid values (two concepts must be the same concept; a bare `Uuid` matches any Uuid concept). A `Date` or `DateTime` read path is refused, also against a clock operand; compare dates through command properties.
-  - A policy `require` through the policy's own `reads`, on the left only, compared with a constant or an enum member. `$identity.id` is admitted only on the right of `==` or `!=`, against a required text property that is not an enum.
+  - A policy `require` through the policy's own `reads`, on the left only, compared with a constant or an enum member. `$identity.id` and `$identity.userName` (ESM v87) are admitted only on the right of `==` or `!=`, against a required text property that is not an enum.
 
   A read path in `produces when` or a reaction `where` does not bind. `$env.<Name>` is also accepted, but a condition that uses it is authoring intent only and is refused at executable binding.
 
@@ -175,7 +177,7 @@ validate
 
 Pin both sides of the boundary: with `given clock "2026-03-10T12:00:00Z"` and `minimumNotice = 30`, `startsAt` at 12:30:00Z passes and 12:29:59Z is refused. A runtime without support refuses the whole document.
 
-Clock operands are admitted in command `require` conditions, `produces when`, and as the right operand of a property rule on a `Date` or `DateTime` property. They are read in the command's calendar:
+Clock operands are admitted in command `require` conditions, `produces when`, and as the right operand of a property rule on a `Date` or `DateTime` property, never with a [`Time`](concepts-and-generated-values.md#time-of-day). They are read in the command's calendar:
 
 - `calendar "<IANA id>"` fixes the zone for this command.
 - `calendar from $context.<member>` reads a member of the application `context` block .
@@ -213,11 +215,31 @@ produces event PermitExtended
   until Date = until
 ```
 
+### Record a fact only when an optional input was supplied
+
+From ESM v88 (the target must admit v88), `produces when` can compare an optional command property with `null`. Use it instead of making the input required or inventing an empty value:
+
+```play excerpt
+command CheckOutAsset
+  assetId String identifier
+  note    String optional
+  produces when note != null
+    NoteRecorded
+      for assetId
+      note = note
+```
+
+- `note != null` holds when the caller supplied the value, `note == null` when they left it out. `""` and an empty list count as supplied.
+- The left side is a direct optional property of the command, of any type. A required property, a nested path and `require` are refused (`PLAY0268`).
+- Under `note != null`, a direct mapping in that production may fill a required event property. `and` keeps that; `or` and `== null` do not, and the mapping reports `PLAY0273`.
+- The value itself still cannot be compared: `note != null and note == "x"` is refused.
+- Specify both outcomes: one specification that supplies the input, and one that leaves its line out.
+
 Lines inside a production:
 
 - `for <property>` names the command property that is the event source for this event. State it on every plain `produces`; an omission with an available identifier reports information `PLAY0478`. Different productions of one command may target different event sources.
 - `stream <Name>` and `tag <value>` set the stream and add tags for this append only.
-- `<eventProperty> = <source>` maps a value. Without a handler, map every required property; an unmapped optional property is absent. Nothing is copied by name. A fixed-output handler supplies the whole payload, not just unmapped properties.
+- `<eventProperty> = <source>` maps a value. Without a handler, map every required property; an unmapped optional property is absent. The Cratis target refuses an event with an optional property (`STAGE-ESM-005`); give the value its own event instead; see the stream patterns of the `cratis-screenplay-streams-and-consistency` (profile `cratis/screenplay`) skill. Nothing is copied by name. A fixed-output handler supplies the whole payload, not just unmapped properties.
 - A source can be a dotted path into a composite property or a protected read.
 
 Several unconditional productions are appended in the written order, all or nothing.
@@ -233,8 +255,8 @@ A command cannot produce a `public` event; publish through an outbound `Translat
 | `<alias>.<property>` | A property of a protected read. | Yes, with `command reads protected` |
 | `"text"`, `0`, `true` | A literal. | Yes |
 | `$context.occurred` | When the command was received. | Yes |
-| `$context.causedBy.subject`, `.name`, `.userName` | The identity recorded as the cause. | Yes |
-| `$identity.id`, `.name`, `.userName` | The caller. Same values as `$context.identity.…`. | Yes |
+| `$context.causedBy.subject`, `.name`, `.userName` | The identity recorded as the cause. | Yes; the Cratis target refuses it |
+| `$identity.id`, `.name`, `.userName` | The caller. Same values as `$context.identity.…`. | Yes; the Cratis target refuses it |
 | `$identity.<detail>` | A scalar detail declared in the `identity` block (ESM v81). Absent for an anonymous caller or a missing claim: an optional property stays absent, a required one rejects. See [context and identity](context-and-identity.md). | Claim details; code and `file` details are unsupported |
 | `$identity.isAuthenticated`, `$identity.roles` | Whether the caller is signed in, and the caller's roles. | No |
 | `$identity.claims.<name>` | A claim value. | No |
@@ -245,14 +267,16 @@ A command cannot produce a `public` event; publish through an outbound `Translat
 
 A source marked "No" compiles and documents intent, but executable binding refuses the model with `PLAY0268`. When a slice must reach an executable verdict, use a verified host binding for trusted context. Never let the caller supply its own tenant, claims or audit identity.
 
-Mappings copy values; they do not calculate, with one exception: a clock expression (`today ± N days`, `now ± N hours|minutes`, `date of <property>`) can be the source, so a derived value need not be caller-supplied. It is evaluated in the command's calendar, then the application time zone, then UTC. `now ± N days` is 24 hours elapsed. A reaction-invoked command reads the triggering event's occurrence instant. An optional `Date?` target is accepted. A bad expression reports `PLAY1181`. The mapping is not a caller-overridable default: the caller cannot replace it. Other arithmetic belongs in a `handler` body or in the projection that reads the events. A mapping source or condition with `&&`, `||` or a call such as `Math.max(a, b)` outside inline code warns `PLAY1220` (an error later); rewrite it as a Screenplay condition or move it into a `rule` or inline code block.
+"Yes" is the binding verdict, not target support. The Cratis renderer captures only `$context.occurred` at the command boundary and refuses the caller and cause rows with `STAGE-ESM-013`, although `screenplay specs` passes. To record who acted in a rendered application, declare an identity detail from the token claim that carries the identifier and map `$identity.<detail>`. Run target admission with the `cratis` version you will render with: one that bundles an older renderer refuses the detail with `STAGE-ESM-016`. Do not work around a refusal by adding the caller as a command input.
+
+Mappings copy values; they do not calculate, with one exception: a clock expression (`today ± N days`, `now ± N hours|minutes`, `date of now`) can be the source, so a derived value need not be caller-supplied. It is evaluated in the command's calendar, then the application time zone, then UTC. `now ± N days` is 24 hours elapsed. A reaction-invoked command reads the triggering event's occurrence instant. An optional `Date?` target is accepted. A wrong target type reports `PLAY1181`; `date of` anything but `now` reports `PLAY0268`. The mapping is not a caller-overridable default: the caller cannot replace it. Other arithmetic belongs in a `handler` body or in the projection that reads the events. A mapping source or condition with `&&`, `||` or a call such as `Math.max(a, b)` outside inline code warns `PLAY1220` (an error later); rewrite it as a Screenplay condition or move it into a `rule` or inline code block.
 
 ```play excerpt
 produces InvoiceIssued
   for id
   dueDate  = today + 14 days
   issuedAt = now
-  issuedOn = date of issuedAt
+  issuedOn = date of now
 ```
 
 ## Responses
@@ -301,7 +325,7 @@ command ExtendPermit
 
 **Variable output.** Put `may produce` first in `handler` instead of `produces`. List each allowed event identity once, with a destination and optional `stream` and `tag` lines. `for <property>` selects a required scalar command property (only the identifier may be generated). `for one of <collection>` requires a non-generated required collection and the body must return a destination in that collection. Omit `for` only with exactly one identifier. A provider can return an empty batch, reorder events or repeat an allowed event, supplying whole payloads. It cannot return an undeclared event or choose a destination outside the declared rule (`PLAY0822`/`PLAY0823` for invalid declarations). Use pending `implementation` here too when the body is not ready.
 
-**Execution and Stage admission.** Validate the model root with `screenplay <folder> --warnaserror`; run `screenplay specs <folder>` separately. The standalone runner can prove refusals that occur before the body; reaching the body is Unsupported (`ImplementationBody`), with no append, not a passing spec. Stage refuses pending and foreign-language handlers (`STAGE-IMPL-002`); its attached handler path is C# and fixed-output. Stage still checks declarative destinations and restrictions on any supplied mappings (for example, unsupported occurrence sources), even though the handler supplies the payload. Do not assume reference binding proves Stage admission. For body APIs and target checks use the target skill, such as `cratis-stage-render-slice` (profile `cratis/stage`).
+**Execution and Stage admission.** Validate the model root with `screenplay <folder> --warnaserror`; run `screenplay specs <folder>` separately. The standalone runner can prove refusals that occur before the body; reaching the body is Unsupported (`ImplementationBody`), with no append, not a passing spec. The Cratis renderer turns a described or foreign-language handler into one that throws and marks the plan `Degraded` (`STAGE-DEGRADE-002`, `STAGE-DEGRADE-003`); it refuses the plan under strict mode or when a reaction invokes the command. The Stage sandbox and its spec runner execute an attached C# body, inline or from a file, when every `produces` is unconditional; they still refuse `may produce` handlers, which only the renderer accepts. Conditional productions beside a handler are refused. Keep the body pure, because one request can run it more than once. Stage still checks declarative destinations and restrictions on any supplied mappings (for example, unsupported occurrence sources), even though the handler supplies the payload. Do not assume reference binding proves Stage admission. For body APIs and target checks use the target skill, such as `cratis-stage-render-slice` (profile `cratis/stage`).
 
 ## Execution order and outcomes
 
