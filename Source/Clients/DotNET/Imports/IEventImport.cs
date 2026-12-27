@@ -29,6 +29,7 @@ public interface IEventImport : IAsyncDisposable
     /// <summary>
     /// Gets the progress of the import as the kernel reports it.
     /// </summary>
+    /// <remarks>The stream ends with <see cref="Contracts.Queries.QueryFailed"/> if the kernel fails or refuses the query.</remarks>
     IObservable<ImportProgress> Progress { get; }
 
     /// <summary>

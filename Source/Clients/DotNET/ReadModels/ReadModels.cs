@@ -470,7 +470,7 @@ public partial class ReadModels(
                 EventSequenceId = eventSequenceId
             });
 
-        return response.Data.Select(snapshot => new ReadModelSnapshot<TReadModel>(
+        return response.EnsureSuccess().Select(snapshot => new ReadModelSnapshot<TReadModel>(
             JsonSerializer.Deserialize<TReadModel>(snapshot.Instance, jsonSerializerOptions)!,
             snapshot.Events.ToClient(eventStore.Name, eventStore.Namespace, eventTypes, jsonSerializerOptions),
             snapshot.Occurred,
