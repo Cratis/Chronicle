@@ -111,6 +111,35 @@ public partial class HandleEventsForPartition
         _isCollapsingProjection = subscription.IsCollapsingProjection;
     }
 
+    /// <summary>
+    /// Points the step at the activation that live delivery uses for a collapsing projection.
+    /// </summary>
+    /// <param name="partition">The <see cref="Key">partition</see> the step handles.</param>
+    /// <param name="cancellationToken">The token that tells the step to stop. The observer is not asked once that has happened.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
+    /// while the step is running. Only the address is taken: the step keeps the event types, filters and subscriber it started with.
+    /// It also keeps the address it has when the observer has no subscription or does not answer, because not knowing about a newer
+    /// address is no reason to stop, let alone to fail the partition.
+    /// </remarks>
+    async Task FollowCollapsingProjection(Key partition, CancellationToken cancellationToken)
+    {
+        if (!_isCollapsingProjection || cancellationToken.IsCancellationRequested) return;
+        try
+        {
+            var subscription = await _observer.GetSubscription();
+            if (subscription.IsSubscribed && subscription.IsCollapsingProjection)
+            {
+                RefreshSubscriber(_deliverySubscription with { SiloAddress = subscription.SiloAddress }, partition);
+            }
+        }
+        catch (Exception error)
+        {
+            logger.KeepingAddressOfCollapsingProjection(error, partition);
+        }
+    }
+
     async Task ResolveEventTypesToRead(HandleEventsForPartitionState currentState, ObserverSubscription subscription, PerformProgress progress)
     {
         var scopedEventTypes = ObserverReaderScope
@@ -211,19 +240,18 @@ public partial class HandleEventsForPartition
             progress.Sliced = slices[0] is not null;
             for (var sliceIndex = 0; sliceIndex < slices.Count; sliceIndex++)
             {
-                // The first slice was checked with the batch above; later ones are checked like later batches.
-                if (sliceIndex > 0)
+                // Asking for the address can take a while, so whether to stop is checked after it, also for the first slice.
+                await FollowCollapsingProjection(plan.State.Partition, cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        LogCancelled(progress.LastAttempted, plan.State.Partition);
-                        return ClosedResult(progress.LastHandled);
-                    }
+                    LogCancelled(progress.LastAttempted, plan.State.Partition);
+                    return ClosedResult(progress.LastHandled);
+                }
 
-                    if (await IsClosedForResume(plan.State))
-                    {
-                        return ClosedResult(progress.LastHandled);
-                    }
+                // The first slice was checked with the batch above; later ones are checked like later batches.
+                if (sliceIndex > 0 && await IsClosedForResume(plan.State))
+                {
+                    return ClosedResult(progress.LastHandled);
                 }
 
                 var slice = slices[sliceIndex];
@@ -294,14 +322,34 @@ public partial class HandleEventsForPartition
         }
     }
 
-    async Task<HandledBatch> HandleBatch(DeliveryPlan plan, AppendedEvent[]? slice, CancellationToken cancellationToken) =>
-        _subscriber is IWebhookObserverSubscriber or IAmOwnedByClient
-            ? await TryHandleEvents(plan, slice, cancellationToken)
-            : await TransientTimeouts.RetryOnceOnTimeout(
-                () => TryHandleEvents(plan, slice, cancellationToken),
-                TransientRetryDelay,
-                timeout => logger.RetryingAfterTimeout(plan.State.Partition, TransientTimeouts.ShortMessageFor(timeout)),
-                cancellationToken);
+    async Task<HandledBatch> HandleBatch(DeliveryPlan plan, AppendedEvent[]? slice, CancellationToken cancellationToken)
+    {
+        if (_subscriber is IWebhookObserverSubscriber or IAmOwnedByClient)
+        {
+            return await TryHandleEvents(plan, slice, cancellationToken);
+        }
+
+        var retrying = false;
+        return await TransientTimeouts.RetryOnceOnTimeout(
+            async () =>
+            {
+                // A second attempt is a new call, and the address can have changed while the first one timed out.
+                if (retrying)
+                {
+                    await FollowCollapsingProjection(plan.State.Partition, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                return await TryHandleEvents(plan, slice, cancellationToken);
+            },
+            TransientRetryDelay,
+            timeout =>
+            {
+                retrying = true;
+                logger.RetryingAfterTimeout(plan.State.Partition, TransientTimeouts.ShortMessageFor(timeout));
+            },
+            cancellationToken);
+    }
 
     async Task<BatchOutcome> ApplyBatchResult(DeliveryPlan plan, PerformProgress progress, HandledBatch handleEventsResult, AppendedEvent[]? slice, CancellationToken cancellationToken)
     {

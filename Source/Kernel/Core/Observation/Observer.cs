@@ -1348,7 +1348,7 @@ public partial class Observer(
             _observerKey,
             [],
             typeof(TObserverSubscriber),
-            siloAddress,
+            GetSubscriptionAddress<TObserverSubscriber>(siloAddress),
             subscriberArgs,
             isReplayable)
         {
@@ -1393,7 +1393,7 @@ public partial class Observer(
                 _observerKey,
                 EventTypeSet.From(eventTypes),
                 typeof(TObserverSubscriber),
-                siloAddress,
+                GetSubscriptionAddress<TObserverSubscriber>(siloAddress),
                 subscriberArgs,
                 isReplayable,
                 filters)
