@@ -219,7 +219,7 @@ public partial class Observer
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// The watchdog can route the observer before a failed report comes again. Routing it once more would take a working queue
-    /// subscription down.
+    /// subscription down. A state that asked for another routing when it was entered settles nothing, as that routing can still fail.
     /// </remarks>
     async Task SettleRoutingAfterReplay() => (await GetStates()).OfType<Replay>().First().IsRoutingOwed = false;
 

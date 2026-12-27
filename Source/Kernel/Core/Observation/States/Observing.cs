@@ -45,6 +45,11 @@ public class Observing(
     /// </summary>
     internal bool MissedEventsCheckOwed { get; private set; }
 
+    /// <summary>
+    /// Gets a value indicating whether entering the state asked for another routing, which has not run yet when the state has been entered.
+    /// </summary>
+    internal bool RoutesAgain { get; private set; }
+
     /// <inheritdoc/>
     protected override IImmutableList<Type> AllowedTransitions => new[]
     {
@@ -69,6 +74,7 @@ public class Observing(
         using var scope = logger.BeginObservingScope(state, eventStore, @namespace, eventSequenceId);
         logger.Entering();
         MissedEventsCheckOwed = false;
+        RoutesAgain = false;
 
         logger.SubscribingToStream(state.NextEventSequenceNumber);
 
@@ -87,14 +93,14 @@ public class Observing(
             if (observer.IsResumingFromDormancy || observer.HasLiveHandoff) return state;
             if (observer.IsWalkingEveryPartition)
             {
-                if (!await observer.HasOutstandingCatchUpWalk()) await StateMachine.TransitionTo<Routing>();
+                if (!await observer.HasOutstandingCatchUpWalk()) await RouteAgain();
                 return state;
             }
         }
 
         if (state.CatchingUpPartitions.Count == 0 && !await Observer.IsPreparingCatchup() && !await Observer.IsCatchUpBackedOff() && await HasMissedEvents(state, subscription))
         {
-            await StateMachine.TransitionTo<Routing>();
+            await RouteAgain();
         }
 
         return state;
@@ -174,6 +180,12 @@ public class Observing(
         MissedEventsCheckOwed = false;
         await LeaveQueue();
         return state;
+    }
+
+    async Task RouteAgain()
+    {
+        RoutesAgain = true;
+        await StateMachine.TransitionTo<Routing>();
     }
 
     async Task<bool?> AreMissedEventsForCatchUp(ObserverState state, EventTypeSet eventTypes)
