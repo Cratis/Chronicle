@@ -22,6 +22,43 @@ public class and_the_reach_no_longer_applies : given.a_retry_and_an_event_the_ob
         await Retry();
 
         _jobsManager.ClearReceivedCalls();
+        await Apply(change);
+
+        // Leave both rows in the log. A catch-up started by the change owns the redelivery;
+        // otherwise it is the live delivery that must no longer be suppressed by the retry's proof.
+        if (StartedRequests<CatchUpObserverRequest>().Length == 0 &&
+            !StartedRequests<CatchUpObserverPartitionRequest>().Any(_ => _.Key == partition))
+        {
+            await _observer.Handle(partition, [_events.At(44UL)]);
+        }
+
+        await RunStartedCatchUps();
+        _receivedByHealthyClient.Count(_ => _ == 44UL).ShouldEqual(2);
+    }
+
+    [Theory]
+    [InlineData("failure")]
+    [InlineData("partition replay")]
+    [InlineData("observer replay")]
+    [InlineData("subscription")]
+    [InlineData("rewind")]
+    public async Task should_not_hold_back_live_delivery_of_the_event(string change)
+    {
+        _events.Append(44, partition.Value.ToString()!);
+        await Retry();
+
+        // Leaves nothing to catch up, so only live delivery can hand over the event when it is offered again.
+        _events.Redact(_undelivered.Value);
+        _events.Redact(44);
+        await Apply(change);
+
+        ObserverHasMovedTo(43);
+        await _observer.Handle(partition, [_events.At(44UL)]);
+        _receivedByHealthyClient.Count(_ => _ == 44UL).ShouldEqual(2);
+    }
+
+    async Task Apply(string change)
+    {
         switch (change)
         {
             case "failure":
@@ -48,16 +85,5 @@ public class and_the_reach_no_longer_applies : given.a_retry_and_an_event_the_ob
                 await Resubscribe();
                 break;
         }
-
-        // Leave both rows in the log. A catch-up started by the change owns the redelivery;
-        // otherwise it is the live delivery that must no longer be suppressed by the retry's proof.
-        if (StartedRequests<CatchUpObserverRequest>().Length == 0 &&
-            !StartedRequests<CatchUpObserverPartitionRequest>().Any(_ => _.Key == partition))
-        {
-            await _observer.Handle(partition, [_events.At(44UL)]);
-        }
-
-        await RunStartedCatchUps();
-        _receivedByHealthyClient.Count(_ => _ == 44UL).ShouldEqual(2);
     }
 }
