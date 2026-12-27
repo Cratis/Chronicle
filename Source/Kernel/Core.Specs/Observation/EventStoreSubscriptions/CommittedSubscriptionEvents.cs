@@ -18,10 +18,12 @@ internal sealed class CommittedSubscriptionEvents
     readonly List<AppendedEvent> _events = [];
     readonly Dictionary<EventSequenceNumber, object> _content = [];
     readonly Dictionary<EventStoreSubscriptionId, EventStoreSubscriptionDefinition> _definitions = [];
+    EventSequenceMutationEpoch _epoch = 0UL;
 
     internal CommittedSubscriptionEvents(IEventStoreStorage store, EventStoreName name)
     {
         store.GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.System).Returns(_sequence);
+        _sequence.GetState().Returns(_ => new EventSequenceState { MutationEpoch = _epoch });
         _sequence.GetTailSequenceNumber().Returns(_ => _events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.BeforeFirst);
         _sequence.GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), 1, true, Arg.Any<EventSourceId?>(), eventTypes: Arg.Any<IEnumerable<EventType>?>())
             .Returns(call => Cursor(Through((EventSequenceNumber)call[1], (EventSourceId?)call[4], call.Arg<IEnumerable<EventType>?>()).TakeLast(1)));
@@ -90,6 +92,7 @@ internal sealed class CommittedSubscriptionEvents
         var original = _events[index];
         ((IDictionary<string, object?>)marker.Content)[RedactionEventContent.OriginalEventTypeField] = original.Context.EventType.Id.Value;
         _events[index] = marker with { Context = original.Context with { EventType = marker.Context.EventType } };
+        _epoch = _epoch.End();
     }
 
     IEnumerable<AppendedEvent> Through(EventSequenceNumber tail, EventSourceId? source, IEnumerable<EventType>? types)

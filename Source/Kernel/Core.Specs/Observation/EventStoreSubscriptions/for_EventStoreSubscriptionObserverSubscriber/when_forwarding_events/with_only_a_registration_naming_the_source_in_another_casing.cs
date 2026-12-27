@@ -14,5 +14,7 @@ public class with_only_a_registration_naming_the_source_in_another_casing : give
     }
 
     [Fact] void should_forward_every_delivery() => AppendCalls().ShouldEqual(2);
+    [Fact] void should_only_read_full_history_once_while_the_tail_is_unchanged() =>
+        _history.HistoryReadScopes.Count(scope => scope == _definition.Identifier.Value).ShouldEqual(1);
     [Fact] void should_succeed() => _result.State.ShouldEqual(ObserverSubscriberState.Ok);
 }

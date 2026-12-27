@@ -151,6 +151,8 @@ After publishing an event to the source outbox, check for its copy in the consum
 
 ## Subscription Lifecycle
 
+If you correct the case of an implicit subscription's source name, the corrected name creates a new subscription and a new inbox. On MongoDB, when the Kernel verifies that both spellings open the same database, the old subscription can still forward to its old inbox (for example, `inbox-orders` alongside `inbox-Orders`). [Remove the old subscription](explicit-subscriptions#removing-a-subscription) yourself if you no longer want it to fill the old inbox.
+
 Once registered, the forwarding definition survives client disconnections and kernel restarts. The kernel can continue forwarding matching outbox events while the consumer is offline. Consumer observers still need to run to process the inbox events.
 
 Removing the consumer's handlers does not automatically remove the stored forwarding subscription. Implicit registrations use the source store name as the subscription ID. If the relationship is no longer needed, remove the consuming observers and remove the stored subscription through the [explicit subscription API](explicit-subscriptions).

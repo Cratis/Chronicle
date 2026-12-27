@@ -36,6 +36,10 @@ internal sealed class EventStoreSubscriptionHistory(IEventStoreStorage eventStor
     /// <returns>The scoped tail.</returns>
     internal Task<EventSequenceNumber> TailOf(EventStoreSubscriptionId id) => EventStoreSubscriptionProvenance.TailOf(_sequence, id.Value);
 
+    /// <summary>Reads the mutation epoch; a redaction can change the history without moving its tail.</summary>
+    /// <returns>The current mutation epoch.</returns>
+    internal async Task<EventSequenceMutationEpoch?> ReadMutationEpoch() => (await _sequence.GetState())?.MutationEpoch;
+
     /// <summary>
     /// Folds one subscription through a captured committed tail.
     /// </summary>

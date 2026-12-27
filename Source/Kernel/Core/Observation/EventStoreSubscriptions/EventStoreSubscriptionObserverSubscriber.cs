@@ -54,6 +54,9 @@ public class EventStoreSubscriptionObserverSubscriber(
     /// </summary>
     readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), EventSequenceNumber> _notRegisteredThrough = [];
 
+    // Unlike a negative cache entry, a live definition can become invalid after a redaction at the same tail.
+    readonly Dictionary<(EventStoreName Target, EventStoreSubscriptionId Id), (EventSequenceNumber Tail, EventSequenceMutationEpoch Epoch, EventStoreSubscriptionDefinition Definition)> _otherCasingThrough = [];
+
     ObserverKey _key = ObserverKey.NotSet;
 
     /// <inheritdoc/>
@@ -335,16 +338,20 @@ public class EventStoreSubscriptionObserverSubscriber(
             return null;
         }
 
-        // Registered in one casing there is one event store. Registered in more, the events may come from the wrong one,
-        // whichever casing the subscription uses. Asking for the storage of the written name would register it, so only
-        // the registered names are read.
+        // Read the names on every batch: registering another spelling can make the source ambiguous.
         var registered = (await storage.GetEventStores())
             .Where(name => CaseInsensitiveEventStoreNameComparer.Instance.Equals(name, _key.EventStore))
             .Distinct()
             .ToArray();
         if (registered.Length > 1)
         {
-            throw new EventStoreSubscriptionSourceIsAmbiguous(inOtherCasing.Identifier, inOtherCasing.SourceEventStore, _key.EventStore, registered);
+            foreach (var name in registered)
+            {
+                if (await storage.CompareNamespaceDatabases(_key.EventStore, name, _key.Namespace) != NamespaceDatabaseComparison.Same)
+                {
+                    throw new EventStoreSubscriptionSourceIsAmbiguous(inOtherCasing.Identifier, inOtherCasing.SourceEventStore, _key.EventStore, registered);
+                }
+            }
         }
 
         return inOtherCasing;
@@ -363,6 +370,15 @@ public class EventStoreSubscriptionObserverSubscriber(
                 continue;
             }
 
+            var epoch = await history.ReadMutationEpoch();
+            if (epoch is { IsMutating: false } && _otherCasingThrough.TryGetValue(key, out var remembered) && remembered.Epoch == epoch &&
+                await history.TailOf(id) == remembered.Tail)
+            {
+                inOtherCasing ??= remembered.Definition;
+                continue;
+            }
+
+            _otherCasingThrough.Remove(key);
             var committed = await history.Read(id);
             if (IsDefinitionOf(committed.Definition, id))
             {
@@ -370,10 +386,15 @@ public class EventStoreSubscriptionObserverSubscriber(
                 return (committed.Definition, null);
             }
 
-            if (IsDefinitionInOtherCasing(committed.Definition, id))
+            if (committed.Definition is { } definition && IsDefinitionInOtherCasing(definition, id))
             {
-                // Live, so never remembered as not registered.
-                inOtherCasing ??= committed.Definition;
+                _notRegisteredThrough.Remove(key);
+                if (epoch is { IsMutating: false })
+                {
+                    _otherCasingThrough[key] = (committed.Tail, epoch, definition);
+                }
+
+                inOtherCasing ??= definition;
                 continue;
             }
 
