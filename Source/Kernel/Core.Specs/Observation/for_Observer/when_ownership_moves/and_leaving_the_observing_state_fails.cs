@@ -11,14 +11,9 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_ownership_moves;
 public class and_leaving_the_observing_state_fails : given.an_observer_with_a_failing_leave
 {
     readonly EventSequenceId _otherSequence = new("other-sequence");
-    IGrainReminder _alertReminder;
     Exception? _callFailure;
 
-    async Task Establish()
-    {
-        await _observer.RegisterOrUpdateReminder(Observer.AlertReminderName, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-        _alertReminder = await _observer.GetReminder(Observer.AlertReminderName);
-    }
+    async Task Establish() => await _observer.RegisterOrUpdateReminder(Observer.AlertReminderName, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
 
     async Task Because()
     {
@@ -38,6 +33,6 @@ public class and_leaving_the_observing_state_fails : given.an_observer_with_a_fa
     }
 
     [Fact] void should_finish_the_call_that_found_the_move() => _callFailure.ShouldBeNull();
-    [Fact] void should_still_unregister_the_alert_reminder() => _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), _alertReminder), Times.Once);
+    [Fact] void should_still_unregister_the_alert_reminder() => _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), It.Is<IGrainReminder>(reminder => reminder.ReminderName == Observer.AlertReminderName)), Times.Once);
     [Fact] void should_still_request_deactivation() => _silo.GrainRuntime.Mock.Verify(runtime => runtime.DeactivateOnIdle(It.IsAny<IGrainContext>()), Times.Once);
 }

@@ -9,16 +9,11 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_ownership_moves;
 
 public class and_a_partition_recovers_after_the_move : given.a_live_observer_with_guarded_state
 {
-    IGrainReminder _alertReminder;
     ObserverState _before;
     Exception? _callFailure;
     Exception? _turnFailure;
 
-    async Task Establish()
-    {
-        await _observer.RegisterOrUpdateReminder(Observer.AlertReminderName, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-        _alertReminder = await _observer.GetReminder(Observer.AlertReminderName);
-    }
+    async Task Establish() => await _observer.RegisterOrUpdateReminder(Observer.AlertReminderName, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
 
     async Task Because()
     {
@@ -33,5 +28,5 @@ public class and_a_partition_recovers_after_the_move : given.a_live_observer_wit
     [Fact] void should_leave_in_the_following_turn() => _turnFailure.ShouldBeNull();
     [Fact] async Task should_keep_the_new_owners_state_unchanged() => AssertUnchangedSnapshot(_before, await _guarded.Get(_observerId));
     [Fact] async Task should_be_disconnected() => (await _observer.GetCurrentState()).ShouldBeOfExactType<Disconnected>();
-    [Fact] void should_unregister_the_alert_reminder_once() => _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), _alertReminder), Times.Once);
+    [Fact] void should_unregister_the_alert_reminder_once() => _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), It.Is<IGrainReminder>(reminder => reminder.ReminderName == Observer.AlertReminderName)), Times.Once);
 }
