@@ -40,7 +40,8 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
         _capture.BeforeCommand(command => IsClaimCommand(command) && command.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase), _ =>
         {
             // AFTER the claim lookup's reader is sent, pause at the next data statement, before any join or keyed load.
-            _capture.BeforeCommand(command => command.Contains(Quote(TableName), StringComparison.Ordinal) && !IsClaimCommand(command), async _ =>
+            // PostgreSQL leaves the table name unquoted, so match the bare name.
+            _capture.BeforeCommand(command => command.Contains(TableName, StringComparison.Ordinal) && !IsClaimCommand(command), async _ =>
             {
                 competing = await Deliver(other, "row", second, competingChanges);
             });
@@ -102,7 +103,8 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
         var right = Deliver(other, "b", b, KeyedFromJoin("joinId", "a", ("x", 5)), AddChild("right"));
         var results = await Task.WhenAll(left, right).WaitAsync(TimeSpan.FromSeconds(30));
 
-        _capture.Operations.Any(operation => operation.Phase == "command.failed").ShouldBeTrue();
+        // EF reports no failed command when the victim learns of the deadlock while reading a result, so look for its lost transaction.
+        ClaimingTransactions().Except(CommittedTransactions()).ShouldNotBeEmpty();
         CommittedUpdatesWithoutClaimColumn().ShouldEqual(4);
         results.Select(result => result.Outcome).ShouldEqual([SinkClaimOutcome.Stored, SinkClaimOutcome.Stored]);
         ChildCount(await Row("a")).ShouldEqual(1);
@@ -148,9 +150,16 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
         (await _sink.HasClaim("existing", claim)).ShouldBeTrue();
     }
 
+    HashSet<Guid?> CommittedTransactions() =>
+        _capture.Operations.Where(operation => operation.Phase == "commit.completed").Select(operation => operation.TransactionId).ToHashSet();
+
+    HashSet<Guid?> ClaimingTransactions() =>
+        _capture.Operations.Where(operation => operation.Phase == "command.executed" && operation.TransactionId is not null &&
+            operation.Sql is { } sql && IsReadModelUpdate(sql) && IsClaimCommand(sql)).Select(operation => operation.TransactionId).ToHashSet();
+
     int CommittedUpdatesWithoutClaimColumn()
     {
-        var committed = _capture.Operations.Where(operation => operation.Phase == "commit.completed").Select(operation => operation.TransactionId).ToHashSet();
+        var committed = CommittedTransactions();
         return _capture.Operations.Count(operation => operation.Phase == "command.requested" && committed.Contains(operation.TransactionId) &&
             operation.Sql is { } sql && IsReadModelUpdate(sql) && !IsClaimCommand(sql));
     }
