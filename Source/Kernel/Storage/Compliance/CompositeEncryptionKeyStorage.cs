@@ -428,6 +428,17 @@ public class CompositeEncryptionKeyStorage : IEncryptionKeyStorage, IEvictEncryp
     /// <inheritdoc/>
     public void EvictNamespaceFromCache(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace)
     {
+        foreach (var store in _inner)
+        {
+            if (store is IEvictNamespaceEncryptionKeys evictable)
+            {
+                evictable.EvictNamespaceFromCache(eventStore, eventStoreNamespace);
+            }
+            else if (store is IEvictEncryptionKeyCache)
+            {
+                _logger.NamespaceKeyCacheEvictionUnsupported(store.GetType(), eventStore, eventStoreNamespace);
+            }
+        }
     }
 
     /// <inheritdoc/>

@@ -16,7 +16,8 @@ public interface INamespaceIncarnationEffects
 
     /// <summary>Requires every active silo to release the predecessor namespace's caches.</summary>
     /// <param name="state">The preparing replacement.</param>
-    /// <returns>The cache release acknowledgement.</returns>
+    /// <returns>A task that completes once every active silo has acknowledged the cache release.</returns>
+    /// <exception cref="NamespacePredecessorCachesNotReleased">Not all active silos acknowledged the cache release.</exception>
     Task ForgetPredecessor(NamespaceLifecycle state);
 
     /// <summary>Records the creation notification, then commits the namespace listing and publishes its notification.</summary>

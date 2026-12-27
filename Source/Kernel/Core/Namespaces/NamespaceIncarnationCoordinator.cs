@@ -58,6 +58,7 @@ public sealed partial class NamespaceIncarnationCoordinator(
     /// <returns>The acknowledged open lifecycle with its stable identity.</returns>
     /// <exception cref="NamespaceClosing">Admission is closed by a pending removal.</exception>
     /// <exception cref="NamespaceRecoveryRequired">The lifecycle or marker requires reconciliation.</exception>
+    /// <exception cref="NamespacePredecessorCachesNotReleased">Not all active silos acknowledged the predecessor cache release.</exception>
     /// <exception cref="NamespaceLifecycleChanged">A conditional control write lost to another revision.</exception>
     public async Task<NamespaceLifecycle> Ensure(bool listed)
     {
@@ -139,7 +140,14 @@ public sealed partial class NamespaceIncarnationCoordinator(
 
     async Task<NamespaceLifecycle> OpenPrepared(NamespaceLifecycle current)
     {
-        if (!await marker.TryOpen(current.Incarnation, current.PreviousIncarnation))
+        var markerToOpen = marker;
+        if (current.PreviousIncarnation is not null)
+        {
+            await effects.ForgetPredecessor(current);
+            // The release can dispose the namespace database handle held by the original marker.
+            if (store is IHaveNamespaceIncarnations capability) markerToOpen = capability.GetNamespaceMarker(current.Namespace);
+        }
+        if (!await markerToOpen.TryOpen(current.Incarnation, current.PreviousIncarnation))
         {
             await Save(current, current.RequireRecovery("NamespaceMarkerOpenNotAcknowledged"));
             throw new NamespaceRecoveryRequired(current.Namespace);

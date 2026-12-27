@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Namespaces;
 
-/// <summary>Releases the silo's storage and casing caches for a removed namespace.</summary>
+/// <summary>Releases the silo's encryption key, admission, storage, and casing caches for a namespace.</summary>
 /// <param name="storage">The infrastructure storage.</param>
 /// <param name="incarnations">The namespace admission check.</param>
 /// <param name="namespaceCasing">The namespace casing cache.</param>
@@ -38,8 +38,15 @@ public sealed class LocalNamespaceCaches(
     public async Task<bool> Forget(SiloAddress addressed, EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         stateAdmission.Evict(eventStore, @namespace);
-        _ = keyStorage;
-        _ = logger;
+        if (keyStorage is IEvictNamespaceEncryptionKeys evictable)
+        {
+            evictable.EvictNamespaceFromCache(eventStore, @namespace);
+        }
+        else if (keyStorage is IEvictEncryptionKeyCache)
+        {
+            logger.NamespaceKeyCacheEvictionUnsupported(keyStorage.GetType(), eventStore, @namespace);
+        }
+
         if (!incarnations.SupportsLifecycle(eventStore) || !await incarnations.IsAdmitted(eventStore, @namespace))
         {
             await storage.GetEventStore(eventStore).ForgetNamespace(@namespace);

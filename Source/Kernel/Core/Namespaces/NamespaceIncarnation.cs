@@ -43,6 +43,7 @@ public sealed class NamespaceIncarnation(
     internal const string GrainTypeName = "namespace-incarnation";
 
     const string WakeReminderPrefix = "namespace-incarnation-wake:";
+    static readonly TimeSpan _predecessorReleaseBudget = TimeSpan.FromSeconds(30);
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     readonly HashSet<long> _durableWakes = [];
     NamespaceRemovalInFlight? _inFlight;
@@ -77,6 +78,7 @@ public sealed class NamespaceIncarnation(
     /// <inheritdoc/>
     /// <exception cref="NamespaceLifecycleChanged">The requested namespace does not belong to this owner.</exception>
     /// <exception cref="InvalidNamespaceName">The name would create an unlisted namespace with a reserved separator.</exception>
+    /// <exception cref="NamespacePredecessorCachesNotReleased">Not all active silos acknowledged the predecessor cache release.</exception>
     public async Task<EventStoreNamespaceName> Ensure(EventStoreNamespaceName @namespace)
     {
         if (!_name.Value.Equals(@namespace.Value, StringComparison.OrdinalIgnoreCase)) throw new NamespaceLifecycleChanged(@namespace);
@@ -222,10 +224,12 @@ public sealed class NamespaceIncarnation(
     Task INamespaceIncarnationEffects.ReleaseReconciledDrop(NamespaceLifecycle state) => _store.ForgetNamespace(state.Namespace);
 
     /// <inheritdoc/>
-    Task INamespaceIncarnationEffects.ForgetPredecessor(NamespaceLifecycle state)
+    async Task INamespaceIncarnationEffects.ForgetPredecessor(NamespaceLifecycle state)
     {
-        _ = cacheRelease;
-        return Task.CompletedTask;
+        if (!await cacheRelease.TryForgetEverywhere(_eventStore, state.Namespace, _predecessorReleaseBudget))
+        {
+            throw new NamespacePredecessorCachesNotReleased(_eventStore, state.Namespace);
+        }
     }
 
     /// <inheritdoc/>

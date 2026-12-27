@@ -160,6 +160,18 @@ public class CacheEncryptionKeyStorage(
     /// <inheritdoc/>
     public void EvictNamespaceFromCache(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace)
     {
+        lock (_lock)
+        {
+            bool MatchesScope(KeyScope scope) => scope.EventStore == eventStore &&
+                string.Equals(scope.EventStoreNamespace.Value, eventStoreNamespace.Value, StringComparison.OrdinalIgnoreCase);
+            bool MatchesKey(Key key) => MatchesScope(key.Scope);
+
+            RemoveMatching(_keys, MatchesKey);
+            RemoveMatching(_latestPairs, MatchesScope);
+            RemoveMatching(_revisionPairs, MatchesKey);
+            RemoveMatching(_absentKeys, MatchesKey);
+            RaiseGenerationFloor();
+        }
     }
 
     /// <inheritdoc/>
@@ -465,9 +477,10 @@ public class CacheEncryptionKeyStorage(
 
     static bool IsLatest(EncryptionKeyRevision? revision) => revision is null || revision == EncryptionKeyRevision.Latest;
 
-    static void RemoveAllFor<TValue>(BoundedEncryptionKeyCache<Key, TValue> map, KeyScope scope)
+    static void RemoveMatching<TKey, TValue>(BoundedEncryptionKeyCache<TKey, TValue> map, Func<TKey, bool> matches)
+        where TKey : notnull
     {
-        foreach (var key in map.Keys.Where(_ => _.Scope == scope).ToList())
+        foreach (var key in map.Keys.Where(matches).ToList())
         {
             map.Remove(key);
         }
@@ -497,9 +510,10 @@ public class CacheEncryptionKeyStorage(
 
             if (IsLatest(revision))
             {
-                RemoveAllFor(_keys, scope);
-                RemoveAllFor(_revisionPairs, scope);
-                RemoveAllFor(_absentKeys, scope);
+                bool MatchesScope(Key key) => key.Scope == scope;
+                RemoveMatching(_keys, MatchesScope);
+                RemoveMatching(_revisionPairs, MatchesScope);
+                RemoveMatching(_absentKeys, MatchesScope);
                 return;
             }
 
@@ -546,13 +560,18 @@ public class CacheEncryptionKeyStorage(
     {
         if (_generations.Count == CacheCapacity)
         {
-            // Never reset a pruned scope to a generation an in-flight operation could have captured. Clearing
-            // all entries after raising the floor only causes safe, spurious mismatches for unrelated operations.
-            _generationFloor = ++_generationClock;
-            _generations.Clear();
+            RaiseGenerationFloor();
         }
 
         _generations[scope] = ++_generationClock;
+    }
+
+    void RaiseGenerationFloor()
+    {
+        // Never reset a pruned scope to a generation an in-flight operation could have captured. Clearing
+        // all entries after raising the floor only causes safe, spurious mismatches for unrelated operations.
+        _generationFloor = ++_generationClock;
+        _generations.Clear();
     }
 
     void Maintain()

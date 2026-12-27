@@ -39,8 +39,8 @@ public class when_recreating_with_a_silo_that_does_not_acknowledge : given.an_ow
             _state.Status.ShouldEqual(NamespaceLifecycleStatus.Preparing);
             _markerState.ShouldEqual(new NamespaceMarker(previous, false, 0));
             var prepared = _state.Incarnation;
-            var warning = Assert.Single(_logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log) &&
-                (LogLevel)call.GetArguments()[0]! == LogLevel.Warning));
+            var warning = Assert.Single(_logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log) &&
+                (LogLevel)call.GetArguments()[0]! == LogLevel.Warning);
             var properties = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(warning.GetArguments()[2]);
             Assert.Contains(properties, property => Equals(property.Value, _unreachable));
 
