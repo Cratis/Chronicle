@@ -45,6 +45,12 @@ public class SinkFactory(
     readonly Lazy<IExpandoObjectConverter> _expandoObjectConverter = new(() => new ExpandoObjectConverter(typeFormats));
     readonly Lazy<IReadModelChangeStreams> _changeStreams = new(() => new ReadModelChangeStreams(serviceProvider.GetRequiredService<ILogger<ReadModelChangeStreams>>()));
 
+    /// <inheritdoc/>
+    public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
+
+    /// <inheritdoc/>
+    public bool SupportsFlatCompositeKeys => true;
+
     /// <summary>
     /// Gets the format to store times of day in instead of the chosen one. Only specifications set it until the choice is public.
     /// </summary>
@@ -54,12 +60,6 @@ public class SinkFactory(
     /// Gets the decoration of the write executor, letting a specification act between the conversion and the write.
     /// </summary>
     internal Func<ISinkWrites, ISinkWrites>? DecorateWrites { get; init; }
-
-    /// <inheritdoc/>
-    public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
-
-    /// <inheritdoc/>
-    public bool SupportsFlatCompositeKeys => true;
 
     /// <inheritdoc/>
     public ISink CreateFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel) =>
@@ -110,7 +110,7 @@ public class SinkFactory(
             }
 
             ISinkWrites unfenced = format == TimeOfDayFormat.Text ? textWrites : UnfencedSinkWrites.Instance;
-            var writes = fencedWrites ?? new RefusalObservingSinkWrites(unfenced, _ => mongoDBSinkCollections.ForgetFormat());
+            var writes = (ISinkWrites?)fencedWrites ?? new RefusalObservingSinkWrites(unfenced, _ => mongoDBSinkCollections.ForgetFormat());
             return DecorateWrites?.Invoke(writes) ?? writes;
         }
 
@@ -172,7 +172,7 @@ public class SinkFactory(
         };
     }
 
-    ISinkWrites? CreateFencedWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)
+    FencedSinkWrites? CreateFencedWrites(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase)
     {
         if (serviceProvider.GetService<IOptions<ChronicleOptions>>()?.Value.Features.ProjectionGenerations != true)
         {

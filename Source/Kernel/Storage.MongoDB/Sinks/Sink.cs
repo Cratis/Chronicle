@@ -522,7 +522,7 @@ public partial class Sink(
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
         var timeMode = await CaptureMode();
-        if (captured is not null) captured.Value = timeMode;
+        captured?.Value = timeMode;
         var partition = PartitionFor(key, changeset);
         var options = new SinkWriteOptions(timeMode, await ResolveExactlyOnce(changeset, eventSequenceNumber, mode), drainedBatches, partition);
         if (options.Mode == SinkWriteMode.FencedGlobal)
@@ -1585,6 +1585,7 @@ public partial class Sink(
     /// Collects pending child holders and their BSON identities so a persisted hit cannot repeat a cached parent.
     /// </summary>
     /// <param name="childRemoved">The child location and identity to match.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <returns>The pending roots and their stored identities.</returns>
     (HashSet<Key> Keys, HashSet<BsonValue> Identities) CollectCachedChildHolders(ChildRemovedFromAll childRemoved, SinkTimeMode timeMode)
     {
@@ -1604,6 +1605,7 @@ public partial class Sink(
     /// Restores a child holder's key for subsequent keyed reads and writes.
     /// </summary>
     /// <param name="id">The holder's stored identity.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <returns>The root key with no child indexers.</returns>
     Key KeyFromChildHolderId(BsonValue id, SinkTimeMode timeMode)
     {
@@ -1622,6 +1624,7 @@ public partial class Sink(
     /// Restores a root key from its stored identity, so that keyed reads and writes reach the same root.
     /// </summary>
     /// <param name="id">The root's stored identity.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <returns>The root key with no child indexers.</returns>
     /// <remarks>
     /// A date is read back as the type the schema gives the key. Its text matches no stored identity.
@@ -1938,6 +1941,7 @@ public partial class Sink(
     /// Builds the clause that restricts a write to documents that have not yet observed the given event.
     /// </summary>
     /// <param name="eventSequenceNumber">The <see cref="EventSequenceNumber"/> about to be applied.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <returns>The <see cref="FilterDefinition{TDocument}"/> matching documents behind the watermark.</returns>
     /// <remarks>
     /// Documents written before the watermark property existed carry no value at all, which the
@@ -1990,6 +1994,7 @@ public partial class Sink(
     /// <param name="key">The <see cref="Key"/> the operation is for.</param>
     /// <param name="partition">The event source id of the partition the operation is reported under if its batch fails.</param>
     /// <param name="eventSequenceNumber">The <see cref="EventSequenceNumber"/> the operation applies.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
     /// <param name="whenQueued">Optional update of the bulk state, made atomically with queueing the operation.</param>
     /// <returns>True if the operation was queued; false if no bulk window is open and the caller must write directly.</returns>
     /// <exception cref="BulkWindowLost">The replay transition refused ownership while this write was waiting.</exception>
@@ -2298,6 +2303,9 @@ public partial class Sink(
     /// <summary>
     /// Finds the format of the container again after a write it may have refused for holding another one.
     /// </summary>
+    /// <param name="batch">The batch that was written.</param>
+    /// <param name="exception">The failure the server reported.</param>
+    /// <param name="cancellationToken">Stops the wait for the answer.</param>
     /// <returns>The format the container holds now; null when the failure is to be handled as any other.</returns>
     async Task<TimeOfDayFormat?> FindChangedTimeFormat(BulkBatch batch, MongoBulkWriteException exception, CancellationToken cancellationToken)
     {
@@ -2321,6 +2329,10 @@ public partial class Sink(
     /// Records the refused operation and every one after it as failed. Nothing is sent again: the operations were made
     /// for a format the container no longer holds.
     /// </summary>
+    /// <param name="batch">The batch that was refused.</param>
+    /// <param name="exception">The failure the server reported.</param>
+    /// <param name="sentIndexes">The index in the batch of each operation that was sent.</param>
+    /// <param name="format">The format the container holds now.</param>
     void FailFromRefusedOperation(BulkBatch batch, MongoBulkWriteException exception, List<int> sentIndexes, TimeOfDayFormat format)
     {
         ReportBulkWriteErrors(exception, sentIndexes, batch.Metadata);
@@ -2341,6 +2353,11 @@ public partial class Sink(
     /// prefix and rejected a guarded upsert before a later request failed. Driver error indexes then belong to that
     /// resubmitted suffix.
     /// </summary>
+    /// <param name="batch">The batch being written.</param>
+    /// <param name="exception">The failure the server reported.</param>
+    /// <param name="remaining">The operations that were sent.</param>
+    /// <param name="remainingIndexes">The index in the batch of each operation that was sent.</param>
+    /// <returns>The operations still to be judged, and their indexes in the batch.</returns>
     static (List<WriteModel<BsonDocument>> Operations, List<int> Indexes) SkipResubmitted(
         BulkBatch batch,
         MongoBulkWriteException<BsonDocument> exception,
@@ -2661,8 +2678,8 @@ public partial class Sink(
 
     SinkMultiDocumentWrites DirectWritesFor(SinkTimeMode timeMode) => _directWrites.GetOrAdd(
         timeMode,
-        static (mode, sink) => new(sink.Item1, mode.Writes, sink.Item2),
-        (collections, (Action)ClearPrefetchPage));
+        static (mode, sink) => new(sink.Collections, mode.Writes, sink.ClearPage),
+        (Collections: collections, ClearPage: (Action)ClearPrefetchPage));
 
     /// <summary>
     /// The reasons a bulk write failed: the error for each operation the server rejected, and the first error

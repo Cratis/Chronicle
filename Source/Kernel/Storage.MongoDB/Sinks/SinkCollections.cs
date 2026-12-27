@@ -347,9 +347,9 @@ public class SinkCollections(
         ForgetFormat();
     }
 
-    // Only called once the shadow has passed the guards of Clear, which also cover what may be dropped here.
     async Task MatchShadowToRequestedFormat()
     {
+        // Only called once the shadow has passed the guards of Clear, which also cover what may be dropped here.
         try
         {
             if (TextTimeContainer.FormatOf(await Listed(ReplayCollectionName)) == RequestedFormat) return;

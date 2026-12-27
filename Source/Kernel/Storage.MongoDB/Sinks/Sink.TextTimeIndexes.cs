@@ -11,15 +11,15 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// </content>
 public partial class Sink
 {
-    static Task EnsureTextTimeContainerIndex(IMongoCollection<BsonDocument> collection) =>
+    static Task<string> EnsureTextTimeContainerIndex(IMongoCollection<BsonDocument> collection) =>
         collection.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(
             TextTimeContainer.IndexKeys,
             new CreateIndexOptions { Name = TextTimeContainer.IndexName }));
 
-    // A join can only hint a reserved name, so an equivalent index under an ordinary name does not stand in for one. The
-    // server refuses a second index on the same key, so the ordinary one is left and reported.
     async Task EnsureTextTimeIndex(IMongoCollection<BsonDocument> collection, List<BsonDocument> existingIndexes, BsonDocument keys, string managedName, Lazy<Task<BsonValue>> collation)
     {
+        // A join can only hint a reserved name, so an equivalent index under an ordinary name does not stand in for one. The
+        // server refuses a second index on the same key, so the ordinary one is left and reported.
         if (await IsIndexPresent(existingIndexes.FindAll(TextTimeContainer.IsDeclaredIndex), keys, collation))
         {
             return;

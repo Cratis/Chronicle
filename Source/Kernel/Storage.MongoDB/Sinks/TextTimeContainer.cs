@@ -106,7 +106,8 @@ internal static class TextTimeContainer
     /// <remarks>Nothing is repaired: the name may refer to another container by the time a repair would run.</remarks>
     internal static void ThrowIfIncomplete(string containerName, TimeOfDayFormat format, IEnumerable<BsonDocument> indexes)
     {
-        if ((format == TimeOfDayFormat.Text) != HasContainerIndex(indexes))
+        var hasValidator = format == TimeOfDayFormat.Text;
+        if (hasValidator != HasContainerIndex(indexes))
         {
             throw new IncompleteTextTimeContainer(containerName);
         }

@@ -132,7 +132,12 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
         }
     }
 
-    // The choice only affects how much is read: every qualifying index holds every document.
+    /// <summary>
+    /// Finds the index to hint for a join. The choice only affects how much is read: every qualifying index holds every document.
+    /// </summary>
+    /// <param name="field">The field the join filter names first.</param>
+    /// <param name="joinIndexes">The indexes a join can use.</param>
+    /// <returns>The name of the index.</returns>
     static string HintFor(string field, BsonDocument[] joinIndexes) =>
         joinIndexes
             .Where(index => index["key"].AsBsonDocument.GetElement(0).Name == field)
@@ -141,16 +146,16 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
             .Select(index => index["name"].AsString)
             .FirstOrDefault(TextTimeContainer.IndexName);
 
-    // A join filter names the joined property first, also when it is combined with other clauses.
     static string FirstFieldOf(BsonDocument filter)
     {
+        // A join filter names the joined property first, also when it is combined with other clauses.
         if (filter.ElementCount == 0)
         {
             return string.Empty;
         }
 
         var (name, value) = (filter.GetElement(0).Name, filter.GetElement(0).Value);
-        if (name is "$and" or "$or")
+        if (string.Equals(name, "$and", StringComparison.Ordinal) || string.Equals(name, "$or", StringComparison.Ordinal))
         {
             return FirstFieldOf(value.AsBsonArray[0].AsBsonDocument);
         }
