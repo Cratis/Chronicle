@@ -529,6 +529,7 @@ public partial class Observer
         var skipRound = _catchUpSkipRound;
         var registrationVersion = _catchUpRegistrationVersion;
         var releasable = await PartitionHoldsReleasableAfterCatchUp();
+        var releasableClaims = releasable.ToDictionary(partition => partition, partition => _shadowClaims.ClaimFor(partition));
         var claim = _shadowClaims.ObserverWide;
         var keepsClaimedHolds = !_claimsTrusted || claim is { Holder: ClaimHolderKind.ObserverCatchUp };
 
@@ -589,12 +590,23 @@ public partial class Observer
 
         var previousCursor = State.NextEventSequenceNumber;
         var madeProgress = CatchUpMadeProgress(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
-        if (retainClaimDuringSettlement)
+        if (retainClaimDuringSettlement && !keepsClaimedHolds)
         {
-            // An interrupted settlement can leave a persisted partition claim before its job was listed.
-            // Keep that hold for ownerless recovery rather than dropping the claim from the next snapshot.
-            releasable.ExceptWith(releasable.Where(partition => _shadowClaims.ClaimFor(partition) is { Holder: ClaimHolderKind.PartitionCatchUp }).ToArray());
+            // A replay that failed to start took the observer-wide claim, and state writes since then gave every registration a
+            // partition claim. Taking those for owners would leave out the listed partitions and end the finished ones as lost.
+            // A claim granted while the job was read belongs to newer work and keeps its hold.
+            releasable.ExceptWith(releasable.Where(partition => _shadowClaims.ClaimFor(partition) != releasableClaims[partition]).ToArray());
+            foreach (var partition in releasable)
+            {
+                ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
+            }
+
+            State = State with
+            {
+                PartitionClaims = State.PartitionClaims?.Where(_ => _.Holder != ClaimHolderKind.PartitionCatchUp || !releasable.Contains(_.Partition)).ToArray()
+            };
         }
+
         State.CatchingUpPartitions.ExceptWith(releasable);
         _partitionHoldsVersion++;
 

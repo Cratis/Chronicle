@@ -81,9 +81,12 @@ public class when_incomplete_catch_up_concludes : given.an_observer_with_its_job
         error.ShouldNotBeNull();
 
         await _observer.CaughtUp(_job, 12UL, EventSequenceNumber.Unavailable);
+        _stateStorage.State.CatchingUpPartitions.ShouldNotContain(other_partition);
         await RunStartedCatchUps();
+        await _silo.TimerRegistry.FireAllAsync();
 
         _receivedByHealthyClient.ShouldEqual(new EventSequenceNumber[] { 11UL });
+        IsFailed(other_partition).ShouldBeFalse();
         _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
     }
 
