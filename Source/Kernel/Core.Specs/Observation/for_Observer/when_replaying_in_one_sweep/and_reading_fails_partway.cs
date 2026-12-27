@@ -30,6 +30,8 @@ public class and_reading_fails_partway : given.an_observer_with_its_jobs
     async Task Establish()
     {
         _definitionStorage.State = _definitionStorage.State with { Type = ObserverType.Reactor, EventTypes = [EventType.Unknown] };
+        _pageSubscription = subscription with { SubscriberType = typeof(IPartitionPageObserverType) };
+        _observer.SetSubscription(_pageSubscription);
         _jobsManager.Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>()).Returns(call =>
         {
             _replay = call.Arg<ReplayObserverRequest>();
@@ -45,7 +47,6 @@ public class and_reading_fails_partway : given.an_observer_with_its_jobs
         ObserverHasMovedTo(3);
         await _observer.Replay();
 
-        _pageSubscription = subscription with { SubscriberType = typeof(IPartitionPageObserverType) };
         var job = new given.a_one_sweep_replay_job_run();
         await job.InitializeAsync();
         var arguments = await job.Prepare(_replay, _pageSubscription);
