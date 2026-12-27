@@ -462,9 +462,9 @@ public partial class HandleEventsForPartition
         {
             progress.LastAttempted = refusal.Event;
         }
-        // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.
         else if (eventObserverResult.FailedPartition is not null && eventObserverResult.FailedAt.IsActualValue)
         {
+            // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.
             progress.LastAttempted = eventObserverResult.FailedAt;
         }
 

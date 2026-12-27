@@ -58,6 +58,14 @@ public record ObserverSubscriberContext([Id(0)] object? Metadata)
     [Id(7)]
     public PartitionRebuildDelivery? Rebuild { get; init; }
 
+    /// <summary>Gets whether this delivery retries a failed partition, or null for older senders.</summary>
+    [Id(8)]
+    public bool? RetriesFailedPartition { get; init; }
+
+    /// <summary>Gets the position captured before the retry step first delivered.</summary>
+    [Id(9)]
+    public EventSequenceNumber? RetryPosition { get; init; }
+
     /// <summary>
     /// Gets how long is left before the caller stops accepting a result.
     /// </summary>
@@ -81,12 +89,4 @@ public record ObserverSubscriberContext([Id(0)] object? Metadata)
         timeout > TimeSpan.Zero && hold > TimeSpan.Zero
             ? this with { DeliverBy = clock.GetUtcNow() + timeout, AbandonAt = clock.GetUtcNow() + timeout + hold }
             : this with { DeliverBy = null, AbandonAt = null };
-
-    /// <summary>Gets whether this delivery retries a failed partition, or null for older senders.</summary>
-    [Id(8)]
-    public bool? RetriesFailedPartition { get; init; }
-
-    /// <summary>Gets the position captured before the retry step first delivered.</summary>
-    [Id(9)]
-    public EventSequenceNumber? RetryPosition { get; init; }
 }

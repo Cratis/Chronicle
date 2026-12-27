@@ -83,22 +83,6 @@ public partial class ReducerPipeline(
         return await Sink.EndBulk();
     }
 
-    /// <summary>Gets the captured position if a retry's whole batch would be refused.</summary>
-    /// <param name="position">The position captured before the retry step first delivered.</param>
-    /// <param name="lastInBatch">The position the batch would write.</param>
-    /// <returns>The position that would refuse the batch, if known.</returns>
-    internal async Task<EventSequenceNumber?> PositionRefusingRetry(EventSequenceNumber position, EventSequenceNumber lastInBatch)
-    {
-        // Equality does not prove the earlier events of this batch were applied with its last event.
-        if (!guardWritesOnWatermark || position < lastInBatch)
-        {
-            return null;
-        }
-
-        await EnsureProvenance();
-        return position;
-    }
-
     /// <inheritdoc/>
     public long StateSizeOf(Key partition) => memoryGate?.RememberedSizeOf(_memoryScope, partition) ?? 0;
 
@@ -126,6 +110,22 @@ public partial class ReducerPipeline(
         }
 
         return notification;
+    }
+
+    /// <summary>Gets the captured position if a retry's whole batch would be refused.</summary>
+    /// <param name="position">The position captured before the retry step first delivered.</param>
+    /// <param name="lastInBatch">The position the batch would write.</param>
+    /// <returns>The position that would refuse the batch, if known.</returns>
+    internal async Task<EventSequenceNumber?> PositionRefusingRetry(EventSequenceNumber position, EventSequenceNumber lastInBatch)
+    {
+        // Equality does not prove the earlier events of this batch were applied with its last event.
+        if (!guardWritesOnWatermark || position < lastInBatch)
+        {
+            return null;
+        }
+
+        await EnsureProvenance();
+        return position;
     }
 
     static ExpandoObject? CreateComparisonSnapshot(ExpandoObject? initial, object? subject, JsonSchema schema)

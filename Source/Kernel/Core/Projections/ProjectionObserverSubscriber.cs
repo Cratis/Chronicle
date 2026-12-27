@@ -662,8 +662,8 @@ public class ProjectionObserverSubscriber(
                     writers.Add(_pipeline);
                 }
 
-                var pipelineContext = handledContext = delivery.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } position } &&
-                    _pipeline is ProjectionPipeline retryPipeline
+                var retryPipeline = _pipeline as ProjectionPipeline;
+                var pipelineContext = handledContext = retryPipeline is not null && delivery.Context is { RetriesFailedPartition: true, RetryPosition: { IsActualValue: true } position }
                     ? await retryPipeline.HandleRetry(eventToHandle, position)
                     : await _pipeline.Handle(eventToHandle);
                 if (pipelineContext.RefusedBy is { } storedPosition)

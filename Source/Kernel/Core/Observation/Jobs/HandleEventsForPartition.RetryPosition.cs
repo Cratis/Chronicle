@@ -23,10 +23,22 @@ public partial class HandleEventsForPartition
         (subscription.SubscriberType.IsAssignableTo(typeof(IReducerObserverSubscriber)) ||
          subscription.SubscriberType.IsAssignableTo(typeof(IProjectionObserverSubscriber)));
 
+    static void SetCapturedPosition(HandleEventsForPartitionState state, EventSequenceNumber? position)
+    {
+        state.RetryPositionCaptured = true;
+        state.RetryPosition = position;
+    }
+
     async Task<bool> CaptureRetryPosition(HandleEventsForPartitionState currentState, ObserverSubscription subscription, CancellationToken cancellationToken)
     {
         var position = await ReadRetryPosition(currentState, subscription, cancellationToken);
-        var written = await TryInvokeOnActivation(async () =>
+        var written = await TryInvokeOnActivation(WritePosition, cancellationToken);
+        if (written.TryGetError(out _)) return false;
+
+        SetCapturedPosition(currentState, position);
+        return true;
+
+        async Task WritePosition()
         {
             SetCapturedPosition(State, position);
             try
@@ -40,17 +52,7 @@ public partial class HandleEventsForPartition
                 State.RetryPosition = null;
                 throw;
             }
-        }, cancellationToken);
-        if (written.TryGetError(out _)) return false;
-
-        SetCapturedPosition(currentState, position);
-        return true;
-    }
-
-    static void SetCapturedPosition(HandleEventsForPartitionState state, EventSequenceNumber? position)
-    {
-        state.RetryPositionCaptured = true;
-        state.RetryPosition = position;
+        }
     }
 
     async Task<EventSequenceNumber?> ReadRetryPosition(HandleEventsForPartitionState currentState, ObserverSubscription subscription, CancellationToken cancellationToken)

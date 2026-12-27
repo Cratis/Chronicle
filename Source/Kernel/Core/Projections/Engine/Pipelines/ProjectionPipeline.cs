@@ -223,6 +223,25 @@ public partial class ProjectionPipeline(
     /// <inheritdoc/>
     public Task<ProjectionEventContext> Handle(AppendedEvent @event) => Handle(@event, null);
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<(Key Key, ExpandoObject State)>> ReadCurrent(IReadOnlyCollection<Key> keys)
+    {
+        await EnsureProvenance();
+
+        // Whatever is being handled right now has to land before the state is read, so the read never precedes a write it follows.
+        using var handleScope = await _handleLock.AcquireCoarse();
+        var states = new List<(Key Key, ExpandoObject State)>(keys.Count);
+        foreach (var key in keys)
+        {
+            if (await sink.FindOrDefault(key) is { } state)
+            {
+                states.Add((key, state));
+            }
+        }
+
+        return states;
+    }
+
     /// <summary>Handles an event retried for a failed partition.</summary>
     /// <param name="event">The event to handle.</param>
     /// <param name="position">The position captured before the retry first delivered.</param>
@@ -276,25 +295,6 @@ public partial class ProjectionPipeline(
                 throw new ProjectionHandlingException(ex, earlierFailures);
             }
         }
-    }
-
-    /// <inheritdoc/>
-    public async Task<IReadOnlyList<(Key Key, ExpandoObject State)>> ReadCurrent(IReadOnlyCollection<Key> keys)
-    {
-        await EnsureProvenance();
-
-        // Whatever is being handled right now has to land before the state is read, so the read never precedes a write it follows.
-        using var handleScope = await _handleLock.AcquireCoarse();
-        var states = new List<(Key Key, ExpandoObject State)>(keys.Count);
-        foreach (var key in keys)
-        {
-            if (await sink.FindOrDefault(key) is { } state)
-            {
-                states.Add((key, state));
-            }
-        }
-
-        return states;
     }
 
     async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event, EventSequenceNumber? retryPosition)

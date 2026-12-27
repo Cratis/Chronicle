@@ -28,12 +28,6 @@ public record ProjectionEventContext(
     bool NeedsInitialState,
     object? JoinKey = null)
 {
-    /// <summary>Gets the position captured for the retry step that delivered this event.</summary>
-    internal EventSequenceNumber? RetryPosition { get; init; }
-
-    /// <summary>Gets the stored position that refused this event, if any.</summary>
-    internal EventSequenceNumber? RefusedBy { get; init; }
-
     readonly List<ProjectionFuture> _deferredFutures = [];
     readonly List<FailedPartition> _failedPartitions = [];
     readonly List<PendingFutureSave> _pendingFutureSaves = [];
@@ -155,6 +149,12 @@ public record ProjectionEventContext(
     /// Gets whether a deferred child event is being replayed under the root that resolved it.
     /// </summary>
     internal bool IsResolvingFuture { get; init; }
+
+    /// <summary>Gets the position captured for the retry step that delivered this event.</summary>
+    internal EventSequenceNumber? RetryPosition { get; init; }
+
+    /// <summary>Gets the stored position that refused this event, if any.</summary>
+    internal EventSequenceNumber? RefusedBy { get; init; }
 
     /// <summary>
     /// Gets the dispatch that gives the event to the subscriptions of a projection.

@@ -257,13 +257,12 @@ public partial class Observer
             {
                 if (failedPartition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedPartition))
                 {
-                    await ResolveFailureCoveredByFullReplay(
-                        failedPartition, replayedPartitions, coversEveryEventType, replayStartedAt,
-                        RefusedRetryAttempt(failedPartition) is { } refused
-                            ? replayWatermark => refused.SequenceNumber.IsActualValue && refused.SequenceNumber <= replayWatermark
-                                ? ReplayReadFailedEvent(eventSequenceStorage, failedPartition.Partition, refused.SequenceNumber, eventTypeIds, replayedWildcard, checkFilters: true)
-                                : Task.FromResult(false)
-                            : null);
+                    Func<EventSequenceNumber, Task<bool>>? confirmsCoverage = RefusedRetryAttempt(failedPartition) is { } refused
+                        ? replayWatermark => refused.SequenceNumber.IsActualValue && refused.SequenceNumber <= replayWatermark
+                            ? ReplayReadFailedEvent(eventSequenceStorage, failedPartition.Partition, refused.SequenceNumber, eventTypeIds, replayedWildcard, checkFilters: true)
+                            : Task.FromResult(false)
+                        : null;
+                    await ResolveFailureCoveredByFullReplay(failedPartition, replayedPartitions, coversEveryEventType, replayStartedAt, confirmsCoverage);
                     continue;
                 }
 
