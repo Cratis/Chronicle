@@ -260,7 +260,7 @@ public partial class Observer
                     await ResolveFailureCoveredByFullReplay(
                         failedPartition, replayedPartitions, coversEveryEventType, replayStartedAt,
                         RefusedRetryAttempt(failedPartition) is { } refused
-                            ? handledTo => refused.SequenceNumber.IsActualValue && refused.SequenceNumber <= handledTo
+                            ? replayWatermark => refused.SequenceNumber.IsActualValue && refused.SequenceNumber <= replayWatermark
                                 ? ReplayReadFailedEvent(eventSequenceStorage, failedPartition.Partition, refused.SequenceNumber, eventTypeIds, replayedWildcard, checkFilters: true)
                                 : Task.FromResult(false)
                             : null);
