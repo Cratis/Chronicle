@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using MongoDB.Driver;
 using MongoDB.Driver.Core;
 
@@ -13,6 +14,7 @@ public class MongoDBStorageErrorClassifier : IStorageErrorClassifier
 {
     /// <inheritdoc/>
     public bool IsTransient(Exception exception) =>
+        exception is SinkClaimTransactionFailed claimFailure ? claimFailure.IsTransient :
         exception is OperationCanceledException or TimeoutException or MongoExecutionTimeoutException or
             MongoConnectionException or MongoConnectionPoolPausedException or MongoWaitQueueFullException or MongoProxyConnectionException or MongoWriteConcernException or
             MongoNotPrimaryException or MongoNodeIsRecoveringException or MongoCursorNotFoundException or

@@ -38,45 +38,35 @@ public partial class Sink
         SinkWriteClaim claim,
         bool immediately = false)
     {
+        if (!SinkClaims.Supports(mode) || !ReservesClaimField || changeset.HasBeenRemoved())
+        {
+            return new(await WriteUnclaimed(key, changeset, eventSequenceNumber, mode, immediately), SinkClaimOutcome.NotStored);
+        }
+
+        SinkTimeMode timeMode;
+        HashSet<BulkBatch>? drained = null;
+        SinkClaimResult? result = null;
         try
         {
             _bulkCancellation.Token.ThrowIfCancellationRequested();
             await WaitForReplayAdmission();
-            var timeMode = await CaptureMode();
-            if (!CanClaim(key, changeset, mode, timeMode))
+            timeMode = await CaptureMode();
+            if (CanClaim(key, changeset, timeMode))
             {
-                var writeResult = immediately
-                    ? await ApplyImmediatelyUsing(key, changeset, eventSequenceNumber, mode, timeMode)
-                    : await ApplyChangesUsing(key, changeset, eventSequenceNumber, mode, timeMode);
-                return new(RedactClaimFailures(writeResult), SinkClaimOutcome.NotStored);
-            }
-
-            var drained = _isBulkMode ? new HashSet<BulkBatch>((await DrainBulk()).Batches) : null;
-            var attempt = new ClaimAttempt(SinkClaims.Token(claim));
-            var options = new SinkWriteOptions(timeMode, mode, drained, PartitionFor(key, changeset), Claim: attempt);
-            var result = await ApplyClaim(key, changeset, eventSequenceNumber, options, attempt);
-            if (result.Outcome == SinkClaimOutcome.NotStored && attempt.NeedsFallback)
-            {
-                if (Interlocked.Exchange(ref _claimCapacityLogged, 1) == 0)
+                drained = _isBulkMode ? new HashSet<BulkBatch>((await DrainBulk()).Batches) : null;
+                var attempt = new ClaimAttempt(SinkClaims.Token(claim));
+                var options = new SinkWriteOptions(timeMode, mode, drained, PartitionFor(key, changeset), Claim: attempt);
+                result = await ApplyClaim(key, changeset, eventSequenceNumber, options, attempt);
+                if (result.Outcome == SinkClaimOutcome.NotStored && attempt.NeedsFallback)
                 {
-                    logger.ClaimCapacityReached(readModel.Identifier);
+                    if (Interlocked.Exchange(ref _claimCapacityLogged, 1) == 0)
+                    {
+                        logger.ClaimCapacityReached(readModel.Identifier);
+                    }
+
+                    result = null;
                 }
-
-                var fallback = immediately
-                    ? await ApplyImmediatelyUsing(key, changeset, eventSequenceNumber, mode, timeMode)
-                    : await ApplyChangesUsing(key, changeset, eventSequenceNumber, mode, timeMode);
-                result = new(RedactClaimFailures(fallback), SinkClaimOutcome.NotStored);
             }
-
-            if (drained is not null)
-            {
-                result = result with
-                {
-                    WriteResult = result.WriteResult with { FailedPartitions = TakeBulkFailures(drained).Select(RedactClaimFailure).Concat(result.WriteResult.FailedPartitions).ToArray() }
-                };
-            }
-
-            return result;
         }
         catch (BulkWindowLost)
         {
@@ -88,8 +78,15 @@ public partial class Sink
         }
         catch (Exception exception) when (!PreserveClaimException(exception))
         {
-            throw new InvalidOperationException(ClaimFailureReason);
+            throw new SinkClaimTransactionFailed(exception);
         }
+
+        // Ineligible and capacity-fallback writes use the ordinary path, including its failure behavior.
+        result ??= new(await WriteUnclaimed(key, changeset, eventSequenceNumber, mode, immediately, timeMode), SinkClaimOutcome.NotStored);
+        return drained is null ? result : result with
+        {
+            WriteResult = result.WriteResult with { FailedPartitions = TakeBulkFailures(drained).Concat(result.WriteResult.FailedPartitions).ToArray() }
+        };
     }
 
     /// <inheritdoc/>
@@ -116,7 +113,7 @@ public partial class Sink
         }
         catch (Exception exception) when (!PreserveClaimException(exception))
         {
-            throw new InvalidOperationException("MongoDB could not read the read model write claim.");
+            throw new SinkClaimTransactionFailed(exception);
         }
     }
 
@@ -147,7 +144,7 @@ public partial class Sink
         }
         catch (Exception exception) when (!PreserveClaimException(exception))
         {
-            throw new InvalidOperationException("MongoDB could not release the read model write claims.");
+            throw new SinkClaimTransactionFailed(exception);
         }
     }
 
@@ -156,10 +153,8 @@ public partial class Sink
             TimesOfDayAsTextNotSupportedWithProjectionGenerations or SinkCollectionOperationRefused or WriteNotSupportedInTextTimeContainer ||
         TimeFormatRefusal.IsRefusal(exception);
 
-    static SinkWriteResult RedactClaimFailures(SinkWriteResult result) =>
-        result with { FailedPartitions = result.FailedPartitions.Select(RedactClaimFailure).ToArray() };
-
-    static FailedPartition RedactClaimFailure(FailedPartition failure) => failure with { Reason = ClaimFailureReason };
+    static bool CanReportClaimFailure(Exception error) =>
+        !TimeFormatRefusal.IsRefusal(error) && !new MongoDBStorageErrorClassifier().IsTransient(error);
 
     static FailedPartition ClaimFailure(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber position, int code) =>
         new(PartitionFor(key, changeset), position) { Reason = $"MongoDB write error {code}." };
@@ -196,13 +191,11 @@ public partial class Sink
     static FilterDefinition<BsonDocument> WithoutClaim(FilterDefinition<BsonDocument> filter, string token) =>
         Builders<BsonDocument>.Filter.And(filter, new BsonDocument(WellKnownProperties.Claims, new BsonDocument("$ne", token)), Builders<BsonDocument>.Filter.Exists(_claimCapacityPath, false));
 
-    bool CanClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteMode mode, SinkTimeMode timeMode)
-    {
-        if (!SinkClaims.Supports(mode) || !ReservesClaimField || changeset.HasBeenRemoved())
-        {
-            return false;
-        }
+    Task<SinkWriteResult> WriteUnclaimed(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber position, SinkWriteMode mode, bool immediately, SinkTimeMode? timeMode = null) =>
+        immediately ? ApplyImmediatelyUsing(key, changeset, position, mode, timeMode) : ApplyChangesUsing(key, changeset, position, mode, timeMode);
 
+    bool CanClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkTimeMode timeMode)
+    {
         var plan = PlanWrite(key, changeset, timeMode);
         return !plan.UsesJoinTargetsOnlyFilter && !plan.ShouldSuppressRootUpdateAfterRootLevelJoin &&
             (!changeset.HasJoined() || (timeMode.ChangesetConverter is ChangesetConverter && ChangesetConverter.CanClaimOrderedRun(changeset.Changes)));
@@ -226,23 +219,23 @@ public partial class Sink
 
                 result = await ApplyChangesCore(key, changeset, position, options);
             }
-            catch (MongoCommandException error) when (ReferenceEquals(attempt.CommandError, error) && IsClaimSizeError(error.Code))
+            catch (MongoCommandException error) when (ReferenceEquals(attempt.CommandError, error) && IsClaimSizeError(error.Code) && CanReportClaimFailure(error))
             {
                 attempt.NeedsFallback = true;
                 timeMode.Writes.AfterCommit(() => EvictBulkState(key, timeMode));
                 return new(SinkWriteResult.Applied([]), SinkClaimOutcome.NotStored);
             }
-            catch (MongoCommandException error) when (ReferenceEquals(attempt.CommandError, error) && IsDuplicateClaimId(error))
+            catch (MongoCommandException error) when (ReferenceEquals(attempt.CommandError, error) && IsDuplicateClaimId(error) && CanReportClaimFailure(error))
             {
                 duplicate = true;
                 result = SinkWriteResult.Applied([]);
             }
-            catch (MongoCommandException error) when (!TimeFormatRefusal.IsRefusal(error) && ReferenceEquals(attempt.CommandError, error))
+            catch (MongoCommandException error) when (ReferenceEquals(attempt.CommandError, error) && CanReportClaimFailure(error))
             {
                 timeMode.Writes.AfterCommit(() => EvictBulkState(key, timeMode));
                 return new(SinkWriteResult.Applied([ClaimFailure(key, changeset, position, error.Code)]), SinkClaimOutcome.NotStored);
             }
-            catch (MongoWriteException error) when (error.WriteError is not null && error.WriteConcernError is null && !TimeFormatRefusal.IsRefusal(error))
+            catch (MongoWriteException error) when (error.WriteError is not null && error.WriteConcernError is null && CanReportClaimFailure(error))
             {
                 timeMode.Writes.AfterCommit(() => EvictBulkState(key, timeMode));
                 return new(SinkWriteResult.Applied([ClaimFailure(key, changeset, position, error.WriteError.Code)]), SinkClaimOutcome.NotStored);

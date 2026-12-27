@@ -521,8 +521,7 @@ public partial class Sink(
         {
             result = await ApplyChangesCore(key, changeset, eventSequenceNumber, mode, drainedBatches, captured, timeMode);
         }
-        catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null &&
-            (timeMode is null || !TimeFormatRefusal.IsRefusal(exception)))
+        catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null)
         {
             EvictBulkState(key, captured.Value ?? CurrentMode);
             var error = exception.WriteError;

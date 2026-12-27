@@ -60,6 +60,7 @@ internal static partial class SinkLogging
 
     [LoggerMessage(LogLevel.Error, "Leaving the replay of read model '{ReadModel}' flushed what it held back with {FailedPartitionCount} failed partitions, {UnknownOutcomeCount} of them with an unknown outcome; nothing records them for retry")]
     internal static partial void LeavingReplayWithFailedPartitions(this ILogger<Sink> logger, ReadModelIdentifier readModel, int failedPartitionCount, int unknownOutcomeCount);
+
     [LoggerMessage(LogLevel.Warning, "The claim capacity for read model '{ReadModel}' was reached; this write is not claimed")]
     internal static partial void ClaimCapacityReached(this ILogger<Sink> logger, ReadModelIdentifier readModel);
 

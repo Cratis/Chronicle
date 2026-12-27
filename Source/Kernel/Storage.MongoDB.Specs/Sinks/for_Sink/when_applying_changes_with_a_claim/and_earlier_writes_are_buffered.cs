@@ -30,6 +30,6 @@ public class and_earlier_writes_are_buffered(MongoDBFixture fixture) : given.a_m
 
     [Fact] void should_store_the_claim() => _claimed.Outcome.ShouldEqual(SinkClaimOutcome.Stored);
     [Fact] void should_write_after_the_buffered_update() => _written["count"].ToInt32().ShouldEqual(3);
-    [Fact] void should_return_the_drained_failure() => _claimed.WriteResult.FailedPartitions.Count().ShouldEqual(1);
+    [Fact] void should_return_the_drained_duplicate_key_failure() => _claimed.WriteResult.FailedPartitions.Single().Reason.ShouldContain("11000");
     [Fact] async Task should_apply_the_buffered_removal() => (await _sink.FindOrDefault("removed")).ShouldBeNull();
 }
