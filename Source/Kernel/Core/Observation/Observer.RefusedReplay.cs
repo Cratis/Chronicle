@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Storage.Observation;
 
@@ -23,10 +24,38 @@ public partial class Observer
     public async Task ReleaseRefusedReplay(ulong? ownershipEpoch, JobId jobId)
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
-        if (await IsFromAReplacedReplayJob(jobId, ReplayRefusalReport)) return;
-        if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
+        if (await IsFromAReplacedReplayJob(jobId, ReplayRefusalReport) || !CanSettleRefusedReplay) return;
 
-        await ReleaseReplayAtRetainedCursor();
+        var version = CurrentPartitionHoldsVersion();
+        var keep = await ReadOutstandingPartitionReplayHolds();
+        if (await IsFromAReplacedReplayJob(jobId, ReplayRefusalReport)) return;
+        if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch) || !CanSettleRefusedReplay) return;
+
+        // A hold acquired during the lookup, or still waiting for its start answer, cannot be ruled out.
+        if (version != CurrentPartitionHoldsVersion()) keep = null;
+        else keep?.UnionWith(_unconfirmedReplayStarts.Keys.Where(HasUnconfirmedReplayStart));
+
+        await ReleaseReplayAtRetainedCursor(keep);
+    }
+
+    bool CanSettleRefusedReplay => !IsRetired && !_removed && KeyOwnsDefinition && IsObserverReplaying();
+
+    async Task<ISet<Key>?> ReadOutstandingPartitionReplayHolds()
+    {
+        if (State.ReplayingPartitions.Count == 0) return new HashSet<Key>();
+
+        try
+        {
+            var result = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetOutstandingJobs();
+            return result.TryGetResult(out var jobs)
+                ? jobs.PartitionsHeldBy<ReplayObserverPartitionRequest>(_observerKey, DateTimeOffset.UtcNow, State)
+                : null;
+        }
+        catch (Exception)
+        {
+            // Routing and the watchdog will try the lookup again. Failure is not evidence that the job is gone.
+            return null;
+        }
     }
 
     /// <inheritdoc/>
@@ -38,7 +67,7 @@ public partial class Observer
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         logger.ReplayWasCancelled();
-        await ReleaseReplayAtRetainedCursor();
+        await ReleaseReplayAtRetainedCursor(new HashSet<Key>());
     }
 
     /// <inheritdoc/>
@@ -125,19 +154,33 @@ public partial class Observer
         EvaluateSuspectedSkips();
     }
 
-    async Task ReleaseReplayAtRetainedCursor()
+    async Task ReleaseReplayAtRetainedCursor(ISet<Key>? keepPartitionHolds)
     {
         Skips.Reset();
-        // The full replay displaced running jobs, but did not settle any of their stored requests.
-        _runningPartitionRepairs.Clear();
-        _countsRemovedForReplay.Clear();
+
+        // A refused start displaced nothing. For a job report, only drop holds known not to have an owner.
+        if (keepPartitionHolds is not null)
+        {
+            foreach (var partition in _runningPartitionRepairs.Keys.Where(_ => !keepPartitionHolds.Contains(_)).ToArray())
+            {
+                _runningPartitionRepairs.Remove(partition);
+            }
+
+            foreach (var partition in _countsRemovedForReplay.Keys.Where(_ => !keepPartitionHolds.Contains(_)).ToArray())
+            {
+                _countsRemovedForReplay.Remove(partition);
+            }
+        }
+
         ForgetFullReplayRetryStarts();
         _retryStartsCoveredByReplay.Clear();
         _ownerlessCatchUps.Clear();
         State = State with
         {
             IsReplaying = false,
-            ReplayingPartitions = new HashSet<Key>(),
+            ReplayingPartitions = keepPartitionHolds is null
+                ? State.ReplayingPartitions
+                : State.ReplayingPartitions.Where(keepPartitionHolds.Contains).ToHashSet(),
 
             // Full replay supersedes partition catch-ups. Routing clears these markers too and re-evaluates
             // outstanding work from the retained cursor; refusal must not fabricate any completed coverage.
@@ -146,6 +189,14 @@ public partial class Observer
         SeedSuspectedSkipOwnership();
         RecordedHandlingState();
         await WriteStateAsync();
+
+        // Persist first so even a legacy hold has a shadow claim for the watchdog to recheck.
+        foreach (var partition in State.ReplayingPartitions)
+        {
+            var epoch = new ObserverJobScope(ClaimHolderKind.PartitionReplay, partition).EpochIn(State)?.Value;
+            RepairOwnerlessReplayLater(partition, epoch);
+        }
+
         if (!IsQuarantined)
         {
             await TransitionTo<Routing>();
@@ -154,7 +205,7 @@ public partial class Observer
 
     async Task SettleRefusedReplayStart(GenerationInitializationReplayNotSupported refusal)
     {
-        await ReleaseRefusedReplay();
+        if (CanSettleRefusedReplay) await ReleaseReplayAtRetainedCursor(keepPartitionHolds: null);
         logger.ReleasedRefusedReplayStart(refusal.InnerException, refusal.Message);
     }
 

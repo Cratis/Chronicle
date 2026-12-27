@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 
@@ -73,5 +74,27 @@ public class ends_without_covering_the_request : a_partition_with_replay_request
         await _observer.RunWatchdogAsync();
 
         _starts.Count.ShouldEqual(deferralFromReplay ? 2 : 3);
+    }
+
+    [Fact]
+    public async Task should_wait_for_the_next_watchdog_tick_when_a_repair_after_deferral_is_not_started()
+    {
+        _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<EventType>>(), (EventSourceId)_partition)
+            .Returns(EventSequenceNumber.Unavailable);
+        await _observer.ReplayPartitionTo(_partition, EventSequenceNumber.First);
+        await _observer.ReplayPartition(_partition);
+        await Complete(0);
+        var now = DateTimeOffset.UtcNow;
+        var deferral = new PartitionDeferral(Guid.NewGuid(), PartitionDeferralReason.RetryBackoff, now, now.AddHours(1), _heldBack);
+        await _observer.PartitionDeferred(_partition, deferral, null, null, null);
+        await Complete(1, handledAll: false);
+        var failure = _failedPartitionsStorage.State.Partitions.Single();
+        await _observer.FailedPartitionRecovered(_partition, _heldBack, EventSequenceNumber.Unavailable, failure.Id, deferral.Id);
+
+        _startError = (_, _) => StartJobError.NotAdmitted;
+        await _observer.RunWatchdogAsync();
+        await ReturnToRouting();
+
+        _starts.Count.ShouldEqual(3);
     }
 }

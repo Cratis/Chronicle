@@ -54,9 +54,9 @@ public partial class Observer
     {
         foreach (var (partition, epoch) in _ownerlessReplays.ToArray())
         {
-            if (!_ownerlessReplays.TryGetValue(partition, out var queuedEpoch) || queuedEpoch != epoch) continue;
+            if (!_ownerlessReplays.TryGetValue(partition, out var queuedEpoch) || queuedEpoch != epoch || HasUnconfirmedReplayStart(partition)) continue;
             _ownerlessReplays.Remove(partition);
-            if (!HasUnconfirmedReplayStart(partition)) await RepairOwnerlessReplay(partition, new(epoch));
+            await RepairOwnerlessReplay(partition, new(epoch, RecheckWhileOwned: true));
         }
     }
 
@@ -204,7 +204,16 @@ public partial class Observer
             return false;
         }
 
-        if (!hasOwner) await RepairReplayWithoutOutstandingOwner(jobs, partition, job, hold);
+        if (hasOwner)
+        {
+            // Recheck on the watchdog if the job disappears without a usable report.
+            if (hold.RecheckWhileOwned) RepairOwnerlessReplayLater(partition, hold.Epoch);
+        }
+        else
+        {
+            await RepairReplayWithoutOutstandingOwner(jobs, partition, job, hold);
+        }
+
         return true;
     }
 
@@ -565,7 +574,7 @@ public partial class Observer
 
     sealed record StoredReplay(JobId Id, ReplayEpoch Epoch, ReplayObserverPartitionRequest Request, DateTimeOffset Created);
 
-    sealed record ReplayHold(ulong? Epoch, EventSequenceNumber? HeldBackFrom = null)
+    sealed record ReplayHold(ulong? Epoch, EventSequenceNumber? HeldBackFrom = null, bool RecheckWhileOwned = false)
     {
         public bool Reported { get; set; }
     }

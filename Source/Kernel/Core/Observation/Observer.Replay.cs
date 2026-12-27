@@ -605,6 +605,7 @@ public partial class Observer
     {
         if (!CanStartPartitionRepairs || NextPartitionRepair(partition) is not { Coverage: { } coverage } repair) return false;
 
+        _waitingPartitionRepairs.Remove(repair);
         _runningPartitionRepairs[partition] = repair;
         var granted = false;
         try
