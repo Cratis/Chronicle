@@ -23,7 +23,7 @@ public class a_renamed_client(ChronicleFixture fixture) : Specification<Chronicl
 
     async Task Establish() => await EventStore.Reactors.GetHandlerFor<Original.SendWelcomeEmail>().WaitTillSubscribed(TimeSpan.FromSeconds(30));
 
-    protected async Task RegisterRenamed(bool disconnectOriginal, ArtifactIdentityDriftPolicy policy = ArtifactIdentityDriftPolicy.Warn)
+    protected async Task RegisterRenamed(bool disconnectOriginal, ArtifactIdentityDriftPolicy policy = ArtifactIdentityDriftPolicy.Warn, Type? reactorType = null)
     {
         if (disconnectOriginal)
         {
@@ -42,7 +42,7 @@ public class a_renamed_client(ChronicleFixture fixture) : Specification<Chronicl
                 ArtifactIdentityDrift = policy,
                 DefaultSinkTypeId = Services.GetRequiredService<IChronicleClient>().Options.DefaultSinkTypeId
             },
-            artifactsProvider: new RenamedArtifacts(),
+            artifactsProvider: new RenamedArtifacts(reactorType ?? typeof(Renamed.SendWelcomeEmail)),
             serviceProvider: Services);
 
         // Register explicitly: a failure during GetEventStore would leave its lifecycle callback attached to the
@@ -58,10 +58,10 @@ public class a_renamed_client(ChronicleFixture fixture) : Specification<Chronicl
         _renamedClient?.Dispose();
     }
 
-    sealed class RenamedArtifacts() : DefaultClientArtifactsProvider(new NoAssemblies())
+    sealed class RenamedArtifacts(Type reactorType) : DefaultClientArtifactsProvider(new NoAssemblies())
     {
         public override IEnumerable<Type> EventTypes => [typeof(SomeEvent)];
-        public override IEnumerable<Type> Reactors => [typeof(Renamed.SendWelcomeEmail)];
+        public override IEnumerable<Type> Reactors => [reactorType];
     }
 
     sealed class NoAssemblies : ICanProvideAssembliesForDiscovery

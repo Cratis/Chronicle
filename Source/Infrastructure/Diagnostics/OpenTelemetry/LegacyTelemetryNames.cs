@@ -36,6 +36,7 @@ internal static class LegacyTelemetryNames
     {
         [WellKnownMetricNames.ObserverSuccessfulObservations] = [new("chronicle-observer-successful-observations", null, "Number of successful observations per observer in a given event store and namespace")],
         [WellKnownMetricNames.ObserverPartitionFailures] = [new("chronicle-observer-partitions-failed", null, "Number of failed handling attempts for partitions per observer in a given event store and namespace. Every failure is counted, including failures of retries, so the same partition counts once per failed attempt")],
+        [WellKnownMetricNames.ObserverFirstPositions] = [new("chronicle-observer-first-positions", null, "Number of client observers initially positioned on a sequence with existing events")],
         [WellKnownMetricNames.ObserverPartitionsQuarantined] = [new("chronicle-observer-partitions-quarantined", null, "Number of partitions per observer that ran out of retry attempts and were quarantined. Does not count the observer itself being quarantined, see chronicle-observer-quarantined")],
         [WellKnownMetricNames.ObserverPartitionQuarantinesCleared] = [new("chronicle-observer-partition-quarantines-cleared", null, "Number of times an operator cleared the quarantine of a partition per observer, which also resets the retry budget of the partition")],
         [WellKnownMetricNames.ObserverQuarantines] = [new("chronicle-observer-quarantined", null, "Number of times an observer was quarantined")],

@@ -361,6 +361,7 @@ public partial class Observer(
         // re-persist the old cursor after the resetter wipes storage. This uses the same seal as observer removal,
         // without deleting any persisted definition here.
         _removed = true;
+        _pendingFirstPosition = null;
         ReleaseGauge();
         DeactivateOnIdle();
     }
@@ -486,6 +487,7 @@ public partial class Observer(
             // The deletion can commit and then throw. Seal this activation before attempting it so neither
             // callbacks nor deactivation can recreate the record. Reactivation consults authoritative storage.
             _removed = true;
+            _pendingFirstPosition = null;
             _stateWritingSuspended = true;
             ReleaseGauge();
             try
@@ -1113,6 +1115,7 @@ public partial class Observer(
     {
         await _stateReads.Read(ReadStateAsync);
         var storageWasReset = State.Identifier == ObserverId.Unspecified;
+        if (storageWasReset) _pendingFirstPosition = null;
         State = State with { Identifier = _observerId };
         if (IsQuarantined)
         {
@@ -1219,6 +1222,7 @@ public partial class Observer(
             PublishFailedPartitionsGauge();
             await PositionAtForkPointWhenNew(storageWasReset);
             await ApplyPendingStartAtTail(storageWasReset);
+            await CaptureInitialPosition<TObserverSubscriber>(storageWasReset, type);
             var clearingWebhookRetirement = State.WebhookRetirement is not null;
             if (!clearingWebhookRetirement) await BeginAlertLifecycle();
             var webhookSubscription = typeof(IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber));

@@ -62,6 +62,7 @@ public partial class when_listing_all_names : given.all_telemetry_names
         ["Attributes.BuildCommit"] = "cratis.chronicle.build.commit",
         ["Metrics.ObserverSuccessfulObservations"] = "cratis.chronicle.observer.successful_observations",
         ["Metrics.ObserverPartitionFailures"] = "cratis.chronicle.observer.partition_failures",
+        ["Metrics.ObserverFirstPositions"] = "cratis.chronicle.observer.first_positions",
         ["Metrics.ObserverPartitionsQuarantined"] = "cratis.chronicle.observer.partitions_quarantined",
         ["Metrics.ObserverPartitionQuarantinesCleared"] = "cratis.chronicle.observer.partition_quarantines_cleared",
         ["Metrics.ObserverQuarantines"] = "cratis.chronicle.observer.quarantines",
@@ -195,6 +196,7 @@ public partial class when_listing_all_names : given.all_telemetry_names
     {
         ["Metrics.ObserverSuccessfulObservationsUnit"] = "{observation}",
         ["Metrics.ObserverPartitionFailuresUnit"] = "{failure}",
+        ["Metrics.ObserverFirstPositionsUnit"] = "{observer}",
         ["Metrics.ObserverPartitionsQuarantinedUnit"] = "{partition}",
         ["Metrics.ObserverPartitionQuarantinesClearedUnit"] = "{partition}",
         ["Metrics.ObserverQuarantinesUnit"] = "{quarantine}",

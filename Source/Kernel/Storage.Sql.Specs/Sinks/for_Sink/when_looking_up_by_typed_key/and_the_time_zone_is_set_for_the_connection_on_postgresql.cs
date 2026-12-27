@@ -17,6 +17,7 @@ public class and_the_time_zone_is_set_for_the_connection_on_postgresql(PostgreSq
     {
         await Arrange(null, connectionOptions, interceptors: withSetStatement ? [new SetTimeZone()] : []);
 
+        await CreateLegacyTable();
         await Apply(At(Summer), 1, Set("count", 1));
         await Apply(At(Summer), 2, Set("count", 2));
         var error = await Catch.Exception(() => Apply(At(Repeated), 3, Set("count", 3)));
