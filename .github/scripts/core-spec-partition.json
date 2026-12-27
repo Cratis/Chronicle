@@ -594,6 +594,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Projections.Engine.for_ProjectionDispatch.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Projections.Engine.for_ProjectionDateTimes.",
             "weight": 0.0005174992447227868
         },

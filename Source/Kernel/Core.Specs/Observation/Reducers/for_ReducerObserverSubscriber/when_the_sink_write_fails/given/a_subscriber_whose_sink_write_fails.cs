@@ -29,8 +29,9 @@ public class a_subscriber_whose_sink_write_fails : for_ReducerObserverSubscriber
         });
     }
 
-    protected async Task Deliver() => _result = await _subscriber.OnNext(
+    protected async Task Deliver(params ulong[] positions) => _result = await _subscriber.OnNext(
         Partition,
-        [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(new EventType("the-event", 1), 42UL)],
+        (positions.Length == 0 ? new ulong[] { 42UL } : positions).Select(position =>
+            AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(new EventType("the-event", 1), position)).ToArray(),
         new ObserverSubscriberContext(new Cratis.Chronicle.Concepts.Clients.ConnectedClient()));
 }
