@@ -30,6 +30,11 @@ internal static class TextTimeContainer
     internal static BsonDocument Validator => new(ReservedField, "text");
 
     /// <summary>
+    /// Gets the keys of the reserved index every text time container has.
+    /// </summary>
+    internal static BsonDocument IndexKeys => new() { { "_id", 1 }, { ReservedField, 1 } };
+
+    /// <summary>
     /// Gets the reserved name a declared index is created under in a text time container.
     /// </summary>
     /// <param name="managedName">The name the index has in other containers.</param>
@@ -60,7 +65,7 @@ internal static class TextTimeContainer
                 await database.CreateCollectionAsync(transaction, containerName, new CreateCollectionOptions<BsonDocument> { Validator = Validator }, cancellationToken);
                 await database.GetCollection<BsonDocument>(containerName).Indexes.CreateOneAsync(
                     transaction,
-                    new CreateIndexModel<BsonDocument>(new BsonDocument { { "_id", 1 }, { ReservedField, 1 } }, new CreateIndexOptions { Name = IndexName }),
+                    new CreateIndexModel<BsonDocument>(IndexKeys, new CreateIndexOptions { Name = IndexName }),
                     cancellationToken: cancellationToken);
                 return true;
             });

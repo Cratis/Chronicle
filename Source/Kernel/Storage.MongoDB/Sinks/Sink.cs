@@ -3,8 +3,8 @@
 
 using System.Collections.Concurrent;
 using System.Dynamic;
-using System.Runtime.CompilerServices;
 using System.Reactive.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using Cratis.Chronicle.Changes;
@@ -144,11 +144,9 @@ public partial class Sink(
     readonly List<BulkBatch> _inFlight = [];
     readonly Dictionary<BulkBatch, BulkOutcome> _unreportedBulkOutcomes = [];
     readonly Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> _bulkOperationMetadata = [];
-    readonly SinkPagePrefetch _pagePrefetch = new(converter);
     readonly ConcurrentDictionary<string, Key> _prefetchedCacheKeys = new();
     readonly ConcurrentDictionary<string, ExpandoObject> _bulkStateCache = new();
     readonly ConcurrentDictionary<string, Key> _bulkKeysByCacheKey = new();
-    readonly BulkStateChildIndex _bulkChildIndex = new(converter.TimeOfDayFormat);
     readonly BulkStateCacheUsage _bulkCacheUsage = new();
     readonly BulkStateCacheMetrics? _bulkCacheMetrics;
 
@@ -183,6 +181,13 @@ public partial class Sink(
     /// The mode of the operations waiting in the bulk queue. Guarded by <see cref="_bulkLock"/>.
     /// </summary>
     SinkTimeMode? _queuedMode;
+
+    /// <summary>
+    /// The format of the mode the bulk caches belong to. Changed under <see cref="_bulkLock"/> once nothing is queued or in flight.
+    /// </summary>
+    volatile TimeOfDayFormat _stateMode = converter.TimeOfDayFormat;
+    SinkPagePrefetch _pagePrefetch = new(converter);
+    BulkStateChildIndex _bulkChildIndex = new(converter.TimeOfDayFormat);
     int _currentBulkSize;
     volatile bool _isBulkMode;
     volatile CollectionState? _primaryState;
@@ -280,7 +285,7 @@ public partial class Sink(
         var cacheKey = SinkCacheKey.For(timeMode.Converter.ToBsonValue(key));
         lock (_bulkLock)
         {
-            if (_bulkPendingDeletes.ContainsKey(cacheKey))
+            if (timeMode.Format != _stateMode || _bulkPendingDeletes.ContainsKey(cacheKey))
             {
                 return;
             }
@@ -419,7 +424,12 @@ public partial class Sink(
 
         if (instance.TryGetValue(WellKnownProperties.LastHandledEventSequenceNumber, out var watermark) && watermark.IsNumeric)
         {
-            RecordBulkWatermark(SinkCacheKey.For(timeMode.Converter.ToBsonValue(key)), (ulong)watermark.ToInt64());
+            var cacheKey = SinkCacheKey.For(timeMode.Converter.ToBsonValue(key));
+            lock (_bulkLock)
+            {
+                // A position read through another format must not let a write be skipped in this one.
+                if (timeMode.Format == _stateMode) RecordBulkWatermark(cacheKey, (ulong)watermark.ToInt64());
+            }
         }
     }
 
@@ -979,6 +989,9 @@ public partial class Sink(
         {
             lock (_bulkLock)
             {
+                // The caches have moved on to another format, so nothing of this write belongs in them.
+                if (timeMode.Format != _stateMode) return;
+
                 _prefetchedCacheKeys.TryRemove(cacheKey, out _);
                 var state = changeset.CurrentState;
                 _bulkStateCache[cacheKey] = state;
@@ -1657,6 +1670,11 @@ public partial class Sink(
         var collection = Collection;
         try
         {
+            // Capturing comes before the first index, so a missing text container is not created implicitly as one of dates.
+            var timeMode = await CaptureMode();
+            var isText = timeMode.Format == TimeOfDayFormat.Text;
+            if (isText) await EnsureTextTimeContainerIndex(collection);
+
             using var cursor = await collection.Indexes.ListAsync();
             var existingIndexes = await cursor.ToListAsync();
             var collation = new Lazy<Task<BsonValue>>(() => GetCollectionCollation(collection));
@@ -1672,13 +1690,19 @@ public partial class Sink(
                 var indexName = ReadModelIndexKeys.Name(stored);
                 var keys = ReadModelIndexKeys.For(stored);
 
-                if (!await IsIndexPresent(existingIndexes, keys, collation))
+                if (isText)
+                {
+                    await EnsureTextTimeIndex(collection, existingIndexes, keys, indexName, collation);
+                }
+                else if (!await IsIndexPresent(existingIndexes, keys, collation))
                 {
                     await CreateIndex(collection, keys, indexName, collation);
                 }
 
                 await DropLegacyIndex(collection, existingIndexes, declared, collation);
             }
+
+            if (isText) TimeModes?.ForgetIndexes();
         }
         catch (Exception exception) when (MongoDBAuthorizationErrors.IsUnauthorized(exception, out var operation))
         {
@@ -2538,7 +2562,36 @@ public partial class Sink(
 
     SinkTimeMode CurrentMode => TimeModes?.Current ?? _fixedMode;
 
-    ValueTask<SinkTimeMode> CaptureMode() => TimeModes is { } modes ? modes.Capture() : new(_fixedMode);
+    async ValueTask<SinkTimeMode> CaptureMode()
+    {
+        if (TimeModes is not { } modes) return _fixedMode;
+
+        var timeMode = await modes.Capture();
+        if (timeMode.Format != _stateMode) await SwitchState(timeMode);
+
+        return timeMode;
+    }
+
+    async Task SwitchState(SinkTimeMode timeMode)
+    {
+        while (true)
+        {
+            // Outcomes stay in the ledger, for whoever flushes or ends the window.
+            await DrainBulk();
+            lock (_bulkLock)
+            {
+                // What was queued or detached while draining is drained too, before the state describing it is dropped.
+                if (_stateMode == timeMode.Format) return;
+                if (_bulkOperations.Count > 0 || _inFlight.Count > 0) continue;
+
+                ClearBulkState();
+                _bulkChildIndex = new(timeMode.Format);
+                _pagePrefetch = new(timeMode.Converter);
+                _stateMode = timeMode.Format;
+                return;
+            }
+        }
+    }
 
     SinkMultiDocumentWrites DirectWritesFor(SinkTimeMode timeMode) => _directWrites.GetOrAdd(
         timeMode,
