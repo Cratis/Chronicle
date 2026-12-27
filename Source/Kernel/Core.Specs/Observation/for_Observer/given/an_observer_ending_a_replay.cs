@@ -54,5 +54,5 @@ public class an_observer_ending_a_replay : an_observer_with_subscription_for_spe
 
     protected Task ReportEndOfReplay() => _observer.Replayed(42UL, null, _replayJob);
 
-    protected Task<Exception> FailToReportEndOfReplay() => Cratis.Specifications.Catch.Exception(ReportEndOfReplay);
+    protected Task<Exception?> FailToReportEndOfReplay() => Cratis.Specifications.Catch.Exception(ReportEndOfReplay);
 }
