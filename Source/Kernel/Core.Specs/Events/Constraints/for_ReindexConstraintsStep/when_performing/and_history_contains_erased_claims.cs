@@ -16,7 +16,7 @@ using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.Events.Constraints.for_ReindexConstraintsStep.when_performing;
 
-public class and_history_contains_erased_claims : given.a_closing_constraint_reindex_step
+public class and_history_contains_erased_claims : for_ReindexConstraintsStep.given.a_closing_constraint_reindex_step
 {
     const string Claimed = "Claimed";
     readonly SubjectProtection _protection = new();

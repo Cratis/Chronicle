@@ -10,6 +10,7 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
+using EventType = Cratis.Chronicle.Concepts.Events.EventType;
 using StoredEvent = Cratis.Chronicle.Concepts.Events.AppendedEvent;
 using StoredContext = Cratis.Chronicle.Concepts.Events.EventContext;
 

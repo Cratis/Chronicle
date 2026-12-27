@@ -19,6 +19,7 @@ using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using AppendedEvent = Cratis.Chronicle.Concepts.Events.AppendedEvent;
+using EventType = Cratis.Chronicle.Concepts.Events.EventType;
 
 namespace Cratis.Chronicle.ReadModelExplorer;
 
