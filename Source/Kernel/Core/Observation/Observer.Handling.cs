@@ -783,7 +783,7 @@ public partial class Observer
             return false;
         }
 
-        if (IsHeldByCatchUp(partition))
+        if (IsHeldByCatchUp(partition) || HasCatchUpSkip(partition))
         {
             if (_walkingEveryPartition) logger.CatchUpWalkCoversNewEvents(partition);
             else logger.PartitionCatchingUpCannotHandleNewEvents(partition);
