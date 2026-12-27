@@ -27,7 +27,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <param name="changesetStorage"><see cref="IChangesetStorage"/> for storing changesets as they occur.</param>
 /// <param name="objectComparer"><see cref="IObjectComparer"/> for comparing objects.</param>
 /// <param name="steps">Collection of <see cref="ICanPerformProjectionPipelineStep"/> to perform.</param>
-/// <param name="handleLock">Per-projection lock that serializes <see cref="Handle"/> calls across all pipeline instances that share the same projection identifier.</param>
+/// <param name="handleLock">Per-projection lock that serializes <see cref="Handle(AppendedEvent)"/> calls across all pipeline instances that share the same projection identifier.</param>
 /// <param name="replayScopedCache">The <see cref="IReplayScopedCache"/> whose key-resolution caching is active only for the duration of a replay.</param>
 /// <param name="logger"><see cref="ILogger{T}"/> for logging.</param>
 /// <param name="ensureProvenance">Rechecks database eligibility before accessing the sink.</param>
@@ -53,7 +53,7 @@ public partial class ProjectionPipeline(
     const int MaxFencedAttempts = 8;
 
     /// <summary>
-    /// Serializes the read-modify-write cycle in <see cref="Handle"/>.
+    /// Serializes the read-modify-write cycle in <see cref="Handle(AppendedEvent)"/>.
     /// </summary>
     /// <remarks>
     /// The pipeline performs a read-modify-write cycle against the sink for each event:

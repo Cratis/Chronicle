@@ -172,6 +172,7 @@ public partial class ProjectionFutures
     {
         var context = parked.Event.Context;
         var identity = new ParkedFutureReference(parked.Id, context.EventType, parked.EventSequenceId, parked.IsReference, context.EventSourceId);
+
         // Readmission does not know the projection's generation delivery mode. Different pinned generations can both be pending.
         return _bySequenceNumber.TryGetValue(context.SequenceNumber, out var pending) &&
             pending.Exists(future => future.Event.Context.EventType == context.EventType && IsParkedEvent(identity, future));

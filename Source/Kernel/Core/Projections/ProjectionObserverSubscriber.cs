@@ -628,11 +628,11 @@ public class ProjectionObserverSubscriber(
                 var eventToHandle = pin is not null && pin != @event.Context.EventType
                     ? await _projection!.ReleaseEvent(pin, @event)
                     : @event;
+
                 // A replay retry carries its epoch even on the legacy path with no retry origin. Its job reads only
                 // through ReplayUpTo; events beyond the bound are delivered by catch-up without that epoch.
-                var pipelineContext = delivery.HasReplayEpoch &&
-                    !@event.Context.ObservationState.HasFlag(EventObservationState.Replay) &&
-                    _pipeline is ProjectionPipeline futuresPipeline
+                var isReplayRetry = delivery.HasReplayEpoch && !@event.Context.ObservationState.HasFlag(EventObservationState.Replay);
+                var pipelineContext = isReplayRetry && _pipeline is ProjectionPipeline futuresPipeline
                     ? await futuresPipeline.HandleReplayRetry(eventToHandle)
                     : await _pipeline.Handle(eventToHandle);
                 if (!pipelineContext.IsSuperseded)
