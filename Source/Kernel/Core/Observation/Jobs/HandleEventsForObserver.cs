@@ -545,9 +545,7 @@ public partial class HandleEventsForObserver(
                                         string.Empty));
                                 }
 
-                                logger.FailedPerforming(handleEventsException, nameof(HandleEventsForObserver));
                                 if (!await FlushReplayReports()) return ClosedResult();
-                                if (!Advanced(await ConfirmFromWork())) return ClosedResult();
                                 await ReportPartitionFailure(currentState, partition, lastEventSequenceNumberAttempted, exceptionMessages, exceptionStackTrace, handleEventsException.ToFailureKind());
                                 if (!Advanced(await FlushFromWork()))
                                 {
@@ -767,9 +765,9 @@ public partial class HandleEventsForObserver(
                 _bulkWindowPin = windows.ToDictionary(_ => _.Key, _ => _.Value.ToArray());
                 _bulkWindowPinnedAt = _clock.GetUtcNow();
             }
-            else
+            else if (!MatchesBulkWindowPin(windows))
             {
-                EnsurePinnedWindows(capture, windows);
+                throw LostWindow(capture, windows);
             }
             var handled = capture.Handled;
             var previousCheckpoint = State.LastSuccessfullyHandledEventSequenceNumber;
@@ -799,16 +797,6 @@ public partial class HandleEventsForObserver(
         {
             _checkpointFailure = error;
             throw;
-        }
-    }
-
-    void EnsurePinnedWindows(FlushCapture capture, IReadOnlyDictionary<SiloAddress, Guid[]> windows)
-    {
-        if (!MatchesBulkWindowPin(windows))
-        {
-            var error = LostWindow(capture, windows);
-            _checkpointFailure = error;
-            throw error;
         }
     }
 
@@ -844,9 +832,8 @@ public partial class HandleEventsForObserver(
     /// is refused, and so records nothing, when the run was stopped in between.
     /// </summary>
     /// <param name="start">Whether to establish the window baseline before handling a new range.</param>
-    /// <param name="commit">Whether to save the confirmed checkpoint, rather than only check the windows.</param>
-    /// <returns>The durable event sequence number, or why the step refused a callback.</returns>
-    async Task<Result<EventSequenceNumber, ActivationCallbackRejected>> FlushFromWork(bool start = false, bool commit = true)
+    /// <returns>The last confirmed durable event sequence number, or why the step refused a callback.</returns>
+    async Task<Result<EventSequenceNumber, ActivationCallbackRejected>> FlushFromWork(bool start = false)
     {
         await _flushGate.WaitAsync();
         try
@@ -873,10 +860,7 @@ public partial class HandleEventsForObserver(
             return await TryInvokeOnActivation(async () =>
             {
                 using var scope = logger.BeginJobStepScope(State);
-                if (commit) return await CommitFlush(capture, windows);
-
-                EnsurePinnedWindows(capture, windows);
-                return State.LastSuccessfullyHandledEventSequenceNumber;
+                return await CommitFlush(capture, windows);
             });
         }
         finally
@@ -884,8 +868,6 @@ public partial class HandleEventsForObserver(
             _flushGate.Release();
         }
     }
-
-    Task<Result<EventSequenceNumber, ActivationCallbackRejected>> ConfirmFromWork() => FlushFromWork(commit: false);
 
     bool Advanced(Result<EventSequenceNumber, ActivationCallbackRejected> outcome)
     {
@@ -1050,7 +1032,6 @@ public partial class HandleEventsForObserver(
                 var lastEventSequenceNumberAttempted = handledEvents[0].Context.SequenceNumber;
                 logger.EventHandlerDisconnected(partition, lastSuccessfullyHandledEventSequenceNumber);
                 if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-                if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
                 await ReportPartitionFailure(currentState, partition, lastEventSequenceNumberAttempted, [SubscriberDisconnected], string.Empty, FailureKind.Disconnected);
                 if (!Advanced(await FlushFromWork()))
                 {
@@ -1097,7 +1078,6 @@ public partial class HandleEventsForObserver(
             lastHandled = answer.LastSuccessfulObservation;
         }
 
-        if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastHandled);
         await _observer.PartitionDeferred(partition, deferral);
         partitionsToSkip.Add(partition);
         return (null, lastHandled);
@@ -1187,48 +1167,6 @@ public partial class HandleEventsForObserver(
         logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
         var failedAt = lastEventSequenceNumberAttempted.IsActualValue ? lastEventSequenceNumberAttempted : currentState.StartEventSequenceNumber;
         if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        try
-        {
-            if (!Advanced(await ConfirmFromWork())) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        }
-        catch (BulkWindowHasFailedWrites error) when (error.GetType() == typeof(BulkWindowHasFailedWrites))
-        {
-            if (eventObserverResult.FailedPartition is { } failedPartition && eventObserverResult.FailedAt.IsActualValue)
-            {
-                try
-                {
-                    // The reply identifies the partition but may name a later event than the failed write.
-                    // Retry only from the uncheckpointed part of this step's range.
-                    var saved = await TryInvokeOnActivation(() => Task.FromResult(State.LastSuccessfullyHandledEventSequenceNumber));
-                    if (saved.TryGetResult(out var position))
-                    {
-                        var retryFrom = position.IsActualValue ? position.Next() : EventSequenceNumber.First;
-                        var stepStart = currentState.StartEventSequenceNumber;
-                        if (stepStart.IsActualValue && stepStart > retryFrom)
-                        {
-                            retryFrom = stepStart;
-                        }
-
-                        await ReportPartitionFailure(
-                            currentState,
-                            failedPartition,
-                            retryFrom,
-                            eventObserverResult.ExceptionMessages,
-                            eventObserverResult.ExceptionStackTrace,
-                            FailureKind.Handling,
-                            eventObserverResult.FailurePolicy,
-                            eventObserverResult.WebhookGone);
-                    }
-                }
-                catch (Exception recordingError)
-                {
-                    logger.FailedPerforming(recordingError, nameof(ReportPartitionFailure));
-                }
-            }
-
-            throw;
-        }
-
         await ReportPartitionFailure(
             currentState,
             partition,
