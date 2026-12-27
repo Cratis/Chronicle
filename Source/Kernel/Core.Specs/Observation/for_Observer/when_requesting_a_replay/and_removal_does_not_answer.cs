@@ -39,11 +39,11 @@ public class and_removal_does_not_answer : given.an_unsubscribed_projection
     async Task Because()
     {
         await _observer.RequestReplay();
-        await Subscribe().WaitAsync(_bound);
+        await Subscribe().WaitAsync(_bound, TimeProvider.System);
         _removalsAfterSubscribing = Removals;
-        await _observer.RunWatchdogAsync().WaitAsync(_bound);
+        await _observer.RunWatchdogAsync().WaitAsync(_bound, TimeProvider.System);
         _now += TimeSpan.FromHours(24);
-        await _observer.RunWatchdogAsync().WaitAsync(_bound);
+        await _observer.RunWatchdogAsync().WaitAsync(_bound, TimeProvider.System);
     }
 
     void Destroy() => _removal.TrySetResult();

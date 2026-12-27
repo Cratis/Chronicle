@@ -26,13 +26,13 @@ public class and_a_replay_is_requested_again_during_the_read : given.a_waiting_r
         var subscribing = Subscribe();
         try
         {
-            await _reading.Task.WaitAsync(_bound);
-            _outcome = await _observer.RequestReplay().WaitAsync(_bound);
+            await _reading.Task.WaitAsync(_bound, TimeProvider.System);
+            _outcome = await _observer.RequestReplay().WaitAsync(_bound, TimeProvider.System);
         }
         finally
         {
             _listing.TrySetResult(Catch<IImmutableList<JobState>>.Success(ImmutableList<JobState>.Empty));
-            await subscribing.WaitAsync(_bound);
+            await subscribing.WaitAsync(_bound, TimeProvider.System);
         }
     }
 
