@@ -22,6 +22,11 @@ public partial class Observer
     readonly Dictionary<Key, EventSequenceNumber> _discardNoticeFirsts = new();
 
     /// <summary>
+    /// The partitions whose discard notice the stored observer-wide cursor holds, so a later delivery of the partition settles the notice.
+    /// </summary>
+    readonly HashSet<Key> _discardNoticesHeldByCursor = [];
+
+    /// <summary>
     /// Counts changes to the held-back ledger, and the count the last confirmed state save carried, so a clear whose save failed stays pending.
     /// </summary>
     long _heldBackLedgerVersion;
@@ -65,6 +70,7 @@ public partial class Observer
             _discardNoticeFirsts[delivery.Partition] = _discardNoticeFirsts.TryGetValue(delivery.Partition, out var noticed) && noticed < delivery.First
                 ? noticed
                 : delivery.First;
+            _discardNoticesHeldByCursor.Remove(delivery.Partition);
             QueueMissedDelivery(delivery.Partition, delivery.First);
         }
 
@@ -129,6 +135,7 @@ public partial class Observer
     {
         if (!through.IsActualValue) return false;
         if (_missedDeliveries.TryGetValue(partition, out var missed) && missed <= through) _missedDeliveries.Remove(partition);
+        if (_discardNoticesHeldByCursor.Contains(partition) && _discardNoticeFirsts[partition] <= through) ForgetDiscardNotice(partition);
         if (!_heldBackDeliveries.TryGetValue(partition, out var range) || through < range.First) return false;
         if (through >= range.Last)
         {
@@ -284,7 +291,7 @@ public partial class Observer
 
             if (!stored) return;
             logger.RetryingFromDiscardedDelivery(partition, first);
-            _discardNoticeFirsts.Remove(partition);
+            ForgetDiscardNotice(partition);
             _missedDeliveries.Remove(partition);
         }
         finally
@@ -318,7 +325,7 @@ public partial class Observer
             // A notice that cannot be repaired now has nothing durable but the cursor: hold it at the discarded range, so a restart reads it.
             // The retry of a failed partition reads its own events, so holding the cursor for them would only repeat the other partitions' events.
             foreach (var noticed in _discardNoticeFirsts.Where(_ => !RetryReadsFrom(_.Key, _.Value)).Select(_ => _.Value)) RewindCursorTo(noticed);
-            if (!CannotWriteState()) await WriteStateAsync();
+            if (!CannotWriteState()) await WriteCursorHoldingDiscardNotices();
             return;
         }
 
@@ -336,7 +343,7 @@ public partial class Observer
             {
                 if (RetryReadsFrom(partition, first)) continue;
                 RewindCursorTo(first);
-                await WriteStateAsync();
+                await WriteCursorHoldingDiscardNotices();
                 continue;
             }
 
@@ -375,7 +382,7 @@ public partial class Observer
             if (fromDiscardNotice)
             {
                 RewindCursorTo(first);
-                await WriteStateAsync();
+                await WriteCursorHoldingDiscardNotices();
             }
 
             return;
@@ -392,8 +399,43 @@ public partial class Observer
             await DrainCatchUpPartitionReplay(partition, first);
         }
 
-        _discardNoticeFirsts.Remove(partition);
+        ForgetDiscardNotice(partition);
         _missedDeliveries.Remove(partition);
+    }
+
+    void ForgetDiscardNotice(Key partition)
+    {
+        _discardNoticeFirsts.Remove(partition);
+        _discardNoticesHeldByCursor.Remove(partition);
+    }
+
+    /// <summary>
+    /// Forgets the discard notice of a partition once a job that is known to have read from it has delivered it.
+    /// </summary>
+    /// <param name="partition">The partition that was read.</param>
+    /// <param name="start">Where the job started to read; null when that is not known, and the notice then stays.</param>
+    /// <param name="lastHandled">The last event the job handled.</param>
+    void SettleDiscardNotice(Key partition, PartitionReadStart? start, EventSequenceNumber lastHandled)
+    {
+        if (start?.Position.IsActualValue == true && lastHandled.IsActualValue &&
+            _discardNoticeFirsts.TryGetValue(partition, out var noticed) && start.Position <= noticed && noticed <= lastHandled)
+        {
+            ForgetDiscardNotice(partition);
+        }
+    }
+
+    /// <summary>
+    /// Writes the state with the cursor held at the discard notices, and remembers which of them it holds.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The notices of failed partitions are left out: a catch-up from the cursor does not read those partitions.
+    /// </remarks>
+    async Task WriteCursorHoldingDiscardNotices()
+    {
+        var cursor = State.NextEventSequenceNumber;
+        await WriteStateAsync();
+        _discardNoticesHeldByCursor.UnionWith(_discardNoticeFirsts.Where(_ => _.Value >= cursor && !Failures.IsFailed(_.Key)).Select(_ => _.Key));
     }
 
     void RewindCursorTo(EventSequenceNumber first)
