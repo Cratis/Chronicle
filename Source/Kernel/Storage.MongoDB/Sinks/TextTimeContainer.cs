@@ -44,22 +44,23 @@ internal static class TextTimeContainer
     /// </summary>
     /// <param name="database">The database to create it in.</param>
     /// <param name="containerName">The name of the container.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>Returns without error if the container already exists; the caller has to read its format again.</remarks>
-    internal static async Task Create(IMongoDatabase database, string containerName)
+    internal static async Task Create(IMongoDatabase database, string containerName, CancellationToken cancellationToken = default)
     {
-        using var session = await database.Client.StartSessionAsync();
+        using var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
         try
         {
-            await session.WithTransactionAsync(async (transaction, cancellationToken) =>
+            await session.WithTransactionAsync(async (transaction, token) =>
             {
-                await database.CreateCollectionAsync(transaction, containerName, new CreateCollectionOptions<BsonDocument> { Validator = Validator }, cancellationToken);
+                await database.CreateCollectionAsync(transaction, containerName, new CreateCollectionOptions<BsonDocument> { Validator = Validator }, token);
                 await database.GetCollection<BsonDocument>(containerName).Indexes.CreateOneAsync(
                     transaction,
                     new CreateIndexModel<BsonDocument>(IndexKeys, new CreateIndexOptions { Name = IndexName }),
-                    cancellationToken: cancellationToken);
+                    cancellationToken: token);
                 return true;
-            });
+            }, cancellationToken: cancellationToken);
         }
         catch (MongoCommandException exception) when (exception.Code == NamespaceExists)
         {

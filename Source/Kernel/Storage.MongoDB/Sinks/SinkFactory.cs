@@ -38,6 +38,8 @@ public class SinkFactory(
     IServiceProvider serviceProvider,
     ITypeFormats typeFormats) : ISinkFactory
 {
+    static readonly Lazy<TimesOfDayAsTextProof> _fallbackTextProof = new(() => new());
+
     readonly Lazy<ISinkProvenanceCache> _provenance = new(() => serviceProvider.GetService<ISinkProvenanceCache>() ?? new SinkProvenanceCache());
     readonly Lazy<NamedSinkDatabases> _namedDatabases = new(() => new(
         serviceProvider.GetRequiredService<IOptions<ChronicleOptions>>().Value,
@@ -60,6 +62,37 @@ public class SinkFactory(
     /// Gets the decoration of the write executor, letting a specification act between the conversion and the write.
     /// </summary>
     internal Func<ISinkWrites, ISinkWrites>? DecorateWrites { get; init; }
+
+    /// <inheritdoc/>
+    async Task ISinkFactory.EnsureCanKeepTimesOfDayAsText(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, SinkName sink)
+    {
+        if (readModel.TimesOfDay != TimeOfDayFormat.Text) return;
+
+        var options = serviceProvider.GetRequiredService<IOptions<ChronicleOptions>>().Value;
+        if (options.Features.ProjectionGenerations)
+        {
+            throw new TimesOfDayAsTextNotSupportedWithProjectionGenerations(readModel.Identifier);
+        }
+
+        var request = $"Read model '{readModel.Identifier}' keeps times of day as text.";
+        if (options.Storage.SchemaMode == SchemaMode.Verify)
+        {
+            throw new TimesOfDayAsTextRefused($"{request} The server check needs a temporary collection, and storage.schemaMode is Verify, which creates nothing.");
+        }
+
+        var database = sink.IsDefault
+            ? serviceProvider.GetRequiredService<IDatabase>().GetReadModelDatabase(eventStore, @namespace)
+            : _namedDatabases.Value.GetReadModelDatabase(sink, eventStore, @namespace);
+        var proof = serviceProvider.GetService<TimesOfDayAsTextProof>() ?? _fallbackTextProof.Value;
+        try
+        {
+            await proof.Ensure(database);
+        }
+        catch (TimesOfDayAsTextRefused exception)
+        {
+            throw new TimesOfDayAsTextRefused($"{request} {exception.Message}");
+        }
+    }
 
     /// <inheritdoc/>
     public ISink CreateFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel) =>
