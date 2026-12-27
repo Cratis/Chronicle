@@ -72,12 +72,12 @@ public partial class ConstraintIndexReplay
         if (Concepts.Branches.BranchProvenance.IsMirrored(@event.Context.Causation)) return true;
         var applicableScopes = _scopes.Where(scope => @event.Context.SequenceNumber >= scope.From && !IsPoison(scope.Definition.Name, @event.Context.SequenceNumber)).ToArray();
         if (applicableScopes.Length == 0) return true;
-        var plaintext = await content.Release(@event, cancellationToken);
+        var (plaintext, blanked) = await content.Release(@event, cancellationToken);
         foreach (var scope in applicableScopes)
         {
             try
             {
-                await Include(scope.Definition, @event, plaintext, cancellationToken);
+                await Include(scope.Definition, @event, plaintext, blanked, cancellationToken);
             }
             catch (Exception error) when (error is InvalidClosingStreamScope or RedactedClosingEventTypeUnavailable)
             {
@@ -101,16 +101,17 @@ public partial class ConstraintIndexReplay
         return true;
     }
 
-    async Task Include(IConstraintDefinition definition, AppendedEvent @event, ExpandoObject plaintext, CancellationToken cancellationToken)
+    async Task Include(IConstraintDefinition definition, AppendedEvent @event, ExpandoObject plaintext, IReadOnlyList<string> blanked, CancellationToken cancellationToken)
     {
         var context = ConstraintPersonalData.ContextFor(@event, plaintext, await content.PersonalPropertiesOf(@event, cancellationToken), []);
+        context.BlankedPaths = blanked;
         if (definition is UniqueConstraintDefinition uniqueDefinition)
         {
             await IncludeUnique(uniqueDefinition, context, @event.Context.SequenceNumber, cancellationToken);
         }
         else if (definition is ClosesStreamConstraintDefinition closing)
         {
-            await IncludeClosing(closing, @event, plaintext, cancellationToken);
+            await IncludeClosing(closing, @event, plaintext, blanked, cancellationToken);
         }
     }
 
@@ -137,7 +138,7 @@ public partial class ConstraintIndexReplay
             return;
         }
 
-        if (!definition.SupportsEventType(context.EventTypeId) || StoredConstraintEventContent.IsErased(definition, context)) return;
+        if (!definition.SupportsEventType(context.EventTypeId) || StoredConstraintEventContent.CannotClaim(definition, context)) return;
         var values = definition.GetPropertiesAndValues(context).ToArray();
         if (values.Length == 0)
         {
@@ -196,7 +197,7 @@ public partial class ConstraintIndexReplay
         }
     }
 
-    async Task IncludeClosing(ClosesStreamConstraintDefinition definition, AppendedEvent @event, ExpandoObject plaintext, CancellationToken cancellationToken)
+    async Task IncludeClosing(ClosesStreamConstraintDefinition definition, AppendedEvent @event, ExpandoObject plaintext, IReadOnlyList<string> blanked, CancellationToken cancellationToken)
     {
         var redacted = @event.Context.EventType.Id == GlobalEventTypes.Redaction;
         var type = redacted ? ClosesStreamConstraintReindexer.OriginalType(@event) : @event.Context.EventType.Id;
@@ -216,7 +217,10 @@ public partial class ConstraintIndexReplay
             return;
         }
 
-        var context = new ConstraintValidationContext([], @event.Context.EventSourceId, type, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId);
+        var context = new ConstraintValidationContext([], @event.Context.EventSourceId, type, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId)
+        {
+            BlankedPaths = blanked
+        };
         if (!definition.TryResolveScope(context, out var scope)) throw new InvalidClosingStreamScope(definition.Name);
         var occurred = redacted ? ClosesStreamConstraintReindexer.OriginalOccurred(@event) ?? @event.Context.Occurred : @event.Context.Occurred;
         SetClosing(definition.Name, scope, reopening ? null : new(scope, definition.Name.Value, @event.Context.SequenceNumber, occurred), @event.Context.SequenceNumber);

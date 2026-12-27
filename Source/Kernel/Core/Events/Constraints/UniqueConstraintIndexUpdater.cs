@@ -55,7 +55,7 @@ public class UniqueConstraintIndexUpdater(
             return new(UniqueConstraintIndexChangeKind.Remove, context.EventSourceId, eventSequenceNumber, scopeKey);
         }
 
-        if (!definition.SupportsEventType(context.EventTypeId))
+        if (!definition.SupportsEventType(context.EventTypeId) || StoredConstraintEventContent.ClaimWasBlanked(definition, context))
         {
             return null;
         }

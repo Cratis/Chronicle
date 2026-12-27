@@ -202,18 +202,19 @@ public class CatchingUpInFlight(
     /// <remarks>
     /// A hold granted for a partition catch-up always has its partition claim, persisted before its job starts, so a held
     /// partition without one was registered by the observer-wide catch-up. That job owns it only while it is outstanding
-    /// under the observer-wide claim's epoch and resumes no later than a new partition catch-up would start.
+    /// under the observer-wide claim's epoch and started no later than a new partition catch-up would. The start of the job
+    /// counts, not the position in the claim: the observer can move while the claim is stored, before the job is started.
     /// </remarks>
     HashSet<Key> PartitionsLeftToObserverCatchUp(IEnumerable<JobState> jobs, ObserverState state, IEnumerable<Key> held, EventSequenceNumber startFrom, DateTimeOffset now)
     {
         var wide = state.ObserverWideClaim;
         if (wide is not { Holder: ClaimHolderKind.ObserverCatchUp, Job: JobId jobId } ||
-            wide.ResumePosition.Value > startFrom.Value ||
             !jobs.Any(job =>
                 job.Id == jobId &&
                 job.Request is CatchUpObserverRequest request &&
                 request.ObserverKey == observerKey &&
                 request.OwnershipEpoch == wide.Epoch.Value &&
+                request.FromEventSequenceNumber.Value <= startFrom.Value &&
                 !job.Status.HasFinished() &&
                 !JobLiveness.HasConcludedAllStepsLongAgo(job, now)))
         {

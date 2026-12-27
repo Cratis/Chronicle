@@ -27,6 +27,7 @@ public class a_catch_up_job_run : Jobs.for_CatchUpObserver.given.a_catch_up_obse
         events.Serve(_eventSequenceStorage);
         _keyIndex.GetKeys(Arg.Any<EventSequenceNumber>()).Returns(call => CreateKeys(
             [.. events.Between(call.Arg<EventSequenceNumber>(), EventSequenceNumber.Max, null).Select(_ => (Key)_.Context.EventSourceId.Value).Distinct()]));
+        _observer.GetFailedPartitionKeys().Returns(_ => observer.GetFailedPartitionKeys());
         _observer.RegisterCatchingUpPartitions(Arg.Any<JobId>(), Arg.Any<ulong?>(), Arg.Any<IEnumerable<Key>>(), Arg.Any<bool>(), Arg.Any<bool>())
             .Returns(call => observer.RegisterCatchingUpPartitions(jobId, call.ArgAt<ulong?>(1), call.ArgAt<IEnumerable<Key>>(2), call.ArgAt<bool>(3), call.ArgAt<bool>(4)));
         _request = request with { ObserverType = ObserverType.Reactor };
