@@ -2,14 +2,18 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Alerts;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Observation.Alerts;
+
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 using Cratis.Monads;
+using NSubstitute.Extensions;
 using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_a_partition_recovers_around_a_catch_up;
@@ -20,6 +24,7 @@ public class and_the_client_is_missing_at_handover : given.a_failing_partition_d
     static readonly ConnectedClient _client = new() { ConnectionId = "connection", Version = "1.0.0" };
     readonly IReactorPageObserverSubscriber _reactor = Substitute.For<IReactorPageObserverSubscriber>();
     readonly List<RetryFailedPartitionRequest> _recoveries = [];
+    EventSequenceNumber _cursorWhileCheckingTheSkip = EventSequenceNumber.Unavailable;
 
     protected override bool HeldBackFloorIsReached => true;
 
@@ -53,6 +58,11 @@ public class and_the_client_is_missing_at_handover : given.a_failing_partition_d
         await RetrySucceeds();
         Append(9UL, Partition);
         Append(12UL, "other");
+        _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(8UL, Arg.Any<IEnumerable<EventType>>(), (EventSourceId)Partition).Returns(_ =>
+        {
+            _cursorWhileCheckingTheSkip = _stateStorage.State.NextEventSequenceNumber;
+            return (EventSequenceNumber)9UL;
+        });
         await ConcludeWithoutClient();
     }
 
@@ -64,6 +74,24 @@ public class and_the_client_is_missing_at_handover : given.a_failing_partition_d
 
     [Fact]
     public void should_explain_why_recovery_waits() => (Failure?.Deferral?.Reason ?? PartitionDeferralReason.None).ShouldEqual((PartitionDeferralReason)5);
+
+    [Fact]
+    public void should_not_advance_the_cursor_before_checking_the_skip() =>
+        (_cursorWhileCheckingTheSkip.IsActualValue && _cursorWhileCheckingTheSkip < 13UL).ShouldBeTrue();
+
+    [Fact]
+    public async Task should_report_no_partition_failure_for_the_wait()
+    {
+        ObserverAlertSnapshot? snapshot = null;
+        _observerAlerts.Configure().Reconcile(Arg.Any<ObserverAlertSnapshot>()).Returns(call =>
+        {
+            var report = call.Arg<ObserverAlertSnapshot>();
+            snapshot = report;
+            return new ObserverAlertReceipt(report.LifecycleId, report.Revision, ObserverAlertReconciliation.Applied);
+        });
+        await ReportAlerts();
+        (snapshot is not null && !snapshot.FailedPartitions.Any(_ => _.Partition == Partition)).ShouldBeTrue();
+    }
 
     [Fact]
     public void should_not_spend_an_attempt() => (Failure?.AttemptsInCurrentBudget ?? -1).ShouldEqual(0);
