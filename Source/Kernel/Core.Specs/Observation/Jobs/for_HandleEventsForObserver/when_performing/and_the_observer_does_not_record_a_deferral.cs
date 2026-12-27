@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver.when_per
 
 public class and_the_observer_does_not_record_a_deferral : given.a_deferred_partition
 {
-    void Establish() => _observer.GetFailedPartitionKeys().Returns([]);
+    void Establish() => _observerRecordsReports = false;
 
     async Task Because() => _result = await _jobStep.InvokePerformStep(_performState);
 

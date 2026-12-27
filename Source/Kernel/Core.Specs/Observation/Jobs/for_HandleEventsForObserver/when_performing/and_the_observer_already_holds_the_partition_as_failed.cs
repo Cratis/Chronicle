@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver.when_performing;
 
 /// <summary>
@@ -9,11 +8,7 @@ namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver.when_per
 /// </summary>
 public class and_the_observer_already_holds_the_partition_as_failed : given.a_deferred_partition
 {
-    void Establish()
-    {
-        _deferredPartitions.Add("module");
-        _storedFailedPartitions.Defer("module", _deferral with { ResumeFrom = 1UL });
-    }
+    void Establish() => _storedFailedPartitions.Defer("module", _deferral with { ResumeFrom = 3UL });
 
     async Task Because() => _result = await _jobStep.InvokePerformStep(_performState);
 

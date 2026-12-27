@@ -41,8 +41,8 @@ public class a_performing_job_step : Specification
     protected EventSourceId? _eventSourceIdFilter;
     protected EventSequenceNumber _startSequenceNumber = EventSequenceNumber.Unavailable;
     protected readonly List<HandledBatch> _handledBatches = [];
-    protected readonly List<Key> _deferredPartitions = [];
     protected readonly FailedPartitions _storedFailedPartitions = new();
+    protected bool _observerRecordsReports = true;
 
     protected virtual ReadModelsConfiguration CreateReadModelsConfig() => new();
 
@@ -62,6 +62,16 @@ public class a_performing_job_step : Specification
 
     protected virtual void ConfigureBeforeActivation()
     {
+    }
+
+    void StoreDeferral(Key partition, PartitionDeferral deferral)
+    {
+        if (_observerRecordsReports) _storedFailedPartitions.Defer(partition, deferral);
+    }
+
+    void StoreFailure(Key partition, EventSequenceNumber failedAt)
+    {
+        if (_observerRecordsReports) _storedFailedPartitions.RegisterAttempt(partition, failedAt, [], string.Empty);
     }
 
     static IEventTypesStorage EventTypesWithCachedDefinitions()
@@ -114,13 +124,19 @@ public class a_performing_job_step : Specification
         _observer = Substitute.For<IObserver>();
         _observer.GetEventTypes().Returns(EventTypeSet.Empty);
         _observer.GetSubscription().Returns(subscription);
-        _observer.GetFailedPartitionKeys().Returns(_ => _deferredPartitions.ToArray());
+        _observer.GetFailedPartitionKeys().Returns(_ => _storedFailedPartitions.Partitions.Select(partition => partition.Partition).ToArray());
         _observer
             .When(_ => _.PartitionDeferred(Arg.Any<Key>(), Arg.Any<PartitionDeferral>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>()))
-            .Do(call => _deferredPartitions.Add(call.ArgAt<Key>(0)));
+            .Do(call => StoreDeferral(call.ArgAt<Key>(0), call.ArgAt<PartitionDeferral>(1)));
         _observer
             .When(_ => _.PartitionDeferred(Arg.Any<Key>(), Arg.Any<PartitionDeferral>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>(), Arg.Any<PartitionFailureContext>()))
-            .Do(call => _deferredPartitions.Add(call.ArgAt<Key>(0)));
+            .Do(call => StoreDeferral(call.ArgAt<Key>(0), call.ArgAt<PartitionDeferral>(1)));
+        _observer
+            .When(_ => _.PartitionFailed(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), Arg.Any<FailureKind>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>(), Arg.Any<WebhookDeliveryFailurePolicy>()))
+            .Do(call => StoreFailure(call.ArgAt<Key>(0), call.ArgAt<EventSequenceNumber>(1)));
+        _observer
+            .When(_ => _.PartitionFailed(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), Arg.Any<FailureKind>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>(), Arg.Any<PartitionFailureContext>()))
+            .Do(call => StoreFailure(call.ArgAt<Key>(0), call.ArgAt<EventSequenceNumber>(1)));
         _observerSubscriber = Substitute.For<ISomeObserverType>();
         _observerSubscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(call =>
