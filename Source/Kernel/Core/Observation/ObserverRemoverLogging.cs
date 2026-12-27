@@ -20,4 +20,7 @@ internal static partial class ObserverRemoverLogMessages
 
     [LoggerMessage(LogLevel.Information, "Refusing to remove observer {ObserverId} - {Outcome} in namespace {Namespace}")]
     internal static partial void RefusingObserverRemoval(this ILogger<ObserverRemover> logger, ObserverId observerId, ObserverRemovalOutcome outcome, EventStoreNamespaceName @namespace);
+
+    [LoggerMessage(LogLevel.Warning, "Restored the definition of reducer {ObserverId} in event store {EventStore} because a client subscribed in namespace {Namespace} during removal")]
+    internal static partial void RestoredReducerDefinitionAfterRemoval(this ILogger<ObserverRemover> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 }

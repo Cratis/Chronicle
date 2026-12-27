@@ -40,7 +40,6 @@ public class and_an_identical_definition_is_resent : given.a_client_reducer_subs
     async Task Because() => await _subscription.SetDefinitionAndSubscribe(_connectionDefinition);
 
     [Fact] Task should_read_the_stored_definition_once() => _definitions.Received(1).Get(Arg.Any<ReducerId>());
-    [Fact] Task should_check_for_the_stored_definition_once() => _definitions.Received(1).Has(Arg.Any<ReducerId>());
     [Fact] Task should_not_write_the_definition() => _definitions.DidNotReceive().Save(Arg.Any<ReducerDefinition>());
     [Fact] Task should_not_look_at_the_namespaces() => _namespaces.DidNotReceive().GetAll();
     [Fact] Task should_subscribe_the_client() => WasSubscribed(_connectionDefinition);

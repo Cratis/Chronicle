@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
@@ -156,7 +158,14 @@ public partial class JsonSchemaMetadataManager(
             LegacyTypes = new()
         };
         await WalkObject(walk, schema, result, string.Empty);
-        return await ReleaseKeys.Complete<(JsonObject, IReadOnlyList<string>)>(() => (result, blanked.Order(StringComparer.Ordinal).ToArray()));
+        try
+        {
+            return await ReleaseKeys.Complete<(JsonObject, IReadOnlyList<string>)>(() => (result, blanked.Order(StringComparer.Ordinal).ToArray()));
+        }
+        catch (Exception error)
+        {
+            throw new ProtectedValueKeysUnavailable(error.GetType().Name);
+        }
     }
 
     /// <inheritdoc/>
@@ -352,6 +361,10 @@ public partial class JsonSchemaMetadataManager(
         entry.Set(forComparison, classified);
         return classified;
     }
+
+    static bool IsUnreadableContent(Exception exception) => exception is
+        CryptographicException or EncryptionKeyUnrecoverable or EncryptionKeyUnwrapFailed or EncryptionEnvelopeBindingFailed or
+        FormatException or JsonException or ArgumentException or NotSupportedException;
 
     static ProtectionKeyLocation ProtectionLocation(string path, IJsonSchemaMetadataValueHandler[] handlers, string identifier)
     {
@@ -736,6 +749,11 @@ public partial class JsonSchemaMetadataManager(
 
     JsonNode? DegradeOrThrow(MetadataWalk walk, string path, JsonSchema schema, Exception exception)
     {
+        if (walk.Blanked is not null && !IsUnreadableContent(exception))
+        {
+            throw new ProtectedValueKeysUnavailable(exception.GetType().Name);
+        }
+
         var failure = new SchemaMetadataActionFailed(walk.ActionName, path, walk.Identifier, exception);
         var unrecoverable = UnrecoverableProtectedValueReporter.Find(exception);
         if (unrecoverable is not null && walk.ReleaseAddress is { } address)
