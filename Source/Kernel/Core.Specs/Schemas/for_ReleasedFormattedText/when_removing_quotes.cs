@@ -16,12 +16,35 @@ public class when_removing_quotes : Specification
     [InlineData("""{ "$ref": "#/definitions/id" }""", Plain)]
     [InlineData("""{ "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/id" }] }""", Plain)]
     [InlineData("""{ "anyOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }] }""", Plain)]
+    [InlineData("""{ "anyOf": [{ "$ref": "#/definitions/nothing" }, { "$ref": "#/definitions/id" }] }""", Plain)]
+    [InlineData("""{ "$ref": "#/definitions/a1" }""", Plain)]
+    [InlineData("""{ "$ref": "#/definitions/loop" }""", Quoted)]
     [InlineData("""{ "anyOf": [{ "$ref": "#/definitions/id" }, { "type": "string" }] }""", Quoted)]
     [InlineData("""{ "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "string" }] }""", Quoted)]
     [InlineData("""{ "type": "string" }""", Quoted)]
     void should_only_change_text_that_can_not_hold_quotes(string property, string expected)
     {
-        var schema = JsonSchema.FromJson($$"""{ "type": "object", "properties": { "value": {{property}} }, "definitions": { "id": { "type": "string", "format": "guid" } } }""");
+        var schema = JsonSchema.FromJson(
+            $$"""
+            {
+              "type": "object",
+              "properties": { "value": {{property}} },
+              "definitions": {
+                "id": { "type": "string", "format": "guid" },
+                "nothing": { "type": "null" },
+                "loop": { "$ref": "#/definitions/loop" },
+                "a1": { "$ref": "#/definitions/a2" },
+                "a2": { "$ref": "#/definitions/a3" },
+                "a3": { "$ref": "#/definitions/a4" },
+                "a4": { "$ref": "#/definitions/a5" },
+                "a5": { "$ref": "#/definitions/a6" },
+                "a6": { "$ref": "#/definitions/a7" },
+                "a7": { "$ref": "#/definitions/a8" },
+                "a8": { "$ref": "#/definitions/a9" },
+                "a9": { "$ref": "#/definitions/id" }
+              }
+            }
+            """);
 
         ReleasedFormattedText.WithoutQuotes(JsonValue.Create(Quoted), schema.Properties["value"]).GetValue<string>().ShouldEqual(expected);
     }

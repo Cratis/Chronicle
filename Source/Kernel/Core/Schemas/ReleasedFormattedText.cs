@@ -50,14 +50,16 @@ internal static class ReleasedFormattedText
     {
         if (depth > MaxDepth) return false;
         if (schema.Format is { } format) return IsFormatWithoutQuotes(format);
-        if (schema.HasReference && schema.Reference is { } reference) return CanNotContainQuotes(reference, depth + 1);
+        if (schema.HasReference) return CanNotContainQuotes(schema.ActualTypeSchema, depth + 1);
 
         // A union only rules quotes out when every branch that can hold a value does.
-        var branches = schema.AnyOf.Concat(schema.OneOf).Where(branch => branch.Type != JsonObjectType.Null).ToArray();
+        var branches = schema.AnyOf.Concat(schema.OneOf).Where(branch => !IsNull(branch)).ToArray();
         return branches.Length > 0
             ? Array.TrueForAll(branches, branch => CanNotContainQuotes(branch, depth + 1))
             : schema.AllOf.Any(part => CanNotContainQuotes(part, depth + 1));
     }
+
+    static bool IsNull(JsonSchema branch) => (branch.HasReference ? branch.ActualTypeSchema : branch).Type == JsonObjectType.Null;
 
     static bool IsFormatWithoutQuotes(string format) =>
         format.TrimEnd('?').ToLowerInvariant() is "guid" or "uuid" or "date-time" or "date-time-offset" or "date" or "time";

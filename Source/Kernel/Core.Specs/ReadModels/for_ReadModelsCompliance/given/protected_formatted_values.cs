@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Compliance.GDPR;
 using Cratis.Chronicle.Json;
@@ -55,5 +56,16 @@ public class protected_formatted_values : Specification
         var handler = new PIICompliancePropertyValueHandler(new ManagedEncryptionKeyProvisioner(_keys, _encryption), _keys, _encryption);
         var manager = new JsonSchemaMetadataManager(new KnownInstancesOf<IJsonSchemaMetadataValueHandler>(handler), NullLogger<JsonSchemaMetadataManager>.Instance);
         _compliance = new ReadModelsCompliance(manager, new ExpandoObjectConverter(new TypeFormats()));
+    }
+
+    protected static ExpandoObject CreateInstance()
+    {
+        var instance = new ExpandoObject();
+        foreach (var (property, value) in _values)
+        {
+            ((IDictionary<string, object?>)instance)[property] = value;
+        }
+
+        return instance;
     }
 }
