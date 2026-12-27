@@ -4,8 +4,10 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Storage.Sinks;
 using NSubstitute.Extensions;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver.when_performing.with_pages;
 
@@ -72,6 +74,60 @@ public class and_confirmation_finds_failed_writes : given.a_page_job_step
         ReferenceEquals(error, _markedWindow).ShouldBeTrue();
         await _observer.Received(recordingThrows ? 1 : 0).PartitionFailed(
             Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling);
+        _stateStorage.State.LastSuccessfullyHandledEventSequenceNumber.ShouldEqual(EventSequenceNumber.Unavailable);
+    }
+
+    [Fact]
+    public async Task should_record_the_named_partition_when_a_collapsing_page_has_to_checkpoint()
+    {
+        ArrangeMarkedWindow(checkpoint: null, namesWrite: true, acknowledged: 7UL);
+        _performState.StartEventSequenceNumber = 6UL;
+        _observer.GetSubscription().Returns(new ObserverSubscription(
+            "observer-id", _performState.ObserverKey, [], typeof(ICollapsingProjectionObserverSubscriber), SiloAddress.Zero));
+        var subscriber = Substitute.For<ICollapsingProjectionObserverSubscriber>();
+        subscriber.OnNextPage(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(ObserverSubscriberResult.Failed(7UL, "Bulk write failed") with { FailedPartition = (Key)"A", FailedAt = 8UL });
+        _silo.AddProbe<ICollapsingProjectionObserverSubscriber>(_ => subscriber);
+
+        var outcome = await _jobStep.InvokePerformStep(_performState);
+
+        await AssertNamedFailureAtStepStart();
+        outcome.TryGetException(out var error).ShouldBeTrue();
+        ReferenceEquals(error, _markedWindow).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task should_record_the_named_partition_when_the_timer_found_the_marked_window_first()
+    {
+        ArrangeMarkedWindow(checkpoint: null, namesWrite: true, acknowledged: 7UL);
+        _performState.StartEventSequenceNumber = 6UL;
+        _pageSubscriber.Configure().OnNextPage(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(async _ =>
+            {
+                // Leave progress pending on the activation and let the timer flush it before the answer arrives.
+                await Task.Factory.StartNew(
+                    async () =>
+                    {
+                        await _jobStep.ReportNewSuccessfullyHandledEvent(6UL);
+                        await _silo.TimerRegistry.FireAllAsync();
+                    },
+                    CancellationToken.None,
+                    TaskCreationOptions.None,
+                    _jobStep.Run!.Activation).Unwrap();
+                return ObserverSubscriberResult.Failed(7UL, "Bulk write failed") with { FailedPartition = (Key)"A", FailedAt = 8UL };
+            });
+
+        var outcome = await _jobStep.InvokePerformStep(_performState);
+
+        await AssertNamedFailureAtStepStart();
+        outcome.TryGetException(out var error).ShouldBeTrue();
+        ReferenceEquals(error, _markedWindow).ShouldBeTrue();
+    }
+
+    async Task AssertNamedFailureAtStepStart()
+    {
+        _observer.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IObserver.PartitionFailed)).ShouldEqual(1);
+        await _observer.Received(1).PartitionFailed((Key)"A", (EventSequenceNumber)6UL, Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling);
         _stateStorage.State.LastSuccessfullyHandledEventSequenceNumber.ShouldEqual(EventSequenceNumber.Unavailable);
     }
 
