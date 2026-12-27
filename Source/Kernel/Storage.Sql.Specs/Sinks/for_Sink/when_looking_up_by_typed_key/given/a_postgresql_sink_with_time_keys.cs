@@ -86,6 +86,8 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
             "id": { "type": "string", "format": "date-time" },
             "joinId": { "type": "string" },
             "count": { "type": "integer", "format": "int32" },
+            "at": { "type": "string", "format": "date-time" },
+            "amount": { "type": "number", "format": "decimal" },
             "children": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" } } } }
           }
         }
