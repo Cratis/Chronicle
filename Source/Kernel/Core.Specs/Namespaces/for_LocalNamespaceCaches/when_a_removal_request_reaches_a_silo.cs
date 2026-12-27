@@ -4,8 +4,6 @@
 using System.Net;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage;
-using Cratis.Chronicle.Storage.Compliance;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Namespaces.for_LocalNamespaceCaches;
 
@@ -30,21 +28,11 @@ public class when_a_removal_request_reaches_a_silo
         incarnations.SupportsLifecycle(store).Returns(supportsLifecycle);
         incarnations.IsAdmitted(store, name).Returns(admitted);
         var casing = NamespaceCasingContext.Create();
-        var admission = Substitute.For<INamespaceStateAdmission>();
-        var keys = Substitute.For<IEncryptionKeyStorage, IEvictNamespaceEncryptionKeys>();
-        var keyCache = (IEvictNamespaceEncryptionKeys)keys;
-        var caches = new LocalNamespaceCaches(storage, incarnations, casing, localSilo, admission, keys, NullLogger<LocalNamespaceCaches>.Instance);
+        var caches = new LocalNamespaceCaches(storage, incarnations, casing, localSilo, Substitute.For<INamespaceStateAdmission>());
 
         var acknowledged = await caches.Forget(addressedSilo, store, name);
 
         acknowledged.ShouldEqual(onAddressedSilo);
-        keyCache.Received(1).EvictNamespaceFromCache(store, name);
-        Received.InOrder(() =>
-        {
-            admission.Evict(store, name);
-            keyCache.EvictNamespaceFromCache(store, name);
-            if (supportsLifecycle) _ = incarnations.IsAdmitted(store, name);
-        });
         var forgets = !supportsLifecycle || !admitted ? 1 : 0;
         await eventStore.Received(forgets).ForgetNamespace(name);
         casing.Received(forgets).Forget(store, name);

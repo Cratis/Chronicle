@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Compliance;
-using Cratis.Chronicle.Concepts;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Storage.Compliance;
@@ -12,9 +11,6 @@ namespace Cratis.Chronicle.Storage.Compliance;
 /// </summary>
 internal static partial class CompositeEncryptionKeyStorageLogMessages
 {
-    [LoggerMessage(LogLevel.Warning, "Encryption key store '{StoreType}' cannot evict cached keys for namespace '{Namespace}' in event store '{EventStore}'")]
-    internal static partial void NamespaceKeyCacheEvictionUnsupported(this ILogger<CompositeEncryptionKeyStorage> logger, Type storeType, EventStoreName eventStore, EventStoreNamespaceName @namespace);
-
     [LoggerMessage(LogLevel.Information, "Encryption keys are served by a composite of {StoreCount} stores. The first store is read first and is the only one new keys are provisioned on; keys found in a later store are healed into the earlier ones as they are read")]
     internal static partial void Composed(this ILogger<CompositeEncryptionKeyStorage> logger, int storeCount);
 

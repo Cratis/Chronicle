@@ -140,7 +140,7 @@ See [Arc: tenancy end to end](/arc/backend/csharp/tenancy/end-to-end/) for the a
 
 Stop the tenant's requests and background clients before removing its namespace; an append can otherwise create it again. Namespace removal first forgets the namespace so it is no longer listed, then stops and removes its observers. The default namespace cannot be removed.
 
-MongoDB also drops the namespace database containing events and observer state. The SQL provider drops a namespace database or file only if Chronicle placed and created it, and retains it otherwise. Neither drops the separate read model data. Encryption keys stay in a retained SQL database and in an external key store. Include all of these in your deprovisioning plan. Follow [removing a namespace](../namespaces/index.md#removing-a-namespace) for the operation and its boundaries.
+MongoDB also drops the namespace database containing events and observer state. The SQL provider leaves stored namespace data in place. Neither drops the separate read model data, so include that data and any retained SQL databases in your deprovisioning plan. Follow [removing a namespace](../namespaces/index.md#removing-a-namespace) for the operation and its boundaries.
 
 ## Checklist
 

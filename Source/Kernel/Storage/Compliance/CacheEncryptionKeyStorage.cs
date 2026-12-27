@@ -51,7 +51,7 @@ namespace Cratis.Chronicle.Storage.Compliance;
 public class CacheEncryptionKeyStorage(
     IEncryptionKeyStorage actualKeyStore,
     TimeProvider? timeProvider = null,
-    TimeSpan? negativeCacheTimeToLive = null) : IEncryptionKeyStorage, IEvictEncryptionKeyCache, IEvictNamespaceEncryptionKeys
+    TimeSpan? negativeCacheTimeToLive = null) : IEncryptionKeyStorage, IEvictEncryptionKeyCache
 {
     /// <summary>
     /// Gets the default duration an absent key is remembered before the backing store is queried for it again.
@@ -154,23 +154,6 @@ public class CacheEncryptionKeyStorage(
             // erase too: a backing store that throws may still have removed some revisions, and the cache must not
             // keep serving what may already be gone.
             Invalidate(scope, revision);
-        }
-    }
-
-    /// <inheritdoc/>
-    public void EvictNamespaceFromCache(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace)
-    {
-        lock (_lock)
-        {
-            bool MatchesScope(KeyScope scope) => scope.EventStore == eventStore &&
-                string.Equals(scope.EventStoreNamespace.Value, eventStoreNamespace.Value, StringComparison.OrdinalIgnoreCase);
-            bool MatchesKey(Key key) => MatchesScope(key.Scope);
-
-            RemoveMatching(_keys, MatchesKey);
-            RemoveMatching(_latestPairs, MatchesScope);
-            RemoveMatching(_revisionPairs, MatchesKey);
-            RemoveMatching(_absentKeys, MatchesKey);
-            RaiseGenerationFloor();
         }
     }
 
@@ -477,10 +460,9 @@ public class CacheEncryptionKeyStorage(
 
     static bool IsLatest(EncryptionKeyRevision? revision) => revision is null || revision == EncryptionKeyRevision.Latest;
 
-    static void RemoveMatching<TKey, TValue>(BoundedEncryptionKeyCache<TKey, TValue> map, Func<TKey, bool> matches)
-        where TKey : notnull
+    static void RemoveAllFor<TValue>(BoundedEncryptionKeyCache<Key, TValue> map, KeyScope scope)
     {
-        foreach (var key in map.Keys.Where(matches).ToList())
+        foreach (var key in map.Keys.Where(_ => _.Scope == scope).ToList())
         {
             map.Remove(key);
         }
@@ -510,10 +492,9 @@ public class CacheEncryptionKeyStorage(
 
             if (IsLatest(revision))
             {
-                bool MatchesScope(Key key) => key.Scope == scope;
-                RemoveMatching(_keys, MatchesScope);
-                RemoveMatching(_revisionPairs, MatchesScope);
-                RemoveMatching(_absentKeys, MatchesScope);
+                RemoveAllFor(_keys, scope);
+                RemoveAllFor(_revisionPairs, scope);
+                RemoveAllFor(_absentKeys, scope);
                 return;
             }
 
@@ -560,18 +541,13 @@ public class CacheEncryptionKeyStorage(
     {
         if (_generations.Count == CacheCapacity)
         {
-            RaiseGenerationFloor();
+            // Never reset a pruned scope to a generation an in-flight operation could have captured. Clearing
+            // all entries after raising the floor only causes safe, spurious mismatches for unrelated operations.
+            _generationFloor = ++_generationClock;
+            _generations.Clear();
         }
 
         _generations[scope] = ++_generationClock;
-    }
-
-    void RaiseGenerationFloor()
-    {
-        // Never reset a pruned scope to a generation an in-flight operation could have captured. Clearing
-        // all entries after raising the floor only causes safe, spurious mismatches for unrelated operations.
-        _generationFloor = ++_generationClock;
-        _generations.Clear();
     }
 
     void Maintain()

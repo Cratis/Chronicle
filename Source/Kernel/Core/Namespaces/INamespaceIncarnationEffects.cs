@@ -14,12 +14,6 @@ public interface INamespaceIncarnationEffects
     /// <returns>The durable reminder acknowledgement.</returns>
     Task EnsureWake(long revision);
 
-    /// <summary>Requires every active silo to release the predecessor namespace's caches.</summary>
-    /// <param name="state">The removed predecessor, before any replacement is reserved.</param>
-    /// <returns>A task that completes once every active silo has acknowledged the cache release.</returns>
-    /// <exception cref="NamespacePredecessorCachesNotReleased">Not all active silos acknowledged the cache release.</exception>
-    Task ForgetPredecessor(NamespaceLifecycle state);
-
     /// <summary>Records the creation notification, then commits the namespace listing and publishes its notification.</summary>
     /// <param name="state">The reserved identity; repeated notifications must be safe after a lost acknowledgement.</param>
     /// <returns>The acknowledged creation effects.</returns>

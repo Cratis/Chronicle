@@ -58,7 +58,6 @@ public class an_owner : for_NamespaceIncarnationCoordinator.given.a_coordinator
         _silo.AddService(storage);
         _silo.AddService(access);
         _silo.AddService(_steps);
-        _silo.AddService(CreateCacheRelease());
         _silo.AddService<TimeProvider>(_clock);
         _silo.AddService(NullLogger<NamespaceIncarnation>.Instance);
         _silo.AddService(new NamespaceRemovalAbandonedEffects(NullLogger<NamespaceRemovalAbandonedEffects>.Instance));
@@ -73,13 +72,6 @@ public class an_owner : for_NamespaceIncarnationCoordinator.given.a_coordinator
             .Returns(AppendResult.Success(CorrelationId.NotSet, EventSequenceNumber.First));
         _silo.AddProbe<IEventSequence>(_ => _system);
         _owner = await _silo.CreateGrainAsync<NamespaceIncarnation>(new NamespaceIncarnationKey(_eventStore.Value, OwnerNamespace.Value).ToString());
-    }
-
-    protected virtual INamespaceCacheRelease CreateCacheRelease()
-    {
-        var release = Substitute.For<INamespaceCacheRelease>();
-        release.TryForgetEverywhere(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<TimeSpan>()).Returns(true);
-        return release;
     }
 
     void Destroy() => _services.Dispose();
