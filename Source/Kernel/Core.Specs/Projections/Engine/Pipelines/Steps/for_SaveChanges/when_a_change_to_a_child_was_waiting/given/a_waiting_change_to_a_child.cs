@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_SaveChanges.when_a_change_to_a_child_was_waiting.given;
@@ -17,15 +16,16 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_SaveChanges.wh
 /// A document with children, and a change to one of them which another partition stored just after the event that added
 /// that child had looked for waiting changes. The next event for the document is the one that finds it.
 /// </summary>
-public class a_waiting_change_to_a_child : for_SaveChanges.given.a_save_changes_step
+public class a_waiting_change_to_a_child : all_dependencies
 {
     protected const string First = "first";
     protected const string Second = "second";
-    protected IProjectionFutures _futures;
     protected ProjectionFutureId _waiting;
     protected Changeset<AppendedEvent, ExpandoObject> _changes;
     protected ExpandoObject _document;
     protected SaveChanges _step;
+    protected ProjectionEventContext _result;
+    protected AppendedEvent _waitingEvent;
     InMemorySink _documents;
 
     protected virtual ExpandoObject Stored => With(new ExpandoObject(), "children", Child(First));
@@ -33,11 +33,11 @@ public class a_waiting_change_to_a_child : for_SaveChanges.given.a_save_changes_
     void Establish()
     {
         _waiting = ProjectionFutureId.New();
-        _futures = Substitute.For<IProjectionFutures>();
         _documents = new InMemorySink(_projection.ReadModel, new TypeFormats());
-        _changes = ChangesetFrom(Stored);
+        _waitingEvent = _context.Event with { Context = _context.Event.Context with { EventSourceId = "waiting-source" } };
+        _changes = ChangesetFrom(_context.Event, Stored);
         _context = _context with { Changeset = _changes };
-        _step = new SaveChanges(_documents, Substitute.For<IChangesetStorage>(), false, _logger, _futures);
+        _step = new SaveChanges(_documents, _changesetStorage, false, _logger, _futures);
     }
 
     protected static ExpandoObject Child(string id)
@@ -83,13 +83,13 @@ public class a_waiting_change_to_a_child : for_SaveChanges.given.a_save_changes_
     protected async Task Save(string path, ArrayIndexers waitingFor)
     {
         // As when the waiting change is resolved: it starts from the state the event itself leads to.
-        var waiting = ChangesetFrom(_changes.CurrentState);
+        var waiting = ChangesetFrom(_waitingEvent, _changes.CurrentState);
         waiting.SetProperties([SetName(path, "after")], waitingFor);
         _context.AddPendingFutureSave(new Key(_context.Key.Value, waitingFor), waiting, _waiting);
 
-        await _step.Perform(_projection, _context);
+        _result = await _step.Perform(_projection, _context);
         _document = (await _documents.FindOrDefault(_context.Key))!;
     }
 
-    Changeset<AppendedEvent, ExpandoObject> ChangesetFrom(ExpandoObject state) => new(new ObjectComparer(), _context.Event, state);
+    Changeset<AppendedEvent, ExpandoObject> ChangesetFrom(AppendedEvent @event, ExpandoObject state) => new(new ObjectComparer(), @event, state);
 }
