@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
@@ -24,6 +25,13 @@ public partial class ExpandoObjectConverter
         if (schemaProperty.IsDictionary)
         {
             return ToDictionary(childObject);
+        }
+
+        // A released protected geospatial value uses an empty object, not valid GeoJSON.
+        // Keep the marker intact until the content crosses a client boundary.
+        if (childObject.Count == 0 && schemaProperty.DescribesGeospatialValue() && ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
+        {
+            return new ExpandoObject();
         }
 
         // A JSON object carrying a known format identifies a complex CLR type (e.g. a geospatial

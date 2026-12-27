@@ -6,6 +6,8 @@ extern alias Client;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Connections;
 using Cratis.Concepts;
 using Cratis.Geospatial;
@@ -42,6 +44,26 @@ public class when_releasing_values_for_the_client : Specification
         var options = client.Options.JsonSerializerOptions;
         await Verify(type, typeof(Values<>), original, erased, options);
         await Verify(optionalType ?? type, optionalType is null ? typeof(OptionalReferences<>) : typeof(Values<>), original, optionalErased, options);
+    }
+
+    [Theory]
+    [InlineData(typeof(Point), """{"type":"Point","coordinates":[1,2]}""")]
+    [InlineData(typeof(LineString), """{"type":"LineString","coordinates":[[1,2],[3,4]]}""")]
+    [InlineData(typeof(Polygon), """{"type":"Polygon","coordinates":[[[1,2],[3,4],[5,6],[1,2]]]}""")]
+    async Task should_keep_the_empty_geospatial_marker_for_in_kernel_consumers(Type type, string original)
+    {
+        var schema = SchemaFor(typeof(Member<>).MakeGenericType(type));
+        Mark(schema.Properties["value"]);
+        var fixture = new given.ClientReleaseFixture(schema);
+        var payload = new JsonObject { ["value"] = JsonNode.Parse(original) };
+        var stored = await fixture.Store(payload, "erased", 1, erased: true);
+
+        var released = await fixture.Compliance.Release([stored], new Dictionary<EventType, EventTypeSchema>
+        {
+            [stored.Context.EventType] = fixture.Registration
+        });
+
+        JsonSerializer.SerializeToElement(released.Single().Content).GetProperty("value").EnumerateObject().Count().ShouldEqual(0);
     }
 
     internal static ClientChronicleClient CreateClient()
