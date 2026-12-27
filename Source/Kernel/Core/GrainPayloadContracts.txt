@@ -1730,7 +1730,6 @@ orleans [Alias("Cratis.Chronicle.Storage.Observation.PartitionClaim")] Cratis.Ch
   [Id(3,Level=0,Constructor=true)] Epoch: Cratis.Chronicle.Storage.Observation.ClaimEpoch
   [Id(4,Level=0,Constructor=true)] ResumePosition: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(5,Level=0,Constructor=true)] PendingWork: System.Collections.Generic.IReadOnlyList<Cratis.Chronicle.Storage.Observation.PendingPartitionWork>
-  [Id(6)] WaitsUntil: System.DateTimeOffset?
 orleans [Alias("Cratis.Chronicle.Storage.Observation.PendingPartitionWork")] Cratis.Chronicle.Storage.Observation.PendingPartitionWork
   [Id(0,Level=0,Constructor=true)] Partition: Cratis.Chronicle.Concepts.Keys.Key
   [Id(1,Level=0,Constructor=true)] Holder: Cratis.Chronicle.Storage.Observation.ClaimHolderKind
