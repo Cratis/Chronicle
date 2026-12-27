@@ -42,7 +42,7 @@ internal class ArtifactIdentityDriftDetector(
         {
             // This diagnostic must not hold startup indefinitely when the kernel is slow.
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5), timeProvider ?? TimeProvider.System);
-            var observers = (await servicesAccessor.Services.Observers.GetObservers(
+            var observers = (await (await servicesAccessor.GetServices(deadline.Token)).Observers.GetObservers(
                 new AllObserversRequest { EventStore = eventStore, Namespace = @namespace }, deadline.Token)).ToArray();
             var drift = ImmutableList.CreateBuilder<ArtifactIdentityDrift>();
 
@@ -93,7 +93,7 @@ internal class ArtifactIdentityDriftDetector(
     {
         try
         {
-            var stored = await servicesAccessor.Services.EventTypes.AllEventTypes(
+            var stored = await (await servicesAccessor.GetServices(cancellationToken)).EventTypes.AllEventTypes(
                 new AllEventTypesRequest { EventStore = eventStore }, cancellationToken).EnsureSuccess();
             return EventTypeIdentityDrift.Find(stored, current, id => eventTypes.GetSchemaFor(id).ToJson()).ToArray();
         }
