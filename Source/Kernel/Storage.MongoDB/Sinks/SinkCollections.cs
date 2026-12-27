@@ -43,7 +43,12 @@ public partial class SinkCollections(
 
     readonly SinkCollectionNames _names = RegisterCollectionRoles(readModel, database);
     readonly ILogger<SinkCollections> _logger = logger ?? NullLogger<SinkCollections>.Instance;
+    readonly Lock _formatLock = new();
+    readonly HashSet<string> _warnedOfDates = [];
     volatile ReplayRouting _routing;
+    TimeOfDayFormat? _primaryFormat;
+    TimeOfDayFormat? _replayFormat;
+    int _formatVersion;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SinkCollections"/> class using unfenced writes.
@@ -76,8 +81,26 @@ public partial class SinkCollections(
     /// <summary>Gets whether replay admission failed and implicit collection access must be refused.</summary>
     internal bool ReplayWasRefused => _routing == ReplayRouting.Refused;
 
-    /// <summary>Gets whether the sink works on the primary collection, and not on a replay.</summary>
-    internal bool WritesToPrimary => _routing == ReplayRouting.Primary;
+    /// <summary>Gets the format containers this sink creates hold times of day in. Dates unless set.</summary>
+    internal TimeOfDayFormat RequestedFormat { get; init; }
+
+    /// <summary>Gets whether the current route leads to the read model itself, not to a replay shadow or nowhere.</summary>
+    internal bool RoutesToPrimary => _routing == ReplayRouting.Primary;
+
+    /// <summary>Gets the format of the container currently routed to, or null if it has to be resolved.</summary>
+    internal TimeOfDayFormat? KnownFormat
+    {
+        get
+        {
+            var route = _routing;
+            if (route == ReplayRouting.Refused) return null;
+
+            lock (_formatLock)
+            {
+                return KnownFormatFor(route);
+            }
+        }
+    }
 
     string ReplayCollectionName => _names.Replay;
 
@@ -107,7 +130,7 @@ public partial class SinkCollections(
     }
 
     /// <inheritdoc/>
-    public void AbandonReplay() => _routing = ReplayRouting.Primary;
+    public void AbandonReplay() => RouteTo(ReplayRouting.Primary);
 
     /// <inheritdoc/>
     public async Task PrepareInitialRun()
@@ -125,7 +148,14 @@ public partial class SinkCollections(
         var collectionNames = await (await database.ListCollectionNamesAsync()).ToListAsync();
         if (collectionNames.Contains(collectionName.Value))
         {
-            await database.DropCollectionAsync(collectionName);
+            try
+            {
+                await database.DropCollectionAsync(collectionName);
+            }
+            finally
+            {
+                ForgetFormat();
+            }
         }
 
         // A revert collection pruned after a replay belongs to a read model that lives on, and still needs its positions to refuse a redelivery.
@@ -151,10 +181,48 @@ public partial class SinkCollections(
     }
 
     /// <summary>Disables implicit collection routing until a replay or live window is explicitly opened.</summary>
-    internal void RefuseReplay() => _routing = ReplayRouting.Refused;
+    internal void RefuseReplay() => RouteTo(ReplayRouting.Refused);
 
     /// <summary>Reopens the shadow after ownership has been checked for this transition.</summary>
-    internal void ResumeValidatedReplay() => _routing = ReplayRouting.Shadow;
+    internal void ResumeValidatedReplay() => RouteTo(ReplayRouting.Shadow);
+
+    /// <summary>
+    /// Gets the format the container currently routed to holds times of day in, asking the server only when it is not known.
+    /// </summary>
+    /// <returns>The format of that container, even if the route changes while it is being looked up.</returns>
+    /// <exception cref="SinkCollectionOperationRefused">Earlier replay admission failed.</exception>
+    /// <exception cref="IncompleteTextTimeContainer">The container has only one of the validator and the reserved index.</exception>
+    /// <remarks>A missing container is created when text is requested, and left missing when dates are.</remarks>
+    internal ValueTask<TimeOfDayFormat> ResolveFormat()
+    {
+        var route = _routing;
+        if (route == ReplayRouting.Refused) throw ReplayNotAdmitted();
+
+        return ResolveFormatOf(route, createMissing: true);
+    }
+
+    /// <summary>
+    /// Gets the format the read model itself holds times of day in, wherever the current route leads.
+    /// </summary>
+    /// <param name="createMissing">Whether to create a missing container when text is requested.</param>
+    /// <returns>The format; the requested one when the container is missing and not created.</returns>
+    /// <exception cref="IncompleteTextTimeContainer">The container has only one of the validator and the reserved index.</exception>
+    /// <remarks>
+    /// Only a write may create it: during a promotion the read model is missing for a moment, and a container created by a read
+    /// would make the promotion fail.
+    /// </remarks>
+    internal ValueTask<TimeOfDayFormat> ResolvePrimaryFormat(bool createMissing) => ResolveFormatOf(ReplayRouting.Primary, createMissing);
+
+    /// <summary>Forgets the known formats, because a container may have been replaced or a write was refused.</summary>
+    internal void ForgetFormat()
+    {
+        lock (_formatLock)
+        {
+            _primaryFormat = null;
+            _replayFormat = null;
+            _formatVersion++;
+        }
+    }
 
     /// <summary>
     /// Finishes a promotion that a server left behind after it had moved the primary collection aside, before anything
@@ -186,6 +254,8 @@ public partial class SinkCollections(
             }
         }
 
+        // The format known so far is that of a missing container, whichever server put the rebuilt one in place.
+        ForgetFormat();
         return true;
     }
 
@@ -205,6 +275,9 @@ public partial class SinkCollections(
         // Clear what this replay owns: the replay shadow. Should the mode have been changed underneath this call, the
         // collection resolved would be the primary, and the guard refuses rather than wiping the live read model.
         await Clear(GetCollection(), isReplaying: true);
+
+        // Clearing keeps the format the shadow was created with, and the promotion would carry it to the read model.
+        await MatchShadowToRequestedFormat();
 
         // What was applied to the read model before is not in the rebuilt documents, so none of it may suppress an event of the replay.
         await new AppliedLedger(database).Clear(readModel.Identifier);
@@ -234,6 +307,7 @@ public partial class SinkCollections(
         }
         finally
         {
+            // Also forgets the known formats, whether this sink promoted or another silo held the claim.
             AbandonReplay();
         }
     }
@@ -272,6 +346,91 @@ public partial class SinkCollections(
     static bool IsNamespaceConflict(MongoCommandException exception) =>
         exception.Code is NamespaceNotFound or NamespaceExists;
 
+    TimeOfDayFormat? KnownFormatFor(ReplayRouting route) => route == ReplayRouting.Shadow ? _replayFormat : _primaryFormat;
+
+    void RouteTo(ReplayRouting route)
+    {
+        _routing = route;
+        ForgetFormat();
+    }
+
+    async ValueTask<TimeOfDayFormat> ResolveFormatOf(ReplayRouting route, bool createMissing)
+    {
+        int version;
+        lock (_formatLock)
+        {
+            if (KnownFormatFor(route) is { } known) return known;
+            version = _formatVersion;
+        }
+
+        var name = route == ReplayRouting.Shadow ? ReplayCollectionName : _names.Primary;
+        var listed = await Listed(name);
+        var created = listed is null && RequestedFormat == TimeOfDayFormat.Text;
+        if (created && !createMissing) return TimeOfDayFormat.Text;
+
+        // An empty container here would hide the rebuilt one that a promotion cut short left beside it (#7293).
+        if (created && route == ReplayRouting.Primary && await FinishInterruptedPromotion())
+        {
+            return await ResolveFormatOf(route, createMissing);
+        }
+
+        if (created)
+        {
+            await TextTimeContainer.Create(database, name);
+            listed = await Listed(name);
+
+            // Gone again already. Not remembered, so the text write is refused instead of creating a container of dates.
+            if (listed is null) return TimeOfDayFormat.Text;
+        }
+
+        var format = TextTimeContainer.FormatOf(listed);
+
+        // A container of dates never costs listing its indexes.
+        if (created || format == TimeOfDayFormat.Text)
+        {
+            var indexes = await (await database.GetCollection<BsonDocument>(name).Indexes.ListAsync()).ToListAsync();
+            TextTimeContainer.ThrowIfIncomplete(name, format, indexes);
+        }
+
+        var warn = false;
+        lock (_formatLock)
+        {
+            // Forgotten while looking it up: the answer may describe a container that is no longer there.
+            if (version == _formatVersion)
+            {
+                if (route == ReplayRouting.Shadow) _replayFormat = format;
+                else _primaryFormat = format;
+            }
+
+            if (listed is not null && format == TimeOfDayFormat.Date && RequestedFormat == TimeOfDayFormat.Text)
+            {
+                warn = _warnedOfDates.Add(name);
+            }
+        }
+
+        if (warn) _logger.ContainerHoldsTimesOfDayAsDates(name, readModel.Identifier);
+        return format;
+    }
+
+    async Task MatchShadowToRequestedFormat()
+    {
+        // Only called once the shadow has passed the guards of Clear, which also cover what may be dropped here.
+        try
+        {
+            if (TextTimeContainer.FormatOf(await Listed(ReplayCollectionName)) == RequestedFormat) return;
+
+            await DropIfExists(ReplayCollectionName);
+            if (RequestedFormat == TimeOfDayFormat.Text)
+            {
+                await TextTimeContainer.Create(database, ReplayCollectionName);
+            }
+        }
+        finally
+        {
+            ForgetFormat();
+        }
+    }
+
     async Task Clear(IMongoCollection<BsonDocument> collection, bool isReplaying)
     {
         var name = collection.CollectionNamespace.CollectionName;
@@ -286,7 +445,15 @@ public partial class SinkCollections(
         SinkProvenanceNames.EnsureNotReserved(target);
         await GuardGenerations(SinkCollectionOperation.Rename, source);
         await GuardGenerations(SinkCollectionOperation.Rename, target);
-        await database.RenameCollectionAsync(source, target, new RenameCollectionOptions { DropTarget = dropTarget });
+        try
+        {
+            await database.RenameCollectionAsync(source, target, new RenameCollectionOptions { DropTarget = dropTarget });
+        }
+        finally
+        {
+            // Another container has the name now, also when the server renamed it but the answer was lost, and it may hold the other format.
+            ForgetFormat();
+        }
     }
 
     SinkCollectionOperationRefused ReplayNotAdmitted() =>
@@ -383,16 +550,22 @@ public partial class SinkCollections(
         return names.Count > 0;
     }
 
+    async Task<BsonDocument?> Listed(string name)
+    {
+        var options = new ListCollectionsOptions { Filter = new BsonDocument("name", name) };
+        var collections = await (await database.ListCollectionsAsync(options)).ToListAsync();
+        return collections.Count > 0 ? collections[0] : null;
+    }
+
     async Task<BsonValue?> CollectionUuid(string name) => (await Describe(name)).Id;
 
     async Task<(bool Exists, BsonValue? Id)> Describe(string name)
     {
-        var options = new ListCollectionsOptions { Filter = new BsonDocument("name", name) };
-        var collections = await (await database.ListCollectionsAsync(options)).ToListAsync();
-        var id = collections.Count > 0 && collections[0].TryGetValue("info", out var info) && info.AsBsonDocument.TryGetValue("uuid", out var uuid)
+        var listed = await Listed(name);
+        var id = listed is not null && listed.TryGetValue("info", out var info) && info.AsBsonDocument.TryGetValue("uuid", out var uuid)
             ? uuid
             : null;
-        return (collections.Count > 0, id);
+        return (listed is not null, id);
     }
 
     async Task<bool> CollectionHasDocuments(string name) =>
