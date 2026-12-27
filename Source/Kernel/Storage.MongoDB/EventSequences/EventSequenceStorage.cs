@@ -155,6 +155,12 @@ public partial class EventSequenceStorage(
         EventSequenceQuerySort? sort = null,
         CancellationToken cancellationToken = default)
     {
+        // MongoDB treats a limit of zero as no limit, so asking for no events has to be answered here.
+        if (take < 1)
+        {
+            return new MaterializedEventCursor([]);
+        }
+
         var order = sort ?? EventSequenceQuerySort.Default;
         var collection = _collection;
         var find = collection.Find(CreateFilterFor(criteria), _cursorFindOptions);
@@ -885,6 +891,12 @@ public partial class EventSequenceStorage(
         IEnumerable<Concepts.Events.Tag>? tags = default,
         CancellationToken cancellationToken = default)
     {
+        // MongoDB treats a limit of zero as no limit, so asking for no events has to be answered here.
+        if (limit < 1)
+        {
+            return new MaterializedEventCursor([]);
+        }
+
         logger.GettingRange(eventSequenceId, start, EventSequenceNumber.Unavailable);
 
         var collection = _collection;
