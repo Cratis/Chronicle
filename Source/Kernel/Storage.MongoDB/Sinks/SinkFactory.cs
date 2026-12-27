@@ -38,6 +38,8 @@ public class SinkFactory(
     IServiceProvider serviceProvider,
     ITypeFormats typeFormats) : ISinkFactory
 {
+    static readonly Lazy<TimesOfDayAsTextProof> _fallbackTextProof = new(() => new());
+
     readonly Lazy<ISinkProvenanceCache> _provenance = new(() => serviceProvider.GetService<ISinkProvenanceCache>() ?? new SinkProvenanceCache());
     readonly Lazy<NamedSinkDatabases> _namedDatabases = new(() => new(
         serviceProvider.GetRequiredService<IOptions<ChronicleOptions>>().Value,
@@ -52,14 +54,40 @@ public class SinkFactory(
     public bool SupportsFlatCompositeKeys => true;
 
     /// <summary>
-    /// Gets the format to store times of day in instead of the chosen one. Only specifications set it until the choice is public.
-    /// </summary>
-    internal TimeOfDayFormat? RequestedTimeOfDayFormat { get; init; }
-
-    /// <summary>
     /// Gets the decoration of the write executor, letting a specification act between the conversion and the write.
     /// </summary>
     internal Func<ISinkWrites, ISinkWrites>? DecorateWrites { get; init; }
+
+    /// <inheritdoc/>
+    async Task ISinkFactory.EnsureCanKeepTimesOfDayAsText(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, SinkName sink)
+    {
+        if (readModel.TimesOfDay != TimeOfDayFormat.Text) return;
+
+        var options = serviceProvider.GetRequiredService<IOptions<ChronicleOptions>>().Value;
+        if (options.Features.ProjectionGenerations)
+        {
+            throw new TimesOfDayAsTextNotSupportedWithProjectionGenerations(readModel.Identifier);
+        }
+
+        var request = $"Read model '{readModel.Identifier}' keeps times of day as text.";
+        if (options.Storage.SchemaMode == SchemaMode.Verify)
+        {
+            throw new TimesOfDayAsTextRefused($"{request} The server check needs a temporary collection, and storage.schemaMode is Verify, which creates nothing.");
+        }
+
+        var database = sink.IsDefault
+            ? serviceProvider.GetRequiredService<IDatabase>().GetReadModelDatabase(eventStore, @namespace)
+            : _namedDatabases.Value.GetReadModelDatabase(sink, eventStore, @namespace);
+        var proof = serviceProvider.GetService<TimesOfDayAsTextProof>() ?? _fallbackTextProof.Value;
+        try
+        {
+            await proof.Ensure(database);
+        }
+        catch (TimesOfDayAsTextRefused exception)
+        {
+            throw new TimesOfDayAsTextRefused($"{request} {exception.Message}");
+        }
+    }
 
     /// <inheritdoc/>
     public ISink CreateFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel) =>
@@ -80,8 +108,6 @@ public class SinkFactory(
         return BindProvenance(eventStore, @namespace, sink, database);
     }
 
-    static TimeOfDayFormat ChooseTimeOfDayFormat() => TimeOfDayFormat.Date;
-
     ISinkProvenanceStorage BindProvenance(EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, IMongoDatabase database)
     {
         object route = (typeof(SinkFactory), eventStore, @namespace, sink);
@@ -97,7 +123,7 @@ public class SinkFactory(
     {
         // A named sink stores to MongoDB whatever engine the kernel runs on, and the kernel removes the MongoDB storage services
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
-        var requestedFormat = RequestedTimeOfDayFormat ?? ChooseTimeOfDayFormat();
+        var requestedFormat = readModel.TimesOfDay;
 #pragma warning disable CA2000 // Held by the sink for as long as it lives.
         ISinkWrites? fencedWrites = CreateFencedWrites(eventStore, @namespace, readModel, readModelDatabase);
 #pragma warning restore CA2000
