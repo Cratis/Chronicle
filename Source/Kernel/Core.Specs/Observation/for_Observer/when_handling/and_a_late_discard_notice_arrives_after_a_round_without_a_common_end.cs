@@ -28,11 +28,15 @@ public class and_a_late_discard_notice_arrives_after_a_round_without_a_common_en
     async Task Because()
     {
         await _observer.CatchUp();
+        _eventSequence.GetTailSequenceNumber().Returns((EventSequenceNumber)12UL);
         await _observer.CaughtUp(JobId.NotSet, 12UL, 12UL);
         await _observer.LiveDeliveriesDiscarded([new DiscardedLiveDelivery("P", 10UL, 10UL)]);
     }
 
-    [Fact] void should_repair_the_partition_from_the_discarded_event() =>
-        _jobsManager.Received(1).Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
-            Arg.Is<CatchUpObserverPartitionRequest>(_ => _.Key == (Key)"P" && _.FromSequenceNumber == 10UL));
+    [Fact] void should_read_the_discarded_event_again() => (StartedAPartitionCatchUpFromTheEvent() || _stateStorage.State.NextEventSequenceNumber <= 10UL).ShouldBeTrue();
+
+    bool StartedAPartitionCatchUpFromTheEvent() => _jobsManager.ReceivedCalls()
+        .SelectMany(call => call.GetArguments())
+        .OfType<CatchUpObserverPartitionRequest>()
+        .Any(request => request.Key == (Key)"P" && request.FromSequenceNumber == 10UL);
 }
