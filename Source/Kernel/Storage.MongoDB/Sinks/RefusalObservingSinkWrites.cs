@@ -22,6 +22,9 @@ internal sealed class RefusalObservingSinkWrites(ISinkWrites writes, Action<stri
     public bool IsInBatch => writes.IsInBatch;
 
     /// <inheritdoc/>
+    bool ISinkWrites.HasActiveTransaction => writes.HasActiveTransaction;
+
+    /// <inheritdoc/>
     public Task<T> InBatch<T>(Func<Task<T>> work) => writes.InBatch(work);
 
     /// <inheritdoc/>

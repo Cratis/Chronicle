@@ -39,6 +39,9 @@ public sealed partial class FencedSinkWrites(IFenceTokenSource tokens, IFencedBa
     public bool IsInBatch => _session.Value is not null || _splitting.Value;
 
     /// <inheritdoc/>
+    bool ISinkWrites.HasActiveTransaction => _session.Value is not null;
+
+    /// <inheritdoc/>
     public async Task<T> InBatch<T>(Func<Task<T>> work)
     {
         if (IsInBatch)

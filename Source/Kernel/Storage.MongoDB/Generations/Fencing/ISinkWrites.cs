@@ -27,6 +27,11 @@ public interface ISinkWrites
     bool IsInBatch { get; }
 
     /// <summary>
+    /// Gets whether the current batch attempt shares a transaction, rather than committing each write separately.
+    /// </summary>
+    internal bool HasActiveTransaction => false;
+
+    /// <summary>
     /// Runs a group of writes atomically within the configured cap; larger fenced groups use retry-safe capped transactions.
     /// </summary>
     /// <typeparam name="T">The type of result.</typeparam>

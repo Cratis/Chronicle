@@ -523,14 +523,18 @@ public partial class Sink(
         }
         catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null)
         {
-            EvictBulkState(key, captured.Value ?? CurrentMode);
-            var error = exception.WriteError;
-            result = SinkWriteResult.Applied([new FailedPartition(PartitionFor(key, changeset), eventSequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
+            result = ImmediateWriteFailure(key, changeset, eventSequenceNumber, captured.Value ?? CurrentMode, exception.WriteError);
         }
 
         // Claim only on a returning path. Exceptional exits leave the drained outcomes
         // in the ledger for the next drain or EndBulk.
         return result with { FailedPartitions = TakeBulkFailures(drainedBatches).Concat(result.FailedPartitions).ToArray() };
+    }
+
+    SinkWriteResult ImmediateWriteFailure(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber sequenceNumber, SinkTimeMode timeMode, WriteError error)
+    {
+        EvictBulkState(key, timeMode);
+        return SinkWriteResult.Applied([new FailedPartition(PartitionFor(key, changeset), sequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
     }
 
     async Task<SinkWriteResult> ApplyChangesCore(
@@ -617,7 +621,12 @@ public partial class Sink(
             EvictBulkState(key, options.TimeMode);
             return SinkWriteResult.Applied([]);
         }
-        catch (NonIdempotentWriteCannotBeSplit error) when (options.Claim is null)
+        catch (NonIdempotentWriteCannotBeSplit error) when (options.Claim is not null)
+        {
+            logger.RefusedOversizedClaimedChangesetSplit(readModel.Identifier, error.Collection, error.MaxBatchSize, string.Join(", ", error.Operations));
+            throw;
+        }
+        catch (NonIdempotentWriteCannotBeSplit error)
         {
             var partition = options.PartitionOr(key);
             logger.RefusedOversizedChangesetSplit(readModel.Identifier, key.ToString(), partition.ToString(), error.Collection, error.MaxBatchSize, string.Join(", ", error.Operations));
@@ -883,7 +892,7 @@ public partial class Sink(
         var (_, _, converted, filter, _) = write;
         if (options.Claim is { } claim)
         {
-            filter = WithoutClaim(filter, claim.Token);
+            filter = ExcludeClaim(filter, claim.Token);
         }
 
         // Reads omit BSON nulls, so a missing parent in the initial state can still be
@@ -924,7 +933,7 @@ public partial class Sink(
         return await AddToBulk(operation, write.Key, options.PartitionOr(write.Key), write.EventSequenceNumber, options.TimeMode);
     }
 
-    async Task<(IEnumerable<FailedPartition> Failures, UpdateResult? Result)> WriteUpdate(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
+    Task<(IEnumerable<FailedPartition> Failures, UpdateResult? Result)> WriteUpdate(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
     {
         if (write.Key is FlatCompositeKey && write.IsUpsert)
         {
@@ -937,6 +946,12 @@ public partial class Sink(
             };
         }
 
+        options.Claim?.RememberPreparedWrite(write, options.TimeMode.Writes);
+        return SendUpdate(write, changeset, options);
+    }
+
+    async Task<(IEnumerable<FailedPartition> Failures, UpdateResult? Result)> SendUpdate(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
+    {
         if (options.Claim is { } claim)
         {
             return ([], await WriteClaim(write, changeset, options, claim));

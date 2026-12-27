@@ -6,6 +6,7 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.MongoDB.Generations.Fencing;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -46,6 +47,7 @@ public partial class Sink
         SinkTimeMode timeMode;
         HashSet<BulkBatch>? drained = null;
         SinkClaimResult? result = null;
+        UpdateWrite? preparedFallback = null;
         try
         {
             _bulkCancellation.Token.ThrowIfCancellationRequested();
@@ -64,6 +66,7 @@ public partial class Sink
                         logger.ClaimCapacityReached(readModel.Identifier);
                     }
 
+                    preparedFallback = attempt.CommittedWrite;
                     result = null;
                 }
             }
@@ -82,7 +85,9 @@ public partial class Sink
         }
 
         // Ineligible and capacity-fallback writes use the ordinary path, including its failure behavior.
-        result ??= new(await WriteUnclaimed(key, changeset, eventSequenceNumber, mode, immediately, timeMode), SinkClaimOutcome.NotStored);
+        result ??= new(preparedFallback is { } prepared
+            ? await WriteUnclaimedFinal(prepared, changeset, mode, immediately, timeMode, drained)
+            : await WriteUnclaimed(key, changeset, eventSequenceNumber, mode, immediately, timeMode), SinkClaimOutcome.NotStored);
         return drained is null ? result : result with
         {
             WriteResult = result.WriteResult with { FailedPartitions = TakeBulkFailures(drained).Concat(result.WriteResult.FailedPartitions).ToArray() }
@@ -188,8 +193,8 @@ public partial class Sink
             ? tokens.Where(token => token.IsString).Select(token => token.AsString)
             : [];
 
-    static FilterDefinition<BsonDocument> WithoutClaim(FilterDefinition<BsonDocument> filter, string token) =>
-        Builders<BsonDocument>.Filter.And(filter, new BsonDocument(WellKnownProperties.Claims, new BsonDocument("$ne", token)), Builders<BsonDocument>.Filter.Exists(_claimCapacityPath, false));
+    static FilterDefinition<BsonDocument> ExcludeClaim(FilterDefinition<BsonDocument> filter, string token) =>
+        filter & new BsonDocument(WellKnownProperties.Claims, new BsonDocument("$ne", token));
 
     Task<SinkWriteResult> WriteUnclaimed(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber position, SinkWriteMode mode, bool immediately, SinkTimeMode? timeMode = null) =>
         immediately ? ApplyImmediatelyUsing(key, changeset, position, mode, timeMode) : ApplyChangesUsing(key, changeset, position, mode, timeMode);
@@ -217,7 +222,9 @@ public partial class Sink
                     return new(SinkWriteResult.Applied([]), SinkClaimOutcome.AlreadyClaimed);
                 }
 
-                result = await ApplyChangesCore(key, changeset, position, options);
+                result = attempt.CommittedWrite is { } prepared
+                    ? await WritePreparedFinal(prepared, changeset, options)
+                    : await ApplyChangesCore(key, changeset, position, options);
             }
             catch (MongoCommandException error) when (ReferenceEquals(attempt.CommandError, error) && IsClaimSizeError(error.Code) && CanReportClaimFailure(error))
             {
@@ -282,6 +289,50 @@ public partial class Sink
         throw new InvalidOperationException(ClaimFailureReason);
     }
 
+    async Task<SinkWriteResult> WriteUnclaimedFinal(
+        UpdateWrite write,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        SinkWriteMode mode,
+        bool immediately,
+        SinkTimeMode timeMode,
+        HashSet<BulkBatch>? drained)
+    {
+        var waitForWrite = _isBulkMode && (immediately || IsGuardedWithUnknownWatermark(write.Key, write.EventSequenceNumber, mode, timeMode));
+        if (waitForWrite && drained is not null)
+        {
+            drained.UnionWith((await DrainBulk()).Batches);
+        }
+
+        _bulkCancellation.Token.ThrowIfCancellationRequested();
+        await WaitForReplayAdmission();
+        var orderedGuard = changeset.HasJoined() && mode == SinkWriteMode.OnlyWhenAdvancingWatermark && write.EventSequenceNumber.IsActualValue;
+        var options = new SinkWriteOptions(timeMode, mode, waitForWrite || orderedGuard ? drained ?? [] : null, PartitionFor(write.Key, changeset));
+        try
+        {
+            return await WritePreparedFinal(write, changeset, options);
+        }
+        catch (MongoWriteException error) when (waitForWrite && error.WriteError is not null && error.WriteConcernError is null)
+        {
+            return ImmediateWriteFailure(write.Key, changeset, write.EventSequenceNumber, timeMode, error.WriteError);
+        }
+    }
+
+    Task<SinkWriteResult> WritePreparedFinal(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
+    {
+        async Task<SinkWriteResult> WriteFinal()
+        {
+            // A fenced executor can invoke this body more than once. Reset the command outcome but keep the already committed prefix.
+            options.Claim?.Reset(write);
+            var (failures, result) = await SendUpdate(write, changeset, options);
+            return !changeset.HasJoined() && options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark &&
+                write.EventSequenceNumber.IsActualValue && result is { IsAcknowledged: true, MatchedCount: 0 }
+                ? SinkWriteResult.Superseded
+                : SinkWriteResult.Applied(failures);
+        }
+
+        return WriteDirectlyInOneBatch(changeset, options) ? options.TimeMode.Writes.InBatch(WriteFinal) : WriteFinal();
+    }
+
     async Task<UpdateResult> WriteClaim(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options, ClaimAttempt attempt)
     {
         var update = Builders<BsonDocument>.Update;
@@ -290,7 +341,7 @@ public partial class Sink
         {
             attempt.StoredRow = await options.TimeMode.Writes.FindOneAndUpdate(
                 Collection,
-                WithoutClaim(write.Filter, attempt.Token),
+                ExcludeClaim(write.Filter, attempt.Token) & Builders<BsonDocument>.Filter.Exists(_claimCapacityPath, false),
                 update.Combine(write.Converted.UpdateDefinition, update.AddToSet(WellKnownProperties.Claims, attempt.Token)),
                 new FindOneAndUpdateOptions<BsonDocument>
                 {
@@ -397,8 +448,29 @@ public partial class Sink
 
         public MongoCommandException? CommandError { get; set; }
 
-        public void Reset()
+        public UpdateWrite? CommittedWrite { get; private set; }
+
+        public void RememberPreparedWrite(UpdateWrite write, ISinkWrites writes)
         {
+            if (CommittedWrite is not null)
+            {
+                return;
+            }
+
+            // Split batches may report IsInBatch without a shared transaction: earlier commands committed individually.
+            if (writes.HasActiveTransaction)
+            {
+                writes.AfterCommit(() => CommittedWrite = write);
+            }
+            else
+            {
+                CommittedWrite = write;
+            }
+        }
+
+        public void Reset(UpdateWrite? committedWrite = null)
+        {
+            CommittedWrite = committedWrite;
             NeedsClaimRead = false;
             NeedsFallback = false;
             StoredRow = null;
