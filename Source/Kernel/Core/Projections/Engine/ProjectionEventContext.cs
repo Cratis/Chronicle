@@ -173,12 +173,7 @@ public record ProjectionEventContext(
     /// <param name="comparer">The <see cref="IObjectComparer"/>.</param>
     /// <param name="event">The <see cref="AppendedEvent"/>.</param>
     /// <returns>The <see cref="ProjectionEventContext"/>.</returns>
-    public static ProjectionEventContext Empty(IObjectComparer comparer, AppendedEvent @event) => new(
-        Key.Undefined,
-        @event,
-        new Changeset<AppendedEvent, ExpandoObject>(comparer, @event, new ExpandoObject()),
-        ProjectionOperationType.None,
-        false);
+    public static ProjectionEventContext Empty(IObjectComparer comparer, AppendedEvent @event) => Empty(comparer, @event, false);
 
     /// <summary>
     /// Adds a deferred future to the context.
@@ -263,6 +258,20 @@ public record ProjectionEventContext(
     /// <param name="futureId">The identity of the persisted future.</param>
     public void AddPendingFutureSave(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, ProjectionFutureId futureId) =>
         _pendingFutureSaves.Add(new PendingFutureSave(key, changeset) { FutureId = futureId });
+
+    /// <summary>
+    /// Creates a new empty <see cref="ProjectionEventContext"/> whose changes order children the way the sink stores them.
+    /// </summary>
+    /// <param name="comparer">The <see cref="IObjectComparer"/>.</param>
+    /// <param name="event">The <see cref="AppendedEvent"/>.</param>
+    /// <param name="keepsTimesOfDayAsText">Whether the sink keeps times of day as text, see <see cref="ISink.KeepsTimeOfDayAsText"/>.</param>
+    /// <returns>The <see cref="ProjectionEventContext"/>.</returns>
+    internal static ProjectionEventContext Empty(IObjectComparer comparer, AppendedEvent @event, bool keepsTimesOfDayAsText) => new(
+        Key.Undefined,
+        @event,
+        new Changeset<AppendedEvent, ExpandoObject>(comparer, @event, new ExpandoObject()) { KeepsTimesOfDayAsText = keepsTimesOfDayAsText },
+        ProjectionOperationType.None,
+        false);
 
     /// <summary>
     /// Marks the root key as unresolvable because the event has no value for the key declared for every event.

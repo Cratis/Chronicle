@@ -65,6 +65,18 @@ public static class ChildrenSortValues
         };
     }
 
+    /// <summary>
+    /// Compare two sort values the way a store keeping times of day as text compares them.
+    /// </summary>
+    /// <param name="left">Left value.</param>
+    /// <param name="right">Right value.</param>
+    /// <returns>Less than zero when left comes before right, zero when equal and greater than zero when after.</returns>
+    /// <remarks>Such a store keeps every digit of a time of day and orders it among strings; every other value compares as in <see cref="Compare"/>.</remarks>
+    internal static int CompareWithTimesOfDayAsText(object? left, object? right) => Compare(TimeOfDayAsText(left), TimeOfDayAsText(right));
+
+    static object? TimeOfDayAsText(object? value) =>
+        value is TimeOnly timeOnly ? timeOnly.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture) : value;
+
     static object? Normalize(object? value) => value switch
     {
         null => null,

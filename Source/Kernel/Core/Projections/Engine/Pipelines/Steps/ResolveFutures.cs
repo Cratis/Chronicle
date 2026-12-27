@@ -735,7 +735,10 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         var futureChangeset = new Changeset<AppendedEvent, ExpandoObject>(
             _objectComparer,
             future.Event,
-            context.Changeset.CurrentState);
+            context.Changeset.CurrentState)
+        {
+            KeepsTimesOfDayAsText = _sink.KeepsTimeOfDayAsText
+        };
 
         var futureContext = context with
         {

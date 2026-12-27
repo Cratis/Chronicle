@@ -24,11 +24,8 @@ public static class ChildrenOrderingExtensions
     /// <param name="child">The child to insert.</param>
     /// <param name="ordering">The optional <see cref="ChildrenOrdering"/>. When null, the child is appended.</param>
     /// <param name="identifiedBy">The optional property identifying a child, breaking ties between equal sort values.</param>
-    public static void InsertChild<T>(this ICollection<T> collection, T child, ChildrenOrdering? ordering, PropertyPath? identifiedBy = default)
-    {
-        collection.Add(child);
-        collection.PlaceAppendedChild(ordering, identifiedBy);
-    }
+    public static void InsertChild<T>(this ICollection<T> collection, T child, ChildrenOrdering? ordering, PropertyPath? identifiedBy = default) =>
+        collection.InsertChild(child, ordering, identifiedBy, ChildrenSortValues.Compare);
 
     /// <summary>
     /// Move the child most recently appended to a collection to where an ordering places it.
@@ -41,21 +38,8 @@ public static class ChildrenOrderingExtensions
     /// Appending first and placing afterwards lets a child be populated while it is addressed by its appended position,
     /// and lets <see cref="ChildrenPlacement.Sorted"/> sort on the values the child was populated with.
     /// </remarks>
-    public static void PlaceAppendedChild<T>(this ICollection<T> collection, ChildrenOrdering? ordering, PropertyPath? identifiedBy = default)
-    {
-        if (ordering?.IsAppend() != false || collection.Count < 2)
-        {
-            return;
-        }
-
-        if (ordering.Placement == ChildrenPlacement.Prepend)
-        {
-            MoveLastFirst(collection);
-            return;
-        }
-
-        collection.SortChildren(ordering, identifiedBy);
-    }
+    public static void PlaceAppendedChild<T>(this ICollection<T> collection, ChildrenOrdering? ordering, PropertyPath? identifiedBy = default) =>
+        collection.PlaceAppendedChild(ordering, identifiedBy, ChildrenSortValues.Compare);
 
     /// <summary>
     /// Order a collection again by a <see cref="ChildrenPlacement.Sorted"/> ordering.
@@ -80,14 +64,73 @@ public static class ChildrenOrderingExtensions
     /// <param name="ordering">The optional <see cref="ChildrenOrdering"/>. Anything but a sorted ordering leaves the collection as is.</param>
     /// <param name="identifiedBy">The optional property identifying a child, breaking ties between equal sort values.</param>
     /// <param name="valuesOf">Gives the object holding the values a child is sorted by.</param>
-    public static void SortChildren<T>(this ICollection<T> collection, ChildrenOrdering? ordering, PropertyPath? identifiedBy, Func<object?, object?> valuesOf)
+    public static void SortChildren<T>(this ICollection<T> collection, ChildrenOrdering? ordering, PropertyPath? identifiedBy, Func<object?, object?> valuesOf) =>
+        collection.SortChildren(ordering, identifiedBy, valuesOf, ChildrenSortValues.Compare);
+
+    /// <summary>
+    /// Compare two values the way children are ordered.
+    /// </summary>
+    /// <param name="left">Left value.</param>
+    /// <param name="right">Right value.</param>
+    /// <returns>Less than zero when left comes before right, zero when equal and greater than zero when after.</returns>
+    public static int CompareSortValues(object? left, object? right) => ChildrenSortValues.Compare(left, right);
+
+    /// <summary>
+    /// Insert a new child into a collection according to an ordering, comparing values the way a store does.
+    /// </summary>
+    /// <typeparam name="T">Type of item in the collection.</typeparam>
+    /// <param name="collection">The collection to insert into.</param>
+    /// <param name="child">The child to insert.</param>
+    /// <param name="ordering">The optional <see cref="ChildrenOrdering"/>. When null, the child is appended.</param>
+    /// <param name="identifiedBy">The optional property identifying a child, breaking ties between equal sort values.</param>
+    /// <param name="compare">Compares two values the way the store orders them.</param>
+    internal static void InsertChild<T>(this ICollection<T> collection, T child, ChildrenOrdering? ordering, PropertyPath? identifiedBy, Comparison<object?> compare)
+    {
+        collection.Add(child);
+        collection.PlaceAppendedChild(ordering, identifiedBy, compare);
+    }
+
+    /// <summary>
+    /// Move the child most recently appended to a collection to where an ordering places it, comparing values the way a store does.
+    /// </summary>
+    /// <typeparam name="T">Type of item in the collection.</typeparam>
+    /// <param name="collection">The collection holding the child as its last item.</param>
+    /// <param name="ordering">The optional <see cref="ChildrenOrdering"/>. When null, the child stays where it is.</param>
+    /// <param name="identifiedBy">The optional property identifying a child, breaking ties between equal sort values.</param>
+    /// <param name="compare">Compares two values the way the store orders them.</param>
+    internal static void PlaceAppendedChild<T>(this ICollection<T> collection, ChildrenOrdering? ordering, PropertyPath? identifiedBy, Comparison<object?> compare)
+    {
+        if (ordering?.IsAppend() != false || collection.Count < 2)
+        {
+            return;
+        }
+
+        if (ordering.Placement == ChildrenPlacement.Prepend)
+        {
+            MoveLastFirst(collection);
+            return;
+        }
+
+        collection.SortChildren(ordering, identifiedBy, _ => _, compare);
+    }
+
+    /// <summary>
+    /// Order a collection again by a <see cref="ChildrenPlacement.Sorted"/> ordering, comparing values the way a store does.
+    /// </summary>
+    /// <typeparam name="T">Type of item in the collection.</typeparam>
+    /// <param name="collection">The collection to order.</param>
+    /// <param name="ordering">The optional <see cref="ChildrenOrdering"/>. Anything but a sorted ordering leaves the collection as is.</param>
+    /// <param name="identifiedBy">The optional property identifying a child, breaking ties between equal sort values.</param>
+    /// <param name="valuesOf">Gives the object holding the values a child is sorted by.</param>
+    /// <param name="compare">Compares two values the way the store orders them.</param>
+    internal static void SortChildren<T>(this ICollection<T> collection, ChildrenOrdering? ordering, PropertyPath? identifiedBy, Func<object?, object?> valuesOf, Comparison<object?> compare)
     {
         if (ordering?.IsAppend() != false || ordering.Placement != ChildrenPlacement.Sorted || collection.Count < 2)
         {
             return;
         }
 
-        var sorted = Sort(collection.Cast<object?>(), ordering, identifiedBy, valuesOf).ToArray();
+        var sorted = Sort(collection.Cast<object?>(), ordering, identifiedBy, valuesOf, compare).ToArray();
         switch (collection)
         {
             case IList list:
@@ -110,14 +153,6 @@ public static class ChildrenOrderingExtensions
         }
     }
 
-    /// <summary>
-    /// Compare two values the way children are ordered.
-    /// </summary>
-    /// <param name="left">Left value.</param>
-    /// <param name="right">Right value.</param>
-    /// <returns>Less than zero when left comes before right, zero when equal and greater than zero when after.</returns>
-    public static int CompareSortValues(object? left, object? right) => ChildrenSortValues.Compare(left, right);
-
     static void MoveLastFirst<T>(ICollection<T> collection)
     {
         switch (collection)
@@ -136,9 +171,9 @@ public static class ChildrenOrderingExtensions
         }
     }
 
-    static IEnumerable<object?> Sort(IEnumerable<object?> items, ChildrenOrdering ordering, PropertyPath? identifiedBy, Func<object?, object?> valuesOf)
+    static IEnumerable<object?> Sort(IEnumerable<object?> items, ChildrenOrdering ordering, PropertyPath? identifiedBy, Func<object?, object?> valuesOf, Comparison<object?> compare)
     {
-        var comparer = Comparer<object?>.Create(ChildrenSortValues.Compare);
+        var comparer = Comparer<object?>.Create(compare);
         var ordered = ordering.Direction == SortDirection.Descending
             ? items.OrderByDescending(_ => GetValue(valuesOf(_), ordering.SortBy), comparer)
             : items.OrderBy(_ => GetValue(valuesOf(_), ordering.SortBy), comparer);

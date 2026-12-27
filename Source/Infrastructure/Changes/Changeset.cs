@@ -52,6 +52,13 @@ public partial class Changeset<TSource, TTarget>(IObjectComparer comparer, TSour
     /// <inheritdoc/>
     public bool HasChanges => _changes.Count > 0;
 
+    /// <summary>
+    /// Gets whether the store the changes are for keeps times of day as text, which decides how it orders children by them.
+    /// </summary>
+    internal bool KeepsTimesOfDayAsText { get; init; }
+
+    Comparison<object?> CompareSortValues => KeepsTimesOfDayAsText ? ChildrenSortValues.CompareWithTimesOfDayAsText : ChildrenSortValues.Compare;
+
     /// <inheritdoc/>
     public void Add(Change change)
     {
@@ -101,7 +108,7 @@ public partial class Changeset<TSource, TTarget>(IObjectComparer comparer, TSour
     public IChangeset<TSource, TTarget> Join(PropertyPath onProperty, object key, ArrayIndexers arrayIndexers)
     {
         var workingState = CurrentState.Clone()!;
-        var childChangeset = new Changeset<TSource, TTarget>(comparer, Incoming, workingState, this);
+        var childChangeset = new Changeset<TSource, TTarget>(comparer, Incoming, workingState, this) { KeepsTimesOfDayAsText = KeepsTimesOfDayAsText };
         Add(new Joined(workingState, key, onProperty, arrayIndexers, childChangeset.Changes));
         CurrentState = workingState;
         return childChangeset;
@@ -111,7 +118,7 @@ public partial class Changeset<TSource, TTarget>(IObjectComparer comparer, TSour
     public IChangeset<TSource, TTarget> ResolvedJoin(PropertyPath onProperty, object key, TSource incoming, ArrayIndexers arrayIndexers)
     {
         var workingState = CurrentState.Clone()!;
-        var childChangeset = new Changeset<TSource, TTarget>(comparer, incoming, workingState, this);
+        var childChangeset = new Changeset<TSource, TTarget>(comparer, incoming, workingState, this) { KeepsTimesOfDayAsText = KeepsTimesOfDayAsText };
         var resolvedJoin = new ResolvedJoin(workingState, key, onProperty, arrayIndexers, childChangeset.Changes, incoming);
         _resolvedJoinChangesets.Add(new(resolvedJoin, childChangeset));
         Add(resolvedJoin);
@@ -195,7 +202,7 @@ public partial class Changeset<TSource, TTarget>(IObjectComparer comparer, TSour
         {
             // A sink stores the child the change carries, so its values decide where a child added here is placed.
             state.EnsureCollection<TTarget, object>(childAdded.ChildrenProperty, childAdded.ArrayIndexers)
-                .SortChildren(childAdded.Ordering, childAdded.IdentifiedByProperty, item => ValuesOfChild(item, sorted.Where(_ => _.ChildrenProperty == childAdded.ChildrenProperty)));
+                .SortChildren(childAdded.Ordering, childAdded.IdentifiedByProperty, item => ValuesOfChild(item, sorted.Where(_ => _.ChildrenProperty == childAdded.ChildrenProperty)), CompareSortValues);
         }
     }
 

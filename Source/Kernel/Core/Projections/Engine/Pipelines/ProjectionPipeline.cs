@@ -273,7 +273,7 @@ public partial class ProjectionPipeline(
 
     async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event)
     {
-        var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event)) with
+        var context = ProjectionEventContext.Empty(objectComparer, projection.ForProjection(@event), sink.KeepsTimeOfDayAsText) with
         {
             OperationType = projection.GetOperationTypeFor(@event.Context.EventType),
             GenerationDelivery = projection.GenerationDelivery,

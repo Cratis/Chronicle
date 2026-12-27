@@ -13,7 +13,7 @@ public partial class Changeset<TSource, TTarget>
     {
         var workingState = CurrentState.Clone()!;
         var items = workingState.EnsureCollection<TTarget, object>(childrenProperty, ArrayIndexers.NoIndexers);
-        items.InsertChild(child, ordering);
+        items.InsertChild(child, ordering, null, CompareSortValues);
         Add(new ChildAdded(child, childrenProperty, PropertyPath.Root, null!, ArrayIndexers.NoIndexers, ordering));
         CurrentState = workingState;
     }
@@ -160,7 +160,7 @@ public partial class Changeset<TSource, TTarget>
 
         // The child was added within this changeset, so a sink sorting on insert sees its final values - order it
         // again by them so the engine's state keeps the order the sinks store.
-        existingCollection.SortChildren(existingChildAdded.Ordering, existingChildAdded.IdentifiedByProperty);
+        existingCollection.SortChildren(existingChildAdded.Ordering, existingChildAdded.IdentifiedByProperty, _ => _, CompareSortValues);
 
         // Replace the existing ChildAdded with a new one containing the updated child
         var index = _changes.IndexOf(existingChildAdded);
@@ -203,7 +203,7 @@ public partial class Changeset<TSource, TTarget>
             difference.ApplyToNewChild(item, addition.ChildrenProperty, addition.ArrayIndexers);
         }
 
-        items.PlaceAppendedChild(addition.Ordering, addition.IdentifiedByProperty);
+        items.PlaceAppendedChild(addition.Ordering, addition.IdentifiedByProperty, CompareSortValues);
         Add(new ChildAdded(item, addition.ChildrenProperty, addition.IdentifiedByProperty, addition.Key, addition.ArrayIndexers, addition.Ordering));
     }
 
