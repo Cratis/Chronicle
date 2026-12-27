@@ -57,9 +57,16 @@ public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
     {
         var schema = JsonSchema.FromJson("""{"type":"object","properties":{"count":{"type":"integer"}}}""");
         var readModel = new ReadModelDefinition(
-            "test-read-model", "test-model", "Test model", ReadModelOwner.Client, ReadModelSource.Code,
-            ReadModelObserverType.Reducer, "test-observer", new(SinkConfigurationId.None, WellKnownSinkTypes.MongoDB),
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema }, []);
+            "test-read-model",
+            "test-model",
+            "Test model",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.Reducer,
+            "test-observer",
+            new(SinkConfigurationId.None, WellKnownSinkTypes.MongoDB),
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
+            []);
         var collection = Substitute.For<IMongoCollection<BsonDocument>>();
         collection.CollectionNamespace.Returns(new CollectionNamespace("test", "test-model"));
         var indexes = Substitute.For<IMongoIndexManager<BsonDocument>>();
@@ -80,8 +87,12 @@ public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
                 if (_refuseImmediateWrite)
                 {
                     var connection = new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017)));
-                    var error = (WriteError)Activator.CreateInstance(typeof(WriteError), BindingFlags.Instance | BindingFlags.NonPublic, null,
-                        [ServerErrorCategory.Uncategorized, 121, "Document validation failed", new BsonDocument()], null)!;
+                    var error = (WriteError)Activator.CreateInstance(
+                        typeof(WriteError),
+                        BindingFlags.Instance | BindingFlags.NonPublic,
+                        null,
+                        [ServerErrorCategory.Uncategorized, 121, "Document validation failed", new BsonDocument()],
+                        null)!;
                     throw new MongoWriteException(connection, error, null, null);
                 }
 
@@ -92,8 +103,15 @@ public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
         var formats = new TypeFormats();
         var expando = new ExpandoObjectConverter(formats);
         var converter = new MongoDBConverter(expando, formats, readModel, NullLogger<MongoDBConverter>.Instance);
-        _sink = new Sink(readModel, converter, collections, new ChangesetConverter(readModel, converter, collections, expando),
-            expando, Substitute.For<IReadModelChangeStreams>(), NullLogger<Sink>.Instance, _writes);
+        _sink = new Sink(
+            readModel,
+            converter,
+            collections,
+            new ChangesetConverter(readModel, converter, collections, expando),
+            expando,
+            Substitute.For<IReadModelChangeStreams>(),
+            NullLogger<Sink>.Instance,
+            _writes);
 
         var compliance = Substitute.For<IReadModelsCompliance>();
         compliance.Apply(_eventStore, _namespace, Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<ExpandoObject>())
@@ -116,8 +134,15 @@ public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
 
     protected static ReducerContext Context(Key key, ulong first, int count) =>
         new([.. Enumerable.Range(0, count).Select(index => new AppendedEvent(EventContext.From(
-            _eventStore, _namespace, EventType.Unknown, EventSourceType.Default, (string)key.Value,
-            EventStreamType.All, EventStreamId.Default, first + (ulong)index, CorrelationId.NotSet), new ExpandoObject()))], key);
+            _eventStore,
+            _namespace,
+            EventType.Unknown,
+            EventSourceType.Default,
+            (string)key.Value,
+            EventStreamType.All,
+            EventStreamId.Default,
+            first + (ulong)index,
+            CorrelationId.NotSet), new ExpandoObject()))], key);
 
     protected static Task<ReducerSubscriberResult> Fold(IEnumerable<AppendedEvent> events, ExpandoObject? previous)
     {
@@ -159,8 +184,12 @@ public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
             if (_rejectWrites)
             {
                 var connection = new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017)));
-                var error = (BulkWriteError)Activator.CreateInstance(typeof(BulkWriteError), BindingFlags.Instance | BindingFlags.NonPublic, null,
-                    [index, ServerErrorCategory.DuplicateKey, 11000, "Rejected update", new BsonDocument()], null)!;
+                var error = (BulkWriteError)Activator.CreateInstance(
+                    typeof(BulkWriteError),
+                    BindingFlags.Instance | BindingFlags.NonPublic,
+                    null,
+                    [index, ServerErrorCategory.DuplicateKey, 11000, "Rejected update", new BsonDocument()],
+                    null)!;
                 var result = new BulkWriteResult<BsonDocument>.Acknowledged(requests.Count, 0, 0, 0, 0, requests.Take(index + 1).ToArray(), []);
                 throw new MongoBulkWriteException<BsonDocument>(connection, result, [error], null, requests.Skip(index + 1));
             }
@@ -179,7 +208,7 @@ public class a_reducer_with_a_rejected_write : for_Observer.given.an_observer
             _stored[value.Name] = value.Value;
         }
 
-        var watermark = WellKnownProperties.LastHandledEventSequenceNumber;
+        const string watermark = WellKnownProperties.LastHandledEventSequenceNumber;
         var next = document["$max"][watermark].ToInt64();
         _stored[watermark] = Math.Max(_stored[watermark].ToInt64(), next);
     }

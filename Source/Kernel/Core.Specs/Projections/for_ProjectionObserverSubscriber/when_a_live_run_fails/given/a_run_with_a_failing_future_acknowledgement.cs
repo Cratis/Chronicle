@@ -27,12 +27,15 @@ public class a_run_with_a_failing_future_acknowledgement : a_run_using_the_proje
     {
         _previousEvent = _event with { Context = _event.Context with { SequenceNumber = 9UL } };
         _futureKey = (Key)"future-target";
-        _futureChangeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(),
-            _event with { Context = _event.Context with { EventSourceId = "future-source", SequenceNumber = 3UL } }, new ExpandoObject());
+        _futureChangeset = new Changeset<AppendedEvent, ExpandoObject>(
+            new ObjectComparer(),
+            _event with { Context = _event.Context with { EventSourceId = "future-source", SequenceNumber = 3UL } },
+            new ExpandoObject());
         var futureId = ProjectionFutureId.New();
         var futures = Substitute.For<IProjectionFuturesStore>();
         futures.ResolveFuture(futureId).Returns(Task.FromException(_error));
         var prepare = Substitute.For<ICanPerformProjectionPipelineStep>();
+#pragma warning disable CA2012 // Configuring the substitute; the ValueTask is the stubbed call, not an operation to await
         prepare.Perform(_projection, Arg.Any<ProjectionEventContext>()).Returns(call =>
         {
             var context = call.Arg<ProjectionEventContext>();
@@ -47,6 +50,7 @@ public class a_run_with_a_failing_future_acknowledgement : a_run_using_the_proje
 
             return ValueTask.FromResult(context with { Key = _partition });
         });
+#pragma warning restore CA2012
         DrainFailures(_previousEvent.Context.SequenceNumber, new FailedPartition(_previouslyReportedPartition, 5UL));
         UsePipeline(prepare, new SaveChanges(futures, _sink, _changesets, false, NullLogger<SaveChanges>.Instance));
     }
