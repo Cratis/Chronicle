@@ -1,68 +1,79 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Text.Json;
-using Cratis.Choreography.Jobs;
-using Cratis.Choreography.Storage;
-using Cratis.Choreography.Storage.Jobs;
+using System.Dynamic;
+using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Observation.Jobs.for_RetryFailedPartition;
-using Cratis.Monads;
-using Microsoft.Extensions.Logging;
+using Cratis.Chronicle.Json;
+using Cratis.Chronicle.Projections;
+using Cratis.Chronicle.Projections.Engine;
+using Cratis.Chronicle.Projections.Engine.Pipelines;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
+using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage.Changes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.Core;
 using Orleans.TestKit;
-using Orleans.Utilities;
+
+using EngineProjectionsManager = Cratis.Chronicle.Projections.Engine.IProjectionsManager;
+using ProjectionGrain = Cratis.Chronicle.Projections.IProjection;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_performing;
 
-[PerFactSpecificationLifecycle]
-public class and_an_ordinary_failed_partition_retry_is_refused : given.a_performing_job_step
+public class and_an_ordinary_failed_partition_retry_is_refused : given.an_ordinary_failed_partition_retry
 {
-    [Theory]
-    [InlineData(ObserverType.Projection)]
-    [InlineData(ObserverType.Reducer)]
-    public async Task should_park_at_the_refused_event_without_changing_delivery_origin(ObserverType observerType)
+    async Task Establish()
     {
-        var arguments = await PrepareRecovery(observerType);
-        await _jobStep.Prepare(arguments);
-        // Start from a checkpoint written before the delivery; the subscriber specs exercise the matching refusal.
-        _stateStorage.State.RetryPositionCaptured = true;
-        _stateStorage.State.RetryPosition = 12UL;
-        _eventCursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(10UL)]);
-        var answer = ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "Refused") with { RefusedRetry = (10UL, 12UL) };
-        _observerSubscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>()).Returns(answer);
-
-        await _jobStep.InvokePerformStep(_stateStorage.State);
-
-        await _observerSubscriber.Received(1).OnNext(
-            arguments.Partition, Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Is<ObserverSubscriberContext>(context => context.Origin == ObservationOrigin.CatchUp &&
-                context.RetriesFailedPartition == true && context.RetryPosition == (EventSequenceNumber)12UL));
-        await _observer.Received(1).PartitionFailed(
-            arguments.Partition, (EventSequenceNumber)10UL, Arg.Is<IEnumerable<string>>(messages => messages.SequenceEqual(new[] { ObserverSubscriberResult.RefusedRetryReason })),
-            Arg.Any<string>(), FailureKind.Handling, null, null, WebhookDeliveryFailurePolicy.ParkPartition);
+        await PrepareProjectionRetry(_partition);
+        var subscriber = await ActivateSubscriber();
+        _projectionDelivery.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(call => subscriber.OnNext(call.Arg<Key>(), call.Arg<IEnumerable<AppendedEvent>>(), call.Arg<ObserverSubscriberContext>()));
     }
 
-    async Task<HandleEventsForPartitionArguments> PrepareRecovery(ObserverType observerType)
+    async Task Because() => await _jobStep.InvokePerformStep(_stateStorage.State);
+
+    [Fact] Task should_park_the_projection_at_the_refused_event() => ShouldParkRefusedRetry(_projectionDelivery);
+
+    async Task<ProjectionObserverSubscriber> ActivateSubscriber()
     {
-        var jobTypes = Substitute.For<IJobTypes>();
-        jobTypes.GetFor(Arg.Any<Type>()).Returns(Result<JobType, IJobTypes.GetForError>.Success(new JobType("RetryFailedPartition")));
-        var storage = Substitute.For<IJobsStorage>();
-        var key = _performState.ObserverKey;
-        storage.GetFor(key.EventStore.Value, key.Namespace.Value).Returns(new JobsStorage(Substitute.For<IJobStorage>(), Substitute.For<IJobStepStorage>()));
-        var jobSilo = new TestKitSilo();
-        jobSilo.AddService(_storage);
-        jobSilo.AddService(jobTypes);
-        jobSilo.AddService(storage);
-        jobSilo.AddService(new JsonSerializerOptions());
-        jobSilo.AddService(NullLogger<RetryFailedPartition>.Instance);
-        jobSilo.AddService(NullLogger<IJob>.Instance);
-        jobSilo.AddService(NullLogger<ObserverManager<IJobObserver>>.Instance);
-        jobSilo.AddService<ILoggerFactory>(NullLoggerFactory.Instance);
-        var job = await jobSilo.CreateGrainAsync<TestableRetryFailedPartition>(JobId.New(), new JobKey(key.EventStore.Value, key.Namespace.Value));
-        var steps = await job.PrepareRecoverySteps(new(key, observerType, _performState.Partition, 10UL, []));
-        return (HandleEventsForPartitionArguments)steps[0].Request;
+        var silo = new TestKitSilo();
+        var projectionGrain = Substitute.For<ProjectionGrain>();
+        projectionGrain.GetDefinition().Returns(_projectionDefinition);
+        silo.AddProbe(_ => projectionGrain);
+        silo.AddProbe(_ => _readModelGrain);
+        var notifier = Substitute.For<IProjectionChangesetNotifier>();
+        silo.AddProbe(_ => notifier);
+        silo.AddService(_projectionFactory);
+        silo.AddService(_storage);
+        silo.AddService(Substitute.For<IExpandoObjectConverter>());
+        silo.AddService(Substitute.For<EngineProjectionsManager>());
+        silo.AddService(NullLogger<ProjectionObserverSubscriber>.Instance);
+
+        var change = Substitute.For<ICanPerformProjectionPipelineStep>();
+        change.Perform(_projection, Arg.Any<ProjectionEventContext>()).Returns(call =>
+        {
+            var context = call.Arg<ProjectionEventContext>();
+            var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), context.Event, new ExpandoObject());
+            var state = new ExpandoObject();
+            ((IDictionary<string, object?>)state)["count"] = 2;
+            changeset.ReplaceState(state, [new PropertyDifference(new PropertyPath("count"), 1, 2)]);
+            return ValueTask.FromResult(context with { Key = _partition, Changeset = changeset, IsNewInstance = false });
+        });
+        var changesets = Substitute.For<IChangesetStorage>();
+        var save = new SaveChanges(_sink, changesets, true, NullLogger<SaveChanges>.Instance);
+        var pipeline = new ProjectionPipeline(_projection, _sink, changesets, new ObjectComparer(), [change, save], new ProjectionHandleLock(),
+            Substitute.For<IReplayScopedCache>(), NullLogger<ProjectionPipeline>.Instance, _sink.EnsureProvenance);
+        var pipelines = Substitute.For<IProjectionPipelineManager>();
+        pipelines.GetFor(_observerKey.EventStore, _observerKey.Namespace, _projection).Returns(pipeline);
+        silo.AddService(pipelines);
+
+        var key = _subscription.GetSubscriberKeyFor(_partition, SiloAddress.Zero).ToString();
+        var runtime = Substitute.For<IGrainReferenceRuntime>();
+        runtime.Cast(Arg.Any<IAddressable>(), typeof(INotifyProjectionDefinitionsChanged)).Returns(Substitute.For<INotifyProjectionDefinitionsChanged>());
+        var activation = (TestGrainActivationContext)silo.GetOrAddGrainContext<ProjectionObserverSubscriber>(IdSpan.Create(key));
+        var reference = new GrainReferenceShared(activation.GrainId.Type, default, 0, runtime, default, null!, null!, silo.ServiceProvider);
+        activation.GrainReference = Substitute.For<GrainReference>(reference, activation.GrainId.Key);
+        return await silo.CreateGrainAsync<ProjectionObserverSubscriber>(key);
     }
 }
