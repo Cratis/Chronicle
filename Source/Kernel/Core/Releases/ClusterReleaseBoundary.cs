@@ -93,8 +93,8 @@ public static class ClusterReleaseBoundary
     /// </summary>
     /// <remarks>
     /// An earlier silo does not know the choice and stores them as dates, so the choice is accepted only while every silo runs a
-    /// release at or after this one. The lowest prerelease of 19.279.0 is used, so that the prerelease images continuous integration
-    /// builds before the release also reach it.
+    /// release at or after this one. The lowest prerelease of that release is used, so that the prerelease images continuous
+    /// integration builds before it also reach it. It must name the release that ships the choice.
     /// </remarks>
     public static readonly SemanticVersion TimesOfDayAsText = new(19, 279, 0, "0");
 
