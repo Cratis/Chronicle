@@ -23,7 +23,7 @@ public class ArtifactIdentityDriftDetected(IImmutableList<ArtifactIdentityDrift>
 
         var findings = drift.Where(_ => _.DeclaredRename is not null).Select(DescribeDeclared)
             .Concat(drift.Where(_ => _.DeclaredRename is null && _.Kind == ArtifactKind.Reactor).Select(DescribeLikely));
-        return $"Artifact identity changes: {identities}. {string.Join(" ", findings)} " +
+        return $"Artifact identity changes: {identities}. {string.Join(' ', findings)} " +
             "Event type history remains under the previous id. Review the changes or use the Warn policy to proceed.";
     }
 

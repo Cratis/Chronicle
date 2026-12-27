@@ -18,7 +18,7 @@ internal static class DeclaredRenameDescription
     internal static string Format(DeclaredRename rename)
     {
         var progress = rename.Progress is { } recorded
-            ? string.Create(CultureInfo.InvariantCulture, $"Recorded next position: {recorded.NextEventSequenceNumber.Value}, tail: {TailOf(recorded)}, approximate handled count: {recorded.HandledEventCount}, running state: {recorded.RunningState}.")
+            ? $"Recorded next position: {recorded.NextEventSequenceNumber.Value}, tail: {TailOf(recorded)}, approximate handled count: {recorded.HandledEventCount}, running state: {recorded.RunningState}."
             : "No recorded progress in this namespace.";
         var start = rename.StartPolicy == ObserverStartPolicy.AfterTail
             ? "The new observer starts after the tail observed at initial positioning; it skips existing events, including any history the former observer had not handled."

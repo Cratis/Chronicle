@@ -50,13 +50,13 @@ internal class ArtifactIdentityDriftDetector(
             var declaredConfirmationTimedOut = false;
             foreach (var (candidate, former, startPolicy) in ObserverIdentityDrift.FindCandidates(observers, current))
             {
+                // Kernel-owned projections remain subscribed until registration retires their old identities, so they need no confirmation.
                 if (startPolicy is { } policy)
                 {
                     var subscription = await ConfirmSubscription(former, declared: true, deadline.Token);
                     declaredConfirmationTimedOut |= subscription == FormerObserverSubscription.Unknown && deadline.IsCancellationRequested;
                     drift.Add(candidate with { DeclaredRename = new(former.EventSequenceId, RecordedProgress(former), subscription, policy) });
                 }
-                // Kernel-owned projections remain subscribed until registration retires their old identities.
                 else if (candidate.Kind == ArtifactKind.Projection || await ConfirmSubscription(former, declared: false, deadline.Token) == FormerObserverSubscription.NotSubscribed)
                 {
                     drift.Add(candidate);
