@@ -41,7 +41,10 @@ public record StagedImportChunk(
         FirstEventIndex,
         EventsReceived,
         Events.Count(),
-        Rejections.Count());
+        Rejections.Count())
+    {
+        CheckedFor = EventSequenceId
+    };
 
     /// <summary>
     /// Tells what became of this chunk when another chunk already held its import and index, so it was not stored.

@@ -87,6 +87,13 @@ public class Import(
         {
             if (record.State.AcceptsChunks())
             {
+                if (!summary.WasCheckedFor(record.EventSequenceId))
+                {
+                    // Dropped before the import records it, so neither progress nor completion counts it afterwards.
+                    await RemoveChunkCheckedForAnotherSequence(summary.ChunkIndex);
+                    return false;
+                }
+
                 state.State.Record = record with { State = ImportState.Staging, LastActivity = _time.GetUtcNow() };
                 await WriteState();
                 return true;
