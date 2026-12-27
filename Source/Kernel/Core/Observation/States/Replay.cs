@@ -219,6 +219,10 @@ public class Replay(
             };
         }
 
+        Func<bool> canStart = waitingEpoch is null
+            ? () => observer?.HasRequestedReplayWaiting != true
+            : () => expectedEpoch is not null && observer?.StartableWaitingReplayEpoch == expectedEpoch;
+
         IReadOnlyDictionary<Key, Guid?>? coveredStarts = null;
         var replayJobId = await jobsManager.StartOrResumeObserverJobReportingDrops<IReplayObserver, ReplayObserverRequest>(
             logger,
@@ -254,9 +258,7 @@ public class Replay(
             null,
             stampBeforeStart,
             claims is null ? null : claims.IsObsolete,
-            canStart: waitingEpoch is null
-                ? () => observer?.HasRequestedReplayWaiting != true
-                : () => expectedEpoch is not null && observer?.StartableWaitingReplayEpoch == expectedEpoch,
+            canStart: canStart,
             knownJobs: knownJobs);
         if (coveredStarts is not null && (waitingEpoch is null || observer!.StartableWaitingReplayEpoch == expectedEpoch))
         {

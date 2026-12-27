@@ -17,6 +17,13 @@ public partial class Observer
     /// </summary>
     internal bool HasRequestedReplayWaiting => ObserverJobScope.HasRequestedReplayWaiting(State);
 
+    /// <summary>
+    /// Gets the epoch of the waiting replay while it may start work.
+    /// </summary>
+    internal ulong? StartableWaitingReplayEpoch => HasRequestedReplayWaiting && CanGrantClaims() && _subscription.IsSubscribed && !IsQuarantined
+        ? State.ObserverWideClaim!.Epoch.Value
+        : null;
+
     /// <inheritdoc/>
     public async Task<ReplayRequestOutcome> RequestReplay()
     {
@@ -74,13 +81,6 @@ public partial class Observer
             ? ReplayRequestOutcome.Started
             : ReplayRequestOutcome.Pending;
     }
-
-    /// <summary>
-    /// Gets the epoch of the waiting replay while it may start work.
-    /// </summary>
-    internal ulong? StartableWaitingReplayEpoch => HasRequestedReplayWaiting && CanGrantClaims() && _subscription.IsSubscribed && !IsQuarantined
-        ? State.ObserverWideClaim!.Epoch.Value
-        : null;
 
     /// <summary>
     /// Records the job of the requested replay that was waiting for one; does nothing when none was.

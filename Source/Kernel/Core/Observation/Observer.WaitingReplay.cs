@@ -52,7 +52,8 @@ public partial class Observer
 
             if (jobs.AsT0.Any(job => job.Request is not ReplayObserverRequest))
             {
-                throw new InvalidOperationException("An outstanding replay job has no readable replay request.");
+                WaitingReplayJobIsUnreadable(logger);
+                return null;
             }
 
             return jobs.AsT0.Where(job => ((ReplayObserverRequest)job.Request).ObserverKey == _observerKey).ToImmutableList();
@@ -83,6 +84,18 @@ public partial class Observer
             if (((ReplayObserverRequest)blocker.Request).OwnershipEpoch == epoch) _blockingJobsOfWaitingReplay.Add(blocker.Id);
         }
     }
+
+    [LoggerMessage(LogLevel.Warning, "Could not read outstanding replay jobs; the requested replay is still waiting")]
+    static partial void WaitingReplayLookupFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "An outstanding replay job has no readable replay request; the requested replay is still waiting")]
+    static partial void WaitingReplayJobIsUnreadable(ILogger logger);
+
+    [LoggerMessage(LogLevel.Warning, "Replay request waits for job {Job} in status {Status}; asking for removal (attempt {Attempt})")]
+    static partial void RemovingReplayBlockingRequest(ILogger logger, JobId job, JobStatus status, int attempt);
+
+    [LoggerMessage(LogLevel.Warning, "Could not remove replay job {Job}; the requested replay is still waiting")]
+    static partial void WaitingReplayRemovalFailed(ILogger logger, JobId job, Exception exception);
 
     bool IsReportFromBlockingReplay(ulong? epoch, JobId job) =>
         HasRequestedReplayWaiting && _blockedWaitingReplayEpoch == epoch && _blockingJobsOfWaitingReplay.Contains(job);
@@ -166,15 +179,6 @@ public partial class Observer
             WaitingReplayRemovalFailed(logger, job, exception);
         }
     }
-
-    [LoggerMessage(LogLevel.Warning, "Could not read outstanding replay jobs; the requested replay is still waiting")]
-    static partial void WaitingReplayLookupFailed(ILogger logger, Exception exception);
-
-    [LoggerMessage(LogLevel.Warning, "Replay request waits for job {Job} in status {Status}; asking for removal (attempt {Attempt})")]
-    static partial void RemovingReplayBlockingRequest(ILogger logger, JobId job, JobStatus status, int attempt);
-
-    [LoggerMessage(LogLevel.Warning, "Could not remove replay job {Job}; the requested replay is still waiting")]
-    static partial void WaitingReplayRemovalFailed(ILogger logger, JobId job, Exception exception);
 
     sealed class WaitingReplayRemoval
     {
