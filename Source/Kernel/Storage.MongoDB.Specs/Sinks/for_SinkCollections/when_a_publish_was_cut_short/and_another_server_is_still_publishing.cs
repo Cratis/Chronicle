@@ -35,10 +35,7 @@ public class and_another_server_is_still_publishing(MongoDBFixture fixture) : gi
         await _lookedForCollections.Task;
         await Task.Delay(_pauseBetweenTheRenames);
 
-        _errorOfTheOtherServer = await Catch.Exception(async () =>
-        {
-            await Database.RenameCollectionAsync(PromotingName, LiveName);
-        });
+        _errorOfTheOtherServer = await Catch.Exception(() => Database.RenameCollectionAsync(PromotingName, LiveName));
 
         _error = await use;
         _live = await VersionIn(LiveName);

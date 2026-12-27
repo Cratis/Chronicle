@@ -15,7 +15,6 @@ public class and_an_empty_replay_is_ended_again_after_a_failure(MongoDBFixture f
 {
     const string RevertName = "things-revert";
 
-    readonly IGenerationContainerClaims _claims = Substitute.For<IGenerationContainerClaims>();
     Exception? _error;
     string? _readModel;
     IReadOnlyList<string> _collections = [];
@@ -25,17 +24,17 @@ public class and_an_empty_replay_is_ended_again_after_a_failure(MongoDBFixture f
     [Fact] public void should_leave_nothing_of_the_replay_behind() => _collections.ShouldContainOnly(ContainerName);
 
     /// <inheritdoc/>
-    protected override IGenerationContainerClaims? FirstSiloClaims => _claims;
+    protected override IGenerationContainerClaims FirstSiloClaims { get; } = Substitute.For<IGenerationContainerClaims>();
 
     protected override async Task Establish()
     {
-        _claims.For(Arg.Any<string>()).Returns([]);
+        FirstSiloClaims.For(Arg.Any<string>()).Returns([]);
         await FirstSilo.BeginReplay(ContextRevertingTo(RevertName));
         await Database.CreateCollectionAsync(ReplayName);
 
         // The claims of the promoting collection are looked up when the replay is claimed and again right before it is dropped.
         var lookups = 0;
-        _claims.For(PromotingName).Returns(_ => ++lookups == 2
+        FirstSiloClaims.For(PromotingName).Returns(_ => ++lookups == 2
             ? Task.FromException<IReadOnlyCollection<GenerationContainerClaim>>(new TimeoutException())
             : Task.FromResult<IReadOnlyCollection<GenerationContainerClaim>>([]));
 

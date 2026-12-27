@@ -7,7 +7,9 @@ namespace Cratis.Chronicle.Observation.Jobs.for_FailedReplays;
 
 public class when_getting_the_series : given.failed_replays
 {
-    // The second one ran for four hours; it still follows the first one directly.
+    /// <summary>
+    /// The second one ran for four hours; it still follows the first one directly.
+    /// </summary>
     void Establish() => _jobs =
     [
         Replay(_now.AddHours(-1), _now, _observerKey),

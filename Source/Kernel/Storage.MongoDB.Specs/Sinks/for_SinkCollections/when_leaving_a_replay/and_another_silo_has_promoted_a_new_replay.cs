@@ -13,7 +13,6 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_SinkCollections.when_leavin
 [Collection(MongoDBCollection.Name)]
 public class and_another_silo_has_promoted_a_new_replay(MongoDBFixture fixture) : given.two_silos_sharing_a_database(fixture)
 {
-    readonly IGenerationContainerClaims _claims = Substitute.For<IGenerationContainerClaims>();
     Exception? _whileItIsMissing;
     Exception? _afterTheNewReplay;
     string? _readModel;
@@ -23,17 +22,17 @@ public class and_another_silo_has_promoted_a_new_replay(MongoDBFixture fixture) 
     [Fact] public void should_have_the_new_read_model_in_place() => _readModel.ShouldEqual("replayed-again");
 
     /// <inheritdoc/>
-    protected override IGenerationContainerClaims? FirstSiloClaims => _claims;
+    protected override IGenerationContainerClaims FirstSiloClaims { get; } = Substitute.For<IGenerationContainerClaims>();
 
     protected override async Task Establish()
     {
-        _claims.For(Arg.Any<string>()).Returns([]);
+        FirstSiloClaims.For(Arg.Any<string>()).Returns([]);
         await FirstSilo.BeginReplay(ContextRevertingTo("things-revert"));
         await Write(FirstSilo, "replayed");
 
         // Moving the read model aside succeeds; putting anything in its place fails from then on.
         var lookups = 0;
-        _claims.For(ContainerName).Returns(_ => ++lookups > 1
+        FirstSiloClaims.For(ContainerName).Returns(_ => ++lookups > 1
             ? Task.FromException<IReadOnlyCollection<GenerationContainerClaim>>(new TimeoutException())
             : Task.FromResult<IReadOnlyCollection<GenerationContainerClaim>>([]));
         await Catch.Exception(() => FirstSilo.EndReplay(ContextRevertingTo("things-revert")));

@@ -15,7 +15,6 @@ public class and_the_last_rename_fails(MongoDBFixture fixture) : given.two_silos
 {
     const string RevertName = "things-revert";
 
-    readonly IGenerationContainerClaims _claims = Substitute.For<IGenerationContainerClaims>();
     Exception? _error;
     string? _readModel;
     IReadOnlyList<string> _collections = [];
@@ -28,17 +27,17 @@ public class and_the_last_rename_fails(MongoDBFixture fixture) : given.two_silos
     [Fact] public void should_promote_the_replay_when_it_is_ended_again() => _afterEndingAgain.ShouldEqual("replayed");
 
     /// <inheritdoc/>
-    protected override IGenerationContainerClaims? FirstSiloClaims => _claims;
+    protected override IGenerationContainerClaims FirstSiloClaims { get; } = Substitute.For<IGenerationContainerClaims>();
 
     protected override async Task Establish()
     {
-        _claims.For(Arg.Any<string>()).Returns([]);
+        FirstSiloClaims.For(Arg.Any<string>()).Returns([]);
         await FirstSilo.BeginReplay(ContextRevertingTo(RevertName));
         await Write(FirstSilo, "replayed");
 
         // The claims of the read model are looked up when it is moved aside and again right before the replay takes its place.
         var lookups = 0;
-        _claims.For(ContainerName).Returns(_ => ++lookups == 2
+        FirstSiloClaims.For(ContainerName).Returns(_ => ++lookups == 2
             ? Task.FromException<IReadOnlyCollection<GenerationContainerClaim>>(new TimeoutException())
             : Task.FromResult<IReadOnlyCollection<GenerationContainerClaim>>([]));
 

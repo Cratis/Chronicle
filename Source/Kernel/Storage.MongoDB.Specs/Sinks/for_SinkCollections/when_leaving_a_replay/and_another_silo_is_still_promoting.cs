@@ -15,10 +15,11 @@ public class and_another_silo_is_still_promoting(MongoDBFixture fixture) : given
 {
     const string RevertName = "things-revert";
 
-    // Every silo names its own revert collection.
+    /// <summary>
+    /// Every silo names its own revert collection.
+    /// </summary>
     const string SecondRevertName = "things-revert-second";
 
-    readonly IGenerationContainerClaims _claims = Substitute.For<IGenerationContainerClaims>();
     readonly TaskCompletionSource _claimed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource<IReadOnlyCollection<GenerationContainerClaim>> _promotion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Exception? _error;
@@ -28,17 +29,17 @@ public class and_another_silo_is_still_promoting(MongoDBFixture fixture) : given
     [Fact] public void should_allow_it_once_the_replay_is_handed_back() => _errorWhenHandedBack.ShouldBeNull();
 
     /// <inheritdoc/>
-    protected override IGenerationContainerClaims? FirstSiloClaims => _claims;
+    protected override IGenerationContainerClaims FirstSiloClaims { get; } = Substitute.For<IGenerationContainerClaims>();
 
     protected override async Task Establish()
     {
-        _claims.For(Arg.Any<string>()).Returns([]);
+        FirstSiloClaims.For(Arg.Any<string>()).Returns([]);
         await FirstSilo.BeginReplay(ContextRevertingTo(RevertName));
         await SecondSilo.ResumeReplay(ContextRevertingTo(SecondRevertName));
         await Write(FirstSilo, "replayed");
 
         // Looked up right before the read model is moved aside, when the replay has already been claimed.
-        _claims.For(ContainerName).Returns(_ =>
+        FirstSiloClaims.For(ContainerName).Returns(_ =>
         {
             _claimed.TrySetResult();
             return _promotion.Task;

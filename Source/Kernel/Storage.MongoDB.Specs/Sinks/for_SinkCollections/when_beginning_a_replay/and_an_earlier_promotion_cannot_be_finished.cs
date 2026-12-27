@@ -16,7 +16,6 @@ public class and_an_earlier_promotion_cannot_be_finished(MongoDBFixture fixture)
 {
     const string RevertName = "things-revert";
 
-    readonly IGenerationContainerClaims _claims = Substitute.For<IGenerationContainerClaims>();
     Exception? _beginning;
     Exception? _leavingOnTheSameSilo;
     Exception? _leavingOnTheOtherSilo;
@@ -30,11 +29,11 @@ public class and_an_earlier_promotion_cannot_be_finished(MongoDBFixture fixture)
     [Fact] public void should_leave_no_claimed_collection_behind() => _collections.ShouldNotContain(PromotingName);
 
     /// <inheritdoc/>
-    protected override IGenerationContainerClaims? FirstSiloClaims => _claims;
+    protected override IGenerationContainerClaims FirstSiloClaims { get; } = Substitute.For<IGenerationContainerClaims>();
 
     protected override async Task Establish()
     {
-        _claims.For(Arg.Any<string>()).Returns([]);
+        FirstSiloClaims.For(Arg.Any<string>()).Returns([]);
         await SecondSilo.BeginReplay(ContextRevertingTo(RevertName));
         await Write(SecondSilo, "replayed");
 
@@ -42,12 +41,12 @@ public class and_an_earlier_promotion_cannot_be_finished(MongoDBFixture fixture)
         await Database.RenameCollectionAsync(ReplayName, PromotingName);
         await Database.RenameCollectionAsync(ContainerName, RevertName);
 
-        _claims.For(ContainerName).Returns(Task.FromException<IReadOnlyCollection<GenerationContainerClaim>>(new TimeoutException()));
+        FirstSiloClaims.For(ContainerName).Returns(Task.FromException<IReadOnlyCollection<GenerationContainerClaim>>(new TimeoutException()));
         _beginning = await Catch.Exception(() => FirstSilo.BeginReplay(ContextRevertingTo("things-revert-first")));
         _leavingOnTheSameSilo = await Catch.Exception(FirstSilo.EnsureReadModelIsInPlace);
         _leavingOnTheOtherSilo = await Catch.Exception(SecondSilo.EnsureReadModelIsInPlace);
 
-        _claims.For(ContainerName).Returns([]);
+        FirstSiloClaims.For(ContainerName).Returns([]);
         await Write(FirstSilo, "replayed-again");
         await FirstSilo.EndReplay(ContextRevertingTo("things-revert-first"));
         _afterTheNewReplay = await VersionIn(ContainerName);
