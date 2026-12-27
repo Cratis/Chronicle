@@ -79,4 +79,7 @@ internal static partial class HandleEventsForPartitionLogging
 
     [LoggerMessage(LogLevel.Warning, "The read model of partition {Partition} was removed, but its watchers could not be told")]
     internal static partial void FailedNotifyingRemovedReadModel(this ILogger<HandleEventsForPartition> logger, Exception error, Key partition);
+
+    [LoggerMessage(LogLevel.Warning, "The observer did not answer with its current subscription. Partition {Partition} is still delivered to the address the step already has")]
+    internal static partial void KeepingAddressOfCollapsingProjection(this ILogger<HandleEventsForPartition> logger, Exception error, Key partition);
 }

@@ -49,7 +49,7 @@ A reactor can receive the same event more than once during replay or recovery. M
 
 In the .NET client, the default reactor id is its full type name. A class rename or namespace move therefore creates a new observer, the processing identity that tracks the reactor's position. That observer catches up from the beginning as ordinary observation. `OnceOnly` does not skip that catch-up.
 
-Preserve the previous stored id explicitly to retain its processing position. Inspect any abandoned observer before removing it; removal does not transfer a position or undo duplicate side effects. See [Reactor identity and renaming](/chronicle/reactors/identity/). The [.NET discovery report](/chronicle/clients/dotnet/discovery-report/) exposes likely identity changes before registration, but a still-subscribed old instance during a rolling deployment can hide them.
+Preserve the previous stored id explicitly to retain its processing position. Inspect any abandoned observer before removing it; removal does not transfer a position or undo duplicate side effects. See [Reactor identity and renaming](/chronicle/reactors/identity/). For an intentional rename, declare the exact old id with `FormerlyKnownAs`. The [.NET discovery report](/chronicle/clients/dotnet/discovery-report/) then shows the former progress and new start policy even during a rolling deployment. The declaration does not move a position. For a new client reactor or reducer on a sequence that already has events, look for the kernel’s `ObserverFirstPositioned` information log with the saved initial position and the tail observed during positioning.
 
 ## My reactor throws and the stream seems stuck
 
