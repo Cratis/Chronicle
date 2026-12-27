@@ -46,5 +46,6 @@ public class and_the_same_report_comes_again_after_subscribing_to_the_queue_fail
 
     [Fact] void should_have_failed_the_first_report() => _firstReport.ShouldNotBeNull();
     [Fact] void should_subscribe_to_the_queue() => _onQueue.ShouldBeTrue();
+    [Fact] void should_be_active() => _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
     [Fact] void should_keep_the_position_the_replay_reached() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)43UL);
 }

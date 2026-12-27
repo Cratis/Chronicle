@@ -202,8 +202,8 @@ public partial class Observer
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// The report can come again because routing after the first one failed, at any point, so every other state is routed.
-    /// Routing an observer that observes would take its working queue subscription down. It only looks for the events it knows it
-    /// may have missed, with the subscription in place.
+    /// Routing an observer that observes would take its working queue subscription down. It stores its state again, as that may be
+    /// what failed, and looks for the events it knows it may have missed, with the subscription in place.
     /// </remarks>
     async Task RouteAfterRepeatedReport()
     {
@@ -212,6 +212,11 @@ public partial class Observer
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         if (await GetCurrentState() is Observing { HasEntered: true } observing)
         {
+            await WriteStateAsync();
+
+            // Left while the state was written: whatever took over routes the observer itself.
+            if (!observing.HasEntered) return;
+
             if (observing.MissedEventsCheckOwed)
             {
                 // What cannot be checked now stays owed, and the watchdog repeats it.

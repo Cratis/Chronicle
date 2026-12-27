@@ -4,6 +4,7 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Monads;
 
@@ -33,6 +34,7 @@ public class and_the_same_report_comes_again_after_a_live_event : given.an_obser
     async Task Because() => await _observer.Replayed(42UL, null, _replayJob);
 
     [Fact] void should_have_handled_the_live_event_once() => _subscriber.Received(1).OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>());
+    [Fact] void should_be_active() => _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
     [Fact] void should_stay_after_the_live_event() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)44UL);
     [Fact] void should_keep_the_live_event_as_the_last_handled() => _stateStorage.State.LastHandledEventSequenceNumber.ShouldEqual((EventSequenceNumber)43UL);
     [Fact] void should_not_be_replaying() => _stateStorage.State.IsReplaying.ShouldBeFalse();

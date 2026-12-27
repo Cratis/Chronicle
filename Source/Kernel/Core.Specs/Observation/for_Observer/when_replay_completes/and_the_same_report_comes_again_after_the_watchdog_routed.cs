@@ -54,5 +54,6 @@ public class and_the_same_report_comes_again_after_the_watchdog_routed : when_wa
     [Fact] void should_have_been_subscribed_to_the_queue_by_the_watchdog() => _subscriptionsByWatchdog.ShouldEqual(1);
     [Fact] void should_not_leave_the_queue() => _appendedEventsQueues.DidNotReceive().Unsubscribe(Arg.Any<AppendedEventsQueueSubscription>());
     [Fact] void should_not_subscribe_to_the_queue_again() => _subscriptions.ShouldEqual(_subscriptionsByWatchdog);
+    [Fact] void should_be_active() => _stateStorage.State.RunningState.ShouldEqual(ObserverRunningState.Active);
     [Fact] void should_keep_the_position_the_replay_reached() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)43UL);
 }
