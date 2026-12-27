@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventStoreSubscriptions;
 using Cratis.Chronicle.Integration.for_EventStoreSubscriptions.given;
@@ -18,6 +19,7 @@ public class to_a_mongodb_source_in_another_casing(context context) : Given<cont
         public string WrittenName;
         public IEnumerable<string> RegisteredEventStores = [];
         public IReadOnlyList<AppendedEvent> StoredEvents = [];
+        public TimeSpan SlowestWhenCaughtUp;
 
         public override IEnumerable<Type> EventTypes => [typeof(SubscriptionHistoryPublished)];
 
@@ -45,14 +47,27 @@ public class to_a_mongodb_source_in_another_casing(context context) : Given<cont
             var timeout = TimeSpan.FromSeconds(120);
             (await target.Subscriptions.WaitUntilReady("ship-orders", timeout)).ShouldEqual(EventStoreSubscriptionReadiness.Ready);
 
-            var result = await source.GetEventSequence("outbox").Append("order-42", new SubscriptionHistoryPublished("paid"));
-            result.IsSuccess.ShouldBeTrue();
-
+            var outbox = source.GetEventSequence("outbox");
             var inbox = target.GetEventSequence($"inbox-{WrittenName}");
-            StoredEvents = await ReadinessWait.Until(
-                () => inbox.GetFromSequenceNumber(0),
-                events => events.Count > 0,
-                timeout);
+            async Task<TimeSpan> Forward(string value, int expectedCount)
+            {
+                var elapsed = Stopwatch.StartNew();
+                (await outbox.Append("order-42", new SubscriptionHistoryPublished(value))).IsSuccess.ShouldBeTrue();
+                StoredEvents = await ReadinessWait.Until(
+                    () => inbox.GetFromSequenceNumber(0),
+                    events => events.Count >= expectedCount,
+                    timeout);
+                return elapsed.Elapsed;
+            }
+
+            // The first event may be read by the catch-up that follows a new subscription. The next two are appended
+            // once the subscription is up to date. A periodic catch-up can bring one of them quickly by chance, but not both.
+            var first = await Forward("paid", 1);
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            var second = await Forward("shipped", 2);
+            var third = await Forward("received", 3);
+            SlowestWhenCaughtUp = second > third ? second : third;
+            Console.WriteLine($"Forwarded in another casing: first event after {first}, second after {second}, third after {third}");
         }
     }
 
@@ -64,6 +79,10 @@ public class to_a_mongodb_source_in_another_casing(context context) : Given<cont
         Context.RegisteredEventStores.Intersect([Context.RegisteredName, Context.WrittenName]).Count().ShouldEqual(2);
 
     [Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB storage.")]
-    void should_forward_the_order_to_the_inbox_named_by_the_subscription() =>
-        ((SubscriptionHistoryPublished)Context.StoredEvents.Single().Content).Value.ShouldEqual("paid");
+    void should_forward_the_events_in_order_to_the_inbox_named_by_the_subscription() =>
+        Context.StoredEvents.Select(_ => ((SubscriptionHistoryPublished)_.Content).Value).ShouldEqual(["paid", "shipped", "received"]);
+
+    [Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB storage.")]
+    void should_forward_live_and_not_by_a_later_catch_up() =>
+        Context.SlowestWhenCaughtUp.ShouldBeLessThan(TimeSpan.FromSeconds(15));
 }
