@@ -13,9 +13,10 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_SinkCollections.when_a_publ
 [Collection(MongoDBCollection.Name)]
 public class and_another_server_puts_the_read_model_back(MongoDBFixture fixture) : given.a_publish_cut_short(fixture)
 {
-    static readonly TimeSpan _pauseBetweenTheRenames = TimeSpan.FromMilliseconds(500);
+    const int LooksBeforeTheOtherServerContinues = 8;
 
-    readonly TaskCompletionSource _lookedForCollections = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource _keptLooking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    int _looks;
     volatile bool _renamedToLive;
     Exception? _error;
     Exception? _errorOfTheOtherServer;
@@ -34,8 +35,7 @@ public class and_another_server_puts_the_read_model_back(MongoDBFixture fixture)
     {
         BeforeCommand = Observe;
         var use = Catch.Exception(SinkOfAServer().EnsureIndexes);
-        await _lookedForCollections.Task;
-        await Task.Delay(_pauseBetweenTheRenames);
+        await Task.WhenAny(_keptLooking.Task, use);
 
         _errorOfTheOtherServer = await Catch.Exception(async () =>
         {
@@ -50,9 +50,9 @@ public class and_another_server_puts_the_read_model_back(MongoDBFixture fixture)
 
     void Observe(BsonDocument command)
     {
-        if (command.Contains("listCollections"))
+        if (command.Contains("listCollections") && Interlocked.Increment(ref _looks) == LooksBeforeTheOtherServerContinues)
         {
-            _lookedForCollections.TrySetResult();
+            _keptLooking.TrySetResult();
         }
 
         if (IsRenameTo(command, LiveName))
