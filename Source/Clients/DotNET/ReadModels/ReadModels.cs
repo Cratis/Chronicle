@@ -652,12 +652,17 @@ public partial class ReadModels(
     /// Refuses times of day as text when the kernel is known not to support it. Such a kernel ignores the choice and drops decimals silently.
     /// </summary>
     /// <param name="definitions">The definitions about to be registered.</param>
-    /// <exception cref="TimesOfDayAsTextNotSupported">The kernel does not support times of day as text.</exception>
+    /// <exception cref="TimesOfDayAsTextNotSupported">The kernel does not support times of day as text, or was never asked.</exception>
+    /// <remarks>
+    /// A skipped compatibility check never tells what the kernel supports, so the choice is refused. A check that is only unanswered
+    /// so far refuses nothing, as a refusal lasts until the application starts again.
+    /// </remarks>
     void EnsureTimesOfDayAsTextIsSupported(IEnumerable<ReadModelDefinition> definitions)
     {
         var asText = definitions.Where(_ => _.TimesOfDay == TimeOfDayFormat.Text).Select(_ => _.Type.Identifier).ToArray();
         if (asText.Length > 0 &&
-            eventStore.Connection is IKernelCapabilities { CapabilitiesAreKnown: true } capabilities &&
+            eventStore.Connection is IKernelCapabilities capabilities &&
+            (capabilities.CapabilitiesAreKnown || eventStore.Connection is IKernelCompatibilityCheck { IsSkipped: true }) &&
             !capabilities.Capabilities.Contains(KernelCapabilities.TimesOfDayAsText))
         {
             throw new TimesOfDayAsTextNotSupported(asText);

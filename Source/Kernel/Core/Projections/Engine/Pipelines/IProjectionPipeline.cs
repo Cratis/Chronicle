@@ -51,8 +51,13 @@ public interface IProjectionPipeline
     /// <summary>
     /// Leave a replay another silo has promoted, and report the held-back writes that did not reach the read model.
     /// </summary>
+    /// <remarks>A pipeline that only implements <see cref="LeaveReplay"/> reports none.</remarks>
     /// <returns>The partitions whose writes failed, which the caller has to record for a retry.</returns>
-    Task<IEnumerable<FailedPartition>> LeavePromotedReplay();
+    async Task<IEnumerable<FailedPartition>> LeavePromotedReplay()
+    {
+        await LeaveReplay();
+        return [];
+    }
 
     /// <summary>
     /// Begin bulk operation mode.

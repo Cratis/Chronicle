@@ -86,13 +86,6 @@ public class GraphProjectionPipeline(
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<FailedPartition>> LeavePromotedReplay()
-    {
-        await LeaveReplay();
-        return [];
-    }
-
-    /// <inheritdoc/>
     public Task BeginBulk()
     {
         Interlocked.Increment(ref _activity);

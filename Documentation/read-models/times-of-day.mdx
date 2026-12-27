@@ -33,7 +33,7 @@ model, which stores nothing.
 | SQL | Refused at registration |
 | Neo4j | Refused at registration |
 
-When the first such read model registers, Chronicle creates a temporary collection on the MongoDB server, confirms
+When the first such read model in a database registers, Chronicle creates a temporary collection there, confirms
 that the server refuses a time in the wrong format, and drops the collection. Registration is also refused when:
 
 - the server fails that check, or the credential lacks a right;
@@ -44,7 +44,8 @@ The error gives the reason. A refused read model stops the registration of the c
 the cause or remove the attribute.
 
 An application connected to a kernel without this support gets `TimesOfDayAsTextNotSupported`. Upgrade the kernel,
-and then start the application again. While some servers in a cluster still run an older version, the registration is
+and then start the application again. An application that sets `skipCompatibilityCheck` gets the same error with any
+kernel, because it never asks what the kernel supports. While some servers in a cluster still run an older version, the registration is
 refused and the client retries it by itself.
 
 ## Convert an existing read model

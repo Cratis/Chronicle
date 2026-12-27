@@ -30,7 +30,7 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
     static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
     static readonly TimeSpan _cleanupTimeout = TimeSpan.FromSeconds(5);
 
-    readonly ConcurrentDictionary<ClusterId, Lazy<Task>> _proofs = new();
+    readonly ConcurrentDictionary<(ClusterId Cluster, string Database), Lazy<Task>> _proofs = new();
     readonly ConcurrentDictionary<(ClusterId Cluster, string Database), Lazy<Task>> _sweeps = new();
 
     /// <summary>
@@ -53,18 +53,21 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
         new BsonArray(TextTimeContainer.Validator["$and"].AsBsonArray) { new BsonDocument(ProofField, new BsonDocument("$exists", false)) });
 
     /// <summary>
-    /// Ensures the database has been swept and its server has been proved.
+    /// Ensures the database has been swept and proved.
     /// </summary>
+    /// <remarks>
+    /// The proof is the only step that bypasses validation, and MongoDB grants that right per database. A client has one
+    /// credential, so its cluster and the database identify what has been proved.
+    /// </remarks>
     /// <param name="database">The resolved read-model database.</param>
     /// <returns>Awaitable task.</returns>
     internal async Task Ensure(IMongoDatabase database)
     {
-        var cluster = database.GetNativeClient().Cluster.ClusterId;
-        await Once(_sweeps, (cluster, database.DatabaseNamespace.DatabaseName), sweep);
-        await Once(_proofs, cluster, prove);
+        var key = (database.GetNativeClient().Cluster.ClusterId, database.DatabaseNamespace.DatabaseName);
+        await Once(_sweeps, sweep);
+        await Once(_proofs, prove);
 
-        async Task Once<TKey>(ConcurrentDictionary<TKey, Lazy<Task>> cache, TKey key, Func<IMongoDatabase, CancellationToken, Task> operation)
-            where TKey : notnull
+        async Task Once(ConcurrentDictionary<(ClusterId Cluster, string Database), Lazy<Task>> cache, Func<IMongoDatabase, CancellationToken, Task> operation)
         {
             var pending = cache.GetOrAdd(key, _ => new Lazy<Task>(async () =>
             {
@@ -84,7 +87,7 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
             }
             catch
             {
-                cache.TryRemove(new KeyValuePair<TKey, Lazy<Task>>(key, pending));
+                cache.TryRemove(new KeyValuePair<(ClusterId Cluster, string Database), Lazy<Task>>(key, pending));
                 throw;
             }
         }
@@ -175,7 +178,9 @@ internal sealed class TimesOfDayAsTextProof(Func<IMongoDatabase, CancellationTok
     {
         var filter = new BsonDocument("_id", new BsonDocument { { "$gte", Earlier }, { "$lte", Later } });
         var options = new FindOptions<BsonDocument> { Hint = TextTimeContainer.IndexName, Sort = new BsonDocument("_id", 1) };
-        using var cursor = await collection.FindAsync(filter, options, cancellationToken);
+
+        // The client may prefer secondaries, and one that is behind does not have what was just written or renamed.
+        using var cursor = await collection.WithReadPreference(ReadPreference.Primary).FindAsync(filter, options, cancellationToken);
         var documents = await cursor.ToListAsync(cancellationToken);
         if (!documents.Select(document => document.GetValue("at", BsonNull.Value)).SequenceEqual(new BsonValue[] { Earlier, Later }))
         {
