@@ -252,10 +252,11 @@ class for_batched_namespaces(unittest.TestCase):
         # timings justify a batch (a new namespace never joins a batch silently). NamespaceFencing is new as well and
         # runs alone for the same reason, and so does Branches (rehearsals and branches).
         self.assertEqual(12, len(_run("--suite", "kernel")))
-        # The shared batch, for_Occurrences and seven namespaces added with the all-in-on-Orleans program
-        # (client observer serving, client registration, event type registry, many client observers,
-        # multiplexed observation, observer definition registry, silo supervisor), each alone until timed.
-        self.assertEqual(9, len(_run("--suite", "clustering")))
+        # The shared batch, for_Occurrences and eight namespaces, each alone until timed. Seven were added
+        # with the all-in-on-Orleans program (client observer serving, client registration, event type registry,
+        # many client observers, multiplexed observation, observer definition registry, silo supervisor);
+        # the eighth is for_OwnerlessPartitionReplay.
+        self.assertEqual(10, len(_run("--suite", "clustering")))
 
     def test_kernel_and_clustering_filters_end_with_a_dot_so_a_namespace_is_not_a_prefix(self):
         for suite in ("kernel", "clustering"):

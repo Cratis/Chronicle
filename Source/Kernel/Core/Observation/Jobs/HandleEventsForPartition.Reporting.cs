@@ -116,16 +116,18 @@ public partial class HandleEventsForPartition
         return true;
     }
 
-    Task ReportHandledEvents(Key partition, AppendedEvent[] handledEvents, EventSequenceNumber handledUpTo, CancellationToken cancellationToken)
-    {
-        var counts = handledEvents
-            .Where(e => e.Context.SequenceNumber <= handledUpTo)
-            .CountByEventType();
-        return TransientTimeouts.ReportHandledEventsWithoutFailing(
+    Task ReportHandledEvents(Key partition, AppendedEvent[] handledEvents, EventSequenceNumber handledUpTo, CancellationToken cancellationToken) =>
+        ReportHandledEvents(
+            partition,
+            handledEvents.Where(e => e.Context.SequenceNumber <= handledUpTo).CountByEventType(),
+            handledUpTo,
+            cancellationToken);
+
+    Task ReportHandledEvents(Key partition, IReadOnlyDictionary<EventTypeId, EventCount> counts, EventSequenceNumber handledUpTo, CancellationToken cancellationToken) =>
+        TransientTimeouts.ReportHandledEventsWithoutFailing(
             _observer,
             new(partition, counts, JobStepId, handledUpTo),
             TransientRetryDelay,
             logger,
             cancellationToken);
-    }
 }

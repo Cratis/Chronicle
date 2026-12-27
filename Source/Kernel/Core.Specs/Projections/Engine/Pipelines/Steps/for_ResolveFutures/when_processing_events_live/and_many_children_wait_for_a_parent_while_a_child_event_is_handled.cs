@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -63,7 +64,8 @@ public class and_many_children_wait_for_a_parent_while_a_child_event_is_handled 
             new PropertyPath("id"),
             new PropertyPath("id"),
             new Key($"no-parent-{index}", ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow)).ToArray();
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log }).ToArray();
 
         var store = Substitute.For<IProjectionFutures>();
         store.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>(futures));

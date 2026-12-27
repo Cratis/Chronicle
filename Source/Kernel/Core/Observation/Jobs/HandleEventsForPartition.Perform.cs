@@ -38,6 +38,12 @@ public partial class HandleEventsForPartition
             : failure;
     }
 
+    static bool AcknowledgesAll(ObserverSubscriberResult result, AppendedEvent[] events) =>
+        result.State == ObserverSubscriberState.Ok &&
+        events.Length != 0 &&
+        result.LastSuccessfulObservation.IsActualValue &&
+        result.LastSuccessfulObservation >= events[^1].Context.SequenceNumber;
+
     static bool IsUnacknowledgedSlice(AppendedEvent[]? slice, HandledBatch result) =>
         slice is not null && !(result.TryGetResult(out var answer) && answer.Result.State == ObserverSubscriberState.Ok);
 
@@ -75,9 +81,7 @@ public partial class HandleEventsForPartition
 
             if (_subscriber is not IWebhookObserverSubscriber) await ResolveSubscriberSubject(currentState.ObserverKey);
             var eventTypesToRead = await ResolveEventTypesToRead(currentState, subscription);
-            using var events = await OpenEventCursor(currentState, subscription, eventTypesToRead, cancellationToken);
-            var plan = await CreateDeliveryPlan(currentState, subscription, events, cancellationToken);
-            return await DeliverBatches(plan, progress, cancellationToken);
+            return await DeliverRange(currentState, subscription, eventTypesToRead, progress, cancellationToken);
         }
         catch (TaskCanceledException)
         {
@@ -141,13 +145,14 @@ public partial class HandleEventsForPartition
         HandleEventsForPartitionState currentState,
         ObserverSubscription subscription,
         EventType[] eventTypesToRead,
+        bool fromStart,
         CancellationToken cancellationToken)
     {
         // A storage batch can hold thousands of events; a client or webhook subscriber gets them a bounded call
         // at a time, so its timeout guards a known amount of work and every answered call is checkpointed.
         var maxEventsPerCall = await configurationProvider.GetMaxEventsPerSubscriberCallForObserver(currentState.ObserverKey, subscription.SubscriberType);
         var storageEvents = Storage.EventSequences.BoundedEventCursor.Over(
-            await OpenDurableRange(currentState, subscription, eventTypesToRead, cancellationToken),
+            await OpenDurableRange(currentState, subscription, eventTypesToRead, fromStart, cancellationToken),
             maxEventsPerCall);
         var maximumEventsPerCall = _subscriber is IUnpartitionedObserverSubscriber
             ? Math.Min(MaxEventsPerBatch, ObserverSubscriberExtensions.MaximumEventsPerUnpartitionedCall)
@@ -208,13 +213,15 @@ public partial class HandleEventsForPartition
                 }
 
                 var slice = slices[sliceIndex];
-                var handleEventsResult = await HandleBatch(plan, slice, cancellationToken);
+                var handleEventsResult = await HandleBatch(InRebuild(plan, progress.Rebuild), slice, cancellationToken);
                 if (_subscriber is IWebhookObserverSubscriber && cancellationToken.IsCancellationRequested)
                 {
                     return CancelledResult(plan.State.Partition, progress.LastHandled);
                 }
 
-                var outcome = await ApplyBatchResult(plan, progress, handleEventsResult, slice, cancellationToken);
+                var outcome = progress.Rebuild is { } rebuild
+                    ? await ApplyRebuildResult(plan, progress, rebuild, handleEventsResult, slice, cancellationToken)
+                    : await ApplyBatchResult(plan, progress, handleEventsResult, slice, cancellationToken);
                 if (outcome.Result is { } stopped) return stopped;
                 if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
 
@@ -229,11 +236,23 @@ public partial class HandleEventsForPartition
             progress.LastScanned = GetLastScanned(progress.LastScanned, plan.Events);
         }
 
+        if (progress.Rebuild is { } finished)
+        {
+            var outcome = await FinishRebuild(plan, progress, finished, cancellationToken);
+            if (outcome.Result is { } stopped) return stopped;
+            if (outcome.Failure is { } failure) return await FailBatch(plan.State, progress, failure);
+        }
+        else
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         LogHandledAll(plan.State, progress.LastHandled);
         return JobStepResult.Succeeded(CreateResult(progress.LastHandled) with
         {
             LastScannedEventSequenceNumber = progress.LastScanned,
             AllReadEventsAcknowledged = progress.AllReadEventsAcknowledged,
+            ReadModelReplaced = progress.ReadModelReplaced,
             EventTypesRead = _generationPins,
             FiltersApplied = ObserverDurableSubscriptionFilters.From(plan.Filters ?? ObserverFilters.None)
         });
@@ -289,10 +308,7 @@ public partial class HandleEventsForPartition
         if (handleEventsResult.TryGetResult(out var handledEventsResult))
         {
             var (eventObserverResult, handledEvents) = handledEventsResult;
-            if (eventObserverResult.State != ObserverSubscriberState.Ok ||
-                handledEvents.Length == 0 ||
-                !eventObserverResult.LastSuccessfulObservation.IsActualValue ||
-                eventObserverResult.LastSuccessfulObservation < handledEvents[^1].Context.SequenceNumber)
+            if (!AcknowledgesAll(eventObserverResult, handledEvents))
             {
                 progress.AllReadEventsAcknowledged = false;
             }
@@ -319,6 +335,15 @@ public partial class HandleEventsForPartition
         RecordSuccessfulObservation(plan.State);
         progress.LastAttempted = EventSequenceNumber.Unavailable;
 
+        // An accepted batch can hold nothing the subscriber handled. The progress already made still stands, so it is confirmed
+        // again instead of being replaced, which also tells whether the run was closed in the meantime.
+        if (!batch.Result.LastSuccessfulObservation.IsActualValue)
+        {
+            return await ReportFromWork(progress.LastHandled)
+                ? BatchOutcome.Continue
+                : BatchOutcome.Stop(ClosedResult(progress.LastHandled));
+        }
+
         // Nothing was recorded for this batch when it is not committed, so it is neither checkpointed nor counted here: the next
         // run resumes from the last persisted checkpoint and counts it when it handles the batch again.
         return await CommitHandledEvents(plan, progress, batch, cancellationToken)
@@ -339,7 +364,9 @@ public partial class HandleEventsForPartition
 
     async Task<BatchOutcome> ApplyFailed(DeliveryPlan plan, PerformProgress progress, ObservedBatch batch, CancellationToken cancellationToken)
     {
-        var eventObserverResult = batch.Result;
+        var claimedHandledEvents = batch.Result.HandledAnyEvents;
+        var eventObserverResult = batch.Result with { LastSuccessfulObservation = FailedDelivery.LastHandled(batch.Result.LastSuccessfulObservation, batch.HandledEvents) };
+        batch = batch with { Result = eventObserverResult };
         var handledCount = EventCount.Zero;
         if (eventObserverResult.LastSuccessfulObservation.IsActualValue)
         {
@@ -352,21 +379,16 @@ public partial class HandleEventsForPartition
             FailureKind.Handling,
             eventObserverResult.FailurePolicy,
             eventObserverResult.WebhookGone);
-        if (eventObserverResult.HandledAnyEvents)
-        {
-            var failedEvent = batch.HandledEvents.FirstOrDefault(e => e.Context.SequenceNumber > eventObserverResult.LastSuccessfulObservation);
-            progress.LastAttempted = failedEvent is not null
-                ? failedEvent.Context.SequenceNumber
-                : eventObserverResult.LastSuccessfulObservation.Next();
+        progress.LastAttempted = FailedDelivery.Position(eventObserverResult.LastSuccessfulObservation, batch.HandledEvents);
 
-            if (!await CommitHandledEvents(plan, progress, batch, cancellationToken))
-            {
-                return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
-            }
-        }
-        else
+        // Committing also tells whether the run was closed in the meantime, and a closed run must not report a failure. When the
+        // subscriber claimed events and none of them was handled, the progress already made is confirmed again to find that out.
+        var isOpen = eventObserverResult.HandledAnyEvents
+            ? await CommitHandledEvents(plan, progress, batch, cancellationToken)
+            : !claimedHandledEvents || await ReportFromWork(progress.LastHandled);
+        if (!isOpen)
         {
-            progress.LastAttempted = batch.HandledEvents[0].Context.SequenceNumber;
+            return BatchOutcome.Stop(ClosedResult(progress.LastHandled));
         }
 
         // A buffered write can fail for an event in an earlier batch. The retry has to start at that event.

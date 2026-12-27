@@ -48,7 +48,7 @@ jobs:
       - name: Release
         id: release
         # This version's PR decision does not create a release in its post step.
-        uses: cratis/release-action@fefcf36b86e78ff5d4d116da7f472bacf2d3d3c1 # v1.5.2
+        uses: cratis/release-action@38e46958d240fc02304ba33120fbddd3b520b13b # v1.10.3
 
   workbench:
     if: needs.release.outputs.publish == 'true'

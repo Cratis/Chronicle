@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Observation.Reducers;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
@@ -274,6 +275,7 @@ public partial class Observer
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
         _partitionReplayJobs.Clear();
+        _countsRemovedForReplay.Clear();
         _ownerlessReplays.Clear();
         _unconfirmedReplayStarts.Clear();
         _reportedUnreadableDefinitions.Clear();
@@ -309,6 +311,7 @@ public partial class Observer
     async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false)
     {
         if (IsRetired || _removed) return;
+        _countsRemovedForReplay.Remove(partition);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         var replayReach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         Skips.Completing(partition, replayReach);
@@ -329,8 +332,14 @@ public partial class Observer
             var lastAttempt = failedWithoutPosition.LastAttempt;
             if (HasLostItsCatchUp(failedWithoutPosition) && Definition.Type is ObserverType.Projection or ObserverType.Reducer)
             {
-                // Replaying one partition does not rebuild its read model, so the failure is the only sign that it can be wrong.
-                logger.PartitionNeedsReplayOfTheWholeObserver(partition);
+                // Unless the replay replaced the read model, the failure is the only sign that it can be wrong.
+                // Replaying one partition of a projection never does.
+                if (Definition.Type == ObserverType.Projection ||
+                    !await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred, mustReplaceReadModel: true) ||
+                    !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
+                {
+                    logger.PartitionNeedsReplayOfTheWholeObserver(partition);
+                }
             }
             else if (!await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred) ||
                 !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
@@ -378,9 +387,18 @@ public partial class Observer
         await using var admission = await AdmitRehearsalObserverStart();
         ThrowIfSealed();
         await ThrowIfKeyDoesNotOwnDefinition();
+
+        // Asked before looking at the state, so nothing changes between that look and the mark on the partition.
+        var replaysEveryEventType = retainOtherCounts && await NeedsEveryEventType(sequenceNumber);
         if (IsRetired || !Definition.IsReplayable)
         {
             return;
+        }
+
+        if (replaysEveryEventType)
+        {
+            eventTypes = Definition.EventTypes;
+            retainOtherCounts = false;
         }
 
         if (State.RunningState == ObserverRunningState.Replaying)
@@ -399,6 +417,16 @@ public partial class Observer
         await StartPartitionReplay(partition, request);
     }
 
+    /// <summary>
+    /// Checks whether a replay of some event types has to read all of them, because the read model is rebuilt from its first event.
+    /// </summary>
+    /// <param name="sequenceNumber">The last event to replay.</param>
+    /// <returns>True if it has to, false if not.</returns>
+    async Task<bool> NeedsEveryEventType(EventSequenceNumber sequenceNumber) =>
+        Definition.Type == ObserverType.Reducer &&
+        sequenceNumber == EventSequenceNumber.Max &&
+        (await PartitionRebuildEligibility.For(_observerKey, storage, clusterReleases)).IsEligible;
+
     async Task StartPartitionReplay(Key partition, PendingPartitionReplay request, EventSequenceNumber? heldBackFromPreviousReplay = null, Action? onHoldGranted = null)
     {
         var (sequenceNumber, eventTypesToReplay, retainOtherCounts) = request;
@@ -415,6 +443,8 @@ public partial class Observer
         State = WithSubtractedPartitionHandledEventCounts(State, replayedPartitionCounts);
         RecordedHandlingState();
         await handledCountsStorage.RemoveFor(_observerId, partition);
+        TakePendingCountsForReplay(partition, retainOtherCounts ? eventTypeIdsToReplay : null, replayedPartitionCounts);
+        _countsRemovedForReplay[partition] = replayedPartitionCounts;
         var retainedPartitionCounts = retainOtherCounts
             ? partitionCounts.Where(_ => !eventTypeIdsToReplay.Contains(_.Key)).ToDictionary()
             : new Dictionary<EventTypeId, EventCount>();

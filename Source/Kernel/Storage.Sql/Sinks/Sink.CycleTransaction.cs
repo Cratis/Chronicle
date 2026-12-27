@@ -73,6 +73,11 @@ public partial class Sink
         var nonJoinedChanges = write.Changeset.Changes
             .Where(c => c is not Joined and not ChildRemovedFromAll)
             .ToArray();
+        if (write.Changeset.HasBeenRemoved() || nonJoinedChanges.Length > 0)
+        {
+            EnsureKeyCanBeUsed(write.Scope.DbContext, write.Id);
+        }
+
         var outcome = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, async () =>
         {
             if (claim is not { } position)
@@ -205,7 +210,7 @@ public partial class Sink
                     // The database lost the table after this sink created it, such as after a restore.
                     tableRepaired = true;
                     Volatile.Write(ref _receiptTableEnsured, 0);
-                    await EnsureCycleReceiptTable();
+                    await EnsureCycleReceiptTableInMigrate(context);
                 }
                 catch (Exception exception) when (!repaired && ShadowColumns.IsMissingColumn(exception))
                 {

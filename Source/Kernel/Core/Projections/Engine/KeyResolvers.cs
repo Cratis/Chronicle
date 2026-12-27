@@ -276,12 +276,12 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         logger.FromParentHierarchyFoundParentEvent(parentEvent.Context.EventType.Id.ToString());
 
         var resolvedParentKeyResult = await ResolveParentKeyFromEvent(parentProjection, parentEvent, eventSequenceStorage, sink);
-        if (resolvedParentKeyResult is DeferredKey deferredParentResolution)
+        if (resolvedParentKeyResult is not ResolvedKey resolvedParent)
         {
-            return deferredParentResolution;
+            return resolvedParentKeyResult;
         }
 
-        var resolvedParentKey = (resolvedParentKeyResult as ResolvedKey)!.Key;
+        var resolvedParentKey = resolvedParent.Key;
         parentKey = resolvedParentKey;
 
         var childrenPath = ResolvedCollectionPath.ForParent(projection, resolvedParentKey);

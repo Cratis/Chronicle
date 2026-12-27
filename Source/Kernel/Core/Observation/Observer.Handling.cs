@@ -189,6 +189,8 @@ public partial class Observer
     {
         if (countsPerEventType.Count > 0)
         {
+            // Once handled events are reported for the partition its replay may have run, so what it replaces must not be counted again.
+            _countsRemovedForReplay.Remove(partition);
             if (!_pendingHandledCounts.TryGetValue(partition, out var pending))
             {
                 pending = [];
@@ -549,8 +551,11 @@ public partial class Observer
                         webhookGone = result.WebhookGone;
                         exceptionMessages = result.ExceptionMessages;
                         exceptionStackTrace = result.ExceptionStackTrace;
+
+                        // A recovered retry reports its start as handled, so it has to start at an event that exists. Repeating
+                        // the last delivered event is safer than skipping an event stored later at the number after it.
                         tailEventSequenceNumber = result.HandledAnyEvents
-                            ? eventsToHandle.FirstOrDefault(_ => _.Context.SequenceNumber > result.LastSuccessfulObservation)?.Context.SequenceNumber ?? result.LastSuccessfulObservation.Next()
+                            ? (eventsToHandle.FirstOrDefault(_ => _.Context.SequenceNumber > result.LastSuccessfulObservation) ?? eventsToHandle[^1]).Context.SequenceNumber
                             : firstEvent.Context.SequenceNumber;
 
                         // A buffered projection write can fail for an event before this delivery. The retry has to start at that event.

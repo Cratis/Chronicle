@@ -70,6 +70,11 @@ public partial class ReducerObserverSubscriber(
     IProjectionChangesetNotifier _changesetNotifier = default!;
     DateTimeOffset _pipelineBuiltAt = DateTimeOffset.MinValue;
 
+    /// <summary>
+    /// Gets the limit on warnings about impossible observations.
+    /// </summary>
+    internal SuspectedSkipWarningLimiter ImpossibleObservationWarnings { get; init; } = ImpossibleObservations.SharedWarningLimiter;
+
     /// <inheritdoc/>
     public Task Drain() => Task.CompletedTask;
 
@@ -84,11 +89,12 @@ public partial class ReducerObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (bounds, legacy) = await ResolveBounds(context);
+        if (context.Rebuild is { } rebuild)
+        {
+            return await OnNextInRebuild(partition, events as IReadOnlyList<AppendedEvent> ?? [.. events], rebuild, context);
+        }
 
-        // A call the job already sliced by content is not split again by the size of the state: the calls of one delivery would
-        // share its deadline, and a later call timing out would lose the progress an earlier one committed.
-        return await BoundedPageDelivery.Deliver(bounds, events, page => DeliverPartition(partition, page, context), legacy ? 0 : StateSizeOf(partition));
+        return await DeliverWithinBounds(partition, events, context, page => DeliverPartition(partition, page, context));
     }
 
     /// <summary>
@@ -111,13 +117,23 @@ public partial class ReducerObserverSubscriber(
             ObserverSubscriberState.Failed => result with { LastSuccessfulObservation = EventSequenceNumber.Unavailable },
 
             // A reducer writes no state for a deferred batch either, so the whole batch is delivered again.
-            ObserverSubscriberState.Deferred => (result with
-            {
-                LastSuccessfulObservation = EventSequenceNumber.Unavailable,
-                Deferral = result.Deferral is { } deferral ? deferral with { ResumeFrom = EventSequenceNumber.Unavailable } : null
-            }).ResumingDeferralWithin(events),
+            ObserverSubscriberState.Deferred => result.WithNothingHandled().ResumingDeferralWithin(events),
             _ => result
         };
+
+    ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
+    {
+        var first = events.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        var last = events.LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        if (!result.HasImpossibleObservation(first, last)) return result;
+
+        if (ImpossibleObservationWarnings.TryAdmit(out var suppressed))
+        {
+            logger.ImpossibleObservationReported(_key.ObserverId, _key.EventStore, _key.Namespace, partition, result.LastSuccessfulObservation, first, last, suppressed);
+        }
+
+        return result.WithNothingHandled();
+    }
 
     /// <summary>
     /// Gets the bounds of the pages the connection receives: the bounds the client declared, capped by the kernel's maximums.
@@ -180,7 +196,20 @@ public partial class ReducerObserverSubscriber(
     /// <returns>The estimated size in bytes.</returns>
     long StateSizeOf(Key partition) => _pipeline?.StateSizeOf(partition) ?? 0;
 
-    async Task<ObserverSubscriberResult> DeliverPartition(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
+    async Task<ObserverSubscriberResult> DeliverWithinBounds(
+        Key partition,
+        IEnumerable<AppendedEvent> events,
+        ObserverSubscriberContext context,
+        Func<IEnumerable<AppendedEvent>, Task<ObserverSubscriberResult>> deliver)
+    {
+        var (bounds, legacy) = await ResolveBounds(context);
+
+        // A call the job already sliced by content is not split again by the size of the state: the calls of one delivery would
+        // share its deadline, and a later call timing out would lose the progress an earlier one committed.
+        return await BoundedPageDelivery.Deliver(bounds, events, deliver, legacy ? 0 : StateSizeOf(partition));
+    }
+
+    async Task<ObserverSubscriberResult> DeliverPartition(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context, RebuildSession? rebuild = null)
     {
         var deliveryWait = new ClientDeliveryWait(_clock, logger, _key, partition, _metrics);
         if (!await PrepareDelivery(deliveryWait, context))
@@ -218,7 +247,10 @@ public partial class ReducerObserverSubscriber(
                 rehearsal.Events,
                 partition);
 
-            var notification = _pipeline is null ? null : await _pipeline.Reduce(reducerContext, CreateReducerDelegate(reducerContext, connectedClient, context, tcs), await IsWatched());
+            // Nobody is told about a rebuild until it is committed.
+            var pipeline = rebuild is null ? _pipeline : _pipeline?.OnSink(rebuild.Sink);
+            var createNotification = rebuild is null && await IsWatched();
+            var notification = pipeline is null ? null : await pipeline.Reduce(reducerContext, CreateReducerDelegate(reducerContext, connectedClient, context, tcs), createNotification);
             return ProductionEventsInRehearsals.Settled(await NotifyChange(await tcs.Task, notification), rehearsal.Events, batch);
         }
         catch (AbandonedDeliveryDiscarded)
@@ -301,7 +333,7 @@ public partial class ReducerObserverSubscriber(
                     reducerSubscriberResultTCS);
 
                 var result = await deliveryWait.For(reducerSubscriberResultTCS.Task, result => result.ObserverResult, context);
-                completion.SetResult(AsHandledByThePipeline(result.ObserverResult, events));
+                completion.SetResult(AsHandledByThePipeline(RefuseImpossibleObservation(reduction.Key, result.ObserverResult, events), events));
                 return result;
             }
             finally
