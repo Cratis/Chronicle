@@ -24,7 +24,7 @@ public class when_appending_after_namespace_removal(context context) : Given<con
 
     public class context(NamespaceFenceFixture fixture) : given.a_named_namespace(fixture)
     {
-        IEventSequence _sequence = null!;
+        IEventLog _sequence = null!;
 
         protected override bool StartWithBoundWriter => false;
 
