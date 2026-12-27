@@ -18,7 +18,7 @@ public class and_sinks_refuse_it : given.read_models_with_times_of_day
     async Task Because()
     {
         using var marker = RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.ReadModels);
-        _error = await Catch.Exception<RpcException>(() => _manager.Register(
+        _error = (RpcException)await Catch.Exception(() => _manager.Register(
         [
             ReadModelIn(WellKnownSinkTypes.MongoDB, "supported"),
             ReadModelIn(WellKnownSinkTypes.SQL, "first"),

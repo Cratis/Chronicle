@@ -45,7 +45,7 @@ public class and_a_join_has_no_index : given.a_projections_manager_grain
         await _grain.Register([definition]);
         await _grain.Register([definition]);
 
-        Reported().Order().ShouldEqual(expected.Order());
+        Reported().Order().ToArray().ShouldEqual([.. expected.Order()]);
     }
 
     [Fact]

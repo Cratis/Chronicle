@@ -18,7 +18,7 @@ public class and_the_sink_refuses_it_for_an_updated_definition : given.read_mode
         await _manager.Register([_registered]);
     }
 
-    async Task Because() => _error = await Catch.Exception<RpcException>(() => _manager.UpdateDefinition(_registered with { TimesOfDay = TimeOfDayFormat.Text }));
+    async Task Because() => _error = (RpcException)await Catch.Exception(() => _manager.UpdateDefinition(_registered with { TimesOfDay = TimeOfDayFormat.Text }));
 
     [Fact] void should_fail_with_a_status_that_carries_the_reason() => _error.StatusCode.ShouldEqual(StatusCode.FailedPrecondition);
     [Fact] async Task should_keep_the_registered_format() => (await _manager.GetDefinitions()).Single().TimesOfDay.ShouldEqual(TimeOfDayFormat.Date);
