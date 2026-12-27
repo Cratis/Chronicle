@@ -16,6 +16,8 @@ public partial class Sink
     /// <summary>
     /// Npgsql reads both PostgreSQL infinity values as unspecified, even from timestamptz columns.
     /// </summary>
+    /// <param name="key">The key as it was read.</param>
+    /// <returns>The key, as UTC when it is infinite.</returns>
     static DateTime NormalizeInfiniteKey(DateTime key) =>
         key == DateTime.MinValue || key == DateTime.MaxValue ? DateTime.SpecifyKind(key, DateTimeKind.Utc) : key;
 
