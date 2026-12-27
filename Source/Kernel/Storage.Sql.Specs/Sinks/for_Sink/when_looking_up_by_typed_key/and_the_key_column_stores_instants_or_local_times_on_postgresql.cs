@@ -39,6 +39,7 @@ public class and_the_key_column_stores_instants_or_local_times_on_postgresql(Pos
     async Task ArrangeKeys(string zone, string columnType)
     {
         await Arrange(zone);
+        await CreateLegacyTable();
         await Apply(At(Winter), 1, Set("joinId", "other"), Set("count", 1), AddChild("c2"));
         await Apply(At(Summer), 2, Set("joinId", "G"), Set("count", 2), AddChild("c1"));
         if (columnType == "timestamptz")

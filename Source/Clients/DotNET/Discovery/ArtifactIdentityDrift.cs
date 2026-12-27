@@ -9,4 +9,10 @@ namespace Cratis.Chronicle.Discovery;
 /// <param name="Kind">The kind of artifact.</param>
 /// <param name="PreviousId">The identifier found in the kernel.</param>
 /// <param name="CurrentId">The newly declared identifier.</param>
-public record ArtifactIdentityDrift(ArtifactKind Kind, string PreviousId, string CurrentId);
+public record ArtifactIdentityDrift(ArtifactKind Kind, string PreviousId, string CurrentId)
+{
+    /// <summary>
+    /// Gets the details of an explicitly declared rename, or null for a heuristic finding.
+    /// </summary>
+    public DeclaredRename? DeclaredRename { get; init; }
+}

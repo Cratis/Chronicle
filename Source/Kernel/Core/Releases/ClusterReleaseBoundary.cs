@@ -93,9 +93,17 @@ public static class ClusterReleaseBoundary
     /// </summary>
     /// <remarks>
     /// An earlier silo does not host <see cref="Clients.IObserverStreams"/>, so it cannot answer for its streams. The lowest
-    /// prerelease of 19.278.0 is used, so that the prerelease images continuous integration builds before the release also reach it.
+    /// prerelease of 19.279.0 is used, so that the prerelease images continuous integration builds before the release also reach it.
     /// </remarks>
-    public static readonly SemanticVersion StoppedObserving = new(19, 278, 0, "0");
+    public static readonly SemanticVersion StoppedObserving = new(19, 279, 0, "0");
+
+    /// <summary>
+    /// The first release that reads stored DateTime keys from both PostgreSQL column types.
+    /// </summary>
+    /// <remarks>
+    /// The lowest prerelease, so CI images built before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion PostgreSqlDateTimeKeys = new(19, 276, 6, "0");
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.

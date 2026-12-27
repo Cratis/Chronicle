@@ -14,6 +14,7 @@ public class and_the_zone_change_puts_a_stored_key_in_a_gap_on_postgresql(Postgr
     async Task Establish()
     {
         await Arrange("UTC");
+        await CreateLegacyTable();
         await Apply(At(Winter), 1, Set("joinId", "G"));
         await Apply(At("2024-03-31T02:30:00Z"), 2, Set("joinId", "G"));
         await SetDatabaseTimeZone("Europe/Oslo");
