@@ -87,6 +87,13 @@ public class Import(
         {
             if (record.State.AcceptsChunks())
             {
+                if (!summary.WasCheckedFor(record.EventSequenceId))
+                {
+                    // Dropped before the import records it, so neither progress nor completion counts it afterwards.
+                    await RemoveChunkCheckedForAnotherSequence(summary.ChunkIndex);
+                    return false;
+                }
+
                 state.State.Record = record with { State = ImportState.Staging, LastActivity = _time.GetUtcNow() };
                 await WriteState();
                 return true;
@@ -98,6 +105,15 @@ public class Import(
 
         await ImportStorage.RemoveChunk(_key.ImportId, summary.ChunkIndex);
         return false;
+    }
+
+    /// <inheritdoc/>
+    public async Task RemoveChunkCheckedForAnotherSequence(int chunkIndex)
+    {
+        if (Record is not { } record || !record.State.AcceptsChunks()) return;
+
+        var chunk = await ImportStorage.GetChunk(_key.ImportId, chunkIndex);
+        if (chunk?.WasCheckedFor(record.EventSequenceId) == false) await ImportStorage.RemoveChunk(_key.ImportId, chunkIndex);
     }
 
     /// <inheritdoc/>
