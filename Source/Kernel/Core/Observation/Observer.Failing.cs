@@ -353,7 +353,7 @@ public partial class Observer
         }
     }
 
-    async Task RecordPartitionFailure(
+    async Task<bool> RecordPartitionFailure(
         Key partition,
         EventSequenceNumber sequenceNumber,
         IEnumerable<string> exceptionMessages,
@@ -363,10 +363,13 @@ public partial class Observer
         Guid? deferralId,
         PartitionFailureContext context)
     {
-        if (!await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context))
+        var stored = await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context);
+        if (!stored)
         {
             logger.FailureNotStoredForMovedDefinition(partition, sequenceNumber, _observerId);
         }
+
+        return stored;
     }
 
     async Task<bool> TryRecordPartitionFailure(

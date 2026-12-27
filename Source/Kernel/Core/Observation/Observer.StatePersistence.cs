@@ -27,12 +27,20 @@ public partial class Observer
     async Task WriteSnapshotWithinBound(ObserverStateWriteCause cause)
     {
         var bound = ResponseTimeout();
+        RefreshPageWriteLimit();
+        var page = _settlingPage;
+        var next = page is null ? null : ObserverStateGrainStorageProvider.AsStored(State).NextEventSequenceNumber;
         var write = base.WriteStateAsync();
 
         // Compare exceptions because the write may complete after WaitAsync times out but before we resume.
         try
         {
             await write.WaitAsync(bound, _clock);
+            if (page is not null && ReferenceEquals(_settlingPage, page) && next is { } stored)
+            {
+                var current = ObserverStateGrainStorageProvider.AsStored(State).NextEventSequenceNumber;
+                page.LastStoredNext = stored < current ? stored : current;
+            }
         }
         catch (TimeoutException timeout) when (!ReferenceEquals(timeout, write.Exception?.InnerException))
         {

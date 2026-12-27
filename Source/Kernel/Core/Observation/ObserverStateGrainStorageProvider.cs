@@ -81,7 +81,7 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         var observerKey = ObserverKey.Parse(grainId.Key.ToString()!);
 
         var observers = storage.GetEventStore(observerKey.EventStore).GetNamespace(observerKey.Namespace).Observers;
-        var result = await observers.Save(actualGrainState.State!, observerKey.EventSequenceId, ObserverStateRevision.FromETag(grainState.ETag));
+        var result = await observers.Save(AsStored(actualGrainState.State!), observerKey.EventSequenceId, ObserverStateRevision.FromETag(grainState.ETag));
         if (result.Outcome == ObserverStateSaveOutcome.OwnedByAnotherSequence)
         {
             var stored = await observers.Get(observerKey.ObserverId);
@@ -100,6 +100,10 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         actualGrainState.RecordExists = true;
         _metrics?.RecordSave();
     }
+
+    internal static ObserverState AsStored(ObserverState state) => state.PageWriteLimit is { } limit
+        ? state with { NextEventSequenceNumber = limit < state.NextEventSequenceNumber ? limit : state.NextEventSequenceNumber, PageWriteLimit = null }
+        : state;
 
     static async Task<string?> ReadStoredETag(IObserverStateStorage observers, ObserverId observerId)
     {
