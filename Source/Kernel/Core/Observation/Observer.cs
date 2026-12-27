@@ -576,15 +576,16 @@ public partial class Observer(
         PublishFailedPartitionsGauge();
         await PositionAtForkPointWhenNew(storageWasReset);
         await ApplyPendingStartAtTail(storageWasReset);
-        await BeginAlertLifecycle();
-        if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
-        {
-            await LeaveQuarantineForSubscription();
-        }
-
-        _subscriptionSetupFailed = true;
         try
         {
+            // The lifecycle is renewed for this subscription, so a failure from here on leaves the earlier one outdated.
+            await BeginAlertLifecycle();
+            if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
+            {
+                await LeaveQuarantineForSubscription();
+            }
+
+            _subscriptionSetupFailed = true;
             await SetUpAllEventsSubscription<TObserverSubscriber>(type, siloAddress, subscriberArgs, isReplayable);
             await RecoverAfterSubscribing(leavesQuarantine: !HoldsCursorAheadOfTail);
             _subscriptionSetupFailed = await GetCurrentState() is CatchingUpInFlight;
