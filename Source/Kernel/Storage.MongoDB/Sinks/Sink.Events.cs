@@ -68,7 +68,7 @@ public partial class Sink
                 else if (failure.Blocks)
                 {
                     // The observer has not come back to the failed event yet, so this one would be counted before it and again after it.
-                    sinkEvent.Refusal = failure.Partition;
+                    sinkEvent.Refusal = failure.Partition with { IsRefusalOnly = failure.HasBeenTaken || failure.Partition.IsRefusalOnly };
                 }
             }
 
@@ -142,19 +142,17 @@ public partial class Sink
     /// A failure is handed out again at most once. It is dropped when its partition has been retried since, as that retry started
     /// at or before the failed event.
     /// </remarks>
-    public void ReturnFailures(IEnumerable<FailedPartition> failures)
+    public void ReturnFailures(ProjectionId? owner, IEnumerable<FailedPartition> failures)
     {
         lock (_bulkLock)
         {
             foreach (var returned in failures)
             {
-                foreach (var (key, failure) in _eventFailures)
+                var projection = returned.Owner ?? owner;
+                if (projection is null || (owner is not null && owner != projection)) continue;
+                if (_eventFailures.TryGetValue((projection, returned.EventSourceId), out var failure) &&
+                    returned.EventSequenceNumber.Value == failure.Partition.EventSequenceNumber.Value)
                 {
-                    if (key.Partition != returned.EventSourceId || returned.EventSequenceNumber.Value < failure.Partition.EventSequenceNumber.Value)
-                    {
-                        continue;
-                    }
-
                     failure.Return();
                 }
             }
@@ -239,7 +237,7 @@ public partial class Sink
         {
             EvictBulkState(key, captured.Value ?? CurrentMode);
             var error = exception.WriteError;
-            return SinkWriteResult.Applied([new FailedPartition(sinkEvent.Partition, sinkEvent.Position) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
+            return SinkWriteResult.Applied([new FailedPartition(sinkEvent.Partition, sinkEvent.Position) { Owner = sinkEvent.Owner, Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
         }
     }
 
@@ -268,7 +266,7 @@ public partial class Sink
         lock (_bulkLock)
         {
             // Failures of another projection stay in the ledger: this one could not retry them.
-            sinkEvent.Settled.UnionWith(drain.Batches.Where(batch => !batch.Metadata.Values.Any(metadata => metadata.Event is { } other && other.Owner != sinkEvent.Owner)));
+            sinkEvent.Settled.UnionWith(drain.Batches);
             ThrowIfRefused(sinkEvent);
         }
     }
@@ -346,26 +344,41 @@ public partial class Sink
     {
         lock (_bulkLock)
         {
-            if (!_openEvents.Remove(sinkEvent) || sinkEvent.Refusal is not { } refusal) return null;
-            if (isReported)
-            {
-                // Whoever flushes next must not report the same failure again.
-                DropUnreportedFailures(sinkEvent, refusal.EventSequenceNumber);
-                return refusal;
-            }
+            if (!_openEvents.Contains(sinkEvent)) return null;
 
-            // An event that was abandoned is reported by its own position only, so an earlier failure would be lost.
-            if (refusal.EventSequenceNumber.Value < sinkEvent.Position.Value && _eventFailures.TryGetValue(sinkEvent.FailureKey, out var failure))
+            try
             {
-                failure.Return();
-            }
+                _eventFailures.TryGetValue(sinkEvent.FailureKey, out var remembered);
+                if (!isReported)
+                {
+                    // A refused event with no operation has no batch outcome to drain.
+                    if (sinkEvent.IsDropped && remembered is { HasBeenTaken: false }) remembered.LeaveUntaken();
+                    return null;
+                }
 
-            return null;
+                var failures = TakeBulkFailures(_unreportedBulkOutcomes.Keys, ending: sinkEvent);
+                if (sinkEvent.Refusal is { } refusal)
+                {
+                    failures.Add(failures.Count == 0 && remembered is { HasBeenTaken: true }
+                        ? refusal with { IsRefusalOnly = true }
+                        : refusal);
+                }
+                if (failures.Count == 0) return null;
+
+                var earliest = EarliestFailure(failures);
+                DropUnreportedFailures(sinkEvent, earliest.EventSequenceNumber);
+                if (remembered is not null) remembered.HasBeenTaken = true;
+                return earliest;
+            }
+            finally
+            {
+                _openEvents.Remove(sinkEvent);
+            }
         }
     }
 
     /// <summary>
-    /// Drops the failures of an event's partition that nobody has taken from the ledger yet. Call it under <see cref="_bulkLock"/>.
+    /// Drops the failures an event claims or supersedes by retrying. Call it under <see cref="_bulkLock"/>.
     /// </summary>
     /// <param name="sinkEvent">The event whose partition is reported or retried.</param>
     /// <param name="from">The position the partition is handled again from.</param>
@@ -373,27 +386,44 @@ public partial class Sink
     {
         foreach (var (batch, outcome) in _unreportedBulkOutcomes.ToArray())
         {
-            if (!batch.Metadata.Values.Any(metadata => metadata.Event?.Owner == sinkEvent.Owner)) continue;
+            var kept = outcome.Failures.Where(failure => failure.Owner != sinkEvent.Owner || failure.EventSourceId != sinkEvent.Partition || failure.EventSequenceNumber.Value < from.Value).ToArray();
+            if (kept.Length == 0 && outcome.Error is null) _unreportedBulkOutcomes.Remove(batch);
+            else if (kept.Length < outcome.Failures.Length) _unreportedBulkOutcomes[batch] = outcome with { Failures = kept };
+        }
 
-            var kept = outcome.Failures.Where(failure => failure.EventSourceId != sinkEvent.Partition || failure.EventSequenceNumber.Value < from.Value).ToArray();
-            if (kept.Length < outcome.Failures.Length) _unreportedBulkOutcomes[batch] = outcome with { Failures = kept };
+        // Rejection takes place before the batch finishes resending independent writes.
+        foreach (var batch in _inFlight)
+        {
+            if (batch.FailedPartitions.ContainsKey((sinkEvent.Owner, sinkEvent.Partition)) ||
+                batch.RefusedEvents.Any(failure => failure.Owner == sinkEvent.Owner && failure.EventSourceId == sinkEvent.Partition))
+            {
+                batch.ClaimedFailures[sinkEvent.FailureKey] = from;
+            }
         }
     }
 
     /// <summary>
-    /// Takes the failures that were returned, so each is handed out once more. Call it under <see cref="_bulkLock"/>.
+    /// Selects the sole reporter of a named failure. Call it under <see cref="_bulkLock"/>.
     /// </summary>
-    /// <param name="owner">The projection to take them for; null takes those of every projection.</param>
-    /// <returns>The failures.</returns>
-    List<FailedPartition> TakeReturnedFailures(ProjectionId? owner)
+    /// <param name="failure">The failure to take.</param>
+    /// <param name="owner">The projection draining the sink, or null for every projection.</param>
+    /// <param name="includeOpen">Whether this is the shutdown drain.</param>
+    /// <param name="ending">The event taking its own partition's failures, if any.</param>
+    /// <returns>Whether this caller can report the failure.</returns>
+    bool MayTakeFailure(FailedPartition failure, ProjectionId? owner, bool includeOpen, QueuedEvent? ending)
     {
-        var taken = new List<FailedPartition>();
-        foreach (var (key, failure) in _eventFailures)
-        {
-            if ((owner is null || key.Owner == owner) && failure.TakeReturned()) taken.Add(failure.Partition);
-        }
+        if (ending is not null) return failure.Owner == ending.Owner && failure.EventSourceId == ending.Partition;
+        if (failure.Owner is not { } projection) return true;
+        return (owner is null || owner == projection) &&
+            (includeOpen || !_openEvents.Any(sinkEvent => sinkEvent.Owner == projection && sinkEvent.Partition == failure.EventSourceId));
+    }
 
-        return taken;
+    void TakeReturnedFailures(List<FailedPartition> taken, ProjectionId? owner, bool includeOpen, QueuedEvent? ending)
+    {
+        foreach (var failure in _eventFailures.Values)
+        {
+            if (MayTakeFailure(failure.Partition, owner, includeOpen, ending) && failure.TakeReturned()) taken.Add(failure.Partition);
+        }
     }
 
     /// <summary>
@@ -485,6 +515,12 @@ public partial class Sink
         /// Gets whether a failure was returned and has not been handed out again yet.
         /// </summary>
         public bool IsWaitingToBeTaken => _isWaitingToBeTaken;
+
+        /// <summary>Gets or sets whether a reporter has already taken the failure.</summary>
+        public bool HasBeenTaken { get; set; }
+
+        /// <summary>Leaves the failure for a later drain when its event is disposed without ending.</summary>
+        public void LeaveUntaken() => _isWaitingToBeTaken = true;
 
         /// <summary>
         /// Keeps the failure to hand it out again. Only the first return counts, so a failure nobody accepts does not go round for ever.

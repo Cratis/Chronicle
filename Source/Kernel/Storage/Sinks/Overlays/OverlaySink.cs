@@ -445,7 +445,7 @@ public class OverlaySink(
     }
 
     /// <inheritdoc/>
-    public void ReturnFailures(IEnumerable<FailedPartition> failures) => own.ReturnFailures(failures);
+    public void ReturnFailures(ProjectionId? owner, IEnumerable<FailedPartition> failures) => own.ReturnFailures(owner, failures);
 
     /// <inheritdoc/>
     public Task BeginBulk() => own.BeginBulk();
@@ -457,10 +457,19 @@ public class OverlaySink(
     public Task<BulkFlushResult> FlushBulk() => own.FlushBulk();
 
     /// <inheritdoc/>
+    public Task<BulkFlushResult> FlushBulk(ProjectionId owner) => own.FlushBulk(owner);
+
+    /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> EndBulk() => own.EndBulk();
 
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => own.EndBulk(cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner) => own.EndBulk(owner);
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner, CancellationToken cancellationToken) => own.EndBulk(owner, cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>

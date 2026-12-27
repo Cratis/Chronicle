@@ -196,6 +196,9 @@ public partial class Sink(
     bool _bulkWindowIsReplay;
     bool _bulkWindowHasFailedWrites;
 
+    /// <summary>Owners of failed writes in the current window; null represents an unnamed write. Guarded by the bulk lock.</summary>
+    readonly HashSet<ProjectionId?> _windowFailureOwners = [];
+
     /// <summary>
     /// Completes when a bulk window transition finishes; set while the window is opening or closing.
     /// </summary>
@@ -734,6 +737,7 @@ public partial class Sink(
         EvictDrainedCache(drain.Batches);
         if (options.Event is { } sinkEvent)
         {
+            lock (_bulkLock) sinkEvent.Settled.UnionWith(drain.Batches);
             await SettleBeforeDirectWrite(sinkEvent, writesDirectly: true);
             return null;
         }
@@ -845,7 +849,7 @@ public partial class Sink(
                 }
             }))
             {
-                return await FlushBulkIfNeeded();
+                return await FlushBulkIfNeeded(options.Event?.Owner);
             }
         }
 
@@ -1022,7 +1026,7 @@ public partial class Sink(
 
         if (await AddToBulk(updateModel, write.Key, options, WhenQueued))
         {
-            return hasJoined ? await ExecuteBulk() : await FlushBulkIfNeeded();
+            return hasJoined ? await ExecuteBulk(options.Event?.Owner) : await FlushBulkIfNeeded(options.Event?.Owner);
         }
 
         return null;
@@ -1175,6 +1179,7 @@ public partial class Sink(
             // Earlier failures still need reporting, but do not belong to this window.
             StopBlockingEventFailures(purge: false);
             _bulkWindowHasFailedWrites = false;
+            _windowFailureOwners.Clear();
         }
     }
 
@@ -1194,7 +1199,12 @@ public partial class Sink(
     sealed record BulkWindowChange(BulkWindowId? Previous, BulkWindowId Current, int QueuedOperationCount, int InFlightBatchCount);
 
     /// <inheritdoc/>
-    public async Task<BulkFlushResult> FlushBulk()
+    public Task<BulkFlushResult> FlushBulk() => FlushBulkFor(owner: null);
+
+    /// <inheritdoc/>
+    public Task<BulkFlushResult> FlushBulk(ProjectionId owner) => FlushBulkFor(owner);
+
+    async Task<BulkFlushResult> FlushBulkFor(ProjectionId? owner)
     {
         BulkWindowId? windowId;
         lock (_bulkLock)
@@ -1213,11 +1223,12 @@ public partial class Sink(
                     : $"window '{windowId?.Value.ToString() ?? "none"}' was replaced by window '{_bulkWindowId.Value}' while its writes were draining");
             }
 
-            var failures = TakeBulkFailures(drain.Batches);
+            var failures = TakeBulkFailures(drain.Batches, owner: owner);
 
             // Claiming an outcome is not proof that its failed partitions have been recorded durably.
             // Keep the window tainted for its lifetime, independently of exclusive failure reporting.
-            if (_bulkWindowHasFailedWrites && failures.Count == 0)
+            if (_bulkWindowHasFailedWrites && failures.Count == 0 &&
+                (owner is null || _windowFailureOwners.Contains(owner) || _windowFailureOwners.Contains(null)))
             {
                 throw new BulkWindowHasFailedWrites();
             }
@@ -1261,21 +1272,31 @@ public partial class Sink(
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => EndBulk(isShutdown: true, throwOnFinalFlushError: false, cancellationToken: cancellationToken);
 
+    /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner) => EndBulk(isShutdown: false, throwOnFinalFlushError: false, owner: owner);
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner, CancellationToken cancellationToken) =>
+        EndBulk(isShutdown: true, throwOnFinalFlushError: false, cancellationToken: cancellationToken, owner: owner);
+
     async Task<IEnumerable<FailedPartition>> EndBulk(
         bool isShutdown,
         bool throwOnFinalFlushError,
         SinkCollections? replayCollections = null,
         bool leaveReplay = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ProjectionId? owner = null)
     {
         var refusal = await CheckReplayOwnership(replayCollections);
         FailedPartition[] pending;
         lock (_bulkLock)
         {
             pending = _inFlight.SelectMany(batch => batch.Metadata.Values).Concat(_bulkOperationMetadata.Values)
-                .GroupBy(metadata => metadata.EventSourceId)
-                .Select(partition => new FailedPartition(partition.Key, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
+                .Where(metadata => owner is null || metadata.Event is null || metadata.Event.Owner == owner)
+                .GroupBy(metadata => (Owner: metadata.Event?.Owner, metadata.EventSourceId))
+                .Select(partition => new FailedPartition(partition.Key.EventSourceId, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
                 {
+                    Owner = partition.Key.Owner,
                     Reason = "MongoDB bulk write outcome unknown (shutdown deadline)",
                     OutcomeUnknown = true
                 }).ToArray();
@@ -1306,7 +1327,7 @@ public partial class Sink(
                 refusal.Throw();
             }
 
-            var failures = await DrainClosingBulkWindow(isShutdown, throwOnFinalFlushError, cancellationToken);
+            var failures = await DrainClosingBulkWindow(isShutdown, throwOnFinalFlushError, cancellationToken, owner);
             allowWaitingWrites = true;
             return failures;
         }
@@ -1324,7 +1345,7 @@ public partial class Sink(
         }
     }
 
-    async Task<IEnumerable<FailedPartition>> DrainClosingBulkWindow(bool isShutdown, bool throwOnFinalFlushError, CancellationToken cancellationToken)
+    async Task<IEnumerable<FailedPartition>> DrainClosingBulkWindow(bool isShutdown, bool throwOnFinalFlushError, CancellationToken cancellationToken, ProjectionId? owner)
     {
         try
         {
@@ -1338,7 +1359,7 @@ public partial class Sink(
                 if (error is not null) ExceptionDispatchInfo.Throw(error);
             }
 
-            return TakeBulkFailures(drain.Batches, logErrors: isShutdown);
+            return TakeBulkFailures(drain.Batches, logErrors: isShutdown, owner: owner, includeOpen: isShutdown);
         }
         catch when (throwOnFinalFlushError)
         {
@@ -1434,6 +1455,7 @@ public partial class Sink(
                     _bulkCancellation.Token.ThrowIfCancellationRequested();
                     StartBulkWindow(isReplay: true, resume: false);
                     _bulkWindowHasFailedWrites = false;
+                    _windowFailureOwners.Clear();
                     replayCollections.ResumeValidatedReplay();
                     return;
                 }
@@ -1493,6 +1515,7 @@ public partial class Sink(
             _bulkWindowId = null;
             _bulkWindowIsReplay = false;
             _bulkWindowHasFailedWrites = false;
+            _windowFailureOwners.Clear();
             DiscardQueuedWrites();
             StopBlockingEventFailures(purge: true);
             _windowOwners.Clear();
@@ -2237,7 +2260,7 @@ public partial class Sink(
         return true;
     }
 
-    async Task<IEnumerable<FailedPartition>> FlushBulkIfNeeded()
+    async Task<IEnumerable<FailedPartition>> FlushBulkIfNeeded(ProjectionId? owner)
     {
         bool shouldFlush;
         lock (_bulkLock)
@@ -2248,18 +2271,18 @@ public partial class Sink(
 
         if (shouldFlush)
         {
-            return await ExecuteBulk();
+            return await ExecuteBulk(owner);
         }
 
         return [];
     }
 
-    async Task<IEnumerable<FailedPartition>> ExecuteBulk()
+    async Task<IEnumerable<FailedPartition>> ExecuteBulk(ProjectionId? owner)
     {
         // A batch whose outcome is unknown reports every partition it held, whichever writer queued them,
         // instead of throwing to the one writer that happened to fill it. It is never sent again.
         var batch = await CompleteNextBulkBatch();
-        return batch is null ? [] : TakeBulkFailures([batch]);
+        return batch is null ? [] : TakeBulkFailures([batch], owner: owner);
     }
 
     async Task<BulkBatch?> CompleteNextBulkBatch()
@@ -2361,8 +2384,10 @@ public partial class Sink(
             }
 
             batch.Outcome = outcome;
-            _unreportedBulkOutcomes.Add(batch, outcome);
+            FilterClaimedFailures(batch, outcome);
             _bulkWindowHasFailedWrites |= outcome.Failures.Length > 0 || outcome.Error is not null;
+            _windowFailureOwners.UnionWith(outcome.Failures.Select(failure => failure.Owner));
+            if (outcome.Error is not null && outcome.Failures.Length == 0) _windowFailureOwners.Add(null);
             _inFlight.Remove(batch);
 
             // The eviction below can drop the state of an instance that a later event has queued a write for.
@@ -2385,9 +2410,11 @@ public partial class Sink(
         {
             // Operations of an event that was refused before were never sent, and their failure is recorded already.
             int[] sent = [.. batch.Metadata.Keys.Order().Where(index => !IsRefused(batch, index))];
-            var failures = sent.Select(index => batch.Metadata[index]).GroupBy(metadata => metadata.EventSourceId)
-                .Select(partition => new FailedPartition(partition.Key, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
+            var failures = sent.Select(index => batch.Metadata[index]).Where(metadata => owner is null || metadata.Event is null || metadata.Event.Owner == owner)
+                .GroupBy(metadata => (Owner: metadata.Event?.Owner, metadata.EventSourceId))
+                .Select(partition => new FailedPartition(partition.Key.EventSourceId, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
                 {
+                    Owner = partition.Key.Owner,
                     Reason = $"MongoDB bulk write outcome unknown ({error.GetType().Name})",
                     OutcomeUnknown = true
                 }).ToArray();
@@ -2416,39 +2443,57 @@ public partial class Sink(
     }
 
     /// <summary>
-    /// Takes the failures of batches, so each is handed out once.
+    /// Takes the eligible failures from completed batches, leaving other owners' and open events' failures in the ledger.
     /// </summary>
-    /// <remarks>
-    /// Whoever takes them reports all of them, whether or not another writer still waits for the same batch.
-    /// </remarks>
-    /// <param name="batches">The batches to take the failures of.</param>
+    /// <param name="batches">The batches whose outcomes to inspect.</param>
     /// <param name="logErrors">Whether to log batches with an unknown outcome.</param>
-    /// <param name="owner">The projection to take returned failures for; null takes those of every projection.</param>
-    /// <returns>The failures.</returns>
-    List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, bool logErrors = false, ProjectionId? owner = null)
+    /// <param name="owner">The projection reporting the failures; null takes those of every projection.</param>
+    /// <param name="includeOpen">Whether to take failures of open events at shutdown.</param>
+    /// <param name="ending">The event taking its own partition's failures, if any.</param>
+    /// <returns>The failures taken by this caller.</returns>
+    List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, bool logErrors = false, ProjectionId? owner = null, bool includeOpen = false, QueuedEvent? ending = null)
     {
         var failures = new List<FailedPartition>();
         lock (_bulkLock)
         {
-            foreach (var batch in batches)
+            foreach (var batch in batches.ToArray())
             {
-                if (_unreportedBulkOutcomes.Remove(batch, out var outcome))
-                {
-                    // An unclaimed exception becomes failures for its affected keys. Its owner may
-                    // instead claim and throw it, but never both: each entry is handed out once.
-                    if (logErrors && outcome.Error is not null)
-                    {
-                        logger.ShutdownBulkWriteOutcomeUnknown(Collection.CollectionNamespace.CollectionName, readModel.Identifier, outcome.Error.GetType().Name, outcome.Failures.Length);
-                    }
+                if (!_unreportedBulkOutcomes.TryGetValue(batch, out var outcome)) continue;
 
-                    failures.AddRange(outcome.Failures);
+                var kept = new List<FailedPartition>();
+                foreach (var failure in outcome.Failures)
+                {
+                    if (MayTakeFailure(failure, owner, includeOpen, ending)) failures.Add(failure);
+                    else kept.Add(failure);
                 }
+
+                if (logErrors && outcome.Error is not null && kept.Count < outcome.Failures.Length)
+                {
+                    logger.ShutdownBulkWriteOutcomeUnknown((batch.Collection ?? Collection).CollectionNamespace.CollectionName, readModel.Identifier, outcome.Error.GetType().Name, outcome.Failures.Length);
+                }
+
+                if (kept.Count == 0) _unreportedBulkOutcomes.Remove(batch);
+                else _unreportedBulkOutcomes[batch] = outcome with { Failures = [.. kept] };
             }
 
-            failures.AddRange(TakeReturnedFailures(owner));
+            TakeReturnedFailures(failures, owner, includeOpen, ending);
+            foreach (var failure in failures)
+            {
+                if (failure.Owner is { } projection && _eventFailures.TryGetValue((projection, failure.EventSourceId), out var remembered))
+                {
+                    remembered.HasBeenTaken = true;
+                }
+            }
         }
 
-        return failures;
+        return [.. EarliestOfEachPartition(failures)];
+    }
+
+    void FilterClaimedFailures(BulkBatch batch, BulkOutcome outcome)
+    {
+        var failures = outcome.Failures.Where(failure => failure.Owner is not { } owner ||
+            !batch.ClaimedFailures.TryGetValue((owner, failure.EventSourceId), out var from) || failure.EventSequenceNumber.Value < from.Value).ToArray();
+        _unreportedBulkOutcomes.Add(batch, outcome with { Failures = failures });
     }
 
     BulkBatch? TakeBulkBatch()
@@ -2639,7 +2684,7 @@ public partial class Sink(
         return unsent
             .Where(index => !batch.Metadata.TryGetValue(index, out var metadata) ||
                 metadata.Event is not null ||
-                !batch.FailedPartitions.ContainsKey(metadata.EventSourceId))
+                !batch.FailedPartitions.ContainsKey((null, metadata.EventSourceId)))
             .ToList();
     }
 
@@ -2677,7 +2722,7 @@ public partial class Sink(
     static void AddFailedPartitions(
         IEnumerable<int> indexes,
         Dictionary<int, BulkOperationMetadata> metadata,
-        Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> failedPartitions,
+        Dictionary<(ProjectionId? Owner, Key Partition), (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> failedPartitions,
         BulkWriteFailureReasons reasons,
         bool outcomeUnknown = false)
     {
@@ -2688,24 +2733,20 @@ public partial class Sink(
                 continue;
             }
 
-            var hasExisting = failedPartitions.TryGetValue(operationMetadata.EventSourceId, out var existing);
+            var key = (operationMetadata.Event?.Owner, operationMetadata.EventSourceId);
+            var hasExisting = failedPartitions.TryGetValue(key, out var existing);
             var unknown = outcomeUnknown || (hasExisting && existing.OutcomeUnknown);
-            if (IsEarliestFailure(operationMetadata, failedPartitions))
+            if (!hasExisting || operationMetadata.RetryStart.Value < existing.RetryStart.Value)
             {
-                failedPartitions[operationMetadata.EventSourceId] = (operationMetadata.RetryStart, reasons.For(index), unknown);
+                failedPartitions[key] = (operationMetadata.RetryStart, reasons.For(index), unknown);
             }
             else if (unknown && hasExisting)
             {
-                failedPartitions[operationMetadata.EventSourceId] = existing with { OutcomeUnknown = true };
+                failedPartitions[key] = existing with { OutcomeUnknown = true };
             }
         }
     }
 
-    static bool IsEarliestFailure(
-        BulkOperationMetadata operationMetadata,
-        Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> failedPartitions) =>
-        !failedPartitions.TryGetValue(operationMetadata.EventSourceId, out var earliest) ||
-        operationMetadata.RetryStart.Value < earliest.RetryStart.Value;
 
     /// <summary>
     /// Logs every error a bulk write reported and describes them so they can travel with the failed partitions.
@@ -2985,8 +3026,9 @@ public partial class Sink(
         /// </summary>
         public IMongoCollection<BsonDocument>? Collection { get; init; }
 
-        public Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
+        public Dictionary<(ProjectionId? Owner, Key Partition), (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
         public List<FailedPartition> RefusedEvents { get; } = [];
+        public Dictionary<(ProjectionId Owner, Key Partition), EventSequenceNumber> ClaimedFailures { get; } = [];
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public BulkOutcome? Outcome { get; set; }
 

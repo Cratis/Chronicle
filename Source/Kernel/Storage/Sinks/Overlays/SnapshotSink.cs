@@ -180,7 +180,7 @@ public class SnapshotSink(
     }
 
     /// <inheritdoc/>
-    public void ReturnFailures(IEnumerable<FailedPartition> failures) => inner.ReturnFailures(failures);
+    public void ReturnFailures(ProjectionId? owner, IEnumerable<FailedPartition> failures) => inner.ReturnFailures(owner, failures);
 
     /// <inheritdoc/>
     public Task BeginBulk() => inner.BeginBulk();
@@ -192,10 +192,19 @@ public class SnapshotSink(
     public Task<BulkFlushResult> FlushBulk() => inner.FlushBulk();
 
     /// <inheritdoc/>
+    public Task<BulkFlushResult> FlushBulk(ProjectionId owner) => inner.FlushBulk(owner);
+
+    /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> EndBulk() => inner.EndBulk();
 
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => inner.EndBulk(cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner) => inner.EndBulk(owner);
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner, CancellationToken cancellationToken) => inner.EndBulk(owner, cancellationToken);
 
     /// <inheritdoc/>
     public Task BeginReplay(ReplayContext context) => inner.BeginReplay(context);

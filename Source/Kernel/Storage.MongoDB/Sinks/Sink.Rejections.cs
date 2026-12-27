@@ -51,8 +51,9 @@ public partial class Sink
 
     static FailedPartition[] FailuresOfOperations(BulkBatch batch) =>
     [
-        .. batch.FailedPartitions.Select(partition => new FailedPartition(partition.Key, partition.Value.RetryStart)
+        .. batch.FailedPartitions.Select(partition => new FailedPartition(partition.Key.Partition, partition.Value.RetryStart)
         {
+            Owner = partition.Key.Owner,
             Reason = partition.Value.Reason,
             OutcomeUnknown = partition.Value.OutcomeUnknown
         })
@@ -66,9 +67,15 @@ public partial class Sink
     static FailedPartition[] EarliestOfEachPartition(IEnumerable<FailedPartition> failures) =>
     [
         .. failures
-            .GroupBy(failure => failure.EventSourceId)
-            .Select(partition => partition.MinBy(failure => failure.EventSequenceNumber.Value)! with { OutcomeUnknown = partition.Any(failure => failure.OutcomeUnknown) })
+            .GroupBy(failure => (failure.Owner, failure.EventSourceId))
+            .Select(EarliestFailure)
     ];
+
+    static FailedPartition EarliestFailure(IEnumerable<FailedPartition> failures)
+    {
+        var earliest = failures.OrderBy(failure => failure.EventSequenceNumber.Value).ThenBy(failure => failure.IsRefusalOnly).First();
+        return earliest with { OutcomeUnknown = failures.Any(failure => failure.OutcomeUnknown) };
+    }
 
     /// <summary>
     /// Refuses the events that may have been computed from rejected operations. Call it under <see cref="_bulkLock"/>.
@@ -138,7 +145,7 @@ public partial class Sink
         rejection.Evicted.Add(document);
         if (metadata.Event is not { } sinkEvent) return;
 
-        if (failures.FirstOrDefault(candidate => candidate.EventSourceId == sinkEvent.Partition) is { } failure)
+        if (failures.FirstOrDefault(candidate => candidate.Owner == sinkEvent.Owner && candidate.EventSourceId == sinkEvent.Partition) is { } failure)
         {
             sinkEvent.Refusal ??= RememberFailure(sinkEvent.FailureKey, failure);
         }
@@ -167,7 +174,7 @@ public partial class Sink
     /// <returns>True if its partition had not failed at or before the event yet.</returns>
     bool Refuse(QueuedEvent sinkEvent)
     {
-        var failure = new FailedPartition(sinkEvent.Partition, sinkEvent.Position) { Reason = RefusedDependentReason };
+        var failure = new FailedPartition(sinkEvent.Partition, sinkEvent.Position) { Owner = sinkEvent.Owner, Reason = RefusedDependentReason, IsRefusalOnly = true };
         var remembered = RememberFailure(sinkEvent.FailureKey, failure);
         sinkEvent.Refusal = remembered;
         return ReferenceEquals(remembered, failure);
@@ -184,7 +191,7 @@ public partial class Sink
         if (_eventFailures.TryGetValue(key, out var known) && known.Partition.EventSequenceNumber.Value <= failure.EventSequenceNumber.Value)
         {
             known.Blocks = true;
-            if (failure.OutcomeUnknown && !known.Partition.OutcomeUnknown) known.Partition = known.Partition with { OutcomeUnknown = true };
+            known.Partition = EarliestFailure([known.Partition, failure]);
             return known.Partition;
         }
 

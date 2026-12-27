@@ -20,7 +20,7 @@ public class and_the_partition_has_already_retried_successfully : given.a_sink_w
 
     async Task Because()
     {
-        _sink.ReturnFailures([_stale]);
+        _sink.ReturnFailures(Owner, [_stale]);
         _reported = (await _sink.FlushBulk()).FailedPartitions.ToArray();
     }
 

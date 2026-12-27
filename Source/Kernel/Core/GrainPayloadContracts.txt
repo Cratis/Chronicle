@@ -1808,6 +1808,8 @@ orleans [Alias("Cratis.Chronicle.Storage.Seeding.SeededEventEntry")] Cratis.Chro
 orleans [Alias("Cratis.Chronicle.Storage.Sinks.FailedPartition")] Cratis.Chronicle.Storage.Sinks.FailedPartition
   [Id(2)] Reason: string
   [Id(3)] OutcomeUnknown: bool
+  [Id(4)] IsRefusalOnly: bool
+  [Id(5)] Owner: Cratis.Chronicle.Concepts.Projections.ProjectionId
   [Id(0,Level=0,Constructor=true)] EventSourceId: Cratis.Chronicle.Concepts.Keys.Key
   [Id(1,Level=0,Constructor=true)] EventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
 concept Cratis.Execution.CorrelationId : System.Guid

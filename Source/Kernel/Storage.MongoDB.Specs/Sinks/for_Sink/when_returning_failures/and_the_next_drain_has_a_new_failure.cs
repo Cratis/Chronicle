@@ -23,7 +23,7 @@ public class and_the_next_drain_has_a_new_failure : given.a_sink_with_a_rejected
 
     async Task Because()
     {
-        _sink.ReturnFailures([_returned]);
+        _sink.ReturnFailures(Owner, [_returned]);
         _reported = (await _sink.FlushBulk()).FailedPartitions.ToArray();
     }
 

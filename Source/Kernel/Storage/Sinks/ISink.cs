@@ -348,12 +348,13 @@ public interface ISink
     /// <summary>
     /// Give back failures that could not be reported to their observer, so they are not lost.
     /// </summary>
+    /// <param name="owner">The projection reporting the failures, or null for a writer without an owner.</param>
     /// <param name="failures">The failures the observer did not accept.</param>
     /// <remarks>
     /// MongoDB hands each of them out once more with the next failures it reports, unless its partition has been retried since.
     /// SQL, in-memory and graph sinks report a failure to the one who wrote, so they have nothing to keep.
     /// </remarks>
-    void ReturnFailures(IEnumerable<FailedPartition> failures)
+    void ReturnFailures(ProjectionId? owner, IEnumerable<FailedPartition> failures)
     {
     }
 
@@ -379,6 +380,11 @@ public interface ISink
     /// <returns>The window identity and unreported buffered write failures.</returns>
     Task<BulkFlushResult> FlushBulk() => Task.FromResult(new BulkFlushResult(null, []));
 
+    /// <summary>Drain buffered writes and take failures of the specified projection and unnamed writes.</summary>
+    /// <param name="owner">The projection draining the sink.</param>
+    /// <returns>The window identity and failures that could be taken.</returns>
+    Task<BulkFlushResult> FlushBulk(ProjectionId owner) => FlushBulk();
+
     /// <summary>
     /// End bulk operation mode.
     /// </summary>
@@ -391,6 +397,17 @@ public interface ISink
     /// <param name="cancellationToken">The token bounding the drain.</param>
     /// <returns>Failed partitions, including batches whose outcome is unknown after cancellation.</returns>
     Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => EndBulk();
+
+    /// <summary>End bulk mode and take failures of the specified projection and unnamed writes.</summary>
+    /// <param name="owner">The projection ending the window.</param>
+    /// <returns>The failures that could be taken.</returns>
+    Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner) => EndBulk();
+
+    /// <summary>End bulk mode within a shutdown deadline for the given projection.</summary>
+    /// <param name="owner">The projection ending the window.</param>
+    /// <param name="cancellationToken">The token bounding the drain.</param>
+    /// <returns>The failures that could be taken.</returns>
+    Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner, CancellationToken cancellationToken) => EndBulk(cancellationToken);
 
     /// <summary>
     /// Enter replay state.

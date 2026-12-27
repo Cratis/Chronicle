@@ -15,9 +15,9 @@ public class and_the_window_is_drained_again : given.a_sink_with_a_rejected_shar
 
     async Task Because()
     {
-        _sink.ReturnFailures([_failure]);
+        _sink.ReturnFailures(Owner, [_failure]);
         _reportedAgain = (await _sink.FlushBulk()).FailedPartitions.ToArray();
-        _sink.ReturnFailures(_reportedAgain);
+        _sink.ReturnFailures(Owner, _reportedAgain);
         _afterTheSecondReturn = await Catch.Exception(() => _sink.FlushBulk());
     }
 

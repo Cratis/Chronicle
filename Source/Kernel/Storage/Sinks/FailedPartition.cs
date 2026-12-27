@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 
 namespace Cratis.Chronicle.Storage.Sinks;
 
@@ -36,4 +37,15 @@ public record FailedPartition([Id(0)] Key EventSourceId, [Id(1)] EventSequenceNu
     /// </remarks>
     [Id(3)]
     public bool OutcomeUnknown { get; init; }
+
+    /// <summary>
+    /// Gets whether the event was refused for a failure reported elsewhere or belonging to another partition.
+    /// The refusal does not represent a failed attempt of its own.
+    /// </summary>
+    [Id(4)]
+    public bool IsRefusalOnly { get; init; }
+
+    /// <summary>Gets the projection that owns the failure, if the write named an event.</summary>
+    [Id(5)]
+    public ProjectionId? Owner { get; init; }
 }
