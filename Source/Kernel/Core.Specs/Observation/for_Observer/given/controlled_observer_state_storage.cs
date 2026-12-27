@@ -15,6 +15,7 @@ public class controlled_observer_state_storage : IStorage<ObserverState>, IStora
     public string Etag => string.Empty;
     public bool RecordExists { get; private set; }
     public int Attempts { get; private set; }
+    public bool ReadStateAfterBeforeWrite { get; init; }
     public Func<Task> BeforeWrite { get; set; } = () => Task.CompletedTask;
 
     public Task ReadStateAsync()
@@ -29,7 +30,7 @@ public class controlled_observer_state_storage : IStorage<ObserverState>, IStora
         Attempts++;
         var snapshot = State;
         await BeforeWrite();
-        PersistedState = snapshot;
+        PersistedState = ObserverStateGrainStorageProvider.AsStored(ReadStateAfterBeforeWrite ? State : snapshot);
         RecordExists = true;
         Stats.Writes++;
     }
