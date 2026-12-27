@@ -76,7 +76,8 @@ internal sealed class SinkClaimTransactionFailed : DbException
         TimeoutException => true,
 
         // SqlClient reports a command timeout (-2) and a connection wait timeout (258) by number only.
-        SqlException { Number: -2 or 258 } => true,
+        // One failure can carry several errors, and the timeout does not have to be the first.
+        SqlException sql when sql.Errors.Cast<SqlError>().Any(error => error.Number is -2 or 258) => true,
         AggregateException aggregate => aggregate.InnerExceptions.Any(HasTimeout),
         _ => HasTimeout(failure.InnerException)
     };

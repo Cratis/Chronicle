@@ -21,6 +21,8 @@ public class when_classifying_redacted_claim_failures : Specification
     SinkClaimTransactionFailed _sqlServer;
     SinkClaimTransactionFailed _timedOut;
     SinkClaimTransactionFailed _sqlServerTimedOut;
+    SinkClaimTransactionFailed _sqlServerWaitTimedOut;
+    SinkClaimTransactionFailed _sqlServerTimedOutLater;
     bool _originalTransient;
     bool _originalPermanent;
 
@@ -35,6 +37,8 @@ public class when_classifying_redacted_claim_failures : Specification
         _sqlServer = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", a_sql_server_error.WithNumbers(2627)));
         _timedOut = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", new NpgsqlException($"Reading {RowKey}", new TimeoutException($"Waiting for {RowKey}"))));
         _sqlServerTimedOut = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", a_sql_server_error.WithNumbers(-2)));
+        _sqlServerWaitTimedOut = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", a_sql_server_error.WithNumbers(258)));
+        _sqlServerTimedOutLater = new SinkClaimTransactionFailed(new DbUpdateException($"Updating {RowKey}", a_sql_server_error.WithNumbers(3621, -2)));
     }
 
     /// <summary>Retains a SQLite busy failure's retry classification.</summary>
@@ -75,6 +79,14 @@ public class when_classifying_redacted_claim_failures : Specification
     [Fact]
     public void should_report_a_sql_server_command_timeout_as_a_timeout() => _sqlServerTimedOut.InnerException.ShouldBeOfExactType<TimeoutException>();
 
+    /// <summary>Recognizes a SQL Server connection wait timeout, which the driver reports by number only.</summary>
+    [Fact]
+    public void should_report_a_sql_server_wait_timeout_as_a_timeout() => _sqlServerWaitTimedOut.InnerException.ShouldBeOfExactType<TimeoutException>();
+
+    /// <summary>Recognizes a SQL Server timeout that follows another error in the same failure.</summary>
+    [Fact]
+    public void should_report_a_timeout_that_is_not_the_first_sql_server_error() => _sqlServerTimedOutLater.InnerException.ShouldBeOfExactType<TimeoutException>();
+
     /// <summary>Does not report a timeout for a write the database refused.</summary>
     [Fact]
     public void should_not_report_a_refused_write_as_a_timeout() => _permanent.InnerException.ShouldBeNull();
@@ -82,5 +94,5 @@ public class when_classifying_redacted_claim_failures : Specification
     /// <summary>Does not retain any row key, including through an inner exception.</summary>
     [Fact]
     public void should_not_expose_row_keys() =>
-        new[] { _transient, _permanent, _sqlServer, _timedOut, _sqlServerTimedOut }.ShouldEachConformTo(failure => !failure.ToString().Contains(RowKey, StringComparison.Ordinal));
+        new[] { _transient, _permanent, _sqlServer, _timedOut, _sqlServerTimedOut, _sqlServerWaitTimedOut, _sqlServerTimedOutLater }.ShouldEachConformTo(failure => !failure.ToString().Contains(RowKey, StringComparison.Ordinal));
 }
