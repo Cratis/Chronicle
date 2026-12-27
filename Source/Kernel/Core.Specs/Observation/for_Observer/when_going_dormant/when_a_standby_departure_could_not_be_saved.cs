@@ -18,8 +18,11 @@ public class when_a_standby_departure_could_not_be_saved : given.a_client_observ
     {
         _storage.FailNextWrite(_failure);
         _error = await Catch.Exception(() => _observer.UnsubscribeIfMatchesClient(_client.ConnectionId));
-        await RunWatchdogAfter(TimeSpan.Zero);
-        await RunWatchdogAfter(_dormantPeriod);
+        if (ReferenceEquals(_error, _failure))
+        {
+            await RunWatchdogAfter(TimeSpan.Zero);
+            await RunWatchdogAfter(_dormantPeriod);
+        }
     }
 
     [Fact] void should_report_the_failed_departure_save() => _error.ShouldEqual(_failure);
