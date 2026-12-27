@@ -93,4 +93,14 @@ public class EncryptedGlobalValueHandler(
             EncryptedValueKeyIdentifiers.GlobalNamespace,
             EncryptedValueKeyIdentifiers.ForGlobal(),
             value);
+
+    /// <inheritdoc/>
+    public Task<(JsonNode Value, bool Blanked)> ReleaseReportingBlankedValue(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
+        EncryptedValueOperations.ReleaseReportingBlankedValue(
+            encryptionKeyStore,
+            encryption,
+            EncryptedValueKeyIdentifiers.GlobalEventStore,
+            EncryptedValueKeyIdentifiers.GlobalNamespace,
+            EncryptedValueKeyIdentifiers.ForGlobal(),
+            value);
 }

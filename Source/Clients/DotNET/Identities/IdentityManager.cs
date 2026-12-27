@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
+using Cratis.Chronicle.Contracts.Commands;
 using Cratis.Chronicle.Contracts.Identities;
 
 namespace Cratis.Chronicle.Identities;
@@ -28,5 +29,5 @@ public class IdentityManager(
             Namespace = @namespace,
             Subject = subject,
             Name = name
-        });
+        }).EnsureSuccess();
 }

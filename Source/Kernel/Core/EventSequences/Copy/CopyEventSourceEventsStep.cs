@@ -181,7 +181,7 @@ public class CopyEventSourceEventsStep(
             throw new InvalidOperationException(SystemSequenceAppendRules.Refusal);
         }
 
-        var released = await content.Release(@event, cancellationToken);
+        var (released, _) = await content.Release(@event, cancellationToken);
         var schema = await storage.GetEventStore(jobStepKey.Scope).EventTypes.FindStoredSchemaFor(context.EventType);
         var targetId = currentState.TargetId;
         var json = converter.ToJsonObject(released, schema ?? new JsonSchema());
