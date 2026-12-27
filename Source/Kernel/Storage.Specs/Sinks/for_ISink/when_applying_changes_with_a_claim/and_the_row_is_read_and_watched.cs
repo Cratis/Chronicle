@@ -23,6 +23,9 @@ public abstract class and_the_row_is_read_and_watched<THarness> : given.a_claime
 
     async Task Because()
     {
+        // A sink may read the total and the page separately, so a row inserted in between can be emitted twice.
+        // Store the row before watching to keep the total unchanged.
+        await _sink.ApplyChanges(_key, ChangesetSettingCountTo(7), 9, SinkWriteMode.Always);
         using var subscription = _sink.ObserveInstances().Subscribe(page => _pages.Writer.TryWrite(page.ToArray()), error => _pages.Writer.TryComplete(error));
         await NextPage();
         await Deliver(Claim(), 1);
