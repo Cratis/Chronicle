@@ -54,7 +54,7 @@ public class and_the_appended_generation_is_lower : given.the_job_step
 
     async Task Because() => _result = await _jobStep.BeginTestRun().Perform(new MigrateExistingEventsForTypeStepState { EventTypeId = _eventTypeId });
 
-    [Fact] void should_complete() => _result.TryGetException(out _).ShouldBeFalse();
+    [Fact] void should_complete() => (_result.TryGetException(out _) || _result.GetResult().TryGetError(out _)).ShouldBeFalse();
     [Fact] void should_keep_the_appended_content() => JsonSerializer.Serialize(_stored[1]).ShouldEqual(_original);
     [Fact] void should_add_the_missing_generation() => _stored.ContainsKey(3).ShouldBeTrue();
     [Fact] async Task should_not_use_replace_all() => await _storage.GetEventStore(_jobStepKey.Scope).GetNamespace(_jobStepKey.Namespace).GetEventSequence(WellKnownEventSequences.EventLog).DidNotReceive().ReplaceGenerationContent(Arg.Any<EventSequenceNumber>(), Arg.Any<IDictionary<EventTypeGeneration, ExpandoObject>>());
