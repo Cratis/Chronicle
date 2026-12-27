@@ -114,8 +114,14 @@ public partial class Observer
             await GetReplayRequest(jobId) is ReplayObserverRequest { ReaderScope.IsWildcard: true };
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayCompletionReport)) return;
+        if (await HasCompletedReplayJob(jobId))
+        {
+            IgnoredRepeatedReplayCompletion(logger, jobId);
+            await LeaveCompletedReplay();
+            return;
+        }
 
-        await CompleteReplay(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt, replayedWildcard);
+        await CompleteReplay(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt, replayedWildcard, jobId);
     }
 
     /// <inheritdoc/>
@@ -162,6 +168,9 @@ public partial class Observer
     [LoggerMessage(LogLevel.Information, "Observer ignored {Report} from replay job {ReportingJob}; the replay is run by job {TrackedJob}")]
     static partial void IgnoredReportFromReplacedReplayJob(ILogger logger, string report, JobId reportingJob, JobId trackedJob);
 
+    [LoggerMessage(LogLevel.Information, "Observer ignored a repeated completion from replay job {ReportingJob}; the replay it ran has already ended")]
+    static partial void IgnoredRepeatedReplayCompletion(ILogger logger, JobId reportingJob);
+
     [LoggerMessage(LogLevel.Information, "Observer ignored a partition replay completion for {Partition} from job {ReportingJob}; the partition replay is run by job {TrackedJob}")]
     static partial void IgnoredPartitionReplayCompletion(ILogger logger, Key partition, JobId reportingJob, JobId trackedJob);
 
@@ -174,6 +183,30 @@ public partial class Observer
 
         IgnoredReportFromReplacedReplayJob(logger, report, jobId, trackedJob);
         return true;
+    }
+
+    /// <summary>
+    /// Checks whether a report from a job has already ended the replay it ran.
+    /// </summary>
+    /// <param name="jobId">The job that reports, when it is known.</param>
+    /// <returns>True if it has, false if not.</returns>
+    /// <remarks>
+    /// Only this activation remembers it, so a report repeated after the observer was activated again is applied once more.
+    /// </remarks>
+    async Task<bool> HasCompletedReplayJob(JobId jobId) =>
+        jobId != JobId.NotSet && (await GetStates()).OfType<Replay>().First().CompletedJobId == jobId;
+
+    /// <summary>
+    /// Routes the observer when the end of its replay was stored, but routing it afterwards failed.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    async Task LeaveCompletedReplay()
+    {
+        // A routing pass that failed leaves the observer in routing, which is the unknown running state.
+        if (IsRetired || _removed || State.RunningState is not (ObserverRunningState.Replaying or ObserverRunningState.Unknown)) return;
+
+        using var scope = logger.BeginObserverScope(_observerId, _observerKey);
+        await TransitionTo<Routing>();
     }
 
     /// <summary>
@@ -213,7 +246,7 @@ public partial class Observer
             : null;
     }
 
-    async Task CompleteReplay(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, bool replayedWildcard)
+    async Task CompleteReplay(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, bool replayedWildcard, JobId jobId)
     {
         if (IsRetired || _removed) return;
         try
@@ -293,6 +326,9 @@ public partial class Observer
         _retryStartsCoveredByReplay.Clear();
         _partitionHoldsVersion++;
         await WriteStateAsync();
+
+        // Not before the write: a report that was not stored must be applied when it comes again.
+        (await GetStates()).OfType<Replay>().First().CompletedJobId = jobId;
         await ReplayInRehearsalsAndBranches();
         if (!IsQuarantined)
         {
