@@ -41,7 +41,7 @@ public class a_reducer_replay_with_nothing_to_replay : a_replay_observer_job
         // A silo only finds a replay to end when it was begun.
         _replayServiceClient.EndReplayFor(Arg.Any<ObserverDetails>())
             .Returns(Task.FromException(new ReplayFinalizationFailed(ICanHandleReplayForObserver.Error.CouldNotGetReplayContext)));
-        _jobStepStorage.RemoveAllForJob(Arg.Any<JobId>()).Returns(Task.FromResult(Catch.Success()));
+        _jobStepStorage.RemoveAllForJob(Arg.Any<JobId>()).Returns(Task.FromResult(Cratis.Monads.Catch.Success()));
         _jobStorage.RemoveTerminal(Arg.Any<JobId>()).Returns(Task.FromResult(Catch<bool>.Success(true)));
         _job.NotificationRetryDelay = TimeSpan.Zero;
         _job.PrepareSynchronouslyForTesting = true;
