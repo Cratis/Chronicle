@@ -1564,8 +1564,8 @@ public partial class Observer(
                 await RecoverAfterQuarantine();
                 break;
 
-            // Stranded in a transient state whose onward transition was dropped. Disconnected owns recovery.
             case Routing or CatchingUpInFlight:
+                // Stranded in a transient state whose onward transition was dropped. Disconnected owns recovery.
                 _recoverSubscriptionAfterQuarantine = true;
                 await TransitionTo<Disconnected>();
                 break;
