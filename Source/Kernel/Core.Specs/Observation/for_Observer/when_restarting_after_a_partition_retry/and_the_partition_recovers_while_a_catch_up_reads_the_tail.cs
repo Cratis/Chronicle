@@ -22,7 +22,8 @@ public class and_the_partition_recovers_while_a_catch_up_reads_the_tail : an_obs
         _jobsManager.ClearReceivedCalls();
         _eventSequence.GetTailSequenceNumber().Returns(async _ =>
         {
-            if (!_recoveredDuringTheRead)
+            // The admission of the catch-up reads the tail as well, before the jobs are looked up. The start is only chosen after the lookup.
+            if (!_recoveredDuringTheRead && _jobsManager.ReceivedCalls().Any())
             {
                 _recoveredDuringTheRead = true;
                 await _observer.FailedPartitionRecovered(partition, _lastRecovered, _lastRecovered, request.EpisodeId, request.DeferralId, request.FromSequenceNumber, request.RecoveryToken);

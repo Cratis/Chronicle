@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Jobs;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
@@ -27,12 +28,14 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <param name="jsonSerializerOptions">The serializer options used for JSON serialization.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="jobGauges">The <see cref="IObserverJobGauges"/> the job reports its progress to.</param>
+/// <param name="clusterReleases">The releases the cluster runs, deciding whether the steps can end at a fixed event.</param>
 public partial class ReplayObserver(
     IObserverServiceClient replayStateServiceClient,
     IStorage storage,
     JsonSerializerOptions jsonSerializerOptions,
     ILogger<ReplayObserver> logger,
-    IObserverJobGauges? jobGauges = null) : Job<ReplayObserverRequest, JobStateWithLastHandledEvent>, IReplayObserver
+    IObserverJobGauges? jobGauges = null,
+    IClusterReleases? clusterReleases = null) : Job<ReplayObserverRequest, JobStateWithLastHandledEvent>, IReplayObserver
 {
     /// <summary>
     /// The number of times the observer is notified that the replay concluded before it is left to the observer's watchdog.
@@ -169,8 +172,13 @@ public partial class ReplayObserver(
 
         // The steps finish at different times, and the furthest event any of them handled moves the observer. They all end at the same
         // event, read before the event sources are listed, and the catch-up that follows the replay handles what was appended later (#7340).
-        var end = await namespaceStorage.GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber();
-        if (!end.IsActualValue) return [];
+        // A silo of an earlier release would take that end for a limit of the retry, so while there is one the steps have no end.
+        var end = EventSequenceNumber.Max;
+        if (WholeReplayEndFloor.IsReached(clusterReleases))
+        {
+            end = await namespaceStorage.GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber();
+            if (!end.IsActualValue) return [];
+        }
 
         var keys = index.GetKeys(EventSequenceNumber.First);
         var steps = new List<JobStepDetails>();
