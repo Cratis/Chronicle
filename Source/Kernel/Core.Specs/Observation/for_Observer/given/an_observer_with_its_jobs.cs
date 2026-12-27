@@ -6,7 +6,6 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
-using Cratis.Monads;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Monads;
 using NSubstitute.Extensions;
