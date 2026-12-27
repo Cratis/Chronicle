@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Data;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Storage.Sql.Connections;
@@ -105,7 +106,11 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
         var commands = sqlGenerator.Generate(operations, context.Model);
 
         var connection = context.Database.GetDbConnection();
-        await SqlConnectionOpenRetry.Open(context.Database);
+        var alreadyOpen = connection.State == ConnectionState.Open;
+        if (!alreadyOpen)
+        {
+            await SqlConnectionOpenRetry.Open(connection);
+        }
 
         try
         {
@@ -130,7 +135,10 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
         }
         finally
         {
-            await context.Database.CloseConnectionAsync();
+            if (!alreadyOpen)
+            {
+                await connection.CloseAsync();
+            }
         }
     }
 
@@ -168,7 +176,12 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
     static async Task<bool> CatalogEntryExists(TContext context, string query, IEnumerable<(string Name, string Value)> parameters)
     {
         var connection = context.Database.GetDbConnection();
-        await SqlConnectionOpenRetry.Open(context.Database);
+        var alreadyOpen = connection.State == ConnectionState.Open;
+        if (!alreadyOpen)
+        {
+            await SqlConnectionOpenRetry.Open(connection);
+        }
+
         try
         {
             await using var command = connection.CreateCommand();
@@ -179,7 +192,10 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
         }
         finally
         {
-            await context.Database.CloseConnectionAsync();
+            if (!alreadyOpen)
+            {
+                await connection.CloseAsync();
+            }
         }
     }
 

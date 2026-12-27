@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Data;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Arc.EntityFrameworkCore.Json;
 using Cratis.Chronicle.Configuration;
@@ -277,7 +278,12 @@ public class ReadModelMigrator(
     static async Task<HashSet<string>> GetExistingColumnNames(ReadModelDbContext context, string tableName)
     {
         var connection = context.Database.GetDbConnection();
-        await SqlConnectionOpenRetry.Open(context.Database);
+        var alreadyOpen = connection.State == ConnectionState.Open;
+        if (!alreadyOpen)
+        {
+            await SqlConnectionOpenRetry.Open(connection);
+        }
+
         try
         {
             await using var command = connection.CreateCommand();
@@ -312,7 +318,10 @@ public class ReadModelMigrator(
         }
         finally
         {
-            await context.Database.CloseConnectionAsync();
+            if (!alreadyOpen)
+            {
+                await connection.CloseAsync();
+            }
         }
     }
 
