@@ -38,10 +38,10 @@ public interface IImport : IGrainWithStringKey
     Task<ImportOperationResult> EnsureAcceptsChunks();
 
     /// <summary>
-    /// Records that a chunk was staged.
+    /// Records that a chunk was staged, or removes it from staging if the import refuses it.
     /// </summary>
     /// <param name="summary">The <see cref="ImportChunkSummary"/>.</param>
-    /// <returns>True when the chunk belongs to the import; false when the import closed without it, and the chunk must be removed.</returns>
+    /// <returns>True when the chunk belongs to the import; false when the chunk was refused and removed.</returns>
     Task<bool> ChunkStaged(ImportChunkSummary summary);
 
     /// <summary>
