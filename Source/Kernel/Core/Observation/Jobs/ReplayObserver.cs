@@ -651,13 +651,9 @@ public partial class ReplayObserver(
         // Another replay job is deleted only when its epoch is strictly older than this job's. A job without an epoch on
         // either side falls back to creation order.
         // The failed replays are kept as well, until they expire: the observer's watchdog counts them to space out the next ones,
-        // and a later replay reads in them whether an earlier read model may be live. So is the successful replay that settled that.
-        var deletable = jobs
-            .Where(job =>
-                job.Id != State.Id &&
-                job is not { Request: ReplayObserverRequest, Status: JobStatus.Failed or JobStatus.CompletedSuccessfully } &&
-                !IsKeptBeside(job))
-            .ToList();
+        // and a later replay reads in them whether an earlier read model may be live.
+        var failedReplays = FailedReplays.Of(jobs, observerDetails.Key).Select(job => job.Id).ToHashSet();
+        var deletable = jobs.Where(job => job.Id != State.Id && !failedReplays.Contains(job.Id) && !IsKeptBeside(job)).ToList();
 
         // Ownership may have moved to a newer replay while the jobs were listed. Then nothing here is this job's to delete.
         await EnsureNotReplaced();

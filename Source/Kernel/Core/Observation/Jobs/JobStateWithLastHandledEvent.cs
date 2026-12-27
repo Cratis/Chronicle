@@ -47,12 +47,8 @@ public class JobStateWithLastHandledEvent : JobState
     public bool AllReadEventsAcknowledged { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the replay is known to have replaced the stored read model with a rebuilt one.
+    /// Gets or sets a value indicating whether the partition replay step replaced the stored read model with a rebuilt one.
     /// </summary>
-    /// <remarks>
-    /// A partition replay records it from its step. A replay of the whole observer records it only when an earlier replay may have
-    /// left its own read model in place; false therefore does not say that such a replay replaced nothing.
-    /// </remarks>
     public bool ReadModelReplaced { get; set; }
 
     /// <summary>

@@ -67,7 +67,7 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Warning, "Could not end the replay of observer '{ObserverId}' on every silo. The observer is kept replaying and handles no events until a new replay ends; its watchdog starts one")]
     internal static partial void UnfinishedReplayKeptReplaying(this ILogger<ReplayObserver> logger, ObserverId observerId);
 
-    [LoggerMessage(LogLevel.Warning, "A read model rebuilt by a replay of observer '{ObserverId}' may be live, but Chronicle could not confirm it. The observer is kept replaying and handles no events until a new replay ends; its watchdog starts one")]
+    [LoggerMessage(LogLevel.Warning, "A read model rebuilt by a replay of observer '{ObserverId}' may be live, but Chronicle could not confirm it. The observer is kept replaying, because continuing could apply events twice, and handles no events until a new replay succeeds; its watchdog starts one")]
     internal static partial void UnconfirmedReplayKeptReplaying(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
 
     [LoggerMessage(LogLevel.Warning, "Could not recommend a new replay of observer '{ObserverId}'")]

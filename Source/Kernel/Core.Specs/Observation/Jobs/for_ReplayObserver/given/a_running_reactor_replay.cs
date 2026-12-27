@@ -16,7 +16,7 @@ using Orleans.TestKit;
 namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.given;
 
 /// <summary>
-/// A started replay, of a reactor unless a specification says otherwise, whose steps remain running until the specifications report their outcomes.
+/// A started reactor replay whose steps remain running until the specifications report their outcomes.
 /// Retries are due at once. Step identities are captured during preparation, including fresh partitions.
 /// </summary>
 public class a_running_reactor_replay : a_replay_observer_job
@@ -26,8 +26,6 @@ public class a_running_reactor_replay : a_replay_observer_job
     protected IJobsManager _jobsManager;
 
     protected virtual int NumberOfPartitions => 1;
-
-    protected virtual ObserverType ObserverTypeToReplay => ObserverType.Reactor;
 
     protected virtual IEnumerable<JobState> OtherJobsForObserver => [];
 
@@ -115,7 +113,7 @@ public class a_running_reactor_replay : a_replay_observer_job
         }
 
         _job.PrepareSynchronouslyForTesting = true;
-        var started = await _job.Start(_request with { ObserverType = ObserverTypeToReplay, EventTypes = [new("d9a13e10-21a4-4cfc-896e-fda8dfeb79bb", EventTypeGeneration.First)], OwnershipEpoch = OwnershipEpoch });
+        var started = await _job.Start(_request with { ObserverType = ObserverType.Reactor, EventTypes = [new("d9a13e10-21a4-4cfc-896e-fda8dfeb79bb", EventTypeGeneration.First)], OwnershipEpoch = OwnershipEpoch });
         started.IsSuccess.ShouldEqual(StartIsExpectedToSucceed);
     }
 

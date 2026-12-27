@@ -102,6 +102,10 @@ No event is skipped in either case.
 
 Once Chronicle could not confirm an exchange, only a replay that succeeds releases the observer. If the next replay fails for another reason, or you remove its job, the observer stays in replay and Chronicle starts another one.
 
+Chronicle keeps the failed job for seven days. If another replay fails in that time, the observer is held again, even if a replay has succeeded in between. Chronicle cannot always tell that the read model in place matches the observer's position, so it waits for a replay that succeeds.
+
+If a server stops just after the exchange, let the replay job continue before you do anything with it. If you remove the job instead, Chronicle no longer knows that the read models were exchanged, and the observer can continue from its old position and count events twice.
+
 The pauses also hold after a server restart: Chronicle counts the failed replay jobs, which stay stored for seven days. A restart, or a client that connects again, starts one replay at once.
 
 While the read model from before the replay is still in place, a change to the projection or reducer that caused the replay does not show for older events until a replay succeeds.

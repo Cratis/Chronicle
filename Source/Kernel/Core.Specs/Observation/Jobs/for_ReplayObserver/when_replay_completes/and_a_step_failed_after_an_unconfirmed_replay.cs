@@ -12,7 +12,7 @@ public class and_a_step_failed_after_an_unconfirmed_replay : given.a_replay_obse
     void Establish()
     {
         _stateStorage.State.Progress.TotalSteps = 1;
-        GivenEarlierReplays(PromotedReplay(9), UnconfirmedReplay(3));
+        GivenEarlierReplays(EarlierReplay(9, JobStatus.CompletedSuccessfully), UnconfirmedReplay(3));
     }
 
     async Task Because()

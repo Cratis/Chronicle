@@ -40,25 +40,17 @@ internal sealed record FailedReplays(int Count, JobId LastJob, DateTimeOffset La
         .OrderByDescending(EndedAt);
 
     /// <summary>
-    /// Checks whether the read model of a failed replay may be live, because no later replay is known to have put its own in place.
+    /// Checks whether the read model of a failed replay may be live, because Chronicle could not confirm what became of it.
     /// </summary>
-    /// <param name="jobs">The failed and the successful jobs to look in.</param>
+    /// <param name="jobs">The jobs to look in.</param>
     /// <param name="observerKey">The observer.</param>
     /// <returns>True if it may be.</returns>
     /// <remarks>
-    /// A replay that was replaced by a newer one also ends successfully, but puts nothing in place, so ending successfully proves nothing.
-    /// Only the replay's own record that it replaced the read model counts.
+    /// A replay that ended successfully since does not change the answer. It can have ended without putting a read model in place,
+    /// because a newer replay replaced it or because it wrote nothing, and the observer may never have stored where it ended.
     /// </remarks>
-    internal static bool MayHaveLeftTheirReadModelLive(IEnumerable<JobState> jobs, ObserverKey observerKey)
-    {
-        var replays = jobs.Where(job => IsReplayOf(job, observerKey)).ToArray();
-        return replays.Any(unconfirmed =>
-            unconfirmed.Status == JobStatus.Failed &&
-            ReplayCouldNotBeEnded.IsPromotionNotConfirmed(unconfirmed.StatusChanges.LastOrDefault()?.ExceptionMessages ?? []) &&
-            !replays.Any(later =>
-                later is JobStateWithLastHandledEvent { Status: JobStatus.CompletedSuccessfully, ReadModelReplaced: true } &&
-                later.Created > unconfirmed.Created));
-    }
+    internal static bool MayHaveLeftTheirReadModelLive(IEnumerable<JobState> jobs, ObserverKey observerKey) =>
+        Of(jobs, observerKey).Any(replay => ReplayCouldNotBeEnded.IsPromotionNotConfirmed(replay.StatusChanges.LastOrDefault()?.ExceptionMessages ?? []));
 
     /// <summary>
     /// Gets the series of failed replays that ends with the last one.

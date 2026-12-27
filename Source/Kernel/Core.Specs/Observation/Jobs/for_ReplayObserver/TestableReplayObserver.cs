@@ -56,11 +56,6 @@ public class TestableReplayObserver(
     public int? MaxActiveStepsForTesting => MaxActiveSteps;
 
     /// <summary>
-    /// Gets a value indicating whether the stored job is kept after it completed successfully.
-    /// </summary>
-    public bool IsKeptAfterCompleted => KeepAfterCompleted;
-
-    /// <summary>
     /// Asks the job whether it runs a step that failed an attempt again.
     /// </summary>
     /// <param name="stepId">The step that failed.</param>
