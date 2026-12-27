@@ -67,7 +67,7 @@ app.MapPost("/hooks/parcels", async (HttpRequest request) =>
 
 ## Register an external service the kernel may call
 
-An external service names an HTTP endpoint or database the kernel itself contacts, for example as the source of a capture.
+An external service names an HTTP or gRPC endpoint or a database the kernel itself contacts, for example as the source of a capture.
 
 ```csharp
 await eventStore.ExternalServices.Register("CarrierApi", service => service
@@ -78,6 +78,7 @@ await eventStore.ExternalServices.Register("CarrierApi", service => service
 | Builder call | Use |
 | --- | --- |
 | `Http(url)` | HTTP endpoint; combine with `WithBearerToken`, `WithBasicAuth`, `WithOAuth(authority, clientId, clientSecret, scope)` and `WithHeader` |
+| `Grpc(url)` | gRPC endpoint a capture calls a method on; the server must have gRPC server reflection enabled; authorization and headers apply as for HTTP and are sent as call metadata |
 | `PostgreSql(host, database, username, password, port)`, `MsSql(...)` | Database endpoint; omit `port` for the provider default |
 | `WithOption(key, value)` | Extra provider setting for a database endpoint |
 

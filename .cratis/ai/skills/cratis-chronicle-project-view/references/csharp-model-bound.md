@@ -104,6 +104,8 @@ public record OrderAudit(
     [FromEvery(contextProperty: nameof(EventContext.Occurred))] DateTimeOffset LastChanged);
 ```
 
+`[property: FromAll(contextProperty: "Occurred", UnmatchedJoinFallback = true)]` on a root member also applies the mapping to a join-only event that matches no instance, creating one keyed by the event source id; by default that event is dropped. Turning it on replays the projection. When a join-only event does match, `[FromAll]` counters start from zero and replace the stored value: do not combine them with join-only event types.
+
 Only one every-event mapping can target a member. `[FromAll]` on a child or nested type maps into that object and does not widen the root subscription.
 
 ## AutoMap control

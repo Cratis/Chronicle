@@ -11,7 +11,7 @@ Use for OTP applications with Arc or Chronicle. Consume authorized `mix format -
 
 ## Idiom and structure
 
-- **Reads:** a list the user filters, sorts, pages or watches is read from the materialized collection with `Cratis.Arc.MongoDB`, not `Cratis.Chronicle.all/2`, which returns every instance. A projection is read-only here: Chronicle is the only writer, and a command that must see its own write reads the event stream.
+- **Reads:** a list the user filters, sorts, pages or watches is read from the materialized collection with `Cratis.Arc.MongoDB`, not `Cratis.Chronicle.all/2`, which returns every instance. A projection is read-only here (`mix arc.read_model_writes`): Chronicle is the only writer, and a command that must see its own write reads the event stream.
 - **Failure:** a read that fails must not widen what the caller sees. Flag `else _ -> default`, `rescue _ -> default` and `Map.get(m, k) || default` on data the code owns; match the key and return `{:error, _}` for a real failure. A `with ... else` holds only tagged results, with the decision made outside it.
 - **Commands:** one command per outcome and one append per decision. Two commands run from one form can leave the first applied; flag a drawer or handler that runs a second command after the first succeeded, and prefer one command that returns both events.
 - **Atoms and config:** no `String.to_atom/1` on input (map an allowlist); the owning application reads its own `Application.get_env`, not another app's. Development defaults (credentials, seeders, mock ids, dev-only modules) belong in a development-only configuration, never in `runtime.exs` for every environment.

@@ -8,7 +8,7 @@ Both steppers take these options:
 
 | Option | Default | Use |
 | --- | --- | --- |
-| `linear` | `true` | `false` lets the user jump to any step from its header; leaving a step with field errors is still refused |
+| `linear` | `true` | `false` lets the user jump to any step from its header; moving forward from a step with field errors is still refused; going back is allowed |
 | `orientation` | `horizontal` | `vertical` stacks the step list beside the panels |
 | `headerPosition` | `top` | `bottom` puts the step list under the panels |
 | `start`, `end` | none | Content before and after the step list |

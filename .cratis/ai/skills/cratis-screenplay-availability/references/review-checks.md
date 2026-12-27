@@ -21,7 +21,7 @@ with the construct address and the change to ask for; do not edit the model in a
    check, not a runtime one.
 2. **Unreferenced audiences.** An `audience` that no `available for`, `availability` `for` or persona names has no model consumer.
    Ask whether it is a leftover or a missing gate.
-3. **Undeclared names.** `PLAY1135` and `PLAY1136` warn about undeclared audiences and named availabilities. Arc ignores undeclared grants, so a `for` on that name cannot match but a `not` on it can pass. Fix the declaration or its reference.
+3. **Undeclared names.** `PLAY1135` and `PLAY1136` warn about undeclared audiences and named availabilities. C# and Elixir hosts ignore undeclared grants, so there a `for` on that name cannot match but a `not` on it can pass. Fix the declaration or its reference.
 4. **Gate on the wrong level.** A gate repeated on every slice of a feature belongs on the feature. A gate that
    hides something a sibling still `invokes` triggers the cross-slice warning (`PLAY1139`); check it is intended. The static check skips `when` conditions and gates that contain `not`, so review those invocations by hand.
 5. **Availability used as authorization, or the reverse.** A role, claim or ownership test in `available when`, or a
@@ -56,7 +56,7 @@ A cycle through `with` reports `PLAY1137`; break it rather than weakening a gate
    `$context` key, or with filters, a composite key, a performer, authorization or narrowing, and refuses a provided
    value that is a collection, a concept or a composite type.
 5. **Required versus optional.** An absent `optional` value is unknown, so the gate refuses with `NotAvailable`. An
-   absent required value makes a gate's decision fail with a retryable error (`503`), and a body that reads it is
+   absent required value makes a C# gate's decision fail with a retryable error (`503`; other SDKs refuse), and a body that reads it is
    refused without retry. Ask for `optional` wherever absence is a normal answer (no matching row, no host value), and
    check that host tests cover both cases.
 6. **Executable claims.** A `file` or inline-code `provide` is an opaque attachment the reference evaluator never runs; do not claim a specification proved allowed or denied through it.
