@@ -241,7 +241,7 @@ public sealed class UnseenObserverRemoval(
             }
         }
 
-        var result = await remover.Remove(eventStore, definition.Identifier, definition.EventSequenceId);
+        var result = await remover.RemoveUnseen(eventStore, definition.Identifier, definition.EventSequenceId);
         if (result.Outcome != ObserverRemovalOutcome.Removed)
         {
             return false;

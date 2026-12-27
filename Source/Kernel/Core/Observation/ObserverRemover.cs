@@ -74,6 +74,10 @@ public class ObserverRemover(
         return ObserverRemovalResult.Removed;
     }
 
+    /// <inheritdoc/>
+    public Task<ObserverRemovalResult> RemoveUnseen(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId) =>
+        Remove(eventStore, observerId, eventSequenceId);
+
     async Task<bool> HasStateInAnyNamespace(EventStoreName eventStore, ObserverId observerId, IEnumerable<EventStoreNamespaceName> namespaces)
     {
         foreach (var @namespace in namespaces)

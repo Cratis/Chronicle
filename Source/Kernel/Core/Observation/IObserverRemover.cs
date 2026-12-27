@@ -24,4 +24,13 @@ public interface IObserverRemover
     /// ever reaches an observer no client is reporting.
     /// </remarks>
     Task<ObserverRemovalResult> Remove(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId);
+
+    /// <summary>
+    /// Remove observer records for an unseen observer without removing a reducer definition.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the observer belongs to.</param>
+    /// <param name="observerId">The <see cref="ObserverId"/> of the observer to remove.</param>
+    /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> the observer observes.</param>
+    /// <returns>An <see cref="ObserverRemovalResult"/> describing what happened.</returns>
+    Task<ObserverRemovalResult> RemoveUnseen(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId);
 }
