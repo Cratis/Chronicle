@@ -142,10 +142,15 @@ _TOP_LEVEL_TYPE_RE = re.compile(
     r"^(?:public |internal |sealed |abstract |static |partial )*(?:class|record)\s+([A-Za-z_]\w*)",
     re.MULTILINE,
 )
-# Every test attribute, counted or not, with its arguments up to the end of the line: [Fact], [Theory], [OldKernelFact], [Fact(Skip = "...")].
-_TEST_ATTRIBUTE_RE = re.compile(r"^\s*\[(?:\w+\.)*\w*(?:Fact|Theory)(?:Attribute)?\b(.*)$", re.MULTILINE)
+# Every test attribute, counted or not, with its arguments up to the closing bracket, also over several lines:
+# [Fact], [Theory], [OldKernelFact], [Fact(Skip = "...")].
+# This is not a C# parser. A class goes unnoticed when it only inherits its facts, when it is a second top-level class with
+# another name in the file, or when [InlineData(1), Theory] share one bracket. A test attribute in a block comment counts as
+# a test, which fails the run instead of hiding a class.
+_TEST_ATTRIBUTE_RE = re.compile(
+    r'^\s*\[(?:\w+\.)*\w*(?:Fact|Theory)(?:Attribute)?\b((?:"(?:\\.|[^"\\\n])*"|[^"\]])*)\]', re.MULTILINE)
 # A skip with a condition still runs somewhere, so only a plain Skip is always skipped.
-_SKIPPED_RE = re.compile(r"^(?!.*\bSkip(?:Unless|When)\s*=).*\bSkip\s*=")
+_SKIPPED_RE = re.compile(r"^(?!.*\bSkip(?:Unless|When)\s*=).*\bSkip\s*=", re.DOTALL)
 
 
 def _read(path):

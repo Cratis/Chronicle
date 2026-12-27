@@ -129,18 +129,22 @@ class for_classes_no_job_would_run(unittest.TestCase):
     """A class that matches no filter never runs, and a green run does not show it."""
 
     @staticmethod
-    def _check(attribute):
+    def _write_classes(root, namespace, attribute):
+        os.makedirs(os.path.join(root, namespace))
+        for name, test in (("counted", "[Fact]"), ("other", attribute)):
+            with open(os.path.join(root, namespace, f"{name}.cs"), "w", encoding="utf-8") as file:
+                file.write(f"namespace Specs.{namespace};\n\npublic class {name}\n{{\n    {test}\n    public void should_run() {{ }}\n}}\n")
+
+    def _check(self, attribute):
         with tempfile.TemporaryDirectory() as root:
-            os.mkdir(os.path.join(root, "for_Things"))
-            for name, test in (("counted", "[Fact]"), ("other", attribute)):
-                with open(os.path.join(root, "for_Things", f"{name}.cs"), "w", encoding="utf-8") as file:
-                    file.write(f"namespace Specs.for_Things;\n\npublic class {name}\n{{\n    {test}\n    public void should_run() {{ }}\n}}\n")
+            self._write_classes(root, "for_Things", attribute)
             # What a sharded namespace gets: only the class with a counted fact.
             return matrix.check_nothing_is_left_out({"for_Things": [("1of1", "FullyQualifiedName~Specs.for_Things.counted.")]}, root)
 
     def test_a_class_that_is_not_counted_fails_the_run_by_name(self):
         for attribute in ("[Theory]", "[OldKernelFact]", '[Fact(DisplayName = "Named")]',
-                          '[Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB.")]'):
+                          '[Fact(SkipUnless = nameof(UsesMongoDB), Skip = "Requires MongoDB.")]',
+                          '[Fact(Skip = "Requires [MongoDB].",\n        SkipUnless = nameof(UsesMongoDB))]'):
             with self.subTest(attribute=attribute), self.assertRaisesRegex(ValueError, r"Specs\.for_Things\.other"):
                 self._check(attribute)
 
@@ -148,11 +152,12 @@ class for_classes_no_job_would_run(unittest.TestCase):
         self.assertEqual(["Specs.for_Things.other: every test is always skipped"], self._check('[Fact(Skip = "Does not work")]'))
 
     def test_the_run_lists_the_always_skipped_client_specs(self):
-        completed = subprocess.run([sys.executable, SCRIPT], cwd=REPOSITORY_ROOT, capture_output=True, text=True, check=True)
-        for namespace in ("for_Reactors", "for_Reducers"):
-            self.assertIn(
-                f"{namespace}.when_appending_event.and_not_waiting_for_observer_to_be_active: every test is always skipped",
-                completed.stderr)
+        with tempfile.TemporaryDirectory() as root:
+            # A sharded namespace, since a plain namespace filter also selects its skipped classes.
+            self._write_classes(os.path.join(root, matrix.CLIENT_ROOT), "for_Reactors", '[Fact(Skip = "Does not work")]')
+            completed = subprocess.run(
+                [sys.executable, SCRIPT, "--namespaces", "for_Reactors"], cwd=root, capture_output=True, text=True, check=True)
+        self.assertIn("Not in the matrix: Specs.for_Reactors.other: every test is always skipped", completed.stderr)
 
 
 class for_generating_the_matrix(unittest.TestCase):
