@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Storage.Sinks.for_Sinks.when_settling_a_replacement;
 

@@ -26,7 +26,7 @@ public class and_a_new_property_would_be_stored_in_another_form(MongoDBFixture f
         var replacement = await Sinks.GetFor(Definition(Changed));
 
         // The write may be refused by throwing or be reported as a failed partition.
-        var failures = new List<FailedPartition>();
+        List<FailedPartition> failures = [];
         try
         {
             failures.AddRange(await Set(replacement, "thing", "reference", "4f8b1a52-3c5e-4a8f-9d2b-6a1c0e7f9b31"));
