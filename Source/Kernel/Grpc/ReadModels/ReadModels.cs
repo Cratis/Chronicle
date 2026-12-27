@@ -201,7 +201,10 @@ internal sealed class ReadModels(
             {
                 { (ReadModelGeneration)request.ReadModel.Type.Generation, schema }
             },
-            indexes);
+            indexes)
+        {
+            TimesOfDay = existingDefinition.TimesOfDay
+        };
 
         await readModelsManager.UpdateDefinition(updatedDefinition);
     }

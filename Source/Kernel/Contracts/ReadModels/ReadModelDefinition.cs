@@ -70,4 +70,10 @@ public class ReadModelDefinition
     /// </summary>
     [ProtoMember(10)]
     public ReadModelSource Source { get; set; }
+
+    /// <summary>
+    /// Gets or sets how the read model stores times of day.
+    /// </summary>
+    [ProtoMember(11)]
+    public TimeOfDayFormat TimesOfDay { get; set; }
 }

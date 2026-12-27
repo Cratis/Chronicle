@@ -757,9 +757,16 @@ internal sealed class Projections(
     async Task SaveReadModelDefinition(EventStoreName eventStore, ReadModelDefinition definition)
     {
         var manager = grainFactory.GetReadModelsManager(eventStore);
-        var existing = await manager.GetDefinitions();
-        if (existing.Any(_ => _.Identifier == definition.Identifier))
+        var definitions = await manager.GetDefinitions();
+        var existing = definitions.FirstOrDefault(_ => _.Identifier == definition.Identifier);
+        if (existing is not null)
         {
+            // A different sink type may not support the format used by the previous sink.
+            if (string.Equals(existing.Sink.Type.Value, definition.Sink.Type.Value, StringComparison.OrdinalIgnoreCase))
+            {
+                definition = definition with { TimesOfDay = existing.TimesOfDay };
+            }
+
             await manager.UpdateDefinition(definition);
         }
         else

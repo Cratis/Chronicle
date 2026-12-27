@@ -40,7 +40,8 @@ internal static class ReadModelDefinitionConverters
             ObserverType = (Contracts.ReadModels.ReadModelObserverType)(int)definition.ObserverType,
             ObserverIdentifier = definition.ObserverIdentifier,
             Owner = (Contracts.ReadModels.ReadModelOwner)(int)definition.Owner,
-            Source = (Contracts.ReadModels.ReadModelSource)(int)definition.Source
+            Source = (Contracts.ReadModels.ReadModelSource)(int)definition.Source,
+            TimesOfDay = (Contracts.ReadModels.TimeOfDayFormat)(int)definition.TimesOfDay
         };
     }
 
@@ -71,6 +72,9 @@ internal static class ReadModelDefinitionConverters
             {
                 { (ReadModelGeneration)contract.Type.Generation, schema }
             },
-            indexes);
+            indexes)
+        {
+            TimesOfDay = (TimeOfDayFormat)(int)contract.TimesOfDay
+        };
     }
 }
