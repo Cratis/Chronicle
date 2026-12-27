@@ -85,7 +85,7 @@ public partial class ReducerObserverSubscriber
 
             var contexts = toReduce.Select(_ => new ReducerContext(_.Events, _.Partition)).ToArray();
             var outcome = await _pipeline.ReducePage(contexts, CreatePageReducerDelegate(connectedClient, context), await IsWatched());
-            var reduced = await Settle(toReduce, outcome);
+            var reduced = await Settle(toReduce, batches, outcome);
             foreach (var batch in batches.Where(_ => !settled.ContainsKey(_.Partition)))
             {
                 var folded = toReduce.First(_ => Equals(_.Partition, batch.Partition)).Events;
@@ -155,10 +155,11 @@ public partial class ReducerObserverSubscriber
     /// its stored state, exactly as on its own. A partition whose write failed fails alone, and failed writes a bulk window the page
     /// joined reported for partitions outside the page are recorded so they are retried.
     /// </remarks>
-    /// <param name="batches">The partition batches of the page.</param>
+    /// <param name="batches">The partition batches reduced on the page.</param>
+    /// <param name="originalBatches">The original partition batches delivered on the page.</param>
     /// <param name="outcome">The <see cref="ReducerPageOutcome"/> of the page.</param>
     /// <returns>The <see cref="ObserverPageResult"/> with one result per partition.</returns>
-    async Task<ObserverPageResult> Settle(IReadOnlyList<ObserverPartitionBatch> batches, ReducerPageOutcome outcome)
+    async Task<ObserverPageResult> Settle(IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyList<ObserverPartitionBatch> originalBatches, ReducerPageOutcome outcome)
     {
         bool InPage(Key key) => batches.Any(batch => Equals(batch.Partition.Value, key.Value));
         await RecordFailedPartitions([.. outcome.FailedPartitions.Where(failure => !InPage(failure.EventSourceId))]);
@@ -175,7 +176,9 @@ public partial class ReducerObserverSubscriber
             };
 
             var firstFailure = writeFailures.MinBy(failure => failure.EventSequenceNumber.Value);
-            results[batch.Partition] = WithSinkFailurePosition(result, batch.Partition, firstFailure);
+            results[batch.Partition] = firstFailure is null
+                ? result
+                : WithSinkFailurePosition(result, batch.Partition, originalBatches.First(original => Equals(original.Partition, batch.Partition)).Events, firstFailure);
 
             if (results[batch.Partition].State == ObserverSubscriberState.Ok && outcome.Notifications.TryGetValue(batch.Partition, out var notification))
             {

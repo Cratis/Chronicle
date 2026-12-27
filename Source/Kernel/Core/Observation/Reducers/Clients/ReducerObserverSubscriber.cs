@@ -263,7 +263,7 @@ public partial class ReducerObserverSubscriber(
         }
         catch (ReducerSinkWriteFailed failed)
         {
-            return await RecordSinkWriteFailures(partition, failed, tcs.Task);
+            return await RecordSinkWriteFailures(partition, batch, failed, tcs.Task);
         }
     }
 
@@ -350,10 +350,11 @@ public partial class ReducerObserverSubscriber(
     /// retried; this partition fails only when its own write is among them, otherwise its result stands.
     /// </remarks>
     /// <param name="partition">The partition being reduced.</param>
+    /// <param name="batch">The original batch delivered for the partition.</param>
     /// <param name="failed">The <see cref="ReducerSinkWriteFailed"/> carrying the failures.</param>
     /// <param name="result">The result the client reported for this partition.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> to report to the observer.</returns>
-    async Task<ObserverSubscriberResult> RecordSinkWriteFailures(Key partition, ReducerSinkWriteFailed failed, Task<ObserverSubscriberResult> result)
+    async Task<ObserverSubscriberResult> RecordSinkWriteFailures(Key partition, IReadOnlyList<AppendedEvent> batch, ReducerSinkWriteFailed failed, Task<ObserverSubscriberResult> result)
     {
         bool IsOwnFailure(Storage.Sinks.FailedPartition failure) => Equals(failure.EventSourceId.Value, partition.Value);
         await RecordFailedPartitions([.. failed.FailedPartitions.Where(failure => !IsOwnFailure(failure))]);
@@ -364,11 +365,21 @@ public partial class ReducerObserverSubscriber(
             return await result;
         }
 
-        return WithSinkFailurePosition(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, failed.Message), partition, ownFailure);
+        return WithSinkFailurePosition(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, failed.Message), partition, batch, ownFailure);
     }
 
-    static ObserverSubscriberResult WithSinkFailurePosition(ObserverSubscriberResult result, Key partition, Storage.Sinks.FailedPartition? failure) =>
-        failure is null ? result : result with { FailedPartition = partition, FailedAt = failure.EventSequenceNumber };
+    static ObserverSubscriberResult WithSinkFailurePosition(
+        ObserverSubscriberResult result, Key partition, IReadOnlyList<AppendedEvent> batch, Storage.Sinks.FailedPartition? failure)
+    {
+        if (failure is null)
+        {
+            return result;
+        }
+
+        // No event in the failed delivery is marked handled, so retry from its start or an earlier failure.
+        var first = batch.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        return result with { FailedPartition = partition, FailedAt = Math.Min(first.Value, failure.EventSequenceNumber.Value) };
+    }
 
     /// <summary>
     /// Records partitions outside the delivery whose writes a shared bulk flush reported as failed, so they are retried.
