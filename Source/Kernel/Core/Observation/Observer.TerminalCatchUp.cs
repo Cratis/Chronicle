@@ -48,8 +48,9 @@ public partial class Observer
     /// <summary>
     /// Applies a terminal job's unprocessed conclusion before the routing turn can release its holds or choose a cursor.
     /// </summary>
-    /// <returns>Whether it is safe to continue routing.</returns>
-    internal async Task<bool> RecoverTerminalCatchUp()
+    /// <param name="beforeReplacement">Whether a still-running named job must prevent a replacement from being granted.</param>
+    /// <returns>Whether it is safe to continue routing or grant the replacement.</returns>
+    internal async Task<bool> RecoverTerminalCatchUp(bool beforeReplacement = false)
     {
         if (_shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp, Job: { } jobId } claim || jobId == JobId.NotSet || IsObserverReplaying()) return true;
         var subscription = _subscription;
@@ -78,7 +79,9 @@ public partial class Observer
 
             _terminalCatchUpFence = null;
             QueueUnownedHeldBackDeliveries();
-            return true;
+            // An earlier outstanding-jobs listing can miss a job whose own row still says it is active.
+            // Keep its claim even if the job becomes terminal just after this read.
+            return !beforeReplacement || job?.Status is not (JobStatus.PreparingJob or JobStatus.PreparingSteps or JobStatus.StartingSteps or JobStatus.Running);
         }
         catch (Exception ex)
         {

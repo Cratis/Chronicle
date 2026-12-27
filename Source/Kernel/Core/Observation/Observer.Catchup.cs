@@ -1020,7 +1020,7 @@ public partial class Observer
                 await AbandonCatchUpSkipRound(_catchUpSkipRound);
                 // The job may have become terminal while the outstanding-jobs lookup was in flight.
                 // Check again at the replacement boundary, before overwriting its durable claim.
-                if (!await RecoverTerminalCatchUp() || IsBackingOffIncompleteCatchUp)
+                if (!await RecoverTerminalCatchUp(beforeReplacement: true) || IsBackingOffIncompleteCatchUp)
                 {
                     mayStart = false;
                     return request;
