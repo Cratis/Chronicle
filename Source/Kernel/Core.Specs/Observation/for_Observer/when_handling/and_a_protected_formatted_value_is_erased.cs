@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Observation.Webhooks;
@@ -29,18 +30,23 @@ public class and_a_protected_formatted_value_is_erased : given.an_observer_with_
     [InlineData(typeof(IReactorObserverSubscriber))]
     [InlineData(typeof(IWebhookObserverSubscriber))]
     [InlineData(typeof(IProjectionObserverSubscriber))]
+    [InlineData(typeof(IEventStoreSubscriptionObserverSubscriber))]
     async Task should_only_change_external_delivery(Type subscriberType)
     {
         var reactor = Substitute.For<IReactorObserverSubscriber>();
         var reducer = Substitute.For<IReducerObserverSubscriber>();
         var webhook = Substitute.For<IWebhookObserverSubscriber>();
         var projection = Substitute.For<IProjectionObserverSubscriber>();
+        var subscriptionForwarder = Substitute.For<IEventStoreSubscriptionObserverSubscriber>();
+        _silo.AddProbe<IEventStoreSubscriptionObserverSubscriber>(_ => subscriptionForwarder);
         _silo.AddProbe<IReactorObserverSubscriber>(_ => reactor);
         _silo.AddProbe<IReducerObserverSubscriber>(_ => reducer);
         _silo.AddProbe<IWebhookObserverSubscriber>(_ => webhook);
         _silo.AddProbe<IProjectionObserverSubscriber>(_ => projection);
-        var subscriber = subscriberType == typeof(IReactorObserverSubscriber) ? (IObserverSubscriber)reactor :
-            subscriberType == typeof(IReducerObserverSubscriber) ? reducer : subscriberType == typeof(IWebhookObserverSubscriber) ? webhook : projection;
+        IObserverSubscriber subscriber = subscriberType == typeof(IReactorObserverSubscriber) ? reactor :
+            subscriberType == typeof(IReducerObserverSubscriber) ? reducer :
+            subscriberType == typeof(IWebhookObserverSubscriber) ? webhook :
+            subscriberType == typeof(IProjectionObserverSubscriber) ? projection : subscriptionForwarder;
         _subscriber = subscriber;
         AppendedEvent? delivered = null;
         ObserverSubscriberResult Receive(IEnumerable<AppendedEvent> events)
@@ -67,10 +73,10 @@ public class and_a_protected_formatted_value_is_erased : given.an_observer_with_
         var payload = subscriberType == typeof(IWebhookObserverSubscriber)
             ? JsonSerializer.SerializeToElement(new WebhookEvents("partition", [delivered!]), options).GetProperty("events")[0].GetProperty("content")
             : JsonSerializer.SerializeToElement(delivered!.Content, options);
-        if (subscriberType == typeof(IProjectionObserverSubscriber))
+        if (subscriberType == typeof(IProjectionObserverSubscriber) || subscriberType == typeof(IEventStoreSubscriptionObserverSubscriber))
         {
             payload.GetProperty("id").GetString().ShouldEqual(string.Empty);
-            payload.GetProperty("id").GetString().ShouldNotEqual(Guid.Empty.ToString());
+            payload.GetProperty("date").GetString().ShouldEqual(string.Empty);
         }
         else
         {
