@@ -339,6 +339,9 @@ public class an_observer : Specification
             Status = JobStatus.Running
         }));
 
+        _jobStorage.Read<JobStateWithLastHandledEvent>(Arg.Any<JobId>()).Returns(call =>
+            Catch<JobStateWithLastHandledEvent, Cratis.Choreography.Storage.Jobs.JobError>.Success(new() { Id = call.Arg<JobId>() }));
+
         // By default the namespace has no outstanding jobs. It is a separate stub from the jobs manager's lookup, which some
         // specs block, and it reports success: a failed listing is distinguishable from an empty one.
         _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult(Catch<IImmutableList<JobState>>.Success(ImmutableList<JobState>.Empty)));

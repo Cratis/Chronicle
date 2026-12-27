@@ -62,12 +62,17 @@ public partial class Observer
     /// Counts the preparations begun, so that a check spanning an await can tell whether it still looks at the same one.
     /// </summary>
     int _catchUpPreparations;
+    bool _restartingIncompleteCatchUp;
+
+    internal bool IsBackingOffIncompleteCatchUp => _restartingIncompleteCatchUp && IsBackingOffCatchUp;
 
     bool IsBackingOffCatchUp => _catchUpBackoffUntil != default && DateTimeOffset.UtcNow < _catchUpBackoffUntil;
 
     /// <inheritdoc/>
     public async Task CatchUp()
     {
+        if (IsBackingOffIncompleteCatchUp) return;
+        _restartingIncompleteCatchUp = false;
         _catchUpsInFlight++;
         try
         {
@@ -506,11 +511,47 @@ public partial class Observer
         var skipRound = _catchUpSkipRound;
         var registrationVersion = _catchUpRegistrationVersion;
         var releasable = await PartitionHoldsReleasableAfterCatchUp();
-        var keepsClaimedHolds = !_claimsTrusted || _shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverCatchUp };
+        var claim = _shadowClaims.ObserverWide;
+        var keepsClaimedHolds = !_claimsTrusted || claim is { Holder: ClaimHolderKind.ObserverCatchUp };
+
+        JobStateWithLastHandledEvent? job = null;
+        if (!lastScannedEventSequenceNumber.IsActualValue && jobId != JobId.NotSet)
+        {
+            if (CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
+
+            var fallback = skipRound?.From ?? claim?.ResumePosition ?? _preparingCatchUpFrom ?? EventSequenceNumber.First;
+            try
+            {
+                job = await ReadConcludingCatchUpJob(jobId);
+            }
+            catch (Exception) when (!CatchUpConclusionSuperseded(jobId, registrationVersion) && claim == _shadowClaims.ObserverWide)
+            {
+                // Keep the range readable if the job fails and the watchdog starts another walk instead of retrying this conclusion.
+                if (fallback.IsActualValue && fallback < State.NextEventSequenceNumber)
+                {
+                    RewindCursorTo(fallback);
+                    await WriteStateAsync();
+                }
+                throw;
+            }
+            if (CatchUpConclusionSuperseded(jobId, registrationVersion) || claim != _shadowClaims.ObserverWide) return null;
+
+            var request = job?.Request as CatchUpObserverRequest;
+            if (IgnoresStaleRelease(ClaimHolderKind.ObserverCatchUp, null, request?.OwnershipEpoch, jobId)) return null;
+            if (job is null || job.IncompletePartitionsOverflowed)
+            {
+                if (job is null) logger.CatchUpConclusionJobNotFound(jobId, _observerKey);
+                var from = request?.FromEventSequenceNumber ?? fallback;
+                // Rewind before releasing the claim (which persists state). A crash after release must leave the range to the next walk.
+                if (from.IsActualValue) RewindCursorTo(from);
+                _walkingEveryPartition = true;
+            }
+        }
 
         // A job whose claim has passed to a newer catch-up concluded nothing the newer one owns: its holds, cursor,
         // preparation and routing all belong to the newer job, which reports back on its own.
         if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
+        if (!lastScannedEventSequenceNumber.IsActualValue && jobId != JobId.NotSet && CatchUpConclusionSuperseded(jobId, registrationVersion)) return null;
 
         // A job can disappear from the listing without settling its partition. Its claim keeps the hold even
         // if routing has not seen the loss yet. The wide job may only release its own registrations. Without a claim
@@ -526,6 +567,25 @@ public partial class Observer
         var madeProgress = CatchUpMadeProgress(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         State.CatchingUpPartitions.ExceptWith(releasable);
         _partitionHoldsVersion++;
+
+        if (!lastScannedEventSequenceNumber.IsActualValue && jobId != JobId.NotSet)
+        {
+            if (job is null || job.IncompletePartitionsOverflowed)
+            {
+                await RestartIncompleteCatchUp();
+                return null;
+            }
+
+            if (job.IncompletePartitions is { Count: > 0 } incomplete)
+            {
+                var from = (job.Request as CatchUpObserverRequest)?.FromEventSequenceNumber ?? incomplete.Min(partition => partition.StartEventSequenceNumber);
+                skipRound = AddIncompleteCatchUpPartitions(jobId, from, incomplete);
+            }
+            else if (job.IncompletePartitions is null)
+            {
+                logger.CatchUpConclusionHasNoIncompletePartitions(jobId, _observerKey);
+            }
+        }
 
         // A stale report changes nothing the newer catch-up owns. Only a catch-up whose every step completed reports a scanned
         // position; otherwise a step may have stopped before events that another step passed.
@@ -556,6 +616,39 @@ public partial class Observer
 
         LogCatchUpConclusion(jobId, previousCursor, lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         return madeProgress;
+    }
+
+    async Task<JobStateWithLastHandledEvent?> ReadConcludingCatchUpJob(JobId jobId)
+    {
+        var read = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.Read<JobStateWithLastHandledEvent>(jobId);
+        if (read.TryGetError(out var error) && error == Cratis.Choreography.Storage.Jobs.JobError.NotFound) return null;
+        read.RethrowError();
+        if (read.TryGetResult(out var job)) return job;
+        throw new InvalidOperationException($"Could not read catch-up job {jobId} for observer {_observerKey}: {error}.");
+    }
+
+    bool CatchUpConclusionSuperseded(JobId jobId, int registrationVersion) =>
+        IsCatchUpEnded() || IsObserverReplaying() || registrationVersion != _catchUpRegistrationVersion ||
+        (_registeredCatchUpJob != JobId.NotSet && _registeredCatchUpJob != jobId) ||
+        IgnoresStaleRelease(ClaimHolderKind.ObserverCatchUp, null, null, jobId);
+
+    async Task RestartIncompleteCatchUp()
+    {
+        ClearCatchUpSkips();
+        _preparingCatchUpFrom = null;
+        _preparingCatchUpHandedOver = true;
+        _isPreparingCatchup = false;
+        NotePreparationEnded();
+        _registeredCatchUpJob = JobId.NotSet;
+        _walkingEveryPartition = true;
+        _catchUpWalkConcluded = true;
+        QueueRecoveriesReleasedByCatchUp();
+
+        _restartingIncompleteCatchUp = true;
+        var delay = RecordCatchUpRestartBackoff();
+        ScheduleDeferredCatchUpRetry(delay);
+        await WriteStateAsync();
+        await TransitionTo<Observing>();
     }
 
     /// <summary>
@@ -668,17 +761,23 @@ public partial class Observer
             return true;
         }
 
-        _zeroWorkCatchUps++;
-        logger.CatchUpProducedNoWork(_zeroWorkCatchUps);
-        if (_zeroWorkCatchUps < MinimumZeroWorkLapsBeforeBackingOff)
+        if (_zeroWorkCatchUps + 1 < MinimumZeroWorkLapsBeforeBackingOff)
         {
+            logger.CatchUpProducedNoWork(++_zeroWorkCatchUps);
             return false;
         }
 
-        var exponent = Math.Min(_zeroWorkCatchUps - MinimumZeroWorkLapsBeforeBackingOff, 10);
+        RecordCatchUpRestartBackoff();
+        return true;
+    }
+
+    TimeSpan RecordCatchUpRestartBackoff()
+    {
+        logger.CatchUpProducedNoWork(++_zeroWorkCatchUps);
+        var exponent = Math.Clamp(_zeroWorkCatchUps - MinimumZeroWorkLapsBeforeBackingOff, 0, 10);
         var backoff = TimeSpan.FromTicks(Math.Min(_catchUpBackoffBase.Ticks << exponent, _catchUpBackoffCap.Ticks));
         _catchUpBackoffUntil = DateTimeOffset.UtcNow + backoff;
-        return true;
+        return backoff;
     }
 
     void CancelShortCatchUpRetry()

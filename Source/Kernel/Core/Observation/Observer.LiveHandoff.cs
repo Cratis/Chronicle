@@ -58,7 +58,7 @@ public partial class Observer
     /// <param name="concludingHandovers">The catch-up handovers the concluding callback itself still holds.</param>
     /// <returns>True when no other recovery or catch-up owns the observer.</returns>
     bool HasNoConflictingRecovery(int concludingHandovers) =>
-        !_stateTransitionInProgress && !_isFastForwarding && !_resumingFromDormancy &&
+        !_stateTransitionInProgress && !_isFastForwarding && !_resumingFromDormancy && !IsBackingOffIncompleteCatchUp &&
         !_isPreparingCatchup && (!_walkingEveryPartition || _catchUpWalkConcluded) && _pendingCatchUpAcquisition is null &&
         _catchUpHandoversInFlight == concludingHandovers && _registeredCatchUpJob == JobId.NotSet && HasNoClaims &&
         _recoveriesInProgress == 0 && !_retryRecoveryAfterQuarantine && _pendingPartitionReplays.Count == 0;

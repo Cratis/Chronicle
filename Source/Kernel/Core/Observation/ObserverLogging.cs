@@ -297,6 +297,12 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Observer {ObserverKey} activation {ActivationId} applied catch-up job {JobId}: cursor {PreviousCursor} -> {NextCursor}, last handled {LastHandled}, last scanned {LastScanned}")]
     internal static partial void CatchUpCursorApplied(this ILogger<Observer> logger, ObserverKey observerKey, ActivationId? activationId, JobId jobId, EventSequenceNumber previousCursor, EventSequenceNumber nextCursor, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned);
 
+    [LoggerMessage(LogLevel.Warning, "Catch-up job {JobId} for observer {ObserverKey} was not found at conclusion; catch-up will restart")]
+    internal static partial void CatchUpConclusionJobNotFound(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey);
+
+    [LoggerMessage(LogLevel.Warning, "Catch-up job {JobId} for observer {ObserverKey} did not record its incomplete partitions")]
+    internal static partial void CatchUpConclusionHasNoIncompletePartitions(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey);
+
     [LoggerMessage(LogLevel.Warning, "No catch-up job took ownership of the preparation - clearing it rather than waiting for a job that will never report")]
     internal static partial void NoCatchUpJobTookOwnership(this ILogger logger);
 

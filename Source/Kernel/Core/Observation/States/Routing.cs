@@ -267,7 +267,7 @@ public class Routing(
         // pass the events appended while it was dormant, and it must not start a catch-up job for them: it takes the queue
         // subscription by entering Observing and then reads from its cursor to the tail itself, falling back to this routing
         // (without the flag) when that is not clean.
-        if (StateMachine is Observer observer && (observer.IsResumingFromDormancy || await observer.HasOutstandingCatchUpWalk()))
+        if (StateMachine is Observer observer && (observer.IsResumingFromDormancy || observer.IsBackingOffIncompleteCatchUp || await observer.HasOutstandingCatchUpWalk()))
         {
             await StateMachine.TransitionTo<Observing>();
             return state;

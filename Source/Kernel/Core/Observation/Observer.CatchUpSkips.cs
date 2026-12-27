@@ -1,10 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
@@ -12,6 +14,7 @@ namespace Cratis.Chronicle.Observation;
 public partial class Observer
 {
     CatchUpSkipRound? _catchUpSkipRound;
+    JobId? _lastSettledIncompleteCatchUp;
 
     enum PartitionCatchUpStart
     {
@@ -26,7 +29,7 @@ public partial class Observer
     /// </summary>
     internal void ClearCatchUpSkips() => _catchUpSkipRound = null;
 
-    static EventSequenceNumber FirstUnsettledEvent(CatchUpSkipRound round, CatchUpSkip skip) => skip.Reach?.Next() ?? round.From;
+    static EventSequenceNumber FirstUnsettledEvent(CatchUpSkipRound round, CatchUpSkip skip) => skip.Reach?.Next() ?? skip.Start ?? round.From;
 
     CatchUpSkipRound BeginRecordingCatchUpSkips(EventSequenceNumber from)
     {
@@ -66,6 +69,31 @@ public partial class Observer
         }
     }
 
+    void RememberCatchUpSkipOwner(Key partition)
+    {
+        if (_catchUpSkipRound is { Concluding: false } round) round.Skips.TryAdd(partition, default);
+    }
+
+    CatchUpSkipRound? AddIncompleteCatchUpPartitions(JobId job, EventSequenceNumber from, IList<IncompletePartition> partitions)
+    {
+        if (_lastSettledIncompleteCatchUp == job) return _catchUpSkipRound;
+        var round = _catchUpSkipRound ??= new(from);
+        if (round.IncompleteJob == job) return round;
+        round.IncompleteJob = job;
+        foreach (var partition in partitions)
+        {
+            var key = partition.Partition;
+            if (CatchUpSkipHasOwner(key, releasedOwnClaim: false) || _shadowClaims.ClaimFor(key) is not null) continue;
+            var alreadyInRound = round.Skips.TryGetValue(key, out var skip);
+            var handled = partition.LastHandledEventSequenceNumber;
+            var reach = handled.IsActualValue && (skip.Reach is null || handled > skip.Reach) ? handled : skip.Reach;
+            var start = alreadyInRound && skip.HandedOut ? skip.Start ?? round.From : partition.StartEventSequenceNumber;
+            round.Skips[key] = new(reach, HandedOut: true, start.IsActualValue ? start : null);
+        }
+
+        return round;
+    }
+
     void RecordCatchUpSkipReach(Key partition, EventSequenceNumber reach)
     {
         if (reach.IsActualValue && _catchUpSkipRound is { } round &&
@@ -95,14 +123,20 @@ public partial class Observer
     async Task SettleCatchUpSkips(CatchUpSkipRound round, EventSequenceNumber? through)
     {
         round.Concluding = true;
+        var remainingStarts = round.Skips.Count == 0 ? 0 : (await configurationProvider.GetFor(_observerKeyText)).MaxConcurrentPartitions;
+        Func<bool> takeStartSlot = () => remainingStarts-- > 0;
         foreach (var partition in round.Skips.Keys.ToArray())
         {
             if (!ReferenceEquals(round, _catchUpSkipRound)) return;
-            await SettleCatchUpSkip(round, partition, through);
+            await SettleCatchUpSkip(round, partition, through, takeStartSlot);
             round.Skips.Remove(partition);
         }
 
-        if (ReferenceEquals(round, _catchUpSkipRound)) ClearCatchUpSkips();
+        if (ReferenceEquals(round, _catchUpSkipRound))
+        {
+            if (round.IncompleteJob is { } job) _lastSettledIncompleteCatchUp = job;
+            ClearCatchUpSkips();
+        }
     }
 
     EventSequenceNumber PendingCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber? through, bool releasedOwnClaim = false)
@@ -132,7 +166,7 @@ public partial class Observer
         (through is { IsActualValue: true } end && position <= end) ||
         (State.NextEventSequenceNumber.IsActualValue && position < State.NextEventSequenceNumber);
 
-    async Task SettleCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber? through)
+    async Task SettleCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber? through, Func<bool> takeStartSlot)
     {
         while (PendingCatchUpSkip(round, partition, through) is { IsActualValue: true } from)
         {
@@ -149,20 +183,28 @@ public partial class Observer
                 if (next.TryGetResult(out var first))
                 {
                     if (!first.IsActualValue || !IsPassedByObserver(first, through)) return;
-                    starting = true;
-                    var result = await TryStartCatchupJob(partition, from, epoch =>
+                    if (!takeStartSlot())
                     {
-                        claimed = true;
-                        ownershipEpoch = epoch;
-                    });
-                    if (result is PartitionCatchUpStart.Started or PartitionCatchUpStart.OwnedByReplay) return;
+                        waitingForClient = true;
+                        messages = [];
+                    }
+                    else
+                    {
+                        starting = true;
+                        var result = await TryStartCatchupJob(partition, from, epoch =>
+                        {
+                            claimed = true;
+                            ownershipEpoch = epoch;
+                        });
+                        if (result is PartitionCatchUpStart.Started or PartitionCatchUpStart.OwnedByReplay) return;
 
-                    // Both refusal and deferral are rechecked for an owner below. Deferral alone is not
-                    // evidence that a job was refused, or that the client is missing.
-                    waitingForClient = IsWithoutClient;
-                    messages = result == PartitionCatchUpStart.Deferred
-                        ? ["Catch-up could not start yet for a partition skipped by the catch-up walk"]
-                        : ["Could not start catch-up for a partition skipped by the catch-up walk"];
+                        // Both refusal and deferral are rechecked for an owner below. Deferral alone is not
+                        // evidence that a job was refused, or that the client is missing.
+                        waitingForClient = IsWithoutClient;
+                        messages = result == PartitionCatchUpStart.Deferred
+                            ? ["Catch-up could not start yet for a partition skipped by the catch-up walk"]
+                            : ["Could not start catch-up for a partition skipped by the catch-up walk"];
+                    }
                 }
                 else
                 {
@@ -306,13 +348,15 @@ public partial class Observer
         Failures.IsFailed(partition) || State.CatchingUpPartitions.Contains(partition) || (!releasedOwnClaim && HasPartitionCatchUpClaim(partition)) ||
         State.RunningState == ObserverRunningState.Replaying || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
-    readonly record struct CatchUpSkip(EventSequenceNumber? Reach, bool HandedOut);
+    readonly record struct CatchUpSkip(EventSequenceNumber? Reach, bool HandedOut, EventSequenceNumber? Start = null);
 
     sealed class CatchUpSkipRound(EventSequenceNumber from)
     {
         public EventSequenceNumber From { get; } = from;
 
         public Dictionary<Key, CatchUpSkip> Skips { get; } = [];
+
+        public JobId? IncompleteJob { get; set; }
 
         public bool Concluding { get; set; }
 
