@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Events.Constraints;
+using Cratis.Chronicle.ProtectedValues;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.EventSequences;
@@ -185,7 +186,7 @@ public partial class EventSequence
             var (plaintext, blanked) = await content.Release(@event, cancellationToken);
             return new([], @event.Context.EventSourceId, @event.Context.EventType.Id, plaintext, @event.Context.EventSourceType, @event.Context.EventStreamType, @event.Context.EventStreamId) { BlankedPaths = blanked };
         }
-        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is not ProtectedValueKeysUnavailable)
         {
             // The source and stream dimensions remain readable even when its values do not.
             // Excluding the whole source is conservative and lets unrelated history catch up.

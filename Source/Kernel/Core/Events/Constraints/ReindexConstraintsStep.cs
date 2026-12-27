@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Events.Constraints;
@@ -176,6 +177,7 @@ public partial class ReindexConstraintsStep(
             var constraintNames = string.Join(", ", names.Select(name => name.Value));
             var started = Stopwatch.GetTimestamp();
             var completed = false;
+            var keysUnavailable = false;
             logger.ConstraintIndexRebuildStarted(jobStepKey.Scope, jobStepKey.Namespace, currentState.EventSequenceId, constraintNames, runId.Value);
             try
             {
@@ -194,11 +196,15 @@ public partial class ReindexConstraintsStep(
                 completed = true;
                 return JobStepResult.Succeeded(null);
             }
+            catch (ProtectedValueKeysUnavailable)
+            {
+                keysUnavailable = true;
+                throw;
+            }
             finally
             {
                 logger.ConstraintIndexRebuildFinished(jobStepKey.Scope, jobStepKey.Namespace, currentState.EventSequenceId, constraintNames, runId.Value, completed, Stopwatch.GetElapsedTime(started));
-                var outcome = !progress.WroteAnything ? ConstraintIndexRebuildOutcome.NothingWritten : new(true, progress.ProcessedThrough);
-                await ReportRebuilt(sequence, runId, names, outcome);
+                await HandOverRebuildProgress(sequence, runId, names, progress, keysUnavailable);
             }
         }
         catch (Exception ex)
@@ -315,6 +321,16 @@ public partial class ReindexConstraintsStep(
                 logger.SkippingDuplicateUniqueConstraintClaim(definition.Name, @event.Context.SequenceNumber, error);
             }
         }
+    }
+
+    Task HandOverRebuildProgress(IEventSequence sequence, ConstraintIndexRebuildRunId runId, ConstraintName[] names, RebuildProgress progress, bool keysUnavailable)
+    {
+        var outcome = !progress.WroteAnything ? ConstraintIndexRebuildOutcome.NothingWritten : new(true, progress.ProcessedThrough);
+        // For a key outage before any event was processed, keep refusing appends to the cleared index.
+        // The missed-handoff check will end the failed run and start catch-up with refusal still in place.
+        return keysUnavailable && outcome == ConstraintIndexRebuildOutcome.ProgressUnknown
+            ? Task.CompletedTask
+            : ReportRebuilt(sequence, runId, names, outcome);
     }
 
     async Task ReportRebuilt(IEventSequence sequence, ConstraintIndexRebuildRunId runId, ConstraintName[] names, ConstraintIndexRebuildOutcome outcome)
