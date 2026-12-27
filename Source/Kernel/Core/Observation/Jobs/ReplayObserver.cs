@@ -399,25 +399,10 @@ public partial class ReplayObserver(
         _gauge.Release();
         await EnsureReplaySupported();
         using var scope = logger.BeginJobScope(JobId, JobKey);
-        var finalized = true;
-        var release = !AllStepsCompletedSuccessfully && ReleasesAbandonedReplayAtRetainedCursor;
-        try
-        {
-            finalized = await FinalizeOrAbandon(promote: AllStepsCompletedSuccessfully);
-        }
-        catch (ReplayAbandoned exception)
-        {
-            logger.ReplayAbandonedAfterFailedFlush(exception);
-            finalized = false;
-            release = true;
-        }
-        catch (Exception exception) when (exception is not ReplayNotSupported)
-        {
-            // A refusal is not a failed finalization: it propagates, its notification already scheduled, so nothing
-            // reports the replay as completed and the observer does not advance past work that was never promoted.
-            logger.ReplayFinalizationFailed(exception);
-            finalized = false;
-        }
+
+        // A refusal propagates from here, its notification already scheduled, so nothing reports the replay as completed
+        // and the observer does not advance past work that was never promoted.
+        var ending = await EndCompletedReplay(promote: AllStepsCompletedSuccessfully);
 
         if (!AllStepsCompletedSuccessfully)
         {
@@ -431,9 +416,16 @@ public partial class ReplayObserver(
             }
         }
 
+        if (ending is ReplayEnding.Held or ReplayEnding.Replaced)
+        {
+            // Returning, not throwing: a failed job is never resumed. The observer stays in replay without a job, which its
+            // watchdog answers with a new replay, or a newer replay owns it already.
+            return;
+        }
+
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
 
-        var canResolve = finalized && AllStepsCompletedSuccessfully && State.HandledAllEvents && State.LastHandledEventSequenceNumber.IsActualValue;
+        var canResolve = ending == ReplayEnding.Finalized && AllStepsCompletedSuccessfully && State.HandledAllEvents && State.LastHandledEventSequenceNumber.IsActualValue;
         Dictionary<Key, EventSequenceNumber> coveredPartitions = [];
         EventType[] eventTypes = [];
         if (canResolve)
@@ -461,7 +453,7 @@ public partial class ReplayObserver(
 
         // Do not await from job.Start's turn: Replay() on the observer may still be waiting on us.
         // The notification is kept and retried rather than dropped, so a failed one is not silently lost.
-        CompletionNotification = release
+        CompletionNotification = ending == ReplayEnding.Abandoned
             ? NotifyObserverOfRefusal(observer, Request)
             : NotifyObserverOfCompletion(observer, canResolve, coveredPartitions, eventTypes, State.LastHandledEventSequenceNumber);
     }

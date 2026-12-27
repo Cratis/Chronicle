@@ -58,6 +58,15 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Error, "Could not finalize observer replay; failed partitions will remain unresolved")]
     internal static partial void ReplayFinalizationFailed(this ILogger<ReplayObserver> logger, Exception exception);
 
+    [LoggerMessage(LogLevel.Error, "Chronicle could not confirm that the replayed read model for observer '{ObserverId}' was put in place. The observer continues from its position before the replay, so events can be handled twice")]
+    internal static partial void ReplayNotPromoted(this ILogger<ReplayObserver> logger, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Error, "Could not end the replay of observer '{ObserverId}' on every silo. The observer is kept replaying and handles no events until a new replay ends; its watchdog starts one")]
+    internal static partial void UnfinishedReplayKeptReplaying(this ILogger<ReplayObserver> logger, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not recommend a new replay of observer '{ObserverId}'")]
+    internal static partial void CouldNotRecommendReplay(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
+
     [LoggerMessage(LogLevel.Error, "Could not notify observer that replay completed; replay or recovery must be retried")]
     internal static partial void ReplayCompletionNotificationFailed(this ILogger<ReplayObserver> logger, Exception exception);
 
