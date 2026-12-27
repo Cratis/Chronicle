@@ -378,7 +378,6 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
         context.SinkEvent is { } sinkEvent
             ? failures.FirstOrDefault(failure => Equals(failure.EventSourceId.Value, sinkEvent.Partition.Value))
             : FailureOfOwnPartition(failures, changeset, key);
-    }
 
     async Task ResolveSavedFutures(IEnumerable<PendingFutureSave> pendingSaves)
     {

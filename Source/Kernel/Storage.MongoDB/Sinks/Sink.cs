@@ -2482,7 +2482,8 @@ public partial class Sink(
                     logger.ShutdownBulkWriteOutcomeUnknown((batch.Collection ?? Collection).CollectionNamespace.CollectionName, readModel.Identifier, outcome.Error.GetType().Name, outcome.Failures.Length);
                 }
 
-                if (kept.Count == 0) _unreportedBulkOutcomes.Remove(batch);
+                // An event that ends takes its own failures only. The end of a replay still has to see the error of the batch.
+                if (kept.Count == 0 && (ending is null || outcome.Error is null)) _unreportedBulkOutcomes.Remove(batch);
                 else _unreportedBulkOutcomes[batch] = outcome with { Failures = [.. kept] };
             }
 
@@ -2756,7 +2757,6 @@ public partial class Sink(
             }
         }
     }
-
 
     /// <summary>
     /// Logs every error a bulk write reported and describes them so they can travel with the failed partitions.

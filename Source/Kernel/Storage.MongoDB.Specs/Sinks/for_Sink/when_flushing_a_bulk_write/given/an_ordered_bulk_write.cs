@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections;
 using System.Dynamic;
 using System.Net;
 using System.Reflection;
@@ -85,7 +86,7 @@ public class an_ordered_bulk_write : Specification
             }
             else if (index == OperationCount - 2 && _missingMetadataIndex >= 0)
             {
-                var metadata = (Dictionary<int, (Key, Key, EventSequenceNumber)>)typeof(Sink)
+                var metadata = (IDictionary)typeof(Sink)
                     .GetField("_bulkOperationMetadata", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .GetValue(_sink)!;
                 metadata.Remove(_missingMetadataIndex);
