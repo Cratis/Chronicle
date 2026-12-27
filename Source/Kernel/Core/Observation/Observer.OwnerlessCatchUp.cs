@@ -315,11 +315,11 @@ public partial class Observer
     async Task ResolveFailureCoveredByFullReplay(FailedPartition failure, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, bool coversEveryEventType, DateTimeOffset replayStartedAt, Func<EventSequenceNumber, Task<bool>>? confirmsCoverage = null)
     {
         var lastAttempt = failure.LastAttempt;
-        var covered = coversEveryEventType &&
-            replayedPartitions.TryGetValue(failure.Partition, out var handledTo) && handledTo.IsActualValue &&
-            (!lastAttempt.SequenceNumber.IsActualValue || lastAttempt.SequenceNumber <= handledTo) &&
-            lastAttempt.Occurred <= replayStartedAt;
-        if (!covered || (confirmsCoverage is not null && !await confirmsCoverage(handledTo)) ||
+        if (!coversEveryEventType ||
+            !replayedPartitions.TryGetValue(failure.Partition, out var handledTo) || !handledTo.IsActualValue ||
+            (lastAttempt.SequenceNumber.IsActualValue && lastAttempt.SequenceNumber > handledTo) ||
+            lastAttempt.Occurred > replayStartedAt ||
+            (confirmsCoverage is not null && !await confirmsCoverage(handledTo)) ||
             !await ResolveFailedPartition(failure.Partition, replayedFailure: (failure, lastAttempt)))
         {
             logger.PartitionNeedsAnotherFullReplay(failure.Partition);
