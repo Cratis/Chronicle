@@ -13,7 +13,7 @@ public class and_the_window_is_flushed : given.a_sink_with_a_refused_bulk_write
     {
         await QueueOperations();
         await _sink.FlushBulk().WaitAsync(TimeSpan.FromSeconds(10));
-        _error = await Catch.Exception(async () => await _sink.FlushBulk());
+        _error = await Catch.Exception(_sink.FlushBulk);
     }
 
     [Fact] void should_not_certify_the_window() => _error.ShouldBeOfExactType<BulkWindowHasFailedWrites>();

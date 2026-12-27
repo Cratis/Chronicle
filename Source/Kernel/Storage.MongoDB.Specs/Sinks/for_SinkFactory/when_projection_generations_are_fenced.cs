@@ -6,7 +6,6 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Diagnostics;
-using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;

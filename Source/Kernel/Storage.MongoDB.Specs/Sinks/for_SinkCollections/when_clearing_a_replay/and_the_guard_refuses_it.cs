@@ -17,7 +17,6 @@ public class and_the_guard_refuses_it : given.sink_collections_over_a_substitute
         Holds(Shadow, TimeOfDayFormat.Date);
     }
 
-    // Without the replay route the collection to clear is the read model itself.
     async Task Because() => _error = await Catch.Exception(_collections.ClearValidatedReplay);
 
     [Fact] void should_refuse() => _error.ShouldBeOfExactType<SinkCollectionOperationRefused>();

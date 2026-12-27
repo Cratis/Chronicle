@@ -18,5 +18,5 @@ public class when_updating_one : given.a_text_time_container_collection
 
     Task Because() => _writes.UpdateOne(_collection, new BsonDocument("_id", "one"), Update, new UpdateOptions { IsUpsert = true });
 
-    [Fact] void should_hint_the_container_index_and_bypass_the_validator() => _sent.ShouldContainOnly((TextTimeContainer.IndexName, (bool?)true));
+    [Fact] void should_hint_the_container_index_and_bypass_the_validator() => _sent.ShouldContainOnly((TextTimeContainer.IndexName, true));
 }
