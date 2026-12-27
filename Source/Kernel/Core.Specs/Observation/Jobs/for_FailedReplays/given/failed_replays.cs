@@ -14,7 +14,7 @@ public class failed_replays : Specification
     protected static readonly ObserverKey _observerKey = new("observer-id", "event-store", "namespace", EventSequenceId.Log);
     protected static readonly ObserverKey _otherObserverKey = new("other-observer-id", "event-store", "namespace", EventSequenceId.Log);
     protected List<JobState> _jobs = [];
-    protected FailedReplays _result;
+    private protected FailedReplays _result;
 
     protected static JobState Replay(DateTimeOffset started, DateTimeOffset ended, ObserverKey observerKey, JobStatus status = JobStatus.Failed) => new()
     {
