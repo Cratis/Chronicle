@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Keys;
 using Cratis.Chronicle.Storage.Observation;
@@ -36,6 +37,7 @@ public class a_replay_observer_job : Specification
     protected IEventStoreNamespaceStorage _namespaceStorage;
     protected IEventSequenceStorage _eventSequenceStorage;
     protected EventSequenceNumber _lastEvent = 1000UL;
+    protected IClusterReleases _clusterReleases;
     protected IJobStorage _jobStorage;
     protected IJobStepStorage _jobStepStorage;
     protected IJobTypes _jobTypes;
@@ -98,6 +100,9 @@ public class a_replay_observer_job : Specification
 
         _silo.AddService(new JsonSerializerOptions());
         _silo.AddService(_replayServiceClient);
+        _clusterReleases = Substitute.For<IClusterReleases>();
+        _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.WholeReplayEnd, 1)], 0, 0));
+        _silo.AddService(_clusterReleases);
         _silo.AddService(_storage);
         _silo.AddService(_jobTypes);
         _silo.AddService(NullLogger<IJob>.Instance);

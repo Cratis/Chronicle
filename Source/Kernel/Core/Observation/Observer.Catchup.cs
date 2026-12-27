@@ -473,9 +473,10 @@ public partial class Observer
 
         if (concluded is not bool madeProgress || _isFastForwarding) return;
 
-        // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. A round that handed over may
-        // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
-        if (_preparingCatchUpFrom is { } roundFrom && CoveredThrough(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber)) is { IsActualValue: true } through)
+        // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. Only a catch-up whose every step
+        // completed reports a scanned position; otherwise a step may have stopped before events that another step passed.
+        if (_preparingCatchUpFrom is { } roundFrom && lastScannedEventSequenceNumber.IsActualValue &&
+            CoveredThrough(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber)) is { IsActualValue: true } through)
         {
             _lastCatchUpCoverage = (roundFrom, through);
         }
