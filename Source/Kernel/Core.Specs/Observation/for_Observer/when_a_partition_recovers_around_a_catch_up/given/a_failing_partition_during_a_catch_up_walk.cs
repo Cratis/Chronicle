@@ -88,14 +88,25 @@ public class a_failing_partition_during_a_catch_up_walk : an_observer_with_a_pag
     }
 
     /// <summary>
-    /// Starts the walk the way its job does: the job registers its scope, then its step reads which partitions to leave out.
+    /// Starts a catch-up job and reads the keys it must leave out.
     /// </summary>
+    /// <param name="walkingEveryPartition">Whether the job walks the sequence or registers one step per eligible partition.</param>
     /// <returns>Awaitable task.</returns>
-    protected async Task StartWalk()
+    protected async Task StartWalk(bool walkingEveryPartition = true)
     {
         await _observer.CatchUp();
-        _walkAccepted = await _observer.RegisterCatchingUpPartitions(_walks[0].Job, _walks[0].Request.OwnershipEpoch, [], true, preparingSteps: true);
-        _skippedByWalk = await _observer.GetFailedPartitionKeys();
+        var (job, request) = _walks[^1];
+        var registered = walkingEveryPartition ? Array.Empty<Key>() : [(Key)"other"];
+        if (walkingEveryPartition)
+        {
+            _walkAccepted = await _observer.RegisterCatchingUpPartitions(job, request.OwnershipEpoch, registered, true, preparingSteps: true);
+            _skippedByWalk = await _observer.GetFailedPartitionKeys();
+        }
+        else
+        {
+            _skippedByWalk = await _observer.GetFailedPartitionKeys();
+            _walkAccepted = await _observer.RegisterCatchingUpPartitions(job, request.OwnershipEpoch, registered, false, preparingSteps: true);
+        }
     }
 
     /// <summary>
