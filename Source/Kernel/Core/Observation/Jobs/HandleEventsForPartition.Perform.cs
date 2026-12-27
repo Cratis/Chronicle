@@ -118,16 +118,24 @@ public partial class HandleEventsForPartition
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// The projection relies on a single activation, whose key holds the address of the subscription, and that address can change
-    /// while the step is running. Without a subscription there is no other delivery to agree with, so the step keeps the address it
-    /// has. A failing question fails the step rather than the batch: the events were never handed to the projection.
+    /// while the step is running. Only the address is taken: the step keeps the event types, filters and subscriber it started with.
+    /// It also keeps the address it has when the observer has no subscription or does not answer, because not knowing about a newer
+    /// address is no reason to stop, let alone to fail the partition.
     /// </remarks>
     async Task FollowCollapsingProjection(Key partition)
     {
         if (!_isCollapsingProjection) return;
-        var subscription = await _observer.GetSubscription();
-        if (subscription.IsSubscribed && subscription.IsCollapsingProjection)
+        try
         {
-            RefreshSubscriber(subscription, partition);
+            var subscription = await _observer.GetSubscription();
+            if (subscription.IsSubscribed && subscription.IsCollapsingProjection)
+            {
+                RefreshSubscriber(_deliverySubscription with { SiloAddress = subscription.SiloAddress }, partition);
+            }
+        }
+        catch (Exception error)
+        {
+            logger.KeepingAddressOfCollapsingProjection(error, partition);
         }
     }
 
