@@ -5,6 +5,7 @@ using System.Net;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
+using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Namespaces.for_LocalNamespaceCaches;
@@ -22,7 +23,11 @@ public class when_releasing_a_namespace_from_a_store_without_namespace_eviction
         silo.SiloAddress.Returns(SiloAddress.New(new IPEndPoint(IPAddress.Loopback, 11111), 1));
         var incarnations = Substitute.For<INamespaceIncarnations>();
         incarnations.SupportsLifecycle(store).Returns(true);
-        incarnations.IsAdmitted(store, name).Returns(true);
+        var capability = Substitute.For<IHaveNamespaceIncarnations>();
+        var lifecycles = Substitute.For<INamespaceLifecycleStorage>();
+        capability.NamespaceLifecycles.Returns(lifecycles);
+        incarnations.GetStorage(store).Returns(capability);
+        lifecycles.Get(name).Returns(NamespaceLifecycle.Open(name, NamespaceIncarnationId.New(), DateTimeOffset.UnixEpoch));
         var keys = hasCache ? Substitute.For<IEncryptionKeyStorage, IEvictEncryptionKeyCache>() : Substitute.For<IEncryptionKeyStorage>();
         var logger = Substitute.For<ILogger<LocalNamespaceCaches>>();
         logger.IsEnabled(LogLevel.Warning).Returns(true);

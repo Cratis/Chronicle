@@ -8,7 +8,10 @@ namespace Cratis.Chronicle.Namespaces;
 /// <summary>Handles requests to release a silo's namespace caches.</summary>
 public interface ILocalNamespaceCaches
 {
-    /// <summary>Forgets the local namespace caches unless the namespace has been admitted again.</summary>
+    /// <summary>
+    /// Evicts local encryption keys and grain state admission. Also releases storage and casing unless the namespace
+    /// is removed or admitted when the provider supports lifecycles.
+    /// </summary>
     /// <param name="addressed">The silo the caller addressed.</param>
     /// <param name="eventStore">The event store.</param>
     /// <param name="namespace">The canonical namespace name.</param>

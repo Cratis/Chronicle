@@ -5,6 +5,7 @@ using System.Net;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
+using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Namespaces.for_LocalNamespaceCaches;
@@ -22,7 +23,11 @@ public class when_a_release_reaches_a_silo_with_cached_admission : Specification
     {
         var incarnations = Substitute.For<INamespaceIncarnations>();
         incarnations.SupportsLifecycle(_store).Returns(true);
-        incarnations.IsAdmitted(_store, _name).Returns(true);
+        var capability = Substitute.For<IHaveNamespaceIncarnations>();
+        var lifecycles = Substitute.For<INamespaceLifecycleStorage>();
+        capability.NamespaceLifecycles.Returns(lifecycles);
+        incarnations.GetStorage(_store).Returns(capability);
+        lifecycles.Get(_name).Returns(NamespaceLifecycle.Open(_name, NamespaceIncarnationId.New(), DateTimeOffset.UnixEpoch));
         var localSilo = Substitute.For<ILocalSiloDetails>();
         localSilo.SiloAddress.Returns(_address);
         _admission = Substitute.For<INamespaceStateAdmission>();

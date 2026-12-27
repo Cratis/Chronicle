@@ -39,17 +39,14 @@ public sealed partial class NamespaceIncarnationCoordinator(
     IEventStoreStorage? store = null,
     bool separateRecreatedNamespaceData = false)
 {
-    INamespaceMarkerStorage? _refreshedMarker;
     NamespaceRemovalRecovery? _recovery;
-
-    INamespaceMarkerStorage Marker => _refreshedMarker ?? marker;
 
     NamespaceRemovalRecovery Recovery => _recovery ??= new(
         lifecycle,
         async state =>
         {
             if (state.Stage != NamespaceRemovalStage.CloseMarker) return await effects.Remove(state);
-            if (!await Marker.TryClose(state.Incarnation)) throw new NamespaceRecoveryRequired(state.Namespace);
+            if (!await marker.TryClose(state.Incarnation)) throw new NamespaceRecoveryRequired(state.Namespace);
             return NamespaceRemovalStageOutcome.Completed;
         },
         clock,
@@ -71,7 +68,7 @@ public sealed partial class NamespaceIncarnationCoordinator(
         if (current?.Status == NamespaceLifecycleStatus.Closing) throw new NamespaceClosing(current.Namespace);
         if (current?.Status == NamespaceLifecycleStatus.RecoveryRequired) throw new NamespaceRecoveryRequired(current.Namespace);
         if (current?.Status == NamespaceLifecycleStatus.Open) return await VerifyOpen(current);
-        if (current is { Status: NamespaceLifecycleStatus.Removed }) await ReleasePredecessor(current);
+        if (current is { Status: NamespaceLifecycleStatus.Removed }) await effects.ForgetPredecessor(current);
         if (current is null || current.Status == NamespaceLifecycleStatus.Removed) current = await Reserve(current, listed);
         else await effects.EnsureWake(current.Revision);
         return await OpenPrepared(current);
@@ -144,17 +141,9 @@ public sealed partial class NamespaceIncarnationCoordinator(
         _ => throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch)
     };
 
-    async Task ReleasePredecessor(NamespaceLifecycle removed)
-    {
-        await effects.ForgetPredecessor(removed);
-
-        // The release can dispose the namespace database handle held by the original marker.
-        if (store is IHaveNamespaceIncarnations capability) _refreshedMarker = capability.GetNamespaceMarker(removed.Namespace);
-    }
-
     async Task<NamespaceLifecycle> OpenPrepared(NamespaceLifecycle current)
     {
-        if (!await Marker.TryOpen(current.Incarnation, current.PreviousIncarnation))
+        if (!await marker.TryOpen(current.Incarnation, current.PreviousIncarnation))
         {
             await Save(current, current.RequireRecovery("NamespaceMarkerOpenNotAcknowledged"));
             throw new NamespaceRecoveryRequired(current.Namespace);
@@ -190,7 +179,7 @@ public sealed partial class NamespaceIncarnationCoordinator(
 
     async Task<NamespaceLifecycle> VerifyOpen(NamespaceLifecycle current)
     {
-        var installed = await Marker.Get();
+        var installed = await marker.Get();
         if (installed is { IsOpen: true } && installed.Incarnation == current.Incarnation) return current;
         await Save(current, current.RequireRecovery("NamespaceOpenMarkerMismatch"));
         throw new NamespaceRecoveryRequired(current.Namespace);

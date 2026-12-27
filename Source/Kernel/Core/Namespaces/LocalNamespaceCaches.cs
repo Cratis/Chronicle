@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
+using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Namespaces;
@@ -27,13 +28,12 @@ public sealed class LocalNamespaceCaches(
 {
     /// <inheritdoc/>
     /// <remarks>
-    /// Admission and cache release are not atomic. With namespace lifecycles, the window runs from the
-    /// <see cref="INamespaceIncarnations.IsAdmitted"/> read until the eviction completes: a namespace recreated and
-    /// used on this silo in that window can have its cached handles released. Without lifecycles there is no admission to check, so a
-    /// late request always releases the handles. Only other providers are affected by this fallback; both built-in
-    /// providers support lifecycles. Handles are recreated on next use, but an operation already holding them may
-    /// fail once. Closing the window requires a storage contract change: eviction under the admission check or
-    /// handles keyed by incarnation.
+    /// A removed namespace releases keys and grain state admission only: the first append may already hold storage
+    /// for the replacement. Storage and casing are released during removal, while the lifecycle is still closing.
+    /// The lifecycle read and cache release are not atomic: if a namespace is recreated and used on this silo in
+    /// that window, a release that read the closing lifecycle can still invalidate cached handles. Without lifecycles,
+    /// a late request always releases the handles. Handles are recreated on next use, but an operation already
+    /// holding them may fail once.
     /// </remarks>
     public async Task<bool> Forget(SiloAddress addressed, EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
@@ -47,7 +47,14 @@ public sealed class LocalNamespaceCaches(
             logger.NamespaceKeyCacheEvictionUnsupported(keyStorage.GetType(), eventStore, @namespace);
         }
 
-        if (!incarnations.SupportsLifecycle(eventStore) || !await incarnations.IsAdmitted(eventStore, @namespace))
+        var forgetStorage = true;
+        if (incarnations.SupportsLifecycle(eventStore))
+        {
+            var lifecycle = await incarnations.GetStorage(eventStore).NamespaceLifecycles.Get(@namespace);
+            forgetStorage = lifecycle?.Status != NamespaceLifecycleStatus.Removed && !NamespaceAdmission.Admits(lifecycle);
+        }
+
+        if (forgetStorage)
         {
             await storage.GetEventStore(eventStore).ForgetNamespace(@namespace);
             namespaceCasing.Forget(eventStore, @namespace);

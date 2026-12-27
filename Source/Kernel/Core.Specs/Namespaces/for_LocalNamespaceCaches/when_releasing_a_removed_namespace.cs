@@ -36,7 +36,6 @@ public class when_releasing_a_removed_namespace : Specification
         var incarnations = Substitute.For<INamespaceIncarnations>();
         incarnations.SupportsLifecycle(_store).Returns(true);
         incarnations.GetStorage(_store).Returns(capability);
-        incarnations.IsAdmitted(_store, _name).Returns(false);
         var localSilo = Substitute.For<ILocalSiloDetails>();
         localSilo.SiloAddress.Returns(_address);
         _admission = Substitute.For<INamespaceStateAdmission>();
