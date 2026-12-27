@@ -3,7 +3,7 @@
 
 using System.Collections.Immutable;
 using Cratis.Chronicle.Contracts.Observation;
-using Cratis.Chronicle.Observation;
+using FormerlyKnownAs = Cratis.Chronicle.Observation.FormerlyKnownAsAttribute;
 
 namespace Cratis.Chronicle.Discovery.for_ObserverIdentityDrift.when_finding;
 
