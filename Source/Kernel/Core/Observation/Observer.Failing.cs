@@ -357,7 +357,6 @@ public partial class Observer
         }
     }
 
-    // False only when the failure was not stored because the definition moved to another event sequence.
     async Task<bool> TryRecordPartitionFailure(
         Key partition,
         EventSequenceNumber sequenceNumber,
@@ -374,6 +373,7 @@ public partial class Observer
             return true;
         }
 
+        // False means only that the failure was not stored because the definition moved to another event sequence.
         if (!KeyOwnsDefinition)
         {
             return false;
