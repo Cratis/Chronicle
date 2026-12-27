@@ -46,22 +46,36 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         return ImportReplaced(key, chunkIndex);
     }
 
-    static Option<ImportChunkStagingResult> ResolveResend(
+    static async Task<Option<ImportChunkStagingResult>> ResolveResend(
+        IImport import,
         ImportKey key,
         int chunkIndex,
         long firstEventIndex,
         int events,
         ImportRecord? before,
-        ImportRecord? after,
         StagedImportChunk? chunk)
     {
+        var after = await import.Get();
+
         // The storage read must be bracketed by observations of the same import. The second observation also
         // determines whether staging is still open or completion counted this chunk before closing it.
         if (after is not null && after.Created != before?.Created) return Option<ImportChunkStagingResult>.None();
-        if (chunk is null) return ConflictingChunk(chunkIndex);
+        if (chunk is null)
+        {
+            // An open import only loses a chunk that was checked for another event sequence, which leaves the index free.
+            return after?.State.AcceptsChunks() == true ? Option<ImportChunkStagingResult>.None() : ConflictingChunk(chunkIndex);
+        }
+
         if (after is null || !AcceptsOrCounted(after, chunkIndex))
         {
             return NoMoreChunks(key, chunkIndex, after);
+        }
+
+        if (after.State.AcceptsChunks() && !chunk.WasCheckedFor(after.EventSequenceId))
+        {
+            // The chunk was checked for an earlier import with this identifier; its rejections may not apply to this one.
+            await import.RemoveChunkCheckedForAnotherSequence(chunkIndex);
+            return Option<ImportChunkStagingResult>.None();
         }
 
         return AlreadyStaged(chunk, firstEventIndex, events);
@@ -106,7 +120,7 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         var existing = await imports.GetChunk(key.ImportId, chunkIndex);
         if (existing is not null)
         {
-            return ResolveResend(key, chunkIndex, firstEventIndex, events.Count, accepts.Record, await import.Get(), existing);
+            return await ResolveResend(import, key, chunkIndex, firstEventIndex, events.Count, accepts.Record, existing);
         }
 
         if (!accepts.IsSuccess) return ImportChunkStagingResult.Refused(chunkIndex, accepts.Error!);
@@ -127,14 +141,18 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         if (addition != StagedChunkAddition.Added)
         {
             var winner = await imports.GetChunk(key.ImportId, chunkIndex);
-            return ResolveResend(key, chunkIndex, firstEventIndex, events.Count, accepts.Record, await import.Get(), winner);
+            return await ResolveResend(import, key, chunkIndex, firstEventIndex, events.Count, accepts.Record, winner);
         }
 
         var kept = await import.ChunkStaged(chunk.ToSummary());
         var current = await import.Get();
         if (current is not null && current.Created != accepts.Record!.Created)
         {
-            return kept ? Option<ImportChunkStagingResult>.None() : ImportReplaced(key, chunkIndex);
+            // The new import keeps the chunk, or drops it because it was checked for another event sequence. Both are settled
+            // by staging again; any other refusal is for the caller.
+            return kept || !chunk.WasCheckedFor(current.EventSequenceId)
+                ? Option<ImportChunkStagingResult>.None()
+                : ImportReplaced(key, chunkIndex);
         }
 
         return kept && current is not null && AcceptsOrCounted(current, chunkIndex)
@@ -174,6 +192,6 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
             if (rejection is not null) rejections.Add(rejection);
         }
 
-        return Result<StagedImportChunk, string>.Success(new StagedImportChunk(key.ImportId, chunkIndex, firstEventIndex, events.Count, staged, rejections));
+        return Result<StagedImportChunk, string>.Success(new StagedImportChunk(key.ImportId, chunkIndex, firstEventIndex, events.Count, staged, rejections, record.EventSequenceId));
     }
 }

@@ -40,6 +40,7 @@ public class and_one_call_reaches_the_repeated_hour_on_postgresql(PostgreSqlFixt
     public async Task should_write_nothing_when_the_key_of_a_cycle_is_refused(SinkWriteMode mode)
     {
         await Arrange("Europe/Oslo");
+        await CreateLegacyTable();
         await Apply(At(Winter), 1, Set("joinId", "G"));
 
         var error = await Catch.Exception(() => Apply(At(Repeated), 2, mode, Set("count", 7), Join("count", 5)));

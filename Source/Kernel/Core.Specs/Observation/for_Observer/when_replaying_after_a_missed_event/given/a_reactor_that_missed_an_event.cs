@@ -39,13 +39,12 @@ public class a_reactor_that_missed_an_event : Cratis.Chronicle.Observation.for_O
         _events.Append(42, partition.Value.ToString()!);
         _events.Append(43, partition.Value.ToString()!);
 
-        // This is the state the previous version left behind: a retry that started at 44 before that event existed read nothing,
-        // and reported 44 as handled. The event stored there afterwards was then skipped by live delivery.
-        await _observer.PartitionFailed(partition, 44UL, ["earlier failure"], string.Empty, FailureKind.Handling);
-        _jobsManager.ClearReceivedCalls();
-        await _observer.TryStartRecoverJobForFailedPartition(partition);
-        var retry = StartedRequests<RetryFailedPartitionRequest>().Single();
-        await _observer.FailedPartitionRecovered(partition, 44UL, EventSequenceNumber.Unavailable, retry.EpisodeId, retry.DeferralId, retry.FromSequenceNumber, retry.RecoveryToken);
+        // Seed the legacy progress directly: an empty retry at 44 used to report 44 as handled before that row existed.
+        _stateStorage.State = _stateStorage.State with
+        {
+            LastHandledEventSequenceNumber = 44UL,
+            NextEventSequenceNumber = 45UL
+        };
         await AppendAndDeliver(44, partition);
 
         _deliveredBeforeTheReplay = _receivedByHealthyClient.Contains(44UL);
