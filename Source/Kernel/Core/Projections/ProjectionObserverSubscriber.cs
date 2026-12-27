@@ -52,6 +52,7 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="logger">The logger.</param>
 /// <param name="watchGates">The optional silo-local fast path for projections known to be watched.</param>
 /// <param name="timeProvider">The optional clock for timing page handling.</param>
+/// <param name="announcedReadModels">The <see cref="IAnnouncedReadModels"/> telling when the read model's definition changed; the held pipeline is kept when omitted.</param>
 public class ProjectionObserverSubscriber(
     IProjectionFactory projectionFactory,
     IProjectionPipelineManager projectionPipelineManager,
@@ -60,7 +61,8 @@ public class ProjectionObserverSubscriber(
     EngineProjectionsManager engineProjectionsManager,
     ILogger<ProjectionObserverSubscriber> logger,
     IProjectionWatchGates? watchGates = null,
-    TimeProvider? timeProvider = null) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
+    TimeProvider? timeProvider = null,
+    IAnnouncedReadModels? announcedReadModels = null) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
 {
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
@@ -74,6 +76,7 @@ public class ProjectionObserverSubscriber(
     Exception? _pipelineBuildFailure;
     ProjectionDefinition _definition = null!;
     Dictionary<Key, AppendedEvent>? _affectedParents;
+    long _comparedAnnouncement;
 
     /// <inheritdoc/>
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
@@ -840,6 +843,7 @@ public class ProjectionObserverSubscriber(
         if (_pipeline is not null)
         {
             FollowCurrentBinding();
+            await FollowAnnouncedReadModel();
             return;
         }
 
@@ -854,6 +858,28 @@ public class ProjectionObserverSubscriber(
         }
 
         await HandlePipeline();
+    }
+
+    /// <summary>
+    /// Rebuilds the pipeline when this server was told that the read model's definition is another than the one the pipeline was
+    /// built from. Compared once per announcement; a failed rebuild leaves no pipeline, so the next delivery builds it again.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The projection's own definition is unchanged in this case, so its fingerprint does not show it. That the pipeline manager
+    /// binds no pipeline does not show it either: the idle sweep releases bindings of pipelines that are still right.
+    /// </remarks>
+    async Task FollowAnnouncedReadModel()
+    {
+        if (announcedReadModels is null || !announcedReadModels.TryGet(_key.EventStore, _definition.ReadModel, out var announcement, out var definition)) return;
+        if (announcement == _comparedAnnouncement) return;
+
+        if (!ReadModels.ReadModelDefinitions.AreEqual(_projection?.ReadModel, definition))
+        {
+            await HandlePipeline();
+        }
+
+        _comparedAnnouncement = announcement;
     }
 
     async Task<ObserverSubscriberResult?> RefreshWhenEngineHasNewerDefinition()

@@ -43,6 +43,9 @@ public class a_subscriber_with_a_cached_pipeline : Specification
     protected IProjectionPipeline _cachedPipeline;
     protected IProjectionPipeline _refreshedPipeline;
     protected IProjectionPipeline _returnedPipeline;
+    protected AnnouncedReadModels _announced;
+    protected ReadModelDefinition _readModel;
+    protected IReadModel _readModelGrain;
     protected readonly ObserverSubscriberKey _key = new("the-projection", "the-store", "the-namespace", EventSequenceId.Log, "the-partition", string.Empty);
 
     async Task Establish()
@@ -64,7 +67,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         _watchGates = new ProjectionWatchGates();
         silo.AddService<IProjectionWatchGates>(_watchGates);
 
-        var readModel = new ReadModelDefinition(
+        _readModel = new ReadModelDefinition(
             _definition.ReadModel,
             "the-model",
             "The model",
@@ -75,9 +78,11 @@ public class a_subscriber_with_a_cached_pipeline : Specification
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = ReadModelSchema() },
             []);
-        var readModelGrain = Substitute.For<IReadModel>();
-        readModelGrain.GetDefinition().Returns(readModel);
-        silo.AddProbe(_ => readModelGrain);
+        _readModelGrain = Substitute.For<IReadModel>();
+        _readModelGrain.GetDefinition().Returns(_readModel);
+        silo.AddProbe(_ => _readModelGrain);
+        _announced = new AnnouncedReadModels();
+        silo.AddService<IAnnouncedReadModels>(_announced);
 
         _storage = Substitute.For<Storage.IStorage>();
         _storage.GetEventStore(_key.EventStore).EventTypes.GetLatestForAllEventTypes().Returns([]);
@@ -87,12 +92,12 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         _expandoObjectConverter = silo.AddService(Substitute.For<IExpandoObjectConverter>());
         _factory = Substitute.For<IProjectionFactory>();
         _projection = Substitute.For<EngineProjection>();
-        _projection.ReadModel.Returns(readModel);
+        _projection.ReadModel.Returns(_readModel);
 
         // The subscriber skips an event the current definition does not take part in, so a substitute left at
         // its default of false would silently skip everything. Specifications about skipping override this.
         _projection.Accepts(Arg.Any<EventType>()).Returns(true);
-        _factory.Create(_key.EventStore, _key.Namespace, Arg.Any<ProjectionDefinition>(), readModel).Returns(_projection);
+        _factory.Create(_key.EventStore, _key.Namespace, Arg.Any<ProjectionDefinition>(), _readModel).Returns(_projection);
         silo.AddService(_factory);
         _engineProjections = Substitute.For<EngineProjectionsManager>();
         silo.AddService(_engineProjections);
