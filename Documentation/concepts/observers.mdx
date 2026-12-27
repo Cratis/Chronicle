@@ -209,13 +209,17 @@ The same operation is available in the Workbench, on the **Observers** page unde
 cratis chronicle observers remove the-observer
 ```
 
-Removal covers the whole event store, not one namespace. The observer definition and any projection definition are shared store-level records, so the operation also removes the observer's state in every namespace. Check all consumers before removing an observer that appears abandoned in only one namespace.
+Removal covers the whole event store, not one namespace. The observer definition and any projection or reducer definition are shared store-level records, so the operation also removes the observer's state in every namespace. Check all consumers before removing an observer that appears abandoned in only one namespace.
 
 Chronicle refuses removal while a reactor or reducer is running or a client is still subscribed in any namespace. Nothing is deleted, and the result names the blocking namespace. For projections, a kernel subscription alone does not establish that the declaring application still exists. Removal instead refuses while a connected client anywhere in the cluster declares the projection. Kernel-owned projection definitions are never removable. Projection refusals are store-wide and return an empty blocking namespace. There is no force flag: stop the application that declares the observer and try again.
 
 Projection declarations are tracked for the lifetime of each connection. Recording is best-effort: if a connection lookup fails during registration, registration still succeeds but its declarations may not be known until the client registers again. Removal refuses to proceed if its own declaration lookup fails. Older clients that do not send a connection identifier cannot be checked this way, so their projections are removable even while the client is connected. After a kernel restart, declarations are known again as clients reconnect and register. A later registration recreates a removed projection. An abandoned projection is removable even while its kernel subscription is active; a reactor or reducer that is `Disconnected`, `Suspended` or `Quarantined` with no subscribed client is also removable.
 
-Removal leaves read models in place. It deletes the observer's bookkeeping, never a sink container or the data a projection wrote into it. Delete that data separately only if you also intend to retire the view.
+Removal leaves read models in place. It deletes the observer's bookkeeping, never a sink container or the data a projection or reducer wrote into it. Delete that data separately only if you also intend to retire the view.
+
+A removed reducer no longer counts as a builder of its read model. If an earlier release or the [unseen-observer sweep](../hosting/configuration/observers.md#removing-observers-no-client-has-used) removed the observer but kept its reducer definition, explicitly remove the old id again. Use `IObservers.Remove` in .NET if the observer is no longer listed in Workbench. Upgrading does not remove these definitions automatically. A single-partition replay may run without rebuilding the read model if another observer builds it. Check the kernel log for the other builder's id and remove it only if it no longer exists in your code.
+
+A passive reducer has no subscription to block removal. Explicit removal deletes its definition even if its client is connected, so it no longer appears as a builder until the client registers it again.
 
 Removal is not a reset. If the code that declared the observer registers it again, the event store treats it as brand new and it replays the sequence from the beginning. To rewind an observer you still have, use replay instead.
 

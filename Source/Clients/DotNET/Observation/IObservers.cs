@@ -27,7 +27,8 @@ public interface IObservers
     /// Removal covers the whole event store, because an observer's definition is a store-level record. It refuses
     /// while the observer is running or has a subscribed client in any namespace, so what it can remove is only ever
     /// an observer no client is reporting - stop the declaring application first if you mean to remove a live one.
-    /// Read model data and sink containers are left untouched.
+    /// This also deletes the stored reducer definition, even if a passive reducer's client is still connected.
+    /// The definition is absent until that client registers again. Read model data and sink containers are left untouched.
     /// </para>
     /// </remarks>
     Task<ObserverRemovalResult> Remove(ObserverId observerId);

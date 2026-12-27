@@ -72,5 +72,5 @@ public class EncryptedNamespaceValueHandler(
 
     /// <inheritdoc/>
     public Task<(JsonNode Value, bool Blanked)> ReleaseReportingBlankedValue(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, string identifier, JsonNode value) =>
-        EncryptedValueOperations.ReleaseReportingBlankedValue(encryptionKeyStore, encryption, eventStore, eventStoreNamespace, EncryptedValueKeyIdentifiers.ForNamespace(), value);
+        EncryptedValueOperations.ReleaseReportingBlankedValue(encryptionKeyStore, encryption, eventStore, eventStoreNamespace, EncryptedValueKeyIdentifiers.ForNamespace(), value, emptyOnUnavailable: false);
 }
