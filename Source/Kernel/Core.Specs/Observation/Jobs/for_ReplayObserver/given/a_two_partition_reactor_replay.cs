@@ -8,7 +8,7 @@ namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.given;
 
 public class a_two_partition_reactor_replay : a_running_reactor_replay
 {
-    EventSequenceNumber _tail = 5UL;
+    protected EventSequenceNumber _tail = 5UL;
 
     protected override int NumberOfPartitions => 2;
 
