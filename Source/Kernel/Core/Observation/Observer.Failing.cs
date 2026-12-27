@@ -564,7 +564,7 @@ public partial class Observer
         // source mutation lock over those calls. The separate reporting turn runs after this transition commits.
         if (quarantineObserver)
         {
-            if (settlesCatchUpSkip || _catchUpConclusionsInFlight != 0)
+            if (_catchUpConclusionsInFlight < 0)
             {
                 _partitionFailureQuarantinePending = true;
 
