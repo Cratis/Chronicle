@@ -14,6 +14,9 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// </content>
 public partial class HandleEventsForObserver
 {
+    static bool IsUnderstood(ObserverPageResult answers, Key partition) =>
+        answers.Results.TryGetValue(partition, out var answer) && answer.State == ObserverSubscriberState.Failed;
+
     async Task<(JobStepResult? Result, EventSequenceNumber LastSuccessfullyHandledEventSequenceNumber)> HandlePartitionPage(
         HandleEventsForObserverState currentState,
         AppendedEvent[] events,
@@ -82,6 +85,16 @@ public partial class HandleEventsForObserver
                 if (_stepClosed)
                 {
                     return (failedResult, lastSuccessfullyHandledEventSequenceNumber);
+                }
+
+                // The page moves past an event nobody understood the answer for only when the recovery of the partition covers it.
+                if (!IsUnderstood(page.Result, batch.Partition))
+                {
+                    var unhandled = FailedDelivery.Position(FailedDelivery.LastHandled(result.LastSuccessfulObservation, handledEvents), handledEvents);
+                    if (!await IsLeftToRecovery(currentState.ObserverKey, batch.Partition, unhandled))
+                    {
+                        return (await StopInFrontOfUnrecorded(batch.Partition, unhandled), lastSuccessfullyHandledEventSequenceNumber);
+                    }
                 }
 
                 failedPartitions.Add(batch.Partition);

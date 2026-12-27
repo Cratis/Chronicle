@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -106,8 +107,9 @@ public partial class Observer
         try
         {
             // A replay that covers the whole observer owns no episode. A deferral stored before it may resume later than the replay
-            // got to, so it must not turn the report away; the earliest start is kept below.
-            var reportedByReplay = episodeId is null && expectedDeferralId is null && context.ReplayJobId is not null;
+            // got to, so it must not turn the report away; the earliest start is kept below. A replay that was replaced has no say.
+            var reportedByReplay = episodeId is null && expectedDeferralId is null && context.ReplayJobId is { } replayJob &&
+                !_shadowClaims.IsHeldByOtherWork(ClaimHolderKind.ObserverReplay, null, replayJob, null);
             if (IsRetired || _removed || IsQuarantined || (!reportedByReplay && !IsCurrentRecovery(partition, episodeId, expectedDeferralId))) return;
             var exists = Failures.TryGet(partition, out var failure);
             failure ??= new() { Partition = partition };

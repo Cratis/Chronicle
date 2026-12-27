@@ -13,6 +13,7 @@ namespace Cratis.Chronicle.Observation.for_Observer;
 public class when_others_report_after_a_replay_deferred_from_an_earlier_event : given.an_observer_with_subscription
 {
     PartitionDeferral _first;
+    PartitionDeferral _replayed;
     FailedPartitionId _episode;
 
     static PartitionDeferral DeferralFrom(EventSequenceNumber resumeFrom)
@@ -26,7 +27,8 @@ public class when_others_report_after_a_replay_deferred_from_an_earlier_event : 
         _first = DeferralFrom(100UL);
         await _observer.PartitionDeferred("partition", _first);
         _episode = _failedPartitionsState.Partitions.Single().Id;
-        await _observer.PartitionDeferred("partition", DeferralFrom(3UL), null, null, new PartitionFailureContext { ReplayJobId = JobId.New() });
+        _replayed = DeferralFrom(3UL);
+        await _observer.PartitionDeferred("partition", _replayed, null, null, new PartitionFailureContext { ReplayJobId = JobId.New() });
     }
 
     async Task Because()
@@ -38,4 +40,5 @@ public class when_others_report_after_a_replay_deferred_from_an_earlier_event : 
 
     [Fact] void should_keep_the_partition_waiting_for_recovery() => _failedPartitionsState.IsFailed("partition").ShouldBeTrue();
     [Fact] void should_still_resume_from_the_event_the_replay_got_to() => _failedPartitionsState.Partitions.Single().Deferral!.ResumeFrom.ShouldEqual(new EventSequenceNumber(3));
+    [Fact] void should_keep_the_deferral_of_the_replay() => _failedPartitionsState.Partitions.Single().Deferral!.Id.ShouldEqual(_replayed.Id);
 }

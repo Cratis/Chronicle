@@ -12,7 +12,7 @@ public class and_the_observer_keeps_a_deferral_that_resumes_later : given.a_defe
 {
     void Establish()
     {
-        _deferredPartitions.Add("module");
+        _observerRecordsReports = false;
         _storedFailedPartitions.Defer("module", _deferral with { ResumeFrom = 3UL });
     }
 
