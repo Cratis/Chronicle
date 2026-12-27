@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
-    static readonly TimeSpan InitialPositionTailReadLimit = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan _initialPositionTailReadLimit = TimeSpan.FromSeconds(1);
 
     FirstObserverPosition? _pendingFirstPosition;
 
@@ -23,7 +23,7 @@ public partial class Observer
         try
         {
             tailRead = _eventSequence.GetTailSequenceNumber();
-            var tail = await tailRead.WaitAsync(InitialPositionTailReadLimit, _clock);
+            var tail = await tailRead.WaitAsync(_initialPositionTailReadLimit, _clock);
             RememberInitialPosition(type, tail);
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
@@ -36,7 +36,7 @@ public partial class Observer
 
             try
             {
-                logger.InitialPositionTailReadSkipped(_observerId, InitialPositionTailReadLimit, exception);
+                logger.InitialPositionTailReadSkipped(_observerId, _initialPositionTailReadLimit, exception);
             }
             catch (Exception loggingException) when (ObservationOnlyFailures.CanBeContained(loggingException))
             {

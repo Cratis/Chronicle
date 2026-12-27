@@ -18,5 +18,5 @@ public class and_listing_event_types_fails : given.a_detector
     [Fact] void should_warn_that_the_event_type_check_was_skipped() => _logger.ReceivedCalls().Any(_ =>
         _.GetMethodInfo().Name == nameof(ILogger.Log) &&
         Equals(_.GetArguments()[0], LogLevel.Warning) &&
-        _.GetArguments()[1] is EventId { Name: nameof(DiscoveryLogMessages.EventTypeIdentityDriftCheckSkipped) }).ShouldBeTrue();
+        _.GetArguments()[1] is EventId id && id.Name == nameof(DiscoveryLogMessages.EventTypeIdentityDriftCheckSkipped)).ShouldBeTrue();
 }

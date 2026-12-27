@@ -8,8 +8,8 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_first_positioned;
 
 public class and_reading_the_tail_times_out : given.a_new_client_observer
 {
-    static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
-    static readonly TimeSpan SpecTimeout = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan _limit = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan _specTimeout = TimeSpan.FromSeconds(10);
 
     readonly DeliveryClock _clock = new();
     readonly TaskCompletionSource _timerArmed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -22,7 +22,7 @@ public class and_reading_the_tail_times_out : given.a_new_client_observer
     {
         _clock.TimerCreated = due =>
         {
-            if (due == Limit) _timerArmed.TrySetResult();
+            if (due == _limit) _timerArmed.TrySetResult();
         };
         _eventSequence.GetTailSequenceNumber().Returns(_tail.Task, Task.FromResult(EventSequenceNumber.Unavailable));
     }
@@ -32,14 +32,14 @@ public class and_reading_the_tail_times_out : given.a_new_client_observer
         var subscribing = Subscribe();
         _error = await Catch.Exception(async () =>
         {
-            await _timerArmed.Task.WaitAsync(SpecTimeout, TimeProvider.System);
-            _clock.Advance(Limit);
-            await subscribing.WaitAsync(SpecTimeout, TimeProvider.System);
+            await _timerArmed.Task.WaitAsync(_specTimeout, TimeProvider.System);
+            _clock.Advance(_limit);
+            await subscribing.WaitAsync(_specTimeout, TimeProvider.System);
         });
 
         // Release the read after the bounded attempt. Even a real tail arriving this late must not be reported.
         _tail.TrySetResult(100UL);
-        await subscribing.WaitAsync(SpecTimeout, TimeProvider.System);
+        await subscribing.WaitAsync(_specTimeout, TimeProvider.System);
     }
 
     [Fact] void should_finish_subscribing_without_the_tail() => _error.ShouldBeNull();
