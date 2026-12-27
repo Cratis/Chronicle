@@ -43,7 +43,8 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
     /// Hinting the container index for a condition on another property would read every document. The matches are found first,
     /// with whatever index the server chooses, and then updated by identifier. The condition is part of every update, so a
     /// document that no longer matches is left alone. The matches are looked up again until no new one is found, so a document
-    /// that starts to match while the others are updated is not missed.
+    /// that starts to match while the others are updated is not missed. No document is updated twice, because an update can add
+    /// a child. A document that stops matching before its update and matches again before the next look is therefore left out.
     /// </remarks>
     public async Task<UpdateResult> UpdateMany(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options)
     {
@@ -51,14 +52,14 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
 
         // A secondary, or a majority that is behind, may not have what was just written.
         var matches = collection.WithReadPreference(ReadPreference.Primary).WithReadConcern(ReadConcern.Local);
-        var found = await FindIdentifiers(matches, filter);
+        var seen = new HashSet<BsonValue>();
+        var found = (await FindIdentifiers(matches, filter)).FindAll(seen.Add);
         if (found.Count == 0)
         {
             // Nothing to update, but the server still has to refuse a container without the index. No document has this identifier.
             return await collection.UpdateManyAsync(filter & Builders<BsonDocument>.Filter.Eq("_id", BsonMinKey.Value), update, options);
         }
 
-        var updated = new HashSet<BsonValue>();
         var matchedCount = 0L;
         var modifiedCount = 0L;
         while (found.Count > 0)
@@ -72,8 +73,7 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
                 if (result.IsModifiedCountAvailable) modifiedCount += result.ModifiedCount;
             }
 
-            updated.UnionWith(found);
-            found = (await FindIdentifiers(matches, filter)).FindAll(identifier => !updated.Contains(identifier));
+            found = (await FindIdentifiers(matches, filter)).FindAll(seen.Add);
         }
 
         return new UpdateResult.Acknowledged(matchedCount, modifiedCount, null);
