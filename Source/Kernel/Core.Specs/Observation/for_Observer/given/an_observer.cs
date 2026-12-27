@@ -201,7 +201,7 @@ public class an_observer : Specification
     {
         _observersConfig = CreateObserversConfig();
         _clusterReleases = Substitute.For<IClusterReleases>();
-        _clusterReleases.Summarize().Returns(ClusterSummary());
+        _clusterReleases.Summarize().Returns(_ => ClusterSummary());
         _configurationProvider = Substitute.For<IConfigurationForObserverProvider>();
         _configurationProvider.GetFor(Arg.Any<string>()).Returns(_observersConfig);
         _subscriber = Substitute.For<IObserverSubscriber>();

@@ -23,6 +23,14 @@ public abstract class BaseObserverState : State<ObserverState>
     public IObserver Observer => (StateMachine as IObserver)!;
 
     /// <inheritdoc/>
+    public override Task<bool> CanTransitionTo<TTargetState>(ObserverState state) =>
+
+        // An activation that lost its definition keeps its state until it leaves, and may only disconnect.
+        StateMachine is Observation.Observer { HasRelinquishedDefinition: true } && typeof(TTargetState) != typeof(Disconnected)
+            ? Task.FromResult(false)
+            : base.CanTransitionTo<TTargetState>(state);
+
+    /// <inheritdoc/>
     public sealed override async Task<ObserverState> OnLeave(ObserverState state)
     {
         try
