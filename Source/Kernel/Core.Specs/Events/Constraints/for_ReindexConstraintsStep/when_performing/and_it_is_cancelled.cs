@@ -21,6 +21,6 @@ public class and_it_is_cancelled : for_ReindexConstraintsStep.given.a_handoff_re
     async Task Because() => await Perform();
     void Destroy() => _cancel.Dispose();
 
-    [Fact] void should_fail_the_cancelled_step() => _result.TryGetException(out _).ShouldBeTrue();
+    [Fact] void should_cancel_the_step() => _result.Match(result => result.TryGetError(out var error) && error.Cancelled, _ => false).ShouldBeTrue();
     [Fact] async Task should_report_confirmed_progress_despite_cancellation() => await _sequence.Received(1).ConstraintIndexRebuilt(_runId, Arg.Any<IEnumerable<ConstraintName>>(), new ConstraintIndexRebuildOutcome(true, 0));
 }
