@@ -51,6 +51,7 @@ public class when_the_retry_batch_ends_at_the_stored_position : given.a_subscrib
     {
         _result.State.ShouldEqual(ObserverSubscriberState.Failed);
         _result.LastSuccessfulObservation.ShouldEqual(EventSequenceNumber.Unavailable);
-        _result.RefusedRetry.ShouldEqual(((EventSequenceNumber)10UL, (EventSequenceNumber)12UL));
+        (EventSequenceNumber, EventSequenceNumber)? expectedRefusal = (10UL, 12UL);
+        _result.RefusedRetry.ShouldEqual(expectedRefusal);
     }
 }

@@ -28,7 +28,7 @@ public class and_a_retry_write_was_refused : given.an_observer
     {
         if (eventPartition is null)
         {
-            _eventSequenceStorage.GetEventAt(10UL).Returns<Task<AppendedEvent>>(_ => throw new InvalidOperationException("Event is unavailable"));
+            _eventSequenceStorage.GetEventAt(10UL).Returns(Task.FromException<AppendedEvent>(new InvalidOperationException("Event is unavailable")));
         }
         else
         {

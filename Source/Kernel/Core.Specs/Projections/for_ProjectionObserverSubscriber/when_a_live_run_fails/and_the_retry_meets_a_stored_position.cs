@@ -6,6 +6,7 @@ using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
@@ -47,7 +48,8 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
         await Deliver(origin, _event);
 
         _result.State.ShouldEqual(refused ? ObserverSubscriberState.Failed : ObserverSubscriberState.Ok);
-        _result.RefusedRetry.ShouldEqual(refused ? ((EventSequenceNumber)10UL, (EventSequenceNumber)12UL) : null);
+        (EventSequenceNumber, EventSequenceNumber)? expectedRefusal = refused ? (10UL, 12UL) : null;
+        _result.RefusedRetry.ShouldEqual(expectedRefusal);
         if (refused)
         {
             await _sink.DidNotReceiveWithAnyArgs().ApplyChangesWithResult(default!, default!, default!, default);
