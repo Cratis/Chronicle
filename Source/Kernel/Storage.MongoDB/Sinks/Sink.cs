@@ -473,7 +473,12 @@ public partial class Sink(
             : ApplyChangesCore(key, changeset, eventSequenceNumber, mode);
     }
 
-    // The reducer puts the first event of the fold in Incoming and advances the document watermark to the last.
+    /// <summary>
+    /// Get where a retry starts. The reducer puts the first event of the fold in Incoming and advances the document watermark to the last.
+    /// </summary>
+    /// <param name="changeset">The changeset that was not written.</param>
+    /// <param name="watermark">The watermark the write would have stored.</param>
+    /// <returns>The sequence number a retry starts at.</returns>
     EventSequenceNumber RetryStartFor(IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber watermark) =>
         readModel.ObserverType == ReadModelObserverType.Reducer && changeset.Incoming is { } first
             ? first.Context.SequenceNumber

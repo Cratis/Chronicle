@@ -215,10 +215,10 @@ public class Projection : IProjection, IDisposable
     public IObservable<AppendedEvent> FilterEventTypes(IObservable<AppendedEvent> observable) => observable.Where(_ => Accepts(_.Context.EventType));
 
     /// <inheritdoc/>
-    public void OnNext(ProjectionEventContext context) => _subject.OnNext(context);
+    public void OnNext(ProjectionEventContext context) => context.Dispatch.Send(_subject, context);
 
     /// <inheritdoc/>
-    public void OnDescendantEvent(ProjectionEventContext context) => _descendantEventSubject.OnNext(context);
+    public void OnDescendantEvent(ProjectionEventContext context) => context.Dispatch.Send(_descendantEventSubject, context);
 
     /// <inheritdoc/>
     public bool Accepts(EventType eventType) => SubscribesToAllEvents ||

@@ -27,6 +27,7 @@ public class a_run_with_repeated_partition_failures : a_run_using_the_projection
         var later = new FailedPartition(indexedPartition, 8UL) { Reason = "later write", OutcomeUnknown = true };
         _projection.SupportsFencedGlobalWrites.Returns(FencedRetry);
         var step = Substitute.For<ICanPerformProjectionPipelineStep>();
+#pragma warning disable CA2012 // Configuring the substitute; the ValueTask is the stubbed call, not an operation to await
         step.Perform(_projection, Arg.Any<ProjectionEventContext>()).Returns(call =>
         {
             var context = call.Arg<ProjectionEventContext>();
@@ -48,6 +49,7 @@ public class a_run_with_repeated_partition_failures : a_run_using_the_projection
 
             return ValueTask.FromResult(context);
         });
+#pragma warning restore CA2012
         UsePipeline(step);
     }
 }

@@ -29,8 +29,17 @@ public partial class HandleEventsForPartition
             string.Empty));
     }
 
+    /// <summary>
+    /// Gets the event a retry of the replay must stop at. Only the replay of a single partition can have one. The end of a step in a
+    /// whole-observer replay belongs to that replay alone: its retry reads on, and only then may it rebuild the read model of a reducer.
+    /// </summary>
+    /// <param name="currentState">The state of the step.</param>
+    /// <returns>The last event to handle, or null when there is no limit.</returns>
     static EventSequenceNumber? ReplayBound(HandleEventsForPartitionState currentState) =>
-        currentState.EndEventSequenceNumber == EventSequenceNumber.Max ? null : currentState.EndEventSequenceNumber;
+        currentState.EndEventSequenceNumber == EventSequenceNumber.Max || IsPartOfWholeReplay(currentState) ? null : currentState.EndEventSequenceNumber;
+
+    static bool IsPartOfWholeReplay(HandleEventsForPartitionState currentState) =>
+        currentState.EventObservationState == EventObservationState.Replay && !currentState.RebuildsReadModel;
 
     Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral)
     {

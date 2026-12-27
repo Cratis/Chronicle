@@ -34,18 +34,28 @@ public class and_storing_a_child_join_parents_changeset_is_cancelled : given.a_r
         _sink.FindOrDefault(parentKey).Returns(parent);
         _sink.ApplyChangesWithResult(parentKey, Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), _event.Context.SequenceNumber, SinkWriteMode.Always)
             .Returns(SinkWriteResult.Applied([new FailedPartition(_otherPartition, 7UL)]));
-        _changesets.Save(_projection.ReadModel.ContainerName, parentKey, _event.Context.EventType, _event.Context.SequenceNumber,
-            _event.Context.CorrelationId, Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>()).Returns(Task.FromException(_error));
+        _changesets.Save(
+            _projection.ReadModel.ContainerName,
+            parentKey,
+            _event.Context.EventType,
+            _event.Context.SequenceNumber,
+            _event.Context.CorrelationId,
+            Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>()).Returns(Task.FromException(_error));
 
         var prepare = Substitute.For<ICanPerformProjectionPipelineStep>();
-        var mappings = new ChildJoinMappings(_projection, _projection, [(_, _, _) => new PropertyDifference("name", null, "updated")],
+        var mappings = new ChildJoinMappings(
+            _projection,
+            _projection,
+            [(_, _, _) => new PropertyDifference("name", null, "updated")],
             _ => new ArrayIndexer(children, identifier, "child"));
+#pragma warning disable CA2012 // Configuring the substitute; the ValueTask is the stubbed call, not an operation to await
         prepare.Perform(_projection, Arg.Any<ProjectionEventContext>()).Returns(call =>
         {
             var context = call.Arg<ProjectionEventContext>();
             context.ChildJoinMappings.Add(mappings);
             return ValueTask.FromResult(context);
         });
+#pragma warning restore CA2012
         UsePipeline(prepare, new SaveChanges(_sink, _changesets, false, NullLogger<SaveChanges>.Instance));
     }
 

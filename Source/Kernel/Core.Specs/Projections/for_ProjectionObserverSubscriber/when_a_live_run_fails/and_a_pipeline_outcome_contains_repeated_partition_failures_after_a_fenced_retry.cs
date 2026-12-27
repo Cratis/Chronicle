@@ -20,6 +20,10 @@ public class and_a_pipeline_outcome_contains_repeated_partition_failures_after_a
         await _observer.Received(1).PartitionFailed(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), string.Empty, FailureKind.Handling);
 
     [Fact] async Task should_report_the_partition_at_its_earliest_failure() =>
-        await _observer.Received(1).PartitionFailed(_failingPartition, _earliestFailure.EventSequenceNumber,
-            Arg.Is<IEnumerable<string>>(messages => messages.SequenceEqual(new[] { ProjectionBulkFailures.MessageFor(_earliestFailure) })), string.Empty, FailureKind.Handling);
+        await _observer.Received(1).PartitionFailed(
+            _failingPartition,
+            _earliestFailure.EventSequenceNumber,
+            Arg.Is<IEnumerable<string>>(messages => messages.SequenceEqual(new[] { ProjectionBulkFailures.MessageFor(_earliestFailure) })),
+            string.Empty,
+            FailureKind.Handling);
 }
