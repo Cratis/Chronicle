@@ -35,8 +35,8 @@ public partial class Observer
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayCancellationReport)) return;
-        if (HasRequestedReplayWaiting && IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
-        if (IsReportFromBlockingReplay(ownershipEpoch, jobId)) return;
+        // No job owns a waiting request. A blocker's cancellation can arrive after reactivation has forgotten it.
+        if (HasRequestedReplayWaiting) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);

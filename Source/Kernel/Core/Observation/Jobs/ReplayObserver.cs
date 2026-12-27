@@ -623,6 +623,8 @@ public partial class ReplayObserver(
 
     bool OwnsCancelledReplay(ObserverState state)
     {
+        // A waiting request has not chosen a job, even when the job being removed carries its epoch.
+        if (ObserverJobScope.HasRequestedReplayWaiting(state)) return false;
         if (state.ObserverWideClaim is not { Holder: ClaimHolderKind.ObserverReplay } claim) return false;
         if (claim.Job is { } job && job != JobId.NotSet && job != JobId) return false;
 
