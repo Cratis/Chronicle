@@ -182,7 +182,9 @@ public class a_buffered_note_edit_for_a_shared_counter(MongoDBFixture fixture) :
         }
     }
 
-    // A deterministic interleave between reading and saving, without a second Handle holding the same projection lock.
+    /// <summary>
+    /// A deterministic interleave between reading and saving, without a second Handle holding the same projection lock.
+    /// </summary>
     sealed class AtWriteBoundary(SaveChanges save, Func<ProjectionEventContext, Task<bool>> tryWrite) : ICanPerformProjectionPipelineStep
     {
         public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context) =>
