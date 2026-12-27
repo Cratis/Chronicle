@@ -26,6 +26,13 @@ public partial class Sink
     string? _claimsReadyTable;
     int _claimUnavailableLogged;
 
+    enum ClaimAcquisition
+    {
+        Locked = 0,
+        ExpectingInsert = 1,
+        AlreadyClaimed = 2
+    }
+
     /// <inheritdoc/>
     public async Task<SinkClaimResult> ApplyChangesWithClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, SinkWriteClaim claim, bool immediately = false)
     {
@@ -126,88 +133,11 @@ public partial class Sink
         }
     }
 
-    async Task<DbContextScope<ReadModelDbContext>?> OpenClaimLookup()
-    {
-        var table = ActiveTableName;
-        await EnsureLayoutForRead();
-        return await _database.ExistingReadModelTable(_eventStoreName, _namespace, table, _columns, ProvenanceTarget);
-    }
-
-    async Task<bool> EnsureClaimsTable(string table)
-    {
-        if (string.Equals(Volatile.Read(ref _claimsReadyTable), table, StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        await using var scope = await OpenScope(table, ConnectionPurpose.Schema);
-        try
-        {
-            if (await scope.DbContext.EnsureSinkClaims())
-            {
-                await EnsureCycleReceiptTable(scope.DbContext);
-                Volatile.Write(ref _claimsReadyTable, table);
-                return true;
-            }
-        }
-        catch (SchemaNotCurrent) when (SinkCycleReceiptSchema.IsVerify(scope.DbContext))
-        {
-            // Verify cannot provision the additional schema used by a single-step claimed cycle.
-        }
-
-        if (Interlocked.Exchange(ref _claimUnavailableLogged, 1) == 0)
-        {
-            ClaimUnavailable(_logger, table);
-        }
-
-        return false;
-    }
-
-    async Task RepairClaimsTable(string table)
-    {
-        Volatile.Write(ref _claimsReadyTable, null);
-        if (!await EnsureClaimsTable(table))
-        {
-            throw new InvalidOperationException("The claim column is unavailable after the read model table changed.");
-        }
-    }
+    [LoggerMessage(LogLevel.Warning, "The claim column or cycle receipt schema is unavailable for table {Table}. Applying changes without claims.")]
+    static partial void ClaimUnavailable(ILogger logger, string table);
 
     static bool CanClaim(SinkWriteMode mode, IChangeset<AppendedEvent, ExpandoObject> changeset, Change[] direct) =>
         SinkClaims.Supports(mode) && direct.Length > 0 && !changeset.HasBeenRemoved();
-
-    object ClaimKey(ReadModelDbContext context, Key key)
-    {
-        var column = context.Columns.Single(column => column.IsKey);
-        var value = key.Value is ExpandoObject ? GetIdString(key) : key.Value;
-        return KeyColumnValues.For(column, value, context.Database.GetDatabaseType())
-            ?? throw new InvalidOperationException("A claim requires a read model key.");
-    }
-
-    async Task<DirectWriteOutcome> ApplyClaimedCycle(CycleWrite write, Change[] direct, object key, string token)
-    {
-        var column = new SinkClaimsColumn(write.Scope.DbContext);
-        var acquisition = await AcquireClaim(column, key, token);
-        if (acquisition == ClaimAcquisition.AlreadyClaimed)
-        {
-            return DirectWriteOutcome.AlreadyClaimed;
-        }
-
-        var expectingInsert = acquisition == ClaimAcquisition.ExpectingInsert;
-        var outcome = await ApplyJoinsThenDirectChanges(write, direct, expectingInsert);
-        if (outcome != DirectWriteOutcome.Written)
-        {
-            await FinishWithoutClaim(column, key, token, expectingInsert);
-            return outcome;
-        }
-
-        if (expectingInsert && await column.Append(key, token) != 1)
-        {
-            throw new InvalidOperationException("The claimed write could not stamp the inserted row.");
-        }
-
-        await RemoveStaleClaims(column, key, token);
-        return DirectWriteOutcome.ClaimedWritten;
-    }
 
     static async Task<ClaimAcquisition> AcquireClaim(SinkClaimsColumn column, object key, string token)
     {
@@ -263,13 +193,83 @@ public partial class Sink
         }
     }
 
-    [LoggerMessage(LogLevel.Warning, "The claim column or cycle receipt schema is unavailable for table {Table}. Applying changes without claims.")]
-    static partial void ClaimUnavailable(ILogger logger, string table);
-
-    enum ClaimAcquisition
+    async Task<DbContextScope<ReadModelDbContext>?> OpenClaimLookup()
     {
-        Locked = 0,
-        ExpectingInsert = 1,
-        AlreadyClaimed = 2
+        var table = ActiveTableName;
+        await EnsureLayoutForRead();
+        return await _database.ExistingReadModelTable(_eventStoreName, _namespace, table, _columns, ProvenanceTarget);
+    }
+
+    async Task<bool> EnsureClaimsTable(string table)
+    {
+        if (string.Equals(Volatile.Read(ref _claimsReadyTable), table, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        await using var scope = await OpenScope(table, ConnectionPurpose.Schema);
+        try
+        {
+            if (await scope.DbContext.EnsureSinkClaims())
+            {
+                await EnsureCycleReceiptTable(scope.DbContext);
+                Volatile.Write(ref _claimsReadyTable, table);
+                return true;
+            }
+        }
+        catch (SchemaNotCurrent) when (SinkCycleReceiptSchema.IsVerify(scope.DbContext))
+        {
+            // Verify cannot provision the additional schema used by a single-step claimed cycle.
+        }
+
+        if (Interlocked.Exchange(ref _claimUnavailableLogged, 1) == 0)
+        {
+            ClaimUnavailable(_logger, table);
+        }
+
+        return false;
+    }
+
+    async Task RepairClaimsTable(string table)
+    {
+        Volatile.Write(ref _claimsReadyTable, null);
+        if (!await EnsureClaimsTable(table))
+        {
+            throw new InvalidOperationException("The claim column is unavailable after the read model table changed.");
+        }
+    }
+
+    object ClaimKey(ReadModelDbContext context, Key key)
+    {
+        var column = context.Columns.Single(column => column.IsKey);
+        var value = key.Value is ExpandoObject ? GetIdString(key) : key.Value;
+        return KeyColumnValues.For(column, value, context.Database.GetDatabaseType())
+            ?? throw new InvalidOperationException("A claim requires a read model key.");
+    }
+
+    async Task<DirectWriteOutcome> ApplyClaimedCycle(CycleWrite write, Change[] direct, object key, string token)
+    {
+        var column = new SinkClaimsColumn(write.Scope.DbContext);
+        var acquisition = await AcquireClaim(column, key, token);
+        if (acquisition == ClaimAcquisition.AlreadyClaimed)
+        {
+            return DirectWriteOutcome.AlreadyClaimed;
+        }
+
+        var expectingInsert = acquisition == ClaimAcquisition.ExpectingInsert;
+        var outcome = await ApplyJoinsThenDirectChanges(write, direct, expectingInsert);
+        if (outcome != DirectWriteOutcome.Written)
+        {
+            await FinishWithoutClaim(column, key, token, expectingInsert);
+            return outcome;
+        }
+
+        if (expectingInsert && await column.Append(key, token) != 1)
+        {
+            throw new InvalidOperationException("The claimed write could not stamp the inserted row.");
+        }
+
+        await RemoveStaleClaims(column, key, token);
+        return DirectWriteOutcome.ClaimedWritten;
     }
 }

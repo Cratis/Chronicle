@@ -24,6 +24,7 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
     /// the same event must not apply its join. The first delivery stops just before loading its keyed row.
     /// </summary>
     /// <param name="sameEvent">Whether both deliveries represent the same event.</param>
+    /// <returns>Awaitable task.</returns>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -66,6 +67,7 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
     /// <summary>
     /// Events writing their own row and joining each other's row must survive the database choosing a deadlock victim.
     /// </summary>
+    /// <returns>Awaitable task.</returns>
     [Fact]
     public async Task should_commit_each_event_once_after_a_cross_join_deadlock()
     {
@@ -114,6 +116,7 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
     /// <summary>
     /// A reader that prevents the first ALTER must not make the delivery wait for the reader to finish.
     /// </summary>
+    /// <returns>Awaitable task.</returns>
     [Fact]
     public async Task should_fail_without_writing_when_a_reader_holds_the_table_lock()
     {

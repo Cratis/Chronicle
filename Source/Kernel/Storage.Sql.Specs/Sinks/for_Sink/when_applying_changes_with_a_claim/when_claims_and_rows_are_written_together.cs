@@ -21,6 +21,7 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
     /// <summary>
     /// Commit failure loses the claim, keyed row and joined updates; retry keeps them together.
     /// </summary>
+    /// <returns>Awaitable task.</returns>
     [Fact]
     public async Task should_lose_or_keep_the_claim_and_changes_together()
     {
@@ -49,6 +50,7 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
     /// <summary>
     /// Writers racing to add the optional column must both be able to store a claim.
     /// </summary>
+    /// <returns>Awaitable task.</returns>
     [Fact]
     public async Task should_keep_both_first_claimed_writes_and_leave_existing_rows_unchanged()
     {
@@ -93,6 +95,7 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
     /// <summary>
     /// A pre-claims writer can insert or update ordinary columns without invalidating a claim.
     /// </summary>
+    /// <returns>Awaitable task.</returns>
     [Fact]
     public async Task should_preserve_claims_through_legacy_and_ordinary_writes()
     {
@@ -112,6 +115,7 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
     /// A promoted replay accepts live claims, whether or not the replay used claims itself.
     /// </summary>
     /// <param name="claimed">Whether the replay itself uses claims.</param>
+    /// <returns>Awaitable task.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -141,6 +145,7 @@ public abstract class when_claims_and_rows_are_written_together<THarness> : a_cy
     /// <summary>
     /// Replacing the row discards the claim for its previous contents.
     /// </summary>
+    /// <returns>Awaitable task.</returns>
     [Fact]
     public async Task should_clear_the_claim_when_the_row_is_replaced()
     {

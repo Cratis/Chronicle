@@ -213,7 +213,7 @@ internal sealed class SinkClaimsColumn(ReadModelDbContext context)
         await transaction.ReleaseSavepointAsync(savepoint);
     }
 
-    Task Clear(object key) => context.Database.ExecuteSqlRawAsync(
+    Task<int> Clear(object key) => context.Database.ExecuteSqlRawAsync(
         $"UPDATE {Table} SET {Column} = NULL WHERE {Key} = @key0 AND {Column} IS NOT NULL", KeyParameter(key, 0));
 
     DbParameter KeyParameter(object value, int index)

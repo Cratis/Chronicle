@@ -22,6 +22,7 @@ public class and_the_overlay_releases_a_claim : Specification
     Task Because() => _overlay.ReleaseClaims([_key], [_claim]);
 
     /// <summary>Releases the claim from the overlay's own container.</summary>
+    /// <returns>Awaitable task.</returns>
     [Fact]
     public Task should_release_the_overlay_claim() =>
         _own.Received(1).ReleaseClaims(Arg.Is<IReadOnlyCollection<Key>>(keys => keys.Contains(_key)), Arg.Is<IReadOnlyCollection<SinkWriteClaim>>(claims => claims.Contains(_claim)));

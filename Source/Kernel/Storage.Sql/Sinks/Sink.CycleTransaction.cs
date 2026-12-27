@@ -168,6 +168,7 @@ public partial class Sink
     /// <param name="body">The writes. Returns the outcome of the direct change.</param>
     /// <param name="repairClaims">Repairs a missing claim column; present only for claimed cycles.</param>
     /// <returns>The outcome of the direct change.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when a claimed write cannot acquire its row, or its receipt has no known outcome.</exception>
     async Task<DirectWriteOutcome> RunInCycleTransaction(DbContextScope<ReadModelDbContext> scope, EventSequenceNumber sequenceNumber, bool hasDirectChanges, Func<Task<DirectWriteOutcome>> body, Func<Task>? repairClaims = null)
     {
         var context = scope.DbContext;

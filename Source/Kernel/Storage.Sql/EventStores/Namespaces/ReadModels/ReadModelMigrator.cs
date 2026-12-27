@@ -74,25 +74,28 @@ public class ReadModelMigrator(
             return false;
         }
 
-        await DatabaseSchemaLock.Run(context, async () =>
-        {
-            if (await column.Exists())
+        await DatabaseSchemaLock.Run(
+            context,
+            async () =>
             {
-                return;
-            }
-
-            try
-            {
-                await column.Add();
-            }
-            catch (Exception exception) when (IsDuplicateColumn(exception))
-            {
-                if (!await column.Exists())
+                if (await column.Exists())
                 {
-                    throw;
+                    return;
                 }
-            }
-        }, _telemetry);
+
+                try
+                {
+                    await column.Add();
+                }
+                catch (Exception exception) when (IsDuplicateColumn(exception))
+                {
+                    if (!await column.Exists())
+                    {
+                        throw;
+                    }
+                }
+            },
+            _telemetry);
         return true;
     }
 
