@@ -31,7 +31,7 @@ Give a query-bound surface the generated query **type**, never rows fetched else
 | Situation | Use |
 | --- | --- |
 | A routable list screen with actions, optionally details beside the table | DataPage |
-| A query table inside a layout the screen owns, or one that needs mobile cards | `DataTableForQuery` (snapshot) or `DataTableForObservableQuery` (live) |
+| A query table inside a layout the screen owns | `DataTableForQuery` (snapshot) or `DataTableForObservableQuery` (live) |
 | Rows the host holds, or a query it runs itself (see `cratis-arc-react-bind-slice`) for another page size or state layout | `DataTableCore`, plus `TablePaginator` if it pages |
 | Search, filters or sorting must cover the whole collection | `serverQuery` on the query-bound surface |
 | Opening a record on its own screen | A DataPage action that navigates with the selected row's identity |
@@ -80,7 +80,7 @@ DataPage picks the snapshot or live table from the query type; use an observable
 
 **Page shell.** DataPage is a main landmark unless `landmark` is false; without a bounded ancestor it falls back to a 20rem minimum height.
 
-**Mobile cards.** Only the DataTables components offer them: with `mobileLayout` set to cards, rows become labelled cards while the viewport (not the container) is narrower than 640 px or `mobileBreakpoint`. Switching keeps all table state and does not rerun the query.
+**Mobile cards.** DataPage and the DataTables components offer them: with `mobileLayout` set to cards, rows become labelled cards while the viewport (not the container) is narrower than 640 px or `mobileBreakpoint`. Switching keeps all table state and does not rerun the query.
 
 ## Capability catalog
 
@@ -125,7 +125,8 @@ As on DataPage: `query`, `queryArguments`, `emptyMessage`, `dataKey`, selection 
 | Option | What it does and when to use it |
 | --- | --- |
 | `className`, `pt` | Style the table root or parts; the `table` part names it. |
-| `mobileLayout`, `mobileBreakpoint` | Cards below the viewport breakpoint. |
+| `mobileLayout`, `mobileBreakpoint` | Cards below the viewport breakpoint; DataPage takes them too. |
+| `rowClassName` | Extra class per row (also on cards); DataPage takes it too. |
 
 ### DataTableCore
 

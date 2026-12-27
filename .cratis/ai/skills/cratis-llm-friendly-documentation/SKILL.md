@@ -245,7 +245,7 @@ fix. This works when a page or area must be retrievable or citable.
   disabled so notes, tips, expandable details and formatting survive.
 - `SIZE_WARNINGS` sets the budgets. Every `llms-small.txt` may hold up to
   400,000 bytes and every `llms-full.txt` up to 19,000,000 bytes, and this
-  includes the product and family downloads.
+  includes the product and family downloads; each `llms-quick.txt` quick card may hold 15,000 bytes.
 - `compactFullText` trims the full-text downloads without losing content.
   Outside code fences, it drops the "Section titled" anchor lines and the
   padding in Markdown tables.

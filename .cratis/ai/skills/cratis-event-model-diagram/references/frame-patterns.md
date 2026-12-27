@@ -77,7 +77,7 @@ tf 04 evt Billing.InvoiceIssued
 tf 05 evt Billing.InvoiceSent ->> 03
 ```
 
-Each namespaced frame gets its own lane, so a `tf` frame without sources links from the frame declared just before it. A second event of the same command must therefore list the command explicitly, as frame 05 does.
+Namespaced lanes differ by Mermaid version (one per frame in 12, one per band and namespace in 13), so a `tf` frame without sources may link from a different frame than intended. A second event of the same command therefore lists the command explicitly, as frame 05 does.
 
 ## Connections read forward
 
@@ -92,7 +92,7 @@ The diagram reads left to right, so every arrow goes to a later frame, never bac
 - **`rf` with no source between the events of one command.** Consecutive `tf evt` frames in the plain Events lane already each get their arrow from the command; `rf` removes it.
 - **One frame for an event several commands emit.** Draw the event after each command that emits it.
 - **A section header written as a frame.** Section headers are `%%` comments.
-- **`->> 1` for frame `01`.** No arrow is drawn and no error is raised; repeat the exact digits.
-- **Namespacing frames inside a module diagram.** Every namespaced frame gets its own lane and breaks the inferred arrows; namespace only outside facts and overview frames.
+- **`->> 1` for frame `01`.** No arrow is drawn and the render does not fail; repeat the exact digits.
+- **Namespacing frames inside a module diagram.** Namespaced frames add lanes and change the inferred arrows; namespace only outside facts and overview frames.
 - **Rules or outcomes in `gwt` or `note`.** Neither is drawn; use the Command rules table.
 - **A cross-module flow updated in one place.** It belongs in the system overview, the source module's diagram and the target module's diagram.

@@ -17,12 +17,13 @@ Use for Kotlin/JVM applications using Arc or Chronicle. Consume the project's au
 
 Use the authorized Arc KSP output to identify what was checked. Errors prevent adapter and manifest generation; warnings still need review on changed code. IDs below use the `ARCKSP` prefix.
 
-- **Setup:** `0001` invalid processor configuration; `9999` an unclassified processor error, not a source-level rule to suppress.
+- **Setup:** `0001` invalid processor configuration; `0002` unresolved declaration; `9999` an unclassified processor error, not a source-level rule to suppress.
 - **Build:** the `io.cratis.arc` Gradle plugin enables KSP and treats compiler warnings as errors. Treat a build that disables either, or suppresses an `ARCKSP` error, as a finding.
 - **Command:** `0100` missing command annotation (warning), `0101` unsupported declaration, `0102` invalid handler, `0103` invalid preparation method, `0104` unsupported parameter, `0105` unsupported return, `0106` ambiguous key, `0107` unused prepared value (warning), `0108` contradictory access policy, `0109` ambiguous response, `0110` invalid event routing metadata.
 - **Query:** `0200` unsupported read model, `0201` invalid method, `0202` ambiguous overload, `0203` unsupported parameter, `0204` unsupported return, `0205` transport/result mismatch, `0206` ambiguous or duplicate route, `0207` duplicate qualified name, `0208` invalid infrastructure parameter, `0209` unsupported Kotlin default parameter, `0210` invalid host adapter.
 - **Contracts:** `0300` unsupported proxy model shape, `0301` invalid Jakarta validation metadata, `0302` ambiguous or unprovable enum wire value, `0303` missing derived type ID, `0304` unsupported derived declaration, `0305` concrete polymorphic base used as a property, `0306` unsupported export target, `0307` unsupported identity details provider, `0308` unsupported fluent validator, `0309` invalid fluent rule, `0310` missing or conflicting fluent metadata, `0311` unsupported or ambiguous ignored validation member.
 - **Interop:** `0400` Java/Kotlin interoperability hazard (warning).
+- **detekt:** `arc-detekt` `WriteToReadModel` reports read-model writes; evidence comes from `detektMain`, not `detekt`.
 
 ## Decision safety
 

@@ -38,14 +38,14 @@ Names such as the `invitation` kind, `inviter.name` and `Ledger` are illustrativ
 
 1. **Send is a gate.** Sending checks the recipient address and renders the email at once, with the templates and images on disk at that moment. An unknown kind, a missing manifest or template, an undeclared value, a missing or blank required value, a refused placeholder, a missing or unsupported image, invalid language syntax, an unsupported selected culture or an invalid address fails the call, and nothing is queued.
 2. **Queued, not sent.** On success Herald appends `EmailQueued` against the event source the email is about and returns a new email id. It does not wait for the mail server. Every successful send queues a new email; Herald cannot guarantee exactly-once enqueue.
-3. **Background delivery.** Each poll discovers candidates from the materialized `QueuedEmail` sink, which can lag or be rebuilding. For each candidate, the worker checks the event log by event source and email id; it skips missing, settled or not-yet-due mail. It renders due mail again from current files before handing it to the transport. A failed round is logged and the worker polls again.
+3. **Background delivery.** Each poll discovers candidates from the materialized `QueuedEmail` sink, which can lag or be rebuilding. For each candidate, the worker checks the event log by event source and email id; it skips missing, settled, not-yet-due or mail whose attempt is already taken. It renders due mail again from current files before handing it to the transport. A failed round is logged and the worker polls again.
 4. **Outcomes, all against the same event source:**
    - accepted by the server → `EmailSent`;
    - server unreachable, sign-in refused or timed out → `EmailAttemptFailed` with the next attempt time; the wait starts at the initial delay and doubles up to the maximum delay. A refused sign-in is retried because the configuration can be fixed while the email waits;
    - sender, recipient or message refused for good (an SMTP 550–554 reply) → `EmailFailed` at once;
    - last allowed attempt failed → `EmailFailed` with the number of attempts;
    - the renderer reports `EmailCannotBeRendered` during delivery → `EmailFailed` with the attempts made so far (zero if the transport was never called).
-5. **Delivery can repeat.** If the transport accepts the message but the success fact is not recorded, a later poll can send it again. Every instance that registers Herald runs the worker, so run Herald in one instance of the application.
+5. **Delivery can repeat.** Every instance that registers Herald runs the worker. Before handing an email to the transport an instance records `EmailAttemptStarted` for that attempt, and only one instance can take each attempt, so concurrent instances do not run the same attempt. Delivery is at-least-once, not exactly-once: a send can succeed and the `EmailSent` recording fail (or the instance stop first), or an attempt can time out and be retried after the attempt timeout, so the recipient can get the same email more than once.
 6. **One store, one namespace.** Herald uses the configured event store override if set; otherwise it uses the application’s store, falling back to Chronicle’s client configuration. It uses the configured namespace regardless of the tenant that triggered the send. Read from that resolved store and namespace together, even when the namespace is the default.
 
 ## Default path
@@ -89,6 +89,7 @@ Use the project's reference for the exact form of each item.
 - Maximum attempts — positive, defaults to 6; controls when Herald stops retrying.
 - Initial retry delay — positive, defaults to 30 seconds; wait after the first failed attempt.
 - Maximum retry delay — defaults to 1 hour; cap the wait at no less than the initial delay.
+- Attempt timeout — defaults to 5 minutes; an attempt with no outcome after this is delivered again.
 - Polling interval — positive, defaults to 5 seconds; shorten in integration specs with real time.
 - Namespace — default namespace unless set; all facts use this namespace.
 - Event store override — set only to record in a different store from the host’s resolved store.
@@ -112,6 +113,7 @@ Use the project's reference for the exact form of each item.
 - These three are contracts the application projects and reacts to. They have no dedicated recipient or values fields and are not public event types. Consume these contracts as released; use a new generation for incompatible changes to events your application owns (see `cratis-chronicle-evolve-event`).
 - `EmailQueued` — Herald's own: email id, kind, requested language, recipient address and name, values, queued time. Address, name and values are personal data.
 - `EmailAttemptFailed` — Herald's own: email id, attempt number, reason, next attempt time.
+- `EmailAttemptStarted` — Herald's own: email id, attempt number; one instance has taken that attempt.
 - Queued-email read model — email id, the event source it is about and queued time, for queued mail without a sent or failed outcome; use it for an operational view, never to decide whether to send.
 
 **Templates and images** (see Templates and images in your language reference)
@@ -139,7 +141,7 @@ Use the project's reference for the exact form of each item.
 **Off-path operations** (see Manual delivery and Lower-level helpers in your language reference)
 
 - Deliver due — run one worker pass in a controlled spec or host; returns the candidate count, not the number sent.
-- Deliver one — check and attempt one email by its store, event source and id without sink lookup; does not override due time or settled state. Do not run concurrently with another worker.
+- Deliver one — check and attempt one email by its store, event source and id without sink lookup; does not override due time or settled state. A concurrent worker cannot take the same attempt, but delivery stays at-least-once.
 - Retry delay calculation — get the capped wait after a failed attempt for a spec or diagnostic.
 - Resolved store name — use the registered resolver to scope diagnostics.
 - Client-options resolver — use only outside the host’s registration, where the settings supply the store.
@@ -169,7 +171,7 @@ Use the project's reference for the exact form of each item.
 - Deciding to resend from the queued-email read model: it can lag; Herald already retries.
 - A remote `https://` image: use `cid:` and the images folder.
 - An SVG logo: export a PNG at twice its displayed size.
-- Several instances registering Herald: duplicate deliveries.
+- Treating several instances as a risk: Herald takes each attempt in the event log; only an instance stopping mid-attempt can repeat a send.
 - Expecting tenant namespaces: every fact goes to the one configured namespace.
 
 ## Verify

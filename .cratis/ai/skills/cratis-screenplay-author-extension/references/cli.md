@@ -34,7 +34,7 @@ Exit codes: 0 created, 1 failed, 2 invalid request or template.
 - `--run-frontend`: run the frontend check under Node.js for trusted packages only. It executes package code and does not restrict network access.
 - `--strict`: fail on warnings and skips. Without `--backend`, a package with a backend has a skipped backend check; without `--run-frontend`, a package with react or mount components has a skipped frontend check.
 
-Checks: contract, manifest, contents (`EXTV020` backend missing, `EXTV021` no frontend, `EXTV022` undeclared file), placeholders, frontend (`EXTV060`), backend (`EXTV070`), digests (`EXTV040`/`EXTV041`) and compatibility (`EXTV050`). The backend check compares protocol major, name, package version when known (not for folders), abilities with their effect class, triggers, and settings with their secret flag. It also requires `Health` to report serving. It does not compare ability outcomes or contract majors, required settings or HTTP routes. Exit codes: 0 ok, 5 failed, 1 unresolved, 2 unreachable, 4 credentials.
+Checks: contract, manifest, contents (`EXTV020` backend missing, `EXTV021` no frontend, `EXTV022` undeclared file), placeholders, frontend (`EXTV060`), backend (`EXTV070`), digests (`EXTV040`/`EXTV041`) and compatibility (`EXTV050`). The backend check compares protocol major, name, package version when known (not for folders), abilities with their effect class (only when the contract states one), triggers, and settings with their secret flag. It also requires `Health` to report serving. It does not compare ability outcomes or contract majors, required settings or HTTP routes. Exit codes: 0 ok, 5 failed, 1 unresolved, 2 unreachable, 4 credentials.
 
 ## Packaging, restore, update and vendor
 
