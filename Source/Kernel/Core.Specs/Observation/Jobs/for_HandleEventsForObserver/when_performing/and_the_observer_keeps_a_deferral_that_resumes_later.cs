@@ -6,7 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver.when_performing;
 
 /// <summary>
-/// An observer on a silo with an earlier version turns the report away and keeps the deferral it has, so the step stops in front of the event.
+/// The observer turns the report away and keeps the deferral it has, so the step stops in front of the event.
 /// </summary>
 public class and_the_observer_keeps_a_deferral_that_resumes_later : given.a_deferred_partition
 {

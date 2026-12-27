@@ -48,7 +48,7 @@ internal static partial class HandleEventsForObserverLogging
     [LoggerMessage(LogLevel.Warning, "HandleEventsForObserver job step successfully handled {EventCount} events for partition {Partition}, but failed handling event at event sequence number {FailedEventSequenceNumber}. Last successfully handled event sequence number is {LastHandledEventSequenceNumber}")]
     internal static partial void FailedHandlingEvents(this ILogger<HandleEventsForObserver> logger, Key partition, EventCount eventCount, EventSequenceNumber failedEventSequenceNumber, EventSequenceNumber lastHandledEventSequenceNumber);
 
-    [LoggerMessage(LogLevel.Warning, "The observer did not record a recovery of partition {Partition} from event sequence number {Position}. The step stops there")]
+    [LoggerMessage(LogLevel.Warning, "The observer did not record a recovery of partition {Partition} from event sequence number {Position}. The step stops there. If the event is still not handled once the observer has caught up, replay the partition")]
     internal static partial void RecoveryNotRecorded(this ILogger<HandleEventsForObserver> logger, Key partition, EventSequenceNumber position);
 
     [LoggerMessage(LogLevel.Warning, "The subscriber answered with an unknown state {State} for partition {Partition}")]
