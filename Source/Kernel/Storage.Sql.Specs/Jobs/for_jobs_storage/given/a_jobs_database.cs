@@ -57,6 +57,26 @@ public class a_jobs_database : Specification, IDisposable
         return (await _storage.JobSteps.Read<TState>(jobId, stepId)).AsT0;
     }
 
+    protected async Task<TState> RoundTripJob<TState>(TState state, params string[] missing)
+        where TState : JobState
+    {
+        state.Id = JobId.New();
+        state.Type = new("a-job-type");
+        state.Status = JobStatus.Running;
+        state.Created = DateTimeOffset.UtcNow;
+        (await _storage.Jobs.Save(state.Id, state)).IsSuccess.ShouldBeTrue();
+
+        if (missing.Length > 0)
+        {
+            await using var context = new JobsDbContext(BuildOptions());
+            var row = await context.Jobs.SingleAsync(job => job.Id == state.Id.Value);
+            row.StateJson = Without(row.StateJson, json => json, missing);
+            await context.SaveChangesAsync();
+        }
+
+        return (await _storage.Jobs.Read<TState>(state.Id)).AsT0;
+    }
+
     protected async Task<TRequest> RoundTripRequest<TRequest>(TRequest request, params string[] missing)
         where TRequest : IJobRequest
     {
