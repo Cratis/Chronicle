@@ -24,7 +24,7 @@ public class and_the_last_step_of_a_replay_after_an_unconfirmed_one_succeeded : 
     async Task Because()
     {
         await Succeed(0);
-        _mayBeLive = FailedReplays.MayHaveLeftTheirReadModelLive([_unconfirmed, _stateStorage.State], _request.ObserverKey, DateTimeOffset.UtcNow.AddMinutes(1));
+        _mayBeLive = FailedReplays.MayHaveLeftTheirReadModelLive([_unconfirmed, _stateStorage.State], _request.ObserverKey);
     }
 
     [Fact] void should_put_its_read_model_in_place() => _replayServiceClient.Received(1).EndReplayFor(Arg.Any<ObserverDetails>());

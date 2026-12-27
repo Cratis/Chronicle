@@ -54,16 +54,12 @@ public class a_replay_observer_job : Specification
 
     protected void GivenEarlierReplays(params JobStateWithLastHandledEvent[] replays)
     {
-        _jobStorage.GetJobs(Arg.Any<JobQuery>())
-            .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Success(replays.Cast<JobState>().ToImmutableList())));
         _jobStorage.GetJobs<IReplayObserver, JobStateWithLastHandledEvent>(Arg.Any<JobStatus[]>())
             .Returns(Task.FromResult(Catch<IImmutableList<JobStateWithLastHandledEvent>, Cratis.Choreography.Storage.Jobs.JobError>.Success(replays.ToImmutableList())));
     }
 
     protected void GivenEarlierReplaysCannotBeRead()
     {
-        _jobStorage.GetJobs(Arg.Any<JobQuery>())
-            .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Failed(new TimeoutException())));
         _jobStorage.GetJobs<IReplayObserver, JobStateWithLastHandledEvent>(Arg.Any<JobStatus[]>())
             .Returns(Task.FromResult<Catch<IImmutableList<JobStateWithLastHandledEvent>, Cratis.Choreography.Storage.Jobs.JobError>>(new TimeoutException()));
     }

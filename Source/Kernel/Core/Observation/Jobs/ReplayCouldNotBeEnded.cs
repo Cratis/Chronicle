@@ -15,16 +15,20 @@ namespace Cratis.Chronicle.Observation.Jobs;
 internal sealed class ReplayCouldNotBeEnded(string reason, Exception? innerException)
     : Exception($"{reason} The observer handles no live events until a new replay ends. Chronicle starts one by itself; to start it sooner, replay the observer.", innerException)
 {
-    // A later replay finds this in the message stored with the failed job, so every reason for an unconfirmed promotion starts with it.
+    // A later replay finds these in the message stored with the failed job, so every reason for a promotion that is or may be
+    // unconfirmed starts with one of them.
     const string PromotionNotConfirmedPrefix = "Chronicle could not confirm that the read model rebuilt by ";
+    const string EarlierReplaysNotReadPrefix = "The replay did not succeed, and Chronicle could not read whether an earlier one ";
 
     /// <summary>
-    /// Checks whether a failed replay job was failed because the outcome of a promotion is not known.
+    /// Checks whether a failed replay job was failed because the outcome of a promotion is not known, its own or possibly an earlier one's.
     /// </summary>
     /// <param name="messages">The exception messages stored with the job.</param>
     /// <returns>True if it was.</returns>
     internal static bool IsPromotionNotConfirmed(IEnumerable<string> messages) =>
-        messages.Any(message => message.StartsWith(PromotionNotConfirmedPrefix, StringComparison.Ordinal));
+        messages.Any(message =>
+            message.StartsWith(PromotionNotConfirmedPrefix, StringComparison.Ordinal) ||
+            message.StartsWith(EarlierReplaysNotReadPrefix, StringComparison.Ordinal));
 
     /// <summary>
     /// Creates the exception for a promotion that was started, and whose outcome is not known.
@@ -48,7 +52,7 @@ internal sealed class ReplayCouldNotBeEnded(string reason, Exception? innerExcep
     /// <param name="innerException">The failure to read the earlier replays.</param>
     /// <returns>The exception.</returns>
     internal static ReplayCouldNotBeEnded EarlierReplaysNotRead(Exception? innerException) =>
-        new("The replay did not succeed, and Chronicle could not read whether an earlier one may have put its read model in place.", innerException);
+        new($"{EarlierReplaysNotReadPrefix}may have put its read model in place.", innerException);
 
     /// <summary>
     /// Creates the exception for a replay that a silo could not leave.

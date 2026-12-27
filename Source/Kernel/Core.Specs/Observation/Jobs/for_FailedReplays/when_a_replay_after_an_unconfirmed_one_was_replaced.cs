@@ -19,7 +19,7 @@ public class when_a_replay_after_an_unconfirmed_one_was_replaced : given.failed_
         _jobs = [unconfirmed, Replay(_now.AddHours(-6), _now.AddMinutes(-1), _observerKey, JobStatus.CompletedSuccessfully)];
     }
 
-    void Because() => _mayBeLive = FailedReplays.MayHaveLeftTheirReadModelLive(_jobs, _observerKey, _now);
+    void Because() => _mayBeLive = FailedReplays.MayHaveLeftTheirReadModelLive(_jobs, _observerKey);
 
     [Fact] void should_still_say_that_the_read_model_may_be_live() => _mayBeLive.ShouldBeTrue();
 }

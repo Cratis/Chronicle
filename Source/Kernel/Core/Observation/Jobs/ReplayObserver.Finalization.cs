@@ -37,6 +37,13 @@ public partial class ReplayObserver
     Exception? _lastFinalizationFailure;
     ReplayCouldNotBeEnded? _hold;
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The job is the only proof that the read model an earlier replay may have put in place was replaced since. It expires after
+    /// that earlier job does. Any other replay leaves nothing a later one needs.
+    /// </remarks>
+    protected override bool KeepAfterCompleted => State.ReadModelReplaced;
+
     static bool MayTryAgain(int attempt, long started) =>
         attempt < MaximumFinalizationAttempts && Stopwatch.GetElapsedTime(started) < _finalizationBudget;
 
@@ -50,7 +57,14 @@ public partial class ReplayObserver
 
         var started = Stopwatch.GetTimestamp();
         var promotion = promote ? await TryPromote(started) : ReplayEnding.Abandoned;
-        if (promotion is ReplayEnding.Finalized or ReplayEnding.Replaced)
+        if (promotion == ReplayEnding.Finalized)
+        {
+            // Stored with the job when it completes. When the earlier replays cannot be read, one of them may need it.
+            State.ReadModelReplaced = await HoldForEarlierReplays(null) is not null;
+            return promotion;
+        }
+
+        if (promotion == ReplayEnding.Replaced)
         {
             return promotion;
         }
@@ -92,10 +106,10 @@ public partial class ReplayObserver
         try
         {
             var stored = await storage.GetEventStore(Request.ObserverKey.EventStore).GetNamespace(Request.ObserverKey.Namespace).Jobs
-                .GetJobsOf<IReplayObserver>(JobStatus.Failed, JobStatus.CompletedSuccessfully);
+                .GetJobs<IReplayObserver, JobStateWithLastHandledEvent>(JobStatus.Failed, JobStatus.CompletedSuccessfully);
             if (stored.TryGetResult(out var jobs))
             {
-                return FailedReplays.MayHaveLeftTheirReadModelLive(jobs, Request.ObserverKey, State.Created)
+                return FailedReplays.MayHaveLeftTheirReadModelLive(jobs, Request.ObserverKey)
                     ? ReplayCouldNotBeEnded.EarlierPromotionNotConfirmed(failure)
                     : null;
             }

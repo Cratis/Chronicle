@@ -40,26 +40,24 @@ internal sealed record FailedReplays(int Count, JobId LastJob, DateTimeOffset La
         .OrderByDescending(EndedAt);
 
     /// <summary>
-    /// Checks whether the read model of a failed replay may be live, because no later replay put its own in place.
+    /// Checks whether the read model of a failed replay may be live, because no later replay is known to have put its own in place.
     /// </summary>
     /// <param name="jobs">The failed and the successful jobs to look in.</param>
     /// <param name="observerKey">The observer.</param>
-    /// <param name="before">When the replay that asks was created.</param>
     /// <returns>True if it may be.</returns>
     /// <remarks>
-    /// A replay that was replaced by a newer one also ends successfully, but puts nothing in place. It is still running when the
-    /// newer one is created, so only a replay that ended before that counts.
+    /// A replay that was replaced by a newer one also ends successfully, but puts nothing in place, so ending successfully proves nothing.
+    /// Only the replay's own record that it replaced the read model counts.
     /// </remarks>
-    internal static bool MayHaveLeftTheirReadModelLive(IEnumerable<JobState> jobs, ObserverKey observerKey, DateTimeOffset before)
+    internal static bool MayHaveLeftTheirReadModelLive(IEnumerable<JobState> jobs, ObserverKey observerKey)
     {
         var replays = jobs.Where(job => IsReplayOf(job, observerKey)).ToArray();
         return replays.Any(unconfirmed =>
             unconfirmed.Status == JobStatus.Failed &&
             ReplayCouldNotBeEnded.IsPromotionNotConfirmed(unconfirmed.StatusChanges.LastOrDefault()?.ExceptionMessages ?? []) &&
             !replays.Any(later =>
-                later.Status == JobStatus.CompletedSuccessfully &&
-                later.Created > unconfirmed.Created &&
-                EndedAt(later) < before));
+                later is JobStateWithLastHandledEvent { Status: JobStatus.CompletedSuccessfully, ReadModelReplaced: true } &&
+                later.Created > unconfirmed.Created));
     }
 
     /// <summary>
