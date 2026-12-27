@@ -56,7 +56,7 @@ public class when_joining_in_a_large_container(context context) : MongoDBGiven<c
 
         static BsonDocument ByAuthor(int author) => new("author", $"author-{author}");
 
-        static BsonDocument SetName(string name) => new("$set", new BsonDocument("name", name));
+        static BsonDocument SetNameTo(string name) => new("$set", new BsonDocument("name", name));
 
         Task CreateAuthorIndex(string container) =>
             Container(container).Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(new BsonDocument("author", 1), new CreateIndexOptions { Name = DeclaredIndex }));
@@ -87,7 +87,7 @@ public class when_joining_in_a_large_container(context context) : MongoDBGiven<c
             for (var round = 0; round < 6; round++)
             {
                 var started = Stopwatch.GetTimestamp();
-                var result = await join(Container(container), ByAuthor(round), SetName($"{name} {round}"));
+                var result = await join(Container(container), ByAuthor(round), SetNameTo($"{name} {round}"));
                 changed = result.ModifiedCount;
                 if (round > 0)
                 {

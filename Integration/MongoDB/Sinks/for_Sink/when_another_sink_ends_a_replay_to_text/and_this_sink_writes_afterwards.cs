@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using MongoDB.Bson;
+using context = Cratis.Chronicle.MongoDB.Integration.Sinks.for_Sink.when_another_sink_ends_a_replay_to_text.and_this_sink_writes_afterwards.context;
 
 namespace Cratis.Chronicle.MongoDB.Integration.Sinks.for_Sink.when_another_sink_ends_a_replay_to_text;
 

@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using MongoDB.Bson;
+using context = Cratis.Chronicle.MongoDB.Integration.Sinks.for_Sink.when_flushing_a_bulk_window.and_the_container_changed_format.context;
 
 namespace Cratis.Chronicle.MongoDB.Integration.Sinks.for_Sink.when_flushing_a_bulk_window;
 
