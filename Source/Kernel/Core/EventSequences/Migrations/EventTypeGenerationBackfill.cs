@@ -77,6 +77,42 @@ internal class EventTypeGenerationBackfill(
         }
     }
 
+    static string DescribeFailures(
+        EventTypeId eventTypeId,
+        EventStoreNamespaceName @namespace,
+        IReadOnlyCollection<(EventSequenceId Sequence, EventSequenceNumber Number)> failures,
+        string reason)
+    {
+        var sample = string.Join(", ", failures
+            .OrderBy(entry => entry.Sequence.Value, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Number.Value)
+            .Take(MaximumFailureSamples)
+            .Select(entry => $"{entry.Sequence}#{entry.Number}"));
+        var remainder = failures.Count > MaximumFailureSamples ? $" and {failures.Count - MaximumFailureSamples} more" : string.Empty;
+        return $"Could not add generations to {failures.Count} events of type {eventTypeId} in namespace {@namespace} {reason}: {sample}{remainder}; {RerunInstruction}";
+    }
+
+    static TException? FindCause<TException>(Exception? exception)
+        where TException : Exception
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is TException match) return match;
+        }
+
+        return null;
+    }
+
+    static EventTypeGeneration SourceGeneration(StoredEventGenerations observed, bool isRevised, bool sourceIsAppended)
+    {
+        if (isRevised)
+        {
+            return observed.RevisedGeneration!;
+        }
+
+        return sourceIsAppended ? observed.AppendedGeneration! : observed.Content.Keys.MaxBy(_ => _.Value)!;
+    }
+
     async Task<JobStepResult> PerformScan(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventTypeId eventTypeId, ILogger logger, CancellationToken cancellationToken)
     {
         await recordScanClosed(false);
@@ -152,9 +188,9 @@ internal class EventTypeGenerationBackfill(
         var errors = new List<string>();
         if (conflicted.Count > 0)
         {
-            foreach (var (_, number) in conflicted)
+            foreach (var (sequence, number) in conflicted)
             {
-                logger.BackfillConflicted(number, eventTypeId);
+                logger.BackfillConflicted(number, sequence, @namespace, eventTypeId);
             }
 
             logger.BackfillSkippedEvents(eventTypeId, @namespace, conflicted.Count);
@@ -165,7 +201,7 @@ internal class EventTypeGenerationBackfill(
         {
             foreach (var (entry, exceptionType) in failed)
             {
-                logger.BackfillEventSkipped(entry.Number, eventTypeId, exceptionType);
+                logger.BackfillEventSkipped(entry.Number, entry.Sequence, @namespace, eventTypeId, exceptionType);
             }
 
             logger.BackfillMigrationFailures(eventTypeId, @namespace, failed.Count);
@@ -173,42 +209,6 @@ internal class EventTypeGenerationBackfill(
         }
 
         return errors.Count > 0 ? JobStepResult.Failed(errors.ToArray()) : JobStepResult.Succeeded(null);
-    }
-
-    static string DescribeFailures(
-        EventTypeId eventTypeId,
-        EventStoreNamespaceName @namespace,
-        IReadOnlyCollection<(EventSequenceId Sequence, EventSequenceNumber Number)> failures,
-        string reason)
-    {
-        var sample = string.Join(", ", failures
-            .OrderBy(entry => entry.Sequence.Value, StringComparer.Ordinal)
-            .ThenBy(entry => entry.Number.Value)
-            .Take(MaximumFailureSamples)
-            .Select(entry => $"{entry.Sequence}#{entry.Number}"));
-        var remainder = failures.Count > MaximumFailureSamples ? $" and {failures.Count - MaximumFailureSamples} more" : string.Empty;
-        return $"Could not add generations to {failures.Count} events of type {eventTypeId} in namespace {@namespace} {reason}: {sample}{remainder}; {RerunInstruction}";
-    }
-
-    static TException? FindCause<TException>(Exception? exception)
-        where TException : Exception
-    {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is TException match) return match;
-        }
-
-        return null;
-    }
-
-    static EventTypeGeneration SourceGeneration(StoredEventGenerations observed, bool isRevised, bool sourceIsAppended)
-    {
-        if (isRevised)
-        {
-            return observed.RevisedGeneration!;
-        }
-
-        return sourceIsAppended ? observed.AppendedGeneration! : observed.Content.Keys.MaxBy(_ => _.Value)!;
     }
 
     async Task<JobStepResult?> ScanPass(
@@ -284,6 +284,12 @@ internal class EventTypeGenerationBackfill(
             return (ReportStopped(logger, unavailable, true), null);
         }
 
+        // An erasure that completes during the migration is found after the release, outside the metadata failure.
+        if (FindCause<EncryptionKeyErased>(exception) is { } erased)
+        {
+            return (ReportStopped(logger, erased, false), null);
+        }
+
         if (FindCause<SchemaMetadataActionFailed>(exception) is { } metadata)
         {
             var cause = metadata.InnerException ?? metadata;
@@ -297,7 +303,7 @@ internal class EventTypeGenerationBackfill(
                 return unrecoverable.RevisionWasRecorded ? (null, unrecoverable) : (ReportStopped(logger, unrecoverable, false), null);
             }
 
-            return (ReportStopped(logger, cause, false), null);
+            return (ReportStopped(logger, cause, storageErrors.IsTransient(cause)), null);
         }
 
         if (storageErrors.IsTransient(exception))
