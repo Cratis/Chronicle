@@ -56,6 +56,11 @@ public partial class Sink
             if (CanClaim(key, changeset, timeMode))
             {
                 drained = _isBulkMode ? new HashSet<BulkBatch>((await DrainBulk()).Batches) : null;
+                if (drained is not null && SkipAfterFailure(drained, key, changeset, eventSequenceNumber) is { } skipped)
+                {
+                    return new(skipped, SinkClaimOutcome.NotStored);
+                }
+
                 var attempt = new ClaimAttempt(SinkClaims.Token(claim));
                 var options = new SinkWriteOptions(timeMode, mode, RetryStartFor(changeset, eventSequenceNumber), drained, PartitionFor(key, changeset), Claim: attempt);
                 result = await ApplyClaim(key, changeset, eventSequenceNumber, options, attempt);
