@@ -28,6 +28,7 @@ public class a_sink_with_gated_bulk_writes : Specification
     protected RecordingLogger _logger = new();
     protected IMongoCollection<BsonDocument> _collection;
     protected SinkCollections _collections;
+    protected IMongoCollection<BsonDocument> _replayCollection;
     protected readonly TaskCompletionSource _firstFlushStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     protected readonly TaskCompletionSource _releaseFirstFlush = new(TaskCreationOptions.RunContinuationsAsynchronously);
     protected readonly List<WriteModel<BsonDocument>[]> _batches = [];
@@ -40,6 +41,10 @@ public class a_sink_with_gated_bulk_writes : Specification
     protected bool _throwFirstBatch;
 
     private protected virtual BulkStateCacheMetrics? BulkCacheMetrics => null;
+
+    protected virtual TimeSpan WindowWaitTimeout => TimeSpan.FromSeconds(20);
+
+    protected virtual bool UseSeparateReplayCollection => false;
 
     void Establish()
     {
@@ -59,8 +64,7 @@ public class a_sink_with_gated_bulk_writes : Specification
         var converter = new MongoDBConverter(expando, formats, readModel, NullLogger<MongoDBConverter>.Instance);
         _collection = Substitute.For<IMongoCollection<BsonDocument>>();
         _collection.CollectionNamespace.Returns(new CollectionNamespace(new DatabaseNamespace("specs"), "bulk"));
-        _collections = new SinkCollections(readModel, new MongoClient().GetDatabase("specs"));
-        var collections = new FixedCollections(_collection, _collections);
+        var collections = UseSeparateReplayCollection ? CreateRoutedCollections(readModel) : CreateFixedCollections(readModel);
         _sink = new Sink(
             readModel,
             converter,
@@ -70,7 +74,8 @@ public class a_sink_with_gated_bulk_writes : Specification
             new ReadModelChangeStreams(NullLogger<ReadModelChangeStreams>.Instance),
             _logger)
         {
-            BulkCacheMetrics = BulkCacheMetrics
+            BulkCacheMetrics = BulkCacheMetrics,
+            BulkWindowWaitTimeout = WindowWaitTimeout
         };
         _collection.BulkWriteAsync(Arg.Any<IEnumerable<WriteModel<BsonDocument>>>(), Arg.Any<BulkWriteOptions>(), Arg.Any<CancellationToken>())
             .Returns(info => WriteBatch(info.ArgAt<IEnumerable<WriteModel<BsonDocument>>>(0).ToArray()));
@@ -82,6 +87,35 @@ public class a_sink_with_gated_bulk_writes : Specification
                 _written.Add(write);
                 return Task.FromResult<UpdateResult>(new UpdateResult.Acknowledged(1, 1, null));
             });
+    }
+
+    ISinkCollections CreateFixedCollections(ReadModelDefinition readModel)
+    {
+        _collections = new SinkCollections(readModel, new MongoClient().GetDatabase("specs"));
+        return new FixedCollections(_collection, _collections);
+    }
+
+    ISinkCollections CreateRoutedCollections(ReadModelDefinition readModel)
+    {
+        var names = SinkCollectionNames.For(readModel.ContainerName);
+        var database = Substitute.For<IMongoDatabase>();
+        var databaseNamespace = new DatabaseNamespace("specs");
+        database.DatabaseNamespace.Returns(databaseNamespace);
+        _collection.CollectionNamespace.Returns(new CollectionNamespace(databaseNamespace, names.Primary));
+        database.GetCollection<BsonDocument>(names.Primary, Arg.Any<MongoCollectionSettings>()).Returns(_collection);
+
+        _replayCollection = Substitute.For<IMongoCollection<BsonDocument>>();
+        _replayCollection.CollectionNamespace.Returns(new CollectionNamespace(databaseNamespace, names.Replay));
+        database.GetCollection<BsonDocument>(names.Replay, Arg.Any<MongoCollectionSettings>()).Returns(_replayCollection);
+        var indexes = Substitute.For<IMongoIndexManager<BsonDocument>>();
+        var cursor = Substitute.For<IAsyncCursor<BsonDocument>>();
+        indexes.ListAsync(Arg.Any<CancellationToken>()).Returns(cursor);
+        _replayCollection.Indexes.Returns(indexes);
+        _replayCollection.BulkWriteAsync(Arg.Any<IEnumerable<WriteModel<BsonDocument>>>(), Arg.Any<BulkWriteOptions>(), Arg.Any<CancellationToken>())
+            .Returns(info => WriteBatch(info.ArgAt<IEnumerable<WriteModel<BsonDocument>>>(0).ToArray()));
+
+        _collections = new SinkCollections(readModel, database);
+        return _collections;
     }
 
     protected Task<IEnumerable<FailedPartition>> Apply(Key key, int count, ulong sequenceNumber) =>

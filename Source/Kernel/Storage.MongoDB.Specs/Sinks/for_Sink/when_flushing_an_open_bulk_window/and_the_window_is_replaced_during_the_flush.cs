@@ -22,9 +22,10 @@ public class and_the_window_is_replaced_during_the_flush : given.a_sink_with_gat
     {
         var flushing = _sink.FlushBulk();
         await _firstFlushStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await _sink.BeginBulk();
-        _replacement = await _sink.FlushBulk();
+        var opening = _sink.BeginBulk();
         _releaseFirstFlush.SetResult();
+        await opening;
+        _replacement = await _sink.FlushBulk();
         _error = await Catch.Exception(async () => await flushing);
     }
 

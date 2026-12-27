@@ -8,6 +8,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_Sink.when_beginning_a_bulk_
 /// </summary>
 public class and_a_batch_is_being_written : given.a_sink_with_gated_bulk_writes
 {
+    bool _openingWaited;
+
     async Task Establish()
     {
         await _sink.BeginBulk();
@@ -18,21 +20,15 @@ public class and_a_batch_is_being_written : given.a_sink_with_gated_bulk_writes
     {
         var flushing = _sink.FlushBulk();
         await _firstFlushStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var writing = WriteInANewWindow();
-
-        // Gives a write that does not wait for the batch the time to overtake it.
-        await Task.WhenAny(writing, Task.Delay(TimeSpan.FromMilliseconds(500)));
+        var opening = _sink.BeginBulk();
+        _openingWaited = !opening.IsCompleted;
         _releaseFirstFlush.SetResult();
-        await writing;
+        await opening;
+        await Apply(_firstKey, 2, 2UL);
+        await _sink.EndBulk();
         await Catch.Exception(async () => await flushing);
     }
 
+    [Fact] void should_wait_for_the_previous_batch_before_opening() => _openingWaited.ShouldBeTrue();
     [Fact] void should_write_in_the_order_of_the_events() => WrittenValuesFor(_firstKey).ShouldEqual([1, 2]);
-
-    async Task WriteInANewWindow()
-    {
-        await _sink.BeginBulk();
-        await Apply(_firstKey, 2, 2UL);
-        await _sink.EndBulk();
-    }
 }
