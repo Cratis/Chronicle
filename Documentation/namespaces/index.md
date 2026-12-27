@@ -48,9 +48,9 @@ Chronicle deletes a namespace's encryption keys only by dropping the storage tha
 
 ### Reusing a name after an upgrade
 
-A server keeps encryption keys in memory. From 19.278.2, every active server clears a removed namespace's keys before the name can be used again. If a server does not confirm in time, the namespace is not created and the error says to try again.
+A server keeps encryption keys in memory. From 19.278.5, every active server clears a removed namespace's keys before the name can be used again. If a server does not confirm in time, the namespace is not created and the error says to try again.
 
-**Upgrade every server to 19.278.2 or later before you reuse a removed namespace's name.** An older server confirms without clearing its keys, and nothing shows that it still has them. On storage without namespace lifecycles, the keys are cleared only when the namespace is removed. There, restart any server that could not be reached during the removal before you reuse the name.
+**Upgrade every server to 19.278.5 or later before you reuse a removed namespace's name.** An older server confirms without clearing its keys, and nothing shows that it still has them. On storage without namespace lifecycles, the keys are cleared only when the namespace is removed. There, restart any server that could not be reached during the removal before you reuse the name.
 
 If a name was reused while an older server was running, that server may have encrypted new values with a key that exists only in its memory. Recover them before you restart or upgrade it:
 
