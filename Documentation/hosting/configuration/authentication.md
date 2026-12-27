@@ -317,6 +317,9 @@ Anywhere a network can reach the server, leaving this off publishes the whole ev
 read model, every management operation — to anyone who can open a socket to it. It is not a development
 convenience to be left on by accident; treat it as part of the deployment topology.
 
+Setting Arc's `RequireAuthenticationByDefault` does not close it: the setting has no effect on kernel operations,
+so with `enabled` set to `false` they are open to anyone who can reach the server.
+
 A client using `auth=none` against a server that does enforce authentication fails every call as
 unauthenticated. Note also that a connection string with *no* credentials does not mean this — it still
 performs a client-credentials exchange using the development credentials, which is what it has always done.
