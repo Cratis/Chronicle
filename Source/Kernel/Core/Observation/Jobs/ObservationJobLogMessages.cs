@@ -58,14 +58,17 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Error, "Could not finalize observer replay; failed partitions will remain unresolved")]
     internal static partial void ReplayFinalizationFailed(this ILogger<ReplayObserver> logger, Exception exception);
 
+    [LoggerMessage(LogLevel.Warning, "An attempt to end the replay of observer '{ObserverId}' failed")]
+    internal static partial void ReplayEndAttemptFailed(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
+
     [LoggerMessage(LogLevel.Error, "The replayed read model for observer '{ObserverId}' could not be completed and was not put in place. The observer continues from its position before the replay")]
     internal static partial void ReplayNotPromoted(this ILogger<ReplayObserver> logger, ObserverId observerId);
 
-    [LoggerMessage(LogLevel.Error, "Could not end the replay of observer '{ObserverId}' on every silo. The observer is kept replaying and handles no events until a new replay ends; its watchdog starts one")]
+    [LoggerMessage(LogLevel.Warning, "Could not end the replay of observer '{ObserverId}' on every silo. The observer is kept replaying and handles no events until a new replay ends; its watchdog starts one")]
     internal static partial void UnfinishedReplayKeptReplaying(this ILogger<ReplayObserver> logger, ObserverId observerId);
 
-    [LoggerMessage(LogLevel.Error, "Chronicle could not confirm that the replayed read model for observer '{ObserverId}' was put in place. The observer is kept replaying and handles no events until a new replay ends; its watchdog starts one")]
-    internal static partial void UnconfirmedReplayKeptReplaying(this ILogger<ReplayObserver> logger, ObserverId observerId);
+    [LoggerMessage(LogLevel.Warning, "A read model rebuilt by a replay of observer '{ObserverId}' may be live, but Chronicle could not confirm it. The observer is kept replaying and handles no events until a new replay ends; its watchdog starts one")]
+    internal static partial void UnconfirmedReplayKeptReplaying(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);
 
     [LoggerMessage(LogLevel.Warning, "Could not recommend a new replay of observer '{ObserverId}'")]
     internal static partial void CouldNotRecommendReplay(this ILogger<ReplayObserver> logger, Exception exception, ObserverId observerId);

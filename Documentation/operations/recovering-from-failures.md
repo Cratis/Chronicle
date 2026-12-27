@@ -100,7 +100,9 @@ A replay of a projection or reducer builds the new read model beside the one you
 
 No event is skipped in either case.
 
-The pauses also hold after a server restart: Chronicle counts the failed replay jobs, and keeps the last eight of each observer. A restart, or a client that connects again, starts one replay at once.
+Once Chronicle could not confirm an exchange, only a replay that succeeds releases the observer. If the next replay fails for another reason, or you remove its job, the observer stays in replay and Chronicle starts another one.
+
+The pauses also hold after a server restart: Chronicle counts the failed replay jobs, which stay stored for seven days. A restart, or a client that connects again, starts one replay at once.
 
 While the read model from before the replay is still in place, a change to the projection or reducer that caused the replay does not show for older events until a replay succeeds.
 

@@ -96,14 +96,15 @@ public static class JobsManagerExtensions
             : jobStorage.GetOutstandingJobs();
 
     /// <summary>
-    /// Gets the failed jobs of one type, preserving lookup failures so they cannot be mistaken for no jobs.
+    /// Gets the jobs of one type that have one of the given statuses, preserving lookup failures so they cannot be mistaken for no jobs.
     /// </summary>
     /// <param name="jobStorage">The job storage.</param>
+    /// <param name="statuses">The statuses to get.</param>
     /// <typeparam name="TJob">The type of the job.</typeparam>
-    /// <returns>The failed jobs of that type, or of every type when the type is not known, or the lookup failure.</returns>
-    internal static Task<Catch<IImmutableList<JobState>>> GetFailedJobsOf<TJob>(this IJobStorage jobStorage)
+    /// <returns>The jobs of that type, or of every type when the type is not known, or the lookup failure.</returns>
+    internal static Task<Catch<IImmutableList<JobState>>> GetJobsOf<TJob>(this IJobStorage jobStorage, params JobStatus[] statuses)
     {
-        var query = new JobQuery { Statuses = [JobStatus.Failed], Take = 0 };
+        var query = new JobQuery { Statuses = statuses, Take = 0 };
         return jobStorage.GetJobs(JobTypes.Instance is { } jobTypes && jobTypes.GetFor(typeof(TJob)).TryGetResult(out var jobType)
             ? query with { Type = jobType }
             : query);

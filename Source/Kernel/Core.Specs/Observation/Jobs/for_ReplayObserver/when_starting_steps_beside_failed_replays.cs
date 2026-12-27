@@ -23,7 +23,5 @@ public class when_starting_steps_beside_failed_replays : given.a_running_reactor
         Request = new ReplayObserverRequest(_request.ObserverKey, ObserverType.Reactor, []) { OwnershipEpoch = (ulong)(10 - index) }
     });
 
-    [Fact] async Task should_keep_the_last_failed_replay() => await _jobsManager.DidNotReceive().Delete(_failed[0]);
-    [Fact] async Task should_keep_as_many_as_reach_the_longest_pause() => await _jobsManager.DidNotReceive().Delete(_failed[7]);
-    [Fact] async Task should_delete_the_ones_before_them() => await _jobsManager.Received(1).Delete(_failed[8]);
+    [Fact] async Task should_keep_them() => await _jobsManager.DidNotReceive().Delete(Arg.Any<JobId>());
 }

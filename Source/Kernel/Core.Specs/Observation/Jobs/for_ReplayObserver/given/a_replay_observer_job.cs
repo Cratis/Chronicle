@@ -52,6 +52,35 @@ public class a_replay_observer_job : Specification
     {
     }
 
+    protected void GivenEarlierReplays(params JobState[] replays) => _jobStorage.GetJobs(Arg.Any<JobQuery>())
+        .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Success(replays.ToImmutableList())));
+
+    /// <summary>
+    /// Creates a replay of the observer that ended before this job, an hour after it started.
+    /// </summary>
+    /// <param name="hoursAgo">How long ago it started.</param>
+    /// <param name="status">How it ended.</param>
+    /// <param name="failure">What failed it, if anything did.</param>
+    /// <returns>The stored job.</returns>
+    protected JobState EarlierReplay(int hoursAgo, JobStatus status, Exception failure = null) => new()
+    {
+        Id = JobId.New(),
+        Status = status,
+        Created = DateTimeOffset.UtcNow.AddHours(-hoursAgo),
+        StatusChanges =
+        [
+            new JobStatusChanged
+            {
+                Status = status,
+                Occurred = DateTimeOffset.UtcNow.AddHours(1 - hoursAgo),
+                ExceptionMessages = failure?.GetAllMessages() ?? []
+            }
+        ],
+        Request = _request
+    };
+
+    protected JobState UnconfirmedReplay(int hoursAgo) => EarlierReplay(hoursAgo, JobStatus.Failed, ReplayCouldNotBeEnded.PromotionNotConfirmed(null));
+
     async Task Establish()
     {
         _jobId = Guid.Parse("44444444-4444-4444-4444-444444444444");
@@ -85,6 +114,8 @@ public class a_replay_observer_job : Specification
 
         _jobStepStorage.GetForJob(Arg.Any<JobId>(), Arg.Any<JobStepStatus[]>())
             .Returns(Task.FromResult(Catch<IImmutableList<JobStepState>>.Success(ImmutableList<JobStepState>.Empty)));
+
+        GivenEarlierReplays();
 
         _jobTypes.GetFor(Arg.Any<Type>())
             .Returns(Result<JobType, IJobTypes.GetForError>.Success(new JobType("ReplayObserver")));

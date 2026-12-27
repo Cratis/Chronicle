@@ -512,7 +512,8 @@ public partial class ReplayObserver(
     /// <para>
     /// When every attempt fails, or the replay is refused, the observer is deliberately not notified. Releasing it
     /// would risk live writes into the abandoned output, which loses data. Leaving it replaying without a job only
-    /// risks its watchdog starting the deleted replay again, which is wasteful but safe.
+    /// risks its watchdog starting the deleted replay again, which is wasteful but safe. The same holds when an earlier
+    /// replay may have put its read model in place: the observer's position from before that replay does not fit it.
     /// </para>
     /// </remarks>
     async Task CancelReplay()
@@ -521,6 +522,12 @@ public partial class ReplayObserver(
         logger.CancellingReplay(Request.ObserverKey.ObserverId);
         if (!await EndCancelledReplay())
         {
+            return;
+        }
+
+        if (ReleasesAbandonedReplayAtRetainedCursor && await HoldForEarlierReplays(null) is { } unconfirmed)
+        {
+            logger.UnconfirmedReplayKeptReplaying(unconfirmed, Request.ObserverKey.ObserverId);
             return;
         }
 
@@ -643,8 +650,9 @@ public partial class ReplayObserver(
 
         // Another replay job is deleted only when its epoch is strictly older than this job's. A job without an epoch on
         // either side falls back to creation order.
-        // The last failed replays are kept as well: the observer's watchdog counts them to space out the next ones.
-        var failedReplays = FailedReplays.Of(jobs, observerDetails.Key).Take(FailedReplays.MaximumKept).Select(job => job.Id).ToHashSet();
+        // The failed replays are kept as well, until they expire: the observer's watchdog counts them to space out the next ones,
+        // and a later replay reads in them whether an earlier read model may be live.
+        var failedReplays = FailedReplays.Of(jobs, observerDetails.Key).Select(job => job.Id).ToHashSet();
         var deletable = jobs.Where(job => job.Id != State.Id && !failedReplays.Contains(job.Id) && !IsKeptBeside(job)).ToList();
 
         // Ownership may have moved to a newer replay while the jobs were listed. Then nothing here is this job's to delete.

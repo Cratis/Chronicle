@@ -27,7 +27,7 @@ public partial class Observer
     {
         try
         {
-            var stored = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetFailedJobsOf<IReplayObserver>();
+            var stored = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetJobsOf<IReplayObserver>(JobStatus.Failed);
             if (stored.TryGetException(out var failure))
             {
                 logger.FailedReplaysNotRead(failure);

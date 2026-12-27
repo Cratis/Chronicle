@@ -55,23 +55,57 @@ public partial class ReplayObserver
         }
 
         var ending = await AbandonOrHold(started);
-        if (!promote || ending != ReplayEnding.Abandoned)
+        if (ending == ReplayEnding.Replaced)
         {
             return ending;
         }
 
-        if (promotion == ReplayEnding.Unconfirmed)
+        // A rebuilt read model may be live already, from this replay or an earlier one. From the earlier position the observer would
+        // then add to it, and count in it, what that replay already did. A new replay is right whichever read model is in place.
+        var unconfirmed = promotion == ReplayEnding.Unconfirmed
+            ? ReplayCouldNotBeEnded.PromotionNotConfirmed(_lastFinalizationFailure)
+            : await HoldForEarlierReplays(_lastFinalizationFailure ?? _hold?.InnerException);
+        if (unconfirmed is not null)
         {
-            // The rebuilt read model may be live already. From the earlier position the observer would then add to it, and count
-            // in it, what the replay already did. A new replay is right whichever read model is in place.
-            logger.UnconfirmedReplayKeptReplaying(Request.ObserverKey.ObserverId);
-            _hold = ReplayCouldNotBeEnded.PromotionNotConfirmed(_lastFinalizationFailure);
+            logger.UnconfirmedReplayKeptReplaying(unconfirmed, Request.ObserverKey.ObserverId);
+            _hold = unconfirmed;
             return ReplayEnding.Held;
         }
 
-        logger.ReplayNotPromoted(Request.ObserverKey.ObserverId);
-        await RecommendReplay();
+        if (promote && ending == ReplayEnding.Abandoned)
+        {
+            logger.ReplayNotPromoted(Request.ObserverKey.ObserverId);
+            await RecommendReplay();
+        }
+
         return ending;
+    }
+
+    /// <summary>
+    /// Gets why the observer cannot continue from its earlier position, when a read model an earlier replay rebuilt may be live.
+    /// </summary>
+    /// <param name="failure">The last failure to end this replay, if there was one.</param>
+    /// <returns>The reason, or null if no earlier replay left its outcome open.</returns>
+    async Task<ReplayCouldNotBeEnded?> HoldForEarlierReplays(Exception? failure)
+    {
+        try
+        {
+            var stored = await storage.GetEventStore(Request.ObserverKey.EventStore).GetNamespace(Request.ObserverKey.Namespace).Jobs
+                .GetJobsOf<IReplayObserver>(JobStatus.Failed, JobStatus.CompletedSuccessfully);
+            if (stored.TryGetResult(out var jobs))
+            {
+                return FailedReplays.MayHaveLeftTheirReadModelLive(jobs, Request.ObserverKey, State.Created)
+                    ? ReplayCouldNotBeEnded.EarlierPromotionNotConfirmed(failure)
+                    : null;
+            }
+
+            stored.TryGetException(out var unread);
+            return ReplayCouldNotBeEnded.EarlierReplaysNotRead(unread);
+        }
+        catch (Exception unread)
+        {
+            return ReplayCouldNotBeEnded.EarlierReplaysNotRead(unread);
+        }
     }
 
     async Task<ReplayEnding> EndReactorReplay(bool promote)
@@ -109,7 +143,7 @@ public partial class ReplayObserver
                 // Also when no silo has the replay context any more. That does not prove the replay was promoted: a silo running
                 // an earlier version drops the context while another one is still promoting.
                 _lastFinalizationFailure = exception;
-                logger.ReplayFinalizationFailed(exception);
+                logger.ReplayEndAttemptFailed(exception, Request.ObserverKey.ObserverId);
                 if (!MayTryAgain(attempt, started))
                 {
                     return ReplayEnding.Unconfirmed;
@@ -141,7 +175,7 @@ public partial class ReplayObserver
             }
             catch (Exception exception)
             {
-                logger.ReplayFinalizationFailed(exception);
+                logger.ReplayEndAttemptFailed(exception, Request.ObserverKey.ObserverId);
                 if (!MayTryAgain(attempt, started))
                 {
                     logger.UnfinishedReplayKeptReplaying(Request.ObserverKey.ObserverId);
