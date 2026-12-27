@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Observation.Webhooks;
+using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Security;
@@ -49,7 +50,7 @@ public class Webhooks(IEventTypes eventTypes, IEventStore eventStore, ILogger<We
         var request = new GetWebhooksRequest { EventStore = eventStore.Name };
         var result = await _servicesAccessor.Services.Webhooks.GetWebhooks(request);
 
-        return result.Data.Select(w => new WebhookDefinition(
+        return result.EnsureSuccess().Select(w => new WebhookDefinition(
             new WebhookId(w.Identifier),
             w.EventTypes.Select(et => new EventType(new EventTypeId(et.Id), new EventTypeGeneration(et.Generation))),
             new WebhookTarget(

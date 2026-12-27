@@ -51,7 +51,7 @@ When your events do not come from one stream, for example several threads or a r
 
 <ChronicleClientTabs snippet="events/importing/session" />
 
-`Complete` waits for every chunk to be acknowledged, closes staging and, unless `WaitForCommit` is `false`, waits for the commit. `Progress` reports the state and counts as the kernel sees them, and ends when the import ends. `Abandon` stops any `Add` in progress, without waiting for its stream to yield, waits for the chunks already sent, and then discards everything staged. Adding to or completing an abandoned import throws `ImportWasAbandoned`. Give `Abandon` a cancellation token to bound the wait for chunks in flight; when it is cancelled first, the import stays open until its staging retention runs out.
+`Complete` waits for every chunk to be acknowledged, closes staging and, unless `WaitForCommit` is `false`, waits for the commit. `Progress` reports the state and counts as the kernel sees them, and ends when the import ends. In the .NET client, a progress query that fails or is refused ends it with a `QueryFailed` error. If access to the event store is revoked while you are following the import, it ends with an `RpcException` instead. `Abandon` stops any `Add` in progress, without waiting for its stream to yield, waits for the chunks already sent, and then discards everything staged. Adding to or completing an abandoned import throws `ImportWasAbandoned`. Give `Abandon` a cancellation token to bound the wait for chunks in flight; when it is cancelled first, the import stays open until its staging retention runs out.
 
 A chunk sent again under the same index must carry the same events. One that covers other events is refused as a conflict, and the chunk staged first is kept.
 
@@ -62,6 +62,8 @@ A process that stopped while staging can reattach to its import by identifier an
 <ChronicleClientTabs snippet="events/importing/reattach" />
 
 Feed the same events in the same order from `EventsAcknowledged` on.
+
+The .NET client throws `ImportCouldNotBegin` when the import does not exist or belongs to another event sequence, and `QueryFailed` when the kernel refuses to read it.
 
 ## Retention and cleanup
 

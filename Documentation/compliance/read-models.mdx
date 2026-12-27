@@ -65,7 +65,11 @@ Keep the personal value on a read model that is keyed by its owner. In C#, [CHR0
 
 ## GDPR erasure
 
-Use the Compliance API to erase a subject's key; [Erasing a subject](erasing-a-subject.mdx) describes the operation. Chronicle's release path then returns empty values for PII encrypted under that key. The stored documents still contain ciphertext: this is crypto-shredding, making encrypted data unreadable by removing its key rather than deleting each stored value.
+Use the Compliance API to erase a subject's key; [Erasing a subject](erasing-a-subject.mdx) describes the operation. When Chronicle returns protected values to a client through a read, lookup, snapshot or watch, an erased GUID, date-time, date-time-offset, date, time or duration is `null` if nullable, or the type's zero value otherwise. An erased URI or geospatial value is `null`. Other types retain their usual release behavior, including non-nullable enums: if an enum has no member with value `0`, an erased value still cannot be read. The stored documents still contain ciphertext: this is crypto-shredding, making encrypted data unreadable by removing its key rather than deleting each stored value.
+
+Make a protected property nullable if you need to recognize an unavailable value. A zero ID or date for an erased person is not a real ID or date.
+
+A client reducer can receive `null` or a zero value in an event or its initial state and return that value. In a protected read model property belonging to the erased person, Chronicle stores nothing readable. In an unprotected property, Chronicle stores the value the reducer returned. If the reducer publishes that value to an event sequence, it is published and remains in that sequence.
 
 This boundary covers data genuinely encrypted under the erased key. Historical plaintext, unmarked projection fields and independently retained copies remain readable. Authorization is also separate: release does not decide whether the caller may access personal data.
 

@@ -154,7 +154,8 @@ internal sealed partial class TestingServices
             new KernelMaterializedReadModelStore(context.ReadBindings, context.Compliance.CreateReadModelsCompliance()),
             context.JsonSerializerOptions,
             context.NamespaceCasing,
-            context.Provenance);
+            context.Provenance,
+            context.Compliance.CreateEventCompliance(context.Storage));
 
     static KernelComplianceService CreateCompliance(TestingServiceContext context) =>
         new(

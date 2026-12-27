@@ -418,7 +418,7 @@ public partial class Observer
                 continue;
             }
 
-            if (State.InFlightPartitions.Contains(partition) || MissedDeliveryAlreadyOwned(partition)) continue;
+            if (State.InFlightPartitions.Contains(partition) || HasCatchUpSkip(partition) || MissedDeliveryAlreadyOwned(partition)) continue;
 
             // Reserved before anything is awaited, so exactly one path owns the partition's repair.
             _repairingMissedDeliveries.Add(partition);
