@@ -226,6 +226,7 @@ message ReadModelDefinition {
    string ObserverIdentifier = 8;
    ReadModelOwner Owner = 9;
    ReadModelSource Source = 10;
+   TimeOfDayFormat TimesOfDay = 11;
 }
 enum ReadModelObserverType {
    NotSet = 0;
@@ -297,6 +298,10 @@ message SinkDefinition {
 enum SortDirection {
    Ascending = 0;
    Descending = 1;
+}
+enum TimeOfDayFormat {
+   Date = 0;
+   Text = 1;
 }
 service Projections {
    rpc GetAllDeclarations (GetAllDeclarationsRequest) returns (IEnumerable_ProjectionWithDeclaration);

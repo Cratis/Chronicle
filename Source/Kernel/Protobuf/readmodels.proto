@@ -131,6 +131,7 @@ message ReadModelDefinition {
    string ObserverIdentifier = 8;
    ReadModelOwner Owner = 9;
    ReadModelSource Source = 10;
+   TimeOfDayFormat TimesOfDay = 11;
 }
 enum ReadModelObserverType {
    NotSet = 0;
@@ -179,6 +180,10 @@ message SinkDefinition {
    string TypeId = 2;
    EventSequenceSinkConfiguration EventSequence = 3;
    string Name = 4;
+}
+enum TimeOfDayFormat {
+   Date = 0;
+   Text = 1;
 }
 message UpdateDefinitionRequest {
    string EventStore = 1;
