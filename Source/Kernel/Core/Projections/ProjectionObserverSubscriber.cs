@@ -15,6 +15,7 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
@@ -721,7 +722,7 @@ public class ProjectionObserverSubscriber(
             await ReportOtherPartitionFailures(partition, interruptedWrites, continueOnFailure: true);
         }
 
-        var failedWrites = collected.Failures?.Where(_ => _.EventSourceId == partition).ToList() ?? [];
+        var failedWrites = collected.Failures?.Where(_ => Equals(_.EventSourceId.Value, partition.Value)).ToList() ?? [];
         var isUnknown = false;
         ObserverSubscriberResult? writeFailure;
         try
@@ -740,7 +741,7 @@ public class ProjectionObserverSubscriber(
         {
             logger.ConfirmingHandledWritesFailed(ex, _key);
             isUnknown = true;
-            writeFailure = interruptedWrites is null ? null : OwnBulkFailure(partition, events, interruptedWrites.Where(_ => _.EventSourceId == partition));
+            writeFailure = interruptedWrites is null ? null : OwnBulkFailure(partition, events, interruptedWrites.Where(_ => Equals(_.EventSourceId.Value, partition.Value)));
         }
 
         if (writeFailure is not null)
@@ -748,7 +749,7 @@ public class ProjectionObserverSubscriber(
             result = MergeWriteFailure(result, writeFailure, collected.Interrupted);
         }
 
-        var ownFailedWrites = failedWrites.Where(_ => _.EventSourceId == partition).ToArray();
+        var ownFailedWrites = failedWrites.Where(_ => Equals(_.EventSourceId.Value, partition.Value)).ToArray();
 
         if (!isUnknown && !ownFailedWrites.Any(_ => _.OutcomeUnknown))
         {
@@ -781,14 +782,22 @@ public class ProjectionObserverSubscriber(
     async Task<ObserverSubscriberResult?> HandleBulkFailures(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> failedPartitions)
     {
         await ReportOtherPartitionFailures(partition, failedPartitions);
-        return OwnBulkFailure(partition, events, failedPartitions.Where(_ => _.EventSourceId == partition));
+        return OwnBulkFailure(partition, events, failedPartitions.Where(_ => Equals(_.EventSourceId.Value, partition.Value)));
     }
 
     async Task ReportOtherPartitionFailures(Key partition, IEnumerable<SinkFailedPartition> failedPartitions, bool continueOnFailure = false)
     {
         IObserver? observer = null;
-        foreach (var failedPartition in failedPartitions.Where(_ => _.EventSourceId != partition))
+        // Observer partitions are event source values, not projection keys with array indexers.
+        var otherPartitions = failedPartitions.Where(_ => !Equals(_.EventSourceId.Value, partition.Value)).GroupBy(_ => _.EventSourceId.Value);
+        foreach (var failures in otherPartitions)
         {
+            var earliest = failures.MinBy(_ => _.EventSequenceNumber.Value)!;
+            var failedPartition = earliest with
+            {
+                EventSourceId = new Key(failures.Key, ArrayIndexers.NoIndexers),
+                OutcomeUnknown = failures.Any(_ => _.OutcomeUnknown)
+            };
             try
             {
                 observer ??= GrainFactory.GetGrain<IObserver>(new ObserverKey(_key.ObserverId, _key.EventStore, _key.Namespace, _key.EventSequenceId));
