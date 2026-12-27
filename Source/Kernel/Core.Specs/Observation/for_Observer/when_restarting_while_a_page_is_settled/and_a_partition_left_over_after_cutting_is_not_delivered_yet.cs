@@ -7,7 +7,7 @@ using Cratis.Chronicle.Configuration;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_restarting_while_a_page_is_settled;
 
-public class and_a_partition_left_over_after_cutting_is_not_delivered_yet : given.a_page_that_is_settled_when_the_server_stops
+public class and_a_partition_left_over_after_cutting_is_not_delivered_yet : given.a_page_that_is_being_settled
 {
     static readonly Key _leftOver = "left-over-partition";
     bool _leftOverDelivered;

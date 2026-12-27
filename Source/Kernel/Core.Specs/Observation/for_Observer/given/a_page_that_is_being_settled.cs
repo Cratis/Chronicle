@@ -4,23 +4,23 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Observation.for_Observer.given;
 using Cratis.Chronicle.Observation.States;
 using Cratis.Chronicle.Storage.Observation;
 using Orleans.TestKit;
 
-namespace Cratis.Chronicle.Observation.for_Observer.when_restarting_while_a_page_is_settled.given;
+namespace Cratis.Chronicle.Observation.for_Observer.given;
 
 /// <summary>
-/// A live page over several partitions, where the server stops after some of the partitions have been settled.
+/// A live page over several partitions that is interrupted before all of the partitions have been settled.
 /// </summary>
-public class a_page_that_is_settled_when_the_server_stops : an_observer_with_its_jobs
+public class a_page_that_is_being_settled : an_observer_with_its_jobs
 {
     protected readonly controlled_observer_state_storage _writes = new();
     protected IObserverPartitionPageSubscriber _pageSubscriber;
+    protected Exception? _pageFailure;
     ObserverState? _storedAtTheStop;
 
-    public a_page_that_is_settled_when_the_server_stops() =>
+    public a_page_that_is_being_settled() =>
         _silo.Options.StorageFactory = type => type == typeof(ObserverState) ? _writes : null!;
 
     protected override ObserverState PersistedObserverState => _storedAtTheStop ?? base.PersistedObserverState;
@@ -61,6 +61,27 @@ public class a_page_that_is_settled_when_the_server_stops : an_observer_with_its
         _jobsManager.ClearReceivedCalls();
         _observer.SetSubscription(subscription);
         await _observer.TransitionTo<CatchingUpInFlight>();
+        await RunStartedCatchUps();
+    }
+
+    /// <summary>
+    /// Delivers the page while one write of the state fails, and catches the observer up the way the queue does when a page fails.
+    /// </summary>
+    /// <param name="page">The page to deliver.</param>
+    /// <param name="isTheFailingWrite">Whether storing a state fails. Only the first write it accepts fails.</param>
+    /// <returns>Awaitable task.</returns>
+    protected async Task DeliverWithFailingWriteAndCatchUp(IReadOnlyList<ObserverPartitionBatch> page, Func<ObserverState, bool> isTheFailingWrite)
+    {
+        _writes.BeforeWrite = () =>
+        {
+            if (!isTheFailingWrite(_writes.State)) return Task.CompletedTask;
+            _writes.BeforeWrite = () => Task.CompletedTask;
+            return Task.FromException(new IOException("The state could not be stored"));
+        };
+        _pageFailure = await Catch.Exception(() => _observer.HandlePage(page));
+        _jobsManager.ClearReceivedCalls();
+        _observer.SetSubscription(subscription);
+        await _observer.CatchUp();
         await RunStartedCatchUps();
     }
 }

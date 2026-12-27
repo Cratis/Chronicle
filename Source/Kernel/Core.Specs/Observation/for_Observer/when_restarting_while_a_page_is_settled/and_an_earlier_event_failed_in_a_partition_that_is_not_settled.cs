@@ -6,7 +6,7 @@ using Cratis.Chronicle.Concepts.Keys;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_restarting_while_a_page_is_settled;
 
-public class and_an_earlier_event_failed_in_a_partition_that_is_not_settled : given.a_page_that_is_settled_when_the_server_stops
+public class and_an_earlier_event_failed_in_a_partition_that_is_not_settled : given.a_page_that_is_being_settled
 {
     void Establish() => _pageSubscriber.OnNextPartitions(Arg.Any<IReadOnlyList<ObserverPartitionBatch>>(), Arg.Any<ObserverSubscriberContext>())
         .Returns(new ObserverPageResult(new Dictionary<Key, ObserverSubscriberResult>
