@@ -22,6 +22,8 @@ public class and_the_same_job_is_resumed_for_another_replay : given.an_observer_
         _eventSequence.GetTailSequenceNumber().Returns((EventSequenceNumber)42UL);
         await _observer.Replay();
         await _observer.Replayed(42UL, null, _replayJob);
+
+        _eventSequence.GetTailSequenceNumber().Returns((EventSequenceNumber)50UL);
         await _observer.Replay();
     }
 
