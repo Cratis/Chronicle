@@ -109,7 +109,16 @@ The SQL sink gives each read model type its own table, with columns derived from
 - Each scalar property becomes a typed column, and the read model key becomes the table's primary key.
 - Each collection and nested object becomes a single JSON column — `jsonb` on PostgreSQL, `nvarchar(max)` on SQL Server, and `TEXT` on SQLite.
 
-A composite key uses a legacy primary-key value with its parts joined by `_`. When enumerating instances, the sink reconstructs the key object only when that value is unambiguous and matches the declared types; otherwise the instance is returned without its key and the Kernel logs a warning. The sink also attempts to store an encoded key in an internal shadow column for exact composite-key lookups. That encoding does not replace the primary-key format, which can still collide as tracked in [#5335](https://github.com/Cratis/Chronicle/issues/5335).
+A composite key uses a legacy primary-key value with its parts joined by `_`. When enumerating instances, the sink reconstructs the key object only when that value is unambiguous and matches the declared types; otherwise the instance is returned without its key and the Kernel logs a warning. A `TimeOnly`, `DateTime` or `DateTimeOffset` part of a reconstructed key can lack its seconds or fractions of a second, as described below. The sink also attempts to store an encoded key in an internal shadow column for exact composite-key lookups. That encoding does not replace the primary-key format, which can still collide as tracked in [#5335](https://github.com/Cratis/Chronicle/issues/5335).
+
+The primary-key value holds a `TimeOnly` part without its seconds, and a `DateTime` or `DateTimeOffset` part without its fractions of a second. When a row has no encoded key, an exact lookup with such a part returns `AmbiguousLegacyKey` instead of an instance, even when only one instance ever used that value. Rows written before the encoded key was introduced have none until the next event for that key. A replay makes the lookups work again, unless another key shares the same primary-key value (see the first limit below), the encoded key is longer than 850 characters or the read model has its own `__compositeKey` property. A row never gets a usable encoded key in the last two cases.
+
+A Kernel you host yourself with a culture other than the invariant one also returns `AmbiguousLegacyKey` for a `DateOnly` part when the row has no encoded key and the culture does not use the invariant short date format or writes the date differently.
+
+Two limits remain until #5335 is resolved:
+
+- Two keys that share a primary-key value are stored in the same row, and a replay cannot separate them.
+- The text of a date or a number depends on the culture of the Kernel process. The Chronicle Server always uses the invariant culture; a Kernel you host yourself must keep the same culture for a database with composite keys.
 
 A read model whose identifier is spelled `ID` (or any casing other than `Id` or `id`) gets a key column spelled exactly like the property. Tables created by earlier releases keep the synthesized `Id` key they were created with, and the sink reads their layout once, when it first uses the table.
 
