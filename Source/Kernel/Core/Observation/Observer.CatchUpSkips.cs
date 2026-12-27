@@ -211,7 +211,7 @@ public partial class Observer
             null,
             default,
             false,
-            () => IsHeldByNewerClaim(partition, releasedEpoch)
+            pendingCatchUpSkip: () => IsHeldByNewerClaim(partition, releasedEpoch)
                 ? EventSequenceNumber.Unavailable
                 : PendingCatchUpSkip(round, partition, through, releasedOwnClaim));
     }

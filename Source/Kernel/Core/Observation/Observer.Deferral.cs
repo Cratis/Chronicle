@@ -115,6 +115,7 @@ public partial class Observer
         Guid? expectedDeferralId,
         PartitionFailureContext context,
         bool boundSupplied,
+        PageSettlement? page = null,
         Func<EventSequenceNumber>? pendingCatchUpSkip = null)
     {
         await _alertMutationLock.WaitAsync();
@@ -173,7 +174,7 @@ public partial class Observer
             ChangeAlertState();
             try
             {
-                await WriteFailedPartitions();
+                if (await WriteFailedPartitions()) SettlePagePartition(page, partition);
             }
             catch when (pendingCatchUpSkip is not null && !exists)
             {

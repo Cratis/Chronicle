@@ -188,6 +188,7 @@ public partial class Observer
             var (claims, wide, revision) = _shadowClaims.Snapshot();
             State = State with { PartitionClaims = claims, ObserverWideClaim = wide, OwnershipRevision = revision };
         });
+        RefreshPageWriteLimit();
         if (handed is null || recorded is null)
         {
             return;

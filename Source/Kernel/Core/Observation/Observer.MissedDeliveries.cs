@@ -62,6 +62,7 @@ public partial class Observer
             // Repaired per partition: the observer-wide cursor is neither rewound nor held back, or the observer-wide catch-up
             // would read through partitions already delivered live and deliver them twice (#6809). The partition job's claim is
             // persisted when it starts, which is what keeps the repair across a restart.
+            ForgetPartitionProgress(delivery.Partition);
             _discardNoticeFirsts[delivery.Partition] = _discardNoticeFirsts.TryGetValue(delivery.Partition, out var noticed) && noticed < delivery.First
                 ? noticed
                 : delivery.First;
@@ -91,8 +92,8 @@ public partial class Observer
         return candidate;
     }
 
-    bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
-        IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
+    bool PartitionHasPendingWork(Key partition, bool ignoreCatchUpHold = false) => Failures.IsFailed(partition) ||
+        (!ignoreCatchUpHold && IsHeldByCatchUp(partition)) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
     Storage.Observation.HeldBackPartition[]? HeldBackSnapshot()
     {
@@ -327,6 +328,7 @@ public partial class Observer
     {
         if (first < State.NextEventSequenceNumber)
         {
+            ForgetPartitionProgress();
             State = State with { NextEventSequenceNumber = first };
         }
     }

@@ -160,6 +160,7 @@ public partial class Observer
 
     readonly record struct RetryCompletion(
         EventSequenceNumber LastHandled,
+        EventSequenceNumber LastScanned,
         FailedPartitionId? EpisodeId,
         Guid? DeferralId,
         EventSequenceNumber? RetryStart,

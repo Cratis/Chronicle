@@ -72,7 +72,15 @@ public partial class Observer
     {
         if (IsRetired || _removed) return;
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
-        if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
+        var subscription = _subscription;
+        var run = _partitionProgressRun;
+        if (!await ResolveFailedPartition(partition, new RetryCompletion(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber, episodeId, deferralId, retryStart, recoveryToken))) return;
+
+        // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
+        var heldBeforeReading = IsHeldByCatchUp(partition);
+        if (IsPartitionProgressRun(subscription, run) && await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber)) await WriteStateAsync();
+        if (IsRetired || _removed || PartitionHasPendingWork(partition, heldBeforeReading)) return;
+
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.FailingPartitionRecovered(partition);
         var reach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
@@ -116,6 +124,8 @@ public partial class Observer
     public async Task FailedPartitionPartiallyRecovered(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, FailedPartitionId? episodeId = null, Guid? deferralId = null)
     {
         if (IsRetired || _removed) return;
+        var subscription = _subscription;
+        var run = _partitionProgressRun;
         await _alertMutationLock.WaitAsync();
         try
         {
@@ -124,13 +134,16 @@ public partial class Observer
             using var scope = logger.BeginObserverScope(_observerId, _observerKey);
             logger.FailingPartitionPartiallyRecovered(partition, lastHandledEventSequenceNumber);
             Skips.Delivered(partition, lastHandledEventSequenceNumber);
-            HandleNewLastHandledEventForPartition(partition, lastHandledEventSequenceNumber);
+            _partitionReadStarts.Remove(partition);
+            RecordPartitionResult(partition, lastHandledEventSequenceNumber);
             await WriteStateAsync();
         }
         finally
         {
             _alertMutationLock.Release();
         }
+
+        if (IsPartitionProgressRun(subscription, run) && await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber)) await WriteStateAsync();
     }
 
     /// <inheritdoc/>
@@ -346,7 +359,7 @@ public partial class Observer
         }
     }
 
-    async Task RecordPartitionFailure(
+    async Task<bool> RecordPartitionFailure(
         Key partition,
         EventSequenceNumber sequenceNumber,
         IEnumerable<string> exceptionMessages,
@@ -357,10 +370,13 @@ public partial class Observer
         PartitionFailureContext context,
         bool deferQuarantine = false)
     {
-        if (!await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context, deferQuarantine))
+        var stored = await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context, deferQuarantine);
+        if (!stored)
         {
             logger.FailureNotStoredForMovedDefinition(partition, sequenceNumber, _observerId);
         }
+
+        return stored;
     }
 
     async Task<bool> TryRecordPartitionFailure(
@@ -411,6 +427,7 @@ public partial class Observer
                 WarnAboutLegacyRetryStart(previousFailure);
                 coversRetryStart = CoversRetryStart(partition, context, previousFailure);
             }
+            ForgetPartitionProgress(partition);
             var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart, Definition.Type);
 
             // The current retry has now reached the handler. Its first real failure replaces the client wait.
@@ -752,7 +769,7 @@ public partial class Observer
             if (retryCompletion is not null && Failures.TryGet(partition, out var failure) && HasLostItsCatchUp(failure)) return false;
             if (retryCompletion is null || !State.ReplayingPartitions.Contains(partition))
             {
-                await PersistResolvedPartition(partition, retryCompletion?.LastHandled);
+                await PersistResolvedPartition(partition, retryCompletion);
                 return true;
             }
         }
@@ -766,11 +783,14 @@ public partial class Observer
         return false;
     }
 
-    async Task PersistResolvedPartition(Key partition, EventSequenceNumber? lastHandled)
+    async Task PersistResolvedPartition(Key partition, RetryCompletion? completion)
     {
-        if (lastHandled is not null)
+        if (completion is { } retry)
         {
-            HandleNewLastHandledEventForPartition(partition, lastHandled);
+            var start = TakePartitionReadStart(partition, _ => _.Retry is { } request &&
+                request.FromSequenceNumber == retry.RetryStart && request.EpisodeId == retry.EpisodeId &&
+                request.DeferralId == retry.DeferralId && request.RecoveryToken == retry.RecoveryToken);
+            RecordPartitionResult(partition, retry.LastHandled, retry.LastScanned.IsActualValue ? start : null);
         }
 
         if (Failures.TryGet(partition, out var failure))
@@ -922,7 +942,11 @@ public partial class Observer
             try
             {
                 if (!CanStartCurrentRequest() || RetryWakeupIdentity.For(failedPartition) != identity) return toStart;
-                if (StampLegacyRetryStart(failedPartition) is not { } token) return toStart;
+                if (StampLegacyRetryStart(failedPartition) is not { } token)
+                {
+                    NoteRetryReadStart(toStart);
+                    return toStart;
+                }
 
                 stampRefused = true;
                 try
@@ -947,6 +971,7 @@ public partial class Observer
                 tick?.Follow(previous, identity);
                 var stampedRequest = toStart with { RecoveryToken = token };
                 acquiredRequest = stampedRequest;
+                if (CanStartCurrentRequest()) NoteRetryReadStart(stampedRequest);
                 return stampedRequest;
             }
             finally
@@ -954,6 +979,9 @@ public partial class Observer
                 _alertMutationLock.Release();
             }
         }
+
+        void NoteRetryReadStart(RetryFailedPartitionRequest started) =>
+            RememberPartitionReadStart(started.Key, ReadStart(started.FromSequenceNumber, ObserverReaderScope.ForRequest(started.ReaderScope, started.EventTypes)) with { Retry = started });
 
         Task RecordStartAttempt()
         {

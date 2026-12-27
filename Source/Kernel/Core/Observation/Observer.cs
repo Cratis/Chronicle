@@ -827,6 +827,7 @@ public partial class Observer(
     internal void SetSubscription(ObserverSubscription subscription)
     {
         _subscription = subscription;
+        ForgetPartitionProgress();
     }
 
     /// <summary>
@@ -906,6 +907,7 @@ public partial class Observer(
     {
         // Choreography clears its leaving flag after OnAfterLeavingState returns, not inside that hook.
         CompleteStateLeave();
+        if (state is Replay) ForgetPartitionProgress();
         ResetRecoveryFlagsForEntering(state);
         _isQuarantined = state is QuarantinedObserver;
         if (state is BaseObserverState { RunningState: not ObserverRunningState.Active }) InvalidateLagGauge();
@@ -1358,6 +1360,7 @@ public partial class Observer(
         await observerDefinition.WriteStateAsync();
 
         if (cannotReconcile?.Invoke() is true) return;
+        ForgetPartitionProgress();
         _subscription = new(
             _observerId,
             _observerKey,
@@ -1400,6 +1403,7 @@ public partial class Observer(
         EventGenerationDelivery generationDelivery)
         where TObserverSubscriber : IObserverSubscriber
     {
+        ForgetPartitionProgress();
         if (subscriberArgs is not ConnectedClient connectedClient)
         {
             ForgetSupersededRegistrations();
