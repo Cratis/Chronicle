@@ -35,6 +35,7 @@ public class Observing(
     ILogger<Observing> logger) : BaseObserverState
 {
     AppendedEventsQueueSubscription? _subscription;
+    int _entry;
 
     /// <inheritdoc/>
     public override ObserverRunningState RunningState => ObserverRunningState.Active;
@@ -46,9 +47,16 @@ public class Observing(
     internal bool MissedEventsCheckOwed { get; private set; }
 
     /// <summary>
-    /// Gets a value indicating whether entering the state asked for another routing, which has not run yet when the state has been entered.
+    /// Gets a value indicating whether entering the state asked for another routing that is still needed. It stays set when that
+    /// routing never ran, because what came before it failed.
     /// </summary>
     internal bool RoutesAgain { get; private set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the state has been entered completely, with the queue subscription in place, and
+    /// has not been left since.
+    /// </summary>
+    internal bool HasEntered { get; set; }
 
     /// <inheritdoc/>
     protected override IImmutableList<Type> AllowedTransitions => new[]
@@ -73,6 +81,8 @@ public class Observing(
     {
         using var scope = logger.BeginObservingScope(state, eventStore, @namespace, eventSequenceId);
         logger.Entering();
+        _entry++;
+        HasEntered = false;
         MissedEventsCheckOwed = false;
         RoutesAgain = false;
 
@@ -120,6 +130,7 @@ public class Observing(
     /// </remarks>
     internal async Task<bool> HasMissedEvents(ObserverState state, ObserverSubscription subscription)
     {
+        var entry = _entry;
         bool? missed = false;
         var tailSequenceNumber = await eventSequence.GetTailSequenceNumber();
         if (tailSequenceNumber.IsActualValue && state.NextEventSequenceNumber.IsActualValue && state.NextEventSequenceNumber <= tailSequenceNumber)
@@ -130,7 +141,11 @@ public class Observing(
             if (missed is true) missed = await AreMissedEventsForCatchUp(state, eventTypes);
         }
 
+        // Left and entered again during the lookup: the new entry has looked for itself, and this answer is older.
+        if (entry != _entry) return false;
+
         MissedEventsCheckOwed = missed is not false;
+        if (missed is false) RoutesAgain = false;
         if (missed is not true) return false;
 
         logger.EventsMissedAfterSubscription(state.NextEventSequenceNumber, tailSequenceNumber);
@@ -177,6 +192,7 @@ public class Observing(
     /// <inheritdoc/>
     protected override async Task<ObserverState> Leave(ObserverState state)
     {
+        HasEntered = false;
         MissedEventsCheckOwed = false;
         await LeaveQueue();
         return state;

@@ -117,7 +117,7 @@ public partial class Observer
         if (await HasCompletedReplayJob(jobId))
         {
             IgnoredRepeatedReplayCompletion(logger, jobId);
-            await RouteAfterReplay();
+            await RouteAfterRepeatedReport();
             return;
         }
 
@@ -197,39 +197,33 @@ public partial class Observer
         jobId != JobId.NotSet && (await GetStates()).OfType<Replay>().First().CompletedJobId == jobId;
 
     /// <summary>
-    /// Routes the observer after the end of its replay was stored, unless that has already been done.
+    /// Routes the observer when the end of its replay is reported again, unless it already observes.
     /// </summary>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// Routing that failed is still owed, so the report that comes again because of it routes the observer. An observer that is on
-    /// the queue and only owes a look for missed events keeps its subscription until that look finds one.
+    /// The report can come again because routing after the first one failed, at any point, so every other state is routed.
+    /// Routing an observer that observes would take its working queue subscription down. It only looks for the events it knows it
+    /// may have missed, with the subscription in place.
     /// </remarks>
-    async Task RouteAfterReplay()
+    async Task RouteAfterRepeatedReport()
     {
-        var replay = (await GetStates()).OfType<Replay>().First();
-        if (!replay.IsRoutingOwed || IsRetired || _removed || IsQuarantined) return;
+        if (IsRetired || _removed || IsQuarantined) return;
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
-        if (await GetCurrentState() is Observing { MissedEventsCheckOwed: true })
+        if (await GetCurrentState() is Observing { HasEntered: true } observing)
         {
-            // What cannot be checked now stays owed, and the watchdog repeats it.
-            await CheckOwedMissedEvents();
-            return;
+            if (observing.MissedEventsCheckOwed)
+            {
+                // What cannot be checked now stays owed, and the watchdog repeats it.
+                await CheckOwedMissedEvents();
+                return;
+            }
+
+            if (!observing.RoutesAgain) return;
         }
 
         await TransitionTo<Routing>();
-        replay.IsRoutingOwed = false;
     }
-
-    /// <summary>
-    /// Records that the observer has been routed since its replay ended, whatever routed it.
-    /// </summary>
-    /// <returns>Awaitable task.</returns>
-    /// <remarks>
-    /// The watchdog can route the observer before a failed report comes again. Routing it once more would take a working queue
-    /// subscription down. A state that asked for another routing when it was entered settles nothing, as that routing can still fail.
-    /// </remarks>
-    async Task SettleRoutingAfterReplay() => (await GetStates()).OfType<Replay>().First().IsRoutingOwed = false;
 
     /// <summary>
     /// Guards a full replay request, refusing before progress is reset, replay is entered or a job is started.
@@ -350,11 +344,12 @@ public partial class Observer
         await WriteStateAsync();
 
         // Not before the write: a report that was not stored must be applied when it comes again.
-        var replay = (await GetStates()).OfType<Replay>().First();
-        replay.CompletedJobId = jobId;
-        replay.IsRoutingOwed = true;
+        (await GetStates()).OfType<Replay>().First().CompletedJobId = jobId;
         await ReplayInRehearsalsAndBranches();
-        await RouteAfterReplay();
+        if (!IsQuarantined)
+        {
+            await TransitionTo<Routing>();
+        }
     }
 
     /// <summary>

@@ -952,7 +952,7 @@ public partial class Observer(
             // explicitly-typed subscription. The initial Disconnected entry still owes its recovery.
             _retryRecoveryAfterQuarantine = false;
             _owedRecoveryAttempts = 0;
-            if (state is not Observing { RoutesAgain: true }) await SettleRoutingAfterReplay();
+            if (state is Observing observing) observing.HasEntered = true;
             return;
         }
 

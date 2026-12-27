@@ -156,12 +156,7 @@ public partial class Observer
 
         try
         {
-            if (!await observing.HasMissedEvents(State, _subscription))
-            {
-                // The routing asked for on entering is not needed any more: the observer is on the queue and has missed nothing.
-                if (observing is { RoutesAgain: true, MissedEventsCheckOwed: false } && await GetCurrentState() == observing) await SettleRoutingAfterReplay();
-                return false;
-            }
+            if (!await observing.HasMissedEvents(State, _subscription)) return false;
         }
         catch (Exception ex)
         {
