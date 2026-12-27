@@ -22,34 +22,45 @@ public partial class Sink
     /// <inheritdoc/>
     public async Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark)
     {
+        // The write goes to the read model itself, but what is evicted belongs to the container the sink routes to.
+        var stateMode = await CaptureMode();
+        var timeMode = await CapturePrimaryMode(createMissing: state is not null);
+
+        // The container can change format between the two captures, and what is held then has the key of the later one.
+        void Evict()
+        {
+            EvictBulkState(key, stateMode);
+            if (timeMode.Format != stateMode.Format) EvictBulkState(key, timeMode);
+        }
+
         // Flush accepted operations before replacing. Keep their outcome ledger for EndBulk, including
         // failures belonging to other keys. Evicting a cache alone would leave buffered Always writes alive.
         var drained = await DrainBulk();
         EvictDrainedCache(drained.Batches);
         var primary = collections.GetCollection(readModel.ContainerName);
-        var id = Builders<BsonDocument>.Filter.Eq("_id", converter.ToBsonValue(key));
-        var filter = Builders<BsonDocument>.Filter.And(id, AtOrBelowWatermark(watermark));
+        var id = Builders<BsonDocument>.Filter.Eq("_id", timeMode.Converter.ToBsonValue(key));
+        var filter = Builders<BsonDocument>.Filter.And(id, AtOrBelowWatermark(watermark, timeMode));
         try
         {
             return await writes.InBatch(async () =>
             {
                 if (state is null)
                 {
-                    var deleted = await writes.DeleteOne(primary, filter);
+                    var deleted = await timeMode.Writes.DeleteOne(primary, filter);
                     if (deleted.DeletedCount > 0 || !await primary.Find(id).AnyAsync())
                     {
-                        writes.AfterCommit(() => EvictBulkState(key));
+                        writes.AfterCommit(Evict);
                         return IsolatedReplaceResult.Removed;
                     }
                     return IsolatedReplaceResult.Superseded;
                 }
 
-                var replacement = ToReplacement(key, state);
-                replacement[WellKnownProperties.LastHandledEventSequenceNumber] = converter.ToBsonValue(watermark);
+                var replacement = ToReplacement(key, state, timeMode);
+                replacement[WellKnownProperties.LastHandledEventSequenceNumber] = timeMode.Converter.ToBsonValue(watermark);
                 replacement[WellKnownProperties.ReadModelInstanceInitialized] = true;
                 var operation = new ReplaceOneModel<BsonDocument>(filter, replacement) { IsUpsert = true };
-                await writes.BulkWrite(primary, [operation], CancellationToken.None);
-                writes.AfterCommit(() => EvictBulkState(key));
+                await timeMode.Writes.BulkWrite(primary, [operation], CancellationToken.None);
+                writes.AfterCommit(Evict);
                 return IsolatedReplaceResult.Replaced;
             });
         }
@@ -58,30 +69,36 @@ public partial class Sink
             exception.WriteErrors[0].Category == ServerErrorCategory.DuplicateKey &&
             exception.WriteErrors[0].Message.Contains("index: _id_", StringComparison.Ordinal))
         {
-            EvictBulkState(key);
+            Evict();
             return IsolatedReplaceResult.Superseded;
         }
     }
 
     /// <inheritdoc/>
-    public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance)
+    public async Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance)
     {
-        var target = JoinFilterTarget.ForRoot(converter, joinOnProperty, joinValue, () => { });
-        return Task.FromResult(!target.HasNoValue && target.Matches(ToReplacement(key, instance)));
+        var timeMode = await CaptureMode();
+        var target = JoinFilterTarget.ForRoot(timeMode.Converter, joinOnProperty, joinValue, () => { });
+        return !target.HasNoValue && target.Matches(ToReplacement(key, instance, timeMode));
     }
 
     static bool IsDuplicateId(MongoWriteException exception) =>
         exception.WriteError.Category == ServerErrorCategory.DuplicateKey &&
         exception.WriteError.Message.Contains("index: _id_", StringComparison.Ordinal);
 
-    BsonDocument ToReplacement(Key key, ExpandoObject state)
+    static FilterDefinition<BsonDocument> AtOrBelowWatermark(EventSequenceNumber watermark, SinkTimeMode timeMode) =>
+        Builders<BsonDocument>.Filter.Or(
+            Builders<BsonDocument>.Filter.Exists(WellKnownProperties.LastHandledEventSequenceNumber, false),
+            Builders<BsonDocument>.Filter.Lte(WellKnownProperties.LastHandledEventSequenceNumber, timeMode.Converter.ToBsonValue(watermark)));
+
+    BsonDocument ToReplacement(Key key, ExpandoObject state, SinkTimeMode timeMode)
     {
-        var replacement = expandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
+        var replacement = timeMode.ExpandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
         if (replacement.Contains(WellKnownProperties.Claims) && ReservesClaimField)
         {
             replacement.Remove(WellKnownProperties.Claims);
         }
-        replacement["_id"] = converter.ToBsonValue(key);
+        replacement["_id"] = timeMode.Converter.ToBsonValue(key);
         return replacement;
     }
 
@@ -96,14 +113,9 @@ public partial class Sink
         }
     }
 
-    void InvalidateGuardedBulkState(Key key)
+    void InvalidateGuardedBulkState(Key key, SinkTimeMode timeMode)
     {
         _bulkHasGuardedWrites = true;
-        EvictBulkState(key);
+        EvictBulkState(key, timeMode);
     }
-
-    FilterDefinition<BsonDocument> AtOrBelowWatermark(EventSequenceNumber watermark) =>
-        Builders<BsonDocument>.Filter.Or(
-            Builders<BsonDocument>.Filter.Exists(WellKnownProperties.LastHandledEventSequenceNumber, false),
-            Builders<BsonDocument>.Filter.Lte(WellKnownProperties.LastHandledEventSequenceNumber, converter.ToBsonValue(watermark)));
 }

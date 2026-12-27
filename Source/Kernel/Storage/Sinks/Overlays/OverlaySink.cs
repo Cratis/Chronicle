@@ -98,6 +98,9 @@ public class OverlaySink(
     public SinkTypeId TypeId => own.TypeId;
 
     /// <inheritdoc/>
+    public bool KeepsTimeOfDayAsText => own.KeepsTimeOfDayAsText;
+
+    /// <inheritdoc/>
     public bool SupportsIsolatedReplace => own.SupportsIsolatedReplace;
 
     /// <inheritdoc/>

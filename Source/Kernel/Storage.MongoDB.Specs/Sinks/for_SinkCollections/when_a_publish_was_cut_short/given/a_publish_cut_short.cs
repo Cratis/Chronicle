@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.MongoDB.EventSequences;
 using Cratis.Chronicle.Storage.ReadModels;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -16,8 +17,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_SinkCollections.when_a_publ
 /// A rebuilt read model is published with three renames: the replay collection is claimed, the live collection is
 /// moved aside, and the claimed collection becomes the live one. A server can stop between any two of them (#7293).
 /// </summary>
-/// <param name="fixture">The <see cref="MongoDBFixture"/>.</param>
-public abstract class a_publish_cut_short(MongoDBFixture fixture) : IAsyncLifetime
+/// <param name="connectionString">The connection string of the MongoDB server.</param>
+public abstract class a_publish_cut_short(string connectionString) : IAsyncLifetime
 {
     protected const string LiveName = "things";
     protected const string ReplayName = "replay-things";
@@ -41,6 +42,24 @@ public abstract class a_publish_cut_short(MongoDBFixture fixture) : IAsyncLifeti
     IMongoClient _serverClient = default!;
     IMongoDatabase _serverDatabase = default!;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="a_publish_cut_short"/> class on a standalone server.
+    /// </summary>
+    /// <param name="fixture">The <see cref="MongoDBFixture"/>.</param>
+    protected a_publish_cut_short(MongoDBFixture fixture)
+        : this(fixture.ConnectionString)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="a_publish_cut_short"/> class on a replica set, for what needs transactions.
+    /// </summary>
+    /// <param name="fixture">The <see cref="ReplicaSetMongoDBFixture"/>.</param>
+    protected a_publish_cut_short(ReplicaSetMongoDBFixture fixture)
+        : this(fixture.ConnectionString)
+    {
+    }
+
     protected static ReplayContext Context { get; } =
         new(new ReadModelType("thing", ReadModelGeneration.First), LiveName, RevertName, DateTimeOffset.UnixEpoch);
 
@@ -63,10 +82,10 @@ public abstract class a_publish_cut_short(MongoDBFixture fixture) : IAsyncLifeti
     public async ValueTask InitializeAsync()
     {
         Logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        _client = new MongoClient(fixture.ConnectionString);
+        _client = new MongoClient(connectionString);
         Database = _client.GetDatabase(_databaseName);
 
-        var settings = MongoClientSettings.FromConnectionString(fixture.ConnectionString);
+        var settings = MongoClientSettings.FromConnectionString(connectionString);
         settings.ClusterConfigurator = builder => builder.Subscribe<CommandStartedEvent>(started => BeforeCommand(started.Command));
         _serverClient = new MongoClient(settings);
         _serverDatabase = _serverClient.GetDatabase(_databaseName);
@@ -101,8 +120,8 @@ public abstract class a_publish_cut_short(MongoDBFixture fixture) : IAsyncLifeti
     /// <returns>Awaitable task.</returns>
     protected abstract Task Because();
 
-    protected SinkCollections CollectionsOfAServer(IRegisteredReadModels? registered = null) =>
-        new(_readModel, _serverDatabase, Logger, registeredReadModels: registered);
+    protected SinkCollections CollectionsOfAServer(IRegisteredReadModels? registered = null, TimeOfDayFormat requested = TimeOfDayFormat.Date) =>
+        new(_readModel, _serverDatabase, Logger, registeredReadModels: registered) { RequestedFormat = requested };
 
     protected Sink SinkOfAServer(IRegisteredReadModels? registered = null) =>
         new(
