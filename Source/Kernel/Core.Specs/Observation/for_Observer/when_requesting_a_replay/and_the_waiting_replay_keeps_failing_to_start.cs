@@ -13,7 +13,7 @@ public class and_the_waiting_replay_keeps_failing_to_start : given.a_waiting_rep
     {
         var oneTick = TimeSpan.FromTicks(1);
         var initialDelay = ReplayRestartBackoff.InitialDelay;
-        foreach (var elapsed in new[] { TimeSpan.Zero, initialDelay - oneTick, oneTick, initialDelay * 2 - oneTick, oneTick })
+        foreach (var elapsed in new[] { TimeSpan.Zero, initialDelay - oneTick, oneTick, (initialDelay * 2) - oneTick, oneTick })
         {
             AdvanceTime(elapsed);
             await _observer.RunWatchdogAsync();
