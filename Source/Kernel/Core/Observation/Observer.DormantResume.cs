@@ -209,7 +209,8 @@ public partial class Observer
         {
             var connectionId = new ConnectionId(target.ConnectionId);
             var silo = SiloAddress.FromParsableString(target.Silo);
-            if (await ConnectedClientsLocator.Find(GrainFactory, silo, connectionId) is not { } owner)
+            if (await ConnectedClientsLocator.Find(GrainFactory, silo, connectionId) is not { } owner ||
+                await HasStoppedObserving(silo, connectionId))
             {
                 continue;
             }
