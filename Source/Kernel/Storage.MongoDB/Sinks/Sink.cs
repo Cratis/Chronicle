@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
@@ -143,7 +144,7 @@ public partial class Sink(
     readonly HashSet<BsonValue> _bulkDestinations = [];
     readonly List<BulkBatch> _inFlight = [];
     readonly Dictionary<BulkBatch, BulkOutcome> _unreportedBulkOutcomes = [];
-    readonly Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> _bulkOperationMetadata = [];
+    readonly Dictionary<int, BulkOperationMetadata> _bulkOperationMetadata = [];
     readonly ConcurrentDictionary<string, Key> _prefetchedCacheKeys = new();
     readonly ConcurrentDictionary<string, ExpandoObject> _bulkStateCache = new();
     readonly ConcurrentDictionary<string, Key> _bulkKeysByCacheKey = new();
@@ -228,7 +229,7 @@ public partial class Sink(
     public Task EnsureProvenance() => collections.EnsureProvenance();
 
     /// <inheritdoc/>
-    public bool IsInBulkMode => _isBulkMode;
+    public bool IsInBulkMode => _isBulkMode || _bulkWindowId is not null;
 
     /// <summary>Gets the choice of time mode from the format of the container. Without it the constructor's collaborators are used.</summary>
     internal SinkTimeModes? TimeModes { get; init; }
@@ -1110,7 +1111,7 @@ public partial class Sink(
     BulkWindowChange OpenBulkWindow(bool isReplay)
     {
         var change = new BulkWindowChange(_bulkWindowId, new(Guid.NewGuid()), _bulkOperations.Count, _inFlight.Count);
-        _isBulkMode = true;
+        _isBulkMode = SeedWindowOwners();
         _bulkWindowId = change.Current;
         _bulkWindowIsReplay = isReplay;
         _bulkWindowHasFailedWrites = false;
@@ -2096,7 +2097,7 @@ public partial class Sink(
                 if (closing is null)
                 {
                     var destination = writes.MaxBatchSize.HasValue ? timeMode.Converter.ToBsonValue(key) : null;
-                    if (TryQueueBulkWrite(operation, (key, partition, retryStart), destination, timeMode))
+                    if (TryQueueBulkWrite(operation, new(key, partition, retryStart), destination, timeMode))
                     {
                         whenQueued?.Invoke();
                         return true;
@@ -2119,7 +2120,7 @@ public partial class Sink(
         }
     }
 
-    bool TryQueueBulkWrite(WriteModel<BsonDocument> operation, (Key Key, Key Partition, EventSequenceNumber RetryStart) metadata, BsonValue? destination, SinkTimeMode timeMode)
+    bool TryQueueBulkWrite(WriteModel<BsonDocument> operation, BulkOperationMetadata metadata, BsonValue? destination, SinkTimeMode timeMode)
     {
         // One batch has one mode, so a queue made with another mode is detached first.
         if (_bulkOperations.Count > 0 && _queuedMode != timeMode)
@@ -2299,8 +2300,9 @@ public partial class Sink(
     /// </remarks>
     /// <param name="batches">The batches to take the failures of.</param>
     /// <param name="logErrors">Whether to log batches with an unknown outcome.</param>
+    /// <param name="owner">The projection to take returned failures for; null takes those of every projection.</param>
     /// <returns>The failures.</returns>
-    List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, bool logErrors = false)
+    List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, bool logErrors = false, ProjectionId? owner = null)
     {
         var failures = new List<FailedPartition>();
         lock (_bulkLock)
@@ -2319,6 +2321,8 @@ public partial class Sink(
                     failures.AddRange(outcome.Failures);
                 }
             }
+
+            failures.AddRange(TakeReturnedFailures(owner));
         }
 
         return failures;
@@ -2525,7 +2529,7 @@ public partial class Sink(
 
     static void AddFailedPartitions(
         IEnumerable<int> indexes,
-        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> metadata,
+        Dictionary<int, BulkOperationMetadata> metadata,
         Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> failedPartitions,
         BulkWriteFailureReasons reasons,
         bool outcomeUnknown = false)
@@ -2551,7 +2555,7 @@ public partial class Sink(
     }
 
     static bool IsEarliestFailure(
-        (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart) operationMetadata,
+        BulkOperationMetadata operationMetadata,
         Dictionary<Key, (EventSequenceNumber RetryStart, string Reason, bool OutcomeUnknown)> failedPartitions) =>
         !failedPartitions.TryGetValue(operationMetadata.EventSourceId, out var earliest) ||
         operationMetadata.RetryStart.Value < earliest.RetryStart.Value;
@@ -2570,7 +2574,7 @@ public partial class Sink(
     BulkWriteFailureReasons ReportBulkWriteErrors(
         MongoBulkWriteException exception,
         List<int> remainingIndexes,
-        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> metadata)
+        Dictionary<int, BulkOperationMetadata> metadata)
     {
         var collection = collections.GetCollection().CollectionNamespace?.CollectionName ?? readModel.ContainerName.Value;
         var byOperation = new Dictionary<int, string>();
@@ -2599,7 +2603,7 @@ public partial class Sink(
         string collection,
         BulkWriteError error,
         List<int> remainingIndexes,
-        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> metadata)
+        Dictionary<int, BulkOperationMetadata> metadata)
     {
         var operationIndex = error.Index >= 0 && error.Index < remainingIndexes.Count ? remainingIndexes[error.Index] : -1;
         var partition = metadata.TryGetValue(operationIndex, out var operation) ? operation.EventSourceId.Value.ToString() ?? string.Empty : string.Empty;
@@ -2823,7 +2827,7 @@ public partial class Sink(
     sealed record BulkBatch(
         SinkTimeMode TimeMode,
         List<WriteModel<BsonDocument>> Operations,
-        Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> Metadata,
+        Dictionary<int, BulkOperationMetadata> Metadata,
         KeyValuePair<string, long>[] FlushedPendingDeletes,
         Task[] Predecessors,
         IReadOnlySet<WriteModel<BsonDocument>> GuardedUpserts)

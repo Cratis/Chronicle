@@ -156,7 +156,7 @@ public partial class Sink : ISinkPages
         /// <summary>
         /// Gets the instance, partition and retry position of each operation, by its index.
         /// </summary>
-        public Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> Metadata { get; } = [];
+        public Dictionary<int, BulkOperationMetadata> Metadata { get; } = [];
 
         /// <summary>
         /// Adds an operation.
@@ -167,7 +167,7 @@ public partial class Sink : ISinkPages
         /// <param name="retryStart">The first event to retry if the operation fails.</param>
         public void Add(WriteModel<BsonDocument> operation, Key key, Key partition, EventSequenceNumber retryStart)
         {
-            Metadata[Operations.Count] = (key, partition, retryStart);
+            Metadata[Operations.Count] = new(key, partition, retryStart);
             Operations.Add(operation);
         }
 
@@ -179,7 +179,7 @@ public partial class Sink : ISinkPages
         {
             for (var index = 0; index < other.Operations.Count; index++)
             {
-                var (key, partition, retryStart) = other.Metadata[index];
+                var (key, partition, retryStart, _) = other.Metadata[index];
                 Add(other.Operations[index], key, partition, retryStart);
             }
         }
