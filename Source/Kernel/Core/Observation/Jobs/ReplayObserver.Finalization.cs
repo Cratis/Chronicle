@@ -8,7 +8,8 @@ using Cratis.Chronicle.Observation.States;
 namespace Cratis.Chronicle.Observation.Jobs;
 
 /// <content>
-/// Ends a completed replay: promotes what it rebuilt, or gives it up so the observer continues from its earlier position.
+/// Ends a completed replay: promotes what it rebuilt, or gives it up. The observer continues from its earlier position only
+/// when nothing can have been promoted; otherwise it is held for a new replay.
 /// </content>
 public partial class ReplayObserver
 {
@@ -26,7 +27,10 @@ public partial class ReplayObserver
         NotFinalized = 1,
         Abandoned = 2,
         Held = 3,
-        Replaced = 4
+        Replaced = 4,
+
+        /// <summary>A promotion was started and its outcome is not known.</summary>
+        Unconfirmed = 5
     }
 
     static bool MayTryAgain(int attempt, long started) =>
@@ -41,23 +45,29 @@ public partial class ReplayObserver
         }
 
         var started = Stopwatch.GetTimestamp();
-        if (promote)
+        var promotion = promote ? await TryPromote(started) : ReplayEnding.Abandoned;
+        if (promotion is ReplayEnding.Finalized or ReplayEnding.Replaced)
         {
-            var ending = await TryPromote(started);
-            if (ending != ReplayEnding.Abandoned)
-            {
-                return ending;
-            }
+            return promotion;
         }
 
-        var abandoned = await AbandonOrHold(started);
-        if (promote && abandoned == ReplayEnding.Abandoned)
+        var ending = await AbandonOrHold(started);
+        if (!promote || ending != ReplayEnding.Abandoned)
         {
-            logger.ReplayNotPromoted(Request.ObserverKey.ObserverId);
-            await RecommendReplay();
+            return ending;
         }
 
-        return abandoned;
+        if (promotion == ReplayEnding.Unconfirmed)
+        {
+            // The rebuilt read model may be live already. From the earlier position the observer would then add to it, and count
+            // in it, what the replay already did. A new replay is right whichever read model is in place.
+            logger.UnconfirmedReplayKeptReplaying(Request.ObserverKey.ObserverId);
+            return ReplayEnding.Held;
+        }
+
+        logger.ReplayNotPromoted(Request.ObserverKey.ObserverId);
+        await RecommendReplay();
+        return ending;
     }
 
     async Task<ReplayEnding> EndReactorReplay(bool promote)
@@ -85,17 +95,18 @@ public partial class ReplayObserver
             }
             catch (ReplayAbandoned exception)
             {
+                // Every silo flushes before any of them promotes, so this attempt promoted nothing. An earlier one can have.
                 logger.ReplayAbandonedAfterFailedFlush(exception);
-                return ReplayEnding.Abandoned;
+                return attempt == 1 ? ReplayEnding.Abandoned : ReplayEnding.Unconfirmed;
             }
             catch (Exception exception) when (exception is not ReplayNotSupported)
             {
                 // Also when no silo has the replay context any more. That does not prove the replay was promoted: a silo running
-                // an earlier version drops the context while another one is still promoting. Handling events twice is the safe side.
+                // an earlier version drops the context while another one is still promoting.
                 logger.ReplayFinalizationFailed(exception);
                 if (!MayTryAgain(attempt, started))
                 {
-                    return ReplayEnding.Abandoned;
+                    return ReplayEnding.Unconfirmed;
                 }
             }
 
@@ -142,7 +153,7 @@ public partial class ReplayObserver
         {
             await GrainFactory.GetRecommendationsManager(new EventStoreAndNamespace(Request.ObserverKey.EventStore, Request.ObserverKey.Namespace))
                 .Add<IReplayCandidateRecommendation, ReplayCandidateRequest>(
-                    "Chronicle could not confirm that the read model a replay rebuilt was put in place, so the observer continues from its position before the replay. Replay the observer again once the cause is fixed.",
+                    "The read model a replay rebuilt could not be completed and was not put in place, so the observer continues from its position before the replay. Replay the observer again once the cause is fixed.",
                     new()
                     {
                         ObserverId = Request.ObserverKey.ObserverId,

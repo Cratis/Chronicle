@@ -91,14 +91,14 @@ The stored step check is not a dispatch barrier. A start call already in flight 
 
 ### A finished replay that could not be put in place
 
-A replay of a projection or reducer builds the new read model beside the one your application reads. When every event is handled, Chronicle exchanges the two. If the exchange fails, or Chronicle cannot confirm in time that it succeeded, it tries again, up to three times in all. After that, the outcome depends on which read model is in place:
+A replay of a projection or reducer builds the new read model beside the one your application reads. When every event is handled, Chronicle exchanges the two. If the exchange fails, or Chronicle cannot confirm in time that it succeeded, it tries again, up to three times in all. What happens then depends on whether the exchange had started:
 
-| Read model in place | What Chronicle does | What you do |
+| The exchange | What Chronicle does | What you do |
 |---|---|---|
-| The one from before the replay, or Chronicle could not confirm which one | The observer continues from the position it had before the replay. Chronicle logs an error and [recommends a new replay](/chronicle/concepts/observers/). | Fix the cause, then perform the recommended replay. |
-| None, or an exchange can still be under way | The observer stays in replay and handles no events. Chronicle logs an error and starts a new replay by itself while a client is connected. | Fix the cause. The next replay then puts the read model in place. |
+| Never started, because the last writes of the replay could not be stored | The read model from before the replay stays in place, and the observer continues from the position it had then. Chronicle logs an error and [recommends a new replay](/chronicle/concepts/observers/). | Fix the cause, then perform the recommended replay. |
+| Started, but Chronicle could not confirm that it succeeded | The observer stays in replay and handles no events, because Chronicle does not know which read model is in place. Continuing could count events twice. Chronicle logs an error and starts a new replay by itself while a client is connected, with growing pauses if it keeps failing. | Fix the cause. The next replay then puts the read model in place, and the observer catches up with the events that arrived in the meantime. |
 
-No event is skipped in either case, but an event can be handled twice, because the observer continues from its earlier position. Values that are set from an event are right again once the observer has caught up. Counters and other values that add up can be too high until you replay the observer.
+No event is skipped in either case.
 
 While the read model from before the replay is still in place, a change to the projection or reducer that caused the replay does not show for older events until a replay succeeds.
 
