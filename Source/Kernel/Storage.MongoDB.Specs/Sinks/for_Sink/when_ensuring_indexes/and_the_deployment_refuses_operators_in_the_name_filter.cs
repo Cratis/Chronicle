@@ -40,8 +40,8 @@ public class and_the_deployment_refuses_operators_in_the_name_filter : given.a_s
 
     [Fact] void should_look_for_the_read_model_with_a_regular_expression() => _name.ShouldEqual(new BsonRegularExpression("^(Something|replay-Something-promoting)$"));
 
-    [Fact] void should_create_the_index() =>
-        _indexManager.Received(1).CreateOneAsync(
+    [Fact] void should_create_the_declared_index_and_the_marker_index() =>
+        _indexManager.Received(2).CreateOneAsync(
             Arg.Any<CreateIndexModel<BsonDocument>>(),
             Arg.Any<CreateOneIndexOptions>(),
             Arg.Any<CancellationToken>());
