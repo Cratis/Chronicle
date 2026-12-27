@@ -46,6 +46,9 @@ internal class ArtifactIdentityDriftDetector(
                 new AllObserversRequest { EventStore = eventStore, Namespace = @namespace }, deadline.Token)).ToArray();
             var drift = ImmutableList.CreateBuilder<ArtifactIdentityDrift>();
 
+            // Both checks share the deadline, so they run side by side: neither may use up the time the other needs.
+            var eventTypeDrift = DetectEventTypeDrift(current, deadline.Token);
+
             var declaredConfirmationTimedOut = false;
             foreach (var (candidate, former, startPolicy) in ObserverIdentityDrift.FindCandidates(observers, current))
             {
@@ -64,8 +67,8 @@ internal class ArtifactIdentityDriftDetector(
 
             if (declaredConfirmationTimedOut) logger.DeclaredRenameConfirmationTimedOut(eventStore, @namespace);
 
-            // Confirm observer findings before the event-type read can spend the shared deadline, but keep event types first in the result.
-            drift.InsertRange(0, await DetectEventTypeDrift(current, deadline.Token));
+            // Event types come first in the result.
+            drift.InsertRange(0, await eventTypeDrift);
 
             foreach (var finding in drift)
             {
@@ -90,7 +93,6 @@ internal class ArtifactIdentityDriftDetector(
     {
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var stored = await servicesAccessor.Services.EventTypes.AllEventTypes(
                 new AllEventTypesRequest { EventStore = eventStore }, cancellationToken).EnsureSuccess();
             return EventTypeIdentityDrift.Find(stored, current, id => eventTypes.GetSchemaFor(id).ToJson()).ToArray();

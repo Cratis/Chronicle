@@ -61,7 +61,7 @@ Set `ChronicleOptions.ArtifactIdentityDrift` to a value from `ArtifactIdentityDr
 | `Fail` | Throw `ArtifactIdentityDriftDetected` before registering any artifacts when Warning-level reactor or event type findings exist, including a declared reactor rename whose former observer is still subscribed. Information-level reducer and projection findings never fail registration. `Registration.Failure` records the failure and `IdentityDrift` retains all findings. Bounded and background retries do not retry this failure. |
 | `Ignore` | Skip the identity check and its kernel calls. Discovery reporting still runs. |
 
-Diagnostic calls share a five-second deadline. If the snapshot cannot be read, the client warns that the check was skipped and proceeds without findings, even with `Fail`. If only subscription confirmation fails, the client drops a heuristic candidate but keeps a declared finding with `Unknown` subscription. If the deadline prevents confirmation of a declared finding, the client also warns that the check was incomplete. `Fail` still refuses registration when a declared reactor finding is available.
+Diagnostic calls share a five-second deadline. If the stored observers cannot be read, the client warns that the check was skipped and proceeds without findings, even with `Fail`. If only the stored event types cannot be read, the client warns that the event type check was skipped and keeps the reactor, reducer and projection findings, so `Fail` still stops on a reactor finding. If only subscription confirmation fails, the client drops a heuristic candidate but keeps a declared finding with `Unknown` subscription. If the deadline prevents confirmation of a declared finding, the client also warns that the check was incomplete. `Fail` still refuses registration when a declared reactor finding is available.
 
 Use `Fail` in CI or staging when you want detected reactor or event type changes to stop registration. The heuristic can miss renames, so review each finding: pin the previous reactor id to preserve its position, or deliberately remove an abandoned observer. See [Reactor identity and renaming](../../reactors/identity.mdx) and [the configuration reference](../../configuration/chronicle-options.mdx#artifactidentitydrift).
 
@@ -76,7 +76,7 @@ Use `Fail` in CI or staging when you want detected reactor or event type changes
 | Warning | Likely reactor rename: catch-up re-runs side effects; pin the old id or remove the orphan. |
 | Information | Likely reducer or projection rename: the read model rebuilds; the kernel also retires renamed projections. |
 | Warning | Likely event type rename: stored history remains under the old id. |
-| Warning | Snapshot unavailable, or the deadline prevented confirmation of one or more declared candidates. |
+| Warning | Stored observers unavailable, so the whole check was skipped; stored event types unavailable, so only the event type check was skipped; or the deadline prevented confirmation of one or more declared candidates. |
 | Debug | Subscription confirmation failed; a declared finding is retained with unknown subscription, while a heuristic reactor or reducer candidate is omitted. |
 
 ## Limits of the heuristic
