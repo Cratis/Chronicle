@@ -86,6 +86,22 @@ Chronicle returns read models as JSON and materializes them with `System.Text.Js
 
 Use the convention registration in [Get started](/chronicle/get-started/) when your own driver queries need to map a type onto Chronicle's stored element names.
 
+## Nested identifiers in direct MongoDB queries
+
+Chronicle stores the identifier of a child document as `_id`, just like the identifier of the read model itself. A child list that Chronicle wrote as a whole before version 19.238.0 can still hold the identifier under its property name: `Id`, or `id` with the camel case naming policy. One collection, and even one list, can therefore hold both names.
+
+This only affects queries you make with the MongoDB driver. Chronicle's read model APIs return the identifier for either name. A direct query that expects one name gets no identifier for children stored under the other, or an error, depending on the class map.
+
+Until you have replayed the read model, accept both names. Use types of your own for the direct query, so the extra property does not become part of the read model Chronicle writes. These shipment and parcel types are illustrative:
+
+<ChronicleClientTabs snippet="sinks/index/nested-identifiers" />
+
+`Id` returns the identifier whichever name it was stored under, and `WithParcel` searches both. With the camel case naming policy, use `[BsonElement("id")]` instead. Filters and aggregations you write by hand need both paths too, such as `Parcels._id` and `Parcels.Id`.
+
+To move older lists to `_id`, first deploy a reader that accepts `_id`, then [replay the projection or reducer](../concepts/observers.mdx#replay-and-definition-changes). A replay builds the read model in a separate collection and swaps it in when it completes, so your query sees the new names all at once.
+
+Two cases keep the property name after a replay: a child type that declares no `Id` property but still carries an `id` value, and a child holding a value that does not fit its schema.
+
 ## SQL Sink
 
 The SQL sink gives each read model type its own table, with columns derived from the read model's schema:
