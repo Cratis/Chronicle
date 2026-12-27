@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.for_ProjectionPipeline;
@@ -28,6 +29,6 @@ public class when_the_delivery_event_is_already_refused : given.a_pipeline_whose
     }
 
     [Fact] void should_stop_before_doing_any_work() => _step.Changesets.ShouldBeEmpty();
-    [Fact] void should_return_one_failure_for_the_delivery() => _result.FailedPartitions.ShouldEqual([_refusal]);
+    [Fact] void should_return_one_failure_for_the_delivery() => _result.FailedPartitions.ShouldContainOnly(_refusal);
     [Fact] void should_end_the_delivery_once() => _event.Received(1).End();
 }

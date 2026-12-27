@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.for_ProjectionPipeline;
@@ -31,7 +32,7 @@ public class when_handling_throws_after_an_earlier_write_failed : given.a_pipeli
     }
 
     [Fact] void should_carry_the_earlier_failure_in_the_exception() =>
-        ((ProjectionHandlingException)_error).FailedPartitions.ShouldEqual([_earlier]);
+        ((ProjectionHandlingException)_error).FailedPartitions.ShouldContainOnly(_earlier);
     [Fact] void should_end_the_delivery_event_once() => _event.Received(1).End();
     [Fact] void should_release_the_delivery_event_even_when_the_step_throws() => _event.Received(1).Dispose();
 }
