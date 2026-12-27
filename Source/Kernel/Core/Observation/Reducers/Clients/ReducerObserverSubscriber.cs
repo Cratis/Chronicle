@@ -335,7 +335,7 @@ public partial class ReducerObserverSubscriber(
         if (announcedReadModels is null || !announcedReadModels.TryGet(_key.EventStore, State.ReadModel, out var announcement, out var definition)) return;
         if (announcement == _comparedAnnouncement) return;
 
-        if (!ReadModelDefinitions.AreEqual(_pipeline?.ReadModel, definition))
+        if (!ReadModels.ReadModelDefinitions.AreEqual(_pipeline?.ReadModel, definition))
         {
             await HandlePipeline();
         }

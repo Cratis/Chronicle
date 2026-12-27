@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.ReadModels;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 
@@ -35,7 +34,7 @@ public record ProjectionPipelineBinding(IProjection Projection, IProjectionPipel
     /// <returns>True when neither the projection's nor the read model's definition differs.</returns>
     internal bool IsFor(IProjection projection) =>
         Fingerprint == projection.DefinitionFingerprint &&
-        (ReferenceEquals(ReadModel, projection.ReadModel) || ReadModelDefinitions.AreEqual(ReadModel, projection.ReadModel));
+        (ReferenceEquals(ReadModel, projection.ReadModel) || ReadModels.ReadModelDefinitions.AreEqual(ReadModel, projection.ReadModel));
 
     /// <summary>
     /// Observes the pipeline and reports whether it has shown no activity since the previous observations for at least the timeout.
