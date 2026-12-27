@@ -2431,7 +2431,7 @@ public partial class Sink(
                 // Dirty parents own queued writes that MongoDB cannot answer yet; preserve their state in place.
                 foreach (var (cacheKey, state) in _bulkStateCache)
                 {
-                    if (CachedChildRemoval.Remove(state, childRemoved))
+                    if (CachedChildRemoval.Remove(state, childRemoved, converter.TimeOfDayFormat))
                     {
                         _bulkCacheUsage.Record(cacheKey, state);
                     }

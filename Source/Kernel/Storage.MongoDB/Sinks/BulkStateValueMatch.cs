@@ -127,6 +127,18 @@ static class BulkStateValueMatch
     }
 
     /// <summary>
+    /// Gets whether two values are the same time of day in a store keeping it as text, also when only one of them is that text.
+    /// Composite values are compared part by part. Other values are never converted to text to make them match.
+    /// </summary>
+    /// <param name="value">The cached value.</param>
+    /// <param name="targetValue">The value to look for.</param>
+    /// <returns>True if the store keeps the same text for both, false if not.</returns>
+    internal static bool TimesKeptAsTextAreEqual(object value, object targetValue) =>
+        value is IDictionary<string, object?>
+            ? targetValue is IDictionary<string, object?> && TextCompositeValuesAreEqual(value, targetValue)
+            : NormalizeTimeOfDay(value) is string text && NormalizeTimeOfDay(targetValue) is string targetText && text == targetText;
+
+    /// <summary>
     /// Gets the number the store keeps for a time: the ticks of a time of day stored as text, otherwise <see cref="KeptMilliseconds"/>.
     /// </summary>
     /// <param name="time">The time.</param>

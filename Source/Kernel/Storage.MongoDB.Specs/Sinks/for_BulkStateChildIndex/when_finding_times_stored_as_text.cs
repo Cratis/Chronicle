@@ -16,17 +16,26 @@ public class when_finding_times_stored_as_text : an_index_over_a_cache
         index = new(TimeOfDayFormat.Text);
         Put("typed", Doc(("children", Items(Doc(("at", _time))))));
         Put("text", Doc(("children", Items(Doc(("at", StoredTime))))));
+        Put("concept", Doc(("children", Items(Doc(("at", new TimeConcept(_time)))))));
+        Put("composite", Doc(("children", Items(Doc(("key", Doc(("at", _time))))))));
     }
 
     [Theory]
-    [InlineData(true, 0L, true)]
-    [InlineData(false, 0L, true)]
-    [InlineData(false, 1L, false)]
-    void should_find_the_cached_occurrences_of_the_exact_time(bool lookupAsText, long extraTicks, bool matches)
+    [InlineData(true, false, 0L, true)]
+    [InlineData(false, false, 0L, true)]
+    [InlineData(false, true, 0L, true)]
+    [InlineData(false, false, 1L, false)]
+    void should_find_the_cached_occurrences_of_the_exact_time(bool lookupAsText, bool lookupAsConcept, long extraTicks, bool matches)
     {
-        object lookup = lookupAsText ? StoredTime : _time.Add(TimeSpan.FromTicks(extraTicks));
-        string[] expected = matches ? ["text", "typed"] : [];
+        var time = _time.Add(TimeSpan.FromTicks(extraTicks));
+        var typed = lookupAsConcept ? (object)new TimeConcept(time) : time;
+        var lookup = lookupAsText ? StoredTime : typed;
+        string[] expected = matches ? ["concept", "text", "typed"] : [];
 
         Find("children.at", lookup).Order(StringComparer.Ordinal).ShouldEqual(expected);
     }
+
+    [Fact] void should_find_a_composite_key_by_the_stored_text() => Find("children.key", Doc(("at", StoredTime))).ShouldContainOnly("composite");
+
+    sealed record TimeConcept(TimeOnly Value) : ConceptAs<TimeOnly>(Value);
 }

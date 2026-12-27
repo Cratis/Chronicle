@@ -16,7 +16,7 @@ public class when_matching_times_as_text : Specification
     {
         var time = new TimeOnly(8, 30).Add(TimeSpan.FromTicks(1_230_001));
         const string stored = "08:30:00.1230001";
-        object typedTime = concept ? new TimeConcept(time) : time;
+        var typedTime = concept ? (object)new TimeConcept(time) : time;
         var value = composite ? new Dictionary<string, object?> { ["at"] = typedTime } : typedTime;
         var target = composite ? (object)new Dictionary<string, object?> { ["at"] = stored } : stored;
 
