@@ -30,6 +30,8 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
     protected ISink _sink;
     protected SqlCommandCapture _capture = new();
 
+    protected IPostgreSqlDateTimeColumnGate DateTimeColumnGate { get; set; } = ReachedGate();
+
     protected static DateTime At(string instant) => DateTimeOffset.Parse(instant, CultureInfo.InvariantCulture).UtcDateTime;
 
     protected static Key KeyFor(DateTime instant) => new(instant, ArrayIndexers.NoIndexers);
@@ -37,8 +39,10 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
     protected static PropertiesChanged<ExpandoObject> Set(string name, object value) =>
         new(new ExpandoObject(), [new PropertyDifference(name, null, value)]);
 
-    protected static Joined Join(string name, object value) =>
-        new(new ExpandoObject(), "G", "joinId", ArrayIndexers.NoIndexers, [Set(name, value)]);
+    protected static Joined Join(string name, object value) => JoinOn("joinId", "G", name, value);
+
+    protected static Joined JoinOn(string property, object key, string name, object value) =>
+        new(new ExpandoObject(), key, property, ArrayIndexers.NoIndexers, [Set(name, value)]);
 
     protected static ChildAdded AddChild(string id)
     {
@@ -66,6 +70,7 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
         {
             Fixture = fixture,
             ConnectionOptions = connectionOptions,
+            DateTimeColumnGate = DateTimeColumnGate,
             Logger = logger ?? Substitute.For<ILogger<SqlSink>>(),
             Interceptors = interceptors ?? [_capture]
         };
@@ -76,11 +81,24 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
         }
     }
 
+    protected Task CreateLegacyTable() => Execute(
+        "CREATE TABLE time_keys (" +
+        "id timestamp without time zone PRIMARY KEY, \"joinId\" text, count integer, " +
+        "at timestamp without time zone, amount numeric, children jsonb, " +
+        "\"__lastHandledEventSequenceNumber\" bigint, __initialized boolean NOT NULL DEFAULT TRUE)");
+
     protected async Task SetDatabaseTimeZone(string zone)
     {
         await Execute($"DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET timezone = %L', current_database(), '{zone}'); END $$");
         await using var connection = new NpgsqlConnection(_harness.ConnectionString);
         NpgsqlConnection.ClearPool(connection);
+    }
+
+    static IPostgreSqlDateTimeColumnGate ReachedGate()
+    {
+        var gate = Substitute.For<IPostgreSqlDateTimeColumnGate>();
+        gate.IsReached().Returns(true);
+        return gate;
     }
 
     static JsonSchema Schema() => JsonSchema.FromJson(
@@ -91,6 +109,8 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
             "id": { "type": "string", "format": "date-time" },
             "joinId": { "type": "string" },
             "count": { "type": "integer", "format": "int32" },
+            "at": { "type": "string", "format": "date-time" },
+            "amount": { "type": "number", "format": "decimal" },
             "children": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" } } } }
           }
         }
@@ -100,6 +120,12 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
 
     protected async Task Apply(DateTime key, ulong sequenceNumber, SinkWriteMode mode, params Change[] changes) =>
         await _sink.ApplyChanges(KeyFor(key), new FixedChangeset(changes), sequenceNumber, mode);
+
+    protected async Task<object?> Read(DateTime key, string property)
+    {
+        var row = await _sink.FindOrDefault(KeyFor(key));
+        return row is null ? null : ((IDictionary<string, object?>)row)[property];
+    }
 
     protected async Task Execute(string sql)
     {
@@ -131,6 +157,7 @@ public abstract class a_postgresql_sink_with_time_keys(PostgreSqlFixture fixture
     /// <returns>Awaitable task.</returns>
     protected async Task ArrangeTwoRowsWithTheLastInTheRepeatedHour()
     {
+        await CreateLegacyTable();
         await Apply(At(Winter), 1, Set("joinId", "G"), AddChild("c1"));
         await Apply(At(Summer), 2, Set("joinId", "G"), AddChild("c1"));
         await Execute("UPDATE time_keys SET id = '2024-10-27 02:30:00' WHERE id = '2024-07-01 14:00:00'");

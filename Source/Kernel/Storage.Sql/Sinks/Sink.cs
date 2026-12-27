@@ -4,7 +4,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Reactive.Linq;
 using System.Reflection;
@@ -539,7 +538,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             async () =>
             {
                 context.ChangeTracker.Clear();
-                if (ReadsKeyAsLocalTime(context))
+                if (HasPostgreSqlDateTimeKey(context))
                 {
                     // Deleting row by row would send each key as read, so delete them in the database.
                     await context.Entries.ExecuteDeleteAsync();
@@ -728,7 +727,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     {
         await EnsureLayout();
         var scope = await _database.ReadModelTable(_eventStoreName, _namespace, table, _columns, purpose, ProvenanceTarget);
-        if (purpose != ConnectionPurpose.Runtime || !ReadsKeyAsLocalTime(scope.DbContext))
+        if (purpose != ConnectionPurpose.Runtime || !HasPostgreSqlDateTimeKey(scope.DbContext))
         {
             return scope;
         }
@@ -981,12 +980,12 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var identityPath = rootColumn.IsJson ? segments.Skip(1).Select(segment => segment.Value).ToArray() : null;
-        var zone = ReadsKeyAsLocalTime(scope.DbContext) ? SessionTimeZone(scope.DbContext) : null;
-        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath, tracking: zone is null);
+        var useStoredKeys = HasPostgreSqlDateTimeKey(scope.DbContext);
+        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath, tracking: !useStoredKeys);
         var matching = entries.Where(entry => EntryMatchesJoin(entry, rootColumn, segments, joinValue));
-        if (zone is not null)
+        if (useStoredKeys)
         {
-            matching = TrackByStoredKey(scope.DbContext, matching, zone).AsEnumerable();
+            matching = TrackByStoredKey(scope.DbContext, matching).AsEnumerable();
         }
 
         var modified = false;
@@ -1012,11 +1011,11 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var removal = new ChildRemoval(childRemoved.ChildrenProperty.Segments.ToArray(), childRemoved.IdentifiedByProperty, childRemoved.Key);
-        var zone = ReadsKeyAsLocalTime(scope.DbContext) ? SessionTimeZone(scope.DbContext) : null;
-        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key, RemovalIdentityPath(removal), tracking: zone is null);
-        if (zone is not null)
+        var useStoredKeys = HasPostgreSqlDateTimeKey(scope.DbContext);
+        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key, RemovalIdentityPath(removal), tracking: !useStoredKeys);
+        if (useStoredKeys)
         {
-            entries = TrackByStoredKey(scope.DbContext, entries.Where(entry => HoldsChild(entry[column.Name] as string, removal)), zone);
+            entries = TrackByStoredKey(scope.DbContext, entries.Where(entry => HoldsChild(entry[column.Name] as string, removal)));
         }
 
         var modified = false;
@@ -1241,13 +1240,12 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             KeyColumnValues.For(keyColumn, id, context.Database.GetDatabaseType()) is { } value &&
             type.IsInstanceOfType(value))
         {
-            if (value is not DateTime dateTime || CheckRepeatedHour(context, dateTime))
+            if (value is DateTime dateTime)
             {
-                return (KeyEquals(keyColumn, value), value);
+                CheckRepeatedHour(context, keyColumn, dateTime);
             }
 
-            // Without the time zone, compare as text with what the key itself writes, as before keys were typed.
-            id = DateTime.TryParseExact(id, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var typed) ? typed.ToString() : id;
+            return (KeyEquals(keyColumn, value), value);
         }
 
         return (e => (string)e[name]! == id, null);
