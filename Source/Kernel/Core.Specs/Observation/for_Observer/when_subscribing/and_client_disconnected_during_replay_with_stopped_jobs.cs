@@ -25,7 +25,8 @@ public class and_client_disconnected_during_replay_with_stopped_jobs : given.a_r
         ];
         _jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult<IImmutableList<JobState>>([.. _jobs, _replayJob]));
         _jobsManager.When(_ => _.Stop(Arg.Any<JobId>()))
-            .Do(call => _jobs.Single(job => job.Id == call.Arg<JobId>()).Status = JobStatus.Stopped);
+            .Do(call => _jobs.Append(_replayJob).Single(job => job.Id == call.Arg<JobId>()).Status = JobStatus.Stopped);
+        _jobsManager.Resume(_replayJob.Id).Returns(true);
         await DisconnectClient();
     }
 
@@ -36,5 +37,6 @@ public class and_client_disconnected_during_replay_with_stopped_jobs : given.a_r
     [Fact] void should_resume_the_failed_partition_retry_job() => _jobsManager.Received(1).Resume(_jobs[1].Id);
     [Fact] void should_resume_the_partition_replay_job() => _jobsManager.Received(1).Resume(_jobs[2].Id);
     [Fact] async Task should_return_to_replay() => (await _observer.GetCurrentState()).ShouldBeOfExactType<Replay>();
+    [Fact] void should_resume_the_replay_job() => _jobsManager.Received(1).Resume(_replayJob.Id);
     [Fact] void should_not_start_a_second_replay_job() => _jobsManager.DidNotReceive().Start<IReplayObserver, ReplayObserverRequest>(Arg.Any<ReplayObserverRequest>());
 }
