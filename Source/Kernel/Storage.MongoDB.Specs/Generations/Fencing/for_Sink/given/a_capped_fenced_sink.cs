@@ -23,19 +23,20 @@ public class a_capped_fenced_sink(ReplicaSetMongoDBFixture fixture) : Fencing.gi
     protected FencedSinkWrites _writes;
     protected IMongoCollection<BsonDocument> _models;
 
-    protected async Task CreateSink(string schemaJson, int cap = 2)
+    protected async Task CreateSink(string schemaJson, int cap = 2, Func<ISinkWrites, ISinkWrites>? wrapWrites = null)
     {
         var schema = await JsonSchema.FromJsonAsync(schemaJson);
         var definition = new ReadModelDefinition("model", "models", "Model", ReadModelOwner.Client, ReadModelSource.Code, ReadModelObserverType.Projection, ReadModelObserverIdentifier.Unspecified, SinkDefinition.None, new Dictionary<ReadModelGeneration, JsonSchema> { { ReadModelGeneration.First, schema } }, []);
         await _database.CreateCollectionAsync("models");
         _models = _database.GetCollection<BsonDocument>("models");
         _writes = new(new FixedFenceTokenSource(_token), _executor, cap);
+        var writes = wrapWrites?.Invoke(_writes) ?? _writes;
         var formats = new TypeFormats();
         var expando = new ExpandoObjectConverter(formats);
         var converter = new MongoDBConverter(expando, formats, definition, NullLogger<MongoDBConverter>.Instance);
         var collections = new SinkCollections(definition, _database, null, _writes);
-        var changes = new ChangesetConverter(definition, converter, collections, expando, NullLogger<ChangesetConverter>.Instance, _writes);
-        _sink = new(definition, converter, collections, changes, expando, new ReadModelChangeStreams(NullLogger<ReadModelChangeStreams>.Instance), NullLogger<Sink>.Instance, _writes);
+        var changes = new ChangesetConverter(definition, converter, collections, expando, NullLogger<ChangesetConverter>.Instance, writes);
+        _sink = new(definition, converter, collections, changes, expando, new ReadModelChangeStreams(NullLogger<ReadModelChangeStreams>.Instance), NullLogger<Sink>.Instance, writes);
     }
 
     protected static Key CompositeKey(int value)
