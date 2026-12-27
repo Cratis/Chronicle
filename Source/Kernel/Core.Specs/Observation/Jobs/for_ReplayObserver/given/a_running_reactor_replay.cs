@@ -54,9 +54,10 @@ public class a_running_reactor_replay : a_replay_observer_job
             ["Response did not arrive on time"],
             string.Empty)));
 
-    protected Task Succeed(int index) => _job.OnStepSucceeded(
-        _stepIds[index],
-        JobStepResult.Succeeded(new HandleEventsForPartitionResult(EventSequenceNumber.Unavailable)));
+    protected Task Succeed(int index) => Succeed(index, new(EventSequenceNumber.Unavailable));
+
+    protected Task Succeed(int index, HandleEventsForPartitionResult result) =>
+        _job.OnStepSucceeded(_stepIds[index], JobStepResult.Succeeded(result));
 
     protected async Task<bool> ResumeWithObserverNotEnteringReplay()
     {
