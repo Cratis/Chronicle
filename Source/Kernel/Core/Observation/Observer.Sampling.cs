@@ -29,10 +29,7 @@ public partial class Observer
     /// Gets a value indicating whether tags, event source type or event stream type narrow what is delivered beyond the event types the watchdog probes,
     /// so that an event of an observed type being waiting does not mean one is waiting for this observer.
     /// </summary>
-    bool HasAdditionalFilters => _subscription.Filters is { } filters &&
-        (filters.Tags.Any() ||
-         (filters.EventSourceType is not null && filters.EventSourceType != EventSourceType.Unspecified) ||
-         filters.EventStreamType is { IsAll: false });
+    bool HasAdditionalFilters => _subscription.Filters?.CanExcludeEvents() ?? false;
 
     bool IsCatchingUpForLag => State.CatchingUpPartitions.Count > 0 || HasCatchupOwnershipInFlight() || _isPreparingCatchup;
 

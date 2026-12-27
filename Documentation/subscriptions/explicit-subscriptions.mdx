@@ -71,7 +71,7 @@ If the warning stays after the source application has started, compare the sourc
 
 Correcting the casing moves delivery to another inbox, for example from `inbox-orders` to `inbox-Orders`. Events that were already forwarded stay in the old inbox. A subscription that keeps its ID continues from its saved progress in the source event store, or starts at the beginning of the retained outbox when it has none there. An [implicit subscription](implicit-subscriptions) uses the source name as its ID, so correcting the name creates a new subscription, which starts at the beginning. The old one stays until you [remove it](#removing-a-subscription).
 
-Pinned generations are checked against the source when you register, so a subscription registered with `WithGenerationDelivery(EventGenerationDelivery.Pinned)` is refused until the source event store exists. The refusal reports an event type generation that is not registered; it does not say that the source is missing.
+Pinned generations are checked against the source when you register, so a subscription registered with `WithGenerationDelivery(EventGenerationDelivery.Pinned)` is refused until the source event store exists. The refusal reports an event type generation that is not registered; it does not say that the source is missing. When the source is registered only in other casings, and in more than one, the refusal says so instead. Use the name exactly as it appears in the list of event stores. An administrator who can see every event store finds the exact names there.
 
 ## Pin the Generation Your Application Understands
 

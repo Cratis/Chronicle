@@ -89,7 +89,7 @@ public partial class Observer
     /// Runs before the state machine enters its state, so the machine finds the subscription it would have had. The record is
     /// advisory: each client it names is validated against the clients connected now, and a record that cannot be
     /// restored (no client left, a state that is not clean) is dropped, so a stale one costs this one activation and repairs
-    /// itself. A record whose standbys are still to be asked is kept until one of them has taken over or none can, so an
+    /// itself. So is a record that may not describe the latest subscription (see <see cref="MayBeOutdated"/>). A record whose standbys are still to be asked is kept until one of them has taken over or none can, so an
     /// activation that ends before that leaves them for the next one. Nothing is restored while the cluster is mixed, which is how the observer behaved before it could be released.
     /// </remarks>
     async Task RestoreFromDurableSubscription()
@@ -119,14 +119,20 @@ public partial class Observer
             return;
         }
 
-        if (IsLeftWaitingForStandby)
+        var outdated = MayBeOutdated(record);
+        if (outdated)
+        {
+            logger.DurableSubscriptionIsOutdated();
+        }
+
+        if (!outdated && IsLeftWaitingForStandby)
         {
             RestoreSupersededRegistrations(record);
             OfferToRecordedTargetsFirst(record);
             _promoteStandbyAfterWake = _supersededRegistrations.Count > 0;
         }
 
-        if (!IsResumableState || !await TryApplyDurableSubscription(record))
+        if (outdated || !IsResumableState || !await TryApplyDurableSubscription(record))
         {
             // A retired observer is not handed over, so nothing would ever give its record up.
             var keepsStandbys = _promoteStandbyAfterWake && !IsRetired;
@@ -136,7 +142,7 @@ public partial class Observer
             }
 
             _repairDurableSubscriptionPending = true;
-            _metrics?.DormantResumed(DormantResumeOutcomes.Stale);
+            _metrics?.DormantResumed(outdated ? DormantResumeOutcomes.Outdated : DormantResumeOutcomes.Stale);
 
             // The record said a client held this observer until now, so this is when it was last seen: a client that
             // left while the observer was dormant starts the clock for removing unseen observers here.
@@ -159,6 +165,22 @@ public partial class Observer
         _resumingFromDormancy = true;
         _wokenFromDormancyAndUnused = true;
     }
+
+    /// <summary>
+    /// Gets whether a later subscription may have replaced the one a record describes.
+    /// </summary>
+    /// <param name="record">The record to check.</param>
+    /// <returns>True when the record must not be used.</returns>
+    /// <remarks>
+    /// A silo from before the record existed accepts a subscription without changing the record, but it does renew the lifecycle
+    /// of the state. A record without a stamp cannot be checked, so it is only used when neither it nor a standby has a filter
+    /// that could make the observer pass over events the latest subscription wants.
+    /// </remarks>
+    bool MayBeOutdated(ObserverDurableSubscription record) =>
+        record.AlertLifecycleId is { } stamp && stamp != Guid.Empty
+            ? stamp != State.AlertLifecycleId
+            : record.Filters?.ToObserverFilters().CanExcludeEvents() == true ||
+              record.Standbys?.Any(standby => standby.Filters?.ToObserverFilters().CanExcludeEvents() == true) == true;
 
     async Task<bool> TryApplyDurableSubscription(ObserverDurableSubscription record)
     {

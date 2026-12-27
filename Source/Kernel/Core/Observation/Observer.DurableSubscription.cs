@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Observation.Supervisors;
@@ -14,8 +15,12 @@ public partial class Observer
     DurableSubscriptionStance _durableSubscriptionStance = DurableSubscriptionStance.Preserve;
     ObserverSubscription? _durableSubscriptionSource;
     ObserverDurableSubscription? _durableSubscriptionRecorded;
+    ObserverDurableSubscription? _preservedSubscriptionAfterDeparture;
     int _durableSubscriptionRecordedVersion;
+    Guid _durableSubscriptionLifecycleId;
     bool _forgottenDurableSubscriptionIsPending;
+    long _recordRemovals;
+    long _recordRemovalsPersisted;
     ObserverDurableSubscription? _sharedBinding;
 
     /// <summary>
@@ -34,15 +39,46 @@ public partial class Observer
     }
 
     /// <summary>
+    /// Gets whether the subscription the activation holds is the one that was accepted last.
+    /// </summary>
+    /// <remarks>
+    /// The lifecycle is renewed before the subscription it belongs to is installed. When that installation fails, the activation
+    /// keeps the subscription from before, which must then not be recorded as the latest. An empty stamp is from a state that
+    /// had no lifecycle when the subscription was restored.
+    /// </remarks>
+    bool HoldsLatestSubscription => _durableSubscriptionLifecycleId == Guid.Empty || _durableSubscriptionLifecycleId == _alertLifecycleId;
+
+    static ObserverDurableSubscription? WithoutDepartedClient(ObserverDurableSubscription? record, ConnectionId connectionId)
+    {
+        if (record is null)
+        {
+            return null;
+        }
+
+        var connection = connectionId.Value;
+        if (record.Targets.Any(target => target.ConnectionId == connection))
+        {
+            record = record with { Targets = [.. record.Targets.Where(target => target.ConnectionId != connection)] };
+        }
+
+        if (record.Standbys is { } standbys && standbys.Any(standby => standby.ConnectionId == connection))
+        {
+            var remaining = standbys.Where(standby => standby.ConnectionId != connection).ToArray();
+            record = record with { Standbys = remaining.Length == 0 ? null : remaining };
+        }
+
+        return record;
+    }
+
+    /// <summary>
     /// Gets the durable subscription the next state write persists, as decision 0034 point 1 describes it.
     /// </summary>
     /// <returns>The durable subscription, or null for none.</returns>
     /// <remarks>
-    /// Only a state write that follows a (re)subscription records it, so the record changes in the same write as the
-    /// subscription. An activation that has not subscribed keeps what it read, so a progress write on an observer that
-    /// was activated by something other than a subscription never erases a subscription it knows nothing about. The
-    /// recorded value is cached against the live subscription, which is an immutable record replaced on every change, and
-    /// against the standbys it records, which change in place.
+    /// A (re)subscription installs and stamps the record; removals are saved without restamping it. An activation
+    /// that has not subscribed keeps what it read, except for clients it removed while waiting for a promotion. The
+    /// recorded value is cached against the live subscription, which is an immutable record replaced on every change,
+    /// and against the standbys it records, which change in place.
     /// </remarks>
     ObserverDurableSubscription? DurableSubscriptionToWrite()
     {
@@ -58,7 +94,7 @@ public partial class Observer
                 {
                     _durableSubscriptionSource = _subscription;
                     _durableSubscriptionRecordedVersion = _supersededRegistrationsVersion;
-                    var durable = _subscription.ToDurable();
+                    var durable = _subscription.ToDurable() is { } current ? current with { AlertLifecycleId = _durableSubscriptionLifecycleId } : null;
                     _durableSubscriptionRecorded = durable is not null && DurableStandbys() is { } standbys
                         ? durable with { Standbys = standbys }
                         : durable;
@@ -68,7 +104,31 @@ public partial class Observer
             case DurableSubscriptionStance.Clear:
                 return StaleRecordToKeep;
             default:
-                return State.DurableSubscription;
+                return _preservedSubscriptionAfterDeparture ?? State.DurableSubscription;
+        }
+    }
+
+    async Task PersistClientDeparture(ConnectionId connectionId)
+    {
+        var record = _preservedSubscriptionAfterDeparture ?? State.DurableSubscription;
+        var withoutClient = WithoutDepartedClient(record, connectionId);
+        var staleWithoutClient = WithoutDepartedClient(_staleRecord, connectionId);
+        if (!ReferenceEquals(record, withoutClient) || !ReferenceEquals(_staleRecord, staleWithoutClient))
+        {
+            // Keep the last-seen protection without the departed client.
+            _staleRecord = staleWithoutClient;
+            if (_durableSubscriptionStance == DurableSubscriptionStance.Preserve)
+            {
+                // A transition can return the older state, so keep the edited record as the source for writes.
+                _preservedSubscriptionAfterDeparture = withoutClient;
+            }
+
+            _recordRemovals++;
+        }
+
+        if (_recordRemovals != _recordRemovalsPersisted)
+        {
+            await WriteStateAsync();
         }
     }
 
@@ -121,11 +181,41 @@ public partial class Observer
     }
 
     /// <summary>
-    /// Makes the next state writes record the subscription the activation holds.
+    /// Makes the next state writes record the subscription the activation just installed, stamped with the current lifecycle.
     /// </summary>
+    /// <remarks>
+    /// Only called where a subscription is installed. Neither a state write nor <see cref="RefreshDurableSubscriptionRecord"/>
+    /// may renew the stamp, because both can run while the lifecycle already belongs to a later subscription.
+    /// </remarks>
     void RecordDurableSubscription()
     {
+        if (_durableSubscriptionLifecycleId != _alertLifecycleId)
+        {
+            _durableSubscriptionLifecycleId = _alertLifecycleId;
+            _durableSubscriptionSource = null;
+        }
+
+        KeepRecordingDurableSubscription();
+    }
+
+    /// <summary>
+    /// Makes the next state writes record the subscription the activation still holds, with the stamp it was installed with.
+    /// </summary>
+    void RefreshDurableSubscriptionRecord()
+    {
+        if (_durableSubscriptionLifecycleId == Guid.Empty)
+        {
+            RecordDurableSubscription();
+            return;
+        }
+
+        KeepRecordingDurableSubscription();
+    }
+
+    void KeepRecordingDurableSubscription()
+    {
         _durableSubscriptionStance = DurableSubscriptionStance.Record;
+        _preservedSubscriptionAfterDeparture = null;
         _forgottenDurableSubscriptionIsPending = false;
         AbandonStaleRecord();
     }
@@ -139,6 +229,7 @@ public partial class Observer
     void ForgetDurableSubscription()
     {
         _durableSubscriptionStance = DurableSubscriptionStance.Clear;
+        _preservedSubscriptionAfterDeparture = null;
         _durableSubscriptionSource = null;
         _durableSubscriptionRecorded = null;
         if (_staleRecord?.Standbys is not null)
