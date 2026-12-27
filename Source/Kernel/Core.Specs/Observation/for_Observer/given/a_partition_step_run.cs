@@ -41,6 +41,7 @@ public class a_partition_step_run : Jobs.for_HandleEventsForPartition.given.a_pe
         _performState.DeferralId = arguments.DeferralId;
         _performState.ReplayEpoch = arguments.ReplayEpoch;
         _performState.RecoveryToken = arguments.RecoveryToken;
+        _performState.RebuildsReadModel = arguments.RebuildsReadModel;
 
         var result = await _jobStep.InvokePerformStep(_performState);
         for (var attempt = 1; attempt < attempts; attempt++)

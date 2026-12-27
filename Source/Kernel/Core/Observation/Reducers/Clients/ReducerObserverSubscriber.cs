@@ -121,6 +121,19 @@ public partial class ReducerObserverSubscriber(
             _ => result with { LastSuccessfulObservation = EventSequenceNumber.Unavailable }
         };
 
+    static ObserverSubscriberResult WithSinkFailurePosition(
+        ObserverSubscriberResult result, Key partition, IReadOnlyList<AppendedEvent> batch, Storage.Sinks.FailedPartition? failure)
+    {
+        if (failure is null)
+        {
+            return result;
+        }
+
+        // No event in the failed delivery is marked handled, so retry from its start or an earlier failure.
+        var first = batch.Count > 0 ? batch[0].Context.SequenceNumber : EventSequenceNumber.Unavailable;
+        return result with { FailedPartition = partition, FailedAt = Math.Min(first.Value, failure.EventSequenceNumber.Value) };
+    }
+
     ObserverSubscriberResult RefuseImpossibleObservation(Key partition, ObserverSubscriberResult result, IEnumerable<AppendedEvent> events)
     {
         var first = events.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
@@ -366,19 +379,6 @@ public partial class ReducerObserverSubscriber(
         }
 
         return WithSinkFailurePosition(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, failed.Message), partition, batch, ownFailure);
-    }
-
-    static ObserverSubscriberResult WithSinkFailurePosition(
-        ObserverSubscriberResult result, Key partition, IReadOnlyList<AppendedEvent> batch, Storage.Sinks.FailedPartition? failure)
-    {
-        if (failure is null)
-        {
-            return result;
-        }
-
-        // No event in the failed delivery is marked handled, so retry from its start or an earlier failure.
-        var first = batch.FirstOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
-        return result with { FailedPartition = partition, FailedAt = Math.Min(first.Value, failure.EventSequenceNumber.Value) };
     }
 
     /// <summary>

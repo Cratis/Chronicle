@@ -283,6 +283,46 @@ public class ProjectionObserverSubscriber(
         definition.RemovedWith.Count == 0 &&
         definition.RemovedWithJoin.Count == 0;
 
+    static ObserverSubscriberResult MergeWriteFailure(ObserverSubscriberResult result, ObserverSubscriberResult writeFailure, bool interrupted)
+    {
+        // A collected failure can rewind progress, but must not move it past the event that threw.
+        var advancesPastThrow = interrupted && writeFailure.HandledAnyEvents &&
+            (!result.HandledAnyEvents || writeFailure.LastSuccessfulObservation > result.LastSuccessfulObservation);
+        return (advancesPastThrow ? result : writeFailure) with
+        {
+            ExceptionMessages = writeFailure.ExceptionMessages.Union(result.ExceptionMessages).ToArray(),
+            ExceptionStackTrace = result.ExceptionStackTrace
+        };
+    }
+
+    static ObserverSubscriberResult? OwnBulkFailure(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> ownFailedPartitions)
+    {
+        var deliveryFailure = ownFailedPartitions.MinBy(_ => _.EventSequenceNumber.Value);
+        if (deliveryFailure is null)
+        {
+            return null;
+        }
+
+        var lastHandled = events.TakeWhile(_ => _.Context.SequenceNumber < deliveryFailure.EventSequenceNumber)
+            .LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
+
+        // A buffered write can belong to an earlier run, page or batch than the events delivered now. Name its event,
+        // so a retry starts there and not at the first event of this delivery.
+        return ObserverSubscriberResult.Failed(lastHandled, ProjectionBulkFailures.MessageFor(deliveryFailure)) with
+        {
+            FailedPartition = partition,
+            FailedAt = deliveryFailure.EventSequenceNumber
+        };
+    }
+
+    static void ReturnFailedReports(IEnumerable<(SinkFailedPartition Failure, IProjectionPipeline? Writer)> failures)
+    {
+        foreach (var writer in failures.Where(item => item.Writer is not null).GroupBy(item => item.Writer!))
+        {
+            writer.Key.ReturnFailures(writer.Select(item => item.Failure).ToArray());
+        }
+    }
+
     Func<bool>? StartBudget(TimeSpan? duration)
     {
         if (duration is not { } budget) return null;
@@ -782,18 +822,6 @@ public class ProjectionObserverSubscriber(
         };
     }
 
-    static ObserverSubscriberResult MergeWriteFailure(ObserverSubscriberResult result, ObserverSubscriberResult writeFailure, bool interrupted)
-    {
-        // A collected failure can rewind progress, but must not move it past the event that threw.
-        var advancesPastThrow = interrupted && writeFailure.HandledAnyEvents &&
-            (!result.HandledAnyEvents || writeFailure.LastSuccessfulObservation > result.LastSuccessfulObservation);
-        return (advancesPastThrow ? result : writeFailure) with
-        {
-            ExceptionMessages = writeFailure.ExceptionMessages.Union(result.ExceptionMessages).ToArray(),
-            ExceptionStackTrace = result.ExceptionStackTrace
-        };
-    }
-
     async Task<ObserverSubscriberResult?> HandleBulkFailures(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> failedPartitions, IProjectionPipeline writer)
     {
         await ReportOtherPartitionFailures(partition, failedPartitions.Select(failure => (failure, (IProjectionPipeline?)writer)));
@@ -803,6 +831,7 @@ public class ProjectionObserverSubscriber(
     async Task ReportOtherPartitionFailures(Key partition, IEnumerable<(SinkFailedPartition Failure, IProjectionPipeline? Writer)> failedPartitions, bool continueOnFailure = false)
     {
         IObserver? observer = null;
+
         // Observer partitions are event source values, not projection keys with array indexers.
         var otherPartitions = failedPartitions.Where(item => !Equals(item.Failure.EventSourceId.Value, partition.Value)).GroupBy(item => item.Failure.EventSourceId.Value).ToArray();
         for (var index = 0; index < otherPartitions.Length; index++)
@@ -831,34 +860,6 @@ public class ProjectionObserverSubscriber(
                 logger.ReportingCollectedFailureFailed(ex, _key, failedPartition.EventSequenceNumber);
             }
         }
-    }
-
-    static void ReturnFailedReports(IEnumerable<(SinkFailedPartition Failure, IProjectionPipeline? Writer)> failures)
-    {
-        foreach (var writer in failures.Where(item => item.Writer is not null).GroupBy(item => item.Writer!))
-        {
-            writer.Key.ReturnFailures(writer.Select(item => item.Failure).ToArray());
-        }
-    }
-
-    static ObserverSubscriberResult? OwnBulkFailure(Key partition, IEnumerable<AppendedEvent> events, IEnumerable<SinkFailedPartition> ownFailedPartitions)
-    {
-        var deliveryFailure = ownFailedPartitions.MinBy(_ => _.EventSequenceNumber.Value);
-        if (deliveryFailure is null)
-        {
-            return null;
-        }
-
-        var lastHandled = events.TakeWhile(_ => _.Context.SequenceNumber < deliveryFailure.EventSequenceNumber)
-            .LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable;
-
-        // A buffered write can belong to an earlier run, page or batch than the events delivered now. Name its event,
-        // so a retry starts there and not at the first event of this delivery.
-        return ObserverSubscriberResult.Failed(lastHandled, ProjectionBulkFailures.MessageFor(deliveryFailure)) with
-        {
-            FailedPartition = partition,
-            FailedAt = deliveryFailure.EventSequenceNumber
-        };
     }
 
     async Task EnsurePipeline()

@@ -240,16 +240,13 @@ public partial class ProjectionPipeline(
 
         // A write made with a revision check that finds the instance changed has written nothing: read it again and recompute.
         var attempts = projection.SupportsFencedGlobalWrites ? MaxFencedAttempts : 1;
-        List<FailedPartition>? earlierFailures = null;
+        List<FailedPartition> earlierFailures = [];
         for (var attempt = 1; ; attempt++)
         {
             try
             {
                 var context = await PerformSteps(@event);
-                if (earlierFailures is not null)
-                {
-                    foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
-                }
+                foreach (var failure in earlierFailures) context.AddFailedPartition(failure);
 
                 logger.CompletedAllSteps(@event.Context.SequenceNumber);
                 return context;
@@ -258,12 +255,12 @@ public partial class ProjectionPipeline(
             {
                 if (ex is ProjectionHandlingException handlingFailure)
                 {
-                    (earlierFailures ??= []).AddRange(handlingFailure.FailedPartitions);
+                    earlierFailures.AddRange(handlingFailure.FailedPartitions);
                 }
 
                 await Task.Delay(Random.Shared.Next(1, 10 * attempt));
             }
-            catch (Exception ex) when (earlierFailures is not null)
+            catch (Exception ex) when (earlierFailures.Count > 0)
             {
                 if (ex is ProjectionHandlingException handlingFailure)
                 {

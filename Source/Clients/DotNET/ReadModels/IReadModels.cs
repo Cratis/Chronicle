@@ -96,6 +96,7 @@ public interface IReadModels
     /// <typeparam name="TReadModel">Type of read model.</typeparam>
     /// <param name="readModelKey"><see cref="ReadModelKey"/> to get snapshots for.</param>
     /// <returns>Collection of <see cref="ReadModelSnapshot{TReadModel}"/>.</returns>
+    /// <exception cref="Contracts.Queries.QueryFailed">The kernel fails or refuses the query.</exception>
     Task<IEnumerable<ReadModelSnapshot<TReadModel>>> GetSnapshotsById<TReadModel>(ReadModelKey readModelKey);
 
     /// <summary>

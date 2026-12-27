@@ -12,11 +12,14 @@ public class and_an_immediate_write_is_refused : given.a_reducer_with_a_rejected
     async Task Because()
     {
         // Open a window after reading the document so the guard has no cached watermark and writes immediately.
-        _error = await Catch.Exception(() => _pipeline.Reduce(Context(_affected, 10, 3), async (events, previous) =>
-        {
-            await _sink.BeginBulk();
-            return await Fold(events, previous);
-        }, createNotification: false));
+        _error = await Catch.Exception(() => _pipeline.Reduce(
+            Context(_affected, 10, 3),
+            async (events, previous) =>
+            {
+                await _sink.BeginBulk();
+                return await Fold(events, previous);
+            },
+            createNotification: false));
 
         _refuseImmediateWrite = false;
         if (_error is ReducerSinkWriteFailed failed)
