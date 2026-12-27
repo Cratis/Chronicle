@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
-using Cratis.Chronicle.Storage.Sinks.Overlays;
 
 namespace Cratis.Chronicle.Storage.InMemory.Sinks.Overlays.for_OverlaySink;
 
