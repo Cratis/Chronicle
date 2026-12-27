@@ -24,14 +24,11 @@ public partial class Observer
     /// A newer job of the same kind is admitted only while its epoch is the claim's. Letting an older job's report
     /// release that claim, or end the work the claim covers, refuses the newer job at its next stage and nothing
     /// finishes the work. A report carrying no epoch, or for a scope no claim of its kind holds, is handled as before.
-    /// The exception is an observer-wide replay report without an epoch while a requested replay is waiting for its job: it
-    /// comes from an earlier replay, and acting on it would drop the request.
     /// </remarks>
     bool IgnoresStaleRelease(ClaimHolderKind holder, Key? partition, ulong? ownershipEpoch, JobId? job = null)
     {
         var stale = false;
         GuardShadowClaims(() => stale = _shadowClaims.IsHeldByOtherWork(holder, partition, job, ownershipEpoch));
-        stale |= holder == ClaimHolderKind.ObserverReplay && ownershipEpoch is null && HasRequestedReplayWaiting;
         if (stale)
         {
             logger.IgnoredStaleClaimRelease(_observerId, holder, partition?.ToString(), ownershipEpoch);

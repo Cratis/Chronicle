@@ -140,7 +140,7 @@ public class Replay(
                 await jobsManager.Delete(job.Id);
             }
 
-            if ((await GetReplaysPredatingTheRequest(observer)).Count == 0) return true;
+            if ((await GetReplaysPredatingTheRequest(observer)).All(job => job.Status == JobStatus.Running)) return true;
             logger.RequestedReplayWaitsForEarlierReplay();
         }
         catch (Exception exception)

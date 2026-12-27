@@ -17,10 +17,6 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// A request without an epoch is not checked, so jobs persisted before requests carried one keep running, and neither
 /// is a job that runs under no claim, such as a retry of a failed partition. The rule reads observer state only.
 /// </para>
-/// <para>
-/// The exception is a replay of the whole observer while a requested replay is waiting for its job: continuing the older
-/// replay from its checkpoint would skip the events the request is about, so it is refused.
-/// </para>
 /// </remarks>
 public class ObserverOwnershipEpochRule : IObserverJobAdmissionRule
 {
@@ -36,7 +32,7 @@ public class ObserverOwnershipEpochRule : IObserverJobAdmissionRule
     public async Task<bool> MayRun(ObserverJobAdmissionContext context, CancellationToken cancellationToken)
     {
         var request = context.Request;
-        if (request.OwnershipEpoch is null && request is not ReplayObserverRequest)
+        if (request.OwnershipEpoch is not ulong epoch)
         {
             return true;
         }
@@ -52,8 +48,6 @@ public class ObserverOwnershipEpochRule : IObserverJobAdmissionRule
             .GetEventStore(key.EventStore)
             .GetNamespace(key.Namespace)
             .Observers.Get(key.ObserverId);
-        return request.OwnershipEpoch is ulong epoch
-            ? scope.EpochIn(state)?.Value == epoch
-            : !ObserverJobScope.PredatesRequestedReplay(request, state);
+        return scope.EpochIn(state)?.Value == epoch;
     }
 }

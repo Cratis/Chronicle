@@ -24,7 +24,7 @@ public partial class Observer : IObserverOwnershipClaims
 
     /// <inheritdoc/>
     public Task<ulong?> GrantObserverWideBeforeStart(ClaimHolderKind holder, EventSequenceNumber resumePosition) =>
-        GrantObserverWideBeforeStart(holder, holder == ClaimHolderKind.ObserverReplay && ObserverJobScope.HasRequestedReplayWaiting(State) ? JobId.NotSet : null, resumePosition);
+        GrantObserverWideBeforeStart(holder, null, resumePosition);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitionsBeforeStart(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition)
