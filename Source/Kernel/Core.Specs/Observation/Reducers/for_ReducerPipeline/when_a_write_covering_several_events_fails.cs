@@ -20,6 +20,7 @@ using Cratis.Chronicle.Storage.MongoDB;
 using Cratis.Chronicle.Storage.MongoDB.Generations.Fencing;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using Cratis.Chronicle.Storage.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -67,6 +68,7 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
         collections.GetCollection().Returns(collection);
 
         _writes = Substitute.For<ISinkWrites>();
+        _writes.InBatch(Arg.Any<Func<Task<SinkWriteResult>>>()).Returns(call => call.Arg<Func<Task<SinkWriteResult>>>()());
         _writes.BulkWrite(collection, Arg.Any<IReadOnlyList<WriteModel<BsonDocument>>>(), Arg.Any<IReadOnlySet<WriteModel<BsonDocument>>>(), Arg.Any<CancellationToken>())
             .Returns(call => ExecuteBulk(call.ArgAt<IReadOnlyList<WriteModel<BsonDocument>>>(1)));
         _writes.UpdateOne(collection, Arg.Any<FilterDefinition<BsonDocument>>(), Arg.Any<UpdateDefinition<BsonDocument>>(), Arg.Any<UpdateOptions>())
@@ -137,7 +139,7 @@ public class when_a_write_covering_several_events_fails : for_Observer.given.an_
         await _pipeline.Reduce(Context(_affected, retryFrom, 3), Fold, createNotification: false);
         await _sink.EndBulk();
 
-        _stored[Count].AsInt32.ShouldEqual(4);
+        _stored[Count].ToInt32().ShouldEqual(4);
         _stored[WellKnownProperties.LastHandledEventSequenceNumber].ToInt64().ShouldEqual(12L);
     }
 
