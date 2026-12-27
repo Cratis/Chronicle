@@ -43,7 +43,7 @@ public class and_the_next_event_was_not_part_of_the_walk : given.a_failing_parti
         }
 
         IsHandledOrOwned(14UL).ShouldBeTrue();
-        _partitionCatchUps.Any(_ => _.FromSequenceNumber < 14UL).ShouldBeFalse();
+        _partitionCatchUps.Exists(_ => _.FromSequenceNumber < 14UL).ShouldBeFalse();
         _failedPartitionsStorage.State.Partitions.ShouldBeEmpty();
     }
 
