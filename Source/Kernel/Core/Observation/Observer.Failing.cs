@@ -368,9 +368,9 @@ public partial class Observer
         FailedPartitionId? episodeId,
         Guid? deferralId,
         PartitionFailureContext context,
-        bool deferQuarantine = false)
+        bool settlesCatchUpSkip = false)
     {
-        var stored = await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context, deferQuarantine);
+        var stored = await TryRecordPartitionFailure(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, episodeId, deferralId, context, settlesCatchUpSkip);
         if (!stored)
         {
             logger.FailureNotStoredForMovedDefinition(partition, sequenceNumber, _observerId);
@@ -388,7 +388,7 @@ public partial class Observer
         FailedPartitionId? episodeId,
         Guid? deferralId,
         PartitionFailureContext context,
-        bool deferQuarantine)
+        bool settlesCatchUpSkip)
     {
         // An activation that does not own the definition is not the observer that failed; it records nothing.
         if (IsRetired || _removed)
@@ -405,10 +405,12 @@ public partial class Observer
         var stored = true;
         var quarantineObserver = false;
         TimeSpan? retryDelayToRegister = null;
+        Action? undo = null;
         await _alertMutationLock.WaitAsync();
         try
         {
             if (IsRetired || !IsCurrentRecovery(partition, episodeId, deferralId)) return IsRetired || KeyOwnsDefinition;
+            if (settlesCatchUpSkip) undo = RememberFailureBeforeSettlement(partition);
 
             // A 410 reported against an earlier alert lifecycle (e.g. from a job step that outlived a re-registration)
             // must not retire the current registration, but the delivery still failed and is handled as an ordinary failure.
@@ -542,6 +544,14 @@ public partial class Observer
                 await WriteStateAsync();
                 stored = await WriteFailedPartitions();
             }
+
+            if (settlesCatchUpSkip) ThrowIfSkippedPartitionRecoveryWasNotStored(partition, stored);
+        }
+        catch when (undo is not null)
+        {
+            // An unstored failure must not look like the owner of the skipped events when the conclusion is retried.
+            undo();
+            throw;
         }
         finally
         {
@@ -552,7 +562,7 @@ public partial class Observer
         // source mutation lock over those calls. The separate reporting turn runs after this transition commits.
         if (quarantineObserver)
         {
-            if (deferQuarantine || _catchUpConclusionsInFlight != 0)
+            if (settlesCatchUpSkip || _catchUpConclusionsInFlight != 0)
             {
                 _partitionFailureQuarantinePending = true;
 
