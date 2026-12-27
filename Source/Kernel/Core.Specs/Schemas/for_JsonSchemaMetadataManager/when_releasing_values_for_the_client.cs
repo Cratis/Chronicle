@@ -88,13 +88,13 @@ public class when_releasing_values_for_the_client : Specification
         Mark(schema.Properties["items"].ActualTypeSchema.Item!);
         Mark(schema.Properties["nested"].ActualTypeSchema.Properties["value"]);
         var fixture = new given.ClientReleaseFixture(schema);
-        var payload = JsonNode.Parse($$"""{"value":{{original}},"items":[{{original}}],"nested":{"value":{{original}}}}""")!.AsObject();
+        var payload = JsonNode.Parse($$$"""{"value":{{{original}}},"items":[{{{original}}}],"nested":{"value":{{{original}}}}}""")!.AsObject();
         var live = await fixture.Store(payload, "live", 1, erased: false);
         var erasedEvent = await fixture.Store(payload, "erased", 2, erased: true);
         var page = (await fixture.ReadForClient(options, live, erasedEvent)).ToArray();
 
         Read(page[0].Content).ShouldEqual(Read(payload.ToJsonString()));
-        Read(page[1].Content).ShouldEqual(Read($$"""{"value":{{erased}},"items":[{{erased}}],"nested":{"value":{{erased}}}}"""));
+        Read(page[1].Content).ShouldEqual(Read($$$"""{"value":{{{erased}}},"items":[{{{erased}}}],"nested":{"value":{{{erased}}}}}"""));
 
         string Read(string json) => JsonSerializer.Serialize(JsonSerializer.Deserialize(json, model, options), model, options);
     }
