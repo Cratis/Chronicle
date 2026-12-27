@@ -19,6 +19,8 @@ public static class FederationPolicyEntryConverters
         EventStore = entry.EventStore,
         Namespace = entry.Namespace,
         AllPublic = entry.AllPublic,
-        EventTypes = [.. entry.EventTypes]
+        EventTypes = [.. entry.EventTypes],
+        Audiences = [.. entry.Audiences ?? []],
+        ProtectedEventTypes = [.. entry.ProtectedEventTypes ?? []]
     };
 }

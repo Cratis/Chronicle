@@ -944,7 +944,7 @@ public partial class Observer
                 switch (error)
                 {
                     case GetSequenceNumberError.NotFound:
-                        logger.LastHandledEventForPartitionUnavailable(partition);
+                        logger.LastHandledEventForPartitionUnavailable(partition, _observerKey);
                         return Task.CompletedTask;
                     default:
                         return PartitionFailed(partition, fromSequenceNumber, ["Event Sequence storage error caused partition to try recover"], string.Empty);

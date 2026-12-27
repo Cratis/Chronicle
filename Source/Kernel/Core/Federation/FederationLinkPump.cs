@@ -502,7 +502,7 @@ public sealed class FederationLinkPump(
                 continue;
             }
 
-            if (!selector.Wants(contractEvent.EventType))
+            if (!selector.Wants(contractEvent.EventType, contractEvent.NamedTags.ToCore()))
             {
                 metrics.EventSkipped(bindingId, FederationSkipReasons.Filtered);
                 continue;

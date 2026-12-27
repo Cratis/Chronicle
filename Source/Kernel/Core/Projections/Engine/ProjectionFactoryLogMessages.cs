@@ -10,6 +10,9 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// </summary>
 internal static partial class ProjectionFactoryLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' at path '{Path}' skips events of type '{EventType}' that have no value for the key declared for every event. This is logged once for each event type while the projection is loaded.")]
+    internal static partial void EveryEventKeyHasNoValue(this ILogger<ProjectionFactory> logger, string projectionId, string path, string eventType);
+
     [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' has an unsupported root join key expression '{KeyExpression}'; using the raw event source id to avoid read model key coercion")]
     internal static partial void UnsupportedRootJoinKey(this ILogger<ProjectionFactory> logger, string projectionId, string keyExpression);
 

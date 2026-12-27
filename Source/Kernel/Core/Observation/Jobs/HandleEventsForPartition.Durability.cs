@@ -20,6 +20,7 @@ public partial class HandleEventsForPartition
         HandleEventsForPartitionState currentState,
         ObserverSubscription subscription,
         IEnumerable<EventType> eventTypesToRead,
+        bool fromStart,
         CancellationToken cancellationToken)
     {
         var eventSequenceStorage = GetEventSequenceStorage(
@@ -28,7 +29,7 @@ public partial class HandleEventsForPartition
             currentState.ObserverKey.EventSequenceId);
         await PinBulkWindows(currentState, subscription);
         return await eventSequenceStorage.GetRange(
-            currentState.LastSuccessfullyHandledEventSequenceNumber == EventSequenceNumber.Unavailable
+            fromStart || currentState.LastSuccessfullyHandledEventSequenceNumber == EventSequenceNumber.Unavailable
                 ? currentState.StartEventSequenceNumber
                 : currentState.LastSuccessfullyHandledEventSequenceNumber.Next(),
             currentState.EndEventSequenceNumber,

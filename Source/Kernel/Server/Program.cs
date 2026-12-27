@@ -617,6 +617,19 @@ app.Use(async (context, next) =>
         return;
     }
 
+    // The handshake accepts any certificate, so a caller that was never a peer is turned away here, before its request is read and routed
+    // by the event store and namespace it names. A peer this kernel knows is answered by the service, admitted or not.
+    if (FederationPortPolicy.IsFederationPort(chronicleOptions, context.Connection.LocalPort)
+        && FederationPortPolicy.IsPeerService(context.Request.Path.Value))
+    {
+        var decision = await context.RequestServices.GetRequiredService<FederationPeerGate>().Decide(context.Connection.ClientCertificate, context.Connection.RemoteIpAddress);
+        if (decision != FederationPeerGateDecision.Known)
+        {
+            context.Response.StatusCode = decision == FederationPeerGateDecision.Throttled ? StatusCodes.Status429TooManyRequests : StatusCodes.Status403Forbidden;
+            return;
+        }
+    }
+
     await next(context);
 });
 

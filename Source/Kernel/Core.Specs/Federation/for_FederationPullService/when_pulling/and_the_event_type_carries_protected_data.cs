@@ -21,6 +21,6 @@ public class and_the_event_type_carries_protected_data : given.a_pull_service
     async Task Because() => _batch = await Pull();
 
     [Fact] void should_never_forward_the_protected_event() => _batch.Events.Select(_ => _.SequenceNumber).ShouldContainOnly(1UL);
-    [Fact] void should_never_convert_the_protected_content() => _converter.ReceivedWithAnyArgs(1).ToJsonObject(default!, default!);
+    [Fact] void should_never_convert_the_protected_content() => _converter.ReceivedWithAnyArgs(1).ToJsonObjectWithEnumerationValues(default!, default!);
     [Fact] void should_advance_past_the_protected_event() => _batch.NextSequenceNumber.ShouldEqual(2UL);
 }

@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -39,7 +40,8 @@ public class when_a_future_fails_repeatedly : given.a_resolve_futures_step
             new PropertyPath("id"),
             new PropertyPath("id"),
             new Key("parent-key", ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log };
         _projectionFutures.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([_future]));
         _tracker.HasPending = true;
         var state = new ExpandoObject();

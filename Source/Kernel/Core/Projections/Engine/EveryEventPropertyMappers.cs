@@ -18,6 +18,10 @@ static class EveryEventPropertyMappers
     /// <summary>
     /// Wraps a payload mapper so absent source properties leave the target untouched.
     /// </summary>
+    /// <remarks>
+    /// Adding and subtracting need a value from every payload operand, so a null one is treated as absent.
+    /// Setting a property copies a null that is present.
+    /// </remarks>
     /// <param name="targetProperty">Property the mapper updates.</param>
     /// <param name="expression">Source expression.</param>
     /// <param name="mapper">Resolved mapper.</param>
@@ -27,6 +31,11 @@ static class EveryEventPropertyMappers
         string expression,
         PropertyMapper<AppendedEvent, ExpandoObject> mapper)
     {
+        if (AddExpressionResolver.TryGetOperand(expression, out var operand) || SubtractExpressionResolver.TryGetOperand(expression, out operand))
+        {
+            return WhenOperandsHaveValues(targetProperty, operand, mapper);
+        }
+
         if (SetOnceExpressionResolver.TryGetInnerExpression(expression, out var innerExpression))
         {
             expression = innerExpression;
@@ -37,17 +46,37 @@ static class EveryEventPropertyMappers
             return mapper;
         }
 
-        var sourceProperty = new PropertyPath(expression);
-        if (sourceProperty.LastSegment is DerivedPropertyFunctionSegment)
-        {
-            sourceProperty = PropertyPath.CreateFrom(sourceProperty.Segments.SkipLast(1).ToArray());
-        }
-
+        var sourceProperty = GetSourceProperty(expression);
         return (@event, target, arrayIndexers) =>
             HasSource(@event.Content, sourceProperty)
                 ? mapper(@event, target, arrayIndexers)
                 : new(targetProperty, null, null, arrayIndexers);
     }
+
+    static PropertyMapper<AppendedEvent, ExpandoObject> WhenOperandsHaveValues(
+        PropertyPath targetProperty,
+        string operand,
+        PropertyMapper<AppendedEvent, ExpandoObject> mapper)
+    {
+        var sourceProperties = ArithmeticOperand.GetContentOperands(operand).Select(GetSourceProperty).ToArray();
+        return sourceProperties.Length == 0
+            ? mapper
+            : (@event, target, arrayIndexers) =>
+                Array.TrueForAll(sourceProperties, property => HasSourceValue(@event.Content, property))
+                    ? mapper(@event, target, arrayIndexers)
+                    : new(targetProperty, null, null, arrayIndexers);
+    }
+
+    static PropertyPath GetSourceProperty(string expression)
+    {
+        var sourceProperty = new PropertyPath(expression);
+        return sourceProperty.LastSegment is DerivedPropertyFunctionSegment
+            ? PropertyPath.CreateFrom(sourceProperty.Segments.SkipLast(1).ToArray())
+            : sourceProperty;
+    }
+
+    static bool HasSourceValue(ExpandoObject content, PropertyPath sourceProperty) =>
+        HasSource(content, sourceProperty) && sourceProperty.GetValue(content, ArrayIndexers.NoIndexers) is not null;
 
     static bool HasSource(ExpandoObject content, PropertyPath sourceProperty)
     {

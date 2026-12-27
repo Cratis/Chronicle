@@ -83,10 +83,10 @@ Read the returned outcome before continuing: it distinguishes clearing the quara
 
 Chronicle counts and logs a **suspected** skip when an observer's position moves past a live event and no delivery path the observer saw covers it. It is a warning to investigate, not proof that the event was lost: a catch-up job may have delivered it without reporting it. The counters `chronicle-observer-events-suspected-skipped` and `chronicle-appended-events-queue-suspected-undelivered-events` (published as `cratis.chronicle.observer.suspected_skipped_events` and `cratis.chronicle.appended_events_queue.suspected_undelivered_events` when you opt in to `Telemetry:MetricNames=Convention`; see [telemetry names](/chronicle/hosting/configuration/telemetry-names/)) are described in [Open Telemetry](/chronicle/hosting/configuration/open-telemetry/#suspected-skipped-events).
 
-The observer writes this warning, inside the scope of the observer it concerns:
+The observer writes this warning. The observer key holds the observer id, event store, namespace and event sequence:
 
 ```text
-Observer may have skipped 1 event(s) of partition <partition>, first at sequence number <number> (<reason>); its position is <position>. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it
+Observer <observer key> may have skipped 1 event(s) of partition <partition>, first at sequence number <number> (<reason>); its position is <position>. This is a suspicion, not proof, so investigate first. If a read model is wrong, replay the whole observer: replaying only the partition does not reset it
 ```
 
 The reason says how the position moved past the event:
@@ -104,7 +104,7 @@ Warnings are rate-limited to 10 per observer, or per queue, per minute. When mor
 
 A warning can also describe an event that was already handled. If the appended-events queue lags behind an entire catch-up round, the live copy can reach the observer after the round delivered it. Check the resulting state before deciding to replay.
 
-Investigate whether the partition's read model or side effects reflect the event. If a read model does not, [replay the whole observer](/chronicle/scenarios/rebuild-a-read-model/) to rebuild it: replaying only the partition does not reset the stored read model. If a reactor's side effects are missing, consider replaying the partition with [`cratis chronicle observers replay-partition`](/cli/chronicle/observers/#replay-partition). Remember that a replay skips handlers marked [`[OnceOnly]`](/chronicle/reactors/once-only/). To retry a partition that failed, see [My reactor throws and the stream seems stuck](#my-reactor-throws-and-the-stream-seems-stuck).
+Investigate whether the partition's read model or side effects reflect the event. If a read model does not, [replay the whole observer](/chronicle/scenarios/rebuild-a-read-model/) to rebuild it. Replaying only the partition does not reset the stored read model of a projection; for a reducer, it [can rebuild it](/chronicle/operations/recovering-from-failures/#replay-one-partition-of-a-reducer). If a reactor's side effects are missing, consider replaying the partition with [`cratis chronicle observers replay-partition`](/cli/chronicle/observers/#replay-partition). Remember that a replay skips handlers marked [`[OnceOnly]`](/chronicle/reactors/once-only/). To retry a partition that failed, see [My reactor throws and the stream seems stuck](#my-reactor-throws-and-the-stream-seems-stuck).
 
 ## A constraint is rejecting an append I expected to succeed
 

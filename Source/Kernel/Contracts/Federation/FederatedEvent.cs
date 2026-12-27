@@ -85,4 +85,10 @@ public class FederatedEvent
     /// </summary>
     [ProtoMember(12)]
     public IEnumerable<string> Tags { get; set; } = new List<string>();
+
+    /// <summary>
+    /// Gets or sets the NamedTags.
+    /// </summary>
+    [ProtoMember(13)]
+    public IEnumerable<global::Cratis.Chronicle.Contracts.Federation.FederatedNamedTag>? NamedTags { get; set; }
 }

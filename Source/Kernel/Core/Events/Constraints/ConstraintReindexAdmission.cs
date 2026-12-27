@@ -22,8 +22,18 @@ namespace Cratis.Chronicle.Events.Constraints;
 public class ConstraintReindexAdmission(IStorage storage, ILogger<ConstraintReindexAdmission> logger) : Grain, IConstraintReindexAdmission
 {
     static readonly TimeSpan _pollInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How often to look while only stopped jobs, or jobs being removed, hold the constraints. They can stay for days.
+    /// </summary>
+    /// <remarks>
+    /// Keep this well below the collection age of the activation, which is 15 minutes unless configured. The requests that
+    /// wait are only in memory, and it is this timer that keeps the activation, and with it the requests, alive.
+    /// </remarks>
+    static readonly TimeSpan _heldPollInterval = TimeSpan.FromMinutes(3);
     ConstraintReindexAdmissionCoordinator _coordinator = null!;
     IGrainTimer? _timer;
+    TimeSpan _armedInterval;
 
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)
@@ -67,13 +77,27 @@ public class ConstraintReindexAdmission(IStorage storage, ILogger<ConstraintRein
             return;
         }
 
+        var interval = _coordinator.IsWaitingOnlyForJobsThatCannotFinish ? _heldPollInterval : _pollInterval;
+        if (_timer is not null)
+        {
+            // Changing a timer restarts it, so repeated requests with the same interval must leave it alone.
+            if (interval != _armedInterval)
+            {
+                _armedInterval = interval;
+                _timer.Change(interval, interval);
+            }
+
+            return;
+        }
+
         // Covers jobs that end without reporting it, such as removed jobs and jobs that failed to prepare.
-        _timer ??= this.RegisterGrainTimer(
+        _armedInterval = interval;
+        _timer = this.RegisterGrainTimer(
             async _ =>
             {
                 await _coordinator.Poll();
                 ArmOrDisarmPoll();
             },
-            new GrainTimerCreationOptions { DueTime = _pollInterval, Period = _pollInterval, KeepAlive = true });
+            new GrainTimerCreationOptions { DueTime = interval, Period = interval, KeepAlive = true });
     }
 }
