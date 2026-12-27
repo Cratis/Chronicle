@@ -40,7 +40,7 @@ A stored or up-to-date view, a validator over such a view, a reactor, and a posi
 
 - **Admission** checks the local model shape without reading state; use it when selecting a decision model. It does not prove registration, runtime agreement or key validity.
 - **Description** exposes the watched types and delivery requirements when diagnosing admission.
-- **Source read** folds a finite set of event-log types for one source. Include removal types; a payload-keyed lookup, join, hierarchy or open-ended subscription cannot stand in for that history.
+- **Source read** folds a finite set of event-log types for one source. Include removal types; a payload-keyed lookup, join, hierarchy the client does not admit or open-ended subscription cannot stand in for that history.
 - **Reducer read** uses an admitted deterministic fold when the decision model is reduced rather than projected. Do not assume filters, injected dependencies or arbitrary generation delivery are reproducible.
 - **Stream admission and read** narrow the fold and guard to one concrete routed stream; supply the required source, stream type, stream ID and, when declared, source type. An all-stream wildcard is not a single stream.
 - **Per-stream declaration** binds a passive model to its declared source and stream when instances must never combine streams; use the stream read, not the key-only lookup.

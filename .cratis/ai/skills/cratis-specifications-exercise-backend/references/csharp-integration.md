@@ -104,7 +104,7 @@ Edge cases, each an override on the context:
 
 - `protected override bool ShouldBootstrap => <stable condition>;`: return `false` to skip the context's setup, act and cleanup for a suite tier that is switched off. It is `protected`, unlike the `public` artifact lists, so `public override` does not compile. The collection fixture still starts its container; to avoid that, do not register the collection.
 - `ConfigureHostServices` and `AdditionalHostConfiguration`: services and configuration keys for the in-process kernel rather than the application, for example a naming policy or a sink connection.
-- `GetStorageConfigurator`, `GetStorageHostConfiguration`, `GetDefaultSinkTypeId` and `WipeInProcessStorage`: run the in-process kernel on storage other than MongoDB.
+- On a `Specification<TFixture>` context, `GetStorageConfigurator`, `GetStorageHostConfiguration`, `GetDefaultSinkTypeId` and `WipeInProcessStorage`: run the in-process kernel on storage other than MongoDB.
 
 `EventStoreDatabase`, `EventStoreForNamespaceDatabase` and `ReadModelsDatabase` each expose `Database` (the `IMongoDatabase`) and `Changes` (an observable of the database's change stream). The event store is named `testing`.
 
@@ -138,10 +138,10 @@ The append wait and SDK observer waits below accept a `timeout`; the default is 
 
 | Wait | Use |
 | --- | --- |
-| `await handler.WaitTillActive()` / `WaitTillActiveAndGetState()` | A projection, reducer or reactor handler is active, before the act |
+| `await handler.WaitTillActive()` | A projection, reducer or reactor handler is active, before the act; reducer and reactor handlers also have `WaitTillActiveAndGetState()` |
 | `await handler.WaitTillSubscribed()` | The handler is subscribed |
 | `await handler.WaitTillReachesEventSequenceNumber(number)` | The handler has processed up to that position |
-| `await handler.WaitForState(runningState)` / `WaitForStateAndGetState(runningState)` | The observer reaches that `ObserverRunningState` |
+| `await handler.WaitForState(runningState)` | The observer reaches that `ObserverRunningState`; reducer and reactor handlers also have `WaitForStateAndGetState(runningState)` |
 | `await handler.WaitForThereToBeFailedPartitions()` | A failure is the expected outcome; returns the failed partitions |
 | `await EventStore.Reactors.WaitForHandlerById(reactorId)` | A reactor declared without a class is registered |
 | `await EventStore.WaitForRegistration()` | The client's artifacts are registered with the kernel |
@@ -154,10 +154,10 @@ Extensions on the `HttpClient` from `CreateClient()`:
 
 | Call | Returns |
 | --- | --- |
-| `ExecuteCommand(route, command)` | `CommandResult<object>` |
-| `ExecuteCommand<TCommand, TResult>(route, command)` | `CommandResult<TResult>` |
+| `ExecuteCommand(route, command)` | `CommandResult<object>?` |
+| `ExecuteCommand<TCommand, TResult>(route, command)` | `CommandResult<TResult>?` |
 | `Post(route, body)` | The raw `HttpResponseMessage` |
-| `ExecuteQuery<TData>(route)` | `QueryResult` |
+| `ExecuteQuery<TData>(route)` | `QueryResult?` |
 | `DoQuery(route)` | The raw `HttpResponseMessage` |
 | `Observe<T>(route)` | An `ISubject<T>` over the observable query |
 

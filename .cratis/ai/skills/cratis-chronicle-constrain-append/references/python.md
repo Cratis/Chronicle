@@ -15,7 +15,7 @@ class UniqueIsbn:
 ```
 
 - `builder.unique(name).on(EventClass, *properties)` makes the property combination unique across the event sequence. Chain `.removed_with(EventClass)` to free a value when that event occurs, and `.ignore_casing()` for case-insensitive text.
-- `builder.unique_event_type(name, *EventClasses)` allows each event source at most one event of each listed type.
+- `builder.unique_event_type(name, *EventClasses)` allows each event source at most one event from the listed types (listing several makes them mutually exclusive).
 - Give each constraint a stable name: it is the identity reported in a violation. A decorated class registers with the event store like other artifacts (`cratis-chronicle-connect-application` where installed).
 - Done when appending a second event with the same value gives `result.is_success == False` and a `constraint_violations` entry naming the constraint; nothing is appended.
 

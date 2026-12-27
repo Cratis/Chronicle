@@ -76,6 +76,8 @@ public record OrderWithHold([Key] Guid Id, string Reference, [Nested] Hold? Hold
 public record Hold(string Reason);
 ```
 
+A join inside a nested object of a child item updates every item, in every parent, whose nested `on` member holds the joined event's key. Older kernels do not run such a join: keep it on the item itself there.
+
 Repeat `[ClearWith<>]` for several clearing events. Use a child collection instead when the parent holds several independently identified items.
 
 ## Removal
