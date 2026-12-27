@@ -19,6 +19,7 @@ public partial class Sink
         var timeMode = await CaptureMode();
         await SettleGuardedBulkReads();
         var rootId = ConvertScopedRootKey(rootKey, timeMode);
+        TrackDocumentRead(SinkCacheKey.For(rootId));
 
         if (_isBulkMode && TryAnswerFromScopedBulk(SinkCacheKey.For(rootId), out var state))
         {

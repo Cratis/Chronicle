@@ -315,6 +315,7 @@ public partial class Sink(
     async Task<ExpandoObject?> FindOrDefaultUsing(Key key, SinkTimeMode timeMode)
     {
         await SettleGuardedBulkReads();
+        TrackDocumentRead(SinkCacheKey.For(timeMode.Converter.ToBsonValue(key)));
         if (_isBulkMode && readModel.GetSchemaForLatestGeneration().HasSchemaMetadata())
         {
             // CurrentState is the plaintext projection fold, not the protected document written by the changeset.
@@ -542,14 +543,17 @@ public partial class Sink(
         EventSequenceNumber eventSequenceNumber,
         SinkWriteMode mode,
         HashSet<BulkBatch>? drainedBatches = null,
-        StrongBox<SinkTimeMode>? captured = null)
+        StrongBox<SinkTimeMode>? captured = null,
+        QueuedEvent? sinkEvent = null)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
         var timeMode = await CaptureMode();
         captured?.Value = timeMode;
-        var partition = PartitionFor(key, changeset);
-        var options = new SinkWriteOptions(timeMode, await ResolveExactlyOnce(changeset, eventSequenceNumber, mode), RetryStartFor(changeset, eventSequenceNumber), drainedBatches, partition);
+        var partition = sinkEvent?.Partition ?? PartitionFor(key, changeset);
+        var retryStart = sinkEvent?.Position ?? RetryStartFor(changeset, eventSequenceNumber);
+        var options = new SinkWriteOptions(timeMode, await ResolveExactlyOnce(changeset, eventSequenceNumber, mode), retryStart, drainedBatches, partition, Event: sinkEvent);
+        await SettleBeforeDirectWrite(sinkEvent, options.Mode is SinkWriteMode.FencedGlobal or SinkWriteMode.ExactlyOnce || WriteDirectlyInOneBatch(changeset, options));
         if (options.Mode == SinkWriteMode.FencedGlobal)
         {
             return SinkWriteResult.Applied(await ApplyFencedGlobal(key, changeset, eventSequenceNumber, timeMode));
@@ -723,6 +727,14 @@ public partial class Sink(
             return null;
         }
 
+        if (options.Event is { } sinkEvent)
+        {
+            // Wait for the batches that are being written too: one of them can refuse this event.
+            EvictDrainedCache((await DrainBulk()).Batches);
+            await SettleBeforeDirectWrite(sinkEvent, writesDirectly: true);
+            return null;
+        }
+
         if (options.DrainedBatches is { } drainedBatches)
         {
             var drain = await DrainBulk();
@@ -819,7 +831,7 @@ public partial class Sink(
         if (CanBuffer(options))
         {
             var cacheKey = SinkCacheKey.For(options.TimeMode.Converter.ToBsonValue(key));
-            if (await AddToBulk(new DeleteOneModel<BsonDocument>(filter), key, options.PartitionOr(key), options.RetryStart, options.TimeMode, () =>
+            if (await AddToBulk(new DeleteOneModel<BsonDocument>(filter), key, options, () =>
             {
                 if (options.Mode == SinkWriteMode.GuardedUpsert)
                 {
@@ -930,7 +942,7 @@ public partial class Sink(
             return false;
         }
 
-        return await AddToBulk(operation, write.Key, options.PartitionOr(write.Key), options.RetryStart, options.TimeMode);
+        return await AddToBulk(operation, write.Key, options);
     }
 
     async Task<(IEnumerable<FailedPartition> Failures, UpdateResult? Result)> WriteUpdate(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
@@ -1006,7 +1018,7 @@ public partial class Sink(
             }
         }
 
-        if (await AddToBulk(updateModel, write.Key, options.PartitionOr(write.Key), options.RetryStart, options.TimeMode, WhenQueued))
+        if (await AddToBulk(updateModel, write.Key, options, WhenQueued))
         {
             return hasJoined ? await ExecuteBulk() : await FlushBulkIfNeeded();
         }
@@ -1522,6 +1534,7 @@ public partial class Sink(
     {
         var timeMode = await CaptureMode();
         await SettleGuardedBulkReads();
+        TrackContentSearch();
         if (_isBulkMode)
         {
             foreach (var cacheKey in _bulkChildIndex.Find(childPropertyPath, childValue, _bulkStateCache))
@@ -1586,7 +1599,7 @@ public partial class Sink(
     public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
     {
         var timeMode = await CaptureMode();
-        if (_isBulkMode)
+        if (IsInBulkMode)
         {
             // Failures of the flushed batch stay in the ledger until the window drains, where they are reported.
             // Batches already in flight are awaited too, so a row on its way to the collection is seen.
@@ -1617,6 +1630,7 @@ public partial class Sink(
     {
         var timeMode = await CaptureMode();
         await SettleGuardedBulkReads();
+        TrackContentSearch();
         var (keys, cachedIdentities) = CollectCachedChildHolders(childRemoved, timeMode);
 
         using var cursor = await Collection.FindAsync(
@@ -2070,35 +2084,35 @@ public partial class Sink(
     /// </summary>
     /// <param name="operation">The <see cref="WriteModel{TDocument}"/> to queue.</param>
     /// <param name="key">The <see cref="Key"/> the operation is for.</param>
-    /// <param name="partition">The event source id of the partition the operation is reported under if its batch fails.</param>
-    /// <param name="retryStart">The first event to retry if the operation fails.</param>
-    /// <param name="timeMode">How the container holds times of day.</param>
+    /// <param name="options">The <see cref="SinkWriteOptions"/> of the write, with the partition and event the operation is reported under if its batch fails.</param>
     /// <param name="whenQueued">Optional update of the bulk state, made atomically with queueing the operation.</param>
     /// <returns>True if the operation was queued; false if no bulk window is open and the caller must write directly.</returns>
     /// <exception cref="BulkWindowLost">The replay transition refused ownership while this write was waiting.</exception>
+    /// <exception cref="SinkWriteRefused">A rejected write refused the event the operation belongs to.</exception>
     /// <remarks>
     /// Checking the window and queueing happen under one lock, so <see cref="EndBulk()"/> either flushes the operation or
     /// never admits it. While a window is closing, the caller waits for it to finish before it is told to write directly.
     /// </remarks>
-    async Task<bool> AddToBulk(WriteModel<BsonDocument> operation, Key key, Key partition, EventSequenceNumber retryStart, SinkTimeMode timeMode, Action? whenQueued = null)
+    async Task<bool> AddToBulk(WriteModel<BsonDocument> operation, Key key, SinkWriteOptions options, Action? whenQueued = null)
     {
+        var timeMode = options.TimeMode;
+        var metadata = new BulkOperationMetadata(key, options.PartitionOr(key), options.RetryStart, options.Event);
         while (true)
         {
             Task<bool>? closing;
             BulkBatch? full = null;
+            bool isQueueing;
             lock (_bulkLock)
             {
-                if (!_isBulkMode)
-                {
-                    return false;
-                }
-
+                ThrowIfRefused(options.Event);
+                isQueueing = _isBulkMode;
                 closing = _closing?.Task;
-                if (closing is null)
+                if (isQueueing && closing is null)
                 {
                     var destination = writes.MaxBatchSize.HasValue ? timeMode.Converter.ToBsonValue(key) : null;
-                    if (TryQueueBulkWrite(operation, new(key, partition, retryStart), destination, timeMode))
+                    if (TryQueueBulkWrite(operation, metadata, destination, timeMode))
                     {
+                        TrackQueuedDocument(options.Event, key, timeMode);
                         whenQueued?.Invoke();
                         return true;
                     }
@@ -2106,6 +2120,13 @@ public partial class Sink(
                     // Detach under the admission lock: concurrent producers cannot overfill a fenced batch.
                     full = TakeBulkBatch();
                 }
+            }
+
+            if (!isQueueing)
+            {
+                // The window stopped queueing since the write was planned, so the write goes out directly, after what is still queued.
+                await SettleBeforeDirectWrite(options.Event, writesDirectly: true);
+                return false;
             }
 
             if (full is not null)
@@ -2800,7 +2821,8 @@ public partial class Sink(
         EventSequenceNumber RetryStart,
         HashSet<BulkBatch>? DrainedBatches = null,
         Key? Partition = null,
-        PageOperations? Page = null)
+        PageOperations? Page = null,
+        QueuedEvent? Event = null)
     {
         public bool IsImmediate => DrainedBatches is not null;
 

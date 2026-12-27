@@ -1,10 +1,14 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
+using System.Runtime.CompilerServices;
+using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Storage.Sinks;
+using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
@@ -30,6 +34,11 @@ public partial class Sink
     /// Where each partition has to be handled again from. Guarded by <see cref="_bulkLock"/>.
     /// </summary>
     readonly Dictionary<(ProjectionId Owner, Key Partition), EventFailure> _eventFailures = [];
+
+    /// <summary>
+    /// Whether a rejection dropped cached state while other writes were unfinished, so the next read waits for them. Guarded by <see cref="_bulkLock"/>.
+    /// </summary>
+    bool _readsMustSettle;
 
     /// <summary>
     /// Gets whether something queued or sent has no outcome yet. Read it under <see cref="_bulkLock"/>.
@@ -87,6 +96,47 @@ public partial class Sink
     }
 
     /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesFor(
+        SinkEvent sinkEvent,
+        Key key,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        EventSequenceNumber eventSequenceNumber,
+        SinkWriteMode mode,
+        bool immediately)
+    {
+        if (sinkEvent is not QueuedEvent queuedEvent)
+        {
+            return immediately
+                ? await ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
+                : await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
+        }
+
+        SinkWriteResult result;
+        try
+        {
+            // The same choice an unnamed write makes, see ApplyChangesWithResult.
+            var writeNow = immediately || mode == SinkWriteMode.ExactlyOnce || IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode);
+            result = writeNow && _isBulkMode
+                ? await WriteImmediatelyFor(queuedEvent, key, changeset, eventSequenceNumber, mode)
+                : await ApplyChangesCore(key, changeset, eventSequenceNumber, mode, sinkEvent: queuedEvent);
+        }
+        catch (SinkWriteRefused)
+        {
+            result = SinkWriteResult.Refused([]);
+        }
+
+        // Claimed only on a returning path: an exception leaves the outcomes in the ledger for the next drain or EndBulk.
+        FailedPartition[] failures = [.. TakeBulkFailures(queuedEvent.Settled, owner: queuedEvent.Owner), .. result.FailedPartitions];
+        lock (_bulkLock)
+        {
+            // Its own queued write can have been rejected too. The event reports itself when it ends, so not here.
+            return queuedEvent.IsDropped
+                ? SinkWriteResult.Refused(failures.Where(failure => failure.EventSourceId != queuedEvent.Partition).ToArray())
+                : result with { FailedPartitions = failures };
+        }
+    }
+
+    /// <inheritdoc/>
     /// <remarks>
     /// A failure is handed out again at most once. It is dropped when its partition has been retried since, as that retry started
     /// at or before the failed event.
@@ -136,6 +186,110 @@ public partial class Sink
         return _windowOwners.Count <= 1;
     }
 
+    async Task<SinkWriteResult> WriteImmediatelyFor(
+        QueuedEvent sinkEvent,
+        Key key,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        EventSequenceNumber eventSequenceNumber,
+        SinkWriteMode mode)
+    {
+        var captured = new StrongBox<SinkTimeMode>();
+        try
+        {
+            return await ApplyChangesCore(key, changeset, eventSequenceNumber, mode, sinkEvent.Settled, captured, sinkEvent);
+        }
+        catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null)
+        {
+            EvictBulkState(key, captured.Value ?? CurrentMode);
+            var error = exception.WriteError;
+            return SinkWriteResult.Applied([new FailedPartition(sinkEvent.Partition, sinkEvent.Position) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
+        }
+    }
+
+    /// <summary>
+    /// Waits for what is queued or being written before a direct write, and stops the write if its event was refused.
+    /// </summary>
+    /// <param name="sinkEvent">The event the write belongs to; null for a writer that does not name its events.</param>
+    /// <param name="writesDirectly">Whether the write goes to MongoDB straight away.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="SinkWriteRefused">A rejected write refused the event.</exception>
+    /// <remarks>
+    /// A direct write cannot be taken back, so nothing that could still refuse its event may be unfinished. A writer without an
+    /// event waits only in a window that stopped queueing, where its write would otherwise overtake what is still queued.
+    /// </remarks>
+    async Task SettleBeforeDirectWrite(QueuedEvent? sinkEvent, bool writesDirectly)
+    {
+        lock (_bulkLock)
+        {
+            ThrowIfRefused(sinkEvent);
+            var mustSettle = sinkEvent is null ? !_isBulkMode && _bulkWindowId is not null : writesDirectly;
+            if (!mustSettle || !HasUnfinishedWrites) return;
+        }
+
+        var drain = await DrainBulk();
+        if (sinkEvent is null) return;
+        lock (_bulkLock)
+        {
+            // Failures of another projection stay in the ledger: this one could not retry them.
+            sinkEvent.Settled.UnionWith(drain.Batches.Where(batch => !batch.Metadata.Values.Any(metadata => metadata.Event is { } other && other.Owner != sinkEvent.Owner)));
+            ThrowIfRefused(sinkEvent);
+        }
+    }
+
+    /// <summary>
+    /// Stops a write whose event was refused. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <param name="sinkEvent">The event the write belongs to, if it is named.</param>
+    /// <exception cref="SinkWriteRefused">A rejected write refused the event.</exception>
+    static void ThrowIfRefused(QueuedEvent? sinkEvent)
+    {
+        if (sinkEvent?.IsDropped == true) throw new SinkWriteRefused(sinkEvent.Partition, sinkEvent.Position);
+    }
+
+    /// <summary>
+    /// Remembers that an event queued a write for an instance. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <param name="sinkEvent">The event the write belongs to, if it is named.</param>
+    /// <param name="key">The key of the instance.</param>
+    /// <param name="timeMode">How the container holds times of day.</param>
+    static void TrackQueuedDocument(QueuedEvent? sinkEvent, Key key, SinkTimeMode timeMode)
+    {
+        if (sinkEvent?.SharesDocuments == true) sinkEvent.Documents.Add(SinkCacheKey.For(timeMode.Converter.ToBsonValue(key)));
+    }
+
+    /// <summary>
+    /// Remembers that the open events may have been computed from an instance.
+    /// </summary>
+    /// <param name="cacheKey">The cache key of the instance.</param>
+    /// <remarks>
+    /// A read does not say which event it is for. Events that share documents are handled one at a time, so there is one to add it to.
+    /// </remarks>
+    void TrackDocumentRead(string cacheKey)
+    {
+        lock (_bulkLock)
+        {
+            foreach (var sinkEvent in _openEvents)
+            {
+                if (sinkEvent.SharesDocuments) sinkEvent.Documents.Add(cacheKey);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Remembers that the open events looked for instances by content, so the answer can come from any unfinished write.
+    /// </summary>
+    void TrackContentSearch()
+    {
+        lock (_bulkLock)
+        {
+            if (!HasUnfinishedWrites) return;
+            foreach (var sinkEvent in _openEvents)
+            {
+                sinkEvent.SearchedByContent = true;
+            }
+        }
+    }
+
     void ForgetRetriedFailure(QueuedEvent sinkEvent, EventFailure retried)
     {
         lock (_bulkLock)
@@ -144,6 +298,9 @@ public partial class Sink
             if (!sinkEvent.IsDropped && _eventFailures.TryGetValue(sinkEvent.FailureKey, out var current) && ReferenceEquals(current, retried))
             {
                 _eventFailures.Remove(sinkEvent.FailureKey);
+
+                // The retry covers these. Reported later, they would make the observer handle the same events once more.
+                DropUnreportedFailures(sinkEvent, sinkEvent.Position);
             }
         }
     }
@@ -153,7 +310,12 @@ public partial class Sink
         lock (_bulkLock)
         {
             if (!_openEvents.Remove(sinkEvent) || sinkEvent.Refusal is not { } refusal) return null;
-            if (isReported) return refusal;
+            if (isReported)
+            {
+                // Whoever flushes next must not report the same failure again.
+                DropUnreportedFailures(sinkEvent, refusal.EventSequenceNumber);
+                return refusal;
+            }
 
             // An event that was abandoned is reported by its own position only, so an earlier failure would be lost.
             if (refusal.EventSequenceNumber.Value < sinkEvent.Position.Value && _eventFailures.TryGetValue(sinkEvent.FailureKey, out var failure))
@@ -162,6 +324,22 @@ public partial class Sink
             }
 
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Drops the failures of an event's partition that nobody has taken from the ledger yet. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <param name="sinkEvent">The event whose partition is reported or retried.</param>
+    /// <param name="from">The position the partition is handled again from.</param>
+    void DropUnreportedFailures(QueuedEvent sinkEvent, EventSequenceNumber from)
+    {
+        foreach (var (batch, outcome) in _unreportedBulkOutcomes.ToArray())
+        {
+            if (!batch.Metadata.Values.Any(metadata => metadata.Event?.Owner == sinkEvent.Owner)) continue;
+
+            var kept = outcome.Failures.Where(failure => failure.EventSourceId != sinkEvent.Partition || failure.EventSequenceNumber.Value < from.Value).ToArray();
+            if (kept.Length < outcome.Failures.Length) _unreportedBulkOutcomes[batch] = outcome with { Failures = kept };
         }
     }
 

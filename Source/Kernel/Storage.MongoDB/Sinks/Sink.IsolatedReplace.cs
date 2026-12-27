@@ -100,12 +100,28 @@ public partial class Sink
 
     async Task SettleGuardedBulkReads()
     {
-        if (_isBulkMode && _bulkHasGuardedWrites)
+        bool hasGuardedWrites;
+        lock (_bulkLock)
+        {
+            hasGuardedWrites = _isBulkMode && _bulkHasGuardedWrites;
+
+            // A rejection drops cached state, and a window that stopped queueing has none. MongoDB answers instead,
+            // so what is still on its way there has to arrive first.
+            var mustReachDatabase = HasUnfinishedWrites && (_readsMustSettle || (!_isBulkMode && _bulkWindowId is not null));
+            if (!hasGuardedWrites && !mustReachDatabase) return;
+        }
+
+        var drained = await DrainBulk();
+        if (hasGuardedWrites)
         {
             // Eviction alone would read past an accepted but still buffered write. Settle first so
             // the next fold sees accepted state, never an optimistic state the guard could reject.
-            var drained = await DrainBulk();
             EvictDrainedCache(drained.Batches);
+        }
+
+        lock (_bulkLock)
+        {
+            if (!HasUnfinishedWrites) _readsMustSettle = false;
         }
     }
 
