@@ -7,7 +7,10 @@ using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.EventTypes;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Queries;
+using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Logging;
+using ObserverInformation = Cratis.Chronicle.Contracts.Observation.ObserverInformation;
+using ObserverRunningState = Cratis.Chronicle.Contracts.Observation.ObserverRunningState;
 
 namespace Cratis.Chronicle.Discovery;
 
@@ -30,7 +33,7 @@ internal class ArtifactIdentityDriftDetector(
     /// Detects likely identity changes without failing on unavailable diagnostics.
     /// </summary>
     /// <param name="current">The current artifacts.</param>
-    /// <returns>The findings, with reactor and reducer candidates confirmed unsubscribed.</returns>
+    /// <returns>The findings, including declared renames regardless of subscription status.</returns>
     internal async Task<IImmutableList<ArtifactIdentityDrift>> Detect(DiscoveryReport current)
     {
         try
@@ -44,16 +47,23 @@ internal class ArtifactIdentityDriftDetector(
             var drift = ImmutableList.CreateBuilder<ArtifactIdentityDrift>();
             drift.AddRange(EventTypeIdentityDrift.Find(stored, current, id => eventTypes.GetSchemaFor(id).ToJson()));
 
-            foreach (var candidate in ObserverIdentityDrift.Find(observers, current))
+            var declaredConfirmationTimedOut = false;
+            foreach (var (candidate, former, startPolicy) in ObserverIdentityDrift.FindCandidates(observers, current))
             {
-                var observer = observers.First(_ => _.Id == candidate.PreviousId);
-
+                if (startPolicy is { } policy)
+                {
+                    var subscription = await ConfirmSubscription(former, declared: true, deadline.Token);
+                    declaredConfirmationTimedOut |= subscription == FormerObserverSubscription.Unknown && deadline.IsCancellationRequested;
+                    drift.Add(candidate with { DeclaredRename = new(former.EventSequenceId, RecordedProgress(former), subscription, policy) });
+                }
                 // Kernel-owned projections remain subscribed until registration retires their old identities.
-                if (candidate.Kind == ArtifactKind.Projection || await IsUnsubscribed(observer, deadline.Token))
+                else if (candidate.Kind == ArtifactKind.Projection || await ConfirmSubscription(former, declared: false, deadline.Token) == FormerObserverSubscription.NotSubscribed)
                 {
                     drift.Add(candidate);
                 }
             }
+
+            if (declaredConfirmationTimedOut) logger.DeclaredRenameConfirmationTimedOut(eventStore, @namespace);
 
             foreach (var finding in drift)
             {
@@ -69,10 +79,17 @@ internal class ArtifactIdentityDriftDetector(
         }
     }
 
-    async Task<bool> IsUnsubscribed(ObserverInformation observer, CancellationToken cancellationToken)
+    static FormerObserverProgress? RecordedProgress(ObserverInformation former) =>
+        former is { RunningState: ObserverRunningState.Unknown, NextEventSequenceNumber: 0, LastHandledEventSequenceNumber: ulong.MaxValue, HandledEventCount: 0 }
+            ? null
+            : new(former.NextEventSequenceNumber, former.TailEventSequenceNumber, former.HandledEventCount, former.RunningState.ToClient());
+
+    async Task<FormerObserverSubscription> ConfirmSubscription(ObserverInformation observer, bool declared, CancellationToken cancellationToken)
     {
         try
         {
+            // A consumed deadline should not make another declared pair wait on the connection or the kernel.
+            if (declared) cancellationToken.ThrowIfCancellationRequested();
             var information = await (await servicesAccessor.GetServices(cancellationToken)).Observers.GetObserverInformation(
                 new GetObserverInformationRequest
                 {
@@ -83,17 +100,32 @@ internal class ArtifactIdentityDriftDetector(
                 },
                 cancellationToken);
 
-            return !information.IsSubscribed;
+            return information.IsSubscribed ? FormerObserverSubscription.Subscribed : FormerObserverSubscription.NotSubscribed;
         }
         catch (Exception exception)
         {
-            logger.IdentityDriftConfirmationFailed(exception, observer.Id);
-            return false;
+            if (declared) logger.DeclaredRenameConfirmationFailed(exception, observer.Id);
+            else logger.IdentityDriftConfirmationFailed(exception, observer.Id);
+            return FormerObserverSubscription.Unknown;
         }
     }
 
     void Log(ArtifactIdentityDrift drift)
     {
+        if (drift.DeclaredRename is { } rename)
+        {
+            var details = DeclaredRenameDescription.Format(rename);
+            if (drift.Kind == ArtifactKind.Reactor)
+            {
+                logger.ReactorDeclaredRenamed(drift.PreviousId, drift.CurrentId, eventStore, @namespace, details);
+            }
+            else
+            {
+                logger.ReducerDeclaredRenamed(drift.PreviousId, drift.CurrentId, eventStore, @namespace, details);
+            }
+            return;
+        }
+
         switch (drift.Kind)
         {
             case ArtifactKind.Reactor:
