@@ -32,6 +32,14 @@ public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suf
     readonly Func<object, long> _keptTime = keptTime ?? TimeValues.Ticks;
 
     /// <summary>
+    /// Asks the sink every time, since a replay can change how its container keeps times of day.
+    /// </summary>
+    readonly Func<bool> _keepsTimeOfDayAsText = () => false;
+
+    OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suffix, ReadModelContainerName container, Func<object, long> keptTime, Func<bool> keepsTimeOfDayAsText)
+        : this(storage, suffix, container, keptTime) => _keepsTimeOfDayAsText = keepsTimeOfDayAsText;
+
+    /// <summary>
     /// Gets the <see cref="BranchSuffix"/> of the rehearsal or branch.
     /// </summary>
     public BranchSuffix Suffix => suffix;
@@ -41,15 +49,13 @@ public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suf
     /// </summary>
     public ReadModelContainerName Container => container;
 
-    bool KeepsTimeOfDayAsText { get; init; }
-
     /// <summary>
     /// Gets the same tombstones, telling keys that are times apart the way a sink keeps them.
     /// </summary>
     /// <param name="sink">The <see cref="ISink"/> holding the instances.</param>
     /// <returns>The <see cref="OverlayTombstones"/> for the sink.</returns>
     public OverlayTombstones KeptBy(ISink sink) =>
-        new(storage, suffix, container, sink.KeptTime) { KeepsTimeOfDayAsText = sink.KeepsTimeOfDayAsText };
+        new(storage, suffix, container, sink.KeptTime, () => sink.KeepsTimeOfDayAsText);
 
     /// <summary>
     /// Gets the exact text of the key of an instance, which tells it from every other instance the store keeps.
@@ -57,7 +63,7 @@ public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suf
     /// <param name="key">The <see cref="Key"/> of the instance.</param>
     /// <returns>The canonical key.</returns>
     /// <remarks>It is for matching instances with each other. What is recorded for an instance may be shared, see <see cref="IsRemoved"/>.</remarks>
-    public string TextOf(Key key) => OverlayKeys.Canonical(key, _keptTime, KeepsTimeOfDayAsText);
+    public string TextOf(Key key) => OverlayKeys.Canonical(key, _keptTime, _keepsTimeOfDayAsText());
 
     /// <summary>
     /// Check whether an instance has been removed in the rehearsal or branch.
@@ -90,7 +96,7 @@ public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suf
     /// </summary>
     /// <returns>The <see cref="OverlayTombstones"/> of the replay.</returns>
     public OverlayTombstones ForReplay() =>
-        new(storage, suffix, new($"{container.Value}{ReplayContainerSuffix}"), _keptTime) { KeepsTimeOfDayAsText = KeepsTimeOfDayAsText };
+        new(storage, suffix, new($"{container.Value}{ReplayContainerSuffix}"), _keptTime, _keepsTimeOfDayAsText);
 
     /// <summary>
     /// Make the tombstones a replay recorded the container's: every instance either removed is removed, and no splice
