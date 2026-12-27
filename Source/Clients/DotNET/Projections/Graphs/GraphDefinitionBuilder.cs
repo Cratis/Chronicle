@@ -28,8 +28,9 @@ internal class GraphDefinitionBuilder(INamingPolicy namingPolicy, IEventTypes ev
     /// <param name="projectionId">The identifier of the projection that fills the graph.</param>
     /// <param name="sinkTypeId">The identifier of the sink type that stores the graph.</param>
     /// <param name="sinkName">The name of the sink configuration that stores the graph; empty for the default.</param>
+    /// <param name="timesOfDay">How the graph asks for its times of day to be stored.</param>
     /// <returns>The <see cref="GraphRegistration"/>.</returns>
-    public GraphRegistration Build(GraphModel model, string projectionId, string sinkTypeId, string sinkName = "")
+    public GraphRegistration Build(GraphModel model, string projectionId, string sinkTypeId, string sinkName = "", TimeOfDayFormat timesOfDay = TimeOfDayFormat.Date)
     {
         var nodes = model.Nodes.ToDictionary(_ => _.Label, Node);
         var edges = model.Edges.ToDictionary(_ => _.EdgeType, Edge);
@@ -44,7 +45,8 @@ internal class GraphDefinitionBuilder(INamingPolicy namingPolicy, IEventTypes ev
                 Schema = _schemaWriter.Write(model),
                 Indexes = [],
                 ObserverType = ReadModelObserverType.Projection,
-                ObserverIdentifier = projectionId
+                ObserverIdentifier = projectionId,
+                TimesOfDay = timesOfDay
             },
             new ProjectionDefinition
             {

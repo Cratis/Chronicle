@@ -115,9 +115,11 @@ public partial class ReadModels(
                 Schema = schemaGenerator.GenerateForReadModel(typeof(TReadModel)).ToJson(),
                 Indexes = GetIndexesForType(typeof(TReadModel)),
                 ObserverType = observerType,
-                ObserverIdentifier = observerIdentifier
+                ObserverIdentifier = observerIdentifier,
+                TimesOfDay = GetTimesOfDayFor(typeof(TReadModel))
             }
         };
+        EnsureTimesOfDayAsTextIsSupported(readModelDefinitions);
         await _chronicleServicesAccessor.Services.ReadModels.RegisterMany(new RegisterManyRequest
         {
             EventStore = eventStore.Name,
@@ -637,6 +639,30 @@ public partial class ReadModels(
     /// <returns>The name from <see cref="SinkAttribute"/>, else <see cref="ChronicleOptions.DefaultSinkName"/>; empty for passive read models, which have no sink.</returns>
     string GetSinkNameFor(Type readModelType) =>
         IsPassive(readModelType) ? string.Empty : readModelType.GetSinkName() ?? _defaultSinkName;
+
+    /// <summary>
+    /// Resolves how a read model type stores its times of day.
+    /// </summary>
+    /// <param name="readModelType">The read model type to resolve the format for.</param>
+    /// <returns>Text for a type with <see cref="TimesOfDayAsTextAttribute"/>, else date; always date for passive read models, which store nothing.</returns>
+    TimeOfDayFormat GetTimesOfDayFor(Type readModelType) =>
+        !IsPassive(readModelType) && readModelType.IsDefined(typeof(TimesOfDayAsTextAttribute), true) ? TimeOfDayFormat.Text : TimeOfDayFormat.Date;
+
+    /// <summary>
+    /// Refuses times of day as text when the kernel is known not to support it. Such a kernel ignores the choice and drops decimals silently.
+    /// </summary>
+    /// <param name="definitions">The definitions about to be registered.</param>
+    /// <exception cref="TimesOfDayAsTextNotSupported">The kernel does not support times of day as text.</exception>
+    void EnsureTimesOfDayAsTextIsSupported(IEnumerable<ReadModelDefinition> definitions)
+    {
+        var asText = definitions.Where(_ => _.TimesOfDay == TimeOfDayFormat.Text).Select(_ => _.Type.Identifier).ToArray();
+        if (asText.Length > 0 &&
+            eventStore.Connection is IKernelCapabilities { CapabilitiesAreKnown: true } capabilities &&
+            !capabilities.Capabilities.Contains(KernelCapabilities.TimesOfDayAsText))
+        {
+            throw new TimesOfDayAsTextNotSupported(asText);
+        }
+    }
 
     bool IsPassive(Type readModelType) =>
         readModelType.IsPassive() || (projections is IKnowPassiveProjections passiveProjections && passiveProjections.IsPassive(readModelType));

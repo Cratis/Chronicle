@@ -188,7 +188,7 @@ internal sealed class ConnectionService(
         {
             ServerVersion = ServerVersion.Version,
             ServerProtocolVersion = Contracts.ProtocolVersion.Current,
-            Capabilities = [KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.Imports, KernelCapabilities.Branches, KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules, KernelCapabilities.CompositeKeyLookups, KernelCapabilities.MultiplexedObservation, KernelCapabilities.NamespaceRemovalIncarnations, KernelCapabilities.EventStoreSubscriptionWithdrawal, KernelCapabilities.KeyedAppendGuards, KernelCapabilities.BoundedReadModelSnapshots, KernelCapabilities.EventStoreSubscriptionContributions, KernelCapabilities.HierarchicalDecisionReads]
+            Capabilities = [KernelCapabilities.PreciseEventTypeSchemas, KernelCapabilities.ClosesStreamConstraints, KernelCapabilities.EffectReceipts, KernelCapabilities.Occurrences, KernelCapabilities.Imports, KernelCapabilities.Branches, KernelCapabilities.ConcurrencyScopeConjunctions, KernelCapabilities.IdempotentAppends, KernelCapabilities.ScheduledAppends, KernelCapabilities.AppendWithSchedules, KernelCapabilities.CompositeKeyLookups, KernelCapabilities.MultiplexedObservation, KernelCapabilities.NamespaceRemovalIncarnations, KernelCapabilities.EventStoreSubscriptionWithdrawal, KernelCapabilities.KeyedAppendGuards, KernelCapabilities.BoundedReadModelSnapshots, KernelCapabilities.EventStoreSubscriptionContributions, KernelCapabilities.HierarchicalDecisionReads, KernelCapabilities.TimesOfDayAsText]
         };
 
         if (!EventStoreSubscriptionsFloor.IsReached(clusterReleases))
@@ -197,7 +197,7 @@ internal sealed class ConnectionService(
         }
 
         // The contributions capability describes endpoint support. Those endpoints separately refuse writes
-        // while their own, stricter release floor is not reached.
+        // while their own, stricter release floor is not reached. The same goes for times of day as text.
         try
         {
             var report = ConnectCompatibility.Check(

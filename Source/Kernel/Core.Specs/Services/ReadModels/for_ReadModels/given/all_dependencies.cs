@@ -15,6 +15,7 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Sinks;
@@ -120,7 +121,7 @@ public class all_dependencies : Specification
         _service = CreateService(Substitute.For<IReadModelSinkProvenance>());
     }
 
-    private protected ReadModels CreateService(IReadModelSinkProvenance provenance) => new(
+    private protected ReadModels CreateService(IReadModelSinkProvenance provenance, IClusterReleases clusterReleases = null) => new(
         _grainFactory,
         _storage,
         _readBindings,
@@ -132,7 +133,8 @@ public class all_dependencies : Specification
         _materializedReadModels,
         new JsonSerializerOptions(),
         NamespaceCasingContext.Create(),
-        provenance);
+        provenance,
+        clusterReleases: clusterReleases);
 
     void ConfigureJsonCompliance()
     {

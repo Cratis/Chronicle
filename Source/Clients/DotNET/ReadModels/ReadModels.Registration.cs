@@ -14,6 +14,7 @@ public partial class ReadModels
     /// Builds all read-model definitions before any store registration effects.
     /// </summary>
     /// <returns>The complete read-model registration payload.</returns>
+    /// <exception cref="TimesOfDayAsTextNotSupported">The kernel does not support times of day as text.</exception>
     internal RegisterManyRequest PrepareRegistration()
     {
         var readModels = new List<IHaveReadModel>();
@@ -56,7 +57,8 @@ public partial class ReadModels
                 Schema = schemaGenerator.GenerateForReadModel(readModel.ReadModelType).ToJson(),
                 Indexes = GetIndexesForType(readModel.ReadModelType),
                 ObserverType = observerType,
-                ObserverIdentifier = observerIdentifier
+                ObserverIdentifier = observerIdentifier,
+                TimesOfDay = GetTimesOfDayFor(readModel.ReadModelType)
             };
         });
 
@@ -64,6 +66,8 @@ public partial class ReadModels
         {
             definitions.AddRange(graphs.Registrations.Select(_ => _.ReadModel));
         }
+
+        EnsureTimesOfDayAsTextIsSupported(definitions);
 
         return new()
         {

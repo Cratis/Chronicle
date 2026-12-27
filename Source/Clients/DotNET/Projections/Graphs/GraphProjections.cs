@@ -1,8 +1,10 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Contracts.ReadModels;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Graphs;
+using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Sinks;
 using Cratis.Serialization;
@@ -58,7 +60,7 @@ internal sealed class GraphProjections(
             models.Add(model.Model);
             try
             {
-                registrations.Add(builder.Build(model.Model, model.ProjectionId, sinkTypeId.Value, SinkNameFor(model.Model, model.Declarations)));
+                registrations.Add(builder.Build(model.Model, model.ProjectionId, sinkTypeId.Value, SinkNameFor(model.Model, model.Declarations), TimesOfDayFor(model.Declarations)));
             }
 #pragma warning disable CA1031 // One invalid graph must not take the rest of the read side with it.
             catch (Exception exception)
@@ -71,6 +73,10 @@ internal sealed class GraphProjections(
         Registrations = registrations;
         DiscoverViews(models);
     }
+
+    // Sent although no graph sink can store text, so the kernel refuses the choice instead of never hearing about it.
+    static TimeOfDayFormat TimesOfDayFor(IEnumerable<Type> declarations) =>
+        declarations.Any(_ => _.IsDefined(typeof(TimesOfDayAsTextAttribute), true)) ? TimeOfDayFormat.Text : TimeOfDayFormat.Date;
 
     void DiscoverViews(IEnumerable<GraphModel> models)
     {

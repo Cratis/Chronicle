@@ -103,4 +103,10 @@ public static class KernelCapabilities
     /// This describes only the silo that answered. Another silo can perform the fold, so upgrade every silo before relying on it.
     /// </summary>
     public const string HierarchicalDecisionReads = "hierarchical-decision-reads";
+
+    /// <summary>
+    /// The kernel can store the times of day of a read model as text. A kernel without it ignores the choice and stores them as dates.
+    /// This describes only the silo that answered. While the cluster still runs silos without it, registering such a read model is refused.
+    /// </summary>
+    public const string TimesOfDayAsText = "times-of-day-as-text";
 }

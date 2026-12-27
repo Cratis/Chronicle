@@ -24,6 +24,7 @@ using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Registrations.Telemetry;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
@@ -49,6 +50,7 @@ namespace Cratis.Chronicle.Services.ReadModels;
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
 /// <param name="provenance">The database provenance coordinator.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>
+/// <param name="clusterReleases">The releases the silos of the cluster run, if available in this host.</param>
 internal sealed class ReadModels(
     IGrainFactory grainFactory,
     IStorage storage,
@@ -62,7 +64,8 @@ internal sealed class ReadModels(
     JsonSerializerOptions jsonSerializerOptions,
     INamespaceCasing namespaceCasing,
     IReadModelSinkProvenance provenance,
-    IRegistrationTelemetry? telemetry = null) : IReadModels
+    IRegistrationTelemetry? telemetry = null,
+    IClusterReleases? clusterReleases = null) : IReadModels
 {
     /// <summary>
     /// Gets or sets the delay between attempts to resolve a read model definition.
@@ -86,6 +89,8 @@ internal sealed class ReadModels(
             {
                 SystemStoreGuard.EnsureNotSystem(new(request.EventStore, definition.Type.Identifier, definition.ObserverIdentifier));
             }
+
+            EnsureEverySiloKnowsTimesOfDayAsText(request.ReadModels);
         }
         catch
         {
@@ -135,6 +140,7 @@ internal sealed class ReadModels(
         {
             await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
             SystemStoreGuard.EnsureNotSystem(new(request.EventStore, request.ReadModel.Type.Identifier, request.ReadModel.ObserverIdentifier));
+            EnsureEverySiloKnowsTimesOfDayAsText([request.ReadModel]);
         }
         catch
         {
@@ -663,6 +669,16 @@ internal sealed class ReadModels(
                 }
             }
         });
+    }
+
+    void EnsureEverySiloKnowsTimesOfDayAsText(IEnumerable<Contracts.ReadModels.ReadModelDefinition> definitions)
+    {
+        var asText = definitions.Where(_ => _.TimesOfDay == Contracts.ReadModels.TimeOfDayFormat.Text).Select(_ => $"'{_.Type.Identifier}'").ToArray();
+        if (asText.Length == 0 || TimesOfDayAsTextFloor.IsReached(clusterReleases)) return;
+
+        throw new RpcException(new Status(
+            StatusCode.FailedPrecondition,
+            $"Not every Chronicle server in the cluster is known to support times of day as text, which these read models ask for: {string.Join(", ", asText)}. Register them again when every server is upgraded and has started."));
     }
 
     async Task RefreshWatchRegistration(IProjectionChangesetNotifier notifier, IReadModelChangesetSubscriber subscriber, CancellationToken cancellationToken)
