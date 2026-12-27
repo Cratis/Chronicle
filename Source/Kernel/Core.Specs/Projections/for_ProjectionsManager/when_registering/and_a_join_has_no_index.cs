@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering;
 
@@ -14,6 +15,15 @@ namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering;
 public class and_a_join_has_no_index : given.a_projections_manager_grain
 {
     static readonly EventType _joined = new("CustomerRenamed", EventTypeGeneration.First);
+
+    readonly List<string> _reported = [];
+
+    void Establish() => _logger.When(logger => logger.Log(
+        Arg.Any<LogLevel>(),
+        Arg.Any<EventId>(),
+        Arg.Any<Arg.AnyType>(),
+        Arg.Any<Exception?>(),
+        Arg.Any<Func<Arg.AnyType, Exception?, string>>())).Do(call => Record(call.Args()[2]));
 
     [Theory]
     [InlineData(TimeOfDayFormat.Text, "MongoDB", "", new[] { "customerId", "address.countryId", "lines.lineId", "lines.product.supplierId" })]
@@ -45,7 +55,7 @@ public class and_a_join_has_no_index : given.a_projections_manager_grain
         await _grain.Register([definition]);
         await _grain.Register([definition]);
 
-        Reported().Order().ToArray().ShouldEqual([.. expected.Order()]);
+        _reported.Order().ToArray().ShouldEqual([.. expected.Order()]);
     }
 
     [Fact]
@@ -55,17 +65,17 @@ public class and_a_join_has_no_index : given.a_projections_manager_grain
 
         await _grain.Register([CreateDefinition("orders-projection", "orders") with { Join = JoinOn("id") }]);
 
-        Reported().ShouldBeEmpty();
+        _reported.ShouldBeEmpty();
     }
 
-    string[] Reported() => _logger.ReceivedCalls()
-        .Where(call => call.GetMethodInfo().Name == "Log")
-        .Select(call => call.GetArguments()[2])
-        .OfType<IEnumerable<KeyValuePair<string, object?>>>()
-        .Select(state => state.ToLookup(field => field.Key, field => field.Value))
-        .Where(state => state.Contains("Property"))
-        .Select(state => state["Property"].First()!.ToString()!)
-        .ToArray();
+    // The generated log methods clear the state once the call returns, so it has to be read during the call.
+    void Record(object? state)
+    {
+        if (state is IEnumerable<KeyValuePair<string, object?>> fields)
+        {
+            _reported.AddRange(fields.Where(field => field.Key == "Property").Select(field => field.Value!.ToString()!));
+        }
+    }
 
     static Dictionary<EventType, JoinDefinition> JoinOn(PropertyPath on) => new() { [_joined] = new(on, new Dictionary<PropertyPath, string>(), "$eventSourceId") };
 
