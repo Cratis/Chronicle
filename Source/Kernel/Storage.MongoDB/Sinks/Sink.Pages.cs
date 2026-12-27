@@ -65,7 +65,7 @@ public partial class Sink : ISinkPages
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                failures.Add(new FailedPartition(PartitionFor(write.Key, write.Changeset), RetryStartFor(write.Changeset, write.EventSequenceNumber)) { Reason = exception.Message });
+                failures.Add(new FailedPartition(PartitionFor(write.Key, write.Changeset), write.EventSequenceNumber) { Reason = exception.Message });
             }
         }
 
@@ -105,11 +105,11 @@ public partial class Sink : ISinkPages
     async Task PlanPageWrite(SinkPageWrite write, PageOperations operations, SinkTimeMode timeMode)
     {
         var (key, changeset, eventSequenceNumber, mode) = write;
-        var options = new SinkWriteOptions(timeMode, mode, RetryStartFor(changeset, eventSequenceNumber), Partition: PartitionFor(key, changeset), Page: operations);
+        var options = new SinkWriteOptions(timeMode, mode, Partition: PartitionFor(key, changeset), Page: operations);
         var plan = PlanWrite(key, changeset, timeMode);
         if (changeset.HasBeenRemoved())
         {
-            await ApplyRemoval(key, plan.Filter, options);
+            await ApplyRemoval(key, eventSequenceNumber, plan.Filter, options);
             return;
         }
 
@@ -144,7 +144,7 @@ public partial class Sink : ISinkPages
     }
 
     /// <summary>
-    /// Collects the operations of a page, in order, with the partition and retry position of each.
+    /// Collects the operations of a page, in order, with the partition and event sequence number of each.
     /// </summary>
     sealed class PageOperations
     {
@@ -154,9 +154,9 @@ public partial class Sink : ISinkPages
         public List<WriteModel<BsonDocument>> Operations { get; } = [];
 
         /// <summary>
-        /// Gets the instance, partition and retry position of each operation, by its index.
+        /// Gets the instance, partition and event sequence number of each operation, by its index.
         /// </summary>
-        public Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber RetryStart)> Metadata { get; } = [];
+        public Dictionary<int, (Key ReadModelKey, Key EventSourceId, EventSequenceNumber SequenceNumber)> Metadata { get; } = [];
 
         /// <summary>
         /// Adds an operation.
@@ -164,10 +164,10 @@ public partial class Sink : ISinkPages
         /// <param name="operation">The operation.</param>
         /// <param name="key">The <see cref="Key"/> of the instance it writes.</param>
         /// <param name="partition">The partition it belongs to.</param>
-        /// <param name="retryStart">The first event to retry if the operation fails.</param>
-        public void Add(WriteModel<BsonDocument> operation, Key key, Key partition, EventSequenceNumber retryStart)
+        /// <param name="eventSequenceNumber">The sequence number of the event that caused it.</param>
+        public void Add(WriteModel<BsonDocument> operation, Key key, Key partition, EventSequenceNumber eventSequenceNumber)
         {
-            Metadata[Operations.Count] = (key, partition, retryStart);
+            Metadata[Operations.Count] = (key, partition, eventSequenceNumber);
             Operations.Add(operation);
         }
 
@@ -179,8 +179,8 @@ public partial class Sink : ISinkPages
         {
             for (var index = 0; index < other.Operations.Count; index++)
             {
-                var (key, partition, retryStart) = other.Metadata[index];
-                Add(other.Operations[index], key, partition, retryStart);
+                var (key, partition, eventSequenceNumber) = other.Metadata[index];
+                Add(other.Operations[index], key, partition, eventSequenceNumber);
             }
         }
     }
