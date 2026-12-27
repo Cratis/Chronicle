@@ -89,6 +89,21 @@ Chronicle warns when it first holds the job and then at most once an hour while 
 
 The stored step check is not a dispatch barrier. A start call already in flight can reach a step after the check. Generation initialization can also begin between the replacement check and the new job's admission check. Neither window is bounded by the observer watchdog interval.
 
+### A finished replay that could not be put in place
+
+A replay of a projection or reducer builds the new read model beside the one your application reads. When every event is handled, Chronicle exchanges the two. If the exchange fails, or Chronicle cannot confirm in time that it succeeded, it tries again, three times in all. After that, the outcome depends on which read model is in place:
+
+| Read model in place | What Chronicle does | What you do |
+|---|---|---|
+| The one from before the replay, or Chronicle could not confirm which one | The observer continues from the position it had before the replay. Chronicle logs an error and [recommends a new replay](/chronicle/concepts/observers/). | Fix the cause, then perform the recommended replay. |
+| None, or an exchange can still be under way | The observer stays in replay and handles no events. Chronicle logs an error and starts a new replay by itself while a client is connected. | Fix the cause. The next replay then puts the read model in place. |
+
+No event is skipped in either case, but an event can be handled twice, because the observer continues from its earlier position. Values that are set from an event are right again once the observer has caught up. Counters and other values that add up can be too high until you replay the observer.
+
+While the read model from before the replay is still in place, a change to the projection or reducer that caused the replay does not show for older events until a replay succeeds.
+
+A graph projection writes to the live graph during a replay and removes what is out of date at the end. If that last step fails, the outdated nodes and relationships stay until a replay succeeds. A reactor has no read model to exchange.
+
 ## From application code
 
 A client can also retry a failed reactor partition or clear its quarantine programmatically. See [Retry one reactor partition from a client](/chronicle/troubleshooting/#retry-one-reactor-partition-from-a-client).

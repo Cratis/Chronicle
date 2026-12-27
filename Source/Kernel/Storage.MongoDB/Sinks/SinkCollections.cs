@@ -29,7 +29,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// Every destructive operation - clearing, dropping and renaming - is guarded by <see cref="SinkCollectionGuards"/>, so it only
 /// ever touches the collection this sink owns in its current lifecycle phase, and fails loudly otherwise.
 /// </remarks>
-public class SinkCollections(
+public partial class SinkCollections(
     ReadModelDefinition readModel,
     IMongoDatabase database,
     ILogger<SinkCollections>? logger,
@@ -168,6 +168,10 @@ public class SinkCollections(
 
         // What was applied to the read model before is not in the rebuilt documents, so none of it may suppress an event of the replay.
         await new AppliedLedger(database).Clear(readModel.Identifier);
+
+        // This replay rebuilds everything, so nothing from an earlier promotion is left to put right.
+        _unrestored = null;
+        _claimed = null;
     }
 
     /// <summary>
@@ -228,62 +232,6 @@ public class SinkCollections(
 
     static bool IsNamespaceConflict(MongoCommandException exception) =>
         exception.Code is NamespaceNotFound or NamespaceExists;
-
-    async Task PromoteReplayCollection(Chronicle.Storage.ReadModels.ReplayContext context)
-    {
-        // Only perform the rename swap when the replay collection contains documents. If the
-        // replay produced zero writes (e.g. the job's PrepareSteps observed no keys yet because
-        // the event index hadn't caught up), renaming main → revert without a populated
-        // replacement would wipe the existing read model — turning a transient race into
-        // permanent data loss. Leaving main untouched in that case correctly treats the empty
-        // replay as a no-op.
-        if (!await CollectionHasDocuments(ReplayCollectionName))
-        {
-            await DropIfExists(ReplayCollectionName);
-            return;
-        }
-
-        Guard(SinkCollectionOperation.Rename, _names.Primary, () => SinkCollectionGuards.ThrowIfCannotMovePrimaryAside(_names, context.RevertContainerName));
-
-        if (!await TryClaimReplayCollection())
-        {
-            return;
-        }
-
-        var claimed = await CollectionUuid(PromotingCollectionName);
-        if (await CollectionExists(_names.Primary))
-        {
-            try
-            {
-                await Rename(_names.Primary, context.RevertContainerName);
-            }
-            catch
-            {
-                // Hand the replay back so that a later end of the replay can still promote it - but only when the
-                // promoting collection is still the one this promotion claimed, never another replay's. A refused
-                // hand-back is logged by the guard; the failure that got us here is the one rethrown.
-                try
-                {
-                    await ThrowIfPromotingCollectionChanged(claimed);
-                    await Rename(PromotingCollectionName, ReplayCollectionName);
-                }
-                catch (SinkCollectionOperationRefused)
-                {
-                }
-
-                throw;
-            }
-        }
-
-        await ThrowIfPromotingCollectionChanged(claimed);
-        await Rename(PromotingCollectionName, _names.Primary);
-    }
-
-    async Task ThrowIfPromotingCollectionChanged(BsonValue? claimed)
-    {
-        var current = await CollectionUuid(PromotingCollectionName);
-        Guard(SinkCollectionOperation.Rename, PromotingCollectionName, () => SinkCollectionGuards.ThrowIfPromotingCollectionChanged(_names, claimed, current));
-    }
 
     async Task Clear(IMongoCollection<BsonDocument> collection, bool isReplaying)
     {
@@ -381,13 +329,16 @@ public class SinkCollections(
         return names.Count > 0;
     }
 
-    async Task<BsonValue?> CollectionUuid(string name)
+    async Task<BsonValue?> CollectionUuid(string name) => (await Describe(name)).Id;
+
+    async Task<(bool Exists, BsonValue? Id)> Describe(string name)
     {
         var options = new ListCollectionsOptions { Filter = new BsonDocument("name", name) };
         var collections = await (await database.ListCollectionsAsync(options)).ToListAsync();
-        return collections.Count > 0 && collections[0].TryGetValue("info", out var info) && info.AsBsonDocument.TryGetValue("uuid", out var uuid)
+        var id = collections.Count > 0 && collections[0].TryGetValue("info", out var info) && info.AsBsonDocument.TryGetValue("uuid", out var uuid)
             ? uuid
             : null;
+        return (collections.Count > 0, id);
     }
 
     async Task<bool> CollectionHasDocuments(string name) =>

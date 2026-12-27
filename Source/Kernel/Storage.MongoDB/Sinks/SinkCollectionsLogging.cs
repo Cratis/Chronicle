@@ -10,4 +10,7 @@ internal static partial class SinkCollectionsLogging
 {
     [LoggerMessage(LogLevel.Error, "A destructive {Operation} of collection '{Collection}' for read model '{ReadModel}' was refused")]
     internal static partial void SinkCollectionOperationRefused(this ILogger<SinkCollections> logger, SinkCollectionOperation operation, string collection, ReadModelIdentifier readModel, Exception exception);
+
+    [LoggerMessage(LogLevel.Error, "Could not rename '{Revert}' back to '{Collection}' for read model '{ReadModel}' after its replay could not be promoted")]
+    internal static partial void CouldNotPutReadModelBack(this ILogger<SinkCollections> logger, string revert, string collection, ReadModelIdentifier readModel, Exception exception);
 }

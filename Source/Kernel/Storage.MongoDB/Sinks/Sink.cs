@@ -1415,12 +1415,25 @@ public partial class Sink(
     /// <inheritdoc/>
     public async Task LeaveReplay()
     {
+        // Before the flush below, which would create the read model's collection anew and hide that it is missing.
+        var replayCollections = collections as SinkCollections;
+        if (replayCollections is not null)
+        {
+            await replayCollections.EnsureReadModelIsInPlace();
+        }
+
         // Whatever is still held back belongs to a replay that has been promoted without it. Writing it to the replay
         // collection would lose it, so it goes to the read model's own collection once replay mode is left.
         var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: false, leaveReplay: true)).ToArray();
         if (failedPartitions.Length > 0)
         {
             logger.LeavingReplayWithFailedPartitions(readModel.Identifier, failedPartitions.Length, failedPartitions.Count(partition => partition.OutcomeUnknown));
+        }
+
+        // After the flush, so that no position the replay recorded is left.
+        if (replayCollections is not null)
+        {
+            await replayCollections.ForgetPositionsOfUnpromotedReplay();
         }
     }
 
