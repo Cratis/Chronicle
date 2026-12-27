@@ -42,13 +42,11 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
             // AFTER the claim lookup's reader is sent, pause at the next data statement, before any join or keyed load.
             // PostgreSQL leaves the table name unquoted, so match the bare name.
             _capture.BeforeCommand(command => command.Contains(TableName, StringComparison.Ordinal) && !IsClaimCommand(command), async _ =>
-            {
-                competing = await Deliver(other, "row", second, competingChanges);
-            });
+                competing = await Deliver(other, "row", second, competingChanges));
             return Task.CompletedTask;
         });
         _capture.Clear();
-        Change[] changes = sameEvent ? competingChanges : [KeyedFromJoin("joinId", "match", ("x", 20)), AddChild("second-child")];
+        var changes = sameEvent ? competingChanges : [KeyedFromJoin("joinId", "match", ("x", 20)), AddChild("second-child")];
 
         var result = await Deliver(_sink, "row", first, changes);
 
@@ -81,12 +79,11 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
         var bothLocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstLocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var locked = 0;
-        Action? arm = null;
-        arm = () => _capture.AfterCommand(command => IsReadModelUpdate(command) && IsClaimCommand(command), async _ =>
+        void Arm() => _capture.AfterCommand(command => IsReadModelUpdate(command) && IsClaimCommand(command), async _ =>
         {
             if (Interlocked.Increment(ref locked) == 1)
             {
-                arm!();
+                Arm();
                 firstLocked.TrySetResult();
                 await bothLocked.Task.WaitAsync(TimeSpan.FromSeconds(20));
             }
@@ -95,7 +92,8 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
                 bothLocked.TrySetResult();
             }
         });
-        arm();
+
+        Arm();
         _capture.Clear();
 
         var left = Deliver(_sink, "a", a, KeyedFromJoin("joinId", "b", ("x", 4)), AddChild("left"));
@@ -139,7 +137,9 @@ public abstract class when_silos_deliver_claimed_writes_at_the_same_time<THarnes
             await command.ExecuteScalarAsync();
 
             var failure = await Catch.Exception(async () => await Deliver(_sink, "existing", claim, Set(("x", 2))).WaitAsync(TimeSpan.FromSeconds(10)));
-            (failure is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable } or SqlException { Number: 1222 }).ShouldBeTrue();
+            var lockTimedOut = failure is SqlException { Number: 1222 } ||
+                (failure is PostgresException postgres && string.Equals(postgres.SqlState, PostgresErrorCodes.LockNotAvailable, StringComparison.Ordinal));
+            lockTimedOut.ShouldBeTrue();
             await transaction.RollbackAsync();
         }
 
