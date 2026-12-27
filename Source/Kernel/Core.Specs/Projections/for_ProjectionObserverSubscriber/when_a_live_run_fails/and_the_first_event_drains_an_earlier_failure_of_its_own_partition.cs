@@ -9,6 +9,7 @@ using FailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_a_live_run_fails;
 
+[PerFactSpecificationLifecycle]
 public class and_the_first_event_drains_an_earlier_failure_of_its_own_partition : given.a_run_with_a_failing_future_acknowledgement
 {
     [Theory]

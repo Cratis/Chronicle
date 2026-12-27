@@ -12,6 +12,8 @@ using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using FailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
+
 namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber.when_a_live_run_fails;
 
 public class and_storing_a_child_join_parents_changeset_is_cancelled : given.a_run_using_the_projection_pipeline
