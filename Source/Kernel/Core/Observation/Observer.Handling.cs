@@ -378,10 +378,11 @@ public partial class Observer
 
             // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
             if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
-            if (remembered && handoff is null && HasHeldBackRangeBehindCursor(partition) && !HasCatchUpSkip(partition))
+            if (remembered && handoff is null && HasCatchUpSkipRangeBehindCursor(partition) && !HasCatchUpSkip(partition))
             {
                 await RepairMissedDeliveries();
             }
+
             return;
         }
 
@@ -717,7 +718,7 @@ public partial class Observer
             return false;
         }
 
-        if (IsHeldByCatchUp(partition) || HasCatchUpSkip(partition) || HasHeldBackRangeBehindCursor(partition))
+        if (IsHeldByCatchUp(partition) || HasCatchUpSkip(partition) || HasCatchUpSkipRangeBehindCursor(partition))
         {
             if (_walkingEveryPartition) logger.CatchUpWalkCoversNewEvents(partition);
             else logger.PartitionCatchingUpCannotHandleNewEvents(partition);

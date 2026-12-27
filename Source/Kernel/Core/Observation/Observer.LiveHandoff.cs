@@ -250,6 +250,7 @@ public partial class Observer
                 if (held.Last > last) last = held.Last;
             }
 
+            MarkOrdinaryHeldBackDelivery(partition);
             _heldBackDeliveries[partition] = (first, last);
             _heldBackLedgerVersion++;
         }

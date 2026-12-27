@@ -5,13 +5,27 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventSequences;
-using Cratis.Chronicle.Helpers;
 
 namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
     CatchUpSkipRound? _catchUpSkipRound;
+
+    enum PartitionCatchUpStart
+    {
+        Deferred = 0,
+        OwnedByReplay = 1,
+        Started = 2,
+        Failed = 3,
+    }
+
+    /// <summary>
+    /// Forgets skipped events when the observer is taken out of use or the events will be read from the beginning.
+    /// </summary>
+    internal void ClearCatchUpSkips() => _catchUpSkipRound = null;
+
+    static EventSequenceNumber FirstUnsettledEvent(CatchUpSkipRound round, CatchUpSkip skip) => skip.Reach?.Next() ?? round.From;
 
     CatchUpSkipRound BeginRecordingCatchUpSkips(EventSequenceNumber from)
     {
@@ -20,7 +34,7 @@ public partial class Observer
         _catchUpSkipRound = round;
         foreach (var failure in Failures.Partitions)
         {
-            round.Skips.TryAdd(failure.Partition, new());
+            round.Skips.TryAdd(failure.Partition, default);
         }
 
         return round;
@@ -56,11 +70,6 @@ public partial class Observer
         await RepairMissedDeliveries();
     }
 
-    /// <summary>
-    /// Forgets skipped events when the observer is taken out of use or the events will be read from the beginning.
-    /// </summary>
-    internal void ClearCatchUpSkips() => _catchUpSkipRound = null;
-
     bool HasCatchUpSkip(Key partition) => _catchUpSkipRound?.Skips.GetValueOrDefault(partition).HandedOut == true;
 
     HashSet<Key> CatchUpCoverageExclusions() => _catchUpSkipRound is { } round
@@ -93,8 +102,6 @@ public partial class Observer
             round.Skips[partition] = skip with { Reach = reach };
         }
     }
-
-    static EventSequenceNumber FirstUnsettledEvent(CatchUpSkipRound round, CatchUpSkip skip) => skip.Reach?.Next() ?? round.From;
 
     async Task FinishCatchUpSkips(CatchUpSkipRound? round, EventSequenceNumber through)
     {
@@ -140,7 +147,7 @@ public partial class Observer
     async Task<bool> SettleCatchUpSkip(CatchUpSkipRound round, Key partition, EventSequenceNumber from, EventSequenceNumber through)
     {
         string[] messages;
-        string stackTrace = string.Empty;
+        var stackTrace = string.Empty;
         var starting = false;
         try
         {
@@ -174,6 +181,7 @@ public partial class Observer
             if (Failures.IsFailed(partition) || State.ReplayingPartitions.Contains(partition)) return true;
             ReleaseCatchUpHold(partition);
         }
+
         // Use the same guarded failure-write path as missed-delivery repair.
         await PartitionFailed(partition, from, messages, stackTrace);
         await DrainCatchUpPartitionReplay(partition, from);
@@ -184,13 +192,7 @@ public partial class Observer
         Failures.IsFailed(partition) || State.CatchingUpPartitions.Contains(partition) || HasPartitionCatchUpClaim(partition) ||
         State.RunningState == ObserverRunningState.Replaying || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
-    enum PartitionCatchUpStart
-    {
-        Deferred,
-        OwnedByReplay,
-        Started,
-        Failed
-    }
+    readonly record struct CatchUpSkip(EventSequenceNumber? Reach, bool HandedOut);
 
     sealed class CatchUpSkipRound(EventSequenceNumber from)
     {
@@ -200,6 +202,4 @@ public partial class Observer
 
         public bool Concluding { get; set; }
     }
-
-    readonly record struct CatchUpSkip(EventSequenceNumber? Reach, bool HandedOut);
 }

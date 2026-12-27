@@ -24,6 +24,10 @@ public partial class Observer
     long _heldBackLedgerVersion;
     long _heldBackLedgerPersistedVersion;
 
+    // True for a range owned only by a skipped catch-up; false if it also contains ordinary held-back work.
+    // This distinction is deliberately not persisted. After reactivation repair uses the ordinary rewind.
+    readonly Dictionary<Key, bool> _catchUpSkipRanges = [];
+
     /// <summary>
     /// The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
     /// </summary>
@@ -45,7 +49,10 @@ public partial class Observer
             // The queue does not await this notice, so it can arrive after the spill's own catch-up round already read the range.
             // Rewinding then would start a second reader for events that round delivered.
             if (_lastCatchUpCoverage is { } coverage && coverage.From <= delivery.First && coverage.Through >= delivery.Last &&
-                !coverage.ExcludedPartitions.Contains(delivery.Partition)) continue;
+                !coverage.ExcludedPartitions.Contains(delivery.Partition))
+            {
+                continue;
+            }
 
             // At or beyond the cursor, the observer-wide catch-up that follows every spill reads the range itself; a partition job
             // as well would deliver it twice. Only a range the cursor already passed needs a repair of its own.
@@ -99,6 +106,7 @@ public partial class Observer
         var before = _heldBackDeliveries.GetValueOrDefault(partition);
         foreach (var sequence in events.Where(_ => IsOfInterest(_subscription, State.SubscribesToAllEvents, _)).Select(_ => _.Context.SequenceNumber))
         {
+            if (IsHeldByCatchUp(partition)) MarkOrdinaryHeldBackDelivery(partition);
             var range = _heldBackDeliveries.GetValueOrDefault(partition, (First: sequence, Last: sequence));
             _heldBackDeliveries[partition] = (sequence < range.First ? sequence : range.First, sequence > range.Last ? sequence : range.Last);
         }
@@ -114,6 +122,7 @@ public partial class Observer
         if (through >= range.Last)
         {
             _heldBackDeliveries.Remove(partition);
+            _catchUpSkipRanges.Remove(partition);
         }
         else
         {
@@ -158,12 +167,21 @@ public partial class Observer
         }
     }
 
-    bool HasHeldBackRangeBehindCursor(Key partition) =>
+    bool HasCatchUpSkipRangeBehindCursor(Key partition) => IsOnlyCatchUpSkipRange(partition) &&
         _heldBackDeliveries.TryGetValue(partition, out var held) && held.First < State.NextEventSequenceNumber;
+
+    bool IsOnlyCatchUpSkipRange(Key partition) => _catchUpSkipRanges.GetValueOrDefault(partition);
+
+    void MarkOrdinaryHeldBackDelivery(Key partition)
+    {
+        if (_catchUpSkipRanges.ContainsKey(partition)) _catchUpSkipRanges[partition] = false;
+    }
 
     void QueueHeldBackRange(Key partition, EventSequenceNumber first, EventSequenceNumber last)
     {
-        var range = _heldBackDeliveries.GetValueOrDefault(partition, (First: first, Last: last));
+        var hasHeldBackRange = _heldBackDeliveries.TryGetValue(partition, out var range);
+        _catchUpSkipRanges.TryAdd(partition, !hasHeldBackRange);
+        if (!hasHeldBackRange) range = (first, last);
         var earliest = first < range.First ? first : range.First;
         _heldBackDeliveries[partition] = (earliest, last > range.Last ? last : range.Last);
         _heldBackLedgerVersion++;
@@ -217,21 +235,28 @@ public partial class Observer
             return;
         }
 
-        if (!CanRepairMissedDeliveries() && HeldBackLedgerNeedsPersistence && !CannotWriteState()) await WriteStateAsync();
+        if (_catchUpSkipRanges.Count != 0 && (!CanRepairMissedDeliveries() || IsWithoutClient) &&
+            HeldBackLedgerNeedsPersistence && !CannotWriteState())
+        {
+            await WriteStateAsync();
+        }
 
-        foreach (var (partition, _) in _missedDeliveries.OrderBy(_ => _.Value).ToArray())
+        foreach (var (partition, first) in _missedDeliveries.OrderBy(_ => _.Value).ToArray())
         {
             if (!CanRepairMissedDeliveries()) return;
 
-            // Processing an earlier entry can interleave with a new, earlier position for this partition.
-            if (!_missedDeliveries.TryGetValue(partition, out var first) || _repairingMissedDeliveries.Contains(partition)) continue;
+            // The snapshot is stale once something was awaited: another repair may have taken the partition on meanwhile.
+            if (!_missedDeliveries.TryGetValue(partition, out var pending) || _repairingMissedDeliveries.Contains(partition)) continue;
+            var fromCatchUpSkip = _catchUpSkipRanges.ContainsKey(partition);
+            if (fromCatchUpSkip && IsWithoutClient) continue;
+            var repairFrom = fromCatchUpSkip ? pending : first;
 
             // An observer-wide catch-up being prepared reads this range itself; a partition job started now would deliver it twice (#6809).
             // The entry stays, so it is repaired once preparation ends if the catch-up did not take the partition on. The rewind is
             // persisted first: if the catch-up fails and the silo restarts, recovery must not resume beyond the undelivered range.
-            if (_isPreparingCatchup && !_preparingCatchUpHandedOver && (_preparingCatchUpFrom is not { } from || first >= from))
+            if (_isPreparingCatchup && !_preparingCatchUpHandedOver && (_preparingCatchUpFrom is not { } from || repairFrom >= from))
             {
-                RewindCursorTo(first);
+                RewindCursorTo(repairFrom);
                 await WriteStateAsync();
                 continue;
             }
@@ -242,7 +267,7 @@ public partial class Observer
             _repairingMissedDeliveries.Add(partition);
             try
             {
-                await RepairMissedDelivery(partition, first);
+                await RepairMissedDelivery(partition, repairFrom, fromCatchUpSkip);
             }
             finally
             {
@@ -251,27 +276,28 @@ public partial class Observer
         }
     }
 
-    bool CanRepairMissedDeliveries() => IsObserverLive() && IsActiveAndNotQuarantined() && _subscription.IsSubscribed && !IsWithoutClient && !CannotWriteState();
+    bool CanRepairMissedDeliveries() => IsObserverLive() && IsActiveAndNotQuarantined() && _subscription.IsSubscribed && !CannotWriteState();
 
-    async Task RepairMissedDelivery(Key partition, EventSequenceNumber first)
+    async Task RepairMissedDelivery(Key partition, EventSequenceNumber first, bool fromCatchUpSkip)
     {
         // A discard notice whose partition job starts in this call does not rewind the observer-wide cursor (the job's claim is
         // persisted when it starts). Whatever cannot start now keeps the durable lower bound instead: reconnect or a restart
         // must not resume beyond the acknowledged event that has not been delivered.
         var fromDiscardNotice = _discardNoticeFirsts.TryGetValue(partition, out var noticeFirst) && noticeFirst == first;
-        // A range behind the cursor that is backed by the stored ledger can also be repaired per partition.
-        var storedRangeBehindCursor = HeldBackPersistenceAllowed && _heldBackDeliveries.TryGetValue(partition, out var range) &&
-            range.First <= first && first < State.NextEventSequenceNumber;
-        if (!fromDiscardNotice && !storedRangeBehindCursor)
+
+        // Only an unmixed skip range can rely on the ledger instead of persisting a cursor rewind.
+        var skipRangeBehindCursor = HeldBackPersistenceAllowed && HasCatchUpSkipRangeBehindCursor(partition) &&
+            _heldBackDeliveries[partition].First <= first && first < State.NextEventSequenceNumber;
+        if ((!fromDiscardNotice || !CanRepairMissedDeliveries()) && !skipRangeBehindCursor)
         {
             RewindCursorTo(first);
         }
 
         // Always write, even when a previous suspended attempt already changed the in-memory position.
         await WriteStateAsync();
-        if (!CanRepairMissedDeliveries())
+        if (!CanRepairMissedDeliveries() || (fromCatchUpSkip && IsWithoutClient))
         {
-            if (fromDiscardNotice && !storedRangeBehindCursor)
+            if (fromDiscardNotice && !skipRangeBehindCursor)
             {
                 RewindCursorTo(first);
                 await WriteStateAsync();
@@ -285,8 +311,8 @@ public partial class Observer
         try
         {
             var started = await TryStartCatchupJob(partition, first);
-            if (started == PartitionCatchUpStart.Deferred) return;
-            if (started == PartitionCatchUpStart.Failed && storedRangeBehindCursor)
+            if (fromCatchUpSkip && started == PartitionCatchUpStart.Deferred) return;
+            if (started == PartitionCatchUpStart.Failed && skipRangeBehindCursor && IsOnlyCatchUpSkipRange(partition))
             {
                 failure = "Could not start catch-up for a held-back delivery";
             }

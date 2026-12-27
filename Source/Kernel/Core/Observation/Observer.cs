@@ -17,7 +17,6 @@ using Cratis.Chronicle.DevelopmentTools;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
-using Cratis.Chronicle.Helpers;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.Placement;
 using Cratis.Chronicle.Observation.States;
@@ -663,8 +662,10 @@ public partial class Observer(
         SupersedeRecoveryAfterQuarantine();
         var wasHeldByClient = IsHeldByClient;
         _subscription = ObserverSubscription.Unsubscribed;
+
         // Pausing is not discarding: a reconnect can resume a job that already left these keys out.
         if (_catchUpSkipRound?.Skips.Values.Any(_ => _.HandedOut) != true) ClearCatchUpSkips();
+
         InvalidateLagGauge();
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
@@ -1618,7 +1619,7 @@ public partial class Observer(
             await TryRecoverAllFailedPartitions();
             SeedSuspectedSkipOwnership();
             await TransitionTo<CatchingUpInFlight>();
-            if (!IsRecoverySuperseded(recovery) && _heldBackDeliveries.Count != 0)
+            if (!IsRecoverySuperseded(recovery) && _catchUpSkipRanges.Count != 0)
             {
                 this.ScheduleInSeparateTurn(RepairMissedDeliveries);
             }
