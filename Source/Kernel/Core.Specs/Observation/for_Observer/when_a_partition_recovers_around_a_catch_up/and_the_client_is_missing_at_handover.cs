@@ -89,7 +89,7 @@ public class and_the_client_is_missing_at_handover : given.a_failing_partition_d
             return new ObserverAlertReceipt(report.LifecycleId, report.Revision, ObserverAlertReconciliation.Applied);
         });
         await ReportAlerts();
-        (snapshot is not null && !snapshot.FailedPartitions.Any(_ => _.Partition == Partition)).ShouldBeTrue();
+        (snapshot?.FailedPartitions.Any(_ => _.Partition == Partition)).ShouldEqual(false);
     }
 
     [Fact]

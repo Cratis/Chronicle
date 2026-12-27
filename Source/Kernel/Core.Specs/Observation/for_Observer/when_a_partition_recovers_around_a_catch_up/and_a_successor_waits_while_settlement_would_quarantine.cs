@@ -77,9 +77,9 @@ public class and_a_successor_waits_while_settlement_would_quarantine : given.a_f
         ? Task.FromResult<IImmutableList<JobState>>(ImmutableList<JobState>.Empty)
         : JobsAfterSuccessor();
 
-    // Quarantine's job cleanup cannot finish until the successor has left its acquisition.
     async Task<IImmutableList<JobState>> JobsAfterSuccessor()
     {
+        // Quarantine's job cleanup cannot finish until the successor has left its acquisition.
         await _successorFinished.Task.WaitAsync(_timeout, TimeProvider.System);
         return ImmutableList<JobState>.Empty;
     }
