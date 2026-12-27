@@ -397,7 +397,7 @@ public interface ISink
     Task Remove(ReadModelContainerName containerName);
 
     /// <summary>
-    /// Get whether a read model occurrence container exists in the sink, without creating or changing anything in it.
+    /// Get whether a read model occurrence container exists in the sink, without creating or changing a container.
     /// </summary>
     /// <param name="containerName">The <see cref="ReadModelContainerName"/> to ask about.</param>
     /// <returns>The <see cref="ContainerPresence"/> of the container.</returns>
