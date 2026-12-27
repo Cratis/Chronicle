@@ -27,7 +27,7 @@ public class and_every_migration_throws : given.a_backfill
     [Fact] void should_attempt_every_event() => _attempts.ShouldEqual(103);
     [Fact] void should_report_the_total() => ErrorMessages.ShouldContain(message => message.Contains("103", StringComparison.Ordinal));
     [Fact] void should_list_the_first_hundred_in_order() =>
-        Regex.Matches(string.Join(" ", ErrorMessages), $"{Regex.Escape(EventSequenceId.Log.Value)}#([0-9]+)")
+        Regex.Matches(string.Join(" ", ErrorMessages), $"{Regex.Escape(EventSequenceId.Log.Value)}#([0-9]+)", RegexOptions.None, TimeSpan.FromSeconds(1))
             .Select(match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture))
             .SequenceEqual(Enumerable.Range(0, 100)).ShouldBeTrue();
 }
