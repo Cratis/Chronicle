@@ -568,8 +568,8 @@ public partial class Observer
             {
                 _partitionFailureQuarantinePending = true;
 
-                // Abandonment can run from a state transition's catch-up acquisition. That transition must
-                // finish before quarantine can enter; returning its task would make the acquisition wait on itself.
+                // A round can also be abandoned with no conclusion in flight, while the observer leaves a state. A
+                // transition is refused then, so quarantine enters in its own turn.
                 if (_catchUpConclusionsInFlight == 0) this.ScheduleInSeparateTurn(ApplyPendingPartitionFailureQuarantine);
             }
             else
