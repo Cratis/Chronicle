@@ -668,7 +668,13 @@ public partial class HandleEventsForObserver(
     /// <exception cref="ObserverFlushFailed">A previous flush failed and the failure is still retained.</exception>
     bool RecordHandled(EventSequenceNumber lastHandled)
     {
-        _lastHandled = lastHandled;
+        // The partitions of a page settle one after the other, and one that settles later can have handled less. Everything
+        // up to the highest position is already handled or recorded as failed, so progress never moves back.
+        if (!_subscription.DeliversPartitionPages || !_lastHandled.IsActualValue || lastHandled > _lastHandled)
+        {
+            _lastHandled = lastHandled;
+        }
+
         if (_durableCheckpoints.Report(CheckpointAfterEveryBatch))
         {
             return true;
