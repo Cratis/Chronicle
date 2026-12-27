@@ -188,8 +188,8 @@ public partial class Observer
                 foreach (var candidate in candidates)
                 {
                     _prefetchedPartitions[candidate.Partition] = pageResult.Results.TryGetValue(candidate.Partition, out var result)
-                        ? new(result, null, fence)
-                        : new(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not answer for the partition"), null, fence);
+                        ? new(result, null, fence, candidate.Events)
+                        : new(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The subscriber did not answer for the partition"), null, fence, candidate.Events);
                 }
             }
             catch (Exception ex)
@@ -197,7 +197,7 @@ public partial class Observer
                 activity?.RecordFailure(ex);
                 foreach (var candidate in candidates)
                 {
-                    _prefetchedPartitions[candidate.Partition] = new(null, ex, fence);
+                    _prefetchedPartitions[candidate.Partition] = new(null, ex, fence, candidate.Events);
                 }
             }
         }
@@ -210,7 +210,7 @@ public partial class Observer
         var now = _clock.GetUtcNow();
         foreach (var batch in batches)
         {
-            var events = WithoutCopies(batch.Events.Where(_ => _.Context.SequenceNumber >= floor).ToArray());
+            var events = WithoutCopies(batch.Events.Where(_ => _.Context.SequenceNumber >= floor && !WasDeliveredByPartitionJob(batch.Partition, _)).ToArray());
             if (events.Length == 0 ||
                 !ShouldHandleEvent(batch.Partition) ||
                 _deliveryFences.IsHeld(batch.Partition, now) ||
@@ -244,5 +244,5 @@ public partial class Observer
             (filters.Tags.Any() && !events.Any(_ => _.Context.Tags.Any(t => filters.Tags.Contains(t.Value))));
     }
 
-    sealed record PrefetchedDelivery(ObserverSubscriberResult? Result, Exception? Failure, DeliveryFenceContext? Fence);
+    sealed record PrefetchedDelivery(ObserverSubscriberResult? Result, Exception? Failure, DeliveryFenceContext? Fence, IReadOnlyList<AppendedEvent> Events);
 }

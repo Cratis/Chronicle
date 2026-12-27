@@ -201,9 +201,19 @@ public partial class Observer
         logger.PartitionCaughtUp(partition, lastHandledEventSequenceNumber);
         ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
         ReleaseCatchUpHold(partition);
-        HandleNewLastHandledEventForPartition(partition, lastHandledEventSequenceNumber);
+        var start = ownershipEpoch is null ? null : TakePartitionReadStart(partition, _ => _.CatchUpEpoch == ownershipEpoch);
+        RecordPartitionResult(partition, lastHandledEventSequenceNumber, start);
         var through = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         CompleteHeldBackDelivery(partition, through);
+        var subscription = _subscription;
+        var run = _partitionProgressRun;
+        await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
+        if (!IsPartitionProgressRun(subscription, run) || IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition))
+        {
+            await WriteStateAsync();
+            return;
+        }
+
         if (!await DrainCatchUpPartitionReplay(partition, through.IsActualValue ? through.Next() : EventSequenceNumber.First))
         {
             await WriteStateAsync();
@@ -963,6 +973,7 @@ public partial class Observer
             return;
         }
 
+        ForgetPartitionProgress(partition);
         logger.StartingCatchUpForPartition(partition, nextEventSequenceNumber);
         Skips.JobStarted(partition);
 
@@ -970,6 +981,7 @@ public partial class Observer
         using var start = BeginPartitionJobStart();
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionCatchUp, nextEventSequenceNumber);
         if (PartitionJobStartAbandoned()) return;
+        RememberPartitionReadStart(partition, ReadStart(nextEventSequenceNumber, ReaderScope) with { CatchUpEpoch = epochs[partition] });
         await _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
             new(_observerKey, Definition.Type, partition, nextEventSequenceNumber, Definition.EventTypes) { ReaderScope = ReaderScope, OwnershipEpoch = epochs[partition] });
     }

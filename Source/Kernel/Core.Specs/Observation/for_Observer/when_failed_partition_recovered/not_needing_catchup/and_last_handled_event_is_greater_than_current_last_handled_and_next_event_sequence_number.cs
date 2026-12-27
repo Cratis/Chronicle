@@ -2,9 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.for_Observer.given;
 using Cratis.Chronicle.Storage.EventSequences;
-using Cratis.Chronicle.Concepts.Observation;
 namespace Cratis.Chronicle.Observation.for_Observer.when_failed_partition_recovered.not_needing_catchup;
 
 public class and_last_handled_event_is_greater_than_current_last_handled_and_next_event_sequence_number : given.all_dependencies

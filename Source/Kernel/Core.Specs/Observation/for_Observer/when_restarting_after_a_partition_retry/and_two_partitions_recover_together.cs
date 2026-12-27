@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation.Jobs;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_restarting_after_a_partition_retry;
 
@@ -16,6 +17,9 @@ public class and_two_partitions_recover_together : given.a_retry_and_an_event_th
         _events.Append(44, "waiting-partition");
         _events.Append(45, partition.Value.ToString()!);
         await _observer.PartitionFailed(other_partition, _undelivered, ["failed"], string.Empty, FailureKind.Handling);
+        await _observer.TryStartRecoverJobForFailedPartition(partition);
+        await _observer.TryStartRecoverJobForFailedPartition(other_partition);
+        var requests = StartedRequests<RetryFailedPartitionRequest>().ToDictionary(_ => _.Key);
         var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ReadEventRanges(() =>
@@ -25,17 +29,20 @@ public class and_two_partitions_recover_together : given.a_retry_and_an_event_th
         });
 
         var first = laterPartitionFirst
-            ? _observer.FailedPartitionRecovered(partition, 45UL)
-            : _observer.FailedPartitionRecovered(other_partition, _undelivered);
+            ? Recover(requests[partition], 45UL)
+            : Recover(requests[other_partition], _undelivered);
         await Task.WhenAny(first, reading.Task);
         var second = laterPartitionFirst
-            ? _observer.FailedPartitionRecovered(other_partition, _undelivered)
-            : _observer.FailedPartitionRecovered(partition, 45UL);
+            ? Recover(requests[other_partition], _undelivered)
+            : Recover(requests[partition], 45UL);
         resume.SetResult();
         await Task.WhenAll(first, second);
 
         _stateStorage.State.NextEventSequenceNumber.ShouldEqual(new EventSequenceNumber(44));
         IsFailed(partition).ShouldBeFalse();
         IsFailed(other_partition).ShouldBeFalse();
+
+        Task Recover(RetryFailedPartitionRequest request, EventSequenceNumber through) =>
+            _observer.FailedPartitionRecovered(request.Key, through, through, request.EpisodeId, request.DeferralId, request.FromSequenceNumber, request.RecoveryToken);
     }
 }

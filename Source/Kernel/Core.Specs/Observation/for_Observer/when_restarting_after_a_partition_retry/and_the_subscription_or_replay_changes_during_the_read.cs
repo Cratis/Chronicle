@@ -16,7 +16,7 @@ public class and_the_subscription_or_replay_changes_during_the_read : given.a_re
     {
         _events.Redact(_undelivered.Value);
         _events.Append(44, partition.Value.ToString()!);
-        EventSequenceNumber current = _undelivered;
+        var current = _undelivered;
         ReadEventRanges(async () =>
         {
             ReadEventRanges();

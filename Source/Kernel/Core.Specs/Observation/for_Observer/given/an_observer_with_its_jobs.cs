@@ -107,8 +107,12 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
 
     protected void ReadEventRanges(Func<Task>? beforeReading = null) =>
         _eventSequenceStorage.Configure().GetRange(
-            Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(),
-            Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
+            Arg.Any<EventSequenceNumber>(),
+            Arg.Any<EventSequenceNumber>(),
+            Arg.Any<EventSourceId?>(),
+            Arg.Any<IEnumerable<EventType>?>(),
+            Arg.Any<IEnumerable<Tag>?>(),
+            Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
                 if (beforeReading is not null) await beforeReading();

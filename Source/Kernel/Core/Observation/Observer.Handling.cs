@@ -436,8 +436,25 @@ public partial class Observer
         var exceptionStackTrace = string.Empty;
         var tailEventSequenceNumber = preparationContext.NextEventSequenceNumber;
 
-        var eventsToHandle = prepared.EventsToHandle;
         if (handoff is null && await RepairDiscardedDeliveries(partition, events, tailEventSequenceNumber)) return;
+        var eventsToHandle = prepared.EventsToHandle;
+        var rangeSubscription = _subscription;
+        var rangeRun = _partitionProgressRun;
+        var rangeInvalidations = _partitionProgressInvalidations;
+        if (eventsToHandle.Length > 0 && _partitionReadRanges.ContainsKey(partition))
+        {
+            eventsToHandle = eventsToHandle.Where(@event =>
+            {
+                if (!WasDeliveredByPartitionJob(partition, @event)) return true;
+                Skips.Delivered(partition, @event.Context.SequenceNumber);
+                return false;
+            }).ToArray();
+            if (eventsToHandle.Length == 0)
+            {
+                if (await AdvanceThroughPartitionResults(partition, prepared.EventsToHandle[^1].Context.SequenceNumber)) await WriteProgressStateDebounced();
+                return;
+            }
+        }
         var configuration = await configurationProvider.GetFor(_observerKeyText).WaitAsync(handoff?.Deadline ?? CancellationToken.None);
         if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
         if (ExceedsLiveBudget(configuration, eventsToHandle.Length) &&
@@ -472,7 +489,7 @@ public partial class Observer
             {
                 try
                 {
-                    var firstEvent = eventsToHandle[0];
+                    var firstEvent = prepared.EventsToHandle[0];
                     tailEventSequenceNumber = firstEvent.Context.SequenceNumber;
                     var decryptedEvents = await DecryptEvents(eventsToHandle);
                     if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
@@ -484,6 +501,14 @@ public partial class Observer
                     ObserverSubscriberResult result;
                     while (true)
                     {
+                        if (eventsToHandle.Length != prepared.EventsToHandle.Length &&
+                            (!IsPartitionProgressRun(rangeSubscription, rangeRun) || rangeInvalidations != _partitionProgressInvalidations))
+                        {
+                            eventsToHandle = prepared.EventsToHandle;
+                            decryptedEvents = await DecryptEvents(eventsToHandle);
+                            if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
+                        }
+
                         var target = subscriberSelector.Select(_subscription, partition);
 
                         // A webhook partition has one non-interleavable activation across live delivery and jobs,
@@ -494,6 +519,7 @@ public partial class Observer
                         var key = _subscription.GetSubscriberKeyFor(partition, siloAddress);
 
                         if (_prefetchedPartitions.Remove(partition, out var prefetched) &&
+                            eventsToHandle.All(@event => prefetched.Events.Any(_ => _.Context.SequenceNumber == @event.Context.SequenceNumber)) &&
                             !(prefetched.Failure is null && prefetched.Result!.State == ObserverSubscriberState.Disconnected && target.ConnectedClient is not null && _subscription.Targets.Count > 1))
                         {
                             // The page this partition belongs to has already been delivered; this is its settlement.
@@ -729,22 +755,28 @@ public partial class Observer
 
     void HandleNewLastHandledEvent(EventSequenceNumber lastHandledEvent)
     {
+        if (!RecordLastHandledEvent(lastHandledEvent)) return;
+        if (State.NextEventSequenceNumber <= lastHandledEvent)
+        {
+            State = State with { NextEventSequenceNumber = lastHandledEvent.Next() };
+            RecordedHandlingState();
+        }
+    }
+
+    bool RecordLastHandledEvent(EventSequenceNumber lastHandledEvent)
+    {
         if (!lastHandledEvent.IsActualValue)
         {
             logger.LastHandledEventIsNotActualValue();
-            return;
+            return false;
         }
 
         var advancesLastHandled = State.LastHandledEventSequenceNumber == EventSequenceNumber.Unavailable ||
                                   State.LastHandledEventSequenceNumber < lastHandledEvent;
         var newLastHandledEvent = advancesLastHandled ? lastHandledEvent : State.LastHandledEventSequenceNumber;
-        var nextEventSequenceNumber = State.NextEventSequenceNumber <= lastHandledEvent ? lastHandledEvent.Next() : State.NextEventSequenceNumber;
-        State = State with
-        {
-            LastHandledEventSequenceNumber = newLastHandledEvent,
-            NextEventSequenceNumber = nextEventSequenceNumber
-        };
+        State = State with { LastHandledEventSequenceNumber = newLastHandledEvent };
         RecordedHandlingState();
+        return true;
     }
 
     /// <summary>
