@@ -494,7 +494,7 @@ internal sealed class ReadModels(
             var eventCount = request.EventCount;
             if (eventCount > int.MaxValue)
             {
-                throw new ArgumentOutOfRangeException(nameof(request), $"Event count '{eventCount}' exceeds maximum supported value '{int.MaxValue}' for reducer retrieval.");
+                throw new ArgumentOutOfRangeException(nameof(request), $"Event count '{eventCount}' exceeds maximum supported value '{int.MaxValue}' for projection retrieval.");
             }
 
             // Get limited number of events
