@@ -41,6 +41,16 @@ public class Replay(
     public JobId LastStartedJobId { get; private set; } = JobId.NotSet;
 
     /// <summary>
+    /// Gets or sets the <see cref="JobId"/> of the job whose report ended the replay since this state was last entered, once that is stored.
+    /// Returns <see cref="JobId.NotSet"/> until then.
+    /// </summary>
+    /// <remarks>
+    /// A job sends its report again when the answer to it is lost. The observer can have handled live events since, so applying
+    /// the report once more would move it back. A job can be resumed for a later replay, and entering that replay clears this.
+    /// </remarks>
+    internal JobId CompletedJobId { get; set; } = JobId.NotSet;
+
+    /// <summary>
     /// Gets why starting a replay job was refused when this state was last entered, or null when it was not.
     /// </summary>
     /// <remarks>
@@ -78,6 +88,7 @@ public class Replay(
     {
         // Cleared first, so a start that throws or fails never leaves an earlier replay's job id or refusal to be reported.
         LastStartedJobId = JobId.NotSet;
+        CompletedJobId = JobId.NotSet;
         StartRefusal = null;
         FoundReplayForDefinitionChange = false;
         _startedReplayJob = false;
