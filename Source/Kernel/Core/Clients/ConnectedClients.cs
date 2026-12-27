@@ -7,6 +7,8 @@ using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Observation.Reactors.Clients;
+using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Occurrences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Supervision;
@@ -26,6 +28,9 @@ namespace Cratis.Chronicle.Clients;
 /// <param name="storage">The infrastructure storage for disconnected leases.</param>
 /// <param name="departureNotifier">The <see cref="IClientDepartureNotifier"/> telling observers a connection was dropped.</param>
 /// <param name="supervisor">The optional <see cref="ISiloSupervisor"/> that revises the clients on a schedule.</param>
+/// <param name="localSiloDetails">The optional <see cref="ILocalSiloDetails"/> naming the silo this activation runs on.</param>
+/// <param name="reactorMediator">The optional <see cref="IReactorMediator"/> holding the reactor streams of this silo.</param>
+/// <param name="reducerMediator">The optional <see cref="IReducerMediator"/> holding the reducer streams of this silo.</param>
 [KeepAlive]
 [ConnectedClientsPlacement]
 public partial class ConnectedClients(
@@ -34,7 +39,10 @@ public partial class ConnectedClients(
     IOptions<ChronicleOptions> options,
     IStorage storage,
     IClientDepartureNotifier departureNotifier,
-    ISiloSupervisor? supervisor = null) : Grain, IConnectedClients
+    ISiloSupervisor? supervisor = null,
+    ILocalSiloDetails? localSiloDetails = null,
+    IReactorMediator? reactorMediator = null,
+    IReducerMediator? reducerMediator = null) : Grain, IConnectedClients
 {
     readonly ConnectedClientsMetrics _metrics = new(meter, options.Value.Telemetry.MetricNames);
     readonly TimeSpan _reviseConnectedClientsPeriod = TimeSpan.FromSeconds(Math.Max(options.Value.ConnectedClients.ReviseIntervalSeconds, options.Value.ConnectedClients.StaleThresholdSeconds));
