@@ -494,6 +494,12 @@ public class OverlaySink(
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The name is resolved as in <see cref="Remove(ReadModelContainerName)"/>.
+    /// </remarks>
+    public Task<ContainerPresence> GetContainerPresence(ReadModelContainerName containerName) => own.GetContainerPresence(Suffixed(containerName));
+
+    /// <inheritdoc/>
     public async Task PrepareInitialRun()
     {
         await own.PrepareInitialRun();

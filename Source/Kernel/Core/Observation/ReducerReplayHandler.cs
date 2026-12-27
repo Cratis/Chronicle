@@ -98,13 +98,15 @@ public class ReducerReplayHandler(
 
                 var failedPartitions = (await sink.EndReplay(context)).ToArray();
                 await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
+
+                // The sink promotes the rebuilt read model also when partitions failed, so the version it moved aside is recorded either way.
+                var replayManager = grainFactory.GetReadModelReplayManager(observerDetails.Key.EventStore, observerDetails.Key.Namespace, readModel.Identifier);
+                await replayManager.Replayed(observerDetails.Key.ObserverId, context);
                 if (failedPartitions.Length > 0)
                 {
                     return ICanHandleReplayForObserver.Error.Unknown;
                 }
 
-                var replayManager = grainFactory.GetReadModelReplayManager(observerDetails.Key.EventStore, observerDetails.Key.Namespace, readModel.Identifier);
-                await replayManager.Replayed(observerDetails.Key.ObserverId, context);
                 await ReplayContextsFor(observerDetails).Evict(readModel.Identifier);
                 return Result<ICanHandleReplayForObserver.Error>.Success();
             },
@@ -181,6 +183,7 @@ public class ReducerReplayHandler(
                 if (mayCloseLocalReplay && (callerJobId is null || context.ReplayJobId is null || context.ReplayJobId == callerJobId))
                 {
                     await Abandon(sink);
+                    await RevertContainers.RecordIfPromoted(storage, grainFactory, observerDetails.Key, readModel, context);
                 }
 
                 var replayContexts = ReplayContextsFor(observerDetails);

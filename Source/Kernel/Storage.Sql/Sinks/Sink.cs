@@ -524,6 +524,42 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     public Task Remove(ReadModelContainerName containerName) => RemoveContainer(containerName, refuseReplayBackup: false);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Resolves the table as <see cref="RemoveContainer"/> does, so it is present exactly when removing the container would drop a table.
+    /// </remarks>
+    public async Task<ContainerPresence> GetContainerPresence(ReadModelContainerName containerName)
+    {
+        await EnsureDestinationAvailable(containerName);
+        await using var scope = await OpenScope(_tableName);
+        await scope.DbContext.EnsureReplayPromotions();
+        var databaseType = scope.DbContext.Database.GetDatabaseType();
+        var revertName = containerName.Value;
+        var truncatedName = PrimaryKeyNames.TableIdentifier(databaseType, revertName);
+        var recorded = await scope.DbContext.ReplayPromotions
+            .Where(promotion => promotion.RevertContainerName == revertName)
+            .Select(promotion => promotion.BackupTableName)
+            .ToListAsync();
+
+        // Recorded without a table: the replay produced nothing, or a newer replay took the name over.
+        var recordedName = recorded.Find(name => name is not null);
+        if (recordedName is null && recorded.Count > 0)
+        {
+            return ContainerPresence.Missing;
+        }
+
+        if (recorded.Count == 0 && await RevertNameReachesReadModelTable(databaseType, revertName, truncatedName))
+        {
+            return ContainerPresence.Missing;
+        }
+
+        var physicalName = recordedName ?? truncatedName;
+        return !await BelongsToAnotherReplay(scope.DbContext, physicalName, revertName)
+            && await TableExists(scope.DbContext.Database, databaseType, physicalName)
+            ? ContainerPresence.Present
+            : ContainerPresence.Missing;
+    }
+
+    /// <inheritdoc/>
     public Task RemoveForRehearsalDiscard(ReadModelContainerName containerName) => RemoveContainer(containerName, refuseReplayBackup: true);
 
     /// <inheritdoc/>

@@ -397,6 +397,18 @@ public interface ISink
     Task Remove(ReadModelContainerName containerName);
 
     /// <summary>
+    /// Get whether a read model occurrence container exists in the sink, without creating or changing anything in it.
+    /// </summary>
+    /// <param name="containerName">The <see cref="ReadModelContainerName"/> to ask about.</param>
+    /// <returns>The <see cref="ContainerPresence"/> of the container.</returns>
+    /// <remarks>
+    /// Chronicle keeps a replayed version on record only when its container exists, or when the sink can not tell. The default
+    /// implementation can not tell, so a sink written against the previous contract keeps every replay on record. A sink answers
+    /// <see cref="ContainerPresence.Present"/> only for a container that <see cref="Remove(ReadModelContainerName)"/> would remove.
+    /// </remarks>
+    Task<ContainerPresence> GetContainerPresence(ReadModelContainerName containerName) => Task.FromResult(ContainerPresence.Unknown);
+
+    /// <summary>
     /// Remove the rehearsal's container, reporting any condition that prevents deletion.
     /// </summary>
     /// <param name="containerName">The rehearsal's suffixed container name.</param>

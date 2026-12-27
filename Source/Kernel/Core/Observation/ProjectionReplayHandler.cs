@@ -94,14 +94,16 @@ public class ProjectionReplayHandler(
 
             var failedPartitions = (await pipeline.EndReplay(context)).ToArray();
             await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
+
+            // The sink promotes the rebuilt read model also when partitions failed, so the version it moved aside is recorded either way.
+            var replayManager = grainFactory.GetReadModelReplayManager(observerDetails.Key.EventStore, observerDetails.Key.Namespace, projection.ReadModel.Identifier);
+            await replayManager.Replayed(observerDetails.Key.ObserverId, context);
             if (failedPartitions.Length > 0)
             {
                 return ICanHandleReplayForObserver.Error.Unknown;
             }
 
             var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
-            var replayManager = grainFactory.GetReadModelReplayManager(observerDetails.Key.EventStore, observerDetails.Key.Namespace, projection.ReadModel.Identifier);
-            await replayManager.Replayed(observerDetails.Key.ObserverId, context);
 
             // Nothing can revert a kernel-owned read model, so the generation this replay superseded has no use.
             // Keeping it, as is done for what an application owns, leaves one more collection behind per replay.
@@ -136,6 +138,7 @@ public class ProjectionReplayHandler(
             if (callerJobId is null || (mayCloseLocalReplay && (context.ReplayJobId is null || context.ReplayJobId == callerJobId)))
             {
                 await Abandon(pipeline);
+                await RevertContainers.RecordIfPromoted(storage, grainFactory, observerDetails.Key, projection.ReadModel, context);
             }
 
             var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);

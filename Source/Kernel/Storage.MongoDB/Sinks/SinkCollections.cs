@@ -140,6 +140,10 @@ public partial class SinkCollections(
     }
 
     /// <inheritdoc/>
+    public async Task<ContainerPresence> GetContainerPresence(ReadModelContainerName collectionName) =>
+        await CollectionExists(collectionName.Value) ? ContainerPresence.Present : ContainerPresence.Missing;
+
+    /// <inheritdoc/>
     public async Task Remove(ReadModelContainerName collectionName)
     {
         SinkProvenanceNames.EnsureNotReserved(collectionName.Value);

@@ -32,13 +32,15 @@ There is no age-based setting. Chronicle counts occurrences; it does not look at
 
 A replay builds the new read model in a temporary `replay-<container>` container. When the replay completes, Chronicle promotes it to the real container and renames the previous one to a revert container. The container is a MongoDB collection or a SQL table, depending on the sink.
 
-A revert container is named `<container>-<yyyyMMddHHmmss>-<guid8>`, where the timestamp is when the replay started. Chronicle records each replay as an occurrence in the namespace: the `replayed-read-models` collection on MongoDB, or the `ReplayedReadModels` table on SQL.
+A revert container is named `<container>-<yyyyMMddHHmmss>-<guid8>`, where the timestamp is when the replay started. Chronicle records each replay that left a revert container as an occurrence in the namespace: the `replayed-read-models` collection on MongoDB, or the `ReplayedReadModels` table on SQL. A replay that also ended with failed partitions is recorded too, because the rebuilt container is promoted either way.
+
+An empty replay creates no revert container and is not recorded, and neither is a replay of a graph read model, which is rebuilt in place. When several servers take part in a replay, only the revert container that was created is recorded. A sink that cannot tell whether a container exists, such as the in-memory sink, has every completed replay recorded.
 
 When the sink is PostgreSQL, whichever store the kernel uses, identifiers are limited to 63 bytes. A longer `replay-<container>` or revert container name is stored there as a shortened prefix, `_` and a digest of the full name. Names in other sinks are not shortened. See [long container names on PostgreSQL](../rolling-deploy.md#long-container-names-on-postgresql) before upgrading or rolling back. Known limit: reading such a revert container as an occurrence returns no instances, although the table keeps them.
 
 ## Replay retention behavior
 
-Retention is counted per event store, namespace and read model. It keeps the newest `replayedVersionsToKeep` occurrences, ordered by when the replay started, and deletes the revert container of every older one, followed by its occurrence record.
+Retention is counted per event store, namespace and read model. It keeps the newest `replayedVersionsToKeep` occurrences, ordered by when the replay started, and deletes the revert container of every older one, followed by its occurrence record. Earlier versions also recorded replays that left no revert container. Those records do not count, and are removed the next time a replay starts with more than `replayedVersionsToKeep` occurrences recorded.
 
 Chronicle applies retention at the start of the next replay of that read model, before it creates the new replay context. The occurrence for a replay is recorded when that replay ends. As a result, up to `replayedVersionsToKeep` + 1 tracked revert containers exist between replays:
 
@@ -56,10 +58,8 @@ The `rollbackWindow` and `maxFollowingRetiredGenerations` settings belong to [pr
 
 These are not cleaned up automatically today:
 
-- **Revert containers without an occurrence record.** If a replay finishes with failed partitions, the new container is still promoted and the previous one is renamed, but the replay is not recorded. Nothing then knows about that revert container.
+- **Revert containers without an occurrence record.** If a server stops while it promotes a replay and another server finishes the promotion later, the previous container is renamed but not recorded. Versions of Chronicle that did not record replays ending with failed partitions left such containers too. Nothing knows about them, so check for leftovers as described below.
 - **A leftover `replay-<container>` container.** Chronicle does not report or delete it. Only the next replay of the same read model clears it, and Chronicle refuses to delete it as a revert container.
-
-An empty replay creates no revert container but still records an occurrence. That occurrence takes up a retention slot, so retention can delete the previous real revert container sooner than the count suggests.
 
 ## Checking for leftovers
 

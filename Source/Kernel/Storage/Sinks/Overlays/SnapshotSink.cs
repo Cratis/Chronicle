@@ -195,6 +195,9 @@ public class SnapshotSink(
     public Task Remove(ReadModelContainerName containerName) => inner.Remove(containerName);
 
     /// <inheritdoc/>
+    public Task<ContainerPresence> GetContainerPresence(ReadModelContainerName containerName) => inner.GetContainerPresence(containerName);
+
+    /// <inheritdoc/>
     public Task PrepareInitialRun() => inner.PrepareInitialRun();
 
     /// <inheritdoc/>

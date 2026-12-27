@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Sinks;
 using Orleans.Storage;
 
 namespace Cratis.Chronicle.ReadModels;
@@ -41,9 +42,10 @@ public class ReadModelReplayManagerStorageProvider(IStorage storage) : IGrainSto
 
         if (actualGrainState.State.RemovedOccurrences.Count > 0)
         {
-            // Resolve read model definition and sink only when there is anything to remove.
+            // Resolve read model definition and sink only when there is anything to remove. A graph is rebuilt in place and has no
+            // containers to remove, only the occurrences earlier releases recorded for it.
             var readModelDefinition = await eventStoreStorage.ReadModels.Get(key.ReadModel);
-            var sink = await namespaceStorage.Sinks.GetFor(readModelDefinition);
+            var sink = SinkConfigurationRules.IsGraph(readModelDefinition.Sink.Type) ? null : await namespaceStorage.Sinks.GetFor(readModelDefinition);
 
             // A container kept from an earlier replay can since have become the live container of this or another
             // read model. The names are read now rather than when the replay began, and compared ignoring case
@@ -54,7 +56,7 @@ public class ReadModelReplayManagerStorageProvider(IStorage storage) : IGrainSto
 
             foreach (var occurrence in actualGrainState.State.RemovedOccurrences.ToArray())
             {
-                if (!liveContainers.Contains(occurrence.RevertContainerName.Value))
+                if (sink is not null && !liveContainers.Contains(occurrence.RevertContainerName.Value))
                 {
                     await sink.Remove(occurrence.RevertContainerName);
                 }

@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -88,4 +89,11 @@ public interface ISinkCollections
     /// <param name="collectionName">The collection name.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     Task Remove(ReadModelContainerName collectionName);
+
+    /// <summary>
+    /// Get whether a collection exists.
+    /// </summary>
+    /// <param name="collectionName">The collection name.</param>
+    /// <returns>The <see cref="ContainerPresence"/> of the collection.</returns>
+    Task<ContainerPresence> GetContainerPresence(ReadModelContainerName collectionName) => Task.FromResult(ContainerPresence.Unknown);
 }

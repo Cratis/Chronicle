@@ -1535,6 +1535,9 @@ public partial class Sink(
     public Task Remove(ReadModelContainerName containerName) => collections.Remove(containerName);
 
     /// <inheritdoc/>
+    public Task<ContainerPresence> GetContainerPresence(ReadModelContainerName containerName) => collections.GetContainerPresence(containerName);
+
+    /// <inheritdoc/>
     public async Task<Option<Key>> TryFindRootKeyByChildValue(PropertyPath childPropertyPath, object childValue)
     {
         var timeMode = await CaptureMode();

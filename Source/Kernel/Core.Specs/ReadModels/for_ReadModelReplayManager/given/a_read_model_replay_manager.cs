@@ -2,7 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
 using Orleans.TestKit;
 using Orleans.TestKit.Storage;
 
@@ -16,8 +20,11 @@ public class a_read_model_replay_manager : Specification
     protected ReadModelReplayManager _manager;
     protected global::Orleans.Core.IStorage<ReadModelReplayManagerState> _stateStorage;
     protected ReadModelOccurrence[] _seeded = [];
+    protected ISinks _sinks;
+    protected ISink _sink;
 
     protected virtual IEnumerable<ReadModelOccurrence> OccurrencesToSeed => [];
+    protected virtual SinkTypeId SinkType => WellKnownSinkTypes.MongoDB;
 
     protected static ReadModelOccurrence OccurrenceStartedAt(int daysAfterFirst) => new(
         "some-observer",
@@ -32,8 +39,36 @@ public class a_read_model_replay_manager : Specification
         $"totals-revert-{daysAfterFirst}",
         _firstStarted.AddDays(daysAfterFirst));
 
+    protected void ContainerIs(int daysAfterFirst, ContainerPresence presence) =>
+        _sink.GetContainerPresence($"totals-revert-{daysAfterFirst}").Returns(presence);
+
     async Task Establish()
     {
+        var readModel = new ReadModelDefinition(
+            "totals",
+            "totals",
+            "Totals",
+            ReadModelOwner.None,
+            ReadModelSource.Code,
+            ReadModelObserverType.Projection,
+            "some-observer",
+            new SinkDefinition(SinkConfigurationId.None, SinkType),
+            new Dictionary<ReadModelGeneration, JsonSchema> { { ReadModelGeneration.First, new JsonSchema() } },
+            []);
+        var storage = Substitute.For<IStorage>();
+        var eventStoreStorage = Substitute.For<IEventStoreStorage>();
+        var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
+        var readModels = Substitute.For<IReadModelDefinitionsStorage>();
+        _sinks = Substitute.For<ISinks>();
+        _sink = Substitute.For<ISink>();
+        storage.GetEventStore("some-event-store").Returns(eventStoreStorage);
+        eventStoreStorage.GetNamespace("default").Returns(namespaceStorage);
+        eventStoreStorage.ReadModels.Returns(readModels);
+        namespaceStorage.Sinks.Returns(_sinks);
+        readModels.Get("totals").Returns(readModel);
+        _sinks.GetWithoutProvisioning(readModel).Returns(_sink);
+        _silo.AddService(storage);
+
         _seeded = OccurrencesToSeed.ToArray();
         _stateStorage = _silo.StorageManager.GetStorage<ReadModelReplayManagerState>(typeof(ReadModelReplayManager).FullName!);
         _stateStorage.State = new ReadModelReplayManagerState { Occurrences = _seeded.ToList() };

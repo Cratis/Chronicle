@@ -18,5 +18,6 @@ public class and_the_final_flush_leaves_failed_partitions : given.a_reducer_repl
 
     [Fact] void should_report_a_failure() => ErrorOf(_result).ShouldEqual(ICanHandleReplayForObserver.Error.Unknown);
     [Fact] void should_record_the_failed_partition() => _observer.Received(1).PartitionFailed(Arg.Any<Key>(), EventSequenceNumber.First, Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), Arg.Any<Concepts.Observation.FailureKind>());
-    [Fact] void should_not_mark_the_read_model_as_replayed() => _replayManager.DidNotReceiveWithAnyArgs().Replayed(default!, default!);
+    [Fact] void should_record_the_version_moved_aside() => _replayManager.Received(1).Replayed(_observerDetails.Key.ObserverId, _replayContext);
+    [Fact] void should_not_evict_the_replay_context() => _replayContexts.DidNotReceiveWithAnyArgs().Evict(default!);
 }
