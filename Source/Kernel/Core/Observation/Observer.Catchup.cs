@@ -44,6 +44,11 @@ public partial class Observer
     /// The partitions the latest observer-wide catch-up leaves out: those that had failed when it was stamped, and those its reader was told to skip.
     /// </summary>
     HashSet<Key> _leftOutOfCatchUp = [];
+
+    /// <summary>
+    /// The last event of the sequence when the observer-wide catch-up being prepared was stamped; null until then.
+    /// </summary>
+    EventSequenceNumber? _preparingCatchUpTail;
     bool _preparingCatchUpHandedOver;
     JobId _registeredCatchUpJob = JobId.NotSet;
     int _catchUpRegistrationVersion;
@@ -262,6 +267,7 @@ public partial class Observer
         _isPreparingCatchup = true;
         _catchUpPreparations++;
         _preparingCatchUpFrom = null;
+        _preparingCatchUpTail = null;
         _preparingCatchUpHandedOver = false;
         InvalidateLagGauge();
         using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
@@ -487,9 +493,10 @@ public partial class Observer
 
         // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. Only a catch-up whose every step
         // completed reports a scanned position; otherwise a step may have stopped before events that another step passed.
-        if (_preparingCatchUpFrom is { } roundFrom && lastScannedEventSequenceNumber.IsActualValue)
+        if (_preparingCatchUpFrom is { } roundFrom && lastScannedEventSequenceNumber.IsActualValue &&
+            CoveredThrough(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber)) is { IsActualValue: true } through)
         {
-            _lastCatchUpCoverage = new(roundFrom, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber), _leftOutOfCatchUp);
+            _lastCatchUpCoverage = new(roundFrom, through, _leftOutOfCatchUp);
             SettleDiscardNotices(_lastCatchUpCoverage);
         }
 
@@ -603,7 +610,33 @@ public partial class Observer
     bool CatchUpMadeProgress(EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber) =>
         (lastHandledEventSequenceNumber.IsActualValue &&
             (!State.LastHandledEventSequenceNumber.IsActualValue || lastHandledEventSequenceNumber > State.LastHandledEventSequenceNumber)) ||
-        HasScannedUpToNext(lastScannedEventSequenceNumber);
+        HasScannedUpToNext(lastScannedEventSequenceNumber) ||
+        HasScannedFromStart(lastScannedEventSequenceNumber);
+
+    /// <summary>
+    /// Gets whether the round read anything from where it started. Live delivery to other partitions may have moved the observer past it meanwhile.
+    /// </summary>
+    /// <param name="lastScannedEventSequenceNumber">The last scanned event sequence number the concluded job reports.</param>
+    /// <returns>True if it did.</returns>
+    bool HasScannedFromStart(EventSequenceNumber lastScannedEventSequenceNumber) =>
+        lastScannedEventSequenceNumber.IsActualValue && _preparingCatchUpFrom is { IsActualValue: true } from && lastScannedEventSequenceNumber >= from;
+
+    /// <summary>
+    /// Gets the last event a concluded round is known to have read for every partition.
+    /// </summary>
+    /// <param name="furthest">The furthest position the round reports.</param>
+    /// <returns>The last event; unavailable when that is not known.</returns>
+    /// <remarks>
+    /// A walk reads in sequence order. Otherwise the position is the furthest of steps that each read their own partition, and says
+    /// nothing about the others when the job was prepared without a common end, by an older server. Whatever was in the sequence
+    /// before the job started was there for every step (#7339).
+    /// </remarks>
+    EventSequenceNumber CoveredThrough(EventSequenceNumber furthest)
+    {
+        if (_walkingEveryPartition || !furthest.IsActualValue) return furthest;
+        if (_preparingCatchUpTail is not { IsActualValue: true } tail) return EventSequenceNumber.Unavailable;
+        return furthest < tail ? furthest : tail;
+    }
 
     bool HasScannedUpToNext(EventSequenceNumber lastScannedEventSequenceNumber) =>
         lastScannedEventSequenceNumber.IsActualValue &&
@@ -841,6 +874,7 @@ public partial class Observer
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
                 _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 _leftOutOfCatchUp = [.. Failures.Partitions.Select(_ => _.Partition)];
+                _preparingCatchUpTail = await _eventSequence.GetTailSequenceNumber();
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };

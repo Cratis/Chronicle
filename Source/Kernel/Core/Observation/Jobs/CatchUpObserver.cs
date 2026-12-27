@@ -171,11 +171,17 @@ public class CatchUpObserver(
         if (walkingEveryPartition)
         {
             await RegisterScope(new([], true), preparingSteps: true);
-            return CreateStepsFor(request, [], true);
+            return CreateStepsFor(request, [], true, EventSequenceNumber.Max);
         }
 
+        // The steps finish at different times, and the furthest position any of them reached moves the observer. They all end at the
+        // same event, read before the event sources are listed, so that position never passes an event no step read (#7339).
+        var end = await storage.GetEventStore(JobKey.Scope).GetNamespace(JobKey.Namespace).GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber();
         var (keysToCatchUp, keysEnumerated, failedKeysSkipped, readerScope) = await KeysToCatchUp(observer, request);
-        var steps = CreateStepsFor(request, keysToCatchUp, false);
+
+        // A step may not end before it starts. Events appended after the end are left to the next catch-up.
+        if (!end.IsActualValue || end < request.FromEventSequenceNumber) keysToCatchUp = [];
+        var steps = CreateStepsFor(request, keysToCatchUp, false, end);
         if (steps.Count == 0)
         {
             // The job logs its own "no job steps to start" with no observer in its scope, so say which observer it was.
@@ -249,7 +255,7 @@ public class CatchUpObserver(
         return (keysToCatchUp, keysEnumerated, failedKeysSkipped, readerScope);
     }
 
-    ImmutableList<JobStepDetails> CreateStepsFor(CatchUpObserverRequest request, IEnumerable<Key> keys, bool catchesUpInOneSweep)
+    ImmutableList<JobStepDetails> CreateStepsFor(CatchUpObserverRequest request, IEnumerable<Key> keys, bool catchesUpInOneSweep, EventSequenceNumber partitionEnd)
     {
         // An observer that takes pages spanning partitions is caught up in one walk, like a projection, so its pages are filled.
         // So is one served by a single activation for the whole observer: a step for each of its event sources would do the same work
@@ -280,7 +286,7 @@ public class CatchUpObserver(
                     request.ObserverType,
                     key,
                     request.FromEventSequenceNumber,
-                    EventSequenceNumber.Max,
+                    partitionEnd,
                     EventObservationState.None,
                     request.EventTypes)
                 {
