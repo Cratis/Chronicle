@@ -121,7 +121,7 @@ public class all_dependencies : Specification
         _service = CreateService(Substitute.For<IReadModelSinkProvenance>());
     }
 
-    private protected ReadModels CreateService(IReadModelSinkProvenance provenance, IClusterReleases clusterReleases = null) => new(
+    private protected ReadModels CreateService(IReadModelSinkProvenance provenance, IClusterReleases? clusterReleases = null) => new(
         _grainFactory,
         _storage,
         _readBindings,
