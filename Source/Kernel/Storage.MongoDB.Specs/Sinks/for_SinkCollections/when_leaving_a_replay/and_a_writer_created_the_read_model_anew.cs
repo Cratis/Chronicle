@@ -18,6 +18,7 @@ public class and_a_writer_created_the_read_model_anew(MongoDBFixture fixture) : 
     const string RevertName = "things-revert";
 
     Exception? _error;
+    Exception? _whileANewReplayRuns;
     Exception? _afterANewReplay;
     string? _reverted;
     bool _interrupted;
@@ -26,7 +27,8 @@ public class and_a_writer_created_the_read_model_anew(MongoDBFixture fixture) : 
 
     [Fact] public void should_refuse() => _error.ShouldBeOfExactType<SinkCollectionOperationRefused>();
     [Fact] public void should_keep_the_earlier_read_model() => _reverted.ShouldEqual("before");
-    [Fact] public void should_allow_leaving_a_new_replay() => _afterANewReplay.ShouldBeNull();
+    [Fact] public void should_refuse_while_a_new_replay_is_not_promoted() => _whileANewReplayRuns.ShouldBeOfExactType<SinkCollectionOperationRefused>();
+    [Fact] public void should_allow_leaving_after_a_new_replay_is_promoted() => _afterANewReplay.ShouldBeNull();
 
     protected override IMongoClient CreateClient(string connectionString)
     {
@@ -58,7 +60,11 @@ public class and_a_writer_created_the_read_model_anew(MongoDBFixture fixture) : 
         _error = await Catch.Exception(FirstSilo.EnsureReadModelIsInPlace);
         _reverted = await VersionIn(RevertName);
 
+        // Beginning a new replay does not make the writer's collection complete; promoting it does.
         await FirstSilo.BeginReplay(ContextRevertingTo("things-revert-again"));
+        _whileANewReplayRuns = await Catch.Exception(FirstSilo.EnsureReadModelIsInPlace);
+        await Write(FirstSilo, "replayed-again");
+        await FirstSilo.EndReplay(ContextRevertingTo("things-revert-again"));
         _afterANewReplay = await Catch.Exception(FirstSilo.EnsureReadModelIsInPlace);
     }
 }
