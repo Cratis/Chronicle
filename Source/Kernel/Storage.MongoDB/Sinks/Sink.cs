@@ -2420,7 +2420,7 @@ public partial class Sink(
         {
             // Operations of an event that was refused before were never sent, and their failure is recorded already.
             int[] sent = [.. batch.Metadata.Keys.Order().Where(index => !IsRefused(batch, index))];
-            var failures = sent.Select(index => batch.Metadata[index]).Where(metadata => owner is null || metadata.Event is null || metadata.Event.Owner == owner)
+            var failures = sent.Select(index => batch.Metadata[index])
                 .GroupBy(metadata => (Owner: metadata.Event?.Owner, metadata.EventSourceId))
                 .Select(partition => new FailedPartition(partition.Key.EventSourceId, partition.MinBy(metadata => metadata.RetryStart.Value).RetryStart)
                 {
