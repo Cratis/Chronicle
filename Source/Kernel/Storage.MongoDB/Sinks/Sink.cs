@@ -500,14 +500,14 @@ public partial class Sink(
         }
 
         var partition = PartitionFor(key, changeset);
-        var drain = await DrainBulk(partition);
+        var drain = await DrainBulk();
         var drainedBatches = new HashSet<BulkBatch>(drain.Batches);
         var ownFailures = drain.Batches.SelectMany(batch => batch.FailuresOf(partition)).ToArray();
         if (ownFailures.Length > 0)
         {
             // The observer replays a failed partition from its earliest failed event, so this event comes again.
             // Writing it now would apply it twice.
-            var otherFailures = TakeBulkFailures(drainedBatches, partition).Where(failure => failure.EventSourceId != partition);
+            var otherFailures = TakeBulkFailures(drainedBatches).Where(failure => failure.EventSourceId != partition);
             return SinkWriteResult.Applied([.. otherFailures, FailureOfSkippedWrite(ownFailures, changeset, eventSequenceNumber)]);
         }
 
@@ -632,6 +632,10 @@ public partial class Sink(
     /// Gets the failure to report for a write that was skipped because its partition has failed. It is reported even when
     /// the same failure has been handed out already: a writer that is told nothing takes the skipped write for written.
     /// </summary>
+    /// <remarks>
+    /// The observer counts a failure that is reported twice as two attempts. The partition then waits one step longer for its
+    /// retry and reaches its retry limit one attempt earlier, which is better than losing the failure.
+    /// </remarks>
     /// <param name="failures">The failures of the partition.</param>
     /// <param name="changeset">The changeset that was not written.</param>
     /// <param name="eventSequenceNumber">The sequence number of the event being handled.</param>
@@ -1259,7 +1263,7 @@ public partial class Sink(
     {
         try
         {
-            var drain = await DrainBulk(cancellationToken: cancellationToken);
+            var drain = await DrainBulk(cancellationToken);
 
             // A final flush whose outcome is unknown reports every partition it held. Only a replay throws instead,
             // because it abandons the rebuilt collection those partitions would have been recorded against.
@@ -1269,7 +1273,7 @@ public partial class Sink(
                 if (error is not null) ExceptionDispatchInfo.Throw(error);
             }
 
-            return TakeBulkFailures(drain.Batches, includeAwaited: true, logErrors: isShutdown);
+            return TakeBulkFailures(drain.Batches, logErrors: isShutdown);
         }
         catch when (throwOnFinalFlushError)
         {
@@ -2166,7 +2170,7 @@ public partial class Sink(
         return batch;
     }
 
-    async Task<BulkDrain> DrainBulk(Key? awaitedBy = null, CancellationToken cancellationToken = default)
+    async Task<BulkDrain> DrainBulk(CancellationToken cancellationToken = default)
     {
         BulkBatch? queued;
         BulkBatch[] pending;
@@ -2174,10 +2178,6 @@ public partial class Sink(
         {
             queued = TakeBulkBatch();
             pending = _unreportedBulkOutcomes.Keys.Concat(_inFlight).Distinct().ToArray();
-            if (awaitedBy is not null)
-            {
-                foreach (var batch in pending) batch.AwaitedBy.Add(awaitedBy);
-            }
         }
 
         if (queued is not null)
@@ -2289,15 +2289,12 @@ public partial class Sink(
     /// Takes the failures of batches, so each is handed out once.
     /// </summary>
     /// <remarks>
-    /// A writer waiting for a batch skips its write when its own partition failed there, and has to report that itself. Its
-    /// failure is left for it, as the observer counts a failure that is reported twice as two attempts.
+    /// Whoever takes them reports all of them, whether or not another writer still waits for the same batch.
     /// </remarks>
     /// <param name="batches">The batches to take the failures of.</param>
-    /// <param name="writer">The partition of the writer taking them, when it waited for the batches.</param>
-    /// <param name="includeAwaited">Whether to also take failures another writer is waiting for.</param>
     /// <param name="logErrors">Whether to log batches with an unknown outcome.</param>
     /// <returns>The failures.</returns>
-    List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, Key? writer = null, bool includeAwaited = false, bool logErrors = false)
+    List<FailedPartition> TakeBulkFailures(IEnumerable<BulkBatch> batches, bool logErrors = false)
     {
         var failures = new List<FailedPartition>();
         lock (_bulkLock)
@@ -2306,12 +2303,6 @@ public partial class Sink(
             {
                 if (_unreportedBulkOutcomes.Remove(batch, out var outcome))
                 {
-                    var left = includeAwaited ? [] : outcome.Failures.Where(failure => failure.EventSourceId != writer && batch.AwaitedBy.Contains(failure.EventSourceId)).ToArray();
-                    if (left.Length > 0)
-                    {
-                        _unreportedBulkOutcomes.Add(batch, outcome with { Failures = left });
-                    }
-
                     // An unclaimed exception becomes failures for its affected keys. Its owner may
                     // instead claim and throw it, but never both: each entry is handed out once.
                     if (logErrors && outcome.Error is not null)
@@ -2319,7 +2310,7 @@ public partial class Sink(
                         logger.ShutdownBulkWriteOutcomeUnknown(Collection.CollectionNamespace.CollectionName, readModel.Identifier, outcome.Error.GetType().Name, outcome.Failures.Length);
                     }
 
-                    failures.AddRange(outcome.Failures.Except(left));
+                    failures.AddRange(outcome.Failures);
                 }
             }
         }
@@ -2828,11 +2819,6 @@ public partial class Sink(
         public Dictionary<Key, (EventSequenceNumber SequenceNumber, string Reason, bool OutcomeUnknown)> FailedPartitions { get; } = [];
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public BulkOutcome? Outcome { get; set; }
-
-        /// <summary>
-        /// Gets the partitions with a writer that waits for the batch before writing. Guarded by the bulk lock.
-        /// </summary>
-        public HashSet<Key> AwaitedBy { get; } = [];
 
         public IEnumerable<FailedPartition> FailuresOf(Key partition) => Outcome?.Failures.Where(failure => failure.EventSourceId == partition) ?? [];
     }
