@@ -92,11 +92,15 @@ public class FailedPartitions
     /// <param name="kind">What kind of thing went wrong on the attempt.</param>
     /// <param name="coversRetryStart">Whether the run that failed covered the current retry start.</param>
     /// <param name="observerType">The <see cref="ObserverType"/> of the observer that failed.</param>
+    /// <param name="isRefusalOnly">Whether delivery was refused solely because another partition failed.</param>
     /// <returns>A <see cref="FailedPartition"/> instance.</returns>
     /// <remarks>
     /// An attempt that fails at a later event than the previous attempt did made progress, and starts a new retry
     /// budget (see <see cref="FailedPartition.AttemptsInCurrentBudget"/>). Only a partition that keeps failing at the
-    /// same place spends its budget and is eventually quarantined.
+    /// same place spends its budget and is eventually quarantined. A refusal alone proves no progress unless the
+    /// delivery covered and advanced the retry start. Its budget count is offset by excluding the oldest attempt,
+    /// which may be trimmed even if it was a real failure. Only webhooks read the first counted attempt to measure
+    /// elapsed retry time, and webhook attempts are never marked as refusal-only.
     /// </remarks>
     public FailedPartition RegisterAttempt(
         Key partition,
@@ -105,7 +109,8 @@ public class FailedPartitions
         string stackTrace,
         FailureKind kind = FailureKind.Unknown,
         bool coversRetryStart = false,
-        ObserverType observerType = ObserverType.Unknown)
+        ObserverType observerType = ObserverType.Unknown,
+        bool isRefusalOnly = false)
     {
         if (!TryGet(partition, out var failure))
         {
@@ -121,7 +126,7 @@ public class FailedPartitions
         var retryFrom = sequenceNumber.IsActualValue && (coversRetryStart || !oldStart.IsActualValue || sequenceNumber < oldStart)
             ? sequenceNumber
             : oldStart;
-        if (AdvancedSincePreviousAttempt(failure, sequenceNumber) ||
+        if ((!isRefusalOnly && AdvancedSincePreviousAttempt(failure, sequenceNumber)) ||
             (coversRetryStart && oldStart.IsActualValue && retryFrom > oldStart))
         {
             // The partition moved forward since the last attempt, so it is not stuck: the attempt starts a new retry
@@ -137,6 +142,8 @@ public class FailedPartitions
             StackTrace = stackTrace,
             Kind = kind
         });
+
+        if (isRefusalOnly) failure.AttemptsBeforeBudgetReset++;
 
         failure.RetryStart = new(retryFrom, Guid.NewGuid());
         return failure;
@@ -321,7 +328,7 @@ public class FailedPartitions
     /// <param name="LastAttempt">The last attempt.</param>
     /// <param name="IsResolved">Whether it is resolved.</param>
     /// <param name="IsQuarantined">Whether it is quarantined.</param>
-    /// <param name="AttemptsBeforeBudgetReset">The attempts before the retry budget was reset.</param>
+    /// <param name="AttemptsBeforeBudgetReset">The number of oldest attempts excluded from the retry budget count.</param>
     /// <param name="RecoveryCursor">The recovery cursor.</param>
     /// <param name="RecoveryOwner">The recovery owner.</param>
     /// <param name="Hold">The hold.</param>

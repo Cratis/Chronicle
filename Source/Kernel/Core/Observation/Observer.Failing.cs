@@ -432,9 +432,18 @@ public partial class Observer
                 coversRetryStart = CoversRetryStart(partition, context, previousFailure);
             }
             ForgetPartitionProgress(partition);
-            var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind, coversRetryStart, Definition.Type);
+            var webhook = IsWebhookSubscription;
+            var failure = failures.State.RegisterAttempt(
+                partition,
+                sequenceNumber,
+                exceptionMessages,
+                exceptionStackTrace,
+                kind,
+                coversRetryStart,
+                Definition.Type,
+                isRefusalOnly: context.IsRefusalOnly && !webhook);
 
-            // The current retry has now reached the handler. Its first real failure replaces the client wait.
+            // Delivery is no longer waiting for a client.
             if (failure.Deferral?.Reason == PartitionDeferralReason.WaitingForClient) failure.Deferral = null;
 
             // The epoch is an identity tag: a failure from a non-replay delivery never clears it.
@@ -463,7 +472,6 @@ public partial class Observer
             }
 
             _metrics?.LegacyPartitionRetryAttempt();
-            var webhook = typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType);
             if (webhook) SetWebhookFailureMetadata(failure, context.Policy);
             if (webhook && context.Policy == WebhookDeliveryFailurePolicy.ParkPartition && context.WebhookGone is { } gone)
             {
@@ -1008,7 +1016,8 @@ public partial class Observer
     /// <param name="config">The <see cref="Observers"/> configuration holding the thresholds.</param>
     /// <returns>True when the observer should be quarantined, false if not.</returns>
     /// <remarks>
-    /// For non-webhook observers, a partition whose last attempt timed out does not count toward either threshold. Quarantining stops retries
+    /// For non-webhook observers, a partition counts toward either threshold only with a spent attempt and a latest
+    /// attempt that did not time out. Quarantining stops retries
     /// and needs an operator to undo, which is the right answer for an observer that is wrong and the wrong answer
     /// for one that is only waiting on a congested kernel - the congestion is transient and takes the retries with it
     /// when it clears. Counting timeouts would let a busy period take healthy projections out of service, and the
@@ -1017,7 +1026,7 @@ public partial class Observer
     bool ShouldQuarantineObserver(Observers config)
     {
         var webhook = typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType);
-        var failedPartitionCount = Failures.Partitions.Count(_ => webhook ? _.IsQuarantined : _.Attempts.Any() && _.LastAttempt.Kind != FailureKind.Timeout);
+        var failedPartitionCount = Failures.Partitions.Count(_ => webhook ? _.IsQuarantined : _.AttemptsInCurrentBudget > 0 && _.LastAttempt.Kind != FailureKind.Timeout);
         if (config.QuarantineOnFailedPartitionCount > 0 && failedPartitionCount >= config.QuarantineOnFailedPartitionCount)
         {
             logger.ObserverFailedPartitionCountThresholdReached(failedPartitionCount, config.QuarantineOnFailedPartitionCount);

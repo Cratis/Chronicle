@@ -15,11 +15,9 @@ namespace Cratis.Chronicle.Concepts.Observation;
 public class FailedPartition
 {
     /// <summary>
-    /// The maximum number of historical attempts - those made before the most recent retry budget reset, at index
-    /// less than <see cref="AttemptsBeforeBudgetReset"/> - retained in <see cref="Attempts"/>. A partition that keeps
-    /// resetting its budget discards its oldest historical attempts instead of growing its document without bound.
-    /// Attempts counted against the current budget are never trimmed, so <see cref="AttemptsInCurrentBudget"/> and
-    /// the attempt the current budget started from are unaffected.
+    /// The maximum number of attempts excluded from the budget count, at indices less than
+    /// <see cref="AttemptsBeforeBudgetReset"/>, retained in <see cref="Attempts"/>. Older excluded attempts are
+    /// discarded without changing <see cref="AttemptsInCurrentBudget"/> or the first counted attempt.
     /// </summary>
     public const int MaxRetainedHistoricalAttempts = 50;
 
@@ -93,8 +91,8 @@ public class FailedPartition
     public bool IsQuarantined { get; set; }
 
     /// <summary>
-    /// Gets or sets how many of <see cref="Attempts"/> were made before the retry budget was last reset.
-    /// Clearing the quarantine of a partition starts a new retry budget without discarding the attempt history.
+    /// Gets or sets how many of the oldest <see cref="Attempts"/> are excluded from the retry budget count,
+    /// including attempts preceding a budget reset and the offset for refusal-only attempts.
     /// </summary>
     [Id(8)]
     public int AttemptsBeforeBudgetReset { get; set; }
@@ -152,8 +150,8 @@ public class FailedPartition
         : new(EffectiveRetryStart, FailedPartitionRecoveryMode.Live, null);
 
     /// <summary>
-    /// Gets the number of attempts counted against the current retry budget, which is the attempts made since the
-    /// budget was last reset.
+    /// Gets the number of attempts counted against the current retry budget, excluding attempts before the last
+    /// budget reset and refusal-only attempts.
     /// </summary>
     public int AttemptsInCurrentBudget => Math.Max(0, _attempts.Count - AttemptsBeforeBudgetReset);
 

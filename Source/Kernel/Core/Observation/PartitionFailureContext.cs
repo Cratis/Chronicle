@@ -35,4 +35,8 @@ public readonly record struct PartitionFailureContext(
     /// <summary>Gets the job that replayed the partition, if the report came from a replay rather than a retry.</summary>
     [Id(6)]
     public JobId? ReplayJobId { get; init; }
+
+    /// <summary>Gets a value indicating whether delivery was refused solely because another partition failed.</summary>
+    [Id(7)]
+    public bool IsRefusalOnly { get; init; }
 }
