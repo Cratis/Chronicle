@@ -14,7 +14,7 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
     const int SiloCount = 3;
     const int RoundCount = 6;
 
-    readonly SqlCluster _cluster = new(postgres);
+    readonly SqlCluster _cluster = new(postgres, stablePorts: true);
     readonly ChronicleClient[] _clients = new ChronicleClient[SiloCount];
     readonly string _storeName = $"ns-recreate-{Guid.NewGuid():N}"[..25];
     readonly List<NamespaceRecreationRound> _rounds = [];
@@ -26,7 +26,7 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
         for (var silo = 0; silo < SiloCount; silo++)
         {
             var options = new ChronicleOptions(_cluster.ConnectionStringFor(silo)) { ConnectTimeout = 30 };
-            options.ExplicitArtifacts.RegisterEventType<ClusterEventAppended>();
+            options.ExplicitArtifacts.RegisterEventType<NamespaceProtectedValueAppended>();
             _clients[silo] = new(options);
         }
     }
@@ -76,14 +76,14 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
         {
             var reads = string.Join("; ", round.EventsSeenBySilo.Select(read => $"silo {read.Key}: [{string.Join(", ", read.Value)}]"));
             return $"Round {round.Round}, removed through silo {round.RemovedThrough}, recreated through silo {round.RecreatedThrough}: " +
-                $"{round.Failure ?? "no exception"}; started empty: {round.StartedEmpty}; expected event: {round.RecreatedEventId}; reads: {reads}";
+                $"{round.Failure ?? "no exception"}; started empty: {round.StartedEmpty}; expected value: {round.RecreatedValue}; reads: {reads}";
         }).ToArray();
         Assert.True(failures.Length == 0, string.Join(Environment.NewLine, failures));
     }
 
     static bool Failed(NamespaceRecreationRound round) =>
         round.Failure is not null || !round.StartedEmpty || round.EventsSeenBySilo.Count != SiloCount ||
-        round.EventsSeenBySilo.Values.Any(events => !events.SequenceEqual([(EventSequenceNumber.First.Value, round.RecreatedEventId)]));
+        round.EventsSeenBySilo.Values.Any(events => !events.SequenceEqual([(EventSequenceNumber.First.Value, round.RecreatedValue)]));
 
     static string DescribeFailure(Exception exception)
     {
@@ -96,9 +96,9 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
         return string.Join(" -> ", messages);
     }
 
-    static async Task Append(IEventStore store, Guid id)
+    static async Task Append(IEventStore store, string value)
     {
-        var result = await store.EventLog.Append("source", new ClusterEventAppended(id));
+        var result = await store.EventLog.Append("source", new NamespaceProtectedValueAppended(value));
         Assert.True(result.IsSuccess, $"Append failed: {string.Join("; ", result.Errors.Select(error => error.Value))}");
     }
 
@@ -121,15 +121,17 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
                 await store.EventTypes.Register();
             }
 
-            await Append(store, Guid.NewGuid());
-            await store.EventLog.GetTailSequenceNumber();
+            var original = Guid.NewGuid().ToString("N");
+            await Append(store, original);
+            var events = await store.EventLog.GetFromSequenceNumber(EventSequenceNumber.First);
+            ((NamespaceProtectedValueAppended)events.Last().Content).Value.ShouldEqual(original);
         }
 
         await stores[remover].RemoveNamespace(name);
 
-        var eventId = Guid.NewGuid();
+        var value = Guid.NewGuid().ToString("N");
         var startedEmpty = false;
-        var eventsBySilo = new Dictionary<int, IReadOnlyList<(ulong SequenceNumber, Guid Id)>>();
+        var eventsBySilo = new Dictionary<int, IReadOnlyList<(ulong SequenceNumber, string Value)>>();
         var step = $"first tail read on silo {probe}";
         string? failure = null;
         try
@@ -137,13 +139,20 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
             // Do not let another silo recreate the database before the probe tests its local cache.
             startedEmpty = (await stores[probe].EventLog.GetTailSequenceNumber()).IsUnavailable;
             step = $"append on silo {probe}";
-            await Append(stores[probe], eventId);
+            await Append(stores[probe], value);
+
+            if (round == RoundCount - 1)
+            {
+                // The peer that served the original value must be able to read the replacement with no cached key.
+                step = $"restart silo {remover} before reading the replacement";
+                await RestartReader(remover);
+            }
 
             for (var silo = 0; silo < SiloCount; silo++)
             {
                 step = $"event read on silo {silo}";
                 var events = await stores[silo].EventLog.GetFromSequenceNumber(EventSequenceNumber.First);
-                eventsBySilo[silo] = events.Select(@event => (@event.Context.SequenceNumber.Value, ((ClusterEventAppended)@event.Content).Id)).ToArray();
+                eventsBySilo[silo] = events.Select(@event => (@event.Context.SequenceNumber.Value, ((NamespaceProtectedValueAppended)@event.Content).Value)).ToArray();
             }
         }
         catch (Exception exception)
@@ -151,6 +160,17 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
             failure = $"{step}: {DescribeFailure(exception)}";
         }
 
-        return new(round, remover, probe, failure, startedEmpty, eventId, eventsBySilo);
+        return new(round, remover, probe, failure, startedEmpty, value, eventsBySilo);
+    }
+
+    async Task RestartReader(int silo)
+    {
+        var membership = await _cluster.WaitForMembership(entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == SiloCount, TimeSpan.FromSeconds(10));
+        var before = membership.Single(entry => entry.Address == _cluster.Nodes[silo].IpAddress && entry.Status == (int)SiloStatus.Active);
+        await _cluster.Replace(silo, SqlCluster.CurrentImage);
+        await _cluster.WaitForMembership(
+            entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == SiloCount &&
+                entries.Any(entry => entry.Address == before.Address && entry.Generation == before.Generation && entry.Status == (int)SiloStatus.Dead),
+            TimeSpan.FromSeconds(90));
     }
 }

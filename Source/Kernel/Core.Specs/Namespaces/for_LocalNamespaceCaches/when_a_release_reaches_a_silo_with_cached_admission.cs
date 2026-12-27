@@ -4,6 +4,8 @@
 using System.Net;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Compliance;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Namespaces.for_LocalNamespaceCaches;
 
@@ -24,7 +26,7 @@ public class when_a_release_reaches_a_silo_with_cached_admission : Specification
         var localSilo = Substitute.For<ILocalSiloDetails>();
         localSilo.SiloAddress.Returns(_address);
         _admission = Substitute.For<INamespaceStateAdmission>();
-        _caches = new LocalNamespaceCaches(Substitute.For<IStorage>(), incarnations, NamespaceCasingContext.Create(), localSilo, _admission);
+        _caches = new LocalNamespaceCaches(Substitute.For<IStorage>(), incarnations, NamespaceCasingContext.Create(), localSilo, _admission, Substitute.For<IEncryptionKeyStorage>(), NullLogger<LocalNamespaceCaches>.Instance);
     }
 
     async Task Because() => _acknowledged = await _caches.Forget(_address, _store, _name);

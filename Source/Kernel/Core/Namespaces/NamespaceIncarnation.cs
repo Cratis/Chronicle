@@ -22,6 +22,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="client">The cluster client for namespace notifications.</param>
 /// <param name="logger">The recovery diagnostic logger.</param>
 /// <param name="abandonedEffects">The silo's tracker for unfinished non-reissuable effects.</param>
+/// <param name="cacheRelease">The bounded cluster-wide namespace cache release.</param>
 /// <param name="clock">The optional kernel clock.</param>
 /// <param name="options">The deployment configuration.</param>
 [GrainType(GrainTypeName)]
@@ -32,6 +33,7 @@ public sealed class NamespaceIncarnation(
     IClusterClient client,
     ILogger<NamespaceIncarnation> logger,
     NamespaceRemovalAbandonedEffects abandonedEffects,
+    INamespaceCacheRelease cacheRelease,
     TimeProvider? clock = null,
     IOptions<ChronicleOptions>? options = null) : Grain, INamespaceIncarnation, IRemindable, INamespaceIncarnationEffects
 {
@@ -218,6 +220,13 @@ public sealed class NamespaceIncarnation(
 
     /// <inheritdoc/>
     Task INamespaceIncarnationEffects.ReleaseReconciledDrop(NamespaceLifecycle state) => _store.ForgetNamespace(state.Namespace);
+
+    /// <inheritdoc/>
+    Task INamespaceIncarnationEffects.ForgetPredecessor(NamespaceLifecycle state)
+    {
+        _ = cacheRelease;
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc/>
     Task INamespaceIncarnationEffects.ReleaseReconciledListing(NamespaceLifecycle state) => steps.ReleaseReconciledListing(_eventStore, state);

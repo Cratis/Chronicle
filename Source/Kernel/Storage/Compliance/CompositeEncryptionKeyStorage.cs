@@ -44,7 +44,7 @@ namespace Cratis.Chronicle.Storage.Compliance;
 /// moves back.
 /// </para>
 /// </remarks>
-public class CompositeEncryptionKeyStorage : IEncryptionKeyStorage, IEvictEncryptionKeyCache
+public class CompositeEncryptionKeyStorage : IEncryptionKeyStorage, IEvictEncryptionKeyCache, IEvictNamespaceEncryptionKeys
 {
     readonly ILogger<CompositeEncryptionKeyStorage> _logger;
     readonly IEncryptionKeyStorage[] _inner;
@@ -424,6 +424,11 @@ public class CompositeEncryptionKeyStorage : IEncryptionKeyStorage, IEvictEncryp
     /// </remarks>
     public Task<EncryptionKey> GetOrAddInternalSecretFor(EventStoreName eventStore, InternalSecretPurpose purpose, EncryptionKey candidate) =>
         _inner[0].GetOrAddInternalSecretFor(eventStore, purpose, candidate);
+
+    /// <inheritdoc/>
+    public void EvictNamespaceFromCache(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace)
+    {
+    }
 
     /// <inheritdoc/>
     public void EvictFromCache(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)

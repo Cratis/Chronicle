@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Integration.SqlClustering;
 /// <param name="RecreatedThrough">The silo that received the first request after removal.</param>
 /// <param name="Failure">The failure and its context, if any.</param>
 /// <param name="StartedEmpty">Whether the first read after removal saw an empty log.</param>
-/// <param name="RecreatedEventId">The ID of the event appended after removal.</param>
+/// <param name="RecreatedValue">The protected value appended after removal.</param>
 /// <param name="EventsSeenBySilo">The events that each silo read after recreation.</param>
 public record NamespaceRecreationRound(
     int Round,
@@ -19,5 +19,5 @@ public record NamespaceRecreationRound(
     int RecreatedThrough,
     string? Failure,
     bool StartedEmpty,
-    Guid RecreatedEventId,
-    IReadOnlyDictionary<int, IReadOnlyList<(ulong SequenceNumber, Guid Id)>> EventsSeenBySilo);
+    string RecreatedValue,
+    IReadOnlyDictionary<int, IReadOnlyList<(ulong SequenceNumber, string Value)>> EventsSeenBySilo);

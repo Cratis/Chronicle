@@ -3,6 +3,8 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Compliance;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Namespaces;
 
@@ -12,12 +14,16 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="namespaceCasing">The namespace casing cache.</param>
 /// <param name="localSilo">The local silo's details.</param>
 /// <param name="stateAdmission">The silo's grain state admission cache.</param>
+/// <param name="keyStorage">The registered encryption key storage.</param>
+/// <param name="logger">The cache release diagnostic logger.</param>
 public sealed class LocalNamespaceCaches(
     IStorage storage,
     INamespaceIncarnations incarnations,
     INamespaceCasing namespaceCasing,
     ILocalSiloDetails localSilo,
-    INamespaceStateAdmission stateAdmission) : ILocalNamespaceCaches
+    INamespaceStateAdmission stateAdmission,
+    IEncryptionKeyStorage keyStorage,
+    ILogger<LocalNamespaceCaches> logger) : ILocalNamespaceCaches
 {
     /// <inheritdoc/>
     /// <remarks>
@@ -32,6 +38,8 @@ public sealed class LocalNamespaceCaches(
     public async Task<bool> Forget(SiloAddress addressed, EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         stateAdmission.Evict(eventStore, @namespace);
+        _ = keyStorage;
+        _ = logger;
         if (!incarnations.SupportsLifecycle(eventStore) || !await incarnations.IsAdmitted(eventStore, @namespace))
         {
             await storage.GetEventStore(eventStore).ForgetNamespace(@namespace);

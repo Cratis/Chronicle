@@ -51,7 +51,7 @@ namespace Cratis.Chronicle.Storage.Compliance;
 public class CacheEncryptionKeyStorage(
     IEncryptionKeyStorage actualKeyStore,
     TimeProvider? timeProvider = null,
-    TimeSpan? negativeCacheTimeToLive = null) : IEncryptionKeyStorage, IEvictEncryptionKeyCache
+    TimeSpan? negativeCacheTimeToLive = null) : IEncryptionKeyStorage, IEvictEncryptionKeyCache, IEvictNamespaceEncryptionKeys
 {
     /// <summary>
     /// Gets the default duration an absent key is remembered before the backing store is queried for it again.
@@ -155,6 +155,11 @@ public class CacheEncryptionKeyStorage(
             // keep serving what may already be gone.
             Invalidate(scope, revision);
         }
+    }
+
+    /// <inheritdoc/>
+    public void EvictNamespaceFromCache(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace)
+    {
     }
 
     /// <inheritdoc/>
