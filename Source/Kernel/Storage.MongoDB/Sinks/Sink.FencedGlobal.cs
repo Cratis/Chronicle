@@ -27,7 +27,8 @@ public partial class Sink
             return await FindOrDefault(key);
         }
 
-        var filter = Builders<BsonDocument>.Filter.Eq("_id", converter.ToBsonValue(key));
+        var timeMode = CaptureMode();
+        var filter = Builders<BsonDocument>.Filter.Eq("_id", timeMode.Converter.ToBsonValue(key));
         for (var attempt = 0; attempt < MaxStampAttempts; attempt++)
         {
             var document = await FindDocument(filter);
@@ -38,10 +39,10 @@ public partial class Sink
 
             if (IsStamped(document, key))
             {
-                return expandoObjectConverter.ToExpandoObject(document, readModel.GetSchemaForLatestGeneration());
+                return timeMode.ExpandoObjectConverter.ToExpandoObject(document, readModel.GetSchemaForLatestGeneration());
             }
 
-            await StampLegacyInstance(filter);
+            await StampLegacyInstance(filter, timeMode);
         }
 
         throw new SinkWriteConflictException(key);
@@ -77,8 +78,9 @@ public partial class Sink
     /// An instance deleted and recreated meanwhile is another incarnation and misses the write's filter.
     /// </summary>
     /// <param name="filter">The filter selecting the instance.</param>
+    /// <param name="timeMode">The <see cref="SinkTimeMode"/> of the operation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    async Task StampLegacyInstance(FilterDefinition<BsonDocument> filter)
+    async Task StampLegacyInstance(FilterDefinition<BsonDocument> filter, SinkTimeMode timeMode)
     {
         var legacyFilter = Builders<BsonDocument>.Filter.And(
             filter,
@@ -87,10 +89,10 @@ public partial class Sink
         var stamp = Builders<BsonDocument>.Update
             .Set(WellKnownProperties.Incarnation, Guid.NewGuid().ToString())
             .Set(WellKnownProperties.Revision, 0L);
-        await writes.UpdateOne(Collection, legacyFilter, stamp, new UpdateOptions());
+        await timeMode.Writes.UpdateOne(Collection, legacyFilter, stamp, new UpdateOptions());
     }
 
-    async Task<IEnumerable<FailedPartition>> ApplyFencedGlobal(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber)
+    async Task<IEnumerable<FailedPartition>> ApplyFencedGlobal(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
     {
         FencedGlobalState.EnsureSupported(changeset);
 
@@ -102,7 +104,7 @@ public partial class Sink
         }
 
         // The scalar watermark is not written: the per-namespace map in the same update replaces it, and a shared scalar would mix namespaces.
-        var converted = await changesetConverter.ToUpdateDefinition(key, changeset, EventSequenceNumber.Unavailable);
+        var converted = await timeMode.ChangesetConverter.ToUpdateDefinition(key, changeset, EventSequenceNumber.Unavailable);
         if (!converted.hasChanges)
         {
             return [];
@@ -115,30 +117,30 @@ public partial class Sink
 
         var incarnation = expected.Incarnation ?? Guid.NewGuid().ToString();
         var filter = Builders<BsonDocument>.Filter.And(
-            Builders<BsonDocument>.Filter.Eq("_id", converter.ToBsonValue(key)),
+            Builders<BsonDocument>.Filter.Eq("_id", timeMode.Converter.ToBsonValue(key)),
             IncarnationAndRevision(expected, incarnation));
-        var update = BuildFencedUpdate(converted.UpdateDefinition, expected, incarnation, writingNamespace, eventSequenceNumber);
+        var update = BuildFencedUpdate(converted.UpdateDefinition, expected, incarnation, writingNamespace, eventSequenceNumber, timeMode);
         var options = new UpdateOptions { IsUpsert = expected.IsAbsent, ArrayFilters = converted.ArrayFilters };
-        await WriteFenced(key, filter, update, options, expected.IsAbsent);
+        await WriteFenced(key, filter, update, options, expected.IsAbsent, timeMode);
         return [];
     }
 
-    UpdateDefinition<BsonDocument> BuildFencedUpdate(UpdateDefinition<BsonDocument> changes, FencedGlobalState expected, string incarnation, string writingNamespace, EventSequenceNumber eventSequenceNumber)
+    static UpdateDefinition<BsonDocument> BuildFencedUpdate(UpdateDefinition<BsonDocument> changes, FencedGlobalState expected, string incarnation, string writingNamespace, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
     {
         var update = Builders<BsonDocument>.Update.Combine(
             changes,
             Builders<BsonDocument>.Update.Inc(WellKnownProperties.Revision, 1L),
-            Builders<BsonDocument>.Update.Set(FencedGlobalState.LastHandledPath(writingNamespace), converter.ToBsonValue(eventSequenceNumber)));
+            Builders<BsonDocument>.Update.Set(FencedGlobalState.LastHandledPath(writingNamespace), timeMode.Converter.ToBsonValue(eventSequenceNumber)));
         return expected.IsAbsent
             ? Builders<BsonDocument>.Update.Combine(update, Builders<BsonDocument>.Update.Set(WellKnownProperties.Incarnation, incarnation))
             : update;
     }
 
-    async Task WriteFenced(Key key, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options, bool isCreate)
+    async Task WriteFenced(Key key, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options, bool isCreate, SinkTimeMode timeMode)
     {
         try
         {
-            var result = await writes.UpdateOne(Collection, filter, update, options);
+            var result = await timeMode.Writes.UpdateOne(Collection, filter, update, options);
             if (!isCreate && result.MatchedCount == 0)
             {
                 throw new SinkWriteConflictException(key);

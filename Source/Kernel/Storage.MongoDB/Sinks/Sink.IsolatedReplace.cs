@@ -22,34 +22,36 @@ public partial class Sink
     /// <inheritdoc/>
     public async Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark)
     {
+        var timeMode = CaptureMode();
+
         // Flush accepted operations before replacing. Keep their outcome ledger for EndBulk, including
         // failures belonging to other keys. Evicting a cache alone would leave buffered Always writes alive.
         var drained = await DrainBulk();
         EvictDrainedCache(drained.Batches);
         var primary = collections.GetCollection(readModel.ContainerName);
-        var id = Builders<BsonDocument>.Filter.Eq("_id", converter.ToBsonValue(key));
-        var filter = Builders<BsonDocument>.Filter.And(id, AtOrBelowWatermark(watermark));
+        var id = Builders<BsonDocument>.Filter.Eq("_id", timeMode.Converter.ToBsonValue(key));
+        var filter = Builders<BsonDocument>.Filter.And(id, AtOrBelowWatermark(watermark, timeMode));
         try
         {
             return await writes.InBatch(async () =>
             {
                 if (state is null)
                 {
-                    var deleted = await writes.DeleteOne(primary, filter);
+                    var deleted = await timeMode.Writes.DeleteOne(primary, filter);
                     if (deleted.DeletedCount > 0 || !await primary.Find(id).AnyAsync())
                     {
-                        writes.AfterCommit(() => EvictBulkState(key));
+                        writes.AfterCommit(() => EvictBulkState(key, timeMode));
                         return IsolatedReplaceResult.Removed;
                     }
                     return IsolatedReplaceResult.Superseded;
                 }
 
-                var replacement = ToReplacement(key, state);
-                replacement[WellKnownProperties.LastHandledEventSequenceNumber] = converter.ToBsonValue(watermark);
+                var replacement = ToReplacement(key, state, timeMode);
+                replacement[WellKnownProperties.LastHandledEventSequenceNumber] = timeMode.Converter.ToBsonValue(watermark);
                 replacement[WellKnownProperties.ReadModelInstanceInitialized] = true;
                 var operation = new ReplaceOneModel<BsonDocument>(filter, replacement) { IsUpsert = true };
-                await writes.BulkWrite(primary, [operation], CancellationToken.None);
-                writes.AfterCommit(() => EvictBulkState(key));
+                await timeMode.Writes.BulkWrite(primary, [operation], CancellationToken.None);
+                writes.AfterCommit(() => EvictBulkState(key, timeMode));
                 return IsolatedReplaceResult.Replaced;
             });
         }
@@ -58,7 +60,7 @@ public partial class Sink
             exception.WriteErrors[0].Category == ServerErrorCategory.DuplicateKey &&
             exception.WriteErrors[0].Message.Contains("index: _id_", StringComparison.Ordinal))
         {
-            EvictBulkState(key);
+            EvictBulkState(key, timeMode);
             return IsolatedReplaceResult.Superseded;
         }
     }
@@ -66,18 +68,19 @@ public partial class Sink
     /// <inheritdoc/>
     public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance)
     {
-        var target = JoinFilterTarget.ForRoot(converter, joinOnProperty, joinValue, () => { });
-        return Task.FromResult(!target.HasNoValue && target.Matches(ToReplacement(key, instance)));
+        var timeMode = CaptureMode();
+        var target = JoinFilterTarget.ForRoot(timeMode.Converter, joinOnProperty, joinValue, () => { });
+        return Task.FromResult(!target.HasNoValue && target.Matches(ToReplacement(key, instance, timeMode)));
     }
 
     static bool IsDuplicateId(MongoWriteException exception) =>
         exception.WriteError.Category == ServerErrorCategory.DuplicateKey &&
         exception.WriteError.Message.Contains("index: _id_", StringComparison.Ordinal);
 
-    BsonDocument ToReplacement(Key key, ExpandoObject state)
+    BsonDocument ToReplacement(Key key, ExpandoObject state, SinkTimeMode timeMode)
     {
-        var replacement = expandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
-        replacement["_id"] = converter.ToBsonValue(key);
+        var replacement = timeMode.ExpandoObjectConverter.ToBsonDocument(state, readModel.GetSchemaForLatestGeneration());
+        replacement["_id"] = timeMode.Converter.ToBsonValue(key);
         return replacement;
     }
 
@@ -92,14 +95,14 @@ public partial class Sink
         }
     }
 
-    void InvalidateGuardedBulkState(Key key)
+    void InvalidateGuardedBulkState(Key key, SinkTimeMode timeMode)
     {
         _bulkHasGuardedWrites = true;
-        EvictBulkState(key);
+        EvictBulkState(key, timeMode);
     }
 
-    FilterDefinition<BsonDocument> AtOrBelowWatermark(EventSequenceNumber watermark) =>
+    static FilterDefinition<BsonDocument> AtOrBelowWatermark(EventSequenceNumber watermark, SinkTimeMode timeMode) =>
         Builders<BsonDocument>.Filter.Or(
             Builders<BsonDocument>.Filter.Exists(WellKnownProperties.LastHandledEventSequenceNumber, false),
-            Builders<BsonDocument>.Filter.Lte(WellKnownProperties.LastHandledEventSequenceNumber, converter.ToBsonValue(watermark)));
+            Builders<BsonDocument>.Filter.Lte(WellKnownProperties.LastHandledEventSequenceNumber, timeMode.Converter.ToBsonValue(watermark)));
 }

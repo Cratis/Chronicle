@@ -42,13 +42,13 @@ public partial class Sink
         EventSequenceNumber eventSequenceNumber,
         SinkWriteOptions options)
     {
-        var converted = await ConvertForExactlyOnce(key, changeset, eventSequenceNumber);
+        var converted = await ConvertForExactlyOnce(key, changeset, eventSequenceNumber, options.TimeMode);
         if (!converted.hasChanges)
         {
             return SinkWriteResult.Applied([]);
         }
 
-        var plan = PlanWrite(key, changeset);
+        var plan = PlanWrite(key, changeset, options.TimeMode);
         var write = new UpdateWrite(key, eventSequenceNumber, converted, plan.Filter, plan.IsUpsert);
         if (write.Key is FlatCompositeKey && write.IsUpsert)
         {
@@ -56,7 +56,7 @@ public partial class Sink
             {
                 Converted = write.Converted with
                 {
-                    UpdateDefinition = Builders<BsonDocument>.Update.Combine(write.Converted.UpdateDefinition, Builders<BsonDocument>.Update.SetOnInsert("_id", converter.ToBsonValue(write.Key)))
+                    UpdateDefinition = Builders<BsonDocument>.Update.Combine(write.Converted.UpdateDefinition, Builders<BsonDocument>.Update.SetOnInsert("_id", options.TimeMode.Converter.ToBsonValue(write.Key)))
                 }
             };
         }
@@ -79,7 +79,7 @@ public partial class Sink
             _exactlyOnceTransaction);
 
         // The document is read back from the collection from now on: nothing this window cached describes it any more.
-        writes.AfterCommit(() => EvictBulkState(key));
+        writes.AfterCommit(() => EvictBulkState(key, options.TimeMode));
         return applied ? SinkWriteResult.Applied([]) : SinkWriteResult.Superseded;
     }
 
@@ -139,9 +139,9 @@ public partial class Sink
         return supported;
     }
 
-    async Task<UpdateDefinitionAndArrayFilters> ConvertForExactlyOnce(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber)
+    async Task<UpdateDefinitionAndArrayFilters> ConvertForExactlyOnce(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
     {
-        DirectWrites.BeforeWrite();
-        return await changesetConverter.ToUpdateDefinition(key, changeset, eventSequenceNumber);
+        DirectWritesFor(timeMode).BeforeWrite();
+        return await timeMode.ChangesetConverter.ToUpdateDefinition(key, changeset, eventSequenceNumber);
     }
 }

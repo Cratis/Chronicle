@@ -16,17 +16,18 @@ public partial class Sink
     /// <inheritdoc/>
     public async Task<Option<Key>> TryFindRootKeyByChildValueInRoot(PropertyPath childPropertyPath, object childValue, Key rootKey)
     {
+        var timeMode = CaptureMode();
         await SettleGuardedBulkReads();
-        var rootId = ConvertScopedRootKey(rootKey);
+        var rootId = ConvertScopedRootKey(rootKey, timeMode);
 
         if (_isBulkMode && TryAnswerFromScopedBulk(SinkCacheKey.For(rootId), out var state))
         {
-            return FindScopedRootInBulkState(childPropertyPath, childValue, rootKey, state);
+            return FindScopedRootInBulkState(childPropertyPath, childValue, rootKey, state, timeMode);
         }
 
         var collection = Collection;
         var filter = Builders<BsonDocument>.Filter.Eq("_id", rootId) &
-            ChildIdentifierFilter.MatchingInRoot(childPropertyPath.ToMongoDB(), childValue, converter, childPropertyPath);
+            ChildIdentifierFilter.MatchingInRoot(childPropertyPath.ToMongoDB(), childValue, timeMode.Converter, childPropertyPath);
         using var result = await collection.FindAsync(
             filter,
             new FindOptions<BsonDocument>
@@ -36,13 +37,13 @@ public partial class Sink
             });
         var document = await result.FirstOrDefaultAsync();
         if (document is null || !document.TryGetValue("_id", out var id)) return Option<Key>.None();
-        return new Option<Key>(KeyFromStoredId(id));
+        return new Option<Key>(KeyFromStoredId(id, timeMode));
     }
 
-    Option<Key> FindScopedRootInBulkState(PropertyPath childPropertyPath, object childValue, Key rootKey, ExpandoObject? state)
+    Option<Key> FindScopedRootInBulkState(PropertyPath childPropertyPath, object childValue, Key rootKey, ExpandoObject? state, SinkTimeMode timeMode)
     {
-        if (state is null || !BulkStateValueMatch.TryFindValueInDocument(state, childPropertyPath.Segments.ToArray(), 0, childValue, converter.TimeOfDayFormat)) return Option<Key>.None();
-        var cacheKey = SinkCacheKey.For(ConvertScopedRootKey(rootKey));
+        if (state is null || !BulkStateValueMatch.TryFindValueInDocument(state, childPropertyPath.Segments.ToArray(), 0, childValue, timeMode.Format)) return Option<Key>.None();
+        var cacheKey = SinkCacheKey.For(ConvertScopedRootKey(rootKey, timeMode));
         return new Option<Key>(_bulkKeysByCacheKey.GetValueOrDefault(cacheKey, rootKey));
     }
 
@@ -58,12 +59,12 @@ public partial class Sink
         return _bulkPendingDeletes.ContainsKey(cacheKey) || _pagePrefetch.IsKnownMiss(cacheKey);
     }
 
-    BsonValue ConvertScopedRootKey(Key rootKey)
+    BsonValue ConvertScopedRootKey(Key rootKey, SinkTimeMode timeMode)
     {
         var id = rootKey.Value?.ToString();
         return id is not null && HasGuidRootSchema() && !Guid.TryParse(id, out _)
             ? new BsonString(id)
-            : converter.ToBsonValue(rootKey);
+            : timeMode.Converter.ToBsonValue(rootKey);
     }
 
     bool HasGuidRootSchema()

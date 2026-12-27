@@ -13,7 +13,8 @@ public partial class Sink
     /// <inheritdoc/>
     public Task<CompositeKeyLookupResult> FindByCompositeKey(Key key)
     {
-        if (converter.ToBsonValue(key) is not BsonDocument id) return Task.FromResult(CompositeKeyLookupResult.NotFound);
+        var timeMode = CaptureMode();
+        if (timeMode.Converter.ToBsonValue(key) is not BsonDocument id) return Task.FromResult(CompositeKeyLookupResult.NotFound);
         var permutations = CompositeKeyPermutations.For(id);
         var filter = permutations.Count > 0
             ? Builders<BsonDocument>.Filter.In("_id", permutations)
@@ -25,7 +26,7 @@ public partial class Sink
             return documents.Count switch
             {
                 0 => CompositeKeyLookupResult.NotFound,
-                1 => CompositeKeyLookupResult.Found(expandoObjectConverter.ToExpandoObject(documents[0], readModel.GetSchemaForLatestGeneration())),
+                1 => CompositeKeyLookupResult.Found(timeMode.ExpandoObjectConverter.ToExpandoObject(documents[0], readModel.GetSchemaForLatestGeneration())),
                 _ => CompositeKeyLookupResult.AmbiguousLegacyKey
             };
         });
