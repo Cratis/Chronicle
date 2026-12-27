@@ -13,4 +13,7 @@ internal static partial class SinkCollectionsLogging
 
     [LoggerMessage(LogLevel.Error, "Could not rename '{Revert}' back to '{Collection}' for read model '{ReadModel}' after its replay could not be promoted")]
     internal static partial void CouldNotPutReadModelBack(this ILogger<SinkCollections> logger, string revert, string collection, ReadModelIdentifier readModel, Exception exception);
+
+    [LoggerMessage(LogLevel.Error, "Could not rename '{Promoting}' to '{Collection}' for read model '{ReadModel}' to finish an earlier promotion before a new replay")]
+    internal static partial void CouldNotFinishEarlierPromotion(this ILogger<SinkCollections> logger, string promoting, string collection, ReadModelIdentifier readModel, Exception exception);
 }

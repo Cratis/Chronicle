@@ -47,10 +47,7 @@ public partial class SinkCollections
     /// <exception cref="SinkCollectionOperationRefused">The read model is missing, is not the one from before the replay, or can still be replaced.</exception>
     internal async Task EnsureReadModelIsInPlace()
     {
-        if (_unrestored is { } moved && await PutReadModelBack(moved) is ReadModelPlacement.Displaced or ReadModelPlacement.Missing)
-        {
-            ThrowReadModelNotInPlace();
-        }
+        await ThrowIfReadModelStaysAside();
 
         if (_claimed is { } own)
         {
@@ -86,23 +83,17 @@ public partial class SinkCollections
         {
             if (await CollectionExists(ReplayCollectionName))
             {
-                // Only perform the rename swap when the replay collection contains documents. If the
-                // replay produced zero writes (e.g. the job's PrepareSteps observed no keys yet because
-                // the event index hadn't caught up), renaming main → revert without a populated
-                // replacement would wipe the existing read model — turning a transient race into
-                // permanent data loss. Leaving main untouched in that case correctly treats the empty
-                // replay as a no-op.
-                if (!await CollectionHasDocuments(ReplayCollectionName))
+                // A collection that another silo claims in between looks empty here, so an empty replay is claimed as well, and only then believed.
+                var hasDocuments = await CollectionHasDocuments(ReplayCollectionName);
+                if (hasDocuments)
                 {
-                    await DropIfExists(ReplayCollectionName);
-                    return;
+                    Guard(SinkCollectionOperation.Rename, _names.Primary, () => SinkCollectionGuards.ThrowIfCannotMovePrimaryAside(_names, context.RevertContainerName));
                 }
 
-                Guard(SinkCollectionOperation.Rename, _names.Primary, () => SinkCollectionGuards.ThrowIfCannotMovePrimaryAside(_names, context.RevertContainerName));
-                if (await TryClaimReplayCollection())
+                if (await TryClaimReplayCollection(replaceLeftover: hasDocuments))
                 {
                     _claimed = await CollectionUuid(PromotingCollectionName);
-                    await SwapIntoPlace(context, _claimed);
+                    await PromoteClaimed(context, _claimed);
                     return;
                 }
             }
@@ -111,7 +102,7 @@ public partial class SinkCollections
             if (claimed is not null && claimed.Equals(_claimed))
             {
                 // Claimed by this silo when the replay was ended before. A silo ends one replay of an observer at a time, so nobody is promoting it now.
-                await SwapIntoPlace(context, claimed);
+                await PromoteClaimed(context, claimed);
                 return;
             }
 
@@ -125,9 +116,11 @@ public partial class SinkCollections
                     "another silo claimed the replay and has not finished putting it in place"));
             }
 
-            if (!await CollectionExists(ReplayCollectionName) && !await CollectionExists(PromotingCollectionName))
+            if (await ReplayIsGone())
             {
-                // Promoted by the other silo, or nothing was replayed.
+                // Promoted by the other silo, or nothing was replayed. What this silo moved aside before is not the read model to go back to any more.
+                _unrestored = null;
+                _claimed = null;
                 return;
             }
 
@@ -138,6 +131,63 @@ public partial class SinkCollections
             SinkCollectionOperation.Rename,
             ReplayCollectionName,
             "other silos kept claiming the replay without finishing it"));
+    }
+
+    /// <summary>
+    /// Promotes the claimed collection, or drops it when the replay wrote nothing.
+    /// </summary>
+    /// <remarks>
+    /// A replay can write nothing because the event index had not caught up when its steps were prepared. Putting an empty
+    /// collection in place would then wipe the read model, so the read model is left as it is.
+    /// </remarks>
+    /// <param name="context">The context for the replay.</param>
+    /// <param name="claimed">The UUID of the claimed collection.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task PromoteClaimed(Chronicle.Storage.ReadModels.ReplayContext context, BsonValue? claimed)
+    {
+        if (await CollectionHasDocuments(PromotingCollectionName))
+        {
+            await SwapIntoPlace(context, claimed);
+            return;
+        }
+
+        // Without documents, or not there any more because another silo finished it.
+        if (!await IsPromoted(claimed))
+        {
+            await ThrowIfPromotingCollectionChanged(claimed);
+            await DropIfExists(PromotingCollectionName);
+        }
+
+        _claimed = null;
+        await ThrowIfReadModelStaysAside();
+    }
+
+    /// <summary>
+    /// Finishes or undoes what an earlier replay left unfinished, so that the new one starts with a complete read model in place.
+    /// </summary>
+    /// <remarks>
+    /// Never throws, because a new replay is also the way out when neither can be done. The claimed collection then stays: it
+    /// is what tells every silo that there is no read model to go back to, and the claim of the new replay replaces it.
+    /// </remarks>
+    /// <returns>Awaitable task.</returns>
+    async Task RecoverUnfinishedPromotion()
+    {
+        try
+        {
+            if (await CollectionUuid(PromotingCollectionName) is { } claimed)
+            {
+                await TryFinishFor(claimed);
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.CouldNotFinishEarlierPromotion(PromotingCollectionName, _names.Primary, readModel.Identifier, exception);
+        }
+
+        if (_unrestored is { } moved)
+        {
+            await PutReadModelBack(moved);
+        }
     }
 
     async Task SwapIntoPlace(Chronicle.Storage.ReadModels.ReplayContext context, BsonValue? claimed)
@@ -217,7 +267,9 @@ public partial class SinkCollections
     /// <param name="claimed">The UUID of the claimed collection.</param>
     /// <returns>True when the claimed collection is the read model now.</returns>
     async Task<bool> TryFinishFor(BsonValue claimed) =>
-        !await CollectionExists(_names.Primary) && await TryMoveClaimedIntoPlace(claimed);
+        !await CollectionExists(_names.Primary) &&
+        await CollectionHasDocuments(PromotingCollectionName) &&
+        await TryMoveClaimedIntoPlace(claimed);
 
     async Task<bool> TryMovePrimaryAside(string revert)
     {
@@ -298,13 +350,13 @@ public partial class SinkCollections
             return ReadModelPlacement.InPlace;
         }
 
-        // The revert name is unique to this replay, so without it nothing was moved aside, or it has been put back.
-        if (!await CollectionExists(moved.Revert))
+        if (!primary.Exists)
         {
-            return ReadModelPlacement.InPlace;
+            return ReadModelPlacement.Missing;
         }
 
-        return primary.Exists ? ReadModelPlacement.Displaced : ReadModelPlacement.Missing;
+        // The revert name is unique to this replay, so without it nothing was moved aside, or it has been put back.
+        return await CollectionExists(moved.Revert) ? ReadModelPlacement.Displaced : ReadModelPlacement.InPlace;
     }
 
     /// <summary>
@@ -361,6 +413,14 @@ public partial class SinkCollections
     {
         var current = await CollectionUuid(PromotingCollectionName);
         Guard(SinkCollectionOperation.Rename, PromotingCollectionName, () => SinkCollectionGuards.ThrowIfPromotingCollectionChanged(_names, claimed, current));
+    }
+
+    async Task ThrowIfReadModelStaysAside()
+    {
+        if (_unrestored is { } moved && await PutReadModelBack(moved) is ReadModelPlacement.Displaced or ReadModelPlacement.Missing)
+        {
+            ThrowReadModelNotInPlace();
+        }
     }
 
     void ThrowReadModelNotInPlace() =>

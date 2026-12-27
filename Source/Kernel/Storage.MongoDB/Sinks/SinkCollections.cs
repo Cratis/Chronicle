@@ -157,10 +157,14 @@ public partial class SinkCollections(
     /// <returns>A task that completes when the shadow is ready.</returns>
     internal async Task ClearValidatedReplay()
     {
-        // A promotion that was cut short between claiming the replay collection and renaming it into
-        // place leaves the claimed collection behind. It belongs to a replay that is being superseded,
-        // and left there it would make this replay's own claim fail.
-        await DropIfExists(PromotingCollectionName);
+        await RecoverUnfinishedPromotion();
+
+        // A promotion that was cut short leaves the claimed collection behind. It belongs to a replay that is being superseded,
+        // so it goes - unless there is no read model, which is what it then tells every silo.
+        if (await CollectionExists(_names.Primary) || !await CollectionHasDocuments(PromotingCollectionName))
+        {
+            await DropIfExists(PromotingCollectionName);
+        }
 
         // Clear what this replay owns: the replay shadow. Should the mode have been changed underneath this call, the
         // collection resolved would be the primary, and the guard refuses rather than wiping the live read model.
@@ -169,8 +173,7 @@ public partial class SinkCollections(
         // What was applied to the read model before is not in the rebuilt documents, so none of it may suppress an event of the replay.
         await new AppliedLedger(database).Clear(readModel.Identifier);
 
-        // This replay rebuilds everything, so nothing from an earlier promotion is left to put right.
-        _unrestored = null;
+        // The new replay has a claim of its own. What was moved aside and could not be put back is remembered until the new replay is promoted.
         _claimed = null;
     }
 
@@ -241,13 +244,13 @@ public partial class SinkCollections(
         await (writes ?? UnfencedSinkWrites.Instance).DeleteMany(collection, FilterDefinition<BsonDocument>.Empty);
     }
 
-    async Task Rename(string source, string target)
+    async Task Rename(string source, string target, bool dropTarget = false)
     {
         SinkProvenanceNames.EnsureNotReserved(source);
         SinkProvenanceNames.EnsureNotReserved(target);
         await GuardGenerations(SinkCollectionOperation.Rename, source);
         await GuardGenerations(SinkCollectionOperation.Rename, target);
-        await database.RenameCollectionAsync(source, target);
+        await database.RenameCollectionAsync(source, target, new RenameCollectionOptions { DropTarget = dropTarget });
     }
 
     SinkCollectionOperationRefused ReplayNotAdmitted() =>
@@ -295,31 +298,34 @@ public partial class SinkCollections(
     /// claim, two silos could each move the main collection aside, and the second would move away the
     /// collection the first had just promoted.
     /// </summary>
+    /// <param name="replaceLeftover">
+    /// Whether to replace a claimed collection that a cut-short promotion left behind, in the same rename. It is older than
+    /// this replay, but it may be the only sign that the read model is missing, so it never goes before the new claim is there.
+    /// </param>
     /// <returns>True when this call claimed the replay collection and must promote it.</returns>
-    async Task<bool> TryClaimReplayCollection()
+    async Task<bool> TryClaimReplayCollection(bool replaceLeftover)
     {
-        for (var attempt = 0; attempt < 2; attempt++)
+        try
         {
-            try
-            {
-                await Rename(ReplayCollectionName, PromotingCollectionName);
-                return true;
-            }
-            catch (MongoCommandException exception) when (IsNamespaceConflict(exception))
-            {
-                if (!await CollectionExists(ReplayCollectionName))
-                {
-                    // Another silo claimed it first and is promoting it.
-                    return false;
-                }
-
-                // The replay collection is still here, so what is in the way is a claimed collection a
-                // cut-short promotion left behind. It is older than this replay - drop it and claim again.
-                await DropIfExists(PromotingCollectionName);
-            }
+            await Rename(ReplayCollectionName, PromotingCollectionName, replaceLeftover);
+            return true;
         }
+        catch (MongoCommandException exception) when (IsNamespaceConflict(exception))
+        {
+            // Another silo claimed it first and is promoting it, or an empty replay does not replace what is claimed.
+            return false;
+        }
+    }
 
-        return false;
+    /// <summary>
+    /// Whether the replay is neither waiting to be promoted nor claimed. One listing, because a silo can hand the replay back between two.
+    /// </summary>
+    /// <returns>True when there is nothing left of the replay.</returns>
+    async Task<bool> ReplayIsGone()
+    {
+        var filter = new BsonDocument("name", new BsonDocument("$in", new BsonArray { ReplayCollectionName, PromotingCollectionName }));
+        var names = await (await database.ListCollectionNamesAsync(new ListCollectionNamesOptions { Filter = filter })).ToListAsync();
+        return names.Count == 0;
     }
 
     async Task<bool> CollectionExists(string name)

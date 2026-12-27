@@ -91,7 +91,7 @@ The stored step check is not a dispatch barrier. A start call already in flight 
 
 ### A finished replay that could not be put in place
 
-A replay of a projection or reducer builds the new read model beside the one your application reads. When every event is handled, Chronicle exchanges the two. If the exchange fails, or Chronicle cannot confirm in time that it succeeded, it tries again, three times in all. After that, the outcome depends on which read model is in place:
+A replay of a projection or reducer builds the new read model beside the one your application reads. When every event is handled, Chronicle exchanges the two. If the exchange fails, or Chronicle cannot confirm in time that it succeeded, it tries again, up to three times in all. After that, the outcome depends on which read model is in place:
 
 | Read model in place | What Chronicle does | What you do |
 |---|---|---|
