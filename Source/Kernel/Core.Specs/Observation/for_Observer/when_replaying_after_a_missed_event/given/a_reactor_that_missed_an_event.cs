@@ -46,6 +46,9 @@ public class a_reactor_that_missed_an_event : Cratis.Chronicle.Observation.for_O
         await _observer.TryStartRecoverJobForFailedPartition(partition);
         var retry = StartedRequests<RetryFailedPartitionRequest>().Single();
         await _observer.FailedPartitionRecovered(partition, 44UL, EventSequenceNumber.Unavailable, retry.EpisodeId, retry.DeferralId, retry.FromSequenceNumber, retry.RecoveryToken);
+
+        // This version keeps its position after such a retry, so the position the previous version stored is set directly.
+        ObserverHasMovedTo(45);
         await AppendAndDeliver(44, partition);
 
         _deliveredBeforeTheReplay = _receivedByHealthyClient.Contains(44UL);
