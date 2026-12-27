@@ -115,6 +115,9 @@ public partial class Observer
         var run = _partitionProgressRun;
         var invalidations = _partitionProgressInvalidations;
         var allEvents = State.SubscribesToAllEvents;
+
+        // Without a subscription nothing says which events matter, so no event read here could be ruled out.
+        if (!subscription.IsSubscribed) return false;
         if (!before.IsActualValue || !lastHandled.IsActualValue || lastHandled < before || !IsPartitionProgressRun(subscription, run)) return false;
 
         var end = new EventSequenceNumber(before.Value + Math.Min(lastHandled.Value - before.Value, PartitionProgressReadLimit - 1));
