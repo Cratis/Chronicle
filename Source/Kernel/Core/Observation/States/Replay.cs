@@ -51,6 +51,14 @@ public class Replay(
     internal JobId CompletedJobId { get; set; } = JobId.NotSet;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the end of the replay is stored, but the observer has not been routed since.
+    /// </summary>
+    /// <remarks>
+    /// Routing can fail after the observer has changed state, so the running state does not tell whether it finished.
+    /// </remarks>
+    internal bool IsRoutingOwed { get; set; }
+
+    /// <summary>
     /// Gets why starting a replay job was refused when this state was last entered, or null when it was not.
     /// </summary>
     /// <remarks>
@@ -89,6 +97,7 @@ public class Replay(
         // Cleared first, so a start that throws or fails never leaves an earlier replay's job id or refusal to be reported.
         LastStartedJobId = JobId.NotSet;
         CompletedJobId = JobId.NotSet;
+        IsRoutingOwed = false;
         StartRefusal = null;
         FoundReplayForDefinitionChange = false;
         _startedReplayJob = false;

@@ -117,7 +117,7 @@ public partial class Observer
         if (await HasCompletedReplayJob(jobId))
         {
             IgnoredRepeatedReplayCompletion(logger, jobId);
-            await LeaveCompletedReplay();
+            await RouteAfterReplay();
             return;
         }
 
@@ -197,16 +197,20 @@ public partial class Observer
         jobId != JobId.NotSet && (await GetStates()).OfType<Replay>().First().CompletedJobId == jobId;
 
     /// <summary>
-    /// Routes the observer when the end of its replay was stored, but routing it afterwards failed.
+    /// Routes the observer after the end of its replay was stored, unless that has already been done.
     /// </summary>
     /// <returns>Awaitable task.</returns>
-    async Task LeaveCompletedReplay()
+    /// <remarks>
+    /// Routing that failed is still owed, so the report that comes again because of it routes the observer.
+    /// </remarks>
+    async Task RouteAfterReplay()
     {
-        // A routing pass that failed leaves the observer in routing, which is the unknown running state.
-        if (IsRetired || _removed || State.RunningState is not (ObserverRunningState.Replaying or ObserverRunningState.Unknown)) return;
+        var replay = (await GetStates()).OfType<Replay>().First();
+        if (!replay.IsRoutingOwed || IsRetired || _removed || IsQuarantined) return;
 
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         await TransitionTo<Routing>();
+        replay.IsRoutingOwed = false;
     }
 
     /// <summary>
@@ -328,12 +332,11 @@ public partial class Observer
         await WriteStateAsync();
 
         // Not before the write: a report that was not stored must be applied when it comes again.
-        (await GetStates()).OfType<Replay>().First().CompletedJobId = jobId;
+        var replay = (await GetStates()).OfType<Replay>().First();
+        replay.CompletedJobId = jobId;
+        replay.IsRoutingOwed = true;
         await ReplayInRehearsalsAndBranches();
-        if (!IsQuarantined)
-        {
-            await TransitionTo<Routing>();
-        }
+        await RouteAfterReplay();
     }
 
     /// <summary>
