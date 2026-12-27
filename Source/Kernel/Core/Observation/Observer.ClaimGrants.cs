@@ -67,7 +67,9 @@ public partial class Observer : IObserverOwnershipClaims
             ClaimEpoch? epoch = null;
             GuardShadowClaims(() =>
             {
-                ReportShadowDivergences(_shadowClaims.Grant(partition, holder, null, resumePosition, waitsUntil));
+                ReportShadowDivergences(waitsUntil is { } end
+                    ? _shadowClaims.GrantReplayWait(partition, resumePosition, end)
+                    : _shadowClaims.Grant(partition, holder, null, resumePosition));
                 epoch = _shadowClaims.ClaimFor(partition)?.Epoch;
             });
             return (new ObserverJobScope(holder, partition), epoch);

@@ -407,7 +407,7 @@ public partial class Observer
             {
                 if (job is null && !hold.TookClaimAway && _claimsTrusted)
                 {
-                    if (HoldsReplay(partition, epoch)) await BeginOwnerlessReplayWait(partition);
+                    await BeginOwnerlessReplayWait(partition, epoch);
                     return;
                 }
 

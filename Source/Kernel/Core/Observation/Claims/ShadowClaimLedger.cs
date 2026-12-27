@@ -104,12 +104,24 @@ internal sealed class ShadowClaimLedger
     /// <param name="kind">The work holding the claim.</param>
     /// <param name="job">The job, when known.</param>
     /// <param name="resume">The resume position.</param>
-    /// <param name="waitsUntil">When a rebuild can follow a missing replay job's claim.</param>
     /// <returns>Any exclusion violation, without preventing the grant.</returns>
-    internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(Key partition, ClaimHolderKind kind, JobId? job, EventSequenceNumber resume, DateTimeOffset? waitsUntil = null)
+    internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(Key partition, ClaimHolderKind kind, JobId? job, EventSequenceNumber resume) =>
+        Grant(new(partition, kind, job, NextEpoch(), resume, []));
+
+    /// <summary>
+    /// Takes the claim away from a missing replay job and records when its partition can be rebuilt.
+    /// </summary>
+    /// <param name="partition">The claimed partition.</param>
+    /// <param name="resume">The resume position.</param>
+    /// <param name="waitsUntil">When the rebuild can follow the missing job.</param>
+    /// <returns>Any exclusion violation, without preventing the grant.</returns>
+    internal IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> GrantReplayWait(Key partition, EventSequenceNumber resume, DateTimeOffset waitsUntil) =>
+        Grant(new(partition, ClaimHolderKind.PartitionReplay, null, NextEpoch(), resume, []) { WaitsUntil = waitsUntil });
+
+    IReadOnlyList<(Key? Partition, ShadowClaimDivergence Divergence)> Grant(PartitionClaim claim)
     {
-        SetClaim(partition, new(partition, kind, job, NextEpoch(), resume, []) { WaitsUntil = waitsUntil });
-        return _wide is null ? [] : [(partition, ShadowClaimDivergence.ExclusionViolated)];
+        SetClaim(claim.Partition, claim);
+        return _wide is null ? [] : [(claim.Partition, ShadowClaimDivergence.ExclusionViolated)];
     }
 
     /// <summary>

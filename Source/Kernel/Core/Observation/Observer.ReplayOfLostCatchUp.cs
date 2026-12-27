@@ -251,8 +251,10 @@ public partial class Observer
         }
     }
 
-    async Task BeginOwnerlessReplayWait(Key partition)
+    async Task BeginOwnerlessReplayWait(Key partition, ulong? epoch)
     {
+        if (!HoldsReplay(partition, epoch)) return;
+
         try
         {
             if (await TryTakeClaimForReplayWait(partition)) return;
