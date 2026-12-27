@@ -225,6 +225,33 @@ internal static class EncryptionKeyFenceWrites
         _ => false
     };
 
+    /// <summary>
+    /// Decide whether a failed fence read means the fence is unavailable.
+    /// </summary>
+    /// <param name="exception">The failure.</param>
+    /// <returns>Whether the provider failed, rather than the stored fence.</returns>
+    internal static bool IsUnavailable(Exception exception) =>
+        IsProviderFailure(exception) || SqlStorageErrorClassifier.IsTemporaryOutage(exception);
+
+    /// <summary>
+    /// Create the exception for an unavailable fence, temporary only when the provider says the failure is.
+    /// </summary>
+    /// <param name="identifier">The subject.</param>
+    /// <param name="cause">The failure.</param>
+    /// <returns>The exception to throw.</returns>
+    /// <remarks>
+    /// An outage that EF Core wrapped is reported as <see cref="EncryptionKeyStoreNotResponding"/>, because an
+    /// <see cref="EncryptionKeyFenceUnavailable"/> would let a release that is not strict return an empty value.
+    /// </remarks>
+    internal static Exception Unavailable(EncryptionKeyIdentifier identifier, Exception cause)
+    {
+        if (!IsProviderFailure(cause)) return new EncryptionKeyStoreNotResponding(identifier, cause);
+
+        return SqlStorageErrorClassifier.IsTemporaryOutage(cause) ? EncryptionKeyFenceUnavailable.Temporarily(identifier, cause) : new EncryptionKeyFenceUnavailable(identifier);
+    }
+
+    static bool IsProviderFailure(Exception exception) => exception is DbException or TimeoutException or OperationCanceledException;
+
     static string Seal(Fence fence) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
         fence.Version,

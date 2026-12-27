@@ -24,7 +24,6 @@ using ProtoBuf.Grpc;
 using ConceptsEventStoreSubscriptionDefinition = Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractEventStoreSubscriptionDefinition = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractIEventStoreSubscriptions = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.IEventStoreSubscriptions;
-using EventTypeGenerationNotRegisteredForObserver = Cratis.Chronicle.Observation.EventTypeGenerationNotRegisteredForObserver;
 using WithdrawalDecision = Cratis.Chronicle.Observation.EventStoreSubscriptions.EventStoreSubscriptionWithdrawal;
 
 namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
@@ -234,7 +233,7 @@ internal sealed partial class EventStoreSubscriptions(
             EventStoreSubscriptionGenerationValidation.ValidatePins(pins);
 
             // Getting a store registers it, so a source that does not exist yet is refused before it is looked up.
-            var source = await storage.FindRegistered(subscription.SourceEventStore) ?? throw new EventTypeGenerationNotRegisteredForObserver(pins[0]);
+            var source = await storage.GetRegisteredSource(new EventStoreSubscriptionId(subscription.Identifier), subscription.SourceEventStore, pins[0]);
 
             foreach (var pin in pins.Distinct())
             {

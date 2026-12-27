@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_performing;
@@ -9,6 +10,7 @@ namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_pe
 public class and_an_unsliced_batch_in_the_middle_is_not_acknowledged : given.a_client_without_page_delivery
 {
     HandleEventsForPartitionResult _progress;
+    bool _failed;
 
     void Establish()
     {
@@ -25,10 +27,15 @@ public class and_an_unsliced_batch_in_the_middle_is_not_acknowledged : given.a_c
     {
         var result = await _jobStep.InvokePerformStep(_performState);
         result.TryGetResult(out var stepResult).ShouldBeTrue();
-        stepResult.TryGetError(out _).ShouldBeFalse();
+        _failed = stepResult.TryGetError(out var error) && !error.Cancelled;
         _progress = HandleEventsStepResults.ReadProgress(stepResult, new())!;
     }
 
-    [Fact] void should_continue_with_the_next_batch() => CallsAsText().ShouldEqual("10|20|30");
+    [Fact] void should_not_deliver_the_next_batch() => CallsAsText().ShouldEqual("10|20");
+    [Fact] void should_fail_without_cancelling() => _failed.ShouldBeTrue();
+    [Fact] void should_keep_the_last_handled_position() => _progress.LastHandledEventSequenceNumber.ShouldEqual((EventSequenceNumber)10UL);
+    [Fact] void should_not_advance_the_scan_watermark() => _progress.LastScannedEventSequenceNumber.ShouldEqual(EventSequenceNumber.Unavailable);
+    [Fact] Task should_record_one_failure_at_the_unacknowledged_event() => _observer.Received(1).PartitionFailed(
+        _performState.Partition, new(20), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling);
     [Fact] void should_not_prove_coverage() => _progress.AllReadEventsAcknowledged.ShouldBeFalse();
 }

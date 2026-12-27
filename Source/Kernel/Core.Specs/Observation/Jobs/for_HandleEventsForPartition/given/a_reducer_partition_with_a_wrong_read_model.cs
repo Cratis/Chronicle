@@ -47,6 +47,11 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
     protected readonly List<long?> _storedCountsWhileReducing = [];
     protected Catch<JobStepResult> _result;
     protected EventSequenceNumber _failsAt = EventSequenceNumber.Unavailable;
+
+    /// <summary>
+    /// The state the client answers with for the batch that holds <see cref="_failsAt"/>.
+    /// </summary>
+    protected ObserverSubscriberState _failingState = ObserverSubscriberState.Failed;
     protected int _eventsPerBatch = 1000;
     protected EventSequenceNumber[] _events = [1UL, 2UL];
 
@@ -227,7 +232,7 @@ public class a_reducer_partition_with_a_wrong_read_model : a_performing_job_step
                 var events = operation.Events.ToArray();
                 var failed = events.Any(@event => @event.Context.SequenceNumber == _failsAt);
                 call.Arg<TaskCompletionSource<ReducerSubscriberResult>>().SetResult(failed
-                    ? new(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The reducer failed"), null)
+                    ? new(new ObserverSubscriberResult(_failingState, EventSequenceNumber.Unavailable, _failingState == ObserverSubscriberState.Failed ? ["The reducer failed"] : [], string.Empty), null)
                     : new(ObserverSubscriberResult.Ok(events[^1].Context.SequenceNumber), StateWith(CountOf(operation.InitialState) + events.Length)));
             });
         return mediator;
