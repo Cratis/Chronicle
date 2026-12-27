@@ -33,7 +33,7 @@ public class a_backfill : Specification
     protected Func<bool, Task> _recordScanClosed = _ => Task.CompletedTask;
     protected List<string> _calls = [];
     protected JobStepResult _result;
-    protected CapturingLogger<EventTypeGenerationBackfill> _logger = new();
+    protected CapturingLogger<a_backfill> _logger = new();
     protected IStorageErrorClassifier _storageErrors = Substitute.For<IStorageErrorClassifier>();
     protected CancellationToken _cancellationToken;
     protected EventSequenceNumber[] _eventNumbers = [0];
@@ -64,7 +64,7 @@ public class a_backfill : Specification
             .Returns(call => _migrationFailure() is { } error
                 ? Task.FromException<IDictionary<EventTypeGeneration, ExpandoObject>>(error)
                 : actualMigrations.MigrateToAllGenerations(call.Arg<EventTypeDefinition>(), call.Arg<EventType>(), call.Arg<JsonObject>(), call.Arg<ExpandoObject>()));
-        _backfill = new(_storage, migrations, Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator(), closed =>
+        _backfill = new(_storage, migrations, Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator(), _storageErrors, closed =>
         {
             _calls.Add($"scan:{closed}");
             return _recordScanClosed(closed);
