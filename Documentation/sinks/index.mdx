@@ -190,15 +190,15 @@ see [Exact decimal values](../events/schema-representation#exact-decimal-values)
 
 ### DateTime keys and daylight saving on PostgreSQL
 
-Once every server runs a release that can read both PostgreSQL column types, new `DateTime` columns
-use `timestamp with time zone` (`timestamptz`). This applies when creating or replaying a read model
+Version 19.276.6 is the first release that can read both PostgreSQL column types. Once every server runs
+that version or later, new `DateTime` columns use `timestamp with time zone` (`timestamptz`). This applies when creating or replaying a read model
 and when adding a column. The value is an instant, not a stored time zone or offset. Chronicle reads
 these values as UTC; if you query the table directly, PostgreSQL displays them in your session's time
 zone. SQL Server and SQLite are unchanged.
 
-The first release that reads both types still refuses repeated-hour keys before writing if its session
+Version 19.276.6 still refuses repeated-hour keys before writing if its session
 isn't in UTC. Two keys with the same local clock time in a repeated hour work as distinct keys only once
-every server runs this release or later.
+every server runs a release that creates `timestamptz` columns.
 
 Chronicle does not convert existing `timestamp without time zone` columns. They still hold local times
 in the session time zone used when writing. A legacy `DateTime` key in a repeated hour cannot be written,
@@ -209,9 +209,8 @@ to use the legacy key and reports the read model and zone. If a refused key belo
 event, the event's own change may already have been saved when the partition fails
 ([#7200](https://github.com/Cratis/Chronicle/issues/7200)).
 
-The minimum version number is set when the release that reads both types ships. Until every server
-can read both types, new tables still use the old type. Those tables keep it until you replay the read
-model. Once any table has the new type, do not go back to a release that cannot read both types.
+Until every server runs version 19.276.6 or later, new tables still use the old type. Those tables keep it until you replay the read
+model. Once any table has the new type, do not go back to a version before 19.276.6.
 
 Old tables already written in UTC can stay as they are if their session remains in UTC. Do not just
 change an existing sink's session time zone: that changes how Chronicle interprets the local times
