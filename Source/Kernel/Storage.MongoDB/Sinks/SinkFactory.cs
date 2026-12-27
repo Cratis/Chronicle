@@ -166,6 +166,9 @@ public class SinkFactory(
         {
             BulkCacheMetrics = BulkStateCacheMetrics.For(serviceProvider.GetKeyedService<IMeter<BulkStateCacheMetrics>>(WellKnown.MeterName)?.ActualMeter),
             TimeModes = new(requested, () => CreateMode(otherFormat, WritesFor(otherFormat)), mongoDBSinkCollections)
+            {
+                CanUseOther = fencedWrites is null || otherFormat != TimeOfDayFormat.Text
+            }
         };
     }
 

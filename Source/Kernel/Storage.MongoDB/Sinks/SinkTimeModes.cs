@@ -21,23 +21,16 @@ internal sealed class SinkTimeModes(SinkTimeMode requested, Func<SinkTimeMode> c
     internal SinkTimeMode Requested { get; } = requested;
 
     /// <summary>
+    /// Gets whether the format other than the requested one can be used. It can unless set.
+    /// </summary>
+    internal bool CanUseOther { get; init; } = true;
+
+    /// <summary>
     /// Gets the mode of the known format, without asking the server. It is the requested one when the format is not known,
     /// or when the known format cannot be used, which <see cref="Capture"/> reports.
     /// </summary>
-    internal SinkTimeMode Current
-    {
-        get
-        {
-            try
-            {
-                return collections.KnownFormat is { } known ? ModeFor(known) : Requested;
-            }
-            catch (TimesOfDayAsTextNotSupportedWithProjectionGenerations)
-            {
-                return Requested;
-            }
-        }
-    }
+    internal SinkTimeMode Current =>
+        collections.KnownFormat is { } known && (known == Requested.Format || CanUseOther) ? ModeFor(known) : Requested;
 
     /// <summary>
     /// Gets the mode to use for one operation, asking the server only when the format is not known.
@@ -54,6 +47,11 @@ internal sealed class SinkTimeModes(SinkTimeMode requested, Func<SinkTimeMode> c
     /// Forgets the known formats, so the next capture asks the server.
     /// </summary>
     internal void Forget() => collections.ForgetFormat();
+
+    /// <summary>
+    /// Forgets what is remembered about the indexes of the containers, keeping the known formats.
+    /// </summary>
+    internal void ForgetIndexes() => collections.FormatForgotten();
 
     async ValueTask<SinkTimeMode> Resolve() => ModeFor(await collections.ResolveFormat());
 
