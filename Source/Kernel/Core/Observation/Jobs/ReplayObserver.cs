@@ -158,13 +158,19 @@ public partial class ReplayObserver(
         }
 
         var eventStoreStorage = storage.GetEventStore(JobKey.Scope);
-        var observerKeyIndexes = eventStoreStorage.GetNamespace(JobKey.Namespace).ObserverKeyIndexes;
+        var namespaceStorage = eventStoreStorage.GetNamespace(JobKey.Namespace);
+        var observerKeyIndexes = namespaceStorage.ObserverKeyIndexes;
 
         // Legacy key enumeration used the stored definition at preparation time, not the request's types.
         var readerScope = request.ReaderScope ?? ObserverReaderScope.For(
             false,
             (await eventStoreStorage.Observers.Get(request.ObserverKey.ObserverId)).EventTypes);
         var index = await observerKeyIndexes.GetFor(request.ObserverKey, readerScope);
+
+        // The steps finish at different times, and the furthest event any of them handled moves the observer. They all end at the same
+        // event, read before the event sources are listed, and the catch-up that follows the replay handles what was appended later (#7340).
+        var end = await namespaceStorage.GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber();
+        if (!end.IsActualValue) return [];
 
         var keys = index.GetKeys(EventSequenceNumber.First);
         var steps = new List<JobStepDetails>();
@@ -178,7 +184,7 @@ public partial class ReplayObserver(
                     request.ObserverType,
                     key,
                     EventSequenceNumber.First,
-                    EventSequenceNumber.Max,
+                    end,
                     EventObservationState.Replay,
                     request.EventTypes)
                 {
