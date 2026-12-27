@@ -53,6 +53,18 @@ internal sealed class SinkTimeModes(SinkTimeMode requested, Func<SinkTimeMode> c
     /// </summary>
     internal void ForgetIndexes() => collections.FormatForgotten();
 
+    /// <summary>
+    /// Asks the server for the format of the container again, without making its mode.
+    /// </summary>
+    /// <returns>The format; null when replay is refused, as the server cannot be asked then.</returns>
+    internal async ValueTask<TimeOfDayFormat?> FindFormatAgain()
+    {
+        if (collections.ReplayWasRefused) return null;
+
+        Forget();
+        return await collections.ResolveFormat();
+    }
+
     async ValueTask<SinkTimeMode> Resolve() => ModeFor(await collections.ResolveFormat());
 
     SinkTimeMode ModeFor(TimeOfDayFormat format) => format == Requested.Format ? Requested : _other.Value;

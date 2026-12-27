@@ -2262,6 +2262,12 @@ public partial class Sink(
             }
             catch (MongoBulkWriteException<BsonDocument> ex)
             {
+                if (await FindChangedTimeFormat(batch, ex, cancellationToken) is { } format)
+                {
+                    FailFromRefusedOperation(batch, ex, SkipResubmitted(batch, ex, remaining, remainingIndexes).Indexes, format);
+                    break;
+                }
+
                 var resumeFrom = ResumeAfterFailure(batch, ex, remaining, remainingIndexes);
                 if (resumeFrom is null)
                 {
@@ -2272,6 +2278,12 @@ public partial class Sink(
             }
             catch (MongoBulkWriteException ex)
             {
+                if (await FindChangedTimeFormat(batch, ex, cancellationToken) is { } format)
+                {
+                    FailFromRefusedOperation(batch, ex, remainingIndexes, format);
+                    break;
+                }
+
                 var reasons = ReportBulkWriteErrors(ex, remainingIndexes, batch.Metadata);
                 AddFailedPartitions(remainingIndexes, batch.Metadata, batch.FailedPartitions, reasons, ex.WriteConcernError is not null);
                 break;
@@ -2284,6 +2296,70 @@ public partial class Sink(
     }
 
     /// <summary>
+    /// Finds the format of the container again after a write it may have refused for holding another one.
+    /// </summary>
+    /// <returns>The format the container holds now; null when the failure is to be handled as any other.</returns>
+    async Task<TimeOfDayFormat?> FindChangedTimeFormat(BulkBatch batch, MongoBulkWriteException exception, CancellationToken cancellationToken)
+    {
+        if (TimeModes is not { } modes || !TimeFormatRefusal.IsRefusal(exception)) return null;
+
+        try
+        {
+            // Only ask the server. CaptureMode, SwitchState and DrainBulk wait for in-flight batches, and this batch is one.
+            var format = await modes.FindFormatAgain().AsTask().WaitAsync(cancellationToken);
+            return format == batch.TimeMode.Format ? null : format;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // The failure of the write is what gets reported; this one only says why the format stays unknown.
+            logger.TimeFormatNotFoundAfterRefusal(readModel.Identifier, error.GetType().Name);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Records the refused operation and every one after it as failed. Nothing is sent again: the operations were made
+    /// for a format the container no longer holds.
+    /// </summary>
+    void FailFromRefusedOperation(BulkBatch batch, MongoBulkWriteException exception, List<int> sentIndexes, TimeOfDayFormat format)
+    {
+        ReportBulkWriteErrors(exception, sentIndexes, batch.Metadata);
+        var reason = $"MongoDB refused the write, as the container now holds times of day as {format} and not as {batch.TimeMode.Format}; the partition is retried";
+        var failedOffset = exception.WriteErrors.Count > 0 ? exception.WriteErrors[0].Index : 0;
+        if (failedOffset < 0 || failedOffset >= sentIndexes.Count) failedOffset = 0;
+
+        AddFailedPartitions(
+            sentIndexes.Skip(failedOffset),
+            batch.Metadata,
+            batch.FailedPartitions,
+            new(new Dictionary<int, string>(), reason),
+            exception.WriteConcernError is not null);
+    }
+
+    /// <summary>
+    /// Drops what was committed before the failing request was submitted. The write seam may already have committed a
+    /// prefix and rejected a guarded upsert before a later request failed. Driver error indexes then belong to that
+    /// resubmitted suffix.
+    /// </summary>
+    static (List<WriteModel<BsonDocument>> Operations, List<int> Indexes) SkipResubmitted(
+        BulkBatch batch,
+        MongoBulkWriteException<BsonDocument> exception,
+        List<WriteModel<BsonDocument>> remaining,
+        List<int> remainingIndexes)
+    {
+        if (batch.GuardedUpserts.Count > 0 && exception.Result?.ProcessedRequests.Count > 0)
+        {
+            var skipped = remaining.IndexOf(exception.Result.ProcessedRequests[0]);
+            if (skipped > 0)
+            {
+                return (remaining.Skip(skipped).ToList(), remainingIndexes.Skip(skipped).ToList());
+            }
+        }
+
+        return (remaining, remainingIndexes);
+    }
+
+    /// <summary>
     /// Records the failure of an ordered bulk write and works out which operations can still be written.
     /// </summary>
     /// <returns>The indexes still to write, or null when the write cannot be resumed.</returns>
@@ -2293,17 +2369,7 @@ public partial class Sink(
         List<WriteModel<BsonDocument>> remaining,
         List<int> remainingIndexes)
     {
-        // The write seam may already have committed a prefix and rejected a guarded upsert before
-        // a later request failed. Driver error indexes then belong to that resubmitted suffix.
-        if (batch.GuardedUpserts.Count > 0 && exception.Result?.ProcessedRequests.Count > 0)
-        {
-            var skipped = remaining.IndexOf(exception.Result.ProcessedRequests[0]);
-            if (skipped > 0)
-            {
-                remaining = remaining.Skip(skipped).ToList();
-                remainingIndexes = remainingIndexes.Skip(skipped).ToList();
-            }
-        }
+        (remaining, remainingIndexes) = SkipResubmitted(batch, exception, remaining, remainingIndexes);
         var reasons = ReportBulkWriteErrors(exception, remainingIndexes, batch.Metadata);
 
         if (!CanResumeAfter(exception, remaining))
