@@ -102,6 +102,23 @@ public class when_a_terminal_catch_up_did_not_report : an_observer_with_its_jobs
     }
 
     [Fact]
+    public async Task should_leave_a_running_job_to_its_callback_when_the_callback_races_the_recovery_read()
+    {
+        var read = new TaskCompletionSource<Catch<JobStateWithLastHandledEvent, JobStorageError>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _jobStorage.Read<JobStateWithLastHandledEvent>(_jobId).Returns(
+            _ => read.Task,
+            _ => Task.FromResult(Catch<JobStateWithLastHandledEvent, JobStorageError>.Success(_job)));
+        var watchdog = _observer.RunWatchdogAsync();
+        var callback = _observer.CaughtUp(_jobId, 11UL, EventSequenceNumber.Unavailable);
+        var running = new JobStateWithLastHandledEvent { Id = _jobId, Request = _job.Request, Status = JobStatus.Running };
+        read.SetResult(Catch<JobStateWithLastHandledEvent, JobStorageError>.Success(running));
+        await Task.WhenAll(watchdog, callback);
+        await RunStartedCatchUps();
+
+        _receivedByHealthyClient.ShouldEqual(new EventSequenceNumber[] { 11UL, 12UL, 10UL });
+    }
+
+    [Fact]
     public async Task should_hold_back_live_delivery_until_a_failed_read_is_retried()
     {
         _jobStorage.Read<JobStateWithLastHandledEvent>(_jobId).Returns(

@@ -71,7 +71,7 @@ public partial class Observer
                 _missingTerminalCatchUp = claim;
                 logger.TerminalCatchUpNotFound(jobId, _observerKey);
             }
-            else if (job.Status.HasFinished())
+            else if (job.Status is JobStatus.CompletedSuccessfully or JobStatus.CompletedWithFailures or JobStatus.Failed)
             {
                 if (!await ApplyTerminalCatchUp(jobId, job)) return false;
             }
