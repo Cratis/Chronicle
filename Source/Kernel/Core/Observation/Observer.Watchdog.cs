@@ -347,6 +347,12 @@ public partial class Observer
         if (State.IsReplaying &&
             (_subscription.EventTypes.Count > 0 || State.SubscribesToAllEvents || State.RunningState == ObserverRunningState.Replaying))
         {
+            if (HasRequestedReplayWaiting)
+            {
+                await CheckWaitingReplay();
+                return true;
+            }
+
             // Removing jobs still drain and own their work (#5378).
             var replayJobs = await _jobsManager.GetOutstandingJobsOf<IReplayObserver>();
             if (IsQuarantined)

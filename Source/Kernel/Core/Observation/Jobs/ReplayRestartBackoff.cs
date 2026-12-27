@@ -12,7 +12,8 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// behind (#5667). The first restart is immediate, so a replay lost to a restart is picked up straight away; each
 /// further restart doubles the delay up to <see cref="MaxDelay"/>. A replay job that is seen running resets it.
 /// </remarks>
-internal sealed class ReplayRestartBackoff
+/// <param name="backOffAfterFirstAttempt">Whether the first attempt starts the delay before trying again.</param>
+internal sealed class ReplayRestartBackoff(bool backOffAfterFirstAttempt = false)
 {
     /// <summary>
     /// The delay after the second restart.
@@ -51,9 +52,10 @@ internal sealed class ReplayRestartBackoff
     internal int Record(DateTimeOffset now)
     {
         Attempts++;
-        NextDelay = Attempts == 1
+        var exponent = Attempts - (backOffAfterFirstAttempt ? 1 : 2);
+        NextDelay = exponent < 0
             ? TimeSpan.Zero
-            : TimeSpan.FromTicks(Math.Min(MaxDelay.Ticks, InitialDelay.Ticks << Math.Min(Attempts - 2, 20)));
+            : TimeSpan.FromTicks(Math.Min(MaxDelay.Ticks, InitialDelay.Ticks << Math.Min(exponent, 20)));
         _notBefore = now + NextDelay;
         return Attempts;
     }

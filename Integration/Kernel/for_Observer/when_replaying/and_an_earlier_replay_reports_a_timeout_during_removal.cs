@@ -6,12 +6,16 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Storage;
+using Orleans;
 using Orleans.Runtime;
 
 using context = Cratis.Chronicle.Kernel.Integration.for_Observer.when_replaying.and_an_earlier_replay_reports_a_timeout_during_removal.context;
 using EventSequenceId = Cratis.Chronicle.Concepts.EventSequences.EventSequenceId;
+using KernelChronicleBuilder = Cratis.Chronicle.Configuration.IChronicleBuilder;
 using NamespaceName = Cratis.Chronicle.Concepts.EventStoreNamespaceName;
+using ReplayJob = Cratis.Chronicle.Observation.Jobs.ReplayObserver;
 
 namespace Cratis.Chronicle.Kernel.Integration.for_Observer.when_replaying;
 
@@ -24,7 +28,13 @@ public class and_an_earlier_replay_reports_a_timeout_during_removal(context cont
         readonly RemovalCallback _callback = new();
         public bool Answered;
 
-        protected override void ConfigureServices(IServiceCollection services) => services.AddSingleton<IIncomingGrainCallFilter>(_callback);
+        public override bool AutoDiscoverArtifacts => false;
+
+        protected override Action<KernelChronicleBuilder> GetStorageConfigurator(string mongoServer) => builder =>
+        {
+            builder.WithMongoDB($"mongodb://localhost:{MongoDBContainer.GetMappedPublicPort(27017)}/?directConnection=true", Constants.EventStore);
+            builder.SiloBuilder.ConfigureServices(services => services.AddSingleton<IIncomingGrainCallFilter>(_callback));
+        };
 
         async Task Because()
         {
@@ -41,7 +51,7 @@ public class and_an_earlier_replay_reports_a_timeout_during_removal(context cont
                 new JobStateWithLastHandledEvent
                 {
                     Id = job,
-                    Type = typeof(ReplayObserver),
+                    Type = typeof(ReplayJob),
                     Status = JobStatus.Running,
                     Created = DateTimeOffset.UtcNow,
                     Progress = new() { TotalSteps = 1 },
@@ -71,7 +81,7 @@ public class and_an_earlier_replay_reports_a_timeout_during_removal(context cont
         {
             if (_target is { } target &&
                 context.InterfaceType == typeof(IJobsManager) &&
-                context.InterfaceMethod.Name is nameof(IJobsManager.Stop) or nameof(IJobsManager.Delete) &&
+                (context.InterfaceMethod.Name is nameof(IJobsManager.Stop) or nameof(IJobsManager.Delete)) &&
                 context.Request.GetArgument(0) is JobId job && job == target.Job)
             {
                 // The timeout comes from a step with its own call chain, not an Orleans reentrant callback.

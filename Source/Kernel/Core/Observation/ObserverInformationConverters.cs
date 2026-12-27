@@ -66,6 +66,8 @@ internal static class ObserverInformationConverters
             IsSubscribed: state.DurableSubscription is not null,
             definition.IsReplayable)
         {
+            IsReplayWaiting = ObserverJobScope.HasRequestedReplayWaiting(state),
+
             // An older writer can start a different episode without touching the reason fields.
             QuarantineReason = state.QuarantineReasonEpisodeId is { } reasonEpisodeId && reasonEpisodeId == state.QuarantineEpisodeId
                 ? state.QuarantineReason

@@ -66,7 +66,7 @@ public partial class Observer
         }
 
         var states = await GetStates();
-        return states.OfType<Replay>().First().LastStartedJobId;
+        return HasRequestedReplayWaiting ? JobId.NotSet : states.OfType<Replay>().First().LastStartedJobId;
     }
 
     /// <inheritdoc/>
@@ -107,6 +107,8 @@ public partial class Observer
             await GetReplayRequest(jobId) is ReplayObserverRequest { ReaderScope.IsWildcard: true };
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayCompletionReport)) return;
+        if (HasRequestedReplayWaiting && IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
+        if (IsReportFromBlockingReplay(ownershipEpoch, jobId)) return;
 
         await CompleteReplay(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt, replayedWildcard);
     }

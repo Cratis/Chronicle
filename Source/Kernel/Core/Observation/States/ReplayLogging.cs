@@ -24,14 +24,11 @@ internal static partial class ReplayLogMessages
     [LoggerMessage(LogLevel.Trace, "Start new replay job")]
     internal static partial void StartReplayJob(this ILogger<Replay> logger);
 
+    [LoggerMessage(LogLevel.Warning, "Could not confirm the requested replay started; it will be checked again")]
+    internal static partial void CouldNotStartWaitingReplay(this ILogger<Replay> logger, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "The handled event counts per partition could not be removed when the replay began. The replay continues, but the counts may include events handled before it")]
     internal static partial void FailedRemovingHandledCounts(this ILogger<Replay> logger, Exception exception);
-
-    [LoggerMessage(LogLevel.Information, "The requested replay waits until an earlier replay of the observer has stopped")]
-    internal static partial void RequestedReplayWaitsForEarlierReplay(this ILogger<Replay> logger);
-
-    [LoggerMessage(LogLevel.Warning, "Could not remove an earlier replay of the observer. The requested replay has not started and is tried again")]
-    internal static partial void FailedRemovingEarlierReplay(this ILogger<Replay> logger, Exception exception);
 }
 
 internal static class ReplayScopes

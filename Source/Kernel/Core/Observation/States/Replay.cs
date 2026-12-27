@@ -65,6 +65,11 @@ public class Replay(
     /// </summary>
     internal bool FoundReplayForDefinitionChange { get; private set; }
 
+    /// <summary>
+    /// Gets or sets the one-use listing the watchdog verified before routing this waiting request back into Replay.
+    /// </summary>
+    internal (ulong Epoch, IImmutableList<JobState> Jobs)? CheckedWaitingJobs { get; set; }
+
     /// <inheritdoc/>
     protected override IImmutableList<Type> AllowedTransitions => new[]
     {
@@ -86,23 +91,66 @@ public class Replay(
         using var scope = logger.BeginReplayScope(state.Identifier, observerKey);
         logger.Entering();
 
-        if (!await EarlierReplaysAreGone(StateMachine as Observer))
+        var observer = StateMachine as Observer;
+        var waiting = ObserverJobScope.HasRequestedReplayWaiting(state);
+        var epoch = waiting ? state.ObserverWideClaim!.Epoch.Value : (ulong?)null;
+        IImmutableList<JobState>? knownJobs = null;
+        if (waiting && observer is null) return state;
+        if (waiting && observer is not null)
         {
-            return state with { IsReplaying = true };
+            if (observer.StartableWaitingReplayEpoch != epoch) return observer.KeepCurrentReplayRequest();
+            var checkedJobs = CheckedWaitingJobs;
+            CheckedWaitingJobs = null;
+            knownJobs = checkedJobs is { } listing && listing.Epoch == epoch
+                ? listing.Jobs
+                : await observer.ReadJobsForWaitingReplay();
+            if (observer.StartableWaitingReplayEpoch != epoch || knownJobs is null) return observer.KeepCurrentReplayRequest();
+
+            var now = DateTimeOffset.UtcNow;
+            var blockers = knownJobs.Where(job => Observation.Observer.BlocksWaitingReplay(job, epoch!.Value, now)).ToArray();
+            if (blockers.Length != 0)
+            {
+                observer.RecordWaitingReplayBlockers(epoch!.Value, blockers);
+                return observer.KeepCurrentReplayRequest();
+            }
         }
 
         try
         {
-            LastStartedJobId = await StartOrResumeReplayJob(state);
+            (LastStartedJobId, epoch) = await StartOrResumeReplayJob(state, knownJobs, epoch);
         }
         catch (GenerationInitializationReplayNotSupported refusal)
         {
             // Nothing was started and nothing was reset: the observer releases the replay after entering this state.
-            StartRefusal = refusal;
-            return state;
+            if (observer?.HasRequestedReplayWaiting != true || (waiting && observer.StartableWaitingReplayEpoch == epoch))
+            {
+                StartRefusal = refusal;
+            }
+
+            return observer?.HasRequestedReplayWaiting == true ? observer.KeepCurrentReplayRequest() : state;
+        }
+        catch (Exception exception) when (waiting && observer is not null)
+        {
+            logger.CouldNotStartWaitingReplay(exception);
+            return observer.KeepCurrentReplayRequest();
         }
 
-        if (LastStartedJobId != JobId.NotSet) (StateMachine as Observer)?.RequestedReplayRunsAs(LastStartedJobId);
+        if (!waiting && observer?.HasRequestedReplayWaiting == true)
+        {
+            LastStartedJobId = JobId.NotSet;
+            return observer.KeepCurrentReplayRequest();
+        }
+
+        if (waiting && observer is not null)
+        {
+            if (observer.StartableWaitingReplayEpoch != epoch || LastStartedJobId == JobId.NotSet)
+            {
+                LastStartedJobId = JobId.NotSet;
+                return observer.KeepCurrentReplayRequest();
+            }
+
+            observer.RequestedReplayRunsAs(LastStartedJobId, epoch!.Value);
+        }
 
         await RemoveHandledCounts(state.Identifier);
 
@@ -116,45 +164,6 @@ public class Replay(
             HandledEventCount = EventCount.Zero,
             HandledEventCountPerEventType = ImmutableDictionary<EventTypeId, EventCount>.Empty
         };
-    }
-
-    /// <summary>
-    /// Stops and removes the replay jobs the requested replay does not continue.
-    /// </summary>
-    /// <param name="observer">The <see cref="Observer"/> the replay was requested for, or null when there is none.</param>
-    /// <returns>True when the requested replay can start; false while an earlier one is left.</returns>
-    /// <remarks>
-    /// Stop and delete return while the steps of the job drain, so a replay started now would run beside it. The drain is
-    /// not awaited: the steps report to this observer, which answers one call at a time. The request stays stored, and
-    /// the watchdog enters replay again once the earlier job has gone.
-    /// </remarks>
-    async Task<bool> EarlierReplaysAreGone(Observer? observer)
-    {
-        if (observer?.HasRequestedReplayWaiting != true) return true;
-
-        try
-        {
-            foreach (var job in await GetReplaysPredatingTheRequest(observer))
-            {
-                await jobsManager.Stop(job.Id);
-                await jobsManager.Delete(job.Id);
-            }
-
-            if ((await GetReplaysPredatingTheRequest(observer)).Count == 0) return true;
-            logger.RequestedReplayWaitsForEarlierReplay();
-        }
-        catch (Exception exception)
-        {
-            logger.FailedRemovingEarlierReplay(exception);
-        }
-
-        return false;
-    }
-
-    async Task<IReadOnlyCollection<JobState>> GetReplaysPredatingTheRequest(Observer observer)
-    {
-        var jobs = await jobsManager.GetOutstandingJobsOf<IReplayObserver>();
-        return [.. jobs.Where(job => job.Request is ReplayObserverRequest replay && replay.ObserverKey == observerKey && observer.PredatesRequestedReplay(replay))];
     }
 
     async Task RemoveHandledCounts(ObserverId observerId)
@@ -174,7 +183,7 @@ public class Replay(
         }
     }
 
-    async Task<JobId> StartOrResumeReplayJob(ObserverState state)
+    async Task<(JobId Job, ulong? Epoch)> StartOrResumeReplayJob(ObserverState state, IImmutableList<JobState>? knownJobs, ulong? waitingEpoch)
     {
         await Observer.GetSubscription();
 
@@ -185,17 +194,38 @@ public class Replay(
             DefinitionChangeId = changeId
         };
         var claims = StateMachine as IObserverOwnershipClaims;
+        var observer = StateMachine as Observer;
 
         // Granted and persisted before the job starts, so admission finds the claim the job is stamped with.
         Func<ReplayObserverRequest, Task<ReplayObserverRequest>>? stampBeforeStart = claims is null
             ? null
-            : async toStart => toStart with { OwnershipEpoch = await claims.GrantObserverWideBeforeStart(ClaimHolderKind.ObserverReplay, EventSequenceNumber.First) };
-        var observer = StateMachine as Observer;
+            : async toStart => observer?.HasRequestedReplayWaiting == true
+                ? toStart
+                : toStart with { OwnershipEpoch = await claims.GrantObserverWideBeforeStart(ClaimHolderKind.ObserverReplay, EventSequenceNumber.First) };
+        var expectedEpoch = waitingEpoch;
+        if (waitingEpoch is not null)
+        {
+            stampBeforeStart = async toStart =>
+            {
+                if (observer!.StartableWaitingReplayEpoch != expectedEpoch)
+                {
+                    return toStart;
+                }
+
+                // Fence any late report from a job that ran under the waiting claim and was removed. Only a new job
+                // needs a fresh epoch: a job adopted from storage keeps the persisted epoch that identified it.
+                expectedEpoch = await claims!.GrantObserverWideBeforeStart(ClaimHolderKind.ObserverReplay, EventSequenceNumber.First);
+                return toStart with { OwnershipEpoch = expectedEpoch };
+            };
+        }
+
         IReadOnlyDictionary<Key, Guid?>? coveredStarts = null;
         var replayJobId = await jobsManager.StartOrResumeObserverJobReportingDrops<IReplayObserver, ReplayObserverRequest>(
             logger,
             () => request,
-            requestPredicate: replay => (changeId is null || replay.DefinitionChangeId == changeId) && observer?.PredatesRequestedReplay(replay) != true,
+            requestPredicate: replay => waitingEpoch is { } epoch
+                ? replay.OwnershipEpoch == epoch
+                : changeId is null || replay.DefinitionChangeId == changeId,
             () =>
             {
                 FoundReplayForDefinitionChange = changeId is not null;
@@ -223,8 +253,16 @@ public class Replay(
             0,
             null,
             stampBeforeStart,
-            claims is null ? null : claims.IsObsolete);
-        if (coveredStarts is not null) observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
-        return replayJobId;
+            claims is null ? null : claims.IsObsolete,
+            canStart: waitingEpoch is null
+                ? () => observer?.HasRequestedReplayWaiting != true
+                : () => expectedEpoch is not null && observer?.StartableWaitingReplayEpoch == expectedEpoch,
+            knownJobs: knownJobs);
+        if (coveredStarts is not null && (waitingEpoch is null || observer!.StartableWaitingReplayEpoch == expectedEpoch))
+        {
+            observer!.RecordFullReplayRetryStarts(replayJobId, coveredStarts);
+        }
+
+        return (replayJobId, expectedEpoch);
     }
 }

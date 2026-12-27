@@ -91,6 +91,11 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     internal Func<IObserverJobRequest, bool>? IsObsolete { get; init; }
 
     /// <summary>
+    /// Gets the optional jobs from a successful storage lookup, already checked for work that would block this start.
+    /// </summary>
+    internal IImmutableList<JobState>? KnownJobs { get; init; }
+
+    /// <summary>
     /// Gets the optional check for whether a job may still be resumed or started once the existing jobs have been looked up.
     /// </summary>
     internal Func<bool>? CanStart { get; init; }
@@ -106,7 +111,8 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
     internal async Task<JobId> Run()
     {
-        var jobs = await JobsManager.GetOutstandingJobsOf<TJob>();
+        var jobs = KnownJobs ?? await JobsManager.GetOutstandingJobsOf<TJob>();
+        if (KnownJobs is not null && CanStart?.Invoke() == false) return JobId.NotSet;
         var request = CreateRequest();
         var observerKey = request.ObserverKey;
 
@@ -115,7 +121,15 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         // nothing is forgotten here. The filter runs to completion before anything else is awaited.
         jobs = SelectJobsOfTheObserver(jobs, request);
         var now = DateTimeOffset.UtcNow;
-        jobs = await DeleteAbandonedJobs(jobs, now, observerKey);
+        if (KnownJobs is null)
+        {
+            jobs = await DeleteAbandonedJobs(jobs, now, observerKey);
+        }
+        else if (jobs.Any(job => job.Status == JobStatus.Removing || (!job.IsLive(now) && !(IsResumable(job) && job.StopFinalized && job.WasEverPrepared()))))
+        {
+            // The checked snapshot can age between the read and selection. Do not create another job beside it.
+            return JobId.NotSet;
+        }
 
         var liveJobs = jobs.Where(job => job.IsLive(now)).ToArray();
         var alreadyRunningJob = liveJobs.FirstOrDefault(job => !(IsSuperseded?.Invoke(job) ?? false)) ?? liveJobs.FirstOrDefault();
@@ -181,6 +195,7 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     {
         Logger.FoundStoppedJob(pausedJob.Id, pausedJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnResume();
+        if (KnownJobs is not null && CanStart?.Invoke() == false) return JobId.NotSet;
 
         // Resuming can refuse - the observer is no longer subscribed, the job was never prepared. Reporting
         // the job's id anyway told the caller something is driving catch-up forward when nothing is: the job
@@ -193,7 +208,10 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
 
         Logger.CouldNotResumeJob(pausedJob.Id, pausedJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnResumeRefused();
-        await RemoveRefusedJobThatNeverPrepared(pausedJob, observerKey);
+        if (KnownJobs is null)
+        {
+            await RemoveRefusedJobThatNeverPrepared(pausedJob, observerKey);
+        }
         return JobId.NotSet;
     }
 

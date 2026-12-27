@@ -27,17 +27,21 @@ public partial class Observer
             return ReplayRequestOutcome.Refused;
         }
 
-        try
+        var replacesWaiting = HasRequestedReplayWaiting;
+        if (!replacesWaiting)
         {
-            if (await Replay() != JobId.NotSet || State.RunningState == ObserverRunningState.Replaying)
+            try
             {
-                return ReplayRequestOutcome.Started;
+                if (await Replay() != JobId.NotSet || (State.RunningState == ObserverRunningState.Replaying && !HasRequestedReplayWaiting))
+                {
+                    return ReplayRequestOutcome.Started;
+                }
             }
-        }
-        catch (ReplayNotSupported exception)
-        {
-            logger.RequestedReplayNotSupported(exception);
-            return ReplayRequestOutcome.Refused;
+            catch (ReplayNotSupported exception)
+            {
+                logger.RequestedReplayNotSupported(exception);
+                return ReplayRequestOutcome.Refused;
+            }
         }
 
         // Only read models can be rebuilt late: a reactor replaying whenever its client returns repeats side effects.
@@ -61,31 +65,34 @@ public partial class Observer
         logger.RequestedReplayIsWaiting(_subscription.IsSubscribed, IsQuarantined);
 
         // A subscription can have arrived after the start was refused and before the request was stored.
-        if (_subscription.IsSubscribed && !IsQuarantined && State.RunningState != ObserverRunningState.Replaying)
+        if (!replacesWaiting && _subscription.IsSubscribed && !IsQuarantined && State.RunningState != ObserverRunningState.Replaying)
         {
             await TransitionTo<Routing>();
         }
 
-        return State.RunningState == ObserverRunningState.Replaying ? ReplayRequestOutcome.Started : ReplayRequestOutcome.Pending;
+        return State.RunningState == ObserverRunningState.Replaying && !HasRequestedReplayWaiting
+            ? ReplayRequestOutcome.Started
+            : ReplayRequestOutcome.Pending;
     }
 
     /// <summary>
-    /// Gets whether a replay job was not started for the requested replay that is waiting for its job.
+    /// Gets the epoch of the waiting replay while it may start work.
     /// </summary>
-    /// <param name="request">The request of the job.</param>
-    /// <returns>True when continuing the job would skip the events before its checkpoint; false otherwise.</returns>
-    internal bool PredatesRequestedReplay(ReplayObserverRequest request) => ObserverJobScope.PredatesRequestedReplay(request, State);
+    internal ulong? StartableWaitingReplayEpoch => HasRequestedReplayWaiting && CanGrantClaims() && _subscription.IsSubscribed && !IsQuarantined
+        ? State.ObserverWideClaim!.Epoch.Value
+        : null;
 
     /// <summary>
     /// Records the job of the requested replay that was waiting for one; does nothing when none was.
     /// </summary>
     /// <param name="job">The <see cref="JobId"/> of the job that runs the replay.</param>
+    /// <param name="epoch">The epoch of the waiting request that selected the job.</param>
     /// <remarks>
     /// Persisted by the write that ends the entry into replay. If that write is lost, the job is found again by its epoch.
     /// </remarks>
-    internal void RequestedReplayRunsAs(JobId job)
+    internal void RequestedReplayRunsAs(JobId job, ulong epoch)
     {
-        if (_shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverReplay } claim && claim.Job == JobId.NotSet)
+        if (_shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverReplay } claim && claim.Epoch.Value == epoch && claim.Job == JobId.NotSet)
         {
             AttachObserverWideJob(claim.Epoch.Value, job);
         }
