@@ -345,13 +345,7 @@ public class EventStoreSubscriptionObserverSubscriber(
             .ToArray();
         if (registered.Length > 1)
         {
-            foreach (var name in registered)
-            {
-                if (await storage.CompareNamespaceDatabases(_key.EventStore, name, _key.Namespace) != NamespaceDatabaseComparison.Same)
-                {
-                    throw new EventStoreSubscriptionSourceIsAmbiguous(inOtherCasing.Identifier, inOtherCasing.SourceEventStore, _key.EventStore, registered);
-                }
-            }
+            throw new EventStoreSubscriptionSourceIsAmbiguous(inOtherCasing.Identifier, inOtherCasing.SourceEventStore, _key.EventStore, registered);
         }
 
         return inOtherCasing;
@@ -389,11 +383,6 @@ public class EventStoreSubscriptionObserverSubscriber(
             if (committed.Definition is { } definition && IsDefinitionInOtherCasing(definition, id))
             {
                 _notRegisteredThrough.Remove(key);
-                if (epoch is { IsMutating: false })
-                {
-                    _otherCasingThrough[key] = (committed.Tail, epoch, definition);
-                }
-
                 inOtherCasing ??= definition;
                 continue;
             }
