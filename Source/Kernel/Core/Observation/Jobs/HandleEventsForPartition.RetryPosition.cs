@@ -8,10 +8,10 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
-using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Sinks;
+using EngineProjection = Cratis.Chronicle.Projections.Engine.IProjection;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -86,7 +86,7 @@ public partial class HandleEventsForPartition
         if (projectionFactory is null || !await eventStore.Projections.Has(observer.ObserverId)) return null;
         var definition = await eventStore.Projections.Get(observer.ObserverId);
         var readModel = await GetReadModel(definition.ReadModel, observer);
-        IProjection projection;
+        EngineProjection projection;
         try
         {
             projection = await projectionFactory.Create(observer.EventStore, observer.Namespace, definition, readModel);
