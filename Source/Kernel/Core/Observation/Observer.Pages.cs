@@ -194,7 +194,7 @@ public partial class Observer
 
     void RefreshPageWriteLimit()
     {
-        var limit = _settlingPage is { Pending.Count: > 0 } page ? page.Pending.Values.Min()! : null;
+        var limit = _settlingPage is { Pending.Count: > 0 } page ? page.Pending.Values.Min() : null;
         if (State.PageWriteLimit != limit) State = State with { PageWriteLimit = limit };
     }
 
