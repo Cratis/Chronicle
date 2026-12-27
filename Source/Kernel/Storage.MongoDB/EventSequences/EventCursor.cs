@@ -28,7 +28,6 @@ public class EventCursor(
     readonly CancellationToken _cancellationToken = cancellationToken;
     IReadOnlyList<Event>? _driverBatch;
     int _nextEventIndex;
-    bool _atEnd;
 
     /// <inheritdoc/>
     public IEnumerable<AppendedEvent> Current { get; private set; } = [];
@@ -52,9 +51,8 @@ public class EventCursor(
     /// <inheritdoc/>
     public async Task<bool> MoveNext()
     {
-        Current = [];
-        if (_innerCursor is null || _atEnd) return false;
-        _cancellationToken.ThrowIfCancellationRequested();
+        if (_innerCursor is null) return false;
+        if (_cancellationToken.IsCancellationRequested) return false;
 
         return MaxBytesPerReadBatch > 0
             ? await MoveNextBounded(_innerCursor)
@@ -70,20 +68,26 @@ public class EventCursor(
 
     async Task<bool> MoveNextDriverBatch(IAsyncCursor<Event> cursor)
     {
-        var batch = await ReadNonEmptyDriverBatch(cursor);
-        if (batch is null)
+        var result = await cursor.MoveNextAsync(_cancellationToken);
+        if (cursor.Current is not null)
         {
-            return false;
+            var events = await Task.WhenAll(cursor.Current.Select(_converter.ToAppendedEvent));
+            Current = events;
+            if (result)
+            {
+                ReadBatchMetrics?.Record(ReadOperation, EventReadBatchMetrics.MongoDB, events.Length);
+            }
         }
-
-        var events = await Task.WhenAll(batch.Select(_converter.ToAppendedEvent));
-        Current = events;
-        ReadBatchMetrics?.Record(ReadOperation, EventReadBatchMetrics.MongoDB, events.Length);
-        return true;
+        else
+        {
+            Current = [];
+        }
+        return result;
     }
 
     async Task<bool> MoveNextBounded(IAsyncCursor<Event> cursor)
     {
+        Current = [];
         var batch = _driverBatch ??= await ReadNonEmptyDriverBatch(cursor);
         if (batch is null)
         {
@@ -109,7 +113,7 @@ public class EventCursor(
 
     async Task<IReadOnlyList<Event>?> ReadNonEmptyDriverBatch(IAsyncCursor<Event> cursor)
     {
-        while (await cursor.MoveNextAsync(_cancellationToken))
+        while (!_cancellationToken.IsCancellationRequested && await cursor.MoveNextAsync(_cancellationToken))
         {
             var batch = cursor.Current switch
             {
@@ -121,11 +125,7 @@ public class EventCursor(
             {
                 return batch;
             }
-
-            _cancellationToken.ThrowIfCancellationRequested();
         }
-
-        _atEnd = true;
         return null;
     }
 

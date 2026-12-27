@@ -172,7 +172,7 @@ public partial class EventSequenceStorage(
             .ToCursorAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return CreateEventCursor(cursor, nameof(GetPage), cancellationToken);
+        return CreateEventCursor(cursor, nameof(GetPage));
     }
 
     /// <inheritdoc/>
@@ -217,7 +217,7 @@ public partial class EventSequenceStorage(
         var find = _collection.Find(filter, _cursorFindOptions);
         var sorted = descending ? find.SortByDescending(_ => _.SequenceNumber) : find.SortBy(_ => _.SequenceNumber);
         var cursor = await sorted.Limit(limit).ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        return CreateEventCursor(cursor, nameof(GetWindow), cancellationToken);
+        return CreateEventCursor(cursor, nameof(GetWindow));
     }
 
     /// <inheritdoc/>
@@ -402,7 +402,7 @@ public partial class EventSequenceStorage(
         var collection = _collection.WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary);
         var filter = Builders<Event>.Filter.Gte(e => e.SequenceNumber, first) & Builders<Event>.Filter.Lte(e => e.SequenceNumber, last);
         var cursor = await collection.Find(filter, _cursorFindOptions).SortByAscendingSequenceNumber().ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        return CreateEventCursor(cursor, nameof(ReadBackAppend), cancellationToken);
+        return CreateEventCursor(cursor, nameof(ReadBackAppend));
     }
 
     /// <inheritdoc/>
@@ -925,7 +925,7 @@ public partial class EventSequenceStorage(
                                      .Limit(limit)
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return CreateEventCursor(cursor, nameof(GetEventsWithLimit), cancellationToken);
+        return CreateEventCursor(cursor, nameof(GetEventsWithLimit));
     }
 
     /// <inheritdoc/>
@@ -1225,7 +1225,7 @@ public partial class EventSequenceStorage(
                                      .SortByAscendingSequenceNumber()
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return CreateEventCursor(cursor, operation, cancellationToken);
+        return CreateEventCursor(cursor, operation);
     }
 
     async Task<IEventCursor> ReadRange(
@@ -1278,10 +1278,10 @@ public partial class EventSequenceStorage(
                                      .SortByAscendingSequenceNumber()
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return CreateEventCursor(cursor, operation, cancellationToken);
+        return CreateEventCursor(cursor, operation);
     }
 
-    EventCursor CreateEventCursor(IAsyncCursor<Event> cursor, string operation, CancellationToken cancellationToken) => new(converter, cursor, cancellationToken)
+    EventCursor CreateEventCursor(IAsyncCursor<Event> cursor, string operation) => new(converter, cursor)
     {
         MaxBytesPerReadBatch = MaxBytesPerReadBatch,
         ReadBatchMetrics = EventReadBatchMetrics.Kernel,

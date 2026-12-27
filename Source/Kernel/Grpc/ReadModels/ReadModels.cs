@@ -397,11 +397,6 @@ internal sealed class ReadModels(
     {
         if (EventSequenceIdExtensions.IsSystemSequence(request.EventSequenceId)) throw SystemStoreGuard.RefusedException();
         await SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace, request.ReadModelIdentifier, request.EventSequenceId), StoreAccess.Read);
-        if (request.EventCount > int.MaxValue && request.EventCount != ulong.MaxValue)
-        {
-            throw new RpcException(new Status(StatusCode.InvalidArgument, $"The event count cannot be more than {int.MaxValue}. Use {ulong.MaxValue} to read all events."));
-        }
-
         request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
         var readModel = grainFactory.GetReadModel(request.ReadModelIdentifier, request.EventStore);
         var definition = await GetSupportedDefinition(request.EventStore, request.Namespace, readModel, request.ReadModelIdentifier);
@@ -818,6 +813,11 @@ internal sealed class ReadModels(
         }
         else
         {
+            if (eventCount.Value > int.MaxValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(eventCount), $"Event count '{eventCount.Value}' exceeds maximum supported value '{int.MaxValue}' for reducer retrieval.");
+            }
+
             var limit = (int)eventCount.Value;
             using var cursor = await eventSequenceStorage.GetEventsWithLimit(EventSequenceNumber.First, limit, eventSourceId: eventSourceId, eventTypes: eventTypes);
             while (await cursor.MoveNext())
