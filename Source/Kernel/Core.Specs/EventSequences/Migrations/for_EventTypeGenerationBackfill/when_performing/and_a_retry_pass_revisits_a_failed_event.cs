@@ -38,6 +38,6 @@ public class and_a_retry_pass_revisits_a_failed_event : given.a_backfill
 
         await Perform();
 
-        string.Join(" ", ErrorMessages).Split($"{EventSequenceId.Log}#0", StringSplitOptions.None).Length.ShouldEqual(2);
+        string.Join(' ', ErrorMessages).Split($"{EventSequenceId.Log}#0", StringSplitOptions.None).Length.ShouldEqual(2);
     }
 }

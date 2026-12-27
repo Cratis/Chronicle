@@ -18,7 +18,7 @@ public class and_a_partial_backfill_is_rerun : given.a_backfill
             SequenceNumber = 1,
             Content = new Dictionary<EventTypeGeneration, string>(_snapshot.Content) { [3] = """{"renamed":"original"}""" }
         };
-        _sequence.GetStoredGenerations(1).Returns(_ => _writes.Any(write => write.SequenceNumber == 1) ? complete : _snapshot with { SequenceNumber = 1 });
+        _sequence.GetStoredGenerations(1).Returns(_ => _writes.Exists(write => write.SequenceNumber == 1) ? complete : _snapshot with { SequenceNumber = 1 });
         _migrationFailure = () => ++_attempts == 1 ? new InvalidOperationException() : null;
     }
 
