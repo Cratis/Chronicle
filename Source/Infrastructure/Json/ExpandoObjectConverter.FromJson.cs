@@ -72,10 +72,9 @@ public partial class ExpandoObjectConverter
             var value = jsonNode.AsValue();
             // A protected object is stored as a string. The scalar converter has no reader for
             // complex formats and would return null instead of preserving the ciphertext.
-            if (typeFormats.IsComplexFormat(format) && value.TryGetValue<string>(out var ciphertext) &&
-                ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
+            if (typeFormats.IsComplexFormat(format) && ConverterSchemas.HasProtectedValueMetadata(schemaProperty))
             {
-                return ciphertext;
+                return value.TryGetValue<string>(out var ciphertext) ? ciphertext : null;
             }
 
             var targetType = typeFormats.GetTypeForFormat(format);
