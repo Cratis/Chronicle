@@ -11,8 +11,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.ReadModels.Migrations;
 #pragma warning disable SA1600, SA1402, MA0048
 
 [DbContext(typeof(EventStoreDbContext))]
-[Migration($"ES-{WellKnownTableNames.ReadModelDefinitions}-{nameof(v19_278_0)}")]
-public class v19_278_0 : Migration
+[Migration($"ES-{WellKnownTableNames.ReadModelDefinitions}-{nameof(v19_279_0)}")]
+public class v19_279_0 : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.AddColumn<int>(
         name: nameof(ReadModelDefinition.TimesOfDay), table: WellKnownTableNames.ReadModelDefinitions, nullable: false, defaultValue: (int)TimeOfDayFormat.Date);

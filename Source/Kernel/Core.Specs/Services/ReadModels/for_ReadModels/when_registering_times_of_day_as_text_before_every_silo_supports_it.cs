@@ -17,7 +17,7 @@ public class when_registering_times_of_day_as_text_before_every_silo_supports_it
     void Establish()
     {
         var releases = Substitute.For<IClusterReleases>();
-        releases.Summarize().Returns(new ClusterReleaseSummary([(new SemanticVersion(19, 277, 0), 1), (new SemanticVersion(19, 278, 0), 1)], 0, 0));
+        releases.Summarize().Returns(new ClusterReleaseSummary([(new SemanticVersion(19, 278, 0), 1), (new SemanticVersion(19, 279, 0), 1)], 0, 0));
         _service = CreateService(Substitute.For<IReadModelSinkProvenance>(), releases);
         _manager = Substitute.For<IReadModelsManager>();
         _grainFactory.GetGrain<IReadModelsManager>(Arg.Any<string>()).Returns(_manager);
