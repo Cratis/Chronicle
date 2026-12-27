@@ -142,7 +142,8 @@ During a rolling deploy of MongoDB-backed servers, an older node can fail index 
 read-model collection is created; retry the replay, or upgrade with a stop/start.
 
 MongoDB stores `id` members as `_id` at any depth, and the index uses the stored field. For example,
-an index on `items.id` is built on `items._id`. Compound and
+an index on `items.id` is built on `items._id`. Your own queries need the same name; see
+[Nested identifiers in direct MongoDB queries](../sinks/index.mdx#nested-identifiers-in-direct-mongodb-queries). Compound and
 descending indexes keep the `chronicle_idx_v2_` prefix but use a hash of the stored paths and sort
 directions instead of the declared ones. On the next start, Chronicle builds the replacement on the
 existing collection and then removes the untranslated index. If the drop fails, Chronicle logs a
