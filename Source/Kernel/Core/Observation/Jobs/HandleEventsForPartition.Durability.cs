@@ -3,8 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Observation.Reducers.Clients;
-using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Sinks;
 
@@ -42,11 +40,9 @@ public partial class HandleEventsForPartition
     {
         _bulkWindowPin = null;
         _bulkObserver = null;
-        var isReducer = subscription.SubscriberType.IsAssignableTo(typeof(IReducerObserverSubscriber));
-        var isProjection = subscription.IsCollapsingProjection || subscription.SubscriberType.IsAssignableTo(typeof(IProjectionObserverSubscriber));
-        if (!isReducer && !isProjection) return;
+        if (BulkWindowObserver.TypeFor(subscription) is not { } type) return;
 
-        _bulkObserver = new(currentState.ObserverKey, isReducer ? ObserverType.Reducer : ObserverType.Projection);
+        _bulkObserver = new(currentState.ObserverKey, type);
         _bulkReplay = currentState.EventObservationState.HasFlag(EventObservationState.Replay);
         var windows = await observerServiceClient.FlushAllFor(_bulkObserver, _bulkReplay);
         _bulkWindowPin = windows.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());

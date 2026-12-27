@@ -714,7 +714,7 @@ public partial class HandleEventsForObserver(
         // Capture the handled position before awaiting: later deliveries cannot be covered by this flush.
         return new(
             _lastHandled,
-            new(_subscription.ObserverKey, ObserverType.Projection),
+            new(_subscription.ObserverKey, BulkWindowObserver.TypeFor(_subscription) ?? ObserverType.Projection),
             State.EventObservationState == EventObservationState.Replay,
             start);
     }
