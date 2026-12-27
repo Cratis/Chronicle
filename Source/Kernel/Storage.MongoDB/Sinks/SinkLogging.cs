@@ -46,9 +46,6 @@ internal static partial class SinkLogging
     [LoggerMessage(LogLevel.Error, "Shutdown bulk write to collection '{Collection}' for read model '{ReadModel}' failed with {ErrorType}; the outcome of {FailedPartitionCount} partitions is unknown")]
     internal static partial void ShutdownBulkWriteOutcomeUnknown(this ILogger<Sink> logger, string collection, ReadModelIdentifier readModel, string errorType, int failedPartitionCount);
 
-    [LoggerMessage(LogLevel.Warning, "Collection '{Collection}' for read model '{ReadModel}' holds times of day as text and index '{Index}' has the key of a declared index; it is left as is, so joins cannot use it. Drop it to have the declared index created under its reserved name")]
-    internal static partial void OrdinaryIndexLeftInTextTimeContainer(this ILogger<Sink> logger, string collection, string index, ReadModelIdentifier readModel);
-
     [LoggerMessage(LogLevel.Debug, "Primary collection '{PrimaryCollection}' for read model '{ReadModel}' is missing while promoting collection '{PromotingCollection}' exists; a primary lookup cannot currently return a reliable answer")]
     internal static partial void PrimaryReadDuringPromotion(this ILogger<Sink> logger, ReadModelIdentifier readModel, string primaryCollection, string promotingCollection);
 

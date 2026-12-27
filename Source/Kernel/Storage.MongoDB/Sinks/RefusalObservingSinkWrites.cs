@@ -37,7 +37,7 @@ internal sealed class RefusalObservingSinkWrites(ISinkWrites writes, Action<stri
 
     /// <inheritdoc/>
     public Task<DeleteResult> DeleteOne(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter) =>
-        writes.DeleteOne(collection, filter);
+        Observe(collection, () => writes.DeleteOne(collection, filter));
 
     /// <inheritdoc/>
     public Task<DeleteResult> DeleteMany(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter) =>

@@ -41,7 +41,8 @@ public class a_text_time_container_collection : Specification
         _writes = new();
         _collection = Substitute.For<IMongoCollection<BsonDocument>>();
         _collection.CollectionNamespace.Returns(new CollectionNamespace("database", "things"));
-        _collection.WithReadPreference(Arg.Any<ReadPreference>()).Returns(_collection);
+        _collection.WithReadPreference(ReadPreference.Primary).Returns(_collection);
+        _collection.WithReadConcern(ReadConcern.Local).Returns(_collection);
         _collection.FindAsync(Arg.Any<FilterDefinition<BsonDocument>>(), Arg.Any<FindOptions<BsonDocument, BsonDocument>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {

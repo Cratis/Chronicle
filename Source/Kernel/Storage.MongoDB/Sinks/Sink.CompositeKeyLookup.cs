@@ -13,7 +13,7 @@ public partial class Sink
     /// <inheritdoc/>
     public async Task<CompositeKeyLookupResult> FindByCompositeKey(Key key)
     {
-        var timeMode = await CaptureMode();
+        var timeMode = await CapturePrimaryMode();
         if (timeMode.Converter.ToBsonValue(key) is not BsonDocument id) return CompositeKeyLookupResult.NotFound;
         var permutations = CompositeKeyPermutations.For(id);
         var filter = permutations.Count > 0

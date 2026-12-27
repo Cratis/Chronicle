@@ -84,8 +84,8 @@ public class SinkCollections(
     /// <summary>Gets the format containers this sink creates hold times of day in. Dates unless set.</summary>
     internal TimeOfDayFormat RequestedFormat { get; init; }
 
-    /// <summary>Gets what to also forget when the known formats are forgotten. Nothing unless set.</summary>
-    internal Action FormatForgotten { get; init; } = static () => { };
+    /// <summary>Gets whether the current route leads to the read model itself, not to a replay shadow or nowhere.</summary>
+    internal bool RoutesToPrimary => _routing == ReplayRouting.Primary;
 
     /// <summary>Gets the format of the container currently routed to, or null if it has to be resolved.</summary>
     internal TimeOfDayFormat? KnownFormat
@@ -193,58 +193,25 @@ public class SinkCollections(
     /// <exception cref="SinkCollectionOperationRefused">Earlier replay admission failed.</exception>
     /// <exception cref="IncompleteTextTimeContainer">The container has only one of the validator and the reserved index.</exception>
     /// <remarks>A missing container is created when text is requested, and left missing when dates are.</remarks>
-    internal async ValueTask<TimeOfDayFormat> ResolveFormat()
+    internal ValueTask<TimeOfDayFormat> ResolveFormat()
     {
         var route = _routing;
         if (route == ReplayRouting.Refused) throw ReplayNotAdmitted();
 
-        int version;
-        lock (_formatLock)
-        {
-            if (KnownFormatFor(route) is { } known) return known;
-            version = _formatVersion;
-        }
-
-        var name = route == ReplayRouting.Shadow ? ReplayCollectionName : _names.Primary;
-        var listed = await Listed(name);
-        var created = listed is null && RequestedFormat == TimeOfDayFormat.Text;
-        if (created)
-        {
-            await TextTimeContainer.Create(database, name);
-            listed = await Listed(name);
-
-            // Gone again already. Not remembered, so the text write is refused instead of creating a container of dates.
-            if (listed is null) return TimeOfDayFormat.Text;
-        }
-
-        var format = TextTimeContainer.FormatOf(listed);
-
-        // A container of dates never costs listing its indexes.
-        if (created || format == TimeOfDayFormat.Text)
-        {
-            var indexes = await (await database.GetCollection<BsonDocument>(name).Indexes.ListAsync()).ToListAsync();
-            TextTimeContainer.ThrowIfIncomplete(name, format, indexes);
-        }
-
-        var warn = false;
-        lock (_formatLock)
-        {
-            // Forgotten while looking it up: the answer may describe a container that is no longer there.
-            if (version == _formatVersion)
-            {
-                if (route == ReplayRouting.Shadow) _replayFormat = format;
-                else _primaryFormat = format;
-            }
-
-            if (listed is not null && format == TimeOfDayFormat.Date && RequestedFormat == TimeOfDayFormat.Text)
-            {
-                warn = _warnedOfDates.Add(name);
-            }
-        }
-
-        if (warn) _logger.ContainerHoldsTimesOfDayAsDates(name, readModel.Identifier);
-        return format;
+        return ResolveFormatOf(route, createMissing: true);
     }
+
+    /// <summary>
+    /// Gets the format the read model itself holds times of day in, wherever the current route leads.
+    /// </summary>
+    /// <param name="createMissing">Whether to create a missing container when text is requested.</param>
+    /// <returns>The format; the requested one when the container is missing and not created.</returns>
+    /// <exception cref="IncompleteTextTimeContainer">The container has only one of the validator and the reserved index.</exception>
+    /// <remarks>
+    /// Only a write may create it: during a promotion the read model is missing for a moment, and a container created by a read
+    /// would make the promotion fail.
+    /// </remarks>
+    internal ValueTask<TimeOfDayFormat> ResolvePrimaryFormat(bool createMissing) => ResolveFormatOf(ReplayRouting.Primary, createMissing);
 
     /// <summary>Forgets the known formats, because a container may have been replaced or a write was refused.</summary>
     internal void ForgetFormat()
@@ -255,8 +222,6 @@ public class SinkCollections(
             _replayFormat = null;
             _formatVersion++;
         }
-
-        FormatForgotten();
     }
 
     /// <summary>Clears the admitted shadow when beginning a fresh replay.</summary>
@@ -345,6 +310,58 @@ public class SinkCollections(
     {
         _routing = route;
         ForgetFormat();
+    }
+
+    async ValueTask<TimeOfDayFormat> ResolveFormatOf(ReplayRouting route, bool createMissing)
+    {
+        int version;
+        lock (_formatLock)
+        {
+            if (KnownFormatFor(route) is { } known) return known;
+            version = _formatVersion;
+        }
+
+        var name = route == ReplayRouting.Shadow ? ReplayCollectionName : _names.Primary;
+        var listed = await Listed(name);
+        var created = listed is null && RequestedFormat == TimeOfDayFormat.Text;
+        if (created && !createMissing) return TimeOfDayFormat.Text;
+
+        if (created)
+        {
+            await TextTimeContainer.Create(database, name);
+            listed = await Listed(name);
+
+            // Gone again already. Not remembered, so the text write is refused instead of creating a container of dates.
+            if (listed is null) return TimeOfDayFormat.Text;
+        }
+
+        var format = TextTimeContainer.FormatOf(listed);
+
+        // A container of dates never costs listing its indexes.
+        if (created || format == TimeOfDayFormat.Text)
+        {
+            var indexes = await (await database.GetCollection<BsonDocument>(name).Indexes.ListAsync()).ToListAsync();
+            TextTimeContainer.ThrowIfIncomplete(name, format, indexes);
+        }
+
+        var warn = false;
+        lock (_formatLock)
+        {
+            // Forgotten while looking it up: the answer may describe a container that is no longer there.
+            if (version == _formatVersion)
+            {
+                if (route == ReplayRouting.Shadow) _replayFormat = format;
+                else _primaryFormat = format;
+            }
+
+            if (listed is not null && format == TimeOfDayFormat.Date && RequestedFormat == TimeOfDayFormat.Text)
+            {
+                warn = _warnedOfDates.Add(name);
+            }
+        }
+
+        if (warn) _logger.ContainerHoldsTimesOfDayAsDates(name, readModel.Identifier);
+        return format;
     }
 
     async Task MatchShadowToRequestedFormat()

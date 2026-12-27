@@ -17,7 +17,7 @@ public class and_it_holds_text_while_dates_are_requested(and_it_holds_text_while
 
         protected override async Task CreateLeftoverShadow()
         {
-            await _database.CreateCollectionAsync(ShadowName, new CreateCollectionOptions<BsonDocument> { Validator = new BsonDocument("__cratis_times_of_day", "text") });
+            await _database.CreateCollectionAsync(ShadowName, new CreateCollectionOptions<BsonDocument> { Validator = for_TextTimeContainers.given.a_text_container.Validator });
             await Container(ShadowName).Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(
                 new BsonDocument { { "_id", 1 }, { "__cratis_times_of_day", 1 } },
                 new CreateIndexOptions { Name = "cratis_times_of_day_as_text" }));

@@ -260,7 +260,15 @@ public partial class Sink(
         if (!_isBulkMode) return;
         var timeMode = await CaptureMode();
         ClearPrefetchPage();
-        await _pagePrefetch.Prefetch(Collection, keys, (key, instance) => SeedPrefetchedState(key, instance, timeMode));
+        SinkPagePrefetch prefetch;
+        lock (_bulkLock)
+        {
+            // Another operation switched the format: a prefetch of that one must not learn misses from keys of this one.
+            if (timeMode.Format != _stateMode) return;
+            prefetch = _pagePrefetch;
+        }
+
+        await prefetch.Prefetch(Collection, keys, (key, instance) => SeedPrefetchedState(key, instance, timeMode));
     }
 
     /// <summary>
@@ -334,7 +342,7 @@ public partial class Sink(
     /// <exception cref="ReadModelPrimaryIsChanging">Promotion prevents a reliable answer; the caller can retry.</exception>
     public async Task<ExpandoObject?> FindInPrimaryOrDefault(Key key)
     {
-        var timeMode = await CaptureMode();
+        var timeMode = await CapturePrimaryMode();
         return await WithPrimaryRetry(async () =>
         {
             var documents = await ReadPrimary(FilterForKey(key, timeMode), 0);
@@ -1675,11 +1683,16 @@ public partial class Sink(
         {
             // Capturing comes before the first index, so a missing text container is not created implicitly as one of dates.
             var timeMode = await CaptureMode();
-            var isText = timeMode.Format == TimeOfDayFormat.Text;
-            if (isText) await EnsureTextTimeContainerIndex(collection);
 
             using var cursor = await collection.Indexes.ListAsync();
             var existingIndexes = await cursor.ToListAsync();
+            if (timeMode.Format == TimeOfDayFormat.Text && !TextTimeContainer.HasContainerIndex(existingIndexes))
+            {
+                // Creating it here would mark a container that has replaced the one the format was read from.
+                TimeModes?.Forget();
+                throw new IncompleteTextTimeContainer(collection.CollectionNamespace.CollectionName);
+            }
+
             var collation = new Lazy<Task<BsonValue>>(() => GetCollectionCollation(collection));
 
             var initializedIndex = new IndexDefinition(WellKnownProperties.ReadModelInstanceInitialized);
@@ -1693,19 +1706,13 @@ public partial class Sink(
                 var indexName = ReadModelIndexKeys.Name(stored);
                 var keys = ReadModelIndexKeys.For(stored);
 
-                if (isText)
-                {
-                    await EnsureTextTimeIndex(collection, existingIndexes, keys, indexName, collation);
-                }
-                else if (!await IsIndexPresent(existingIndexes, keys, collation))
+                if (!await IsIndexPresent(existingIndexes, keys, collation))
                 {
                     await CreateIndex(collection, keys, indexName, collation);
                 }
 
                 await DropLegacyIndex(collection, existingIndexes, declared, collation);
             }
-
-            if (isText) TimeModes?.ForgetIndexes();
         }
         catch (Exception exception) when (MongoDBAuthorizationErrors.IsUnauthorized(exception, out var operation))
         {
@@ -1760,7 +1767,7 @@ public partial class Sink(
         string containerName = occurrence ?? readModel.ContainerName;
         var collection = collections.GetCollection(containerName);
         var request = new PageRequest(collection, containerName, occurrence is null, skip, take, visibility);
-        var timeMode = await CaptureMode();
+        var timeMode = occurrence is null ? await CapturePrimaryMode() : await CaptureMode();
         return await (occurrence is null ? WithPrimaryRetry(() => ReadPrimaryInstances(request, timeMode)) : ReadInstances(request, timeMode));
     }
 
@@ -1838,7 +1845,7 @@ public partial class Sink(
     {
         var collection = request.Collection;
         var containerName = request.ContainerName;
-        var timeMode = await CaptureMode();
+        var timeMode = request.IsPrimary ? await CapturePrimaryMode() : await CaptureMode();
         if (!request.IsPrimary)
         {
             return await ReadPage(request, timeMode, cancellationToken);
@@ -2653,6 +2660,18 @@ public partial class Sink(
         if (timeMode.Format != _stateMode) await SwitchState(timeMode);
 
         return timeMode;
+    }
+
+    /// <summary>
+    /// Captures the mode for an operation on the read model itself, which holds its own format while a replay fills the shadow.
+    /// </summary>
+    /// <param name="createMissing">Whether to create a missing container during a replay when text is requested.</param>
+    /// <returns>The mode. What the bulk window holds belongs to the shadow then, so its state keeps its own mode.</returns>
+    async ValueTask<SinkTimeMode> CapturePrimaryMode(bool createMissing = false)
+    {
+        if (TimeModes is not { } modes) return _fixedMode;
+
+        return modes.RoutesToPrimary ? await CaptureMode() : await modes.CapturePrimary(createMissing);
     }
 
     async Task SwitchState(SinkTimeMode timeMode)

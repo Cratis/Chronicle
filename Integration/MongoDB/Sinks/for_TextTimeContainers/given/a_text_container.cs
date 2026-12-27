@@ -16,7 +16,11 @@ public class a_text_container(ChronicleInProcessFixture fixture) : Integration.g
     public const string IndexName = "cratis_times_of_day_as_text";
     public const int ValidationFailed = 121;
 
-    public static readonly BsonDocument Validator = new("__cratis_times_of_day", "text");
+    public static readonly BsonDocument Validator = new("$and", new BsonArray
+    {
+        new BsonDocument("__cratis_times_of_day", "text"),
+        new BsonDocument("__cratis_times_of_day", new BsonDocument("$exists", false))
+    });
 
     protected IMongoDatabase _database;
 

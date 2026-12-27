@@ -27,26 +27,17 @@ internal static class TextTimeContainer
     /// <summary>
     /// Gets the validator that rejects every write not bypassing it.
     /// </summary>
-    internal static BsonDocument Validator => new(ReservedField, "text");
+    /// <remarks>The two conditions exclude each other, so not even a document that has the reserved field satisfies it.</remarks>
+    internal static BsonDocument Validator => new("$and", new BsonArray
+    {
+        new BsonDocument(ReservedField, "text"),
+        new BsonDocument(ReservedField, new BsonDocument("$exists", false))
+    });
 
     /// <summary>
     /// Gets the keys of the reserved index every text time container has.
     /// </summary>
     internal static BsonDocument IndexKeys => new() { { "_id", 1 }, { ReservedField, 1 } };
-
-    /// <summary>
-    /// Gets the reserved name a declared index is created under in a text time container.
-    /// </summary>
-    /// <param name="managedName">The name the index has in other containers.</param>
-    /// <returns>The reserved name.</returns>
-    internal static string DeclaredIndexName(string managedName) => $"{IndexName}_{managedName}";
-
-    /// <summary>
-    /// Determines whether a listed index is a declared index created under a reserved name.
-    /// </summary>
-    /// <param name="index">The index, as listed by the server.</param>
-    /// <returns>True if it is; otherwise false.</returns>
-    internal static bool IsDeclaredIndex(BsonDocument index) => index["name"].AsString.StartsWith($"{IndexName}_", StringComparison.Ordinal);
 
     /// <summary>
     /// Creates the container with its validator and reserved index in one transaction.

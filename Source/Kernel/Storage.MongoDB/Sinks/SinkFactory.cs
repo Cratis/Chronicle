@@ -99,7 +99,6 @@ public class SinkFactory(
         // when it runs on another one, so the collaborators a MongoDB sink needs fall back to instances of its own.
         var requestedFormat = RequestedTimeOfDayFormat ?? ChooseTimeOfDayFormat();
         var fencedWrites = CreateFencedWrites(eventStore, @namespace, readModel, readModelDatabase);
-        var textWrites = new TextTimeSinkWrites();
         SinkCollections mongoDBSinkCollections = null!;
 
         ISinkWrites WritesFor(TimeOfDayFormat format)
@@ -109,7 +108,7 @@ public class SinkFactory(
                 throw new TimesOfDayAsTextNotSupportedWithProjectionGenerations(readModel.Identifier);
             }
 
-            ISinkWrites unfenced = format == TimeOfDayFormat.Text ? textWrites : UnfencedSinkWrites.Instance;
+            ISinkWrites unfenced = format == TimeOfDayFormat.Text ? new TextTimeSinkWrites() : UnfencedSinkWrites.Instance;
             var writes = fencedWrites ?? new RefusalObservingSinkWrites(unfenced, _ => mongoDBSinkCollections.ForgetFormat());
             return DecorateWrites?.Invoke(writes) ?? writes;
         }
@@ -124,8 +123,7 @@ public class SinkFactory(
             BindProvenance(eventStore, @namespace, sink, readModelDatabase),
             new RegisteredReadModels(serviceProvider, eventStore))
         {
-            RequestedFormat = requestedFormat,
-            FormatForgotten = textWrites.ForgetIndexes
+            RequestedFormat = requestedFormat
         };
 
         SinkTimeMode CreateMode(TimeOfDayFormat format, ISinkWrites writes)

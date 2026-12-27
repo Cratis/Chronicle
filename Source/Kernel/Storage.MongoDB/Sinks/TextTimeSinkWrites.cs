@@ -1,11 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Collections.Concurrent;
 using Cratis.Chronicle.Storage.MongoDB.Generations.Fencing;
 using MongoDB.Bson;
-using MongoDB.Bson.Serialization;
-using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
@@ -14,13 +11,16 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// Represents an unfenced <see cref="ISinkWrites"/> for a container that holds times of day as text.
 /// </summary>
 /// <remarks>
-/// Every update and replacement bypasses the validator of the container and hints a reserved index, so the server refuses it
-/// in a container that does not have that index. The options and write models it is given are changed in place: the sink
+/// Every update and replacement bypasses the validator of the container, and like every delete of a single document it hints
+/// the reserved index only such a container has, so the server refuses it in any other container. The options and write models it is given are changed in place: the sink
 /// recognizes bulk models by reference, both for guarded upserts and when it resumes after a failure.
 /// </remarks>
 internal sealed class TextTimeSinkWrites : ISinkWrites
 {
-    readonly ConcurrentDictionary<string, BsonDocument[]> _joinIndexes = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The most documents one update of many documents names.
+    /// </summary>
+    internal const int MaxIdentifiersInUpdate = 1000;
 
     /// <inheritdoc/>
     public int? MaxBatchSize => null;
@@ -36,38 +36,55 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
 
     /// <inheritdoc/>
     public Task<UpdateResult> UpdateOne(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options) =>
-        collection.UpdateOneAsync(filter, update, Prepare(options, TextTimeContainer.IndexName));
+        collection.UpdateOneAsync(filter, update, Prepare(options));
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Hinting the container index for a condition on another property would read every document. The matches are found first,
+    /// with whatever index the server chooses, and then updated by identifier. The condition is part of every update, so a
+    /// document that no longer matches is left alone. The matches are looked up again until no new one is found, so a document
+    /// that starts to match while the others are updated is not missed.
+    /// </remarks>
     public async Task<UpdateResult> UpdateMany(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, UpdateOptions options)
     {
-        var field = FirstFieldOf(filter.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry)));
-        if (!_joinIndexes.TryGetValue(collection.CollectionNamespace.CollectionName, out var joinIndexes))
+        Prepare(options);
+
+        // A secondary, or a majority that is behind, may not have what was just written.
+        var matches = collection.WithReadPreference(ReadPreference.Primary).WithReadConcern(ReadConcern.Local);
+        var found = await FindIdentifiers(matches, filter);
+        if (found.Count == 0)
         {
-            joinIndexes = (await ReadIndexes(collection)).JoinIndexes;
+            // Nothing to update, but the server still has to refuse a container without the index. No document has this identifier.
+            return await collection.UpdateManyAsync(filter & Builders<BsonDocument>.Filter.Eq("_id", BsonMinKey.Value), update, options);
         }
 
-        try
+        var updated = new HashSet<BsonValue>();
+        var matchedCount = 0L;
+        var modifiedCount = 0L;
+        while (found.Count > 0)
         {
-            return await collection.UpdateManyAsync(filter, update, Prepare(options, HintFor(field, joinIndexes)));
-        }
-        catch (Exception exception) when (TimeFormatRefusal.IsMissingHint(exception))
-        {
-            var current = await ReadIndexes(collection);
-            if (!current.HasContainerIndex)
+            foreach (var identifiers in found.Chunk(MaxIdentifiersInUpdate))
             {
-                throw;
+                var result = await collection.UpdateManyAsync(filter & Builders<BsonDocument>.Filter.In("_id", identifiers), update, options);
+                if (!result.IsAcknowledged) continue;
+
+                matchedCount += result.MatchedCount;
+                if (result.IsModifiedCountAvailable) modifiedCount += result.ModifiedCount;
             }
 
-            return await collection.UpdateManyAsync(filter, update, Prepare(options, HintFor(field, current.JoinIndexes)));
+            updated.UnionWith(found);
+            found = (await FindIdentifiers(matches, filter)).FindAll(identifier => !updated.Contains(identifier));
         }
+
+        return new UpdateResult.Acknowledged(matchedCount, modifiedCount, null);
     }
 
     /// <inheritdoc/>
     public Task<DeleteResult> DeleteOne(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter) =>
-        collection.DeleteOneAsync(filter);
+        collection.DeleteOneAsync(filter, new DeleteOptions { Hint = TextTimeContainer.IndexName });
 
     /// <inheritdoc/>
+    /// <remarks>Used to empty a container, which is right in either format, so it hints nothing.</remarks>
     public Task<DeleteResult> DeleteMany(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter) =>
         collection.DeleteManyAsync(filter);
 
@@ -99,14 +116,9 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
         }
     }
 
-    /// <summary>
-    /// Forgets which declared indexes exist, so the next update of many documents lists them again.
-    /// </summary>
-    internal void ForgetIndexes() => _joinIndexes.Clear();
-
-    static UpdateOptions Prepare(UpdateOptions options, string hint)
+    static UpdateOptions Prepare(UpdateOptions options)
     {
-        options.Hint = hint;
+        options.Hint = TextTimeContainer.IndexName;
         options.BypassDocumentValidation = true;
         return options;
     }
@@ -124,90 +136,22 @@ internal sealed class TextTimeSinkWrites : ISinkWrites
             case ReplaceOneModel<BsonDocument> replace:
                 replace.Hint = TextTimeContainer.IndexName;
                 break;
-            case DeleteOneModel<BsonDocument>:
-            case DeleteManyModel<BsonDocument>:
+            case DeleteOneModel<BsonDocument> delete:
+                delete.Hint = TextTimeContainer.IndexName;
+                break;
+            case DeleteManyModel<BsonDocument> delete:
+                delete.Hint = TextTimeContainer.IndexName;
                 break;
             default:
                 throw new WriteNotSupportedInTextTimeContainer(request.ModelType);
         }
     }
 
-    /// <summary>
-    /// Finds the index to hint for a join. The choice only affects how much is read: every qualifying index holds every document.
-    /// </summary>
-    /// <param name="field">The field the join filter names first.</param>
-    /// <param name="joinIndexes">The indexes a join can use.</param>
-    /// <returns>The name of the index.</returns>
-    static string HintFor(string field, BsonDocument[] joinIndexes) =>
-        joinIndexes
-            .Where(index => index["key"].AsBsonDocument.GetElement(0).Name == field)
-            .OrderBy(index => index["key"].AsBsonDocument.ElementCount)
-            .ThenBy(index => index["name"].AsString, StringComparer.Ordinal)
-            .Select(index => index["name"].AsString)
-            .FirstOrDefault(TextTimeContainer.IndexName);
-
-    static string FirstFieldOf(BsonDocument filter)
+    static async Task<List<BsonValue>> FindIdentifiers(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter)
     {
-        // A join filter names the joined property first, also when it is combined with other clauses.
-        if (filter.ElementCount == 0)
-        {
-            return string.Empty;
-        }
-
-        var (name, value) = (filter.GetElement(0).Name, filter.GetElement(0).Value);
-        if (string.Equals(name, "$and", StringComparison.Ordinal) || string.Equals(name, "$or", StringComparison.Ordinal))
-        {
-            return FirstFieldOf(value.AsBsonArray[0].AsBsonDocument);
-        }
-
-        if (value is BsonDocument condition && condition.TryGetValue("$elemMatch", out var element))
-        {
-            var child = FirstFieldOf(element.AsBsonDocument);
-            return child.StartsWith('$') ? name : $"{name}.{child}";
-        }
-
-        return name;
-    }
-
-    static BsonValue CollationOf(BsonDocument definition) => definition.GetValue("collation", new BsonDocument("locale", "simple"));
-
-    static bool IsUsableForJoin(BsonDocument index, BsonValue collation) =>
-        TextTimeContainer.IsDeclaredIndex(index) &&
-        !index.GetValue("sparse", false).ToBoolean() &&
-        !index.GetValue("hidden", false).ToBoolean() &&
-        !index.Contains("partialFilterExpression") &&
-        CollationOf(index).Equals(collation);
-
-    static async Task<BsonValue> ReadCollectionCollation(IMongoCollection<BsonDocument> collection)
-    {
-        using var cursor = await collection.Database.ListCollectionsAsync(new ListCollectionsOptions
-        {
-            Filter = new BsonDocument("name", collection.CollectionNamespace.CollectionName)
-        });
-        var definitions = await cursor.ToListAsync();
-        var options = definitions.FirstOrDefault()?.GetValue("options", new BsonDocument()).AsBsonDocument ?? new BsonDocument();
-        return CollationOf(options);
-    }
-
-    async Task<(bool HasContainerIndex, BsonDocument[] JoinIndexes)> ReadIndexes(IMongoCollection<BsonDocument> collection)
-    {
-        using var cursor = await collection.Indexes.ListAsync();
-        var indexes = await cursor.ToListAsync();
-        var collation = await ReadCollectionCollation(collection);
-        var hasContainerIndex = TextTimeContainer.HasContainerIndex(indexes);
-        var joinIndexes = indexes.Where(index => IsUsableForJoin(index, collation)).ToArray();
-        var name = collection.CollectionNamespace.CollectionName;
-
-        // A listing without the container index is not kept: the container may be created or replaced later.
-        if (hasContainerIndex)
-        {
-            _joinIndexes[name] = joinIndexes;
-        }
-        else
-        {
-            _joinIndexes.TryRemove(name, out _);
-        }
-
-        return (hasContainerIndex, joinIndexes);
+        using var cursor = await collection.FindAsync(
+            filter,
+            new FindOptions<BsonDocument, BsonDocument> { Projection = Builders<BsonDocument>.Projection.Include("_id") });
+        return (await cursor.ToListAsync()).ConvertAll(document => document["_id"]);
     }
 }

@@ -26,6 +26,11 @@ internal sealed class SinkTimeModes(SinkTimeMode requested, Func<SinkTimeMode> c
     internal bool CanUseOther { get; init; } = true;
 
     /// <summary>
+    /// Gets whether the sink currently routes to the read model itself.
+    /// </summary>
+    internal bool RoutesToPrimary => collections.RoutesToPrimary;
+
+    /// <summary>
     /// Gets the mode of the known format, without asking the server. It is the requested one when the format is not known,
     /// or when the known format cannot be used, which <see cref="Capture"/> reports.
     /// </summary>
@@ -44,14 +49,16 @@ internal sealed class SinkTimeModes(SinkTimeMode requested, Func<SinkTimeMode> c
     }
 
     /// <summary>
+    /// Gets the mode for one operation on the read model itself while the sink routes elsewhere, such as to a replay shadow.
+    /// </summary>
+    /// <param name="createMissing">Whether to create a missing container when text is requested.</param>
+    /// <returns>The mode of the format the read model holds, which the shadow may not share.</returns>
+    internal async ValueTask<SinkTimeMode> CapturePrimary(bool createMissing) => ModeFor(await collections.ResolvePrimaryFormat(createMissing));
+
+    /// <summary>
     /// Forgets the known formats, so the next capture asks the server.
     /// </summary>
     internal void Forget() => collections.ForgetFormat();
-
-    /// <summary>
-    /// Forgets what is remembered about the indexes of the containers, keeping the known formats.
-    /// </summary>
-    internal void ForgetIndexes() => collections.FormatForgotten();
 
     /// <summary>
     /// Asks the server for the format of the container again, without making its mode.

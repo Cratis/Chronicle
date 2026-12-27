@@ -22,7 +22,9 @@ public partial class Sink
     /// <inheritdoc/>
     public async Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark)
     {
-        var timeMode = await CaptureMode();
+        // The write goes to the read model itself, but what is evicted belongs to the container the sink routes to.
+        var stateMode = await CaptureMode();
+        var timeMode = await CapturePrimaryMode(createMissing: true);
 
         // Flush accepted operations before replacing. Keep their outcome ledger for EndBulk, including
         // failures belonging to other keys. Evicting a cache alone would leave buffered Always writes alive.
@@ -40,7 +42,7 @@ public partial class Sink
                     var deleted = await timeMode.Writes.DeleteOne(primary, filter);
                     if (deleted.DeletedCount > 0 || !await primary.Find(id).AnyAsync())
                     {
-                        writes.AfterCommit(() => EvictBulkState(key, timeMode));
+                        writes.AfterCommit(() => EvictBulkState(key, stateMode));
                         return IsolatedReplaceResult.Removed;
                     }
                     return IsolatedReplaceResult.Superseded;
@@ -51,7 +53,7 @@ public partial class Sink
                 replacement[WellKnownProperties.ReadModelInstanceInitialized] = true;
                 var operation = new ReplaceOneModel<BsonDocument>(filter, replacement) { IsUpsert = true };
                 await timeMode.Writes.BulkWrite(primary, [operation], CancellationToken.None);
-                writes.AfterCommit(() => EvictBulkState(key, timeMode));
+                writes.AfterCommit(() => EvictBulkState(key, stateMode));
                 return IsolatedReplaceResult.Replaced;
             });
         }
@@ -60,7 +62,7 @@ public partial class Sink
             exception.WriteErrors[0].Category == ServerErrorCategory.DuplicateKey &&
             exception.WriteErrors[0].Message.Contains("index: _id_", StringComparison.Ordinal))
         {
-            EvictBulkState(key, timeMode);
+            EvictBulkState(key, stateMode);
             return IsolatedReplaceResult.Superseded;
         }
     }
