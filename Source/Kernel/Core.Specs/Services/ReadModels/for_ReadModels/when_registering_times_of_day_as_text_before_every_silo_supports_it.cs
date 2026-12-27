@@ -34,11 +34,10 @@ public class when_registering_times_of_day_as_text_before_every_silo_supports_it
         var definition = _readModelDefinition.ToContract();
         definition.TimesOfDay = TimeOfDayFormat.Text;
 
-        var exception = await Catch.Exception(() => many
+        var refusal = (RpcException)await Catch.Exception(() => many
             ? _service.RegisterMany(new RegisterManyRequest { EventStore = "application", ReadModels = [definition] })
             : _service.RegisterSingle(new RegisterSingleRequest { EventStore = "application", ReadModel = definition }));
 
-        var refusal = exception.ShouldBeOfExactType<RpcException>();
         refusal.StatusCode.ShouldEqual(StatusCode.FailedPrecondition);
         refusal.Status.Detail.ShouldContain(definition.Type.Identifier);
         await _manager.DidNotReceive().Register(Arg.Any<IEnumerable<ReadModelDefinition>>());
