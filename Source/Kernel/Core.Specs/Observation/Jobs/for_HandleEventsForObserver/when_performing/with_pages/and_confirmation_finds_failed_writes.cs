@@ -16,11 +16,13 @@ public class and_confirmation_finds_failed_writes : given.a_page_job_step
     protected override Configuration.Jobs CreateJobsConfig() => new() { StepCheckpointBatchInterval = 3 };
 
     [Theory]
-    [InlineData(null, 0UL)]
-    [InlineData(5UL, 6UL)]
-    public async Task should_record_the_named_partition_from_the_saved_checkpoint(ulong? checkpoint, ulong expectedStart)
+    [InlineData(6UL, null, 6UL)]
+    [InlineData(6UL, 4UL, 6UL)]
+    [InlineData(5UL, 5UL, 6UL)]
+    public async Task should_record_the_named_partition_without_retrying_before_the_step_started(ulong start, ulong? checkpoint, ulong expectedStart)
     {
         ArrangeMarkedWindow(checkpoint, namesWrite: true, acknowledged: 7UL);
+        _performState.StartEventSequenceNumber = start;
 
         await _jobStep.InvokePerformStep(_performState);
 
