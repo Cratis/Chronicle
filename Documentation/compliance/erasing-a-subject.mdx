@@ -18,17 +18,22 @@ With an `IEventStore` resolved for the relevant namespace, erase the subject's k
 
 `IEventStore.PII` is an `IPIIManager`. `DeleteEncryptionKeyFor` records an erasure fence, deletes every key revision, removes unique-index claims that reserve values for the subject, and evicts the key from every silo's cache. A silo is a Chronicle kernel node. The fence lets the key store distinguish an erased subject from one that never had a key.
 
-After key deletion, reading an event still returns its sequence number and unprotected fields. Encrypted PII whose key is gone is released as an empty value according to its schema type:
+After key deletion, reading an event still returns its sequence number and unprotected fields. Encrypted PII whose key is gone is released according to its schema type. On client reads and deliveries, Chronicle uses the following values at protected properties:
 
 | Property type | Released value after erasure |
 |---|---|
-| String | An empty string |
+| Text or bytes | An empty string |
+| Nullable GUID, date-time, date-time-offset, date, time, or duration | `null` |
+| Non-nullable GUID, date-time, date-time-offset, date, time, or duration | The type's zero value, such as `Guid.Empty`, the earliest date, midnight, or zero duration |
+| URI or geospatial value | `null` |
 | Non-nullable number or boolean | `0` or `false` |
 | Nullable number or boolean | `null` |
 | Collection | An empty collection |
 | Object or value object | An empty object |
 
-This mechanism is called crypto-shredding: the ciphertext stays in the immutable log, but its decryption key is destroyed. It depends on deleting all usable copies of the key; [key-store erasure guarantees](key-store-erasure-guarantees.md) explain the storage-specific limits. In 19.x, existing reads keep these defaults. A normal read cannot distinguish an erased `0`, `false` or empty string from a genuine value. An explicit .NET sequence read can additionally report confirmed erased paths.
+This mechanism is called crypto-shredding: the ciphertext stays in the immutable log, but its decryption key is destroyed. It depends on deleting all usable copies of the key; [key-store erasure guarantees](key-store-erasure-guarantees.md) explain the storage-specific limits. These values apply to event reads, delivery to client reducers and reactors and to webhooks, and [read model reads](read-models.mdx#gdpr-erasure). In-kernel processing and exports retain the original empty markers.
+
+A zero ID or date returned for an erased person is not a real ID or date. Make the protected property nullable if you need to recognize an unavailable value. A normal read cannot distinguish a zero placeholder from a genuine zero, and a non-nullable enum that has no member with value `0` still cannot be read after erasure. An explicit .NET sequence read can additionally report confirmed erased paths.
 
 ### Opt in to erased paths in .NET
 
@@ -38,7 +43,7 @@ Paths use JSON/schema names, dotted members and bracketed indices: `profile.name
 
 A path is reported only for recognized encrypted content whose key is missing **and** whose subject has a recorded erasure. Plaintext (including genuine defaults), decryptable content, unknown missing keys, corrupt ciphertext and other release failures are not evidence of erasure. An empty list therefore does **not** prove that nothing was erased. In particular, legacy tombstone gaps and old ciphertext encountered after a new key was authorized cannot be conclusively classified here; the list is not an authoritative erasure audit.
 
-This opt-in describes only the returned current `Content`, not `OriginalContent`, revisions or generational content. It does not opt observers, projections or other SDKs into metadata. Existing reads remain unchanged and do not perform extra erasure lookups. Older servers do not support the new operation: unsupported/Unimplemented errors are propagated, not replaced by an apparently authoritative empty list. Use a server supporting this operation when opting in. Broader read surfaces remain tracked in [issue 4620](https://github.com/Cratis/Chronicle/issues/4620); representation changes are deferred to [issue 5388](https://github.com/Cratis/Chronicle/issues/5388).
+This opt-in describes only the returned current `Content`, not `OriginalContent`, revisions or generational content. It does not opt observers, projections or other SDKs into metadata. Reads that do not opt in do not perform the extra erasure lookups. Older servers do not support the new operation: unsupported/Unimplemented errors are propagated, not replaced by an apparently authoritative empty list. Use a server supporting this operation when opting in. Broader read surfaces remain tracked in [issue 4620](https://github.com/Cratis/Chronicle/issues/4620).
 
 Causation property values are not encrypted under the subject's key, so deleting the key does not erase them. Set [`events.causationPropertyRetention` to `Omit`](../hosting/configuration/events.md) to prevent **new** causation property values from being retained, including on forwarded events, revisions, and redactions. `Omit` does not remove values already stored in historical causation chains; handle those separately when assessing an erasure. If your .NET application has personal data in URLs, set [`CausationRequestDetails`](../configuration/chronicle-options.mdx#causationrequestdetails) to `RouteTemplateOnly` so new requests do not record it. Earlier client versions ignore this option.
 
@@ -94,6 +99,8 @@ Treat a successful key deletion as evidence for one part of your erasure procedu
 2. Rebuild stale stored read models using a clean destination or an audited migration. Projection and reducer replay materialize erased PII as empty markers without creating a key or removing the fence; live subjects retain normal protection. You do not need a new key just to rebuild. Replaying over existing storage does not prove cleanup; follow the [read-model rebuild procedure](read-models.mdx#rebuilding-after-erasure).
 3. Handle copies outside Chronicle, including warehouse exports, search indexes and data sent to third parties. Also assess historical causation values separately from encrypted event content.
 4. Define what happens when a backup restores the key and removes its fence. Restore the key store consistently with the rest of storage and block access until required erasures have been reapplied. See [what the fence cannot protect against](key-lifecycle.mdx#not-stopped) and [backup and restore ordering](../hosting/configuration/compliance-storage.md#backup-and-restore-ordering).
+
+After upgrading, [rebuild any unique constraint index](../operations/rebuild-a-constraint-index.md) on a protected, non-nullable number or boolean. Rebuilding removes any incorrect claim for `0` or `false` that an earlier rebuild made from erased data.
 
 Record who requested and authorized the erasure, and under what legal basis. Chronicle logs completion, the event stores reached and a one-way subject binding instead of the person's name, but it does not know the actor. [What Chronicle records](key-lifecycle) explains how to use those logs alongside your application's record.
 
