@@ -10,7 +10,14 @@ public class and_the_address_of_a_collapsing_projection_cannot_be_asked_for : gi
 {
     bool _succeeded;
 
-    protected override void OnDelivered() => _observer.GetSubscription().Returns<ObserverSubscription>(_ => throw new TimeoutException());
+    protected override void OnDelivered()
+    {
+        // Setting it up a second time would call it, and then the subscriber is the one that fails.
+        if (_addresses.Count == 1)
+        {
+            _observer.GetSubscription().Returns<ObserverSubscription>(_ => throw new TimeoutException());
+        }
+    }
 
     async Task Because()
     {
