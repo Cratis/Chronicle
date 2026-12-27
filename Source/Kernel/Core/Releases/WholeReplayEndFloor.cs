@@ -15,6 +15,7 @@ public static class WholeReplayEndFloor
     /// <returns>True when the steps may have a fixed end; otherwise false.</returns>
     /// <remarks>
     /// The silos can run different releases, as long as every one of them is at or after <see cref="ClusterReleaseBoundary.WholeReplayEnd"/>.
+    /// A release that cannot be identified (a development build) reaches the floor only when it is the only one in the cluster.
     /// </remarks>
     public static bool IsReached(IClusterReleases? releases)
     {
@@ -24,6 +25,6 @@ public static class WholeReplayEndFloor
             return false;
         }
 
-        return summary.Releases.All(_ => !KernelVersion.IsKnown(_.Release) || _.Release >= ClusterReleaseBoundary.WholeReplayEnd);
+        return summary.Releases.All(_ => KernelVersion.IsKnown(_.Release) ? _.Release >= ClusterReleaseBoundary.WholeReplayEnd : summary.Releases.Count == 1);
     }
 }
