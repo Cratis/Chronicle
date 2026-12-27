@@ -355,13 +355,20 @@ public partial class ReducerObserverSubscriber(
     /// <returns>The <see cref="ObserverSubscriberResult"/> to report to the observer.</returns>
     async Task<ObserverSubscriberResult> RecordSinkWriteFailures(Key partition, ReducerSinkWriteFailed failed, Task<ObserverSubscriberResult> result)
     {
-        var others = failed.FailedPartitions.Where(failure => !Equals(failure.EventSourceId.Value, partition.Value)).ToArray();
-        await RecordFailedPartitions(others);
+        bool IsOwnFailure(Storage.Sinks.FailedPartition failure) => Equals(failure.EventSourceId.Value, partition.Value);
+        await RecordFailedPartitions([.. failed.FailedPartitions.Where(failure => !IsOwnFailure(failure))]);
 
-        return others.Length == failed.FailedPartitions.Count && result.IsCompleted
-            ? await result
-            : ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, failed.Message);
+        var ownFailure = failed.FailedPartitions.Where(IsOwnFailure).MinBy(failure => failure.EventSequenceNumber.Value);
+        if (ownFailure is null && result.IsCompleted)
+        {
+            return await result;
+        }
+
+        return WithSinkFailurePosition(ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, failed.Message), partition, ownFailure);
     }
+
+    static ObserverSubscriberResult WithSinkFailurePosition(ObserverSubscriberResult result, Key partition, Storage.Sinks.FailedPartition? failure) =>
+        failure is null ? result : result with { FailedPartition = partition, FailedAt = failure.EventSequenceNumber };
 
     /// <summary>
     /// Records partitions outside the delivery whose writes a shared bulk flush reported as failed, so they are retried.

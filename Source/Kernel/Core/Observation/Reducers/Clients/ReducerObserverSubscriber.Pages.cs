@@ -167,12 +167,15 @@ public partial class ReducerObserverSubscriber
         foreach (var batch in batches)
         {
             var writeFailures = outcome.FailedPartitions.Where(failure => Equals(failure.EventSourceId.Value, batch.Partition.Value)).ToArray();
-            results[batch.Partition] = (outcome.Results.TryGetValue(batch.Partition, out var reduced), writeFailures.Length) switch
+            var result = (outcome.Results.TryGetValue(batch.Partition, out var reduced), writeFailures.Length) switch
             {
                 (false, _) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, "The client did not answer for the partition"),
                 (true, > 0) => ObserverSubscriberResult.Failed(EventSequenceNumber.Unavailable, new ReducerSinkWriteFailed(writeFailures).Message),
                 _ => AsHandledByThePipeline(RefuseImpossibleObservation(batch.Partition, reduced!.ObserverResult, batch.Events), batch.Events)
             };
+
+            var firstFailure = writeFailures.MinBy(failure => failure.EventSequenceNumber.Value);
+            results[batch.Partition] = WithSinkFailurePosition(result, batch.Partition, firstFailure);
 
             if (results[batch.Partition].State == ObserverSubscriberState.Ok && outcome.Notifications.TryGetValue(batch.Partition, out var notification))
             {
