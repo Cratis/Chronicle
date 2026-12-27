@@ -6,6 +6,7 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
@@ -40,11 +41,29 @@ public class MongoSinkHarness : ISinkHarness
     /// </remarks>
     public string? ConnectionString { get; set; }
 
+    /// <summary>Gets or sets the callback observing commands sent to the server.</summary>
+    public Action<CommandStartedEvent>? CommandStarted { get; set; }
+
+    /// <summary>Gets or sets the callback observing commands the server failed.</summary>
+    public Action<CommandFailedEvent>? CommandFailed { get; set; }
+
     /// <inheritdoc/>
     public ISink CreateSink(ReadModelDefinition definition)
     {
         _databaseName = MongoDBSpecDatabaseNames.New();
-        _client = new MongoClient(ConnectionString ?? Fixture!.ConnectionString);
+        var settings = MongoClientSettings.FromConnectionString(ConnectionString ?? Fixture!.ConnectionString);
+        settings.ClusterConfigurator = cluster =>
+        {
+            if (CommandStarted is { } started)
+            {
+                cluster.Subscribe(started);
+            }
+            if (CommandFailed is { } failed)
+            {
+                cluster.Subscribe(failed);
+            }
+        };
+        _client = new MongoClient(settings);
         var database = _client.GetDatabase(_databaseName);
         Database = database;
 
