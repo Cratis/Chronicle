@@ -124,7 +124,7 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
             var original = Guid.NewGuid().ToString("N");
             await Append(store, original);
             var events = await store.EventLog.GetFromSequenceNumber(EventSequenceNumber.First);
-            ((NamespaceProtectedValueAppended)events.Last().Content).Value.ShouldEqual(original);
+            ((NamespaceProtectedValueAppended)events[^1].Content).Value.ShouldEqual(original);
         }
 
         await stores[remover].RemoveNamespace(name);
@@ -145,7 +145,7 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
             {
                 // The peer that served the original value must be able to read the replacement with no cached key.
                 step = $"restart silo {remover} before reading the replacement";
-                await RestartReader(remover);
+                await RestartReader(remover, stores[remover]);
             }
 
             for (var silo = 0; silo < SiloCount; silo++)
@@ -163,8 +163,10 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
         return new(round, remover, probe, failure, startedEmpty, value, eventsBySilo);
     }
 
-    async Task RestartReader(int silo)
+    async Task RestartReader(int silo, IEventStore store)
     {
+        var lifecycle = store.Connection.Lifecycle;
+        var previousConnection = lifecycle.ConnectionId;
         var membership = await _cluster.WaitForMembership(entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == SiloCount, TimeSpan.FromSeconds(10));
         var before = membership.Single(entry => entry.Address == _cluster.Nodes[silo].IpAddress && entry.Status == (int)SiloStatus.Active);
         await _cluster.Replace(silo, SqlCluster.CurrentImage);
@@ -172,5 +174,9 @@ public abstract class SqlClusterNamespaceRecreation(bool postgres) : Specificati
             entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == SiloCount &&
                 entries.Any(entry => entry.Address == before.Address && entry.Generation == before.Generation && entry.Status == (int)SiloStatus.Dead),
             TimeSpan.FromSeconds(90));
+        await ReadinessWait.Until(
+            () => Task.FromResult((lifecycle.ConnectionId, lifecycle.IsConnected)),
+            state => state.ConnectionId != previousConnection && state.IsConnected,
+            TimeSpan.FromSeconds(60));
     }
 }
