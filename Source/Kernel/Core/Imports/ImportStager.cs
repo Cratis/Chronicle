@@ -46,6 +46,52 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         return ImportReplaced(key, chunkIndex);
     }
 
+    static Option<ImportChunkStagingResult> ResolveResend(
+        ImportKey key,
+        int chunkIndex,
+        long firstEventIndex,
+        int events,
+        ImportRecord? before,
+        ImportRecord? after,
+        StagedImportChunk? chunk)
+    {
+        // The storage read must be bracketed by observations of the same import. The second observation also
+        // determines whether staging is still open or completion counted this chunk before closing it.
+        if (after is not null && after.Created != before?.Created) return Option<ImportChunkStagingResult>.None();
+        if (chunk is null) return ConflictingChunk(chunkIndex);
+        if (after is null || !AcceptsOrCounted(after, chunkIndex))
+        {
+            return NoMoreChunks(key, chunkIndex, after);
+        }
+
+        return AlreadyStaged(chunk, firstEventIndex, events);
+    }
+
+    static bool AcceptsOrCounted(ImportRecord record, int chunkIndex) =>
+        record.State.AcceptsChunks() ||
+        (record.State is ImportState.Validating or ImportState.Committing or ImportState.Completed && chunkIndex < record.ExpectedChunks);
+
+    static ImportChunkStagingResult NoMoreChunks(ImportKey key, int chunkIndex, ImportRecord? record) =>
+        ImportChunkStagingResult.Refused(
+            chunkIndex,
+            record is null ? $"Import '{key.ImportId}' does not exist." : $"Import '{key.ImportId}' is {record.State} and accepts no more chunks.");
+
+    static ImportChunkStagingResult ImportReplaced(ImportKey key, int chunkIndex) =>
+        ImportChunkStagingResult.Refused(chunkIndex, $"Import '{key.ImportId}' was begun again while chunk {chunkIndex} was staged. Send the chunk again.");
+
+    static ImportChunkStagingResult AlreadyStaged(StagedImportChunk staged, long firstEventIndex, int events) =>
+        staged.ToSummary().Matches(firstEventIndex, events)
+            ? ImportChunkStagingResult.From(staged, true)
+            : ConflictingChunk(staged.ChunkIndex, staged);
+
+    static ImportChunkStagingResult ConflictingChunk(int chunkIndex, StagedImportChunk? staged = null)
+    {
+        var error = staged is null
+            ? $"Chunk {chunkIndex} was not staged: the chunk that held its index is gone, removed with the import's staging when the import ended."
+            : $"Chunk {chunkIndex} is already staged with events {staged.FirstEventIndex} to {staged.FirstEventIndex + staged.EventsReceived - 1}; a chunk with the same index must carry the same events.";
+        return ImportChunkStagingResult.Refused(chunkIndex, error);
+    }
+
     async Task<Option<ImportChunkStagingResult>> TryStage(
         ImportKey key,
         int chunkIndex,
@@ -129,51 +175,5 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         }
 
         return Result<StagedImportChunk, string>.Success(new StagedImportChunk(key.ImportId, chunkIndex, firstEventIndex, events.Count, staged, rejections));
-    }
-
-    static Option<ImportChunkStagingResult> ResolveResend(
-        ImportKey key,
-        int chunkIndex,
-        long firstEventIndex,
-        int events,
-        ImportRecord? before,
-        ImportRecord? after,
-        StagedImportChunk? chunk)
-    {
-        // The storage read must be bracketed by observations of the same import. The second observation also
-        // determines whether staging is still open or completion counted this chunk before closing it.
-        if (after is not null && after.Created != before?.Created) return Option<ImportChunkStagingResult>.None();
-        if (chunk is null) return ConflictingChunk(chunkIndex);
-        if (after is null || !AcceptsOrCounted(after, chunkIndex))
-        {
-            return NoMoreChunks(key, chunkIndex, after);
-        }
-
-        return AlreadyStaged(chunk, firstEventIndex, events);
-    }
-
-    static bool AcceptsOrCounted(ImportRecord record, int chunkIndex) =>
-        record.State.AcceptsChunks() ||
-        (record.State is ImportState.Validating or ImportState.Committing or ImportState.Completed && chunkIndex < record.ExpectedChunks);
-
-    static ImportChunkStagingResult NoMoreChunks(ImportKey key, int chunkIndex, ImportRecord? record) =>
-        ImportChunkStagingResult.Refused(
-            chunkIndex,
-            record is null ? $"Import '{key.ImportId}' does not exist." : $"Import '{key.ImportId}' is {record.State} and accepts no more chunks.");
-
-    static ImportChunkStagingResult ImportReplaced(ImportKey key, int chunkIndex) =>
-        ImportChunkStagingResult.Refused(chunkIndex, $"Import '{key.ImportId}' was begun again while chunk {chunkIndex} was staged. Send the chunk again.");
-
-    static ImportChunkStagingResult AlreadyStaged(StagedImportChunk staged, long firstEventIndex, int events) =>
-        staged.ToSummary().Matches(firstEventIndex, events)
-            ? ImportChunkStagingResult.From(staged, true)
-            : ConflictingChunk(staged.ChunkIndex, staged);
-
-    static ImportChunkStagingResult ConflictingChunk(int chunkIndex, StagedImportChunk? staged = null)
-    {
-        var error = staged is null
-            ? $"Chunk {chunkIndex} was not staged: the chunk that held its index is gone, removed with the import's staging when the import ended."
-            : $"Chunk {chunkIndex} is already staged with events {staged.FirstEventIndex} to {staged.FirstEventIndex + staged.EventsReceived - 1}; a chunk with the same index must carry the same events.";
-        return ImportChunkStagingResult.Refused(chunkIndex, error);
     }
 }
