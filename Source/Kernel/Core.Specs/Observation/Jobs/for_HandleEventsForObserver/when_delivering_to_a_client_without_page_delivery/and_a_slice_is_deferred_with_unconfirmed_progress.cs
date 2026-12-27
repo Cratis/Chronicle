@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver.when_delivering_to_a_client_without_page_delivery;
@@ -22,10 +23,8 @@ public class and_a_slice_is_deferred_with_unconfirmed_progress : given.a_client_
         _answer = (_, call) => call == 1
             ? ObserverSubscriberResult.Ok(1UL)
             : new(ObserverSubscriberState.Deferred, EventSequenceNumber.Unavailable, [], string.Empty) { Deferral = deferral };
-        var first = new[] { EventOfSize(1) };
-        Deliver(typeof(IReactorObserverSubscriber), first);
-        _eventCursor.MoveNext().Returns(true, true, false);
-        _eventCursor.Current.Returns(first, [EventOfSize(2)]);
+        _observersConfig = new Observers { BoundCallsWithoutPageDelivery = true, MaxBytesPerSubscriberCall = 3 };
+        Deliver(typeof(IReactorObserverSubscriber), EventOfSize(1), EventOfSize(2), EventOfSize(3));
         var confirmations = 0;
         _observerServiceClient.FlushAllFor(Arg.Any<ObserverDetails>(), false).Returns(_ =>
         {

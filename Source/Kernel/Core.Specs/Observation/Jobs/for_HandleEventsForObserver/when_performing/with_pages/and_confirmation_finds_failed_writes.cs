@@ -1,0 +1,93 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Sinks;
+using NSubstitute.Extensions;
+
+namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForObserver.when_performing.with_pages;
+
+public class and_confirmation_finds_failed_writes : given.a_page_job_step
+{
+    readonly BulkWindowHasFailedWrites _markedWindow = new();
+
+    protected override Configuration.Jobs CreateJobsConfig() => new() { StepCheckpointBatchInterval = 3 };
+
+    [Theory]
+    [InlineData(null, 0UL)]
+    [InlineData(5UL, 6UL)]
+    public async Task should_record_the_named_partition_from_the_saved_checkpoint(ulong? checkpoint, ulong expectedStart)
+    {
+        ArrangeMarkedWindow(checkpoint, namesWrite: true, acknowledged: 7UL);
+
+        await _jobStep.InvokePerformStep(_performState);
+
+        await _observer.Received(1).PartitionFailed((Key)"A", (EventSequenceNumber)expectedStart, Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling);
+        _stateStorage.State.LastSuccessfullyHandledEventSequenceNumber.ShouldEqual(checkpoint is { } saved ? (EventSequenceNumber)saved : EventSequenceNumber.Unavailable);
+    }
+
+    [Fact]
+    public async Task should_restart_other_partitions_at_the_unchanged_checkpoint()
+    {
+        ArrangeMarkedWindow(checkpoint: 5UL, namesWrite: true, acknowledged: 7UL);
+        _performState.SkipFailedPartitions = true;
+        var failedKeys = new List<Key>();
+        _observer.GetFailedPartitionKeys().Returns(_ => Task.FromResult<IEnumerable<Key>>(failedKeys));
+        _observer.When(observer => observer.PartitionFailed((Key)"A", (EventSequenceNumber)6UL, Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling))
+            .Do(_ => failedKeys.Add((Key)"A"));
+        await _jobStep.InvokePerformStep(_performState);
+
+        _observerServiceClient.FlushAllFor(Arg.Any<ObserverDetails>(), false).Returns(Task.FromResult(Windows()));
+        _eventCursor.MoveNext().Returns(true, false);
+        _pageSubscriber.Configure().OnNextPage(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(call => ObserverSubscriberResult.Ok(call.Arg<IEnumerable<AppendedEvent>>().Last().Context.SequenceNumber));
+        _pageSubscriber.ClearReceivedCalls();
+        await _jobStep.InvokePerformStep(_stateStorage.State);
+
+        _startSequenceNumber.ShouldEqual((EventSequenceNumber)6UL);
+        await _pageSubscriber.Received(1).OnNextPage(
+            Arg.Is<IEnumerable<AppendedEvent>>(events => events.Select(e => e.Context.SequenceNumber.Value).SequenceEqual(new ulong[] { 6 })),
+            Arg.Any<ObserverSubscriberContext>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_keep_the_original_confirmation_error(bool recordingThrows)
+    {
+        ArrangeMarkedWindow(checkpoint: null, namesWrite: recordingThrows, acknowledged: EventSequenceNumber.Unavailable);
+        if (recordingThrows)
+        {
+            _observer.PartitionFailed(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling)
+                .Returns(Task.FromException(new InvalidOperationException("Recording failure")));
+        }
+
+        var outcome = await _jobStep.InvokePerformStep(_performState);
+
+        outcome.TryGetException(out var error).ShouldBeTrue();
+        ReferenceEquals(error, _markedWindow).ShouldBeTrue();
+        await _observer.Received(recordingThrows ? 1 : 0).PartitionFailed(
+            Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling);
+        _stateStorage.State.LastSuccessfullyHandledEventSequenceNumber.ShouldEqual(EventSequenceNumber.Unavailable);
+    }
+
+    void ArrangeMarkedWindow(ulong? checkpoint, bool namesWrite, EventSequenceNumber acknowledged)
+    {
+        _performState.EventObservationState = EventObservationState.Initial;
+        _performState.LastSuccessfullyHandledEventSequenceNumber = checkpoint is { } saved ? (EventSequenceNumber)saved : EventSequenceNumber.Unavailable;
+        _eventCursor.Current.Returns([CreateEvent(6UL, "B"), CreateEvent(7UL, "A"), CreateEvent(8UL, "A")]);
+        _pageSubscriber.Configure().OnNextPage(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(_ =>
+            {
+                var answer = ObserverSubscriberResult.Failed(acknowledged, "Bulk write failed");
+                return namesWrite ? answer with { FailedPartition = (Key)"A", FailedAt = 8UL } : answer;
+            });
+        _observerServiceClient.FlushAllFor(Arg.Any<ObserverDetails>(), false).Returns(
+            Task.FromResult(Windows()),
+            Task.FromException<IReadOnlyDictionary<SiloAddress, Guid[]>>(_markedWindow));
+    }
+
+    static IReadOnlyDictionary<SiloAddress, Guid[]> Windows() => new Dictionary<SiloAddress, Guid[]> { [SiloAddress.Zero] = [] };
+}
