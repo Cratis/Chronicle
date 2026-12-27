@@ -38,7 +38,7 @@ public class and_stopped_while_the_storage_reads : given.the_job_step
     async Task Because()
     {
         var run = _jobStep.BeginTestRun();
-        _stop = () => run.Stop();
+        _stop = run.Stop;
         _result = await run.Perform(new MigrateExistingEventsForTypeStepState { EventTypeId = _eventTypeId });
     }
 

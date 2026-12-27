@@ -34,7 +34,7 @@ public class when_the_read_is_cancelled : Specification
         await cursor.MoveNext();
         await _cancellation.CancelAsync();
 
-        (await Catch.Exception(async () => await cursor.MoveNext())).ShouldBeOfExactType<OperationCanceledException>();
+        (await Catch.Exception(cursor.MoveNext)).ShouldBeOfExactType<OperationCanceledException>();
     }
 
     [Theory]
@@ -51,7 +51,7 @@ public class when_the_read_is_cancelled : Specification
         _driver.Current.Returns([]);
         using var cursor = CursorWith(budget);
 
-        (await Catch.Exception(async () => await cursor.MoveNext())).ShouldBeOfExactType<OperationCanceledException>();
+        (await Catch.Exception(cursor.MoveNext)).ShouldBeOfExactType<OperationCanceledException>();
         reads.ShouldEqual(2);
     }
 

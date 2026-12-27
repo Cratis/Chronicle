@@ -33,7 +33,7 @@ public class when_opening_a_cursor_with_a_token : given.an_event_sequence_storag
         using var cursor = await Open(operation);
         await _cancellation.CancelAsync();
 
-        (await Catch.Exception(async () => await cursor.MoveNext())).ShouldBeOfExactType<OperationCanceledException>();
+        (await Catch.Exception(cursor.MoveNext)).ShouldBeOfExactType<OperationCanceledException>();
     }
 
     Task<IEventCursor> Open(string operation) => operation switch
