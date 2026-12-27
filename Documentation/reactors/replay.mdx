@@ -16,7 +16,7 @@ Handler selection is per event type:
 
 ## When the client disconnects during a replay
 
-The replay pauses and goes on where it stopped when a client connects again. It can deliver the event that was in progress once more, still marked as replayed.
+The replay pauses and goes on where it stopped when a client connects again. Events from the interrupted delivery that were not acknowledged can be delivered once more, still marked as replayed.
 
 If the client connects with a new event type added, the replay starts again from the first event. If client versions with different event types take turns connecting, further restarts are delayed.
 

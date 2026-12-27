@@ -190,7 +190,7 @@ the registered reducer.
 
 ## When the client disconnects during a replay
 
-The replay pauses and goes on where it stopped when a client connects again. It can deliver events once more, still marked as replayed. Until the replay is finished, readers see the read model from before the replay.
+The replay pauses and goes on where it stopped when a client connects again. Events from the interrupted delivery that were not acknowledged can be delivered once more, still marked as replayed. Until the replay is finished, readers see the read model from before the replay.
 
 If the event types changed in the meantime, by adding or removing one, the replay starts again from the first event. If client versions with different event types take turns connecting, further restarts are delayed.
 
