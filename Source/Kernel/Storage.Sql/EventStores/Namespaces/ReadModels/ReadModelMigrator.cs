@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Data;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Arc.EntityFrameworkCore.Json;
 using Cratis.Chronicle.Configuration;
@@ -29,11 +30,13 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
 /// Each leaf property in the schema becomes a typed column; arrays and nested objects become a JSON
 /// column (jsonb on PostgreSQL, nvarchar(max) on SQL Server, text on SQLite).
 /// </summary>
+/// <param name="dateTimeColumnGate">The cluster compatibility check for storing PostgreSQL DateTime columns as instants, if available.</param>
 /// <param name="tableMigrator">The <see cref="ITableMigrator{TContext}"/> for migrating tables.</param>
 /// <param name="logger">The <see cref="ILogger{ReadModelMigrator}"/> for logging.</param>
 /// <param name="options">The kernel configuration, including the shadow-index DDL timeout.</param>
 /// <param name="timeProvider">The clock used for shadow-index DDL deadlines, or the system clock.</param>
 public class ReadModelMigrator(
+    IPostgreSqlDateTimeColumnGate? dateTimeColumnGate,
     ITableMigrator<ReadModelDbContext> tableMigrator,
     ILogger<ReadModelMigrator> logger,
     IOptions<ChronicleOptions>? options = null,
@@ -41,6 +44,20 @@ public class ReadModelMigrator(
 {
     static readonly ConcurrentDictionary<string, bool> _columnMigrations = new();
     readonly SqlStorageTelemetry _telemetry = new(options?.Value?.Telemetry.MetricNames ?? MetricNames.Legacy);
+
+    /// <summary>Initializes a new instance of the <see cref="ReadModelMigrator"/> class without cluster release information.</summary>
+    /// <param name="tableMigrator">The table migrator.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="options">The kernel configuration.</param>
+    /// <param name="timeProvider">The clock used for shadow-index DDL deadlines.</param>
+    public ReadModelMigrator(
+        ITableMigrator<ReadModelDbContext> tableMigrator,
+        ILogger<ReadModelMigrator> logger,
+        IOptions<ChronicleOptions>? options = null,
+        TimeProvider? timeProvider = null)
+        : this(null, tableMigrator, logger, options, timeProvider)
+    {
+    }
 
     /// <inheritdoc/>
     public async Task EnsureTableMigrated(string tableName, ReadModelDbContext context)
@@ -257,8 +274,10 @@ public class ReadModelMigrator(
         _columnMigrations.TryAdd(cacheKey, true);
     }
 
-    async Task AddMissingColumns(string tableName, ReadModelDbContext context, IEnumerable<AddColumnOperation> missingColumns)
+    async Task AddMissingColumns(string tableName, ReadModelDbContext context, IReadOnlyList<AddColumnOperation> missingColumns)
     {
+        UseInstantDateTimeColumns(context.Database.GetDatabaseType(), missingColumns);
+
         foreach (var column in missingColumns)
         {
             // Each addition has its own transaction so a duplicate cannot roll back or skip other columns.
@@ -304,7 +323,12 @@ public class ReadModelMigrator(
     static async Task<HashSet<string>> GetExistingColumnNames(ReadModelDbContext context, string tableName)
     {
         var connection = context.Database.GetDbConnection();
-        await SqlConnectionOpenRetry.Open(connection);
+        var alreadyOpen = connection.State == ConnectionState.Open;
+        if (!alreadyOpen)
+        {
+            await SqlConnectionOpenRetry.Open(connection);
+        }
+
         try
         {
             await using var command = connection.CreateCommand();
@@ -339,7 +363,10 @@ public class ReadModelMigrator(
         }
         finally
         {
-            await connection.CloseAsync();
+            if (!alreadyOpen)
+            {
+                await connection.CloseAsync();
+            }
         }
     }
 
@@ -356,6 +383,8 @@ public class ReadModelMigrator(
         };
 
         createTable.Columns.AddRange(BuildColumnOperations(context, tableName));
+        UseInstantDateTimeColumns(databaseType, createTable.Columns);
+
         if (ReplayContainerNames.HasReservedPrefix(tableName) && !Sinks.SinkClaimsColumn.Collides(context))
         {
             createTable.Columns.Add(new AddColumnOperation
@@ -383,6 +412,23 @@ public class ReadModelMigrator(
         migrationBuilder.Operations.Add(createTable);
 
         await tableMigrator.ExecuteMigrationOperations(context, migrationBuilder);
+    }
+
+    void UseInstantDateTimeColumns(DatabaseType databaseType, IEnumerable<AddColumnOperation> columns)
+    {
+        if (databaseType != DatabaseType.PostgreSql || dateTimeColumnGate is null)
+        {
+            return;
+        }
+
+        var dateTimeColumns = columns.Where(column => (Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType) == typeof(DateTime)).ToArray();
+        if (dateTimeColumns.Length > 0 && dateTimeColumnGate.IsReached())
+        {
+            foreach (var column in dateTimeColumns)
+            {
+                column.ColumnType = "TIMESTAMPTZ";
+            }
+        }
     }
 
     IEnumerable<AddColumnOperation> BuildColumnOperations(ReadModelDbContext context, string tableName) =>

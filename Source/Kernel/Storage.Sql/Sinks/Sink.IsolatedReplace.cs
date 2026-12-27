@@ -116,8 +116,7 @@ public partial class Sink
             {
                 var keyValue = key.Value is ExpandoObject ? GetIdString(key) : key.Value;
 
-                // Without a database the entity is only matched in memory and never stored.
-                replacement[column.Name] = databaseType is { } type ? KeyColumnValues.For(column, keyValue, type) : CoerceForColumn(column, keyValue);
+                replacement[column.Name] = KeyColumnValues.For(column, keyValue, databaseType);
             }
             else if (values.TryGetValue(column.Name, out var value))
             {
