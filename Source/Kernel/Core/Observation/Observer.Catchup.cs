@@ -877,6 +877,10 @@ public partial class Observer
                 onRecordingSkips(BeginRecordingCatchUpSkips(request.FromEventSequenceNumber));
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
+
+                // The observer can also have moved while the claim was stored, for example when a recovery finished its read.
+                request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
+                _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 return request with { OwnershipEpoch = epoch };
             },
             IsObsolete,
