@@ -34,4 +34,11 @@ public class a_catch_up_job_run : Jobs.for_CatchUpObserver.given.a_catch_up_obse
         await StartAndLetTheStepsCome();
         return [.. _job.PreparedSteps!.Select(_ => (HandleEventsForPartitionArguments)_.Request)];
     }
+
+    /// <summary>
+    /// Has the job ask the real observer which partitions it must leave out, rather than the substitute.
+    /// </summary>
+    /// <param name="observer">The observer that knows the partitions.</param>
+    public void AskForFailedPartitions(IObserver observer) =>
+        _observer.GetFailedPartitionKeys().Returns(_ => observer.GetFailedPartitionKeys());
 }
