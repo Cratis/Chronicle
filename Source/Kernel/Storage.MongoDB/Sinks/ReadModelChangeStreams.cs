@@ -128,6 +128,7 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
             new BsonDocument("$project", new BsonDocument { { "_id", 1 }, { "operationType", 1 } })
         ]);
 
+#pragma warning disable MA0136 // Line endings in this pipeline stage are only whitespace between JSON tokens.
     static BsonDocument ExcludeClaimUpdates() => BsonDocument.Parse(
         """
         {"$match":{"$expr":{"$not":[{"$and":[
@@ -147,6 +148,7 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
         }}
         ]}]}}}
         """);
+#pragma warning restore MA0136
 
     static bool IsTransient(Exception exception) => exception is MongoException or TimeoutException;
 
