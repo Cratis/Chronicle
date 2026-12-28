@@ -111,6 +111,9 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
     {
         lock (_gate)
         {
+            // A later caller must not join an inventory ahead of this check: it could complete the database through another
+            // event store before the evidence of the namespace requested here has been gathered.
+            _waiting = null;
             return _pending = RunAfter(_pending, () => RefuseOnFailure([eventStore], async () =>
             {
                 if ((await storage.GetEventStore(eventStore).GetNamespace(@namespace).Sinks.GetProvenance(definition).ReadState()).Validate().IsComplete)
@@ -129,7 +132,7 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
         lock (_gate)
         {
             // Closed before the first read, so no caller can join once anything has been observed.
-            _waiting = null;
+            if (ReferenceEquals(_waiting, inventory)) _waiting = null;
             eventStores = [.. inventory.EventStores];
         }
 
