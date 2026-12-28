@@ -1,0 +1,53 @@
+---
+uid: Chronicle.Sinks.ExternalService
+title: "Cratis Chronicle external service sink: store state in an HTTP or gRPC service"
+description: The external service sink stores a read model or reducer in an HTTP or gRPC service instead of in Chronicle, with read-back, idempotent writes, replay control and echo protection.
+---
+The external service sink stores a read model, projected or reduced, in an [External Service](../external-services/index.md) instead of in Chronicle. The external service is the storage: nothing is materialized in Chronicle, and the read model is in the shape the service expects. Use it when another system owns the data and Chronicle should keep it up to date, for example a customer API that must reflect a customer projection.
+
+This is not a forwarder. Chronicle reads previous state back from the service, so a stateful read model or reducer folds over what the service holds.
+
+## What a sink names
+
+The sink type is `ExternalService`. It names the registered service and the operations of that service to use:
+
+| Setting | Meaning |
+| --- | --- |
+| Service | The registered External Service. It must allow writes |
+| Upsert | The operation that creates or replaces an instance. Required |
+| Remove | The operation that removes an instance. Without it, removals are refused |
+| Read | The operation that reads an instance back. Required for a stateful read model or reducer |
+| Replay | `Allowed` (the default) or `None` |
+
+Registration is refused when the service does not exist or does not allow writes, when a named operation is missing or has the wrong role, when a stateful read model or reducer has no `Read` operation, and when the read model carries compliance metadata (`[PII]`): protected values are not sent to a service Chronicle does not store. Listing or observing the instances of such a read model is refused with a clear error, because Chronicle holds none. Bulk and batch writes and ETag concurrency are not supported.
+
+See [Write operations](../external-services/index.md#write-operations) for how the operations are declared on the service and [Writing state to an external service](../clients/dotnet/external-services.md#writing-state-to-an-external-service) for the .NET client.
+
+## What happens on a write
+
+For each change of an instance Chronicle reads the instance back with the `Read` operation, computes the new state and calls `Upsert` or, when the instance was removed, `Remove`.
+
+Every call carries a stable idempotency key made from the event store, namespace, observer, key and input position, and the correlation id. A retried or redelivered step sends the same key. The service is expected to treat a repeated key as the same write.
+
+A failed call fails the partition with the reason, like any sink failure, and is retried.
+
+## Replay
+
+Replay is configured on the sink.
+
+- **Allowed**: a replay re-sends the state. The calls carry the same idempotency keys as the first time, so a service that honors them does not apply a write twice.
+- **None**: the state cannot be replayed. The observer becomes non-replayable, for projections and reducers alike, and a replay request for it is refused.
+
+## Echo protection
+
+An external service that is both written and captured would loop: the write changes the service, the capture sees the change, appends events, and the projection writes again. Chronicle stops that in three ways.
+
+1. **Write only on a difference.** Chronicle compares the computed state with the state read back, comparing the read model's properties only, normalized, and writes only when they differ. A change that returns through a capture meets an equal state and ends there.
+2. **Causation names the service.** An event a polled capture appends carries causation naming the external service and the route (`externalService`, `route`).
+3. **Circuit breaker.** When the causation chain of a write repeats the same service and key, the partition is parked as failed instead of writing again.
+
+A service that is both captured and written gets an informational diagnostic.
+
+## Safety
+
+Writes need the per-service `AllowWrites` permission and pass the `ExternalServices` [destination policy](../external-services/index.md#http-capture-destination-policy). A service that is read only cannot be named by a sink.
