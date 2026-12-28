@@ -65,6 +65,7 @@ public class ProjectionObserverSubscriber(
     IAnnouncedReadModels? announcedReadModels = null) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
 {
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+    readonly LocalProjectionReplays _localReplays = LocalProjectionReplays.For(projectionPipelineManager);
 
     ObserverSubscriberKey _key = ObserverSubscriberKey.Unspecified;
     ObserverKey _observerKey = ObserverKey.NotSet;
@@ -99,7 +100,7 @@ public class ProjectionObserverSubscriber(
 
         // Only the Projection grain persists definitions. Subscribers retain no grain state.
         _definition = await projection.GetDefinition();
-        await HandlePipeline();
+        if (_localReplays.Find(_observerKey) is null) await HandlePipeline();
     }
 
     /// <inheritdoc/>
@@ -123,13 +124,17 @@ public class ProjectionObserverSubscriber(
 
         // Pipeline caches are silo-local; a definition notification must evict this subscriber's cache too.
         projectionPipelineManager.EvictFor(_key.EventStore, _key.Namespace, _key.ObserverId);
-        await HandlePipeline();
+        if (_localReplays.Find(_observerKey) is null) await HandlePipeline();
     }
 
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context.Origin, context.ReplayEpoch is not null, null));
+        var owner = _localReplays.Find(_observerKey);
+        using var delivery = owner?.EnterDelivery(context.ReplayEpoch?.Value);
+        if (!UseReplayOwner(owner, delivery)) return ReplayOwnerUnavailable();
+
+        var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context.Origin, context.ReplayEpoch is not null, null, owner is not null));
         ScheduleAffectedParentNotifications();
         if (result.State != ObserverSubscriberState.Ok)
         {
@@ -156,12 +161,16 @@ public class ProjectionObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNextPage(IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
+        var owner = _localReplays.Find(_observerKey);
+        using var delivery = owner?.EnterDelivery(context.ReplayEpoch?.Value);
+        if (!UseReplayOwner(owner, delivery)) return ReplayOwnerUnavailable();
+
         var budgetElapsed = StartBudget(context.HandlingBudget);
         var page = events.ToArray();
         var notifications = new List<ReadModelChangeNotification>();
         var lastSuccessful = EventSequenceNumber.Unavailable;
         ObserverSubscriberResult? failure = null;
-        await PreparePage(page);
+        await PreparePage(page, owner is not null);
         var preparedPipeline = Pipeline;
         var preparedSchema = Schema;
         try
@@ -173,7 +182,7 @@ public class ProjectionObserverSubscriber(
             Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification = ForPage;
             foreach (var (partition, run) in UntilBudgetElapsed(PartitionRuns(page), budgetElapsed))
             {
-                var (result, notification) = await HandleRun(partition, run, buildNotification, (context.Origin, context.ReplayEpoch is not null, budgetElapsed));
+                var (result, notification) = await HandleRun(partition, run, buildNotification, (context.Origin, context.ReplayEpoch is not null, budgetElapsed, owner is not null));
                 if (result.State != ObserverSubscriberState.Ok)
                 {
                     failure = FailureInPage(page, partition, run, result, lastSuccessful);
@@ -402,14 +411,36 @@ public class ProjectionObserverSubscriber(
         return null;
     }
 
-    async Task PreparePage(AppendedEvent[] page)
+    bool UseReplayOwner(LocalProjectionReplays.Owner? owner, IDisposable? delivery)
+    {
+        if (owner is null) return true;
+        if (delivery is null) return false;
+
+        if (!ReferenceEquals(_binding, owner.Binding))
+        {
+            Pipeline?.ClearPreparedPage();
+            _binding = owner.Binding;
+            _comparedAnnouncement = 0;
+            _pipelineBuildFailure = null;
+        }
+
+        return true;
+    }
+
+    static ObserverSubscriberResult ReplayOwnerUnavailable() => new(
+        ObserverSubscriberState.Failed,
+        EventSequenceNumber.Unavailable,
+        ["The local projection replay cannot accept this delivery."],
+        string.Empty);
+
+    async Task PreparePage(AppendedEvent[] page, bool hasReplayOwner)
     {
         if (page.Length == 0)
         {
             return;
         }
 
-        await EnsurePipeline();
+        if (!hasReplayOwner) await EnsurePipeline();
 
         if (Pipeline is null)
         {
@@ -601,12 +632,12 @@ public class ProjectionObserverSubscriber(
         Key partition,
         IEnumerable<AppendedEvent> events,
         Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification,
-        (ObservationOrigin Origin, bool HasReplayEpoch, Func<bool>? BudgetElapsed) delivery)
+        (ObservationOrigin Origin, bool HasReplayEpoch, Func<bool>? BudgetElapsed, bool HasReplayOwner) delivery)
     {
         // Retry the build on every delivery: a pipeline that failed to build (e.g. from a stale definition)
         // heals as soon as the definition is corrected, without requiring the grain to be reactivated.
         // A definition written after activation is also picked up here.
-        await EnsurePipeline();
+        if (!delivery.HasReplayOwner) await EnsurePipeline();
 
         if (Pipeline is null)
         {
@@ -615,7 +646,7 @@ public class ProjectionObserverSubscriber(
 
         // In a live rehearsal production's projection must have handled what the rehearsal saw before an instance is copied from it.
         // A replay copies nothing: it rebuilds every instance from the rehearsal's whole event log.
-        if (!Pipeline.IsReplaying() &&
+        if (!delivery.HasReplayOwner && !Pipeline.IsReplaying() &&
             Branches.ProductionCatchUp.WatermarkToWaitFor(_observerKey, events) is { } watermark &&
             !await Branches.ProductionCatchUp.WaitFor(GrainFactory, storage, _observerKey, partition, watermark, TimeProvider.System))
         {
@@ -627,13 +658,13 @@ public class ProjectionObserverSubscriber(
         ProjectionEventContext? handledContext = null;
 
         // Jobs flush their own window. A definition refresh can replace the pipeline during a run, so keep every one that wrote.
-        List<IProjectionPipeline>? writers = delivery.Origin == ObservationOrigin.Live ? [] : null;
+        List<IProjectionPipeline>? writers = !delivery.HasReplayOwner && delivery.Origin == ObservationOrigin.Live ? [] : null;
         try
         {
             ProjectionEventContext? lastContext = null;
             var isNewInstance = false;
 
-            var staleFailure = await RefreshWhenEngineHasNewerDefinition();
+            var staleFailure = delivery.HasReplayOwner ? null : await RefreshWhenEngineHasNewerDefinition();
             if (staleFailure is not null)
             {
                 return (staleFailure, null);
@@ -645,7 +676,7 @@ public class ProjectionObserverSubscriber(
 
                 // Definition notifications precede the subscription rebind, so a handled type can still arrive
                 // in the old pin. Only an unhandled type may be skipped; a generation mismatch must be processed.
-                var refreshFailure = await RefreshWhenEventIsNotAccepted(@event, lastSuccessfullyObservedEvent);
+                var refreshFailure = delivery.HasReplayOwner ? null : await RefreshWhenEventIsNotAccepted(@event, lastSuccessfullyObservedEvent);
                 if (refreshFailure is not null)
                 {
                     return (await ConfirmHandledWrites(refreshFailure, partition, events, writers, (handledContext?.FailedPartitions, false)), null);
@@ -664,6 +695,14 @@ public class ProjectionObserverSubscriber(
                 var eventToHandle = pin is not null && pin != @event.Context.EventType
                     ? await Projection!.ReleaseEvent(pin, @event)
                     : @event;
+
+                // Admission may have happened while a normal delivery was awaiting a refresh or event release.
+                if (!delivery.HasReplayOwner && _localReplays.Find(_observerKey) is not null)
+                {
+                    var unavailable = ReplayOwnerUnavailable() with { LastSuccessfulObservation = lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable };
+                    return (await ConfirmHandledWrites(unavailable, partition, events, writers, (handledContext?.FailedPartitions, false)), null);
+                }
+
                 if (writers?.Contains(Pipeline) == false)
                 {
                     writers.Add(Pipeline);

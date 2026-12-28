@@ -19,6 +19,7 @@ using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.InMemory.ReadModels;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
+using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit.Sdk;
@@ -32,25 +33,32 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
     const string ValueProperty = "value";
     static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
     static readonly EventType _eventType = new("accepted-event", 1);
-    static readonly ObserverSubscriberContext _replayDelivery = new(null) { Origin = ObservationOrigin.Replay };
 
     readonly IGrainFactory _grainFactory = Substitute.For<IGrainFactory>();
     readonly IOptions<ChronicleOptions> _options = Options.Create(new ChronicleOptions());
     readonly ReplayContexts _replayContexts = new();
     ProjectionPipelineManager _manager;
     ReadModelDefinition _replacement;
-    InMemorySink _ownerSink;
-    InMemorySink _replacementSink;
+    ReplaySink _ownerSink;
+    ReplaySink _replacementSink;
+    EngineProjection _replacementProjection;
+    ProjectionReplayHandler _handler;
+    ObserverDetails _observer;
     ObserverSubscriberResult _delivery;
+    (string? Owner, string? Replacement) _afterReplayDelivery;
+    (BulkWindowId? Window, bool Drained, bool Promoted) _close;
+    (ObserverSubscriberState State, string? Replacement) _lateDelivery;
+    string? _promotedValue;
+    (ObserverSubscriberState State, string? Owner, string? Replacement) _afterNormalDelivery;
 
     async Task Establish()
     {
-        var handler = new ProjectionReplayHandler(_engineProjections, _grainFactory, _storage, _manager, _options, NullLogger<ProjectionReplayHandler>.Instance);
-        var observer = new ObserverDetails(new(_key.ObserverId, _key.EventStore, _key.Namespace, _key.EventSequenceId), ObserverType.Projection)
+        _handler = new ProjectionReplayHandler(_engineProjections, _grainFactory, _storage, _manager, _options, NullLogger<ProjectionReplayHandler>.Instance);
+        _observer = new ObserverDetails(new(_key.ObserverId, _key.EventStore, _key.Namespace, _key.EventSequenceId), ObserverType.Projection)
         {
             ReplayJobId = Guid.NewGuid()
         };
-        var admission = await handler.BeginReplayFor(observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var admission = await _handler.BeginReplayFor(_observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
         admission.IsSuccess.ShouldBeTrue();
 
         var first = await Deliver("before-announcement", 42);
@@ -66,14 +74,44 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         _readModelGrain.GetDefinition().Returns(_replacement);
         _manager.EvictFor(_key.EventStore, _key.Namespace, _key.ObserverId);
         _announced.Set(_announced.Begin(), _key.EventStore, [_replacement]);
+        await _manager.GetBindingFor(_key.EventStore, _key.Namespace, _replacementProjection).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
     }
 
-    async Task Because() => _delivery = await Deliver("after-announcement", 43);
+    async Task Because()
+    {
+        _delivery = await Deliver("after-announcement", 43);
+        _afterReplayDelivery = (ReadValue(_ownerSink), ReadValue(_replacementSink));
+
+        // Without the local owner neither the current registry nor its draining bindings can route these calls.
+        _manager.Clear();
+        var checkpoint = await _handler.FlushFor(_observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var drain = await _handler.FlushReplayFor(_observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var late = await Deliver("too-late", 44);
+        _lateDelivery = (late.State, ReadValue(_replacementSink));
+
+        var promotion = await _handler.EndReplayFor(_observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        _close = (checkpoint.WindowId, drain.IsSuccess, promotion.IsSuccess);
+        var primary = await _ownerSink.FindInPrimaryOrDefault(_key.EventSourceId).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        _promotedValue = primary is null ? null : (string?)((IDictionary<string, object?>)primary)[ValueProperty];
+
+        var next = await Deliver("live", 45, replay: false);
+        _afterNormalDelivery = (next.State, ReadValue(_ownerSink), ReadValue(_replacementSink));
+    }
 
     [Fact] void should_acknowledge_the_page() => _delivery.State.ShouldEqual(ObserverSubscriberState.Ok);
 
-    [Fact] void should_deliver_only_to_the_open_replay() =>
-        (ReadValue(_ownerSink), ReadValue(_replacementSink)).ShouldEqual(("after-announcement", null));
+    [Fact] void should_deliver_only_to_the_open_replay() => _afterReplayDelivery.ShouldEqual(("after-announcement", null));
+
+    [Fact]
+    void should_flush_drain_and_promote_the_owner_after_the_registry_has_been_cleared()
+    {
+        _close.ShouldEqual((_ownerSink.WindowId, true, true));
+        (_ownerSink.Drains, _replacementSink.Drains, _promotedValue).ShouldEqual((1, 0, "after-announcement"));
+        _lateDelivery.ShouldEqual((ObserverSubscriberState.Failed, null));
+    }
+
+    [Fact] void should_adopt_the_pending_announcement_on_the_next_normal_page() =>
+        _afterNormalDelivery.ShouldEqual((ObserverSubscriberState.Ok, "after-announcement", "live"));
 
     protected override ObserverSubscriberKey GetActivationKey() => _key with { EventSourceId = ObserverSubscriberKey.AllPartitions };
 
@@ -104,9 +142,9 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         _grainFactory.GetGrain<IReadModelReplayManager>(Arg.Any<string>()).Returns(replayManager);
 
         ConfigureProjection(_projection, _readModel);
-        var replacementProjection = Substitute.For<EngineProjection>();
-        ConfigureProjection(replacementProjection, _replacement);
-        _factory.Create(_key.EventStore, _key.Namespace, _definition, _replacement).Returns(replacementProjection);
+        _replacementProjection = Substitute.For<EngineProjection>();
+        ConfigureProjection(_replacementProjection, _replacement);
+        _factory.Create(_key.EventStore, _key.Namespace, _definition, _replacement).Returns(_replacementProjection);
         _engineProjections.GetCurrent(_key.EventStore, _key.Namespace, _key.ObserverId).Returns(_projection);
         _notifier.HasSubscribers().Returns(false);
 
@@ -151,7 +189,7 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         });
     }
 
-    Task<ObserverSubscriberResult> Deliver(string value, EventSequenceNumber sequenceNumber)
+    Task<ObserverSubscriberResult> Deliver(string value, EventSequenceNumber sequenceNumber, bool replay = true)
     {
         var content = new ExpandoObject();
         ((IDictionary<string, object?>)content)[ValueProperty] = value;
@@ -160,10 +198,13 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
             {
                 EventType = _eventType,
                 SequenceNumber = sequenceNumber,
-                ObservationState = EventObservationState.Replay
+                ObservationState = replay ? EventObservationState.Replay : default
             },
             content);
-        return _subscriber.OnNextPage([@event], _replayDelivery).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var context = replay
+            ? new ObserverSubscriberContext(null) { Origin = ObservationOrigin.Replay, ReplayEpoch = new ReplayEpoch(_observer.ReplayJobId!.Value) }
+            : new ObserverSubscriberContext(null);
+        return _subscriber.OnNextPage([@event], context).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
     }
 
     string? ReadValue(InMemorySink sink) =>
@@ -171,4 +212,19 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         ((IDictionary<string, object?>)model).TryGetValue(ValueProperty, out var value)
             ? (string?)value
             : null;
+
+    sealed class ReplaySink(ReadModelDefinition model, ITypeFormats formats) : InMemorySink(model, formats), ISink
+    {
+        internal BulkWindowId WindowId { get; } = new(Guid.NewGuid());
+
+        internal int Drains { get; private set; }
+
+        Task<BulkFlushResult> ISink.FlushBulk() => Task.FromResult(new BulkFlushResult(WindowId, []));
+
+        Task<IEnumerable<Storage.Sinks.FailedPartition>> ISink.EndBulk()
+        {
+            Drains++;
+            return base.EndBulk();
+        }
+    }
 }
