@@ -348,6 +348,7 @@ public partial class Observer
         }
 
         ResetWaitingReplayStartBackoff();
+        var before = State;
         State = State with
         {
             IsReplaying = false,
@@ -370,7 +371,7 @@ public partial class Observer
         _retryStartsCoveredByReplay.Clear();
         _continuedReplayStarts.Clear();
         _partitionHoldsVersion++;
-        await (unfinished is null ? WriteStateAsync() : StoreUnfinishedReplay(jobId, unfinished));
+        await (unfinished is null ? WriteStateAsync() : StoreUnfinishedReplay(jobId, unfinished, before));
 
         // Not before the write: a report that was not stored must be applied when it comes again.
         (await GetStates()).OfType<Replay>().First().CompletedJobId = jobId;

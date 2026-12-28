@@ -25,7 +25,7 @@ public partial class Observer
 {
     const int MaximumContinuedReplayStarts = 3;
 
-    readonly Dictionary<Key, (EventSequenceNumber From, int Starts)> _continuedReplayStarts = [];
+    readonly Dictionary<Key, (EventSequenceNumber From, int Starts, ReplayObserverPartitionRequest Request)> _continuedReplayStarts = [];
     bool _isContinuingReplays;
     bool _continuesReplaysAgain;
 
@@ -43,6 +43,9 @@ public partial class Observer
 
     [LoggerMessage(LogLevel.Warning, "Replay job {JobId} that partition {Partition} continues can no longer be used. The events from {From} are delivered by a catch-up")]
     static partial void ReleasingContinuedReplay(ILogger logger, JobId jobId, Key partition, EventSequenceNumber from);
+
+    [LoggerMessage(LogLevel.Warning, "Replay job {JobId} that partition {Partition} continues is gone, so it is unknown where the replay ends. The partition is quarantined at {From} until it is replayed")]
+    static partial void ContinuedReplayLostItsEnd(ILogger logger, JobId jobId, Key partition, EventSequenceNumber from);
 
     [LoggerMessage(LogLevel.Warning, "Could not continue the replay of partition {Partition}. It is tried again")]
     static partial void ContinuingReplayFailed(ILogger logger, Exception? exception, Key partition);
@@ -100,11 +103,11 @@ public partial class Observer
     /// </summary>
     /// <param name="jobId">The replay job.</param>
     /// <param name="replay">The state of the replay job.</param>
+    /// <param name="before">The state of the observer before it began to conclude the replay.</param>
     /// <returns>Awaitable task.</returns>
-    async Task StoreUnfinishedReplay(JobId jobId, JobStateWithLastHandledEvent replay)
+    async Task StoreUnfinishedReplay(JobId jobId, JobStateWithLastHandledEvent replay, ObserverState before)
     {
         var (claims, wide, revision) = _shadowClaims.Snapshot();
-        var runningState = State.RunningState;
         HoldUnreadPartitions(jobId, replay);
         try
         {
@@ -112,9 +115,17 @@ public partial class Observer
         }
         catch
         {
-            // The replay is not over until this is stored, so its job keeps the observer and can report again.
+            // The replay is not over until this is stored, so its job keeps the observer and can report again. The cursor goes
+            // back as well: any later write would otherwise store it past the unread events without their holds.
             _shadowClaims = ShadowClaimLedger.RestoreReadable(claims, wide, revision);
-            State = State with { RunningState = runningState, ReplayingPartitions = new HashSet<Key>() };
+            State = State with
+            {
+                RunningState = before.RunningState,
+                IsReplaying = before.IsReplaying,
+                LastHandledEventSequenceNumber = before.LastHandledEventSequenceNumber,
+                NextEventSequenceNumber = before.NextEventSequenceNumber,
+                ReplayingPartitions = new HashSet<Key>()
+            };
             throw;
         }
     }
@@ -306,7 +317,7 @@ public partial class Observer
             }
 
             // Another turn may have settled the partition while the jobs were read.
-            return IsCurrentContinuedReplay(claim) && await StartContinuedReplay(claim, origin);
+            return IsCurrentContinuedReplay(claim) && await StartContinuedReplay(claim, origin, job?.Request as ReplayObserverPartitionRequest);
         }
 #pragma warning disable CA1031 // One partition that can not be continued now must not keep the others waiting.
         catch (Exception exception)
@@ -319,15 +330,29 @@ public partial class Observer
 
     bool IsCurrentContinuedReplay(PartitionClaim claim) => ContinuedReplayOf(claim.Partition)?.Epoch == claim.Epoch;
 
-    async Task<bool> StartContinuedReplay(PartitionClaim claim, JobStateWithLastHandledEvent? origin)
+    async Task<bool> StartContinuedReplay(PartitionClaim claim, JobStateWithLastHandledEvent? origin, ReplayObserverPartitionRequest? earlierRequest)
     {
         var partition = claim.Partition;
         var from = claim.ResumePosition;
-        var through = origin?.ReplayEndSequenceNumber ?? EventSequenceNumber.Unavailable;
-        if (!through.IsActualValue || !Definition.IsReplayable || !_claimsTrusted)
+        if (!Definition.IsReplayable || !_claimsTrusted)
         {
             ReleasingContinuedReplay(logger, claim.Job!, partition, from);
             await ReleasePartitionReplay(partition, from, claim.Epoch.Value);
+            return false;
+        }
+
+        var hasStarted = _continuedReplayStarts.TryGetValue(partition, out var earlier);
+        earlierRequest ??= hasStarted ? earlier.Request : null;
+
+        // The job cleanup removes an old replay job even when partitions still continue it. The last job that continued this
+        // partition read up to the same event.
+        var through = origin?.ReplayEndSequenceNumber ?? EventSequenceNumber.Unavailable;
+        if (!through.IsActualValue) through = earlierRequest?.ToSequenceNumber ?? EventSequenceNumber.Unavailable;
+        if (!through.IsActualValue)
+        {
+            // Without the end, replayed events would reach the reactor as new ones.
+            ContinuedReplayLostItsEnd(logger, claim.Job!, partition, from);
+            await FailInterruptedReplay(partition);
             return false;
         }
 
@@ -337,9 +362,9 @@ public partial class Observer
             return false;
         }
 
-        var (eventTypes, readerScope) = origin!.Request is ReplayObserverRequest replay
+        var (eventTypes, readerScope) = origin?.Request is ReplayObserverRequest replay
             ? (replay.EventTypes, replay.ReaderScope)
-            : (Definition.EventTypes, ReaderScope);
+            : (earlierRequest?.EventTypes ?? Definition.EventTypes, earlierRequest?.ReaderScope ?? ReaderScope);
         var request = new ReplayObserverPartitionRequest(_observerKey, Definition.Type, partition, from, through, eventTypes)
         {
             ReaderScope = readerScope,
@@ -348,7 +373,7 @@ public partial class Observer
             HeldBackFrom = through.Next()
         };
 
-        var starts = _continuedReplayStarts.TryGetValue(partition, out var earlier) && earlier.From == from ? earlier.Starts : 0;
+        var starts = hasStarted && earlier.From == from ? earlier.Starts : 0;
         if (starts >= MaximumContinuedReplayStarts)
         {
             await FailThenRemoveOwnerlessReplayHold(partition, claim.Epoch.Value, from, new(claim.Job!, new ReplayEpoch(claim.Job!.Value), request, DateTimeOffset.UtcNow));
@@ -363,7 +388,7 @@ public partial class Observer
         if (await GrantContinuedReplay(partition, claim.Job!, from) is not { } epoch) return false;
 
         // Counted before the answer, so that starts whose answer is lost are bounded as well.
-        _continuedReplayStarts[partition] = (from, starts + 1);
+        _continuedReplayStarts[partition] = (from, starts + 1, request);
         var result = await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(request with { OwnershipEpoch = epoch });
         if (result?.TryGetResult(out var jobId) is true)
         {
@@ -374,7 +399,7 @@ public partial class Observer
         // A start that was not admitted ran nothing, for example because the client left.
         if (result is not null && result.TryGetError(out var error) && error == StartJobError.NotAdmitted)
         {
-            _continuedReplayStarts[partition] = (from, starts);
+            _continuedReplayStarts[partition] = (from, starts, request);
         }
 
         return false;
