@@ -3,7 +3,6 @@
 
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using Cratis.Chronicle.Configuration;
@@ -20,6 +19,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -45,31 +45,31 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
 
     public enum Caller
     {
-        Anonymous,
-        GarbageBearer,
-        AccessToken,
-        JwtAccessToken,
-        ExpiredAccessToken,
-        AlteredAccessToken,
-        IdentityTicket,
-        ExpiredIdentityTicket,
-        AlteredIdentityTicket,
-        TruncatedIdentityTicket,
-        LongBearer,
-        ForeignIdentityTicket,
-        IdentityRefreshToken,
-        Cookie,
-        StaleCookie,
-        CookieWithBadBearer,
-        NonAdministratorCookie,
-        NonAdministratorToken,
-        ExternalJwt,
-        ForeignJwt,
-        ExternalIdentityTicket,
-        Proxy,
-        ProxyWithBadBearer,
-        ProxyWithLeftoverCookie,
-        UnreadableIdentityTicket
+        Anonymous = 0,
+        GarbageBearer = 1,
+        AccessToken = 2,
+        JwtAccessToken = 3,
+        ExpiredAccessToken = 4,
+        AlteredAccessToken = 5,
+        IdentityTicket = 6,
+        ExpiredIdentityTicket = 7,
+        AlteredIdentityTicket = 8,
+        TruncatedIdentityTicket = 9,
+        LongBearer = 10,
+        ForeignIdentityTicket = 11,
+        IdentityRefreshToken = 12,
+        Cookie = 13,
+        StaleCookie = 14,
+        CookieWithBadBearer = 15,
+        NonAdministratorCookie = 16,
+        NonAdministratorToken = 17,
+        ExternalJwt = 18,
+        ForeignJwt = 19,
+        ExternalIdentityTicket = 20,
+        Proxy = 21,
+        ProxyWithBadBearer = 22,
+        ProxyWithLeftoverCookie = 23,
+        UnreadableIdentityTicket = 24
     }
 
     protected async Task<Outcome> Call(Caller caller, string? route = null)
@@ -102,9 +102,8 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
         var ran = response.Headers.Contains("X-Operation-Ran");
         var subject = ran ? await response.Content.ReadFromJsonAsync<string>(Cancellation) : null;
         var headers = response.Headers.NonValidated;
-        return new(response.StatusCode, headers.ContainsKey("Location"),
-            headers.TryGetValues("WWW-Authenticate", out var challenges) ? string.Join("\n", challenges) : string.Empty,
-            ran, subject);
+        var challenges = headers.TryGetValues("WWW-Authenticate", out var values) ? string.Join('\n', values) : string.Empty;
+        return new(response.StatusCode, headers.Contains("Location"), challenges, ran, subject);
     }
 
     async Task<WebApplication> StartHost(bool external, bool proxy, Caller caller)
