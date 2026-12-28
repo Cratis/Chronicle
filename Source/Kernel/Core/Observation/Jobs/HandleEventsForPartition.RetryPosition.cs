@@ -18,8 +18,13 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <content>Captures the retry's starting position before any delivery can change it.</content>
 public partial class HandleEventsForPartition
 {
-    // A retry of a partition that failed in a replay rebuilds like the replay did, so it never refuses a write and needs
-    // no position. It carries the epoch of the replay, bounded or not.
+    /// <summary>
+    /// Decides whether the retry needs a starting position. A retry of a partition that failed in a replay rebuilds like
+    /// the replay did, so it never refuses a write and needs no position. It carries the epoch of the replay, bounded or not.
+    /// </summary>
+    /// <param name="state">The state of the job step.</param>
+    /// <param name="subscription">The subscription the events are handled for.</param>
+    /// <returns>True if the retry position must be captured.</returns>
     static bool ShouldCaptureRetryPosition(HandleEventsForPartitionState state, ObserverSubscription subscription) =>
         state.RetriesFailedPartition == true && state.ReplayEpoch is null && !state.RetryPositionCaptured &&
         (subscription.SubscriberType.IsAssignableTo(typeof(IReducerObserverSubscriber)) ||
