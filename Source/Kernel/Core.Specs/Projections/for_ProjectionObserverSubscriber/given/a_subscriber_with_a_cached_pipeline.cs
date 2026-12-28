@@ -43,6 +43,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
     protected IProjectionPipeline _cachedPipeline;
     protected IProjectionPipeline _refreshedPipeline;
     protected IProjectionPipeline _returnedPipeline;
+    protected bool _bindingWasInvalidated;
     protected AnnouncedReadModels _announced;
     protected ReadModelDefinition _readModel;
     protected IReadModel _readModelGrain;
@@ -110,7 +111,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, _projection, Arg.Any<Func<bool>>()).Returns(_ =>
         {
             _returnedPipeline = cached ? _cachedPipeline : _refreshedPipeline;
-            return new ProjectionPipelineBinding(_projection, _returnedPipeline);
+            return new ProjectionPipelineBinding(_projection, _returnedPipeline) { WasInvalidated = () => _bindingWasInvalidated };
         });
         silo.AddService(CreateSubscriberPipelineManager());
         silo.AddService(CreateTimeProvider());
