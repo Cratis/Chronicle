@@ -112,20 +112,25 @@ public class a_subscriber_with_a_cached_pipeline : Specification
             _returnedPipeline = cached ? _cachedPipeline : _refreshedPipeline;
             return new ProjectionPipelineBinding(_projection, _returnedPipeline);
         });
-        silo.AddService(_pipelines);
+        silo.AddService(CreateSubscriberPipelineManager());
         silo.AddService(CreateTimeProvider());
 
         var referenceRuntime = Substitute.For<IGrainReferenceRuntime>();
         referenceRuntime.Cast(Arg.Any<IAddressable>(), typeof(INotifyProjectionDefinitionsChanged))
             .Returns(Substitute.For<INotifyProjectionDefinitionsChanged>());
-        var activation = (TestGrainActivationContext)silo.GetOrAddGrainContext<ProjectionObserverSubscriber>(IdSpan.Create(_key.ToString()));
+        var subscriberKey = GetActivationKey().ToString();
+        var activation = (TestGrainActivationContext)silo.GetOrAddGrainContext<ProjectionObserverSubscriber>(IdSpan.Create(subscriberKey));
         var sharedReference = new GrainReferenceShared(activation.GrainId.Type, default, 0, referenceRuntime, default, null!, null!, silo.ServiceProvider);
         activation.GrainReference = Substitute.For<GrainReference>(sharedReference, activation.GrainId.Key);
-        _subscriber = await silo.CreateGrainAsync<ProjectionObserverSubscriber>(_key.ToString());
+        _subscriber = await silo.CreateGrainAsync<ProjectionObserverSubscriber>(subscriberKey);
         _pipelines.ClearReceivedCalls();
         _factory.ClearReceivedCalls();
         _engineProjections.ClearReceivedCalls();
     }
+
+    protected virtual IProjectionPipelineManager CreateSubscriberPipelineManager() => _pipelines;
+
+    protected virtual ObserverSubscriberKey GetActivationKey() => _key;
 
     protected virtual TimeProvider CreateTimeProvider() => TimeProvider.System;
 
