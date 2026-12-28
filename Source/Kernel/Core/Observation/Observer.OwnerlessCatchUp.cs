@@ -217,7 +217,10 @@ public partial class Observer
     ClaimEpoch? HandOverReplayToCatchUp(Key partition, JobId? replayJob, EventSequenceNumber from)
     {
         if (replayJob is null || replayJob == JobId.NotSet || !from.IsActualValue ||
-            !CanGrantClaims() || IsQuarantined || IsObserverReplaying() || HasStoredFailure(partition)) return null;
+            !CanGrantClaims() || IsQuarantined || IsObserverReplaying() || HasStoredFailure(partition))
+        {
+            return null;
+        }
 
         // A catch-up of the whole observer left the partition out while it was replayed, and moves the cursor when it ends.
         if (from >= State.NextEventSequenceNumber && _shadowClaims.ObserverWide?.Holder != ClaimHolderKind.ObserverCatchUp) return null;

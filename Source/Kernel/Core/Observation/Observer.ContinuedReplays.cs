@@ -208,7 +208,7 @@ public partial class Observer
     async Task<EventSequenceNumber?> FindUnreadPartOfContinuedReplay(PartitionClaim claim, JobId jobId, EventSequenceNumber lastHandledEventSequenceNumber)
     {
         var job = await ReadReplayJob(jobId);
-        return job?.HandledAllEvents is true || IsRetriedForReplay(claim.Partition, claim.Job!, jobId)
+        return job?.HandledAllEvents is true || IsRetriedForReplay(claim.Partition, claim.Job, jobId)
             ? null
             : FirstUnreadEventAfter(lastHandledEventSequenceNumber, claim.ResumePosition);
     }
