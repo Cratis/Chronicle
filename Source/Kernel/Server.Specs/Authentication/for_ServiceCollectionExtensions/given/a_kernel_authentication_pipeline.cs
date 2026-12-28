@@ -224,13 +224,13 @@ public class a_kernel_authentication_pipeline : chronicle_authentication_service
 
     static async Task<string> SignInWithTicket(HttpClient client, string token = "accessToken")
     {
-        using var response = await client.PostAsJsonAsync("/identity/login", new { email = Email, password = Password }, Cancellation);
+        using var response = await client.PostAsJsonAsync("/identity/login", new { email = Username, password = Password }, Cancellation);
         return await ReadToken(response, token);
     }
 
     static async Task<string> SignInWithCookie(HttpClient client)
     {
-        using var response = await client.PostAsJsonAsync("/identity/login?useCookies=true", new { email = Email, password = Password }, Cancellation);
+        using var response = await client.PostAsJsonAsync("/identity/login?useCookies=true", new { email = Username, password = Password }, Cancellation);
         response.EnsureSuccessStatusCode();
         return response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith($"{CookieAntiforgeryMiddleware.AuthenticationCookieName}=", StringComparison.Ordinal)).Split(';')[0];
     }
