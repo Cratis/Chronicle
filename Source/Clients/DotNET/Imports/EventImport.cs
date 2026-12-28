@@ -177,7 +177,11 @@ public sealed class EventImport(
         _abandoning.Dispose();
     }
 
-    // A response with no data has a default payload with an empty import ID.
+    /// <summary>
+    /// Tells whether the kernel knows the import. A response with no data has a default payload with an empty import ID.
+    /// </summary>
+    /// <param name="progress">The payload of the response.</param>
+    /// <returns>True when the kernel knows the import.</returns>
     static bool Exists([NotNullWhen(true)] ImportProgressResponse? progress) => progress is not null && progress.ImportId != Guid.Empty;
 
     static QueryResult<ImportProgressResponse?> ThrowIfNotPermitted(QueryResult<ImportProgressResponse?> read)
