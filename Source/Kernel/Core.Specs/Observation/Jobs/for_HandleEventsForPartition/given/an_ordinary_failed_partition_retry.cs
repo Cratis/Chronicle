@@ -131,6 +131,7 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
             .Do(call => call.Arg<TaskCompletionSource<ReducerSubscriberResult>>().SetResult(new(ObserverSubscriberResult.Ok(_failedAt), null)));
         silo.AddService(mediator);
         silo.AddService(NullLogger<ReducerObserverSubscriber>.Instance);
+        silo.AddService<TimeProvider>(TimeProvider.System);
         silo.AddService(_configurationProvider);
         var pipeline = new ReducerPipeline(
             _readModel,
