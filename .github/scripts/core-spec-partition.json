@@ -790,6 +790,10 @@
             "weight": 0.0007348489275063572
         },
         {
+            "prefix": "Cratis.Chronicle.ReadModels.for_AnnouncedReadModels.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.ReadModels.for_ComplianceIdentifierExtensions.",
             "weight": 0.0005174992447227868
         },
@@ -803,6 +807,10 @@
         },
         {
             "prefix": "Cratis.Chronicle.ReadModels.for_ReadModel.",
+            "weight": 0.0005174992447227868
+        },
+        {
+            "prefix": "Cratis.Chronicle.ReadModels.for_ReadModelAnnouncer.",
             "weight": 0.0005174992447227868
         },
         {
