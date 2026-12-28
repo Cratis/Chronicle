@@ -6,6 +6,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Monads;
+using JobError = Cratis.Choreography.Storage.Jobs.JobError;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
@@ -16,6 +17,9 @@ public class when_replaying_partition_and_the_replay_job_fails_to_start_after_di
     void Establish()
     {
         _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult(Catch<IImmutableList<JobState>>.Success(_jobs)));
+
+        // How far the job got can not be read, so it is not known what its step delivered.
+        _jobStorage.Read<JobStateWithLastHandledEvent>(Arg.Any<JobId>()).Returns(Catch<JobStateWithLastHandledEvent, JobError>.FromError(JobError.NotFound));
         ReplayJobStartFails(StartJobError.Unknown, request => _jobs = [new JobState { Id = JobId.New(), Status = JobStatus.Failed, Request = request, StatusChanges = [new() { Status = JobStatus.StartingSteps }] }]);
     }
 

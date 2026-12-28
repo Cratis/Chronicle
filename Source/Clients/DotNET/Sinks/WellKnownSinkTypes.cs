@@ -32,4 +32,9 @@ public static class WellKnownSinkTypes
     /// Gets the identifier of the Neo4j graph sink.
     /// </summary>
     public static readonly SinkTypeId Neo4j = "Neo4j";
+
+    /// <summary>
+    /// Gets the identifier of the external-service sink, which stores state in an external HTTP or gRPC service.
+    /// </summary>
+    public static readonly SinkTypeId ExternalService = "ExternalService";
 }
