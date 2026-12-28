@@ -55,7 +55,7 @@ public record ObserverSubscriberResult([Id(0)] ObserverSubscriberState State, [I
     public PartitionRebuildAnswer Rebuild { get; init; }
 
     /// <summary>Gets a value indicating whether delivery was refused solely because another partition failed.</summary>
-    [Id(10)]
+    [Id(11)]
     public bool IsRefusalOnly { get; init; }
 
     /// <summary>
