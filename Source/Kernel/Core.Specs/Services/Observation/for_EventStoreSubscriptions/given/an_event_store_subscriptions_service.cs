@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.Options;
 using ContractIEventStoreSubscriptions = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.IEventStoreSubscriptions;
@@ -26,6 +27,7 @@ public class an_event_store_subscriptions_service : Specification
             _grainFactory,
             Substitute.For<IStorage>(),
             Options.Create(new ChronicleOptions()),
-            Substitute.For<IEventSerializer>());
+            Substitute.For<IEventSerializer>(),
+            Substitute.For<IEventTypes>());
     }
 }
