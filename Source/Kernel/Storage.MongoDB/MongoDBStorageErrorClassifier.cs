@@ -14,7 +14,11 @@ public class MongoDBStorageErrorClassifier : IStorageErrorClassifier
 {
     /// <inheritdoc/>
     public bool IsTransient(Exception exception) =>
-        exception is SinkClaimTransactionFailed claimFailure ? claimFailure.IsTransient :
+        exception is SinkClaimTransactionFailed claimFailure
+            ? claimFailure.IsTransient
+            : IsTransientFailure(exception);
+
+    bool IsTransientFailure(Exception exception) =>
         exception is OperationCanceledException or TimeoutException or MongoExecutionTimeoutException or
             MongoConnectionException or MongoConnectionPoolPausedException or MongoWaitQueueFullException or MongoProxyConnectionException or MongoWriteConcernException or
             MongoNotPrimaryException or MongoNodeIsRecoveringException or MongoCursorNotFoundException or

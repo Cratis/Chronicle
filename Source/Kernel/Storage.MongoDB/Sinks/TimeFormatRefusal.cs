@@ -37,6 +37,7 @@ internal static class TimeFormatRefusal
     /// </summary>
     /// <param name="exception">The server refusal, already recognized by <see cref="IsRefusal"/>.</param>
     /// <returns>The redacted refusal with the same driver exception type.</returns>
+    /// <exception cref="InvalidOperationException">The refusal has an unknown driver exception type.</exception>
     internal static Exception WithoutProviderDetails(MongoServerException exception)
     {
         var code = IsMissingHint(exception) ? BadValue : DocumentValidationFailure;

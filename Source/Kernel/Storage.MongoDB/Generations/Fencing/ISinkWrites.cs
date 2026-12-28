@@ -67,6 +67,7 @@ public interface ISinkWrites
     /// <param name="update">The update.</param>
     /// <param name="options">The options.</param>
     /// <returns>The projected document, or null when no document matched.</returns>
+    /// <exception cref="NotSupportedException">The executor does not support atomic claims.</exception>
     Task<BsonDocument?> FindOneAndUpdate(IMongoCollection<BsonDocument> collection, FilterDefinition<BsonDocument> filter, UpdateDefinition<BsonDocument> update, FindOneAndUpdateOptions<BsonDocument> options) =>
         throw new NotSupportedException("This write executor does not support atomic read model claims.");
 

@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.MongoDB.Generations.Fencing;
 using Cratis.Chronicle.Storage.Sinks;
-using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -90,10 +89,20 @@ public partial class Sink
         }
 
         // Ineligible and capacity-fallback writes use the ordinary path, including its failure behavior.
-        result ??= new(preparedFallback is { } prepared
-            ? await WriteUnclaimedFinal(prepared, changeset, mode, immediately, timeMode, drained)
-            : await WriteUnclaimed(key, changeset, eventSequenceNumber, mode, immediately, timeMode), SinkClaimOutcome.NotStored);
-        return drained is null ? result : result with
+        if (result is null)
+        {
+            var writeResult = preparedFallback is { } prepared
+                ? await WriteUnclaimedFinal(prepared, changeset, mode, immediately, timeMode, drained)
+                : await WriteUnclaimed(key, changeset, eventSequenceNumber, mode, immediately, timeMode);
+            result = new(writeResult, SinkClaimOutcome.NotStored);
+        }
+
+        if (drained is null)
+        {
+            return result;
+        }
+
+        return result with
         {
             WriteResult = result.WriteResult with { FailedPartitions = TakeBulkFailures(drained).Concat(result.WriteResult.FailedPartitions).ToArray() }
         };
@@ -329,8 +338,9 @@ public partial class Sink
             // A fenced executor can invoke this body more than once. Reset the command outcome but keep the already committed prefix.
             options.Claim?.Reset(write);
             var (failures, result) = await SendUpdate(write, changeset, options);
-            return !changeset.HasJoined() && options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark &&
-                write.EventSequenceNumber.IsActualValue && result is { IsAcknowledged: true, MatchedCount: 0 }
+            var superseded = !changeset.HasJoined() && options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark &&
+                write.EventSequenceNumber.IsActualValue && result is { IsAcknowledged: true, MatchedCount: 0 };
+            return superseded
                 ? SinkWriteResult.Superseded
                 : SinkWriteResult.Applied(failures);
         }

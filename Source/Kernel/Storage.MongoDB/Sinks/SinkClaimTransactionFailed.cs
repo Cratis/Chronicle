@@ -10,6 +10,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// <summary>
 /// Exposes the failure kind of a claimed operation without retaining provider details that may contain row keys.
 /// </summary>
+#pragma warning disable CA1064 // Kernel-only diagnostic; the write path handles it, no public client contract is introduced.
 internal sealed class SinkClaimTransactionFailed : Exception
 {
     /// <summary>
@@ -31,14 +32,15 @@ internal sealed class SinkClaimTransactionFailed : Exception
     {
         var provider = FailureChain(failure).OfType<MongoException>().FirstOrDefault();
         var type = (provider ?? failure).GetType().Name;
-        int? code = provider switch
+        var code = provider switch
         {
             MongoWriteConcernException concern when concern.Result?.GetValue("writeConcernError", BsonNull.Value) is BsonDocument details => ReadCode(details),
             MongoCommandException command => ReadCode(command.Result),
             MongoExecutionTimeoutException timeout => timeout.Code,
             MongoWriteException write => write.WriteError?.Code ?? write.WriteConcernError?.Code,
-            MongoBulkWriteException bulk => bulk.WriteErrors.FirstOrDefault()?.Code ?? bulk.WriteConcernError?.Code,
-            _ => null
+            MongoBulkWriteException { WriteErrors: [var first, ..] } => first.Code,
+            MongoBulkWriteException bulk => bulk.WriteConcernError?.Code,
+            _ => default(int?)
         };
         return code is { } numberCode && numberCode >= 0
             ? string.Create(CultureInfo.InvariantCulture, $"The read model claim operation failed ({type}, error {numberCode}).")
@@ -52,9 +54,12 @@ internal sealed class SinkClaimTransactionFailed : Exception
     static IEnumerable<Exception> FailureChain(Exception failure)
     {
         yield return failure;
-        IEnumerable<Exception> causes = failure is AggregateException aggregate
-            ? aggregate.InnerExceptions
-            : failure.InnerException is { } inner ? [inner] : [];
+        IEnumerable<Exception> causes = failure switch
+        {
+            AggregateException aggregate => aggregate.InnerExceptions,
+            { InnerException: { } inner } => [inner],
+            _ => []
+        };
         foreach (var cause in causes.SelectMany(FailureChain))
         {
             yield return cause;

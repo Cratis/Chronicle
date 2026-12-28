@@ -124,28 +124,27 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
                     { "to.coll", containerName }
                 }
             })),
-            .. (hideClaims ? new[] { ExcludeClaimUpdates() } : Array.Empty<BsonDocument>()),
+            .. hideClaims ? new[] { ExcludeClaimUpdates() } : [],
             new BsonDocument("$project", new BsonDocument { { "_id", 1 }, { "operationType", 1 } })
         ]);
 
-    static BsonDocument ExcludeClaimUpdates() => BsonDocument.Parse("""
-        {"$match":{"$expr":{"$not":[{"$and":[
-            {"$eq":["$operationType","update"]},
-            {"$let":{
-                "vars":{"paths":{"$concatArrays":[
-                    {"$map":{"input":{"$objectToArray":{"$ifNull":["$updateDescription.updatedFields",{}]}},"in":"$$this.k"}},
-                    {"$ifNull":["$updateDescription.removedFields",[]]},
-                    {"$map":{"input":{"$ifNull":["$updateDescription.truncatedArrays",[]]},"in":"$$this.field"}}
-                ]}},
-                "in":{"$and":[
-                    {"$gt":[{"$size":"$$paths"},0]},
-                    {"$allElementsTrue":[{"$map":{"input":"$$paths","in":{"$regexMatch":{
-                        "input":{"$ifNull":["$$this",""]},"regex":"^__claims(\\.|$)"
-                    }}}}]}
-                ]}
-            }}
-        ]}]}}}
-        """);
+    static BsonDocument ExcludeClaimUpdates() => BsonDocument.Parse(
+        """{"$match":{"$expr":{"$not":[{"$and":[""" +
+        """{"$eq":["$operationType","update"]},""" +
+        """{"$let":{""" +
+        """ "vars":{"paths":{"$concatArrays":[""" +
+        """{"$map":{"input":{"$objectToArray":{"$ifNull":["$updateDescription.updatedFields",{}]}},"in":"$$this.k"}},""" +
+        """{"$ifNull":["$updateDescription.removedFields",[]]},""" +
+        """{"$map":{"input":{"$ifNull":["$updateDescription.truncatedArrays",[]]},"in":"$$this.field"}}""" +
+        """]}},""" +
+        """ "in":{"$and":[""" +
+        """{"$gt":[{"$size":"$$paths"},0]},""" +
+        """{"$allElementsTrue":[{"$map":{"input":"$$paths","in":{"$regexMatch":{""" +
+        """ "input":{"$ifNull":["$$this",""]},"regex":"^__claims(\\.|$)" """ +
+        """}}}}]}""" +
+        """]}""" +
+        """}}""" +
+        """]}]}}}""");
 
     static bool IsTransient(Exception exception) => exception is MongoException or TimeoutException;
 

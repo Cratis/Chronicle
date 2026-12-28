@@ -28,7 +28,7 @@ public class a_container_change_stream : Specification
     }
 
     private protected ReadModelChangeStreams.ContainerChangeStream CreateStream() =>
-        new(new(Substitute.For<IMongoClient>(), "database", ContainerName), _database, _logger, TimeProvider.System);
+        new(new(Substitute.For<IMongoClient>(), "database", ContainerName, false), _database, _logger, TimeProvider.System);
 
     protected void WatchWith(Func<CancellationToken, Task<IChangeStreamCursor<BsonDocument>>> watch) =>
         _database.WatchAsync(
