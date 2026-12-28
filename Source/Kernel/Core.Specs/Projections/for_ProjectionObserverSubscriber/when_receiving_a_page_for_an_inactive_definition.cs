@@ -2,9 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Observation;
-using Cratis.Chronicle.Projections.Engine.Pipelines;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionObserverSubscriber;
 
@@ -14,8 +14,7 @@ public class when_receiving_a_page_for_an_inactive_definition : given.a_page_sub
 
     async Task Establish()
     {
-        var binding = new ProjectionPipelineBinding(_projection, _cachedPipeline);
-        _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, _projection, Arg.Any<Func<bool>>()).Returns(binding);
+        _refreshedPipeline.Handle(Arg.Any<AppendedEvent>()).Returns(call => _cachedPipeline.Handle(call.Arg<AppendedEvent>()));
         await _subscriber.OnProjectionDefinitionsChanged(_definition with { IsActive = false });
     }
 
