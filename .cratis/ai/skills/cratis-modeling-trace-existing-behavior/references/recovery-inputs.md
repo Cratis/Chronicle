@@ -13,6 +13,8 @@
 
 Use a trusted checkout. `cratis screenplay generate` evaluates the project; analyzing a project is not the same as reading text. MSBuild evaluates the project and may write intermediate build files. Review the project, target imports, destination and intended provider first. Do not run an unfamiliar project's build graph to investigate it. For a trusted project at `src/Helpdesk/Helpdesk.csproj`, an example invocation is `cratis screenplay generate src/Helpdesk/Helpdesk.csproj --file recovered/Helpdesk.play` with approval to create that file. Detection covers Arc, Marten and Marten with Wolverine; resolve competing matches with the owner. An explicit `--provider` is not an isolation boundary for the adapters inside the selected provider.
 
+For Marten and Critter Stack, add `--report-file <PATH>` to keep the JSON generation report, which links each fact to its declaration or loss. Asking for it can add `GEN` omission warnings; read them as gaps in the draft. It overwrites an existing report and needs a different path from `--file`. To read the report instead, pass `--report` with `--file`; it prints text, or JSON with `-o json`. Its format is a preview that can change. An Arc source has no report.
+
 Know what the run could not see before reading its silence as coverage:
 
 - **Selection.** A solution or filter covers its listed projects; a `.csproj` covers that project and its transitive project references only. Projects whose last name segment is `Specs`, `Specifications`, `Tests`, `Test`, `IntegrationTests` or `Specs.AppHost` are always left out, so behavior pinned only by specifications never reaches the draft.

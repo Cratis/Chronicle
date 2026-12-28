@@ -24,7 +24,7 @@ public class and_content_is_encrypted : given.a_replay
         var plaintext = new ExpandoObject();
         ((IDictionary<string, object?>)plaintext)["email"] = "plaintext";
         _converter.ToJsonObject(Arg.Any<ExpandoObject>(), schema).Returns(new JsonObject { ["email"] = "ciphertext" });
-        _metadata.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), schema, Arg.Any<string>(), Arg.Any<JsonObject>()).Returns(new JsonObject { ["email"] = "plaintext" });
+        _metadata.ReleaseReportingBlankedPaths(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), schema, Arg.Any<string>(), Arg.Any<JsonObject>()).Returns((new JsonObject { ["email"] = "plaintext" }, (IReadOnlyList<string>)[]));
         _converter.ToExpandoObject(Arg.Any<JsonObject>(), schema).Returns(plaintext);
         Event(0, "source", "Claimed", "ciphertext");
         Start();

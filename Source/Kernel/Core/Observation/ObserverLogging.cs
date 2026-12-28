@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -21,6 +22,12 @@ namespace Cratis.Chronicle.Observation;
 
 internal static partial class ObserverLogMessages
 {
+    [LoggerMessage(LogLevel.Information, "New client {ObserverType} observer '{ObserverId}' saved its initial position {StartPosition} with sequence tail {Tail}")]
+    internal static partial void ObserverFirstPositioned(this ILogger<Observer> logger, ObserverId observerId, ObserverType observerType, ulong startPosition, ulong tail);
+
+    [LoggerMessage(LogLevel.Debug, "Skipped the initial-position tail read for observer '{ObserverId}' (time limit: {Limit})")]
+    internal static partial void InitialPositionTailReadSkipped(this ILogger<Observer> logger, ObserverId observerId, TimeSpan limit, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Replay of partition {Partition} did not run; releasing the partition so catch-up takes over")]
     internal static partial void OwnerlessReplayDidNotRun(this ILogger<Observer> logger, Key partition);
 
@@ -39,7 +46,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage("Could not settle the replay of partition {Partition}; it stays held")]
     internal static partial void OwnerlessReplayRepairFailed(this ILogger<Observer> logger, LogLevel level, Exception exception, Key partition);
 
-    [LoggerMessage(LogLevel.Warning, "Releasing partition {Partition} although read model {ReadModel} is also built by {Other}; held events may be missing. A read model should have one projection or one reducer")]
+    [LoggerMessage(LogLevel.Warning, "Releasing partition {Partition} although read model {ReadModel} is also built by {Other}; held events may be missing. A read model should have one projection or one reducer. If that observer no longer exists in your code, remove that observer explicitly")]
     internal static partial void ReleasingOwnerlessReplayOfSharedReadModel(this ILogger<Observer> logger, Key partition, ReadModelIdentifier readModel, string other);
 
     [LoggerMessage(LogLevel.Warning, "Partition {Partition} stays held: the read model position of its reducer can not be read. Replay the observer to release it")]
@@ -89,6 +96,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} failure details: {ExceptionMessages}. StackTrace: {StackTrace}")]
     internal static partial void PartitionFailureDetails(this ILogger<Observer> logger, Key partition, IEnumerable<string> exceptionMessages, string stackTrace);
+
+    [LoggerMessage(LogLevel.Information, "Catch-up for partition {Partition} from {SequenceNumber} is waiting for the client")]
+    internal static partial void PartitionCatchUpWaitingForClient(this ILogger<Observer> logger, Key partition, EventSequenceNumber sequenceNumber);
 
     [LoggerMessage(LogLevel.Information, "Manual retry overrides deferral for partition {Partition}: {Reason} until {Deadline}")]
     internal static partial void PartitionDeferralOverridden(this ILogger<Observer> logger, Key partition, PartitionDeferralReason reason, DateTimeOffset deadline);
@@ -168,6 +178,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Released a refused replay without starting a replay job: {Reason}")]
     internal static partial void ReleasedRefusedReplayStart(this ILogger<Observer> logger, Exception? exception, string reason);
 
+    [LoggerMessage(LogLevel.Warning, "Starting the requested replay was refused and the replay is still waiting: {Reason}")]
+    internal static partial void WaitingReplayStartRefused(this ILogger<Observer> logger, Exception? exception, string reason);
+
     [LoggerMessage(LogLevel.Debug, "Skipping partition catch-up because observer is replaying")]
     internal static partial void SkippingPartitionCatchUpBecauseObserverIsReplaying(this ILogger<Observer> logger);
 
@@ -186,7 +199,10 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Restored the retry reminders of {Count} failed partitions whose follow-up write was lost")]
     internal static partial void FailedPartitionRetryWakeupsRestored(this ILogger<Observer> logger, int count);
 
-    [LoggerMessage(LogLevel.Warning, "Could not confirm a retry wakeup write for failed partition episode {Episode}: {ErrorType}")]
+    [LoggerMessage(LogLevel.Warning, "Did not store a failure of partition {Partition} at event sequence number {EventSequenceNumber} for observer {ObserverId}, because the definition of the observer has moved to another event sequence")]
+    internal static partial void FailureNotStoredForMovedDefinition(this ILogger<Observer> logger, Key partition, EventSequenceNumber eventSequenceNumber, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not confirm the write of a retry wakeup or retry token for failed partition episode {Episode}: {ErrorType}")]
     internal static partial void RetryWakeupWriteFailed(this ILogger<Observer> logger, FailedPartitionId episode, string errorType);
 
     [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} position {Cursor} is ahead of the confirmed tail {ConfirmedTail} of event sequence {EventSequenceId}; expected next {ExpectedNext}. Holding delivery in quarantine; the log may have been restored or truncated. Clear the quarantine to continue from {ExpectedNext}, then replay if the sink reflects events no longer in the log")]
@@ -255,7 +271,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "The replay did not prove coverage of the current failure for partition {Partition}. The partition stays failed and needs another full replay")]
     internal static partial void PartitionNeedsAnotherFullReplay(this ILogger<Observer> logger, Key partition);
 
-    [LoggerMessage(LogLevel.Warning, "Partition {Partition} was replayed but stays failed, because events it missed earlier can be absent from its read model and replaying one partition does not rebuild it. Replay the whole observer to clear the failure")]
+    [LoggerMessage(LogLevel.Warning, "Partition {Partition} was replayed but stays failed, because events it missed earlier can be absent from its read model and this replay did not prove that it was rebuilt. Replay the whole observer to clear the failure")]
     internal static partial void PartitionNeedsReplayOfTheWholeObserver(this ILogger<Observer> logger, Key partition);
 
     [LoggerMessage(LogLevel.Debug, "Partition {Partition} is not starting catch up job because it is a failing partition")]
@@ -320,6 +336,12 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "The client {ConnectionId} that was superseded by a later registration is no longer connected. Dropping its registration.")]
     internal static partial void SupersededClientDisconnected(this ILogger<Observer> logger, ConnectionId connectionId);
 
+    [LoggerMessage(LogLevel.Information, "The client {ConnectionId} that was superseded by a later registration is connected but no longer observes. Dropping its registration.")]
+    internal static partial void SupersededClientStoppedObserving(this ILogger<Observer> logger, ConnectionId connectionId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not ask whether the client {ConnectionId} still observes. It is taken to observe.")]
+    internal static partial void AskingWhetherClientStoppedObservingFailed(this ILogger<Observer> logger, Exception exception, ConnectionId connectionId);
+
     [LoggerMessage(LogLevel.Debug, "Client {ConnectionId} disconnected; subscribed to {SubscribedConnectionIds}: {Outcome}")]
     internal static partial void ClientDisconnectedFromObserver(this ILogger<Observer> logger, ConnectionId connectionId, string subscribedConnectionIds, string outcome);
 
@@ -338,6 +360,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Restoring the subscription of client {ConnectionId}, which this observer activation does not know about")]
     internal static partial void RestoringClientSubscription(this ILogger<Observer> logger, ConnectionId connectionId);
 
+    [LoggerMessage(LogLevel.Information, "The stored subscription may have been replaced by a later one, so the observer does not resume from it and waits to be subscribed again")]
+    internal static partial void DurableSubscriptionIsOutdated(this ILogger<Observer> logger);
+
     [LoggerMessage(LogLevel.Information, "The client that owned the subscription has left. Handing the observer over to the superseded client {ConnectionId} that is still connected.")]
     internal static partial void PromotingSupersededClient(this ILogger<Observer> logger, ConnectionId connectionId);
 
@@ -355,6 +380,12 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Replay job restarted {Attempts} times without a live job in between. The next restart is held back for {Delay}.")]
     internal static partial void WatchdogRestartingReplayWithBackoff(this ILogger<Observer> logger, int attempts, TimeSpan delay);
+
+    [LoggerMessage(LogLevel.Error, "The replay of observer {ObserverId} (event store {EventStore}, namespace {Namespace}) failed. Failed replays in a row: {Count}, the last one in job {JobId}: {Reason} The observer handles no live events meanwhile. The next replay starts at {NextReplay} at the earliest; to start it sooner, replay the observer.")]
+    internal static partial void ReplayFailedAndObserverIsHeld(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, int count, JobId jobId, string reason, string nextReplay);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read the failed replays of the observer. The next replay is held back only for the restarts this activation remembers.")]
+    internal static partial void FailedReplaysNotRead(this ILogger<Observer> logger, Exception exception);
 
     [LoggerMessage(LogLevel.Warning, "Watchdog detected that the catch-up job is missing while observer has catching-up partitions. Re-routing observer (observer {ObserverId}, event store {EventStore}, namespace {Namespace}).")]
     internal static partial void WatchdogCatchupJobMissing(this ILogger<Observer> logger, ObserverId observerId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
@@ -528,8 +559,23 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches to replay the observer in after it was replayed")]
     internal static partial void FailedFindingRehearsalsAndBranchesToReplay(this ILogger<Observer> logger, Exception exception);
 
-    [LoggerMessage(LogLevel.Warning, "Could not replay the observer in {Scoped} after it was replayed in production")]
-    internal static partial void FailedReplayingInRehearsalOrBranch(this ILogger<Observer> logger, Exception exception, EventStoreNamespaceName scoped);
+    [LoggerMessage(LogLevel.Warning, "Could not replay the observer in the rehearsal or branch {Name} after it was replayed in production")]
+    internal static partial void FailedReplayingInRehearsalOrBranch(this ILogger<Observer> logger, Exception exception, BranchName name);
+
+    [LoggerMessage(LogLevel.Warning, "The observer refused to replay in {Scoped} after it was replayed in production")]
+    internal static partial void ReplayRefusedInRehearsalOrBranch(this ILogger<Observer> logger, EventStoreNamespaceName scoped);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is refused: the observer is removed, retired, not replayable or not a projection or reducer that could wait")]
+    internal static partial void RequestedReplayRefused(this ILogger<Observer> logger);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is refused, as replaying this observer is not supported")]
+    internal static partial void RequestedReplayNotSupported(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is stored and waits to start (subscribed: {Subscribed}, quarantined: {Quarantined})")]
+    internal static partial void RequestedReplayIsWaiting(this ILogger<Observer> logger, bool subscribed, bool quarantined);
+
+    [LoggerMessage(LogLevel.Warning, "The requested replay of observer {ObserverId} is refused: it could not be stored")]
+    internal static partial void RequestedReplayWasNotStored(this ILogger<Observer> logger, ObserverId observerId);
 }
 
 internal static class ObserverScopes

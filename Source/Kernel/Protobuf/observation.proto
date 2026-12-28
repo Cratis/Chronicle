@@ -191,6 +191,7 @@ message ObserverInformation {
    uint64 TailEventSequenceNumber = 11;
    uint64 HandledEventCount = 12;
    SerializableDateTimeOffset RunningStateChangedAt = 13;
+   bool IsReplayWaiting = 14;
 }
 enum ObserverLagCause {
    OBSERVER_LAG_CAUSE_Unknown = 0;

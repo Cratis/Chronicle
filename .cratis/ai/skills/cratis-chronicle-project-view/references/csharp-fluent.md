@@ -167,6 +167,8 @@ public class ProductSalesProjection : IProjectionFor<ProductSales>
 | `FromEvery(...)`: every event type the projection already handles, including child events | `Set(...)` and `SetOnce(...)` with `ToValue`, `ToEventSourceId`, `ToEventContextProperty`; `ExcludeChildProjections()` keeps child events from triggering it. |
 | `FromAll(...)`: every event type in the sequence, creating instances keyed by event source id by default. Combines with `From<T>`: that event applies these mappings once, with its configured key. Child-only events apply to the parent, using the child's parent key; there is no `ExcludeChildProjections()` | `Set`, `SetOnce`, `Count`, `Increment`, `Decrement`, each of the counters also with a dictionary and an event-context key selector, such as `Count(m => m.ByType, c => c.EventType.Id)`. |
 
+Join-only events with `FromAll`: read [Joins](csharp-fluent-shapes.md#joins) first.
+
 ## Read next
 
 - [`csharp-fluent-shapes.md`](csharp-fluent-shapes.md) — read when the fluent projection joins, has children or nested objects, removes, or varies by event.

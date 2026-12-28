@@ -27,12 +27,20 @@ public partial class Observer
     async Task WriteSnapshotWithinBound(ObserverStateWriteCause cause)
     {
         var bound = ResponseTimeout();
+        RefreshPageWriteLimit();
+        var page = _settlingPage;
+        var next = page is null ? null : ObserverStateGrainStorageProvider.AsStored(State).NextEventSequenceNumber;
         var write = base.WriteStateAsync();
 
         // Compare exceptions because the write may complete after WaitAsync times out but before we resume.
         try
         {
             await write.WaitAsync(bound, _clock);
+            if (page is not null && ReferenceEquals(_settlingPage, page) && next is { } stored)
+            {
+                var current = ObserverStateGrainStorageProvider.AsStored(State).NextEventSequenceNumber;
+                page.LastStoredNext = stored < current ? stored : current;
+            }
         }
         catch (TimeoutException timeout) when (!ReferenceEquals(timeout, write.Exception?.InnerException))
         {
@@ -46,6 +54,8 @@ public partial class Observer
     {
         var checkpoint = _continuationLifetime.Capture();
         if (!checkpoint.IsCurrent || CannotWriteState()) return;
+        FirstObserverPosition? firstPosition = null;
+        var savedCapturedPosition = false;
         await _stateWriteLock.WaitAsync();
         try
         {
@@ -53,9 +63,12 @@ public partial class Observer
             checkpoint.ThrowIfInvalidated();
             if (!CanContinueStateWrite()) return;
             PrepareStateWrite();
+            var recordRemovals = _recordRemovals;
             var revision = _alertRevision;
             var ledgerVersion = _heldBackLedgerVersion;
-            if (!await PersistStateWithOwnershipRecovery(checkpoint, cause)) return;
+            if (!await PersistStateWithOwnershipRecovery(checkpoint, WriteSnapshot)) return;
+            _recordRemovalsPersisted = Math.Max(_recordRemovalsPersisted, recordRemovals);
+            PublishSavedInitialPosition(firstPosition, savedCapturedPosition);
             await CompleteStateWrite(checkpoint, revision);
             _heldBackLedgerPersistedVersion = Math.Max(_heldBackLedgerPersistedVersion, ledgerVersion);
         }
@@ -75,6 +88,14 @@ public partial class Observer
         {
             _stateWriteLock.Release();
         }
+
+        Task WriteSnapshot() => ObserverStateWriteMetrics.Write(cause, () =>
+        {
+            // Sample for the actual attempt, not an earlier in-flight write or an ownership retry's first attempt.
+            firstPosition = _pendingFirstPosition;
+            savedCapturedPosition = firstPosition is not null && State.NextEventSequenceNumber == firstPosition.Position;
+            return WriteSnapshotWithinBound(cause);
+        });
     }
 
     bool CanContinueStateWrite() => !_removed && !CannotWriteState();
@@ -107,11 +128,11 @@ public partial class Observer
         };
     }
 
-    async Task<bool> PersistStateWithOwnershipRecovery(ObserverContinuationCheckpoint checkpoint, ObserverStateWriteCause cause)
+    async Task<bool> PersistStateWithOwnershipRecovery(ObserverContinuationCheckpoint checkpoint, Func<Task> writeSnapshot)
     {
         try
         {
-            await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, () => WriteSnapshotWithinBound(cause)));
+            await checkpoint.Await(writeSnapshot);
         }
         catch (ObserverKeyDoesNotMatchDefinition) when (checkpoint.IsCurrent)
         {
@@ -119,16 +140,16 @@ public partial class Observer
             if (!CanContinueStateWrite()) return false;
             await checkpoint.Await(() => ObserverStateStorage.ClaimOwnership(_observerId, _observerKey.EventSequenceId));
             if (!CanContinueStateWrite()) return false;
-            return await RetryStateWrite(checkpoint, cause);
+            return await RetryStateWrite(checkpoint, writeSnapshot);
         }
         return CanContinueStateWrite();
     }
 
-    async Task<bool> RetryStateWrite(ObserverContinuationCheckpoint checkpoint, ObserverStateWriteCause cause)
+    async Task<bool> RetryStateWrite(ObserverContinuationCheckpoint checkpoint, Func<Task> writeSnapshot)
     {
         try
         {
-            await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, () => WriteSnapshotWithinBound(cause)));
+            await checkpoint.Await(writeSnapshot);
         }
         catch (ObserverKeyDoesNotMatchDefinition) when (checkpoint.IsCurrent)
         {

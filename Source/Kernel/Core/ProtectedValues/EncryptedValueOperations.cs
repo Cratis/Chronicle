@@ -111,19 +111,43 @@ static class EncryptedValueOperations
         EncryptionKeyIdentifier keyIdentifier,
         JsonNode value,
         bool strict = false)
+        => (await ReleaseReportingBlankedValue(encryptionKeyStore, encryption, eventStore, eventStoreNamespace, keyIdentifier, value, strict)).Value;
+
+    /// <summary>
+    /// Decrypts a value and reports whether it was replaced by an empty value.
+    /// </summary>
+    /// <param name="encryptionKeyStore">The <see cref="IEncryptionKeyStorage"/> to look up the key in.</param>
+    /// <param name="encryption">The <see cref="IEncryption"/> to decrypt with.</param>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the key was provisioned under.</param>
+    /// <param name="eventStoreNamespace">The <see cref="EventStoreNamespaceName"/> the key was provisioned under.</param>
+    /// <param name="keyIdentifier">The <see cref="EncryptionKeyIdentifier"/> the value was encrypted under.</param>
+    /// <param name="value">The <see cref="JsonNode"/> to decrypt.</param>
+    /// <param name="strict">Whether a missing key must fail instead of returning an empty value.</param>
+    /// <param name="emptyOnUnavailable">Whether an unavailable erasure fence is treated as an empty value in a non-strict release.</param>
+    /// <returns>The decrypted value and whether it was blanked.</returns>
+    /// <exception cref="MissingEncryptionKey">Strict release cannot find the confidentiality key.</exception>
+    internal static async Task<(JsonNode Value, bool Blanked)> ReleaseReportingBlankedValue(
+        IEncryptionKeyStorage encryptionKeyStore,
+        IEncryption encryption,
+        EventStoreName eventStore,
+        EventStoreNamespaceName eventStoreNamespace,
+        EncryptionKeyIdentifier keyIdentifier,
+        JsonNode value,
+        bool strict = false,
+        bool emptyOnUnavailable = true)
     {
         // A value carrying none of this encryption's shape was never protected under this key - display-only
         // resolution, or data written before the property was marked - so releasing it is a pass-through rather
         // than an error.
         if (!ProtectedValueCodec.TryDecodeCipherText(encryption, value.ToString(), out var encrypted))
         {
-            return value;
+            return (value, false);
         }
 
         if (strict) VerifySignedIdentity(encrypted, new(eventStore, eventStoreNamespace, keyIdentifier));
         using var scope = ReleaseKeys.BeginScope();
         var release = new ProtectedValueRelease(encryptionKeyStore, encryption, (eventStore, eventStoreNamespace, keyIdentifier), encrypted);
-        var released = strict ? await release.Release() : await release.ReleaseOrEmpty();
+        var released = !strict && emptyOnUnavailable ? await release.ReleaseOrEmpty() : await release.Release();
 
         // Unlike PII, an [Encrypted] key is never deleted, so a missing key here is not an erasure outcome - it
         // means the value was encrypted by a process this store has no record of (a restored backup pointed at a
@@ -136,10 +160,10 @@ static class EncryptedValueOperations
                 throw new MissingEncryptionKey(keyIdentifier);
             }
 
-            return JsonValue.Create(string.Empty);
+            return (JsonValue.Create(string.Empty), true);
         }
 
-        return await ReleaseKeys.Complete(() => released);
+        return await ReleaseKeys.Complete(() => (released, false));
     }
 
     static void VerifySignedIdentity(byte[] encrypted, ProtectedValueAddress address)

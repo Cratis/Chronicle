@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Contracts.ReadModels;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.ReadModels;
@@ -68,7 +69,8 @@ public class a_never_created_projection : an_immediate_projection
             Substitute.For<IMaterializedReadModelStore>(),
             new JsonSerializerOptions(),
             NamespaceCasingContext.Create(),
-            Substitute.For<IReadModelSinkProvenance>());
+            Substitute.For<IReadModelSinkProvenance>(),
+            Substitute.For<IEventCompliance>());
     }
 
     protected async Task Read()

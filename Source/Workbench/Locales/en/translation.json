@@ -761,7 +761,7 @@
                     },
                     "removeObserver": {
                         "title": "Remove observer",
-                        "message": "Remove '{observerId}' and everything the event store keeps for it?\n\nThis deletes its definition, its state and handled counts in every namespace of this event store, its failed partitions and, if it is a projection, its projection definition. Read models and their data are not touched.\n\nThis cannot be undone. The observer comes back only if the code that declared it registers it again - and it will then start over from the beginning of the event sequence.",
+                        "message": "Remove '{observerId}' and everything the event store keeps for it?\n\nThis deletes its definition, its state and handled counts in every namespace of this event store, its failed partitions and any projection or reducer definition. A passive reducer's definition is removed even if its client is connected, until that client registers again. Read models and their data are not touched.\n\nThis cannot be undone. The observer comes back only if the code that declared it registers it again - and it will then start over from the beginning of the event sequence.",
                         "refusedTitle": "Observer not removed",
                         "refusedBecauseActive": "'{observerId}' is still running in namespace '{namespace}', so it was not removed. Stop the application that declares it, then try again.",
                         "refusedBecauseSubscribed": "'{observerId}' still has a client subscribed to it in namespace '{namespace}', so it was not removed. Stop the application that declares it, then try again.",

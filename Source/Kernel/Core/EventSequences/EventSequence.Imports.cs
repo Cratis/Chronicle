@@ -241,6 +241,7 @@ public partial class EventSequence
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (found.Count >= indexes.Count) break;
         }
 
@@ -284,6 +285,7 @@ public partial class EventSequence
             error == AppendError.ConstraintIndexUnavailable ||
             error == AppendError.BatchNotCommittedAfterRetry ||
             error == AppendError.EventSourceIsBeingMerged ||
+            error == AppendError.EncryptionKeyFenceUnavailable ||
             (key is not null && error == IdempotencyRefusals.Unsettled(key)));
 
     static ImportEventOutcome? ToImportOutcome(ImportEventToAppend @event, IdempotentAppendResult result)

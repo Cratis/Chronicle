@@ -42,9 +42,9 @@ The compiler checks references and shapes but never runs UI or evaluates a guard
 
 Plan with [Screen design](references/screen-design.md). For tables and actions, run `cratis screenplay guide` or use the example.
 
-1. Put the list in the StateView slice: `title`, `data <ReadModel>[] via query <Query>`, `table` columns and `on row-click navigate to <Detail> by <key>`.
+1. Put the list in the StateView slice: `title`, `data <ReadModel>[] via query <Query>`, `table` columns and `on row-click navigate to <Detail> by <detail's key>`, not the row's field.
 2. For commands needing no selection, add `action <Command> for screen` with a `label`.
-3. Use `presentation placement "row-menu"` for the list's item action so the table supplies the row without navigating. Use a keyed query and read-only `summary` for details.
+3. Use `presentation placement "row-menu"` for item actions so the table supplies the row without navigating. Use a keyed query and read-only `summary` for details.
 4. Add a `form` only to change defaults, such as labels or opening the item after submit.
 5. Compile, inspect the UI contract, check ESM admission and try each action in the intended renderer.
 
@@ -86,22 +86,22 @@ module Facilities
 
 - `screen <Name>` — owned by a slice, or free at document, module or feature level.
 - `title "…"|$strings.<key>`; `description "…"` (one per screen).
-- `title "<fallback>"|$strings.<key> from data <ReadModel>.<property>` — the heading shows the loaded item's property. See [data-bound title](references/data-bound-title.md).
+- `title "<fallback>"|$strings.<key> from data <ReadModel>.<property>` — the heading shows [the item's property](references/data-bound-title.md).
 - `data <ReadModel>` | `data <ReadModel>[]`, then `via query <Query> [by <param>]` — what the screen shows; `by` takes a scalar argument only (a composite key is refused, `PLAY0661`).
 - Groups, identity details and caller-keyed queries are never screen-side: [caller and groups](references/shell-and-data.md#caller-groups-and-identity).
-- `filter <argument> = <literal>` under `data … via query` — the screen passes a fixed value for one caller-supplied filter. See [fixed filter values](references/fixed-filters.md).
+- `filter <argument> = <literal>` under `data … via query` — [a fixed value](references/fixed-filters.md) for one caller-supplied filter.
 - `available for|when|with …` on `data` or `action` — narrow who sees the element; never widens the command or query (`PLAY1172`).
 - `data <Shape>[] [as <alias>]` (no `via`) — a free screen's *need*; `shape <Name>` (top level) declares typed fields for it.
 - `uses screen <Screen>` in a slice, then `data <need|alias> via query <Query> [by <param>]` and `<field> from <path>` where the names differ — adopt a free screen. Unadopted: design-only (`PLAY1164`, information). Unprovided need: warning (`PLAY1155`). Misfit provision: error ([adoption checks](references/shell-and-data.md)).
 - Names resolve inside-out; qualify (`Queue.All`) when ambiguous.
-- `sketch|mockup|image <path>` — visuals beside the model; never executed.
+- `sketch|mockup|image <path>` — visuals only; never executed.
 - `file <path>` — an external file realizes the screen; a fenced `react|typescript|html|csharp` block in a section or slot realizes that part inline.
 
 ### Actions and subjects
 
 - `action <Command> [for item|screen]` — offer a command; children: `label "…"`, `with <input> from <binding>`, `navigate to <Screen>`.
-- `presentation <key> "…"` — renderer hints for a plain `action <Command> for item`. With `placement "row-menu"`, Stage moves the action into each row’s menu only if the composed screen has exactly one table. Otherwise it stays inline and needs one selected row.
-- `action "<label>" [for item|screen]` + `when <cond> execute <Command>` (with nested `with`) … + `otherwise hidden` | `otherwise execute <Command>` — a guarded action; at most one `navigate to`.
+- `presentation <key> "…"` — renderer hints for a plain `action <Command> for item`. With `placement "row-menu"`, Stage uses each row’s menu only if the composed screen has exactly one table; otherwise it is inline and needs a selected row.
+- `action "<label>" [for item|screen]` + `when <cond> execute <Command>` (with nested `with`) … + `otherwise hidden` | `otherwise execute <Command>` — a guarded action; at most one `navigate to`. It opens no form; `with` must supply [every required input](references/command-inputs.md#guarded-actions).
 - Conditions: `item.<path>` `== != > >= < <= contains` or `starts with` a literal, combined with `and`, `or` and parentheses.
 
 ### Widgets
@@ -113,7 +113,7 @@ module Facilities
 - `toolbar [<name>]` with `item <id> action <Command> [for item|screen]` (children `label`, `icon`, `confirm "…"`, `enabled when <cond>`, `parameter <p> from <binding>`, `choose`), `item <id> dialog <DialogTemplate>`, `item <id> dialog screen <Screen>` (with `parameter`) and `item <id> navigate to <Screen>`.
 - `button <id> title "…" [slice <Slice>] [emphasis primary|secondary|quiet] [icon <i>] [for item|screen] [opens dialog|drawer|in slot <n>]` — invoke a StateChange slice. Children: `runs` (issue directly, no form; cannot be combined with `opens`), `runs close|submit|refresh`, `enabled when`, `confirm`, `authorize`, `before|after <id>`, `choose <input> from query <Query> show <field>` ([command inputs](references/command-inputs.md)).
 - `fits <dialog|drawer|pane|panel|page>[, …]` — preferred surfaces for a slice screen, in order.
-- `component <Package.Component> <name>` — a package component. Children: [component directives](references/components.md). Bindings and extension components: [bindings](references/bindings.md).
+- `component <Package.Component> <name>` — a package component. Children: [directives, boards](references/components.md). Bindings and extension components: [bindings](references/bindings.md).
 - Row status: a `tone <name>` block on the query, shown with a words column, never `row tone`: [row status](references/row-status.md).
 - `show <Screen> by <param> from <element>.selection` — in a template slot, show a detail screen for a table or component selection.
 
@@ -174,7 +174,7 @@ Rules: [Localized strings](references/localized-strings.md).
 - `theme <Name>` (top level) — `implements <DesignSystem>`, `compatible with <Package>`, `palette`, `values`, and per-mode blocks. Every color token needs a value in every mode. A profile's theme must implement the design system.
 - `sample data <Name>` (top level) — `title`, `locale`, and `shape <ReadModel>` with `row` and `<field> = <literal>` (nested rows for collections). Activate it from a profile.
 - `<base>.<locale>.strings` companion files with `key = "value"` — use `$strings.<key>` for titles, labels, toolbar button titles, notify, confirm and validation messages.
-  - Values use ICU 1 apostrophe quoting (`''`, `'{'`); a placeholder is one name or number, no plural or select.
+  - Values use ICU 1 apostrophe quoting (`''`, `'{'`); placeholders can be simple, `plural`, `selectordinal` or `select` (each choice needs an `other` branch).
 
 ### Tools and SDK surfaces
 

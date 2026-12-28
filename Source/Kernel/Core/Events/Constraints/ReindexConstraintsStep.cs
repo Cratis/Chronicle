@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Events.Constraints;
@@ -61,6 +62,7 @@ public partial class ReindexConstraintsStep(
     /// <param name="beforeWrite">Called before the first write to a scope.</param>
     /// <param name="personalProperties">The event's top-level properties that carry personal data.</param>
     /// <param name="beforeClaim">Receives the claimed index value before the update.</param>
+    /// <param name="blanked">The paths where release blanked unavailable values.</param>
     /// <returns>Awaitable task.</returns>
     internal static async Task ReindexEvent(
         UniqueConstraintDefinition definition,
@@ -71,7 +73,8 @@ public partial class ReindexConstraintsStep(
         IUniqueConstraintsStorage uniqueConstraintsStorage,
         Action? beforeWrite = null,
         IReadOnlyCollection<string>? personalProperties = null,
-        Action<string>? beforeClaim = null)
+        Action<string>? beforeClaim = null,
+        IReadOnlyList<string>? blanked = null)
     {
         var scopeKey = definition.Scope.BuildScopeKey(
             @event.Context.EventSourceType,
@@ -88,13 +91,10 @@ public partial class ReindexConstraintsStep(
         }
 
         var context = ConstraintPersonalData.ContextFor(@event, content, personalProperties ?? [], [validator]);
+        context.BlankedPaths = blanked ?? [];
 
-        // A value-carrying event whose covered property released to an empty value means the subject's
-        // encryption key was erased (GDPR right-to-erasure) and the plaintext is permanently unreadable.
-        // Skip re-indexing so every erased subject does not collide on the hash of an empty value; the
-        // claim simply stays released. Removal and unsupported events fall through to Update, which
-        // releases or ignores the claim as appropriate.
-        if (StoredConstraintEventContent.IsErased(definition, context))
+        // A blanked or genuinely empty input must not create a claim. Removals still run.
+        if (StoredConstraintEventContent.CannotClaim(definition, context))
         {
             return;
         }
@@ -177,6 +177,7 @@ public partial class ReindexConstraintsStep(
             var constraintNames = string.Join(", ", names.Select(name => name.Value));
             var started = Stopwatch.GetTimestamp();
             var completed = false;
+            var keysUnavailable = false;
             logger.ConstraintIndexRebuildStarted(jobStepKey.Scope, jobStepKey.Namespace, currentState.EventSequenceId, constraintNames, runId.Value);
             try
             {
@@ -195,12 +196,20 @@ public partial class ReindexConstraintsStep(
                 completed = true;
                 return JobStepResult.Succeeded(null);
             }
+            catch (ProtectedValueKeysUnavailable)
+            {
+                keysUnavailable = true;
+                throw;
+            }
             finally
             {
                 logger.ConstraintIndexRebuildFinished(jobStepKey.Scope, jobStepKey.Namespace, currentState.EventSequenceId, constraintNames, runId.Value, completed, Stopwatch.GetElapsedTime(started));
-                var outcome = !progress.WroteAnything ? ConstraintIndexRebuildOutcome.NothingWritten : new(true, progress.ProcessedThrough);
-                await ReportRebuilt(sequence, runId, names, outcome);
+                await HandOverRebuildProgress(sequence, runId, names, progress, keysUnavailable);
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
         }
         catch (Exception ex)
         {
@@ -275,13 +284,15 @@ public partial class ReindexConstraintsStep(
                 // Constraint hashes must be derived from the original plaintext, so release (decrypt) any
                 // PII before establishing the validation context. The append-time index write already uses
                 // plaintext; reindexing must match it or a rebuilt PII index would diverge from new appends.
-                var content = await storedContent.Release(@event, cancellationToken);
-                closingReindexer.Include(@event, content);
+                var (content, blanked) = await storedContent.Release(@event, cancellationToken);
+                closingReindexer.Include(@event, content, blanked);
                 var personalProperties = await storedContent.PersonalPropertiesOf(@event, cancellationToken);
-                await ReindexDefinitions(tracking, @event, content, personalProperties);
+                await ReindexDefinitions(tracking, @event, content, personalProperties, blanked);
                 tracking.Progress.ProcessedThrough = @event.Context.SequenceNumber;
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     async Task RefuseWhenSharingStorageWithBuiltIn(JobStepKey jobStepKey, EventSequenceId eventSequenceId)
@@ -301,14 +312,14 @@ public partial class ReindexConstraintsStep(
         }
     }
 
-    async Task ReindexDefinitions(RebuildTracking tracking, AppendedEvent @event, ExpandoObject content, IReadOnlyCollection<string> personalProperties)
+    async Task ReindexDefinitions(RebuildTracking tracking, AppendedEvent @event, ExpandoObject content, IReadOnlyCollection<string> personalProperties, IReadOnlyList<string> blanked)
     {
         foreach (var definition in tracking.Definitions)
         {
             string? claimedValue = null;
             try
             {
-                await ReindexEvent(definition, @event, content, tracking.Seen[definition.Name], tracking.Validators[definition.Name], tracking.Storage, () => tracking.Progress.WroteAnything = true, personalProperties, value => claimedValue = value);
+                await ReindexEvent(definition, @event, content, tracking.Seen[definition.Name], tracking.Validators[definition.Name], tracking.Storage, () => tracking.Progress.WroteAnything = true, personalProperties, value => claimedValue = value, blanked);
             }
             catch (DuplicateUniqueConstraintValue error)
             {
@@ -316,6 +327,18 @@ public partial class ReindexConstraintsStep(
                 logger.SkippingDuplicateUniqueConstraintClaim(definition.Name, @event.Context.SequenceNumber, error);
             }
         }
+    }
+
+    Task HandOverRebuildProgress(IEventSequence sequence, ConstraintIndexRebuildRunId runId, ConstraintName[] names, RebuildProgress progress, bool keysUnavailable)
+    {
+        var outcome = !progress.WroteAnything ? ConstraintIndexRebuildOutcome.NothingWritten : new(true, progress.ProcessedThrough);
+
+        // A key outage before confirmed progress leaves historical claims missing, also when nothing was written:
+        // a scoped index is not cleared before its first event is read. Handing over would accept appends without them.
+        // The missed-handoff check ends the failed run instead, and starts catch-up with refusal still in place.
+        return keysUnavailable && outcome.ProcessedThrough is null
+            ? Task.CompletedTask
+            : ReportRebuilt(sequence, runId, names, outcome);
     }
 
     async Task ReportRebuilt(IEventSequence sequence, ConstraintIndexRebuildRunId runId, ConstraintName[] names, ConstraintIndexRebuildOutcome outcome)

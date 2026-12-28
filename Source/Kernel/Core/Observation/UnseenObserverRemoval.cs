@@ -26,12 +26,13 @@ namespace Cratis.Chronicle.Observation;
 /// The sweep reads storage, not grains: it lists the client-owned definitions of an event store, reads the recorded
 /// last-seen time of each batch of them in every namespace, and only activates an observer that is a candidate. An
 /// observer with no recorded time never is: reading it records the current time, which starts its clock. The removal
-/// itself is <see cref="IObserverRemover"/>, so the same records go and the same refusals apply. Every silo runs the
-/// sweep; it is idempotent, so concurrent sweeps need no coordination.
+/// uses <see cref="IObserverRemover.RemoveUnseen"/>, which keeps the reducer definition and applies the same
+/// removal guards as an explicit request. Every silo runs the sweep; it is idempotent, so concurrent sweeps need
+/// no coordination.
 /// </remarks>
 /// <param name="storage"><see cref="IStorage"/> for reading definitions and last-seen times.</param>
 /// <param name="grainFactory"><see cref="IGrainFactory"/> for the guards that need an observer's live state.</param>
-/// <param name="remover">The <see cref="IObserverRemover"/> that removes an observer and everything keyed to it.</param>
+/// <param name="remover">The <see cref="IObserverRemover"/> that removes the observer records.</param>
 /// <param name="options">The <see cref="ChronicleOptions"/>.</param>
 /// <param name="logger">The <see cref="ILogger{T}"/>.</param>
 /// <param name="meter">The Chronicle <see cref="IMeter{T}"/>.</param>
@@ -115,8 +116,8 @@ public sealed class UnseenObserverRemoval(
 
     static async Task<RecordVerdict> VerdictFor(SweepPass pass, Storage.Observation.ObserverDurableSubscription record)
     {
-        // A kernel-served record names no client to check, and a client kind that names none holds nothing.
-        if (!record.Kind.IsServedByClient() || record.Targets.Count == 0)
+        // Even without targets, a client record can name standbys or be waiting for a last-seen write.
+        if (!record.Kind.IsServedByClient())
         {
             return RecordVerdict.None;
         }
@@ -241,7 +242,7 @@ public sealed class UnseenObserverRemoval(
             }
         }
 
-        var result = await remover.Remove(eventStore, definition.Identifier, definition.EventSequenceId);
+        var result = await remover.RemoveUnseen(eventStore, definition.Identifier, definition.EventSequenceId);
         if (result.Outcome != ObserverRemovalOutcome.Removed)
         {
             return false;

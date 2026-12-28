@@ -124,6 +124,7 @@ A label-derived decision checks for an existing release at its target before sel
 - `tag-prefix`: text prefixed to the version; set for repositories with nonstandard tag naming.
 - `close-resolved-issues`: set `false` to opt out of automatic closure; otherwise grant `issues: write` to enable it.
 - `github-token`: supply a different token only when the workflow token cannot perform the authorized GitHub API calls.
+- `defer-release`: set `true` so the post step creates nothing; pass the `release-decision` output unchanged to `Cratis/release-action/finalize`.
 
 ### Release step outputs
 
@@ -135,6 +136,8 @@ A label-derived decision checks for an existing release at its target before sel
 - `isolated-for-pull-request`: marks a prerelease unique to a PR rather than shared on a named channel.
 - `pull-requests`: comma-separated included PR numbers in a batch decision; empty for no pending work and absent in single-PR mode.
 - `reason`: decision code; interpret with the logs and evidence below, not as proof of publication.
+- `released-version`, `released-tag`: for `already-released`, the published release at this commit; resume failed publishers at that version.
+- `release-decision`: set only with `defer-release`; the payload for the finalize action.
 
 ### Decision reasons
 
@@ -145,7 +148,7 @@ A label-derived decision checks for an existing release at its target before sel
 - `no-label`: no single-PR bump or no bump in the batch; check labels, pending work and later coverage.
 - `no-release`: the single PR opted out; no bump or notes expected from that PR.
 - `dependabot`: the action skipped the bot PR; no bump or notes expected from it.
-- `already-released`: a label-derived decision found a release at its target; verify that release's artifacts separately.
+- `already-released`: a label-derived decision found a release at its target; resume failed publishers at `released-version` and verify each registry; fail verification when it is empty.
 - `no-prerelease-version`: no qualifying prerelease branch or draft; nothing to publish for the PR.
 - `placeholder-version`: an explicit `0.0.0` outside batching; no release selected.
 - `batched`: window not elapsed or a pending `major` prevents hotfix bypass; inspect pending PRs and the log.

@@ -267,6 +267,10 @@ public static class ReleaseKeys
                 var fence = await key.Storage.GetErasureForRelease(key.EventStore, key.Namespace, key.Identifier);
                 return new(fence, fence?.Version ?? 0, started, wallStarted);
             }
+            catch (EncryptionKeyStoreNotResponding error)
+            {
+                throw EncryptionKeyFenceUnavailable.Temporarily(key.Identifier, error.InnerException ?? error);
+            }
             catch (Exception error) when (error is not EncryptionKeyFenceUnavailable)
             {
                 throw new EncryptionKeyFenceUnavailable(error);

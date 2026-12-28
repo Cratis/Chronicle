@@ -5,14 +5,12 @@ namespace Cratis.Chronicle.EventSequences.Migrations.for_EventTypeGenerationBack
 
 public class and_recording_the_closed_scan_fails : given.a_backfill
 {
-    Exception _error;
-
     void Establish() => _recordScanClosed = closed => closed
         ? throw new GenerationBackfillScanCouldNotBeRecorded(TypeId)
         : Task.CompletedTask;
 
-    async Task Because() => _error = await Catch.Exception(Perform);
+    async Task Because() => await Perform();
 
-    [Fact] void should_fail_the_backfill() => _error.ShouldBeOfExactType<GenerationBackfillScanCouldNotBeRecorded>();
+    [Fact] void should_fail_the_backfill() => ErrorMessages.ShouldContain(message => message.Contains(nameof(GenerationBackfillScanCouldNotBeRecorded), StringComparison.Ordinal));
     [Fact] void should_not_read_the_definition_again() => _calls.Count(call => call == "definition").ShouldEqual(2);
 }

@@ -20,6 +20,11 @@ public record AppendError(string Value) : ConceptAs<string>(Value)
     public static readonly AppendError EventSourceIsBeingMerged = nameof(EventSourceIsBeingMerged);
 
     /// <summary>
+    /// Nothing was written because the store holding encryption key erasure fences did not answer. Retry unchanged after a delay.
+    /// </summary>
+    public static readonly AppendError EncryptionKeyFenceUnavailable = nameof(EncryptionKeyFenceUnavailable);
+
+    /// <summary>
     /// The event or batch may have committed, but its outcome could not be confirmed.
     /// Reconcile using the attempt's correlation id before retrying, or retry an idempotent append with the same key.
     /// </summary>

@@ -39,6 +39,8 @@ public class an_observation_stream : Specification
 
     protected virtual IExpandoObjectConverter CreateExpandoObjectConverter() => Substitute.For<IExpandoObjectConverter>();
 
+    protected virtual JsonSchema CreateSchema() => new() { Properties = { ["id"] = new JsonSchemaProperty { Type = JsonObjectType.String } } };
+
     async Task Establish()
     {
         var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -62,8 +64,7 @@ public class an_observation_stream : Specification
         var grainFactory = Substitute.For<IGrainFactory>();
         var readModel = Substitute.For<IReadModel>();
         grainFactory.GetGrain<IReadModel>(Arg.Any<string>()).Returns(readModel);
-        var schema = new JsonSchema();
-        schema.Properties.Add("id", new JsonSchemaProperty { Type = JsonObjectType.String });
+        var schema = CreateSchema();
         readModel.GetDefinition().Returns(new ReadModelDefinition(
             "model",
             "models",

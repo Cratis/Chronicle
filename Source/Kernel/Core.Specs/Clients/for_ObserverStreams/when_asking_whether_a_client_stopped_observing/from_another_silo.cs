@@ -1,0 +1,13 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+namespace Cratis.Chronicle.Clients.for_ObserverStreams.when_asking_whether_a_client_stopped_observing;
+
+public class from_another_silo : given.the_streams_of_a_silo
+{
+    bool _result;
+
+    async Task Because() => _result = await Ask(other_silo);
+
+    [Fact] void should_not_claim_the_client_stopped_observing() => _result.ShouldBeFalse();
+}
