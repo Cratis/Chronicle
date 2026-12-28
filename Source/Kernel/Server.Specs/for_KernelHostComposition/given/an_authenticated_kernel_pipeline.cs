@@ -52,6 +52,8 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
     WebApplication _app;
     string? _matched;
 
+    protected virtual string? EnvironmentName => null;
+
     async Task Establish()
     {
         _identities = Substitute.For<IIdentityStorage>();
@@ -71,7 +73,7 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
             Authentication = new Configuration.Authentication { Enabled = true }
         };
 
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = EnvironmentName });
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
         builder.Host.AddCratisArc(ConfigureArc);

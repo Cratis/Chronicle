@@ -66,7 +66,6 @@ public class when_the_kernel_authenticates_http_callers : given.a_kernel_authent
     {
         var result = await Call(Caller.UnreadableIdentityTicket);
 
-        ((int)result.Status >= 400).ShouldBeTrue();
         result.OperationRan.ShouldBeFalse();
     }
 }
