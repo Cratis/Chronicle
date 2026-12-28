@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation;
@@ -56,6 +57,14 @@ public record ObserverSubscriberContext([Id(0)] object? Metadata)
     /// </summary>
     [Id(7)]
     public PartitionRebuildDelivery? Rebuild { get; init; }
+
+    /// <summary>Gets whether this delivery retries a failed partition, or null for older senders.</summary>
+    [Id(8)]
+    public bool? RetriesFailedPartition { get; init; }
+
+    /// <summary>Gets the position captured before the retry step first delivered.</summary>
+    [Id(9)]
+    public EventSequenceNumber? RetryPosition { get; init; }
 
     /// <summary>
     /// Gets how long is left before the caller stops accepting a result.

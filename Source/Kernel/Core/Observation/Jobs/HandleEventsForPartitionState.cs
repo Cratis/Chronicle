@@ -19,6 +19,15 @@ public class HandleEventsForPartitionState : JobStepState
     /// </summary>
     public FailedPartitionId? EpisodeId { get; set; }
 
+    /// <summary>Gets or sets whether this step retries a failed partition, or null for older steps.</summary>
+    public bool? RetriesFailedPartition { get; set; }
+
+    /// <summary>Gets or sets whether the first read of the retry's position has been persisted.</summary>
+    public bool RetryPositionCaptured { get; set; }
+
+    /// <summary>Gets or sets the last handled event before delivery, or null for absence or an unknown result.</summary>
+    public EventSequenceNumber? RetryPosition { get; set; }
+
     /// <summary>
     /// Gets or sets the deferral that owns the recovery.
     /// </summary>
