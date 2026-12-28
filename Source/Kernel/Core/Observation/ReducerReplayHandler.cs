@@ -270,14 +270,24 @@ public class ReducerReplayHandler(
     /// replay was promoted by another silo and wrong here: an abandoned replay's held-back writes are partial state.
     /// Flushing them into the replay container first, while still in replay mode, leaves nothing to leak. The replay
     /// container itself is cleared by the next replay before it writes.
+    /// Failed partitions of that flush are not recorded here: most describe the discarded container, and the observer can be waiting
+    /// for the job that abandons. They are given back to the sink, which knows which of them were rejected in the read model's own
+    /// container and reports those with the next live failures.
     /// </remarks>
     /// <param name="sink">The sink to take out of replay mode.</param>
     /// <param name="owner">What the sink knows the reducer's writes by.</param>
     /// <returns>Awaitable task.</returns>
     static async Task Abandon(ISink sink, ProjectionId owner)
     {
-        await sink.EndBulk(owner);
-        await sink.LeaveReplay(owner);
+        var failures = (await sink.EndBulk(owner)).ToArray();
+        try
+        {
+            await sink.LeaveReplay(owner);
+        }
+        finally
+        {
+            sink.ReturnFailures(owner, failures);
+        }
     }
 
     static ProjectionId OwnerFor(ObserverDetails observerDetails) => ReducerIdFor(observerDetails).AsSinkOwner();
