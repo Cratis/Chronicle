@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Claims;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Logging;
 
@@ -37,6 +38,9 @@ public partial class Observer
 
     [LoggerMessage(LogLevel.Warning, "Replay job {JobId} is gone, so it is unknown which events it left unread. The replay is not concluded and starts again")]
     static partial void ReplayToConcludeNotFound(ILogger logger, JobId jobId);
+
+    [LoggerMessage(LogLevel.Warning, "Replay job {JobId} left events unread, and a server of an earlier release in the cluster can not continue them. The replay is not concluded and starts again")]
+    static partial void ReplayNotContinuedBesideEarlierRelease(ILogger logger, JobId jobId);
 
     [LoggerMessage(LogLevel.Warning, "Replay job {JobId} left {Count} partitions before their last event. Their replay continues up to {Through}")]
     static partial void ContinuingUnfinishedReplay(ILogger logger, JobId jobId, int count, EventSequenceNumber through);
@@ -95,7 +99,12 @@ public partial class Observer
             return (false, null);
         }
 
-        return (true, job is { IncompletePartitions.Count: > 0, ReplayEndSequenceNumber.IsActualValue: true } ? job : null);
+        if (job is not { IncompletePartitions.Count: > 0, ReplayEndSequenceNumber.IsActualValue: true }) return (true, null);
+        if (ContinuedReplaysFloor.IsReached(clusterReleases)) return (true, job);
+
+        // This observer can activate on a silo of an earlier release next, which would lose the unread events.
+        ReplayNotContinuedBesideEarlierRelease(logger, jobId);
+        return (false, null);
     }
 
     /// <summary>

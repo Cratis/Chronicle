@@ -7,6 +7,7 @@ using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Releases;
 using Cratis.Monads;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.when_replay_completes;
@@ -63,5 +64,14 @@ public class and_reactor_partitions_did_not_finish : given.a_replay_observer_job
     {
         (await Cratis.Specifications.Catch.Exception(() => Complete(incomplete, canList))).ShouldNotBeNull();
         _storedAtReport.ShouldBeNull();
+    }
+
+    [Fact]
+    async Task should_not_hand_them_over_beside_a_server_that_can_not_continue_them()
+    {
+        _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ContinuedReplays, 1), (ClusterReleaseBoundary.WholeReplayEnd, 1)], 0, 0));
+        (await Cratis.Specifications.Catch.Exception(() => Complete(1))).ShouldBeOfExactType<ReplayCouldNotBeEnded>();
+        _storedAtReport.ShouldBeNull();
+        _stateStorage.State.IncompletePartitions.ShouldBeNull();
     }
 }

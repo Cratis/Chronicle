@@ -4,6 +4,7 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Releases;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -56,7 +57,10 @@ public partial class ReplayObserver
 
         var steps = storage.GetEventStore(JobKey.Scope).GetNamespace(JobKey.Namespace).JobSteps;
         var listed = await IncompletePartitionSteps.List(steps, JobId);
-        State.IncompletePartitionsOverflowed = listed.Count > MaximumIncompletePartitions;
+
+        // A silo of an earlier release can not continue them, and the observer can run on one.
+        var canBeContinued = ContinuedReplaysFloor.IsReached(clusterReleases);
+        State.IncompletePartitionsOverflowed = listed.Count > (canBeContinued ? MaximumIncompletePartitions : 0);
         State.IncompletePartitions = null;
         if (!State.IncompletePartitionsOverflowed)
         {
@@ -72,8 +76,11 @@ public partial class ReplayObserver
         if ((await WriteState()).TryGetException(out var exception)) throw exception;
         if (State.IncompletePartitionsOverflowed)
         {
-            logger.ReplayIncompletePartitionLimitExceeded(Request.ObserverKey, listed.Count);
-            throw ReplayCouldNotBeEnded.TooManyIncompletePartitions(listed.Count);
+            if (canBeContinued) logger.ReplayIncompletePartitionLimitExceeded(Request.ObserverKey, listed.Count);
+            else logger.ReplayCanNotBeContinuedBesideEarlierRelease(Request.ObserverKey, listed.Count);
+            throw canBeContinued
+                ? ReplayCouldNotBeEnded.TooManyIncompletePartitions(listed.Count)
+                : ReplayCouldNotBeEnded.EarlierReleaseCanNotContinue(listed.Count);
         }
     }
 }

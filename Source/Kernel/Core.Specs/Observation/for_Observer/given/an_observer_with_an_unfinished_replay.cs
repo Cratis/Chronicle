@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using NSubstitute.Extensions;
@@ -33,6 +34,7 @@ public class an_observer_with_an_unfinished_replay : an_observer_ending_a_replay
     void Establish()
     {
         _definitionStorage.State = _definitionStorage.State with { Type = ObserverType.Reactor, EventTypes = [event_type] };
+        _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.ContinuedReplays, 1)], 0, 0));
         _storedJobs[_replayJob] = new()
         {
             Id = _replayJob,
