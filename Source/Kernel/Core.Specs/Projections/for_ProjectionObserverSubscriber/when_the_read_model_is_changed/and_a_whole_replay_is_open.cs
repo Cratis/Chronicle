@@ -50,7 +50,7 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         {
             ReplayJobId = Guid.NewGuid()
         };
-        var admission = await handler.BeginReplayFor(observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var admission = await handler.BeginReplayFor(observer).WaitAsync(_timeout, TimeProvider.System);
         admission.IsSuccess.ShouldBeTrue();
 
         var first = await Deliver("before-announcement", 42);
@@ -60,7 +60,7 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         }
 
         ReadValue(_ownerSink).ShouldEqual("before-announcement");
-        var ownerPrimary = await _ownerSink.FindInPrimaryOrDefault(_key.EventSourceId).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var ownerPrimary = await _ownerSink.FindInPrimaryOrDefault(_key.EventSourceId).WaitAsync(_timeout, TimeProvider.System);
         ownerPrimary.ShouldBeNull();
 
         _readModelGrain.GetDefinition().Returns(_replacement);
@@ -163,7 +163,7 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
                 ObservationState = EventObservationState.Replay
             },
             content);
-        return _subscriber.OnNextPage([@event], _replayDelivery).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        return _subscriber.OnNextPage([@event], _replayDelivery).WaitAsync(_timeout, TimeProvider.System);
     }
 
     string? ReadValue(InMemorySink sink) =>
