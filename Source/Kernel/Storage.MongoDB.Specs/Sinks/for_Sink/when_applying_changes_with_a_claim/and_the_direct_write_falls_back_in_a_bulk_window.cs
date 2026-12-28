@@ -35,7 +35,7 @@ public class and_the_direct_write_falls_back_in_a_bulk_window(MongoDBFixture fix
         result.Outcome.ShouldEqual(SinkClaimOutcome.NotStored);
         result.WriteResult.FailedPartitions.ShouldBeEmpty();
         closingFailures.ShouldBeEmpty();
-        countBeforeClosing.ShouldEqual(immediately ? 3 : 2);
+        countBeforeClosing.ShouldEqual(3);
         var joined = await Rows.Find(new BsonDocument("_id", JoinedRow)).SingleAsync();
         joined["children"].AsBsonArray.Single().AsString.ShouldEqual("child");
         (await CurrentCount()).ShouldEqual(3);

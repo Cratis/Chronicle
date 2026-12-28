@@ -17,7 +17,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_Sink.when_applying_changes_
 
 public class and_a_reducer_write_covering_several_events_is_refused : for_Sink.given.a_sink_choosing_its_time_mode
 {
-    const int DocumentValidationFailure = 121;
+    const int PathNotViable = 28;
 
     static readonly EventSequenceNumber _firstEvent = 3UL;
     static readonly EventSequenceNumber _lastEvent = 7UL;
@@ -33,7 +33,7 @@ public class and_a_reducer_write_covering_several_events_is_refused : for_Sink.g
             new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))),
             "refused",
             new BsonDocument(),
-            new BsonDocument("code", DocumentValidationFailure));
+            new BsonDocument("code", PathNotViable));
         _primary.FindOneAndUpdateAsync(Arg.Any<FilterDefinition<BsonDocument>>(), Arg.Any<UpdateDefinition<BsonDocument>>(), Arg.Any<FindOneAndUpdateOptions<BsonDocument>>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<BsonDocument>(refusal));
     }
