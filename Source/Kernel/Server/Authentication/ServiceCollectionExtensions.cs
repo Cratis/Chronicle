@@ -184,6 +184,7 @@ public static class ServiceCollectionExtensions
 
         if (authentication.Http.IsTrustedProxy)
         {
+            // This handler has no challenge of its own; a refused caller still gets a WWW-Authenticate header.
             authBuilder.AddScheme<AuthenticationSchemeOptions, TrustedProxyAuthenticationHandler>(TrustedProxyAuthenticationHandler.SchemeName, options =>
                 options.ForwardChallenge = IdentityConstants.BearerScheme);
         }
