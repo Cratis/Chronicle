@@ -294,7 +294,11 @@ public partial class ProjectionPipeline(
 
     async Task<ProjectionEventContext> PerformSteps(AppendedEvent @event)
     {
-        using var sinkEvent = await sink.BeginEvent(projection.Identifier, @event.Context.EventSourceId, @event.Context.SequenceNumber, sharesDocuments: !projection.IsEventSourceKeyed);
+        // Only a write that can wait in a bulk window has to be taken back with its event. A globally scoped projection shares its sink
+        // with the same projection of other namespaces, so its events cannot be told apart there either.
+        using var sinkEvent = usesBulkWindow
+            ? await sink.BeginEvent(projection.Identifier, @event.Context.EventSourceId, @event.Context.SequenceNumber, sharesDocuments: !projection.IsEventSourceKeyed)
+            : null;
         ProjectionEventContext? context = null;
         try
         {

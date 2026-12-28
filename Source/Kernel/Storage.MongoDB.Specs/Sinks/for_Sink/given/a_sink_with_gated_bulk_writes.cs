@@ -32,6 +32,8 @@ public class a_sink_with_gated_bulk_writes : Specification
     protected IMongoCollection<BsonDocument> _replayCollection;
     protected readonly TaskCompletionSource _firstFlushStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     protected readonly TaskCompletionSource _releaseFirstFlush = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    protected readonly TaskCompletionSource _conversionStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    protected readonly TaskCompletionSource _releaseConversion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     protected readonly List<WriteModel<BsonDocument>[]> _batches = [];
     protected readonly List<UpdateOneModel<BsonDocument>> _directWrites = [];
     protected readonly List<UpdateOneModel<BsonDocument>> _written = [];
@@ -41,10 +43,13 @@ public class a_sink_with_gated_bulk_writes : Specification
     protected bool _holdFirstFlush = true;
     protected bool _throwFirstBatch;
     protected bool _rejectNextBatch;
+    protected bool _holdNextConversion;
 
     private protected virtual BulkStateCacheMetrics? BulkCacheMetrics => null;
 
     protected virtual TimeSpan WindowWaitTimeout => TimeSpan.FromSeconds(20);
+
+    protected virtual TimeSpan FailureReturnTimeout => TimeSpan.FromMinutes(5);
 
     protected virtual bool UseSeparateReplayCollection => false;
 
@@ -71,13 +76,14 @@ public class a_sink_with_gated_bulk_writes : Specification
             readModel,
             converter,
             collections,
-            new ChangesetConverter(readModel, converter, collections, expando),
+            new GatedConverter(this, new ChangesetConverter(readModel, converter, collections, expando)),
             expando,
             new ReadModelChangeStreams(NullLogger<ReadModelChangeStreams>.Instance),
             _logger)
         {
             BulkCacheMetrics = BulkCacheMetrics,
-            BulkWindowWaitTimeout = WindowWaitTimeout
+            BulkWindowWaitTimeout = WindowWaitTimeout,
+            FailureReturnTimeout = FailureReturnTimeout
         };
         _collection.BulkWriteAsync(Arg.Any<IEnumerable<WriteModel<BsonDocument>>>(), Arg.Any<BulkWriteOptions>(), Arg.Any<CancellationToken>())
             .Returns(info => WriteBatch(info.ArgAt<IEnumerable<WriteModel<BsonDocument>>>(0).ToArray()));
@@ -158,6 +164,15 @@ public class a_sink_with_gated_bulk_writes : Specification
 
     static RenderArgs<BsonDocument> RenderArgs => new(BsonSerializer.SerializerRegistry.GetSerializer<BsonDocument>(), BsonSerializer.SerializerRegistry);
 
+    async Task HoldConversion()
+    {
+        if (!_holdNextConversion) return;
+
+        _holdNextConversion = false;
+        _conversionStarted.SetResult();
+        await _releaseConversion.Task;
+    }
+
     async Task<BulkWriteResult<BsonDocument>> WriteBatch(WriteModel<BsonDocument>[] operations)
     {
         _batches.Add(operations);
@@ -185,6 +200,31 @@ public class a_sink_with_gated_bulk_writes : Specification
     record Model(string Id, int Count);
 
     sealed class BulkServerUnavailable() : Exception("The server did not answer");
+
+    /// <summary>
+    /// Holds one conversion, which is after the sink has planned the write and before it queues or sends it.
+    /// </summary>
+    /// <param name="sink">The context deciding which conversion to hold.</param>
+    /// <param name="inner">The converter doing the work.</param>
+    sealed class GatedConverter(a_sink_with_gated_bulk_writes sink, ChangesetConverter inner) : IChangesetConverter, IChangesetConverterWithDirectWrites
+    {
+        readonly IChangesetConverterWithDirectWrites _inner = inner;
+
+        public async Task<UpdateDefinitionAndArrayFilters> ToUpdateDefinition(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber)
+        {
+            await sink.HoldConversion();
+            return await inner.ToUpdateDefinition(key, changeset, eventSequenceNumber);
+        }
+
+        async Task<UpdateDefinitionAndArrayFilters> IChangesetConverterWithDirectWrites.ToUpdateDefinition(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkMultiDocumentWrites directWrites)
+        {
+            await sink.HoldConversion();
+            return await _inner.ToUpdateDefinition(key, changeset, eventSequenceNumber, directWrites);
+        }
+
+        IAsyncEnumerable<UpdateDefinitionAndArrayFilters> IChangesetConverterWithDirectWrites.ToUpdatesInOrder(IChangeset<AppendedEvent, ExpandoObject> changeset, ChangesetWriteContext context) =>
+            _inner.ToUpdatesInOrder(changeset, context);
+    }
 
     sealed class FixedCollections(IMongoCollection<BsonDocument> collection, SinkCollections inner) : ISinkCollections
     {

@@ -14,6 +14,8 @@ public class when_the_delivery_event_is_already_refused : given.a_pipeline_whose
     SinkEvent _event;
     ProjectionEventContext _result;
 
+    protected override bool UsesBulkWindow => true;
+
     void Establish()
     {
         _event = Substitute.For<SinkEvent>(new Key("source", ArrayIndexers.NoIndexers), (EventSequenceNumber)9UL);

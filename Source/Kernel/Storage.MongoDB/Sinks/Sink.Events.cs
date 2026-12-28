@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Dynamic;
 using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Changes;
@@ -41,6 +42,11 @@ public partial class Sink
     bool _readsMustSettle;
 
     /// <summary>
+    /// Gets how long a failure that was handed out can still be returned after the window it belongs to was replaced.
+    /// </summary>
+    internal TimeSpan FailureReturnTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// Gets whether something queued or sent has no outcome yet. Read it under <see cref="_bulkLock"/>.
     /// </summary>
     bool HasUnfinishedWrites => _bulkOperations.Count > 0 || _inFlight.Count > 0;
@@ -48,8 +54,10 @@ public partial class Sink
     /// <inheritdoc/>
     /// <remarks>
     /// The event is registered before the wait, so a rejection that happens during the wait refuses it. Nothing is locked while
-    /// waiting: an event of another projection goes on writing meanwhile.
+    /// waiting: an event of another projection goes on writing meanwhile. The wait has a deadline. The batches go on after it, and
+    /// their outcomes are reported as usual.
     /// </remarks>
+    /// <exception cref="BulkWindowLost">Earlier writes did not settle in time, so the event was not opened.</exception>
     public async ValueTask<SinkEvent?> BeginEvent(ProjectionId owner, Key partition, EventSequenceNumber position, bool sharesDocuments)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
@@ -84,7 +92,12 @@ public partial class Sink
         try
         {
             // Failures stay in the ledger. They can belong to another projection, which takes them with its next flush.
-            if (mustSettle) await DrainBulk();
+            if (mustSettle) await DrainBulk().WaitAsync(BulkWindowWaitTimeout, _bulkCancellation.Token);
+        }
+        catch (TimeoutException)
+        {
+            sinkEvent.Dispose();
+            throw new BulkWindowLost("earlier bulk writes did not settle before the event opened");
         }
         catch
         {
@@ -115,9 +128,10 @@ public partial class Sink
         SinkWriteResult result;
         try
         {
-            // The same choice an unnamed write makes, see ApplyChangesWithResult.
-            var writeNow = immediately || mode == SinkWriteMode.ExactlyOnce || IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode);
-            result = writeNow && _isBulkMode
+            // The same choice an unnamed write makes, see ApplyChangesWithResult. It is made once: a write that starts outside a queueing
+            // window is made directly, also when a window opens before it is sent.
+            var writeNow = immediately || !_isBulkMode || mode == SinkWriteMode.ExactlyOnce || IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode);
+            result = writeNow
                 ? await WriteImmediatelyFor(queuedEvent, key, changeset, eventSequenceNumber, mode)
                 : await ApplyChangesCore(key, changeset, eventSequenceNumber, mode, sinkEvent: queuedEvent);
         }
@@ -140,7 +154,7 @@ public partial class Sink
     /// <inheritdoc/>
     /// <remarks>
     /// A failure is handed out again at most once. It is dropped when its partition has been retried since, as that retry started
-    /// at or before the failed event.
+    /// at or before the failed event. The observer can return it after the window was replaced, for <see cref="FailureReturnTimeout"/>.
     /// </remarks>
     public void ReturnFailures(ProjectionId? owner, IEnumerable<FailedPartition> failures)
     {
@@ -214,13 +228,42 @@ public partial class Sink
         {
             foreach (var (key, failure) in _eventFailures)
             {
-                if (!failure.Blocks && !failure.IsWaitingToBeTaken) _eventFailures.Remove(key);
+                if (!failure.Blocks && !failure.IsWaitingToBeTaken && !failure.CanBeReturned(FailureReturnTimeout)) _eventFailures.Remove(key);
             }
         }
 
         foreach (var failure in _eventFailures.Values) failure.Blocks = false;
     }
 
+    /// <summary>
+    /// Remembers that a reporter has taken a failure, so it can be returned if it is not accepted. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <param name="failure">The failure that was taken.</param>
+    void RememberTaken(FailedPartition failure)
+    {
+        if (failure.Owner is not { } projection) return;
+        var key = (projection, failure.EventSourceId);
+        if (!_eventFailures.TryGetValue(key, out var remembered))
+        {
+            // The record was dropped when its window was replaced, before anyone had reported the failure.
+            _eventFailures[key] = remembered = new(failure) { Blocks = false };
+        }
+
+        remembered.MarkTaken();
+    }
+
+    /// <summary>
+    /// Writes a change of a named event directly, never through the queue.
+    /// </summary>
+    /// <param name="sinkEvent">The event the write belongs to.</param>
+    /// <param name="key">The key of the instance.</param>
+    /// <param name="changeset">The changeset to write.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event.</param>
+    /// <param name="mode">How the write is made.</param>
+    /// <returns>The outcome of the write.</returns>
+    /// <remarks>
+    /// Inside a window a rejection becomes a failed partition, reported with those of the queue. Outside one it is thrown, as always.
+    /// </remarks>
     async Task<SinkWriteResult> WriteImmediatelyFor(
         QueuedEvent sinkEvent,
         Key key,
@@ -228,12 +271,13 @@ public partial class Sink
         EventSequenceNumber eventSequenceNumber,
         SinkWriteMode mode)
     {
+        var startedInWindow = _isBulkMode;
         var captured = new StrongBox<SinkTimeMode>();
         try
         {
             return await ApplyChangesCore(key, changeset, eventSequenceNumber, mode, sinkEvent.Settled, captured, sinkEvent);
         }
-        catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null)
+        catch (MongoWriteException exception) when (startedInWindow && exception.WriteError is not null && exception.WriteConcernError is null)
         {
             EvictBulkState(key, captured.Value ?? CurrentMode);
             var error = exception.WriteError;
@@ -367,7 +411,7 @@ public partial class Sink
 
                 var earliest = EarliestFailure(failures);
                 DropUnreportedFailures(sinkEvent, earliest.EventSequenceNumber);
-                if (remembered is not null) remembered.HasBeenTaken = true;
+                RememberTaken(earliest);
                 return earliest;
             }
             finally
@@ -509,6 +553,7 @@ public partial class Sink
     {
         bool _wasReturned;
         bool _isWaitingToBeTaken;
+        long _takenAt;
 
         /// <summary>
         /// Gets or sets the earliest failure of the partition.
@@ -525,8 +570,24 @@ public partial class Sink
         /// </summary>
         public bool IsWaitingToBeTaken => _isWaitingToBeTaken;
 
-        /// <summary>Gets or sets whether a reporter has already taken the failure.</summary>
-        public bool HasBeenTaken { get; set; }
+        /// <summary>Gets whether a reporter has already taken the failure.</summary>
+        public bool HasBeenTaken { get; private set; }
+
+        /// <summary>
+        /// Remembers that a reporter has taken the failure.
+        /// </summary>
+        public void MarkTaken()
+        {
+            HasBeenTaken = true;
+            _takenAt = Stopwatch.GetTimestamp();
+        }
+
+        /// <summary>
+        /// Checks whether a reporter still holds the failure and may return it.
+        /// </summary>
+        /// <param name="timeout">How long a reporter can hold it.</param>
+        /// <returns>True if the failure can still be returned.</returns>
+        public bool CanBeReturned(TimeSpan timeout) => HasBeenTaken && !_wasReturned && Stopwatch.GetElapsedTime(_takenAt) < timeout;
 
         /// <summary>Leaves the failure for a later drain when its event is disposed without ending.</summary>
         public void LeaveUntaken() => _isWaitingToBeTaken = true;

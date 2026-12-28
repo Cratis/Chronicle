@@ -27,6 +27,8 @@ public class a_pipeline_whose_write_conflicts : Specification
 
     protected virtual bool SupportsFencedGlobalWrites => true;
 
+    protected virtual bool UsesBulkWindow => false;
+
     protected virtual int ConflictsBeforeSucceeding => 1;
 
     protected virtual FailedPartition? FailureDrainedByFirstAttempt => null;
@@ -63,7 +65,7 @@ public class a_pipeline_whose_write_conflicts : Specification
             NullLogger<ProjectionPipeline>.Instance,
             () => Task.CompletedTask,
             null,
-            false);
+            UsesBulkWindow);
     }
 
     protected static AppendedEvent SomeEvent() =>

@@ -564,6 +564,9 @@ public partial class Sink(
         var partition = sinkEvent?.Partition ?? PartitionFor(key, changeset);
         var retryStart = sinkEvent?.Position ?? RetryStartFor(changeset, eventSequenceNumber);
         var options = new SinkWriteOptions(timeMode, await ResolveExactlyOnce(changeset, eventSequenceNumber, mode), retryStart, drainedBatches, partition, Event: sinkEvent);
+
+        // Decided once: the window can stop queueing while the write is planned, and the write then still has to wait for what was queued before it.
+        options = options with { Queues = CanBuffer(options) };
         await SettleBeforeDirectWrite(sinkEvent, options.Mode is SinkWriteMode.FencedGlobal or SinkWriteMode.ExactlyOnce || WriteDirectlyInOneBatch(changeset, options));
         if (options.Mode == SinkWriteMode.FencedGlobal)
         {
@@ -608,6 +611,13 @@ public partial class Sink(
         WritePlan guardedPlan,
         SinkWriteOptions options)
     {
+        if (options.Queues && !_isBulkMode)
+        {
+            // The window stopped queueing since the write was planned. Everything of it now goes directly, in one batch, after what is still queued.
+            await SettleBeforeDirectWrite(options.Event, writesDirectly: true);
+            options = options with { Queues = false };
+        }
+
         try
         {
             return WriteDirectlyInOneBatch(changeset, options)
@@ -638,7 +648,15 @@ public partial class Sink(
     /// <param name="options">The <see cref="SinkWriteOptions"/> of the write.</param>
     /// <returns>True if the writes run as one batch.</returns>
     bool WriteDirectlyInOneBatch(IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options) =>
-        !CanBuffer(options) || changeset.HasJoined();
+        !options.Queues || changeset.HasJoined();
+
+    /// <summary>
+    /// Checks whether an operation of a write is offered to the queue. <see cref="AddToBulk"/> has the last word: when the window has
+    /// stopped queueing it waits for what was queued before, checks that the event stands, and lets the caller write directly.
+    /// </summary>
+    /// <param name="options">The <see cref="SinkWriteOptions"/> of the write.</param>
+    /// <returns>True if the operation is offered to the queue.</returns>
+    bool MayQueue(SinkWriteOptions options) => options.Queues && !writes.IsInBatch;
 
     /// <summary>
     /// Checks whether a write may be buffered; inside a fenced batch nothing is, as it would be flushed outside the batch's transaction.
@@ -839,7 +857,7 @@ public partial class Sink(
             return [];
         }
 
-        if (CanBuffer(options))
+        if (MayQueue(options))
         {
             var cacheKey = SinkCacheKey.For(options.TimeMode.Converter.ToBsonValue(key));
             if (await AddToBulk(new DeleteOneModel<BsonDocument>(filter), key, options, () =>
@@ -921,7 +939,9 @@ public partial class Sink(
         // Reads omit BSON nulls, so a missing parent in the initial state can still be
         // present as null in an older document. Unset only that legacy null (not an
         // existing object) before dotted leaf sets. Keep these ordered with the main
-        // write in bulk mode, and preserve the watermark guard on redelivery.
+        // write in bulk mode, and preserve the watermark guard on redelivery. A repair that is
+        // stored while the main write is rejected changes nothing a reader sees: a null and a
+        // missing parent read the same, and the watermark is only advanced by the main write.
         var parents = converted.NullParentPaths.Select(path => (Path: path, Filters: (IReadOnlyList<BsonDocumentArrayFilterDefinition<BsonDocument>>)[]))
             .Concat(converted.NullArrayParents.Select(_ => (_.Path, Filters: _.ArrayFilters)))
             .OrderBy(_ => _.Path.Count(ch => ch == '.'));
@@ -948,7 +968,7 @@ public partial class Sink(
             return true;
         }
 
-        if (!CanBuffer(options))
+        if (!MayQueue(options))
         {
             return false;
         }
@@ -991,7 +1011,7 @@ public partial class Sink(
 
     async Task<IEnumerable<FailedPartition>?> TryBufferUpdate(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
     {
-        if (options.Page is null && !CanBuffer(options))
+        if (options.Page is null && !MayQueue(options))
         {
             return null;
         }
@@ -2506,13 +2526,7 @@ public partial class Sink(
             }
 
             TakeReturnedFailures(failures, owner, includeOpen, ending);
-            foreach (var failure in failures)
-            {
-                if (failure.Owner is { } projection && _eventFailures.TryGetValue((projection, failure.EventSourceId), out var remembered))
-                {
-                    remembered.HasBeenTaken = true;
-                }
-            }
+            foreach (var failure in EarliestOfEachPartition(failures)) RememberTaken(failure);
         }
 
         return [.. EarliestOfEachPartition(failures)];
@@ -3019,6 +3033,11 @@ public partial class Sink(
         PageOperations? Page = null,
         QueuedEvent? Event = null)
     {
+        /// <summary>
+        /// Gets whether the write was planned for the queue of the window. Decided once, before the write is planned.
+        /// </summary>
+        public bool Queues { get; init; }
+
         public bool IsImmediate => DrainedBatches is not null;
 
         public Key PartitionOr(Key key) => Partition ?? key;

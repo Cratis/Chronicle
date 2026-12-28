@@ -18,6 +18,8 @@ public class when_handling_throws_after_an_earlier_write_failed : given.a_pipeli
 
     protected override bool IsEventSourceKeyed => false;
 
+    protected override bool UsesBulkWindow => true;
+
     void Establish()
     {
         _event = Substitute.For<SinkEvent>(new Key("source", ArrayIndexers.NoIndexers), (EventSequenceNumber)9UL);
