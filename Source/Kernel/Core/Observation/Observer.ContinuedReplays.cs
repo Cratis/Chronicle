@@ -155,6 +155,43 @@ public partial class Observer
         RetryStartOf(failure).IsActualValue &&
         replays.Any(replay => replay is not null && replay.Value == epoch.Value);
 
+    (Key Partition, EventSequenceNumber From)[] UnreadPartitionsOf(JobId jobId, JobStateWithLastHandledEvent replay) =>
+        replay.IncompletePartitions!
+            .Where(_ => !IsRetriedForReplay(_.Partition, jobId))
+            .Select(_ => (_.Partition, From: FirstUnreadEventOf(_)))
+            .Where(_ => _.From <= replay.ReplayEndSequenceNumber)
+            .DistinctBy(_ => _.Partition)
+            .ToArray();
+
+    async Task<bool> PersistUnclaimedReplayRetries(JobId jobId, JobStateWithLastHandledEvent replay)
+    {
+        await _alertMutationLock.WaitAsync();
+        List<(FailedPartition Failure, FailedPartitionRetryStart? Previous)> rewound = [];
+        var saved = false;
+        try
+        {
+            // The fallback catch-up skips failed partitions, so their retries must own the unread events.
+            foreach (var (partition, from) in UnreadPartitionsOf(jobId, replay))
+            {
+                if (!Failures.TryGet(partition, out var failure) || RetryStartOf(failure) <= from) continue;
+                rewound.Add((failure, failure.RetryStart));
+                failure.RetryStart = new(from, Guid.NewGuid());
+            }
+
+            saved = rewound.Count == 0 || await WriteFailedPartitions();
+            return saved;
+        }
+        finally
+        {
+            if (!saved)
+            {
+                foreach (var (failure, previous) in rewound) failure.RetryStart = previous;
+            }
+
+            _alertMutationLock.Release();
+        }
+    }
+
     /// <summary>
     /// Moves the cursor behind an unfinished replay and holds the partitions it left unread. The caller stores both in one write.
     /// </summary>
@@ -164,12 +201,7 @@ public partial class Observer
     {
         var end = replay.ReplayEndSequenceNumber;
 
-        var unread = replay.IncompletePartitions!
-            .Where(_ => !IsRetriedForReplay(_.Partition, jobId))
-            .Select(_ => (_.Partition, From: FirstUnreadEventOf(_)))
-            .Where(_ => _.From <= end)
-            .DistinctBy(_ => _.Partition)
-            .ToArray();
+        var unread = UnreadPartitionsOf(jobId, replay);
 
         var next = end.Next();
         if (unread.Length > 0 && !CanGrantClaims())

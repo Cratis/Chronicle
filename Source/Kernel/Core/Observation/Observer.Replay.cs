@@ -345,6 +345,8 @@ public partial class Observer
             }
         }
 
+        if (unfinished is not null && !CanGrantClaims() && !await PersistUnclaimedReplayRetries(jobId, unfinished)) return;
+
         ResetWaitingReplayStartBackoff();
         var before = State;
         State = State with
