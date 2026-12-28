@@ -17,12 +17,17 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation.Jobs.for_RetryFailedPartition;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
+using Cratis.Chronicle.Projections.Engine;
+using Cratis.Chronicle.Projections.Engine.Pipelines;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
@@ -32,6 +37,8 @@ using Orleans.TestKit;
 using Orleans.Utilities;
 
 using EngineProjection = Cratis.Chronicle.Projections.Engine.IProjection;
+using EngineProjectionsManager = Cratis.Chronicle.Projections.Engine.IProjectionsManager;
+using ProjectionGrain = Cratis.Chronicle.Projections.IProjection;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.given;
 
@@ -50,10 +57,11 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
     protected ProjectionDefinition _projectionDefinition;
     protected EngineProjection _projection;
     protected ReducerDefinition _reducerDefinition;
+    protected List<ProjectionEventContext> _handledContexts = [];
 
     void Establish() => _observerKey = _performState.ObserverKey;
 
-    protected async Task PrepareProjectionRetry(Key partition)
+    protected async Task PrepareProjectionRetry(Key partition, ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null)
     {
         _projectionDelivery = Substitute.For<IProjectionObserverSubscriber>();
         _silo.AddProbe(_ => _projectionDelivery);
@@ -84,7 +92,7 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         _projection.Accepts(Arg.Any<EventType>()).Returns(true);
         _projectionFactory.Create(_observerKey.EventStore, _observerKey.Namespace, _projectionDefinition, _readModel).Returns(_projection);
 
-        await PrepareRecovery(ObserverType.Projection);
+        await PrepareRecovery(ObserverType.Projection, replayEpoch, replayUpTo);
     }
 
     protected async Task PrepareReducerRetry()
@@ -99,7 +107,7 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         reducers.Has(reducerId).Returns(true);
         reducers.Get(reducerId).Returns(_reducerDefinition);
 
-        await PrepareRecovery(ObserverType.Reducer);
+        await PrepareRecovery(ObserverType.Reducer, null, null);
     }
 
     protected async Task ShouldParkRefusedRetry(IObserverSubscriber delivery)
@@ -162,7 +170,7 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
     AppendedEvent EventAt(EventSequenceNumber position) => new(
         EventContext.EmptyWithEventSourceId(_partition) with { SequenceNumber = position }, new ExpandoObject());
 
-    async Task PrepareRecovery(ObserverType observerType)
+    async Task PrepareRecovery(ObserverType observerType, ReplayEpoch? replayEpoch, EventSequenceNumber? replayUpTo)
     {
         var jobTypes = Substitute.For<IJobTypes>();
         jobTypes.GetFor(Arg.Any<Type>()).Returns(Result<JobType, IJobTypes.GetForError>.Success(new JobType("RetryFailedPartition")));
@@ -179,8 +187,62 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         jobSilo.AddService(NullLogger<ObserverManager<IJobObserver>>.Instance);
         jobSilo.AddService<ILoggerFactory>(NullLoggerFactory.Instance);
         var job = await jobSilo.CreateGrainAsync<TestableRetryFailedPartition>(JobId.New(), new JobKey(_observerKey.EventStore.Value, _observerKey.Namespace.Value));
-        var steps = await job.PrepareRecoverySteps(new(_observerKey, observerType, _partition, _failedAt, []));
+        var request = new RetryFailedPartitionRequest(_observerKey, observerType, _partition, _failedAt, []) { ReplayEpoch = replayEpoch, ReplayUpTo = replayUpTo };
+        var steps = await job.PrepareRecoverySteps(request);
         (await _jobStep.Prepare(steps[0].Request)).IsSuccess.ShouldBeTrue();
+    }
+
+    protected async Task<ProjectionObserverSubscriber> ActivateSubscriber()
+    {
+        var silo = new TestKitSilo();
+        var projectionGrain = Substitute.For<ProjectionGrain>();
+        projectionGrain.GetDefinition().Returns(_projectionDefinition);
+        silo.AddProbe(_ => projectionGrain);
+        silo.AddProbe(_ => _readModelGrain);
+        var notifier = Substitute.For<IProjectionChangesetNotifier>();
+        silo.AddProbe(_ => notifier);
+        silo.AddService(_projectionFactory);
+        silo.AddService(_storage);
+        silo.AddService(Substitute.For<IExpandoObjectConverter>());
+        silo.AddService(Substitute.For<EngineProjectionsManager>());
+        silo.AddService(NullLogger<ProjectionObserverSubscriber>.Instance);
+
+        var change = Substitute.For<ICanPerformProjectionPipelineStep>();
+#pragma warning disable CA2012 // NSubstitute captures the configured call; each invocation returns a fresh value task.
+        change.Perform(_projection, Arg.Any<ProjectionEventContext>()).Returns(call =>
+        {
+            var context = call.Arg<ProjectionEventContext>();
+            _handledContexts.Add(context);
+            var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), context.Event, new ExpandoObject());
+            var state = new ExpandoObject();
+            ((IDictionary<string, object?>)state)["count"] = 2;
+            changeset.ReplaceState(state, [new PropertyDifference(new PropertyPath("count"), 1, 2)]);
+            return ValueTask.FromResult(context with { Key = _partition, Changeset = changeset, IsNewInstance = false });
+        });
+#pragma warning restore CA2012
+        var changesets = Substitute.For<IChangesetStorage>();
+        var save = new SaveChanges(_sink, changesets, true, NullLogger<SaveChanges>.Instance);
+        var pipeline = new ProjectionPipeline(
+            _projection,
+            _sink,
+            changesets,
+            new ObjectComparer(),
+            [change, save],
+            new ProjectionHandleLock(),
+            Substitute.For<IReplayScopedCache>(),
+            NullLogger<ProjectionPipeline>.Instance,
+            _sink.EnsureProvenance);
+        var pipelines = Substitute.For<IProjectionPipelineManager>();
+        pipelines.GetFor(_observerKey.EventStore, _observerKey.Namespace, _projection).Returns(pipeline);
+        silo.AddService(pipelines);
+
+        var key = _subscription.GetSubscriberKeyFor(_partition, SiloAddress.Zero).ToString();
+        var runtime = Substitute.For<IGrainReferenceRuntime>();
+        runtime.Cast(Arg.Any<IAddressable>(), typeof(INotifyProjectionDefinitionsChanged)).Returns(Substitute.For<INotifyProjectionDefinitionsChanged>());
+        var activation = (TestGrainActivationContext)silo.GetOrAddGrainContext<ProjectionObserverSubscriber>(IdSpan.Create(key));
+        var reference = new GrainReferenceShared(activation.GrainId.Type, default, 0, runtime, default, null!, null!, silo.ServiceProvider);
+        activation.GrainReference = Substitute.For<GrainReference>(reference, activation.GrainId.Key);
+        return await silo.CreateGrainAsync<ProjectionObserverSubscriber>(key);
     }
 
     void Destroy() => _sink.Dispose();
