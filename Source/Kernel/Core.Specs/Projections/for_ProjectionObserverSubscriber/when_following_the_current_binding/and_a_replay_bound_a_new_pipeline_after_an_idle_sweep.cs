@@ -19,12 +19,17 @@ public class and_a_replay_bound_a_new_pipeline_after_an_idle_sweep : given.a_sub
     IProjectionPipeline _replayPipeline;
     ObserverSubscriberResult _result;
 
+    protected override IProjectionPipelineManager CreateSubscriberPipelineManager()
+    {
+        _projection.Identifier.Returns((ProjectionId)_key.ObserverId);
+        _projection.DefinitionFingerprint.Returns("same");
+        return _pipelines;
+    }
+
     void Establish()
     {
         _event = AppendedEvent.EmptyWithEventType(new("accepted-event", 1));
         _event = _event with { Context = _event.Context with { SequenceNumber = 42 } };
-        _projection.Identifier.Returns((ProjectionId)_key.ObserverId);
-        _projection.DefinitionFingerprint.Returns("same");
         _engineProjections.TryGetDefinitionFingerprint(_key.EventStore, _key.ObserverId, out Arg.Any<string?>())
             .Returns(call =>
             {

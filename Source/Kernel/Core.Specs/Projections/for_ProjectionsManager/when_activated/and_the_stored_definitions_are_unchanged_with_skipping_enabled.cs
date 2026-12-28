@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
@@ -23,6 +24,7 @@ public class and_the_stored_definitions_are_unchanged_with_skipping_enabled : gi
     StorageRoot _storage;
     ReadModelDefinition _readModel;
     readonly Dictionary<ProjectionId, Projection> _projections = [];
+    readonly ConcurrentBag<ProjectionId> _completedDefinitions = [];
 
     protected override ChronicleOptions CreateOptions() => new() { Features = new Features { SkipUnchangedProjectionDefinitionWrites = true } };
 
@@ -55,10 +57,11 @@ public class and_the_stored_definitions_are_unchanged_with_skipping_enabled : gi
         }
 
         // Run the real projection grain and its storage provider when the manager forwards a definition.
-        _projectionGrain.SetDefinition(Arg.Any<ProjectionDefinition>()).Returns(call =>
+        _projectionGrain.SetDefinition(Arg.Any<ProjectionDefinition>()).Returns(async call =>
         {
             var definition = call.Arg<ProjectionDefinition>();
-            return _projections[definition.Identifier].SetDefinition(definition);
+            await _projections[definition.Identifier].SetDefinition(definition);
+            _completedDefinitions.Add(definition.Identifier);
         });
     }
 
@@ -72,7 +75,14 @@ public class and_the_stored_definitions_are_unchanged_with_skipping_enabled : gi
         }
     }
 
-    [Fact] Task should_finish_setting_all_projection_definitions() => _eventStoreStorage.ReadModels.Received(ProjectionCount).FindOrDefault(_readModel.Identifier);
+    [Fact] void should_finish_setting_all_projection_definitions()
+    {
+        foreach (var definition in _state.Projections)
+        {
+            _completedDefinitions.Count(id => id == definition.Identifier).ShouldEqual(1);
+        }
+    }
+
     [Fact] Task should_perform_zero_provenance_inventories() => _storage.DidNotReceive().GetEventStores();
     [Fact] Task should_perform_zero_projection_definition_replaces() => _eventStoreStorage.Projections.DidNotReceive().Save(Arg.Any<ProjectionDefinition>());
     [Fact] Task should_perform_zero_read_model_definition_replaces() => _eventStoreStorage.ReadModels.DidNotReceive().Save(Arg.Any<ReadModelDefinition>());
