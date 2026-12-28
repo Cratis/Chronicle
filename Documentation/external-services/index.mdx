@@ -39,7 +39,7 @@ In the Workbench, open the event store that will use the connection and go to **
 
 For HTTP, enter the base URL and choose an authorization type from the table below. For MSSQL or PostgreSQL, enter the host, database, and any required username and password. The port is optional. After adding the service, confirm its name and endpoint in the service list; you can also view details or remove a selected service there.
 
-Passwords, bearer tokens, and OAuth client secrets are write-only in the Workbench: the read model used to list services does not return those credential fields. Configured headers and database provider options are included in that read model.
+Passwords, bearer tokens, and OAuth client secrets are write-only in the Workbench: the read model used to list services does not return those credential fields. It lists configured headers and database provider options by name, with empty values.
 
 To register connections from application code, follow [Registering External Services from code](/chronicle/clients/dotnet/external-services/) in the .NET client docs. Use that registration API for additional HTTP headers or database provider options; the Workbench form does not expose those fields.
 
