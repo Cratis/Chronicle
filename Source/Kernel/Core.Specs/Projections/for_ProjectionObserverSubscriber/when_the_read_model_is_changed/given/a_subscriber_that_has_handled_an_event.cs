@@ -24,11 +24,16 @@ public class a_subscriber_that_has_handled_an_event : for_ProjectionObserverSubs
     protected IProjectionPipeline _changedPipeline;
     protected AppendedEvent _nextEvent;
 
+    protected override IProjectionPipelineManager CreateSubscriberPipelineManager()
+    {
+        _projection.Identifier.Returns((ProjectionId)_key.ObserverId);
+        _projection.DefinitionFingerprint.Returns("the-definition");
+        return base.CreateSubscriberPipelineManager();
+    }
+
     async Task Establish()
     {
         _nextEvent = EventAt(43);
-        _projection.Identifier.Returns((ProjectionId)_key.ObserverId);
-        _projection.DefinitionFingerprint.Returns("the-definition");
         _engineProjections.TryGetDefinitionFingerprint(_key.EventStore, _key.ObserverId, out Arg.Any<string?>())
             .Returns(call =>
             {
