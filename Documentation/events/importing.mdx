@@ -56,7 +56,7 @@ When your events do not come from one stream, for example several threads or a r
 In the .NET client, `Complete` first asks the kernel to complete the import and then reads it to see how the commit goes:
 
 - When you are not permitted to complete the import, `Complete` throws `CommandFailed`. That request starts no commit, but it says nothing about an earlier one for the same import.
-- When the kernel answers that the import cannot be completed, for example because chunks are missing, `Complete` returns the state of the import and the reason without waiting.
+- When the kernel answers that the import cannot be completed, for example because chunks are missing, `Complete` returns the state of the import without waiting, and the reason if the import failed.
 - When the kernel accepted the completion but does not permit you to read the import, `Complete` throws `QueryFailed`. This does not stop the commit.
 - When the kernel refuses the read for another reason, `Complete` keeps asking until the import ends or you cancel it. Without `WaitForCommit` it returns the state the kernel answered the completion with instead.
 - When the import no longer exists while `Complete` waits, it returns `Failed` with a reason that says so. This does not tell whether any events were committed, so check the event sequence before you import them again.
