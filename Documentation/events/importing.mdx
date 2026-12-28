@@ -55,7 +55,7 @@ When your events do not come from one stream, for example several threads or a r
 
 In the .NET client, `Complete` throws `QueryFailed` when you are not permitted to read the import. The kernel has accepted the completion by then, so the commit goes on. If the kernel refuses the read for another reason, `Complete` keeps asking until the import ends or you cancel it. Without `WaitForCommit` it returns the state the kernel answered with instead.
 
-`Abandon` stops any `Add` in progress, without waiting for its stream to yield, waits for the chunks already sent, and then discards everything staged. Adding to or completing an abandoned import throws `ImportWasAbandoned`. Give `Abandon` a cancellation token to bound the wait for chunks in flight; when it is cancelled first, the import stays open until its staging retention runs out. In the .NET client, `Abandon` still reports the import as `Abandoned` when it cannot be read afterwards, but the result has no counts.
+`Abandon` stops any `Add` in progress, without waiting for its stream to yield, waits for the chunks already sent, and then discards everything staged. Adding to or completing an abandoned import throws `ImportWasAbandoned`. Give `Abandon` a cancellation token to bound the wait for chunks in flight; when it is cancelled first, the import stays open until its staging retention runs out. If the kernel refuses to read the import afterwards, `Abandon` in the .NET client returns the state the kernel answered the abandon with.
 
 A chunk sent again under the same index must carry the same events. One that covers other events is refused as a conflict, and the chunk staged first is kept.
 
