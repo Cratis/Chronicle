@@ -25,7 +25,11 @@ public class AnnouncedReadModels : IAnnouncedReadModels
     public void Set(long ticket, EventStoreName eventStore, IEnumerable<ReadModelDefinition> definitions)
     {
         var announcement = new Announcement(ticket, definitions.ToDictionary(_ => _.Identifier));
-        _announcements.AddOrUpdate(eventStore, announcement, (_, current) => current.Ticket > ticket ? current : announcement);
+        _announcements.AddOrUpdate(
+            eventStore,
+            static (_, next) => next,
+            static (_, current, next) => current.Ticket > next.Ticket ? current : next,
+            announcement);
     }
 
     /// <inheritdoc/>

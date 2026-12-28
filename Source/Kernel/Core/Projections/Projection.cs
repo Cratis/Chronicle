@@ -71,7 +71,6 @@ public class Projection(
     /// sequence sees no move of its own, so the requirement is carried here until a replay starts or a recommendation is stored.
     /// </summary>
     readonly HashSet<EventStoreNamespaceName> _rebuildsForSequenceMove = [];
-    string _identifierPropertyName = "id";
     long _definitionEvolution;
     long _comparedAnnouncement;
 
@@ -95,9 +94,6 @@ public class Projection(
         var compareResult = await projectionDefinitionComparer.Compare(key, previousDefinition, definition);
 
         await WriteDefinition(definition, previousDefinition);
-
-        // Cache the identifier property name from the read model schema
-        _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
 
         var storageUpgraded = previousDefinition.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
 
@@ -214,7 +210,7 @@ public class Projection(
         var projection = await GetOrCreateProjectionForNamespaceWithReadModel(eventStoreNamespace, readModelDefinition);
 
         // Determine the identifier property name from the schema
-        var schemaProperties = readModelDefinition.GetSchemaForLatestGeneration().Properties;
+        var schemaProperties = projection.TargetReadModelSchema.Properties;
         var identifierPropertyName = !schemaProperties.ContainsKey("_id") && schemaProperties.ContainsKey("id") ? "id" : "_id";
 
         var sink = await ProjectInMemory(projection, eventSequenceStorage, events);
@@ -329,9 +325,8 @@ public class Projection(
     static TimeSpan ReplayRetryDelay(int attempt) =>
         TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
 
-    // Check for 'Id' first (PascalCase), then 'id' (camelCase)
-    static string IdentifierPropertyNameIn(ReadModelDefinition readModelDefinition) =>
-        readModelDefinition.GetSchemaForLatestGeneration().Properties.ContainsKey("Id") ? "Id" : "id";
+    static string IdentifierPropertyNameFor(EngineProjection projection) =>
+        projection.TargetReadModelSchema.Properties.ContainsKey("Id") ? "Id" : "id";
 
     async Task<ExpandoObject> ProjectForSingleReadModel(EventStoreNamespaceName eventStoreNamespace, ExpandoObject initialState, IEnumerable<AppendedEvent> events)
     {
@@ -417,7 +412,7 @@ public class Projection(
         if (hasReadModel && lastKey is not null and not FlatCompositeKey)
         {
             var stateDict = (IDictionary<string, object?>)state;
-            stateDict[_identifierPropertyName] = lastKey.Value.ToString();
+            stateDict[IdentifierPropertyNameFor(projection)] = lastKey.Value.ToString();
         }
 
         return state;
@@ -429,7 +424,8 @@ public class Projection(
         var eventSequenceStorage = storage.GetEventStore(projectionKey.EventStore).GetNamespace(eventStoreNamespace).GetEventSequence(State.EventSequenceId);
         var projection = await GetOrCreateProjectionForNamespace(eventStoreNamespace);
         events = projection.ForProjection(await projection.ReleaseToPins(events));
-        var sink = new PreviewSink(projection.IdentifiedByProperty ?? new PropertyPath(_identifierPropertyName));
+        var identifierPropertyName = IdentifierPropertyNameFor(projection);
+        var sink = new PreviewSink(projection.IdentifiedByProperty ?? new PropertyPath(identifierPropertyName));
         var initialize = new SetInitialState(sink, NullLogger<SetInitialState>.Instance);
         var result = initialState.Exists ? initialState with { Model = initialState.Model.Clone() } : SingleReadModelProjectionState.Empty;
 
@@ -456,13 +452,13 @@ public class Projection(
             await HandleEventFor(projection, context, keySink, eventSequenceStorage);
             SeedAtCreation(projection, context);
             VerifyFlatCompositeKey(context);
-            result = ApplySingleReadModelChanges(projection, context, result);
+            result = ApplySingleReadModelChanges(projection, context, result, identifierPropertyName);
         }
 
         return result;
     }
 
-    SingleReadModelProjectionState ApplySingleReadModelChanges(EngineProjection projection, ProjectionEventContext context, SingleReadModelProjectionState state)
+    static SingleReadModelProjectionState ApplySingleReadModelChanges(EngineProjection projection, ProjectionEventContext context, SingleReadModelProjectionState state, string identifierPropertyName)
     {
         var changeset = context.Changeset;
         if (changeset.HasBeenRemoved())
@@ -478,7 +474,7 @@ public class Projection(
         var model = InMemoryChanges.Apply(context.Key, changeset.Changes, state.Model);
         if (context.Key is not FlatCompositeKey)
         {
-            ((IDictionary<string, object?>)model)[_identifierPropertyName] = context.Key.Value.ToString();
+            ((IDictionary<string, object?>)model)[identifierPropertyName] = context.Key.Value.ToString();
         }
 
         ReadModelSubjects.TrackChanges(model, changeset.Changes, context.Event);
@@ -495,10 +491,12 @@ public class Projection(
 
         var sink = await ProjectInMemory(projection, eventSequenceStorage, events);
 
+        var identifierPropertyName = IdentifierPropertyNameFor(projection);
+
         // Set the last handled event sequence number to mirror what the sink writes
         return [.. sink.ReadModels.Where(readModel => ProjectionInitialization.IsChildOnly(projection) || !ReadModelInitialization.IsUninitialized(readModel.State)).Select(readModel =>
         {
-            var state = WithIdentifier(readModel, _identifierPropertyName);
+            var state = WithIdentifier(readModel, identifierPropertyName);
             ((IDictionary<string, object?>)state)[WellKnownProperties.LastHandledEventSequenceNumber] = (ulong)readModel.LastHandledEventSequenceNumber;
             return state;
         })];
@@ -519,7 +517,7 @@ public class Projection(
     async Task<PreviewSink> ProjectInMemory(EngineProjection projection, IEventSequenceStorage eventSequenceStorage, IEnumerable<AppendedEvent> events)
     {
         events = projection.ForProjection(await projection.ReleaseToPins(events));
-        var sink = new PreviewSink(projection.IdentifiedByProperty ?? new PropertyPath(_identifierPropertyName));
+        var sink = new PreviewSink(projection.IdentifiedByProperty ?? new PropertyPath(IdentifierPropertyNameFor(projection)));
         var initialize = new SetInitialState(sink, NullLogger<SetInitialState>.Instance);
         var projectionEvents = new InMemoryProjectionEvents(
             projection,
@@ -685,7 +683,6 @@ public class Projection(
             _projectionsByNamespace.Clear();
         }
 
-        _identifierPropertyName = IdentifierPropertyNameIn(definition);
         _comparedAnnouncement = announcement;
     }
 
@@ -937,19 +934,6 @@ public class Projection(
             // Keep the original write error, but let a fresh activation reload the definition.
             DeactivateOnIdle();
         }
-    }
-
-    async Task<string> IdentifierPropertyNameFor(IEventStoreStorage eventStore, ReadModelIdentifier readModel)
-    {
-        var readModelDefinition = await eventStore.ReadModels.FindOrDefault(readModel);
-
-        // Storage may match identifiers with its collation; only an exact identifier match counts.
-        if (readModelDefinition is null || readModelDefinition.Identifier != readModel)
-        {
-            return "id";
-        }
-
-        return IdentifierPropertyNameIn(readModelDefinition);
     }
 
     async Task<ReadModelDefinition> GetReadModelForReplayRecommendation(
