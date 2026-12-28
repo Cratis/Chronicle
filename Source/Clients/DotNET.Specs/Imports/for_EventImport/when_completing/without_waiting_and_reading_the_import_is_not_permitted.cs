@@ -1,0 +1,27 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Contracts.Imports;
+using Cratis.Chronicle.Contracts.Queries;
+
+namespace Cratis.Chronicle.Imports.for_EventImport.when_completing;
+
+public class without_waiting_and_reading_the_import_is_not_permitted : given.an_event_import
+{
+    Exception _error;
+
+    void Establish()
+    {
+        _options = ImportOptions.Default with { WaitForCommit = false };
+        _service.GetImport(Arg.Any<GetImportRequest>(), Arg.Any<ProtoBuf.Grpc.CallContext>())
+            .Returns(new QueryResult<ImportProgressResponse?> { IsAuthorized = false });
+    }
+
+    async Task Because()
+    {
+        await Import.Add(Events(1));
+        _error = await Catch.Exception(() => Import.Complete());
+    }
+
+    [Fact] void should_stop_with_a_query_failure() => _error.ShouldBeOfExactType<QueryFailed>();
+}
