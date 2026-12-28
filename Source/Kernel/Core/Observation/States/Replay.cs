@@ -133,6 +133,11 @@ public class Replay(
             logger.CouldNotStartWaitingReplay(exception);
             return observer.KeepCurrentReplayRequest();
         }
+        catch
+        {
+            (StateMachine as Observer)?.ReplayStartFailed();
+            throw;
+        }
 
         if (!waiting && observer?.HasRequestedReplayWaiting == true)
         {

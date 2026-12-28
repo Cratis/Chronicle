@@ -161,6 +161,7 @@ public partial class Observer
 
             _pendingRetryReminders.Remove(failure.Id);
             var deferred = Failures.Defer(partition, deferral);
+            RememberCatchUpSkipOwner(partition);
             deferred.RetryStart = new(deferral.ResumeFrom, Guid.NewGuid());
             if (pendingCatchUpSkip is not null) ShadowHandOverFailedPartition(partition);
             if (context.ReplayEpoch is { } replayEpoch && (context.RecoveryToken is null || coversRetryStart))

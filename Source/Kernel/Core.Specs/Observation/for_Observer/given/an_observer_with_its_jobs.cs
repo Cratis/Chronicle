@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json;
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -25,6 +26,9 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
     protected List<EventSequenceNumber> _receivedByHealthyClient = [];
     protected Func<EventSequenceNumber[], ObserverSubscriberResult>? _brokenAnswer;
 
+    CatchUpObserverRequest? _lastCatchUp;
+    List<IncompletePartition>? _incompletePartitions;
+
     void Establish()
     {
         // The observer asks the grain factory for the subscriber by type, and its silo only knows the probe's type.
@@ -39,6 +43,8 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
             .Returns(call => Task.FromResult<Result<EventSequenceNumber, EventSequences.GetSequenceNumberError>>(_events.NextFrom(call.ArgAt<EventSequenceNumber>(0), call.ArgAt<EventSourceId?>(2))));
         _jobsManager.Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
             .Returns(_ => Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
+        _jobStorage.Read<JobStateWithLastHandledEvent>(Arg.Any<JobId>()).Returns(_ =>
+            Catch<JobStateWithLastHandledEvent, Cratis.Choreography.Storage.Jobs.JobError>.Success(new() { Request = _lastCatchUp, IncompletePartitions = _incompletePartitions }));
         _jobsManager.Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(Arg.Any<CatchUpObserverPartitionRequest>())
             .Returns(_ => Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
         _subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
@@ -158,7 +164,22 @@ public class an_observer_with_its_jobs : an_observer_with_subscription
     {
         var step = new a_partition_step_run();
         await step.InitializeAsync();
-        return await step.Run(_observer, subscription, _subscriber, _events, arguments, failureAfterReading, attempts);
+        var result = await step.Run(_observer, subscription, _subscriber, _events, arguments, failureAfterReading, attempts);
+        var request = StartedRequests<CatchUpObserverRequest>().LastOrDefault();
+        if (request is not null && arguments.StartEventSequenceNumber == request.FromEventSequenceNumber)
+        {
+            if (!ReferenceEquals(_lastCatchUp, request))
+            {
+                _lastCatchUp = request;
+                _incompletePartitions = [];
+            }
+            if (result.TryGetError(out _))
+            {
+                var lastHandled = HandleEventsStepResults.ReadProgress(result, new JsonSerializerOptions())?.LastHandledEventSequenceNumber;
+                _incompletePartitions!.Add(new(arguments.Partition, lastHandled ?? EventSequenceNumber.Unavailable, arguments.StartEventSequenceNumber));
+            }
+        }
+        return result;
     }
 
     /// <summary>

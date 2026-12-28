@@ -76,6 +76,7 @@ public partial class Observer
     {
         var before = previous ?? State.NextEventSequenceNumber;
         if (candidate <= before) return candidate;
+        if (IsCheckingTerminalCatchUp) return before;
 
         // The retry of a failed partition reads what is held back from its start, so it does not limit the other partitions. The range
         // stays in the ledger for when the failure is cleared without a retry; unless the ledger is persisted, only the cursor remembers it.
@@ -234,6 +235,7 @@ public partial class Observer
 
     async Task RepairMissedDeliveries()
     {
+        if (IsCheckingTerminalCatchUp) return;
         if (_resumingFromDormancy)
         {
             await RewindInterruptedDormantResume();
