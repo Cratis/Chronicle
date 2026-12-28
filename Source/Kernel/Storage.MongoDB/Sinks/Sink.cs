@@ -1364,7 +1364,7 @@ public partial class Sink(
                 _bulkCancellation.Cancel();
             }
 
-            CloseBulkWindow();
+            CloseBulkWindow(owner);
             ReleaseClosing(closing, allowWaitingWrites);
         }
     }
@@ -1524,6 +1524,7 @@ public partial class Sink(
         lock (_bulkLock)
         {
             _unreportedBulkOutcomes.Clear();
+            StopBlockingAbandonedReplay();
             if (isOpening) replayCollections.RefuseReplay();
             else if (!replayCollections.ReplayWasRefused) replayCollections.AbandonReplay();
         }
@@ -1531,7 +1532,7 @@ public partial class Sink(
         if (isOpening) CloseBulkWindow();
     }
 
-    void CloseBulkWindow()
+    void CloseBulkWindow(ProjectionId? owner = null)
     {
         lock (_bulkLock)
         {
@@ -1541,7 +1542,7 @@ public partial class Sink(
             _bulkWindowHasFailedWrites = false;
             _windowFailureOwners.Clear();
             DiscardQueuedWrites();
-            StopBlockingEventFailures(purge: true);
+            StopBlockingEventFailures(purge: true, owner);
             _windowOwners.Clear();
         }
 
