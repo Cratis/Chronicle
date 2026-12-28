@@ -749,6 +749,7 @@ public partial class Observer
                 ForgetRecoveryStart(partition.Partition);
                 _warnedAboutLegacyRetryStarts.Remove(partition.Id);
                 ForgetHeldRecovery(partition.Id);
+                ReleaseInFlightHold(partition.Partition);
             }
 
             State = State with { FailedPartitionCount = 0 };
