@@ -297,6 +297,36 @@ public partial class Sink
     }
 
     /// <summary>
+    /// Forgets the live failures a promoted replay holds the events of. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <param name="owner">The projection whose replay was promoted; null for every projection.</param>
+    /// <remarks>
+    /// Another projection of the same read model can still give up its own replay, and then its failures have to be reported.
+    /// </remarks>
+    void ForgetFailuresCoveredByReplay(ProjectionId? owner)
+    {
+        foreach (var key in _failuresCoveredByReplay.Keys)
+        {
+            if (owner is null || key.Owner == owner) _failuresCoveredByReplay.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// Forgets the failures of a replay that is given up, so returning one does not report it for the live collection. Call it under <see cref="_bulkLock"/>.
+    /// </summary>
+    /// <param name="owner">The projection giving up its replay; null for every projection.</param>
+    /// <remarks>
+    /// One that waits to be handed out again can come from a replay that was promoted, so it stays.
+    /// </remarks>
+    void ForgetFailuresOfDiscardedReplay(ProjectionId? owner)
+    {
+        foreach (var (key, failure) in _eventFailures)
+        {
+            if (failure.IsFromReplay && !failure.Blocks && !failure.IsWaitingToBeTaken && (owner is null || key.Owner == owner)) _eventFailures.Remove(key);
+        }
+    }
+
+    /// <summary>
     /// Remembers that a reporter has taken a failure, so it can be returned if it is not accepted. Call it under <see cref="_bulkLock"/>.
     /// </summary>
     /// <param name="failure">The failure that was taken.</param>
@@ -663,9 +693,13 @@ public partial class Sink
         public void LeaveUntaken() => _isWaitingToBeTaken = true;
 
         /// <summary>
-        /// Keeps the failure to hand it out on a later report.
+        /// Keeps the failure to hand it out on a later report. Its observer has not recorded it, so later events of the partition are refused.
         /// </summary>
-        public void Return() => _isWaitingToBeTaken = true;
+        public void Return()
+        {
+            Blocks = true;
+            _isWaitingToBeTaken = true;
+        }
 
         /// <summary>
         /// Takes the returned failure.

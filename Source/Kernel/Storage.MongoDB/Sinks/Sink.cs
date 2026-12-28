@@ -1618,7 +1618,7 @@ public partial class Sink(
         try
         {
             var failedPartitions = await PromoteReplay(context, owner);
-            lock (_bulkLock) _failuresCoveredByReplay.Clear();
+            lock (_bulkLock) ForgetFailuresCoveredByReplay(owner);
             return failedPartitions;
         }
         catch
@@ -1676,7 +1676,16 @@ public partial class Sink(
         // Whatever is still held back belongs to a replay that has been promoted without it. Writing it to the replay
         // collection would lose it, so it goes to the read model's own collection once replay mode is left.
         var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: false, leaveReplay: true, owner: owner)).ToArray();
-        lock (_bulkLock) RestoreFailuresCoveredByReplay();
+        lock (_bulkLock)
+        {
+            RestoreFailuresCoveredByReplay();
+            ForgetFailuresOfDiscardedReplay(owner);
+
+            // The flush can also have taken a live failure, for example one an earlier attempt to leave made available again. Nobody
+            // reports what is taken here, so it is given back.
+            ReturnFailures(owner, failedPartitions);
+        }
+
         if (failedPartitions.Length > 0)
         {
             logger.LeavingReplayWithFailedPartitions(readModel.Identifier, failedPartitions.Length, failedPartitions.Count(partition => partition.OutcomeUnknown));
