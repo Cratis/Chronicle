@@ -52,9 +52,20 @@ public partial class Observer
         : [];
 
     /// <summary>
-    /// Remembers stored failures handed out while catch-up is preparing or running.
+    /// Gets the partitions a catch-up over every partition leaves to their own replay.
     /// </summary>
-    /// <param name="failed">The failed partitions in the list being returned.</param>
+    /// <returns>The partitions, or none when no round is there to settle what the walk leaves out.</returns>
+    /// <remarks>
+    /// The replay goes on from its own position when it ends. Only the round knows about events the walk passes after that,
+    /// so without one the walk has to read the partition itself.
+    /// </remarks>
+    IEnumerable<Key> ReplaysLeftOutOfCatchUp() =>
+        _catchUpSkipRound is { Concluding: false } && !IsOwnedByObserverReplay() ? State.ReplayingPartitions : [];
+
+    /// <summary>
+    /// Remembers the partitions handed out to be left out while catch-up is preparing or running.
+    /// </summary>
+    /// <param name="failed">The failed and replaying partitions in the list being returned.</param>
     /// <remarks>
     /// Operator retry and production catch-up use the same list. If one reads before recovery and the walk reads
     /// after it, settlement can deliver an event twice. This is accepted rather than changing the grain contract.

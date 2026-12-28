@@ -391,6 +391,7 @@ public partial class Observer
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         var replayReach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         Skips.Completing(partition, replayReach);
+        RecordCatchUpSkipReach(partition, replayReach);
         logger.FinishedReplayForPartition(partition);
         ShadowHandOverPartition(partition, ClaimHolderKind.PartitionReplay);
 
