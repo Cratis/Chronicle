@@ -10,15 +10,34 @@ using Microsoft.Extensions.Logging;
 namespace Cratis.Chronicle.EventSequences;
 
 /// <content>
-/// Verifies filtered continuity once when a subscription enters live delivery, before partition or page dispatch.
+/// Verifies filtered continuity when a subscription enters live delivery, and again when the hand-over of events was
+/// interrupted, before partition or page dispatch.
 /// </content>
 public partial class AppendedEventsQueue
 {
     /// <summary>
     /// Each (re)subscription has a new identity. Once its first dispatch has no hole, the ordered lane owns
-    /// every later matching event until it is closed by unsubscribe/spill. Weak keys do not retain old epochs.
+    /// every later matching event until it is closed by unsubscribe/spill, or until the hand-over of events was
+    /// interrupted. Weak keys do not retain old epochs.
     /// </summary>
     readonly ConditionalWeakTable<AppendedEventsQueueObserverSubscription, VerifiedLiveStart> _verifiedLiveStarts = new();
+
+    /// <summary>
+    /// The number every subscription has to be verified through since the latest interruption. Events stored before it may
+    /// never have reached this queue, so a subscription verified only through a lower number has to be verified again. Guarded by the subscriptions lock.
+    /// </summary>
+    EventSequenceNumber _verifyThrough = EventSequenceNumber.First;
+
+    /// <inheritdoc/>
+    public Task VerifyLiveDeliveryThrough(EventSequenceNumber sequenceNumber)
+    {
+        lock (_subscriptionsLock)
+        {
+            if (sequenceNumber > _verifyThrough) _verifyThrough = sequenceNumber;
+        }
+
+        return Task.CompletedTask;
+    }
 
     static EventType[]? LiveGapEventTypes(AppendedEventsQueueObserverSubscription subscription) => subscription.AllEventTypes
         ? null
@@ -66,7 +85,7 @@ public partial class AppendedEventsQueue
         {
             lock (_subscriptionsLock)
             {
-                if (ReferenceEquals(subscription, lane.Subscription) && _verifiedLiveStarts.TryGetValue(subscription, out _)) return true;
+                if (ReferenceEquals(subscription, lane.Subscription) && _verifiedLiveStarts.TryGetValue(subscription, out var verified) && verified.Through >= _verifyThrough) return true;
             }
 
             return await VerifySubscriptionStart(lane, events, subscription);
@@ -122,7 +141,7 @@ public partial class AppendedEventsQueue
             }
 
             // A stale-only batch (or an inactive observer) proves no new boundary and must not consume the check.
-            if (through is not null) _verifiedLiveStarts.GetValue(subscription, _ => new(through));
+            if (through is not null) _verifiedLiveStarts.AddOrUpdate(subscription, new(through));
             return true;
         }
     }
@@ -184,7 +203,7 @@ public partial class AppendedEventsQueue
 
     /// <summary>
     /// Cache the proven no-gap boundary for this subscription epoch. Subsequent batches need no storage/state
-    /// or namespace-wide job lookup: the lane is serial, and a spill closes it before a hole can be crossed.
+    /// or namespace-wide job lookup until the hand-over is interrupted: the lane is serial, and a spill closes it before a hole can be crossed.
     /// </summary>
     /// <param name="Through">The last cursor-eligible live sequence number verified against the observer's cursor.</param>
     sealed record VerifiedLiveStart(EventSequenceNumber Through);
