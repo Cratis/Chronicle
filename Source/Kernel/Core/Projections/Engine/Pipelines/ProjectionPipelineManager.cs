@@ -87,10 +87,6 @@ public partial class ProjectionPipelineManager(
     /// <summary>Take before sampling binding idleness. Never acquire a pipeline handle lock under this gate.</summary>
     readonly object _registryGate = new();
 
-    // Kept alive by in-flight acquisitions and by live pipelines' session callbacks, not by retired keys.
-    readonly Dictionary<string, WeakReference<Publication>> _publications = [];
-    long _clearRevision;
-
     /// <summary>
     /// Per-projection handle lock keyed by (eventStore, namespace, projectionId).
     /// </summary>
@@ -105,6 +101,10 @@ public partial class ProjectionPipelineManager(
     /// so old and new pipelines of one projection share it while locks of unused projections are released.
     /// </remarks>
     readonly ProjectionHandleLocks _handleLocks = new();
+
+    /// <summary>Tracks revisions kept alive by in-flight acquisitions and live pipelines, not by retired keys.</summary>
+    readonly Dictionary<string, WeakReference<Publication>> _publications = [];
+    long _clearRevision;
 
     /// <summary>Gets the number of pipelines currently retained.</summary>
     internal int PipelineCount => _pipelines.Count;
@@ -360,7 +360,7 @@ public partial class ProjectionPipelineManager(
         }
     }
 
-    // Both the cache hit and publication must observe the same eviction and replacement rules.
+    /// <summary>Checks a cache hit under the same eviction and replacement rules used for publication.</summary>
     ProjectionPipelineBinding? ExistingBinding(string key, BuildObservation observation, EngineProjection projection, Func<bool>? isCurrent)
     {
         lock (_registryGate) return CheckPublication(key, observation, projection, isCurrent);
@@ -424,13 +424,6 @@ public partial class ProjectionPipelineManager(
 
         _metrics.Pipelines(_pipelines.Count);
     }
-
-    sealed class Publication
-    {
-        internal long Revision { get; set; }
-    }
-
-    readonly record struct BuildObservation(Publication Publication, long Revision, long ClearRevision);
 
     ProjectionPipeline Build(
         EventStoreName eventStore,
@@ -499,4 +492,11 @@ public partial class ProjectionPipelineManager(
             // A generation writes to its own destination, so it keeps its window.
             generation is not null || projection.Scope != ProjectionScope.Global);
     }
+
+    sealed class Publication
+    {
+        internal long Revision { get; set; }
+    }
+
+    readonly record struct BuildObservation(Publication Publication, long Revision, long ClearRevision);
 }
