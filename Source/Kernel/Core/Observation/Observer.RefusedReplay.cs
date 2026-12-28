@@ -122,7 +122,9 @@ public partial class Observer
 
             if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
 
+            var continuedJob = ContinuedReplayOf(partition)?.Job;
             State.ReplayingPartitions.Remove(partition);
+            HandOverReplayToCatchUp(partition, continuedJob, heldBackFrom);
             RecordedHandlingState();
             await WriteStateAsync();
             if (heldBackFrom.IsActualValue && !IsQuarantined)

@@ -173,7 +173,8 @@ public partial class Observer
 
         var request = jobs.Select(_ => _.Request).OfType<CatchUpObserverPartitionRequest>().FirstOrDefault(_ =>
             claim is not null && _.ObserverKey == _observerKey && _.Key == partition && _.OwnershipEpoch == claim.Epoch.Value && _.FromSequenceNumber.IsActualValue);
-        if (request is null)
+        var from = request?.FromSequenceNumber ?? (HandedOverCatchUpOf(partition) is { } handedOver ? handedOver.ResumePosition : EventSequenceNumber.Unavailable);
+        if (!from.IsActualValue)
         {
             // The failure is stored before the hold goes, so a crash in between can not let later events through.
             logger.OwnerlessCatchUpHasNoReliablePosition(partition, claim?.ResumePosition ?? EventSequenceNumber.Unavailable);
@@ -183,7 +184,69 @@ public partial class Observer
             return;
         }
 
-        await RestartOwnerlessCatchUp(partition, request.FromSequenceNumber);
+        await RestartOwnerlessCatchUp(partition, from);
+    }
+
+    /// <summary>
+    /// Gets the claim of a catch-up that took over from a replay and has no job yet.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The claim, or null when the partition has none.</returns>
+    /// <remarks>
+    /// It names the replay job that ended. No other partition catch-up names a job in its claim, so only here is the
+    /// position of the claim known to be the first undelivered event.
+    /// </remarks>
+    PartitionClaim? HandedOverCatchUpOf(Key partition) =>
+        State.CatchingUpPartitions.Contains(partition) &&
+        _shadowClaims.ClaimFor(partition) is { Holder: ClaimHolderKind.PartitionCatchUp, Job: { } job } claim &&
+        job != JobId.NotSet
+            ? claim
+            : null;
+
+    /// <summary>
+    /// Lets a catch-up take over from a replay that ends, when the observer's cursor does not lead to the events after it.
+    /// </summary>
+    /// <param name="partition">The partition whose replay ends.</param>
+    /// <param name="replayJob">The job that ran the replay.</param>
+    /// <param name="from">The first event the replay did not read.</param>
+    /// <returns>The epoch of the claim, or null when nothing was handed over.</returns>
+    /// <remarks>
+    /// The caller stores it in the write that removes the replay's hold, so that a restart before the catch-up starts finds
+    /// the partition owned.
+    /// </remarks>
+    ClaimEpoch? HandOverReplayToCatchUp(Key partition, JobId? replayJob, EventSequenceNumber from)
+    {
+        if (replayJob is null || replayJob == JobId.NotSet || !from.IsActualValue ||
+            !CanGrantClaims() || IsQuarantined || IsObserverReplaying() || HasStoredFailure(partition)) return null;
+
+        // A catch-up of the whole observer left the partition out while it was replayed, and moves the cursor when it ends.
+        if (from >= State.NextEventSequenceNumber && _shadowClaims.ObserverWide?.Holder != ClaimHolderKind.ObserverCatchUp) return null;
+
+        State.CatchingUpPartitions.Add(partition);
+        _partitionHoldsVersion++;
+        InvalidateLagGauge();
+        GuardShadowClaims(() => ReportShadowDivergences(_shadowClaims.Grant(partition, ClaimHolderKind.PartitionCatchUp, replayJob, from)));
+        return HandedOverCatchUpOf(partition)?.Epoch;
+    }
+
+    async Task ReleaseHandedOverCatchUp(Key partition)
+    {
+        if (HandedOverCatchUpOf(partition) is null) return;
+        ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
+
+        // The hold can also be a registration of the observer's own catch-up, which releases it when it ends.
+        if (_shadowClaims.ObserverWide?.Holder == ClaimHolderKind.ObserverCatchUp)
+        {
+            await WriteStateAsync();
+            return;
+        }
+
+        await ReleaseOwnerlessCatchUpHold(partition);
+    }
+
+    void DropHandedOverCatchUpHold(Key partition, ClaimEpoch? handedOver)
+    {
+        if (handedOver is not null && _shadowClaims.ObserverWide?.Holder != ClaimHolderKind.ObserverCatchUp) ReleaseCatchUpHold(partition);
     }
 
     async Task StoreLostCatchUp(Key partition)

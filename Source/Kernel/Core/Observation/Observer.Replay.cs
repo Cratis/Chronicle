@@ -411,6 +411,8 @@ public partial class Observer
         _countsRemovedForReplay.Remove(partition);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         var replayReach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        var heldBackFrom = replayReach.IsActualValue ? replayReach.Next() : EventSequenceNumber.First;
+        ClaimEpoch? handedOver = null;
         Skips.Completing(partition, replayReach);
         RecordCatchUpSkipReach(partition, replayReach);
         logger.FinishedReplayForPartition(partition);
@@ -422,6 +424,7 @@ public partial class Observer
         {
             State.ReplayingPartitions.Remove(partition);
             _partitionHoldsVersion++;
+            HandOverToCatchUp();
         }
 
         if (Failures.TryGet(partition, out var failedWithoutPosition) &&
@@ -434,13 +437,13 @@ public partial class Observer
                 // Replaying one partition of a projection never does.
                 if (Definition.Type == ObserverType.Projection ||
                     !await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred, mustReplaceReadModel: true) ||
-                    !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
+                    !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt), whenCleared: HandOverToCatchUp))
                 {
                     logger.PartitionNeedsReplayOfTheWholeObserver(partition);
                 }
             }
             else if (!await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred) ||
-                !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
+                !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt), whenCleared: HandOverToCatchUp))
             {
                 logger.PartitionNeedsAnotherFullReplay(partition);
             }
@@ -463,7 +466,7 @@ public partial class Observer
             if (failedEvent is not null && failedEvent.Context.SequenceNumber == failure.LastAttempt.SequenceNumber &&
                 failedEvent.Context.EventSourceId == partition.ToString() && (replayedWildcard || replayedEventTypes.Any(_ => _.Id == failedEvent.Context.EventType.Id)))
             {
-                await ResolveFailedPartition(partition);
+                await ResolveFailedPartition(partition, whenCleared: HandOverToCatchUp);
             }
         }
 
@@ -483,8 +486,13 @@ public partial class Observer
 
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.
-        var heldBackFrom = replayReach.IsActualValue ? replayReach.Next() : EventSequenceNumber.First;
-        if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
+        if (await StartPendingPartitionReplay(partition, heldBackFrom, () => DropHandedOverCatchUpHold(partition, handedOver))) return;
+        if (handedOver is not null && _shadowClaims.ClaimFor(partition)?.Epoch != handedOver)
+        {
+            // Newer work owns the partition. After a failure that is its retry, which waits for the hold to go.
+            if (Failures.IsFailed(partition)) await ReleaseOwnerlessCatchUpHold(partition);
+            return;
+        }
 
         // Catch-up cannot drain a replay queue whose replay hold this completion kept in place.
         if (!heldBeforeReading && IsHeldByCatchUp(partition)) return;
@@ -492,6 +500,11 @@ public partial class Observer
         // Empty partial replays report the position before held-back delivery when known; otherwise preserve the legacy fallback.
         await StartCatchupJobIfNeeded(partition, replayReach, fromStartWhenNothingRead: true);
         EvaluateSuspectedSkips();
+
+        void HandOverToCatchUp()
+        {
+            if (!State.ReplayingPartitions.Contains(partition)) handedOver = HandOverReplayToCatchUp(partition, jobId ?? completedJob, heldBackFrom) ?? handedOver;
+        }
     }
 
     async Task ReplayPartitionTo(Key partition, EventSequenceNumber sequenceNumber, IEnumerable<EventType> eventTypes, bool retainOtherCounts)
