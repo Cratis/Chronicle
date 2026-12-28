@@ -354,6 +354,17 @@ public class ProjectionObserverSubscriber(
         };
     }
 
+    static LocalProjectionReplays.Owner? ReplayOwnerFor(ObserverSubscriberContext context, LocalProjectionReplays.Owner? owner) =>
+        IsReplayDelivery(context.Origin, context.ReplayEpoch is not null) && owner?.MatchesDelivery(context.ReplayEpoch?.Value) == true ? owner : null;
+
+    static ObserverSubscriberResult ReplayOwnerUnavailable() => new(
+        ObserverSubscriberState.Failed,
+        EventSequenceNumber.Unavailable,
+        ["The local projection replay cannot accept this delivery."],
+        string.Empty);
+
+    static bool IsReplayDelivery(ObservationOrigin origin, bool hasReplayEpoch) => origin == ObservationOrigin.Replay || hasReplayEpoch;
+
     Func<bool>? StartBudget(TimeSpan? duration)
     {
         if (duration is not { } budget) return null;
@@ -433,17 +444,6 @@ public class ProjectionObserverSubscriber(
         logger.SkippingNotificationNobodyWatches(_key);
         return null;
     }
-
-    static LocalProjectionReplays.Owner? ReplayOwnerFor(ObserverSubscriberContext context, LocalProjectionReplays.Owner? owner) =>
-        IsReplayDelivery(context.Origin, context.ReplayEpoch is not null) && owner?.MatchesDelivery(context.ReplayEpoch?.Value) == true ? owner : null;
-
-    static ObserverSubscriberResult ReplayOwnerUnavailable() => new(
-        ObserverSubscriberState.Failed,
-        EventSequenceNumber.Unavailable,
-        ["The local projection replay cannot accept this delivery."],
-        string.Empty);
-
-    static bool IsReplayDelivery(ObservationOrigin origin, bool hasReplayEpoch) => origin == ObservationOrigin.Replay || hasReplayEpoch;
 
     async Task PreparePage(AppendedEvent[] page, bool hasReplayOwner, bool isReplayDelivery)
     {

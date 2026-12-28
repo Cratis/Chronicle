@@ -50,8 +50,6 @@ public class GraphProjectionPipeline(
     /// <inheritdoc/>
     public bool IsPinned() => Volatile.Read(ref _sessionOpen);
 
-    internal bool HasReplaySession() => Volatile.Read(ref _replayOpen);
-
     /// <inheritdoc/>
     public void ObserveSessions(Action onSessionOpened) => _sessionOpened = onSessionOpened;
 
@@ -144,6 +142,10 @@ public class GraphProjectionPipeline(
         logger.AppliedOperations(changeset.Operations.Count, @event.Context.SequenceNumber);
         return context;
     }
+
+    /// <summary>Reports whether replay has opened a session on this pipeline.</summary>
+    /// <returns>Whether the replay session is open.</returns>
+    internal bool HasReplaySession() => Volatile.Read(ref _replayOpen);
 
     void OpenSession()
     {

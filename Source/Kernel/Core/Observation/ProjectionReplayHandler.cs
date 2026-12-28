@@ -38,10 +38,10 @@ public class ProjectionReplayHandler(
 
     enum ReplayOperation
     {
-        Begin,
-        Resume,
-        Close,
-        IgnoreLocal
+        Begin = 0,
+        Resume = 1,
+        Close = 2,
+        IgnoreLocal = 3
     }
 
     /// <inheritdoc/>
@@ -237,6 +237,9 @@ public class ProjectionReplayHandler(
         }
     }
 
+    /// <summary>Flushes the replay and ordinary projection windows without combining their tokens.</summary>
+    /// <param name="observerDetails">The observer whose writes are flushed.</param>
+    /// <returns>The result for each flushed window.</returns>
     internal async Task<BulkFlushResult[]> FlushWindowsFor(ObserverDetails observerDetails)
     {
         if (!CanHandle(observerDetails)) return [];
@@ -266,6 +269,9 @@ public class ProjectionReplayHandler(
         _ = await pipeline.EndBulk();
         await pipeline.LeaveReplay();
     }
+
+    static bool OtherReplay(ObserverDetails observer, ReplayContext context) =>
+        observer.ReplayJobId is Guid caller && context.ReplayJobId is Guid job && caller != job;
 
     async Task<int> VersionsToKeepFor(ObserverDetails observerDetails) =>
         await IsKernelOwned(observerDetails) ? 0 : options.Value.ReadModels.ReplayedVersionsToKeep;
@@ -317,9 +323,6 @@ public class ProjectionReplayHandler(
 
         return Result<ICanHandleReplayForObserver.Error>.Success();
     }
-
-    static bool OtherReplay(ObserverDetails observer, ReplayContext context) =>
-        observer.ReplayJobId is Guid caller && context.ReplayJobId is Guid job && caller != job;
 
     void RestoreOwner(ObserverKey key, LocalProjectionReplays.Owner owner)
     {

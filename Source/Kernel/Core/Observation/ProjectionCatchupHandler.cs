@@ -65,13 +65,16 @@ public class ProjectionCatchupHandler(
     public Task<IEnumerable<Storage.Sinks.FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken) =>
         CanHandle(observerDetails) ? ProjectionBulkWindows.End(BulkPipelines(observerDetails), cancellationToken) : Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]);
 
+    /// <summary>Flushes the observer's active projection windows without combining their tokens.</summary>
+    /// <param name="observerDetails">The observer whose writes are flushed.</param>
+    /// <returns>The result for each flushed window.</returns>
     internal Task<BulkFlushResult[]> FlushWindowsFor(ObserverDetails observerDetails) =>
         CanHandle(observerDetails) ? ProjectionBulkWindows.Flush(BulkPipelines(observerDetails), grainFactory, observerDetails) : Task.FromResult<BulkFlushResult[]>([]);
 
+    static bool CanHandle(ObserverDetails observerDetails) => observerDetails.Type == ObserverType.Projection;
+
     IEnumerable<IProjectionPipeline> BulkPipelines(ObserverDetails observer) =>
         ProjectionBulkWindows.For(projectionPipelineManager, observer.Key, LocalProjectionReplays.For(projectionPipelineManager).Find(observer.Key));
-
-    static bool CanHandle(ObserverDetails observerDetails) => observerDetails.Type == ObserverType.Projection;
 
     async Task<Result<ICanHandleCatchupForObserver.Error>> DoWork(
         ObserverDetails observerDetails,

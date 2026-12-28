@@ -12,6 +12,11 @@ namespace Cratis.Chronicle.Observation;
 /// <summary>Settles the replay and ordinary projection writes without hiding either bulk window.</summary>
 internal static class ProjectionBulkWindows
 {
+    /// <summary>Finds each distinct pipeline whose bulk writes need settling.</summary>
+    /// <param name="manager">The pipeline registry.</param>
+    /// <param name="key">The observer whose windows are being settled.</param>
+    /// <param name="owner">The locally admitted replay, if any.</param>
+    /// <returns>The owning, draining and current pipelines that participate.</returns>
     internal static IEnumerable<IProjectionPipeline> For(IProjectionPipelineManager manager, ObserverKey key, LocalProjectionReplays.Owner? owner)
     {
         var hasSession = manager.TryGetFor(key.EventStore, key.Namespace, key.ObserverId, out var session);
@@ -25,6 +30,11 @@ internal static class ProjectionBulkWindows
         }
     }
 
+    /// <summary>Flushes each window and records failures from every flush that returned.</summary>
+    /// <param name="pipelines">The pipelines to flush.</param>
+    /// <param name="grainFactory">The grain factory used to record failures.</param>
+    /// <param name="observer">The observer that owns the failed partitions.</param>
+    /// <returns>The individual flush results.</returns>
     internal static async Task<BulkFlushResult[]> Flush(IEnumerable<IProjectionPipeline> pipelines, IGrainFactory grainFactory, ObserverDetails observer)
     {
         var flushes = pipelines.Select(async pipeline => await pipeline.FlushBulk()).ToArray();
@@ -40,9 +50,16 @@ internal static class ProjectionBulkWindows
         }
     }
 
+    /// <summary>Combines failures for callers that can carry only one window token.</summary>
+    /// <param name="results">The individual flush results.</param>
+    /// <returns>The first window's token and all failed partitions.</returns>
     internal static BulkFlushResult SingleResult(BulkFlushResult[] results) =>
         new(results.FirstOrDefault()?.WindowId, results.SelectMany(result => result.FailedPartitions).ToArray());
 
+    /// <summary>Ends every participating bulk window.</summary>
+    /// <param name="pipelines">The pipelines to settle.</param>
+    /// <param name="cancellationToken">The token for cancelling settlement.</param>
+    /// <returns>The failed partitions across the windows.</returns>
     internal static async Task<IEnumerable<SinkFailedPartition>> End(IEnumerable<IProjectionPipeline> pipelines, CancellationToken cancellationToken)
     {
         var results = await Task.WhenAll(pipelines.Select(async pipeline => await pipeline.EndBulk(cancellationToken)));
