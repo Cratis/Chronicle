@@ -1164,6 +1164,7 @@ public partial class Sink(
         var change = new BulkWindowChange(_bulkWindowId, new(Guid.NewGuid()), _bulkOperations.Count, _inFlight.Count);
         DiscardQueuedWrites();
         StopBlockingEventFailures(purge: true);
+        if (_bulkWindowIsReplay) StopBlockingUnreportedReplayFailures();
         _isBulkMode = SeedWindowOwners();
         _bulkWindowId = change.Current;
         _bulkWindowIsReplay = isReplay;
@@ -1524,7 +1525,6 @@ public partial class Sink(
         lock (_bulkLock)
         {
             _unreportedBulkOutcomes.Clear();
-            StopBlockingAbandonedReplay();
             if (isOpening) replayCollections.RefuseReplay();
             else if (!replayCollections.ReplayWasRefused) replayCollections.AbandonReplay();
         }
@@ -1538,11 +1538,12 @@ public partial class Sink(
         {
             _isBulkMode = false;
             _bulkWindowId = null;
-            _bulkWindowIsReplay = false;
             _bulkWindowHasFailedWrites = false;
             _windowFailureOwners.Clear();
             DiscardQueuedWrites();
             StopBlockingEventFailures(purge: true, owner);
+            if (_bulkWindowIsReplay) StopBlockingUnreportedReplayFailures();
+            _bulkWindowIsReplay = false;
             _windowOwners.Clear();
         }
 

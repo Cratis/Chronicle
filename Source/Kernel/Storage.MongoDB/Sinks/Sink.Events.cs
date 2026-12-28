@@ -244,15 +244,23 @@ public partial class Sink
     }
 
     /// <summary>
-    /// Ends every partition block of a replay that was given up, also of failures nobody has taken. Call it under <see cref="_bulkLock"/>.
+    /// Ends the partition blocks a replay leaves behind when nothing in the ledger will report them. Call it under <see cref="_bulkLock"/>.
     /// </summary>
     /// <remarks>
-    /// The failures belong to the abandoned collection. Blocking on them would restart a live partition from an event it has already stored.
+    /// A replay that is given up drops the reports of its writes with the collection they were for. Blocking on such a failure would
+    /// restart a live partition from an event its own collection already holds. An open event still reports itself when it ends.
     /// </remarks>
-    void StopBlockingAbandonedReplay()
+    void StopBlockingUnreportedReplayFailures()
     {
-        if (!_bulkWindowIsReplay) return;
-        foreach (var failure in _eventFailures.Values) failure.Blocks = false;
+        var reported = _unreportedBulkOutcomes.Values
+            .SelectMany(outcome => outcome.Failures)
+            .Where(failure => failure.Owner is not null)
+            .Select(failure => (failure.Owner!, failure.EventSourceId))
+            .ToHashSet();
+        foreach (var (key, failure) in _eventFailures)
+        {
+            if (!reported.Contains(key)) failure.Blocks = false;
+        }
     }
 
     /// <summary>
