@@ -70,7 +70,7 @@ In .NET, `ObserveInstances` returns an `IObservable<IEnumerable<TReadModel>>`. A
 Observation follows the sink's notification mechanism:
 
 - MongoDB uses native change streams.
-- SQL (PostgreSQL, SQL Server, SQLite) reads the current page on subscription, then polls the stored rows and total count for changes. Pages are ordered by the read model key. Set `Cratis:Chronicle:Sql:LiveQueryPollIntervalSeconds` to change the polling interval (default: 2 seconds). Failed polls are retried with backoff.
+- SQL (PostgreSQL, SQL Server, SQLite) reads the current page on subscription, then polls the stored rows and total count for changes. Pages are ordered by the read model key. Set `Cratis:Chronicle:Sql:LiveQueryPollIntervalSeconds` to change the polling interval (default: 2 seconds). Failed polls are retried with backoff. On PostgreSQL, [`Cratis:Chronicle:Sql:LiveQueryPush`](../hosting/configuration/sql-schema-operations.md#push-live-queries-on-postgresql) wakes the observation when the table changes instead of waiting for the next poll.
 
 Several writes between SQL polls can appear as one updated snapshot. Snapshot delivery can also coalesce updates while a slower consumer catches up. Use [read model watching](watching-read-models) when you need projection changesets rather than replacement pages.
 

@@ -652,7 +652,7 @@ public static class EventEntryConverter
         return contentDict is null || contentDict.Count == 0 ? null : contentDict;
     }
 
-    static Dictionary<string, string> DeserializeHashes(EventEntry entry) => string.IsNullOrEmpty(entry.ContentHashes)
+    static Dictionary<string, string> DeserializeHashes(EventEntry entry) => string.IsNullOrEmpty(entry.ContentHashes) || entry.Type == GlobalEventTypes.Redaction
         ? []
         : JsonSerializer.Deserialize<Dictionary<string, string>>(entry.ContentHashes, _jsonSerializerOptions) ?? [];
 

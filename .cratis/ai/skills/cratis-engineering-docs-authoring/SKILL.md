@@ -38,7 +38,6 @@ Before drafting, identify the owner, destination, document type, reader outcome
 and released evidence for each claim. Ask only when materially different
 readers, outcomes or product choices remain plausible.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
 This skill has no SDK-specific references; use `cratis-technical-examples` for SDK examples.
 
 ## Where a page lives

@@ -39,6 +39,14 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
             return context;
         }
 
+        // The resolver has already reported the event type, so skipping the event is not worth another warning
+        if (keyResult is EveryEventKeyHasNoValue)
+        {
+            logger.EveryEventKeyHasNoValue(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
+            context.MarkEveryEventKeyHasNoValue();
+            return context;
+        }
+
         // Handle permanently unresolvable key - all resolution strategies exhausted with no parent found
         if (keyResult is UnresolvableKey)
         {
@@ -50,7 +58,13 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
         var resolvedKey = (keyResult as ResolvedKey)!;
         var key = resolvedKey.Key;
         key = EnsureCorrectTypeForArrayIndexersOnKey(projection, key);
-        return context with { Key = key, JoinKey = resolvedKey.JoinKey ?? key.Value };
+
+        // An opted-in unmatched join is an ordinary keyed write under the every-event key: without the join flag the
+        // existing instance is loaded as initial state, so repeated events under that key accumulate.
+        var operationType = resolvedKey.JoinMatch == JoinMatch.UnmatchedWithFallback
+            ? context.OperationType & ~ProjectionOperationType.Join
+            : context.OperationType;
+        return context with { Key = key, JoinKey = resolvedKey.JoinKey ?? key.Value, JoinMatch = resolvedKey.JoinMatch, OperationType = operationType };
     }
 
     Key EnsureCorrectTypeForArrayIndexersOnKey(IProjection projection, Key key)

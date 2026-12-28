@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -22,11 +23,11 @@ public class and_a_grandchild_arrives_before_its_parent : given.a_resolve_future
 
     void Establish()
     {
-        _child = Substitute.For<IProjection>();
+        _child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _child.Parent.Returns(_projection);
         _child.ChildrenPropertyPath.Returns(new PropertyPath("children"));
         _child.IdentifiedByProperty.Returns(new PropertyPath("childId"));
-        _grandchild = Substitute.For<IProjection>();
+        _grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("grandchildId");
         _grandchild.Parent.Returns(_child);
         _grandchild.Path.Returns(new ProjectionPath("children.grandchildren"));
         _grandchild.ChildrenPropertyPath.Returns(new PropertyPath("children.grandchildren"));
@@ -49,8 +50,9 @@ public class and_a_grandchild_arrives_before_its_parent : given.a_resolve_future
             new PropertyPath("grandchildId"),
             new PropertyPath("childId"),
             new Key("parent-key", ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow);
-        _projectionFutures.GetFutures().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log };
+        _projectionFutures.GetFuturesWithReferences().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
         _projectionFutures.ResolveFuture(_future.Id).Returns(_ =>
         {
             _resolved = true;

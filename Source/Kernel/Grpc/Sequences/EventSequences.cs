@@ -666,7 +666,8 @@ internal sealed class EventSequences(
             Revisions = source.Revisions.Select(element0 => element0.ToContract()).ToList(),
             GenerationalContent = source.GenerationalContent,
             RevisedGeneration = source.RevisedGeneration,
-            ErasedProperties = source.ErasedProperties
+            ErasedProperties = source.ErasedProperties,
+            HistoryWithheld = source.HistoryWithheld
         };
 
     static global::Cratis.Chronicle.Contracts.Sequences.ClosedStreamResponse ToClosedStreamResponse(global::Cratis.Chronicle.Sequences.ClosedStream source) =>

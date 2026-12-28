@@ -6,8 +6,8 @@ Use these steps in the read model's `define/1` (or in `define/1` of a `use Crati
 ```elixir
 projection
 |> from(RouteOpened, set_once: [opened_at: :occurred], set: [state: "$value(open)"])
-|> from(StopVisited, add: [distance: :km], increment: :completed)
-|> from(VisitReversed, subtract: [distance: :km], decrement: :completed)
+|> from(StopVisited, add: [distance: :km], increment: [:completed])
+|> from(VisitReversed, subtract: [distance: :km], decrement: [:completed])
 |> from_every(set: [last_subject: {:caused_by, :subject}])
 |> clear_with(DriverReleased, [:driver])
 |> join(DepotRenamed, on: "depot_id", set: [depot_name: :name])
@@ -56,4 +56,4 @@ defmodule Manifest do
 end
 ```
 
-Define `Stop` with `use Cratis.Chronicle.Schema` and a `schema` block holding the mapped fields. The child join uses the identified-by property, not a root `on:` path. When the parent is not the event source supply e.g. `parent_key: :route_id`. Nest another `children/4` call for grandchildren. For a single input use `children(:stops, from: StopScheduled, identified_by: :stop_id, key: :stop_id, set: [stop_id: :stop_id])`. New items append unless `prepend: true` or `order_by:` is set; use one ordering only. `order_by: [desc: :position]` reverses insertion order by value, not existing items on update.
+Define `Stop` with `use Cratis.Chronicle.Schema` and a `schema` block holding the mapped fields. The child join uses the identified-by property, not a root `on:` path. When the parent is not the event source supply e.g. `parent_key: :route_id`. Nest another `children/4` call for grandchildren. For a single input use `children(:stops, from: StopScheduled, identified_by: :stop_id, key: :stop_id, set: [stop_id: :stop_id])`. New items append unless `prepend: true` or `order_by:` is set; use one ordering only. `order_by: [desc: :position]` inserts new items by descending value; an item that later changes keeps its place.

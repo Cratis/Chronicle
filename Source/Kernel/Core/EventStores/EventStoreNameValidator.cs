@@ -12,7 +12,8 @@ namespace Cratis.Chronicle.EventStores;
 /// Represents the cross-cutting existence check for <see cref="EventStoreName"/>, applied automatically to every
 /// command or query that carries one - except where a command's own validator opts out via
 /// <see cref="IConceptRuleBuilder{T, TValue}.IgnoreConceptRules"/> because the property names an event store the
-/// command itself is creating (e.g. <see cref="EnsureEventStore.Name"/>).
+/// command itself is creating (e.g. <see cref="EnsureEventStore.Name"/>), or one that may be created later (e.g.
+/// <see cref="Observation.EventStoreSubscriptions.ContributeToEventStoreSubscription.EventStore"/>).
 /// </summary>
 /// <remarks>
 /// Lives beside the <see cref="EventStores"/> commands rather than next to the <see cref="EventStoreName"/> concept

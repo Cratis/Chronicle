@@ -79,6 +79,11 @@ public class EventStoreDbContext(DbContextOptions<EventStoreDbContext> options) 
     public DbSet<ProjectionDefinitionHistoryRow> ProjectionDefinitionHistory { get; set; }
 
     /// <summary>
+    /// Gets or sets the recorded registrant of each projection.
+    /// </summary>
+    public DbSet<ProjectionRegistrantRow> ProjectionRegistrants { get; set; }
+
+    /// <summary>
     /// Gets or sets the reactors DbSet.
     /// </summary>
     public DbSet<ReactorDefinition> Reactors { get; set; }
@@ -186,6 +191,10 @@ public class EventStoreDbContext(DbContextOptions<EventStoreDbContext> options) 
         modelBuilder.Entity<ProjectionDefinitionHistoryRow>()
             .ToTable(WellKnownTableNames.ProjectionDefinitionHistory)
             .HasKey(row => new { row.ProjectionId, row.Digest });
+
+        modelBuilder.Entity<ProjectionRegistrantRow>()
+            .ToTable(WellKnownTableNames.ProjectionRegistrants)
+            .HasKey(row => row.Id);
 
         modelBuilder.Entity<Registrations.RegistrationIntentEntry>().ToTable(WellKnownTableNames.RegistrationIntents).HasKey(row => row.Id);
         modelBuilder.Entity<Registrations.RegistrationIntentEntry>().Property(row => row.Id).HasMaxLength(64).ValueGeneratedNever();

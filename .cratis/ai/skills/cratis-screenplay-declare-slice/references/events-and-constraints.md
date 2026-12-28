@@ -137,8 +137,9 @@ constraint RoomIsFree
 
 - Each booking is its own event source (`for bookingId`); scope the competition with `per roomId`. Routing events to the resource makes bookings replace each other and warns (`PLAY1212`). Without `per`, every target competes. Do not scope by resource and day: a booking can cross midnight.
 - Intervals are half-open: one ending at 10:30 does not overlap one starting at 10:30. A buffer keeps the other interval's core out and buffers may overlap, so the required gap is `max(before, after)`.
-- Start and `until` are required scalar `Date` or `DateTime` of one type. `for` takes a positive integer literal or a required `Int` property in minutes, hours or days (days only for `Date`). Scope keys are required scalar properties. Rules under one name agree on interval and scope types.
-- The newest target event of a source replaces its previous claim, so rescheduling needs no release. Cancelling needs `released by`. Past claims stay until released or replaced; there is no clock.
+- Start and `until` are required scalar `Date` or `DateTime` of one type (`Time` is `PLAY1211`). `for` takes a positive integer literal or a required `Int` property in minutes, hours or days (days only for `Date`). Scope keys are required scalar properties. Rules under one name agree on interval and scope types.
+- The newest target event of a source replaces its previous claim, so rescheduling needs no release. Cancelling needs `released by`. Past claims stay until released, replaced or emptied; there is no clock.
+- A recorded target event claims no period when its start or end is empty (null, an empty text or `0001-01-01`), or when its `for` length has a `pii` type and is null or zero. The period it held can then be booked again. Absent or unreadable values, a negative length and a zero length of any other type refuse as `Contract`, and so does every new event with empty dates or a length that is not positive.
 - A malformed rule or buffer is `PLAY1210`; incompatible property types or scopes are `PLAY1211`.
 - Chronicle has no interval constraint. A runner must concurrency-scope appends over the target and release event types, which serializes writers of those types. A host that cannot do this must refuse the model, and its sandbox specifications do not count as passes.
 

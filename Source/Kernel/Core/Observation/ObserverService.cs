@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Storage;
 using Cratis.Monads;
 using Cratis.Types;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,7 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
 /// <param name="stopBudget">The shared stop deadline.</param>
 /// <param name="grainFactory">The grain factory for recording failed partitions.</param>
+/// <param name="storage">The <see cref="IStorage"/> for finding the sink whose held back writes are settled.</param>
 [Reentrant]
 public class ObserverService(
     GrainId grainId,
@@ -32,9 +34,11 @@ public class ObserverService(
     IInstancesOf<ICanHandleCatchupForObserver> catchupHandlers,
     ILoggerFactory loggerFactory,
     IShutdownDrainBudget stopBudget,
-    IGrainFactory grainFactory) : GrainService(grainId, silo, loggerFactory), IObserverService
+    IGrainFactory grainFactory,
+    IStorage? storage = null) : GrainService(grainId, silo, loggerFactory), IObserverService
 {
     readonly ObserverServiceDrain _drain = new();
+    readonly ObserverReplayFence _replays = new();
     readonly ILogger<ObserverService> _logger = loggerFactory.CreateLogger<ObserverService>();
     readonly ObserverBulkDrain _bulkDrain = new(grainFactory, loggerFactory.CreateLogger<ObserverService>());
 
@@ -46,40 +50,55 @@ public class ObserverService(
     }
 
     /// <inheritdoc/>
-    public Task BeginReplayFor(ObserverDetails observerDetails) => Run(observerDetails, true, async () =>
-    {
-        if (!RebuildsReadModel(observerDetails))
+    public Task BeginReplayFor(ObserverDetails observerDetails) => Run(observerDetails, true, () =>
+        _replays.Open(observerDetails, resume: false, async () =>
         {
-            await ForEachReplayHandler(handler => handler.BeginReplayFor(observerDetails));
-            return;
-        }
-
-        var results = await Task.WhenAll(replayHandlers.Select(handler => handler.BeginReplayFor(observerDetails)));
-        EnsureReplayStarted(results);
-    });
+            var results = await Task.WhenAll(replayHandlers.Select(handler => handler.BeginReplayFor(observerDetails)));
+            if (RebuildsReadModel(observerDetails)) EnsureReplayStarted(results);
+            return results;
+        }));
 
     /// <inheritdoc/>
-    public Task ResumeReplayFor(ObserverDetails observerDetails) => Run(observerDetails, true, () => ForEachReplayHandler(handler => handler.ResumeReplayFor(observerDetails)));
+    public Task ResumeReplayFor(ObserverDetails observerDetails) => Run(observerDetails, true, () =>
+        _replays.Open(
+            observerDetails,
+            resume: true,
+            () => Task.WhenAll(replayHandlers.Select(handler => handler.ResumeReplayFor(observerDetails))),
+            RebuildsReadModel(observerDetails) ? EnsureReplayResumed : null));
 
     /// <inheritdoc/>
     public async Task EndReplayFor(ObserverDetails observerDetails) => _ = await TryFinalizeReplayFor(observerDetails);
 
     /// <inheritdoc/>
-    public Task<bool> TryFinalizeReplayFor(ObserverDetails observerDetails) => _drain.Run(observerDetails, true, async () =>
-    {
-        var results = await Task.WhenAll(replayHandlers.Select(handler => handler.EndReplayFor(observerDetails)));
-        var finalized = EnsureReplayFinalized(results);
-        _drain.Ended(observerDetails, true);
-        return finalized;
-    });
+    public Task<bool> TryFinalizeReplayFor(ObserverDetails observerDetails) => _drain.Run(
+        observerDetails,
+        true,
+        () => _replays.Close(
+            observerDetails,
+            async mayClose =>
+            {
+                if (!mayClose) return false;
+
+                var results = await Task.WhenAll(replayHandlers.Select(handler => handler.EndReplayFor(observerDetails)));
+                var finalized = EnsureReplayFinalized(results);
+                _drain.Ended(observerDetails, true);
+                return finalized;
+            },
+            allowUntracked: RebuildsReadModel(observerDetails)),
+        trackWindow: false);
 
     /// <inheritdoc/>
-    public Task AbandonReplayFor(ObserverDetails observerDetails) => Run(observerDetails, true, async () =>
-    {
-        var results = await Task.WhenAll(replayHandlers.Select(handler => handler.AbandonReplayFor(observerDetails)));
-        EnsureReplayAbandoned(results);
-        _drain.Ended(observerDetails, true);
-    });
+    public Task AbandonReplayFor(ObserverDetails observerDetails) => _drain.Run(
+        observerDetails,
+        true,
+        () => _replays.Abandon(observerDetails, async mayClose =>
+        {
+            var results = await Task.WhenAll(replayHandlers.Select(handler => handler.AbandonReplayFor(observerDetails, mayClose)));
+            EnsureReplayAbandoned(results);
+            if (mayClose) _drain.Ended(observerDetails, true);
+            return true;
+        }),
+        trackWindow: false);
 
     /// <inheritdoc/>
     public Task<bool> FlushReplayFor(ObserverDetails observerDetails) => _drain.Run(observerDetails, true, async () =>
@@ -89,7 +108,14 @@ public class ObserverService(
     });
 
     /// <inheritdoc/>
-    public Task BeginReplayPartitionFor(ObserverDetails observerDetails, Key partition) => Run(observerDetails, true, () => ForEachReplayHandler(handler => handler.BeginReplayPartitionFor(observerDetails, partition)));
+    public Task BeginReplayPartitionFor(ObserverDetails observerDetails, Key partition) => Run(observerDetails, true, async () =>
+    {
+        var results = await Task.WhenAll(replayHandlers.Select(handler => handler.BeginReplayPartitionFor(observerDetails, partition)));
+        if (observerDetails.Type == ObserverType.Projection)
+        {
+            EnsureReplayStarted(results);
+        }
+    });
 
     /// <inheritdoc/>
     public Task EndReplayPartitionFor(ObserverDetails observerDetails, Key partition) => Run(observerDetails, true, () => ForEachReplayHandler(handler => handler.EndReplayPartitionFor(observerDetails, partition)));
@@ -107,6 +133,19 @@ public class ObserverService(
         EnsureCatchupFinalized(results);
         _drain.Ended(observerDetails, false);
     });
+
+    /// <inheritdoc/>
+    public async Task SettleWritesFor(ObserverDetails observerDetails, Key key)
+    {
+        var (eventStore, @namespace) = (observerDetails.Key.EventStore, observerDetails.Key.Namespace);
+        var eventStoreStorage = (storage ?? throw new ObserverFlushFailed()).GetEventStore(eventStore);
+        var reducer = await eventStoreStorage.Reducers.Get(observerDetails.Key.ObserverId.Value);
+        var readModel = await eventStoreStorage.ReadModels.Get(reducer.ReadModel);
+        var sink = await eventStoreStorage.GetNamespace(@namespace).Sinks.GetWithoutProvisioning(readModel);
+
+        // Asking for the position settles the writes held back without claiming their outcomes; the answer is not used.
+        await sink.GetLastHandledPosition(key);
+    }
 
     /// <inheritdoc/>
     public Task<Guid[]> FlushFor(ObserverDetails observerDetails, bool replay) => _drain.Run(observerDetails, replay, async () =>
@@ -181,6 +220,22 @@ public class ObserverService(
             if (result.TryGetError(out var error) && error != ICanHandleReplayForObserver.Error.CannotHandle)
             {
                 throw new ReplayInitializationFailed(error);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refuses to resume a replay if an applicable handler could not reopen it.
+    /// </summary>
+    /// <param name="results">The results returned by the replay handlers.</param>
+    /// <exception cref="ReplayResumeFailed">An applicable replay handler failed to resume.</exception>
+    internal static void EnsureReplayResumed(IEnumerable<Result<ICanHandleReplayForObserver.Error>> results)
+    {
+        foreach (var result in results)
+        {
+            if (result.TryGetError(out var error) && error != ICanHandleReplayForObserver.Error.CannotHandle)
+            {
+                throw new ReplayResumeFailed(error);
             }
         }
     }

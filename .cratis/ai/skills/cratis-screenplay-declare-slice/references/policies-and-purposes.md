@@ -70,7 +70,7 @@ policy PlanAllowsExport
 
 - `reads <ReadModel> [as <alias>] [by <property>]`: `by` names a property of the command or query being authorized.
 - A read that finds nothing denies.
-- Executable binding admits a read property compared with a constant of its scalar type, or with the caller's identifier: `require authenticated and article.author == $identity.id`. The identifier comparison needs a required text property and `==` or `!=`. A caller without an identifier never satisfies `==`. With `!=` the outcome depends on where the policy runs: a specification treats the missing identifier as an absent value, so the comparison holds and the caller is allowed, while the application Stage renders denies any caller without an identifier. For an exclusion written with `!=`, add a specification whose caller fixture has no `id` and expect the outcome the owner intends, so the difference is found before rendering. Comparing with any other caller detail or with a property of the authorized call compiles and is refused at binding (`PLAY0268`).
+- Executable binding admits a read property compared with a constant of its scalar type, or with the caller's identifier or user name: `require authenticated and article.author == $identity.id`, or `item.holder == $identity.userName` (ESM v87, so the target must admit v87). Both comparisons need a required text property and `==` or `!=`, and are case-sensitive. Compare with the detail the event recorded: when it stores the user name, use `$identity.userName`. A caller without the value the policy reads is denied by the whole policy, in specifications and in the application Stage renders: also with `!=`, under `not`, and when another `or` branch would allow it. The identifier never stands in for a missing user name, or the other way around. Give the caller fixture that value (`id "<id>"` or `userName "<name>"` under `given caller`) in every specification that expects access, and add one without it that expects denial. When a role alone should be enough, authorize with a separate policy for it: `authorize <OwnerPolicy> or <RolePolicy>`. Comparing with any other caller detail or with a property of the authorized call compiles and is refused at binding (`PLAY0268`).
 - A policy may declare typed inputs as `<input> <Type>` property lines so it does not depend on how each command names its key; the command or query then maps them as `<input> = <property>` lines beneath `authorize <Policy>`, and an unmapped input takes the same-named property.
 
 ## Public commands and queries
@@ -89,7 +89,7 @@ policy Anyone
 | `PLAY0804` | `anonymous` is combined with another condition in `require`. |
 | `PLAY0805` | `not anonymous`. Write `require authenticated`. |
 | `PLAY0806` | An `authorize` line names an anonymous policy together with another policy. |
-| `PLAY0807` | A command or query has an anonymous gate and another gate on itself, its feature or its module. |
+| `PLAY0807` | A command or query (graph queries included) has an anonymous gate and another gate on itself, its feature or its module. |
 
 A host-wide sign-in requirement can still stop a caller before a public operation is reached; check the host's authentication settings too.
 
@@ -125,6 +125,7 @@ role Operator
 - `description "<text>"` is shown to whoever assigns the role.
 - `carries <Role>` (one line each) gives the holder the carried role too. A role cannot carry itself, directly or through others.
 - `operator only` means only the operator of the application may assign it, never a tenant access administrator. Written once, with nothing indented under it.
+- Only an `operator only` role may carry another `operator only` role, directly or through other roles (`PLAY1258`, error). Remove the carry, or mark the carrying role `operator only` if only the operator should assign it.
 - A role written `prefix:name` belongs to another system. Cratis Identity owns `cratis-identity:access-administrator` (assign roles to people, groups and machine callers in a tenant) and `cratis-identity:access-reader` (see who holds which role). Do not declare them; carry them or require them in a policy.
 - Once the application declares any role, a `require role` or `carries` naming an undeclared role without a `prefix:` is warned (`PLAY1227`); personas are checked through their policies. An application with no `role` is not checked.
 - Errors: `PLAY1224` malformed declaration, `PLAY1225` declared twice, `PLAY1226` carries itself.

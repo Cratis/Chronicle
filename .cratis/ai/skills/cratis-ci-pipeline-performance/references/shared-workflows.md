@@ -27,7 +27,7 @@ Cratis repositories do not copy CI logic; they call it from the shared `Cratis/W
 | `skip-if-already-ran` | Tells a job that this workflow already succeeded for the same commit, so a scheduled run does not repeat it. Outputs `skip` and `previous-run-url`; an API error means do not skip | `events` (default `schedule`), `sha`, `token` (actions read; the workflow token by default) |
 | `pr-code-run-gate` | On label and edit events, whose own run builds nothing, waits for the code run of the same head commit and fails unless it succeeded, so a required check is never green for a commit that was not built. The caller ends the run name of code runs with the marker | `head-sha`, `workflow-file` (default `pull-requests.yml`), `code-marker` (default `[code]`), `timeout-seconds`, `poll-seconds`, `token` (actions read) |
 | `pulumi-guarded` | Runs one Pulumi command and withholds output that carries key, certificate or token material. Secret-revealing commands and flags are refused | `command`, `stack-name`, `work-dir`, `args`, `output-file` |
-| `affected-cli` | Installs an exact Cratis CLI version for `cratis affected`. A range or `latest` is refused | `version` |
+| `affected-cli` | Installs an exact Cratis CLI version for `cratis affected`. A range or `latest` is refused | `version`, `sdk-version` (setup-dotnet `dotnet-version` output) |
 
 Both cache actions report `cache-hit`, `matched-key`, `key` and `mode`.
 
@@ -37,7 +37,7 @@ Both cache actions report `cache-hit`, `matched-key`, `key` and `mode`.
 | --- | --- | --- |
 | `verify-pull-request-policy` | In one read-only job: the description is publishable release notes, exactly one release label on pull requests into `main`, no tracked AI work records, and a warning when the notes drift from the diff. This is the required `policy / verify` check | `release-intent` (default on), `extra-allowed` (more root-level Markdown names), `extra-allowed-paths` (more documentation folders), `agent-authors` and `require-agent-trace` (listed logins end the body with an agent trace marker; warn, or fail when required) |
 | `verify-no-work-records` | Only the work-record gate, for a repository that does not run the policy workflow | `runs-on` (set a self-hosted label for a private repository), `extra-allowed`, `extra-allowed-paths` |
-| `workflow-lint` | actionlint on the caller's workflows, optional shellcheck, and a zizmor security audit | `zizmor` (`report`, `blocking`, `off`), `shellcheck`, `extra-files`, `runs-on`, `workflows-ref` |
+| `workflow-lint` | actionlint on the caller's workflows, optional shellcheck, and a zizmor security audit | `zizmor` and `permissions` (`report`, `blocking`, `off`), `shellcheck`, `extra-files`, `runs-on`, `workflows-ref` |
 | `check-public-runners` | In a public repository, fails when a pull-request job resolves to a self-hosted runner | `runs-on`, `workflows-ref` |
 | `docker-cleanup-gate` | Fails when Docker cleanup in a workflow is not scoped to its own run | `runs-on` |
 | `verify-ai-corpus-impact` | On a pull request touching the configured paths, requires exactly one label: `ai-corpus: tracked` (linked to an issue or pull request in the corpus repository) or `ai-corpus: none` (with a `Corpus impact: none - <reason>` comment). Drafts and Dependabot are skipped. Call it from `pull_request` events only | `paths` (required), `exclude-paths`, `corpus-repository`, `runs-on` |
@@ -61,6 +61,6 @@ The work-record gate rejects, anywhere in tracked files: anything in the `.ai-wo
 ## Rules for callers
 
 - Pin by the ref the repository's other callers use, and never a pull request head ref. Where a block takes a tool version (`cli-version`, the CLI `version`), give an exact version so a tool release cannot change every repository at once.
-- Grant the caller job at least the permissions the called jobs declare; a reusable workflow cannot raise them. `affected-tests` needs `contents: write` (it commits the maps) and `packages: read`; `update-packages` with the workflow token needs `contents: write`, plus `pull-requests: write` in `pull-request` mode.
+- Grant the caller job at least the permissions the called jobs declare; a reusable workflow cannot raise them. `affected-tests` needs `contents: write` (it commits the maps) and `packages: read`; `update-packages` with the workflow token needs `contents: write` and `publication-mode: direct`; the default `pull-request` mode refuses it and needs the automation App or a `PAT_WORKFLOWS` PAT.
 - Do not re-implement a shared block locally to change one detail; add an input upstream.
 - A gate that reads workflows belongs on every change to `.github/workflows/**`.

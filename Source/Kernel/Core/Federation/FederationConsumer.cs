@@ -97,6 +97,9 @@ public sealed class FederationConsumer(
     }
 
     /// <inheritdoc/>
+    public Task<FederationDialStatus> GetDialStatus() => Task.FromResult(status.GetDial());
+
+    /// <inheritdoc/>
     public Task Stop()
     {
         _active = false;
@@ -123,7 +126,7 @@ public sealed class FederationConsumer(
                 return;
             }
 
-            _timer?.Change(delay.Value, Timeout.InfiniteTimeSpan);
+            _timer?.Change(delay.Value <= TimeSpan.Zero ? TimeSpan.Zero : delay.Value, Timeout.InfiniteTimeSpan);
         }
         catch (OperationCanceledException)
         {

@@ -18,15 +18,15 @@ public class and_a_child_has_nested_children : Specification
 
     void Establish()
     {
-        var grandchild = Substitute.For<IProjection>();
+        var grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored();
         grandchild.ChildrenPropertyPath.Returns(new PropertyPath("Members.Roles"));
         grandchild.ChildProjections.Returns([]);
 
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.ChildrenPropertyPath.Returns(new PropertyPath("Members"));
         child.ChildProjections.Returns([grandchild]);
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.ChildrenPropertyPath.Returns(PropertyPath.Root);
         _projection.ChildProjections.Returns([child]);
     }

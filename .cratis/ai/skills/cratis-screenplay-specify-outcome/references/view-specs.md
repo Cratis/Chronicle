@@ -28,7 +28,9 @@ specification SeatsLeftAfterTwoBookings
     available = 10
 ```
 
-To assert what a caller gets back, keep the `given` events and add `when query` with `then result` (the query's arguments are the lines under `when query`). Use `when append` only when the point is one particular event on top of the history, as below. A specification has at most one `when`, so a sequence of events belongs in `given`.
+To assert what a caller gets back, keep the `given` events and add `when query` with `then result` (the query's arguments are the lines under `when query`). Every expected row states the read model's key property, even when the point is another value (`PLAY0351`). Use `when append` only when the point is one particular event on top of the history, as below. A specification has at most one `when`, so a sequence of events belongs in `given`.
+
+For a projection text template, give `firstName = "Ada"` and `lastName = "Lovelace"` on the event and assert `fullName = "Ada Lovelace"` under `then readmodel`. To prove `set once`, follow the first fact with another for the same row that supplies different text, and assert that the first value remains.
 
 ## Caller-sourced query keys
 
@@ -54,6 +56,6 @@ specification ReadingMyOwnProfile
 
 ## Identity details
 
-A `given caller` `claim` feeds a claim-sourced `identity` detail (`$identity.<detail>` in an event mapping, ESM v81). A missing claim leaves an optional event property absent and rejects a required one. The reference evaluator does not read code or `file` details. A detail never decides access, so specify access with a policy and caller claims.
+A `given caller` `claim` feeds a claim-sourced `identity` detail (`$identity.<detail>` in an event mapping, ESM v81). A missing claim leaves an optional event property absent and rejects a required one. The reference evaluator never runs code or `file` details; such a mapping is unsupported unless a .NET host supplies the trusted resolved value on `SemanticExecutionRequest.IdentityDetails` (never filled from command input). A detail never decides access, so specify access with a policy and caller claims.
 
 `given identity` sets the audit values that `$identity.id|name|userName` and `$context.causedBy.*` mappings read; it is not a caller. See [audit identity](audit-identity.md).

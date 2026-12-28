@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -18,17 +19,17 @@ public class a_great_grandchild_future : a_resolve_futures_step
 
     void Establish()
     {
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.Parent.Returns(_projection);
         child.ChildrenPropertyPath.Returns(new PropertyPath("[children]"));
         child.IdentifiedByProperty.Returns(new PropertyPath("childId"));
 
-        var grandchild = Substitute.For<IProjection>();
+        var grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored();
         grandchild.Parent.Returns(child);
         grandchild.ChildrenPropertyPath.Returns(new PropertyPath("[children].[grandchildren]"));
         grandchild.IdentifiedByProperty.Returns(new PropertyPath("grandchildId"));
 
-        var greatGrandchild = Substitute.For<IProjection>();
+        var greatGrandchild = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("itemId");
         greatGrandchild.Parent.Returns(grandchild);
         greatGrandchild.Path.Returns(new ProjectionPath("children.grandchildren.items"));
         greatGrandchild.ChildrenPropertyPath.Returns(new PropertyPath("[children].[grandchildren].[items]"));
@@ -48,8 +49,9 @@ public class a_great_grandchild_future : a_resolve_futures_step
             new PropertyPath("itemId"),
             new PropertyPath("grandchildId"),
             new Key("grandchild-2", ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow);
-        _projectionFutures.GetFutures().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log };
+        _projectionFutures.GetFuturesWithReferences().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
         _projectionFutures.ResolveFuture(_future.Id).Returns(_ =>
         {
             _resolved = true;

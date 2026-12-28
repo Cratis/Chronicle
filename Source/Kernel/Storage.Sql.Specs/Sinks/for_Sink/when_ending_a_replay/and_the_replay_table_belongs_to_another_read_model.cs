@@ -20,9 +20,9 @@ public abstract class and_the_replay_table_belongs_to_another_read_model<THarnes
         _revertExists = await TableExists(context.RevertContainerName);
     }
 
-    [Fact] void should_refuse_the_promotion() => _error.ShouldBeOfExactType<ReplayTableBelongsToAnotherReadModel>();
-    [Fact] void should_keep_the_other_read_models_table() => _victim.ShouldEqual(7);
-    [Fact] void should_keep_the_primary() => _primary.ShouldEqual(1);
-    [Fact] void should_not_create_the_revert_table() => _revertExists.ShouldBeFalse();
-    [Fact] void should_read_the_registered_read_models_once() => _registeredReads.ShouldEqual(1);
+    [Fact] public void should_refuse_the_promotion() => _error.ShouldBeOfExactType<ReplayTableBelongsToAnotherReadModel>();
+    [Fact] public void should_keep_the_other_read_models_table() => _victim.ShouldEqual(7);
+    [Fact] public void should_keep_the_primary() => _primary.ShouldEqual(1);
+    [Fact] public void should_not_create_the_revert_table() => _revertExists.ShouldBeFalse();
+    [Fact] public void should_read_the_registered_read_models_once() => _registeredReads.ShouldEqual(1);
 }

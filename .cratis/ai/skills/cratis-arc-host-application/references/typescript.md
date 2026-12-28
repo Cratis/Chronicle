@@ -171,7 +171,7 @@ export class StaffDetailsProvider implements IdentityDetailsProvider {
 }
 ```
 
-The provider is constructed per request with no constructor arguments; resolve collaborators with `currentServices().resolve(...)` inside `provide`. An anonymous caller never reaches it. Returning `undefined` denies entry (403). The `.cratis-identity` presentation cookie is capped at 4096 bytes and gains `Secure` only with a trusted secure transport context.
+The provider is constructed per request with no constructor arguments; resolve collaborators with `currentServices().resolve(...)` inside `provide`. An anonymous caller never reaches it. Returning `undefined` denies entry (403). Return `new IdentityDetailsWithRoles(details, ['Reports.Viewer'])` (from `@cratis/arc.core`) to add display roles to `/.cratis/me` and its cookie; they never authorize a command or query. The `.cratis-identity` presentation cookie is capped at 4096 bytes and gains `Secure` only with a trusted secure transport context.
 
 `/.cratis/users` and `/.cratis/tenants` return `[]` until `development: true` is set and `developmentUsers` / `developmentTenants` provider functions are supplied. Users are `{ microsoftIdentity: { identityProvider, userId, userDetails, userRoles, claims: [{ typ, val }] }, details? }`; tenants are `{ id, name }`. They are fixtures: listing a user or tenant authenticates and authorizes nothing.
 

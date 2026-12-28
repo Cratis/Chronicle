@@ -55,7 +55,7 @@ public class and_child_object_has_item_level_metadata : Specification
         _compliance = new(manager, new ExpandoObjectConverter(new TypeFormats()));
         var comparer = new ObjectComparer();
         _step = new(_compliance, comparer, "test-store", "test-namespace");
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.TargetReadModelSchema.Returns(_schema);
         var @event = new AppendedEvent(
             EventContext.From("test-store", "test-namespace", EventType.Unknown, EventSourceType.Default, "owner", EventStreamType.All, EventStreamId.Default, EventSequenceNumber.First, CorrelationId.NotSet),

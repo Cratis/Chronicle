@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks.for_SqlCompositeKeyLookup.when_deci
 
 public class and_the_legacy_row_has_a_foreign_stamp : Specification
 {
-    (CompositeKeyLookupOutcome Outcome, string? IdToLoad) _result;
+    (CompositeKeyLookupOutcome Outcome, string? IdToLoad, bool ByStamp) _result;
     void Because() => _result = SqlCompositeKeyLookup.Decide([new() { Id = "legacy", Stamp = "~k1:foreign" }], "~k1:requested", "legacy", false);
     [Fact] void should_report_a_collision() => _result.Outcome.ShouldEqual(CompositeKeyLookupOutcome.KeyCollision);
     [Fact] void should_not_load_a_row() => _result.IdToLoad.ShouldBeNull();

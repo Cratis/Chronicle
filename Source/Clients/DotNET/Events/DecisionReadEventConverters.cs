@@ -21,8 +21,9 @@ internal static class DecisionReadEventConverters
     {
         var context = input.Context.ToClient(store.Name, store.Namespace);
 
-        // Storage that revises in place keeps no revision list, only the marker of the revised generation.
-        if ((input.RevisedGeneration is { } revised && revised != declared.Generation.Value) ||
+        // Withheld history cannot establish compatibility. An in-place revision may have only a generation marker.
+        if (input.HistoryWithheld ||
+            (input.RevisedGeneration is { } revised && revised != declared.Generation.Value) ||
             input.Revisions.Any(revision => revision.Generation != declared.Generation.Value))
         {
             throw new DecisionReadRefused(DecisionReadRefusalReason.ReducerGeneration, model);

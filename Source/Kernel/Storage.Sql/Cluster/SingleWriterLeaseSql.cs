@@ -85,7 +85,10 @@ internal sealed class SingleWriterLeaseSql
         var helper = context.GetService<ISqlGenerationHelper>();
         string C(string name) => helper.DelimitIdentifier(name);
         var (now, _) = Clock(context);
-        var sql = $"UPDATE {table} SET {C("ExpiresAt")} = {now} WHERE {C("Name")} = {{0}} AND {C("Owner")} = {{1}}";
+
+        // SQL Server rounds to the column's milliseconds, which can put the expiry ahead of the clock and refuse the successor.
+        var expired = context.Database.IsSqlServer() ? $"DATEADD(millisecond, -1, {now})" : now;
+        var sql = $"UPDATE {table} SET {C("ExpiresAt")} = {expired} WHERE {C("Name")} = {{0}} AND {C("Owner")} = {{1}}";
         await context.Database.ExecuteSqlAsync(FormattableStringFactory.Create(sql, "kernel", owner), cancellationToken);
     }
 

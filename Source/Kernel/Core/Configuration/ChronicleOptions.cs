@@ -3,6 +3,7 @@
 
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Configuration;
@@ -324,6 +325,7 @@ public class ChronicleOptions : IValidatableObject
             ValidateTelemetry,
             () => StorageValidation.Validate(Storage),
             ValidateFederation,
+            ValidateFederationDial,
             ValidateReadModels,
             ValidatePatternDetection,
             ValidateSingleWriterLeaseAndAlerts,
@@ -433,6 +435,16 @@ public class ChronicleOptions : IValidatableObject
         }
     }
 
+    IEnumerable<ValidationResult> ValidateFederationDial()
+    {
+        if (Federation.Dial.Enabled && string.Equals(Federation.Dial.EventStore, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            yield return new ValidationResult(
+                "Federation:Dial:EventStore cannot be the System event store when dialing is enabled.",
+                [$"{nameof(Federation)}.{nameof(Federation.Dial)}.{nameof(Federation.Dial.EventStore)}"]);
+        }
+    }
+
     IEnumerable<ValidationResult> ValidateReadModels()
     {
         if (ReadModels.MaxBatchSize <= 0)
@@ -440,6 +452,41 @@ public class ChronicleOptions : IValidatableObject
             yield return new ValidationResult(
                 "ReadModels.MaxBatchSize must be greater than zero.",
                 [$"{nameof(ReadModels)}.{nameof(ReadModels.MaxBatchSize)}"]);
+        }
+
+        if (ReadModels.MaxSnapshotsPerPage <= 0)
+        {
+            yield return new ValidationResult(
+                "ReadModels.MaxSnapshotsPerPage must be greater than zero.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.MaxSnapshotsPerPage)}"]);
+        }
+
+        if (ReadModels.Futures.ReadmitBatchSize <= 0)
+        {
+            yield return new ValidationResult(
+                "ReadModels.Futures.ReadmitBatchSize must be greater than zero.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.ReadmitBatchSize)}"]);
+        }
+
+        if (ReadModels.Futures.PendingCap < 0)
+        {
+            yield return new ValidationResult(
+                "ReadModels.Futures.PendingCap must be non-negative.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.PendingCap)}"]);
+        }
+
+        if (ReadModels.Futures.ParkAge < TimeSpan.Zero)
+        {
+            yield return new ValidationResult(
+                "ReadModels.Futures.ParkAge must be non-negative.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.ParkAge)}"]);
+        }
+
+        if (ReadModels.Futures.ReprobeInterval <= TimeSpan.Zero || ReadModels.Futures.ReprobeInterval > TimeSpan.FromDays(1))
+        {
+            yield return new ValidationResult(
+                "ReadModels.Futures.ReprobeInterval must be greater than zero and at most one day.",
+                [$"{nameof(ReadModels)}.{nameof(ReadModels.Futures)}.{nameof(ReadModels.Futures.ReprobeInterval)}"]);
         }
     }
 

@@ -63,17 +63,21 @@ Before registering a new generation, upgrade every kernel silo. A silo is a node
 
 Registering a new generation starts one background job for that event type per namespace of the event store. Each job scans every event sequence in its namespace. Registration does not mean historical events already have the new representation. Namespaces created later need no backfill because events appended after registration already carry every registered generation.
 
-If another generation of the same event type is registered while a job is outstanding in a namespace, no second job starts there. The job scans the events again for the new generation when its current pass ends. A stopped job does so when it is resumed.
+If another generation of the same event type is registered while an outstanding job in the namespace still has an open scan, that job scans again for the new generation rather than starting a second job. A stopped job with an open scan does so when resumed. If no open scan is found, a new job starts even if another job is still outstanding. Overlapping runs only add missing generations.
 
 When an event has revision content and a revised generation, the job derives missing generations from that revision. Otherwise it uses the appended generation's stored content. If the appended generation is unknown or its content is missing, the job falls back to the highest stored generation and records a derived source. An unknown appended generation stays unknown; missing content for a known appended generation produces a warning.
 
-Each addition records its source generation and the content-addressed version of the migration definitions used to produce it. The job writes content, hash and provenance together only if the stored event still matches the state it read. A concurrent revision, redaction or generation addition causes it to re-read and retry once. A second conflict is logged and skipped without failing the step.
+Each addition records its source generation and the content-addressed version of the migration definitions used to produce it. The job writes content, hash and provenance together only if the stored event still matches the state it read. A concurrent revision, redaction or generation addition causes it to re-read and retry once. A second conflict is recorded. If any events still have unresolved conflicts when the scan finishes, the step fails.
 
 ### Re-run a backfill after skipped events
 
-When a run skipped events, it logs one warning at the end with the number skipped. The warning is logged only when the scan completes; a failed or cancelled scan logs no summary. The warning does not say which events were skipped. To add the missing generations, run the `RerunEventTypeGenerationBackfill` command on the EventTypes service with the event store, namespace and event type id. Only administrators can run it, and it refuses the System event store.
+If a migration throws for one event, the backfill skips that event and continues with later events and sequences. A run with skipped events or unresolved write conflicts ends as `CompletedWithFailures`. For each kind of failure, the step error gives the total and lists the first 100 affected events by event sequence and sequence number.
 
-The command re-scans every event of that type in every event sequence of the given namespace and adds only missing generations, so it is safe to repeat. It is refused while a backfill for the same event type is outstanding in that namespace. It returns a job id that you can follow in Workbench Jobs or `cratis chronicle jobs`, and stop or resume there.
+If storage or the key store is unavailable, or the failure cannot be tied to one event, the scan stops without reporting any skips. If events can still be read but storage refuses 100 writes in a row, for example because the disk is full, the scan also stops, and the step error says that the storage refused the writes. Events whose migration throws do not count towards that limit. If the scan finishes, the events whose writes were refused are reported as skipped. Generations added before the scan stopped remain in place. A failed job does not restart automatically.
+
+Fix the cause, then run `RerunEventTypeGenerationBackfill` on the EventTypes service with the event store, namespace and event type id. Only administrators can run it, and it refuses the System event store.
+
+The command re-scans every event of that type in every event sequence of the given namespace and adds only missing generations. It retries previously skipped events without rewriting generations already stored. It is refused while a backfill for the same event type is outstanding in that namespace. It returns a job id that you can follow in Workbench Jobs or `cratis chronicle jobs`, and stop or resume there.
 
 The example targets a local development kernel with a self-signed certificate. For a deployed kernel, use its trusted TLS endpoint and omit `-insecure`. Supply the access token through your approved credential mechanism as `CHRONICLE_ACCESS_TOKEN`.
 

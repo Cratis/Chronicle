@@ -6,6 +6,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Patches;
@@ -57,6 +58,7 @@ public class a_record_subjects_on_unique_constraint_claims_patch : Specification
         _eventSequences.GetEventSequences().Returns(Task.FromResult<IEnumerable<EventSequenceId>>([EventSequenceId.Log]));
 
         _grainFactory.GetGrain<IJobsManager>(0, new JobsManagerKey(_eventStore, _namespace)).Returns(_jobsManager);
+        _grainFactory.ForwardReindexAdmissionTo(_jobsManager);
 
         _patch = new RecordSubjectsOnUniqueConstraintClaims(_storage, _grainFactory, Substitute.For<ILogger<RecordSubjectsOnUniqueConstraintClaims>>());
     }

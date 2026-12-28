@@ -47,7 +47,7 @@ public class FakeStatus : IFederationStatus
     public FederationBindingStatus GetBinding(string bindingId) =>
         _bindings.TryGetValue(bindingId, out var status) ? status : FederationBindingStatus.Unknown;
 
-    public void RecordDialExchange()
+    public void RecordDialExchange(FederationDialDirection direction)
     {
     }
 
@@ -65,7 +65,7 @@ public class FakeStatus : IFederationStatus
 
     public int DialDenials { get; private set; }
 
-    public void RecordDialDenied() => DialDenials++;
+    public void RecordDialDenied(FederationDialDirection direction) => DialDenials++;
 
     public FederationDialStatus GetDial() => FederationDialStatus.None;
 }

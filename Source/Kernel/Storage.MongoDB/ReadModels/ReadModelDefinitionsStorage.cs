@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.ReadModels;
-using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Projections;
@@ -22,7 +21,10 @@ public class ReadModelDefinitionsStorage(
     public async Task<IEnumerable<ReadModelDefinition>> GetAll()
     {
         var filter = Builders<ReadModel>.Filter.Empty;
-        var readModels = await Collection.Find(filter).ToListAsync();
+
+        // Retention decides from these definitions whether a collection can be dropped, so they are never read from a
+        // secondary that lags behind.
+        var readModels = await Collection.WithReadPreference(ReadPreference.Primary).Find(filter).ToListAsync();
         var readModelDefinitions = new List<ReadModelDefinition>();
         foreach (var readModel in readModels)
         {
@@ -66,7 +68,7 @@ public class ReadModelDefinitionsStorage(
             definition.ObserverType,
             definition.ObserverIdentifier,
             definition.Sink,
-            definition.Schemas.ToDictionary(_ => _.Key.ToString(), _ => BsonDocument.Parse(_.Value.ToJson())),
+            definition.Schemas.ToDictionary(_ => _.Key.ToString(), _ => _.Value.ToSchemaDocument()),
             definition.Indexes.Select(index => index.Properties[0].Path.Path).ToArray())
         {
             IndexDefinitions = ReadModelIndexesBson.Serialize(definition.Indexes)
@@ -80,7 +82,7 @@ public class ReadModelDefinitionsStorage(
         foreach (var (key, schema) in readModel.Schemas)
         {
             var generation = (ReadModelGeneration)key;
-            schemas[generation] = await JsonSchema.FromJsonAsync(schema.ToJson());
+            schemas[generation] = await JsonSchema.FromJsonAsync(schema.ToSchemaJson());
         }
         return new(
             readModel.Id,

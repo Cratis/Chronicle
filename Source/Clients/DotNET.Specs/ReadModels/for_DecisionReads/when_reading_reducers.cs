@@ -183,6 +183,15 @@ public class when_reading_reducers : given.a_decision_reader
     }
 
     [Fact]
+    public async Task should_refuse_withheld_history_even_when_the_current_generation_matches()
+    {
+        _events[0] = Event(1, 3, 1);
+        _events[0].HistoryWithheld = true;
+        var error = await Record.ExceptionAsync(() => _reader.GetDetached<Counter>("source"));
+        ((DecisionReadRefused)error).Reason.ShouldEqual(DecisionReadRefusalReason.ReducerGeneration);
+    }
+
+    [Fact]
     public async Task should_use_in_place_revised_content_of_the_declared_generation()
     {
         _events[0] = Event(1, 999, 2);

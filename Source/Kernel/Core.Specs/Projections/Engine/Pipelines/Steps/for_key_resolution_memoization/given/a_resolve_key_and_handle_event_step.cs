@@ -59,7 +59,7 @@ public class a_resolve_key_and_handle_event_step : Specification
             ProjectionOperationType.None,
             NeedsInitialState: false);
 
-        _child = Substitute.For<IProjection>();
+        _child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _child.Path.Returns(new ProjectionPath("Items"));
         _child.Identifier.Returns(new ProjectionId("items-child"));
         _child.ChildrenPropertyPath.Returns(new PropertyPath("Items"));
@@ -67,7 +67,7 @@ public class a_resolve_key_and_handle_event_step : Specification
         _child.Accepts(_eventType).Returns(false);
         _child.GetOperationTypeFor(_eventType).Returns(ProjectionOperationType.None);
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("root-projection"));
         _projection.Path.Returns(new ProjectionPath("Root"));
         _projection.ChildrenPropertyPath.Returns(PropertyPath.Root);

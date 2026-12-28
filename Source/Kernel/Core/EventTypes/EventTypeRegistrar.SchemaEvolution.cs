@@ -15,10 +15,10 @@ public sealed partial class EventTypeRegistrar
         enabled && incoming.Owner == Contracts.Events.EventTypeOwner.Client &&
         stored?.Owner == Concepts.Events.EventTypeOwner.Client;
 
-    static async Task<string> ClassifyRegistration(EventTypeRegistration incoming, EventTypeDefinition? stored)
+    static async Task<string> ClassifyRegistration(EventTypeRegistration incoming, EventTypeDefinition? stored, bool allowEvolution)
     {
         var classification = SchemaEvolutionKind.Identical;
-        foreach (var generation in await ParseGenerations(incoming))
+        foreach (var generation in await ParseGenerations(incoming, stored, allowEvolution))
         {
             var existing = stored?.Generations.FirstOrDefault(_ => _.Generation == generation.Generation);
             if (existing is not null)
@@ -30,9 +30,9 @@ public sealed partial class EventTypeRegistrar
         return classification.ToString();
     }
 
-    static async Task<EventTypeCheckResult> FlagAddedProtection(EventTypeCheckResult result, EventTypeRegistration incoming, EventTypeDefinition? stored)
+    static async Task<EventTypeCheckResult> FlagAddedProtection(EventTypeCheckResult result, EventTypeRegistration incoming, EventTypeDefinition? stored, bool allowEvolution)
     {
-        foreach (var generation in await ParseGenerations(incoming))
+        foreach (var generation in await ParseGenerations(incoming, stored, allowEvolution))
         {
             var existing = stored?.Generations.FirstOrDefault(_ => _.Generation == generation.Generation);
             var path = existing?.Schema.AddedProtectionMetadataPaths(generation.Schema).FirstOrDefault();
@@ -97,8 +97,7 @@ public sealed partial class EventTypeRegistrar
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var classification = SchemaEvolution.Classify(expected, schemas.Incoming.Schema);
-            if (classification is SchemaEvolutionKind.Subset ||
-                JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(expected.ToJson(), schemas.Incoming.Schema.ToJson()))
+            if (classification is SchemaEvolutionKind.Subset or SchemaEvolutionKind.Identical)
             {
                 return;
             }
@@ -109,6 +108,17 @@ public sealed partial class EventTypeRegistrar
             }
 
             var replacement = expected.MorePrecise(schemas.Incoming.Schema);
+            if (classification == SchemaEvolutionKind.Additive)
+            {
+                replacement = SchemaEvolution.KeepAdditionsOptional(expected, replacement);
+            }
+
+            JsonSchemaAnnotations.RemoveJsonRequiredComments(replacement);
+            if (JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(expected.ToJson(), replacement.ToJson()))
+            {
+                return;
+            }
+
             if (await storage.TryReplaceSchema(id, schemas.Incoming.Generation, expected, replacement))
             {
                 await onEvolution(new(id, schemas.Incoming.Generation, expected.ToJson(), replacement.ToJson(), classification.ToString()));

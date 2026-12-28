@@ -77,7 +77,7 @@ public class PageSink : ISink, ISinkPagePrefetch
     public SinkTypeId TypeId => WellKnownSinkTypes.InMemory;
 
     /// <inheritdoc/>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(true);
 
     /// <inheritdoc/>
     public Task PrefetchPage(IEnumerable<Key> keys)

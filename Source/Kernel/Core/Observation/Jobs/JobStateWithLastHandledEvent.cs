@@ -7,6 +7,7 @@ using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs;
 
@@ -41,6 +42,27 @@ public class JobStateWithLastHandledEvent : JobState
     public bool HandledAllEvents { get; set; }
 
     /// <summary>
+    /// Gets or sets the partition replay step's proof that every delivery was acknowledged without resuming from a checkpoint.
+    /// </summary>
+    public bool AllReadEventsAcknowledged { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the partition replay step replaced the stored read model with a rebuilt one.
+    /// </summary>
+    public bool ReadModelReplaced { get; set; }
+
+    /// <summary>
+    /// Gets or sets the event types read by the partition replay step.
+    /// </summary>
+    public IEnumerable<EventType> EventTypesRead { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the observer filters the partition replay step applied. They are empty when it applied none; null means
+    /// it was not recorded, which proves nothing.
+    /// </summary>
+    public ObserverDurableSubscriptionFilters? FiltersApplied { get; set; }
+
+    /// <summary>
     /// Gets or sets the per-partition replay steps and their successfully handled watermarks.
     /// </summary>
     public IList<ReplayPartitionStep> ReplayPartitionSteps { get; set; } = [];
@@ -68,6 +90,11 @@ public class JobStateWithLastHandledEvent : JobState
     /// conclude work was done when the step never reached a subscriber.
     /// </remarks>
     public bool SucceededWithoutHandlingAnyEvents => HandledAllEvents && !LastHandledEventSequenceNumber.IsActualValue;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a projection partition replay cleared its sink ledger before dispatch.
+    /// </summary>
+    public bool ReplayPartitionLedgerCleared { get; set; }
 
     /// <summary>
     /// The <see cref="ObserverKey"/>.

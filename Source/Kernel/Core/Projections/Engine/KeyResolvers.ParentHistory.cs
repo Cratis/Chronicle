@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Monads;
 
 namespace Cratis.Chronicle.Projections.Engine;
@@ -70,10 +69,7 @@ public partial class KeyResolvers
         {
             return Option<AppendedEvent>.None();
         }
-        if (projection.GenerationDelivery == EventGenerationDelivery.Pinned)
-        {
-            candidate = await projection.ReleaseEvent(eventType, candidate);
-        }
+        candidate = await projection.ReleaseEvent(eventType, candidate);
         candidate = projection.ForProjection(candidate);
         var result = await projection.GetKeyResolverFor(eventType)(storage, sink, candidate);
         if (result is ResolvedKey)

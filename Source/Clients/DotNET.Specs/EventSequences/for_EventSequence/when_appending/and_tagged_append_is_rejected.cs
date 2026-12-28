@@ -22,8 +22,9 @@ public class and_tagged_append_is_rejected : given.a_named_tag_append
             }));
     }
 
-    Task Because() => _eventSequence.AppendWithNamedTags(_sourceId, "event", [new("name", "value")]);
+    Task Because() => _eventSequence.AppendWithNamedTags(_sourceId, "event", [new("name", "value")], tags: ["plain", "plain"]);
 
+    [Fact] void should_notify_with_submitted_string_tags_only() => _notification.SubmittedTags.ToArray().ShouldEqual(["plain", "plain"]);
     [Fact] void should_notify_with_effective_named_tags() => _notification.Event.Context.NamedTags.Single().Value.ShouldEqual("value");
     [Fact] void should_notify_with_the_rejection_result() => _notification.Result.Errors.ShouldNotBeEmpty();
 }

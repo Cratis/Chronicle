@@ -514,8 +514,9 @@ EOF
                 printf -- '--- last %s lines ---\n' "$max_lines"
                 tail -n "$max_lines" "$log" 2>/dev/null || true
                 printf -- '--- end ---\n\n'
-                printf 'Fix the failure and re-run the gate. Never change code merely to make a gate pass,\n'
-                printf 'and never suppress warnings. Full log: %s\n' "$log"
+                printf 'Fix a failure this change caused and re-run the gate. Report a failure that was already\n'
+                printf 'failing before it as unrelated; never widen scope to fix it. Never change code merely to\n'
+                printf 'make a gate pass, and never suppress warnings. Full log: %s\n' "$log"
             } >&2
             [ "$fail_fast" = "true" ] && exit 2
             failed=1

@@ -46,7 +46,7 @@ public class an_assignment_created_by_a_root_mapping : Specification
         WithheldEvent = CreateEvent(3, WithheldEventType, AssignmentKey);
         EndedEvent = CreateEvent(4, EndedEventType, AssignmentKey);
 
-        var rootProjection = Substitute.For<IProjection>();
+        var rootProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         rootProjection.HasParent.Returns(false);
         rootProjection.ChildrenPropertyPath.Returns(PropertyPath.NotSet);
         rootProjection.Path.Returns((ProjectionPath)"root");
@@ -55,7 +55,7 @@ public class an_assignment_created_by_a_root_mapping : Specification
         var rootResolver = keyResolvers.FromEventValueProvider(EventValueProviders.EventContent("projectAssetId"));
         rootProjection.GetKeyResolverFor(AssignedEventType).Returns(rootResolver);
 
-        var assignmentProjection = Substitute.For<IProjection>();
+        var assignmentProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         assignmentProjection.HasParent.Returns(true);
         assignmentProjection.Parent.Returns(rootProjection);
         assignmentProjection.ChildrenPropertyPath.Returns((PropertyPath)"assignments");

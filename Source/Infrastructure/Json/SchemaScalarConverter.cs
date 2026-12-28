@@ -2,8 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
+using Cratis.Json;
 using Cratis.Types;
 
 namespace Cratis.Chronicle.Json;
@@ -18,8 +20,9 @@ static class SchemaScalarConverter
     /// </summary>
     /// <param name="value">The value to convert.</param>
     /// <param name="schemaProperty">The <see cref="JsonSchema"/> of the value.</param>
+    /// <param name="enumerationsAsValues">Whether an integer enumeration is written as the integer instead of the name of its member.</param>
     /// <returns>The <see cref="JsonNode"/>, or null when the value is null or does not match what the schema declares.</returns>
-    public static JsonNode? ToJsonNode(object? value, JsonSchema schemaProperty)
+    public static JsonNode? ToJsonNode(object? value, JsonSchema schemaProperty, bool enumerationsAsValues = false)
     {
         if (value is null)
         {
@@ -31,7 +34,7 @@ static class SchemaScalarConverter
         {
             JsonObjectType.String => JsonValue.Create<string>(value is string actualString ? actualString : value.ToString()!),
             JsonObjectType.Boolean => JsonValue.Create<bool>(value is bool actualBool ? actualBool : bool.Parse(value.ToString()!)),
-            JsonObjectType.Integer => IntegerToJsonNode(value, schema),
+            JsonObjectType.Integer => IntegerToJsonNode(value, schema, enumerationsAsValues),
             JsonObjectType.Number => NumberToJsonNode(value),
 
             // A default-only property ({"default": null}) describes no type, so keep the value as it is.
@@ -69,9 +72,69 @@ static class SchemaScalarConverter
         };
     }
 
-    static JsonValue? IntegerToJsonNode(object value, JsonSchema schema)
+    /// <summary>
+    /// Converts a JSON scalar using the CLR type for its declared format.
+    /// </summary>
+    /// <param name="value">The JSON scalar to convert.</param>
+    /// <param name="targetType">The CLR type for the format.</param>
+    /// <returns>The corresponding formatted value.</returns>
+    public static object? FromFormattedJsonValue(JsonValue value, Type targetType)
     {
-        var enumeration = ConverterSchemas.EnumerationOf(schema);
+        if ((Nullable.GetUnderlyingType(targetType) ?? targetType) == typeof(decimal) &&
+            DecimalValues.TryFromLiteral(value, out var decimalValue))
+        {
+            return decimalValue;
+        }
+
+        var converted = value.ToTargetTypeValue(targetType);
+        return converted is DateTime dateTime && value.TryGetValue<string>(out var text)
+            ? DateTimeValues.FromText(dateTime, text)
+            : converted;
+    }
+
+    /// <summary>
+    /// Reads a released date or time that is held as text, in the form <see cref="ExpandoObjectConverter"/> writes it.
+    /// </summary>
+    /// <param name="text">The released text.</param>
+    /// <param name="targetType">The CLR type for the format.</param>
+    /// <returns>The value, or null when the text is something else or would lose a part of its value.</returns>
+    /// <remarks>A date is written at noon and a time on the first day, both without an offset.</remarks>
+    public static object? FromReleasedDateText(string text, Type targetType)
+    {
+        var element = JsonSerializer.SerializeToElement(text);
+        if (!element.TryGetDateTime(out var dateTime))
+        {
+            return null;
+        }
+
+        var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (type == typeof(DateTime))
+        {
+            return DateTimeValues.FromText(dateTime, text);
+        }
+
+        if (type == typeof(DateTimeOffset))
+        {
+            return element.TryGetDateTimeOffset(out var dateTimeOffset) ? dateTimeOffset : null;
+        }
+
+        if (dateTime.Kind != DateTimeKind.Unspecified)
+        {
+            return null;
+        }
+
+        var (date, time) = (DateOnly.FromDateTime(dateTime), TimeOnly.FromDateTime(dateTime));
+        if (type == typeof(DateOnly) && time == JsonValueExtensions.Noon)
+        {
+            return date;
+        }
+
+        return type == typeof(TimeOnly) && date == DateOnly.MinValue ? time : null;
+    }
+
+    static JsonValue? IntegerToJsonNode(object value, JsonSchema schema, bool enumerationsAsValues)
+    {
+        var enumeration = enumerationsAsValues ? null : ConverterSchemas.EnumerationOf(schema);
         if (enumeration is null)
         {
             return JsonValue.Create<int>(value is int actualInt ? actualInt : int.Parse(value.ToString()!));

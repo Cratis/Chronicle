@@ -13,7 +13,7 @@ public class and_the_initial_fetch_fails : given.a_resolve_futures_step
     void Establish()
     {
         _fetchFailure = new InvalidOperationException();
-        _projectionFutures.GetFutures().Returns(Task.FromException<IEnumerable<ProjectionFuture>>(_fetchFailure));
+        _projectionFutures.GetFuturesWithReferences().Returns(Task.FromException<IEnumerable<ProjectionFuture>>(_fetchFailure));
     }
 
     async Task Because() => _exception = await Catch.Exception(async () => await _step.Perform(_projection, _context));

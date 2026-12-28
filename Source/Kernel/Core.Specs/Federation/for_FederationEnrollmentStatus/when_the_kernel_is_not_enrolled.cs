@@ -10,7 +10,7 @@ public class when_the_kernel_is_not_enrolled : given.an_enrolled_kernel_with_a_d
     async Task Because()
     {
         _registry.GetInstalledIdentity().Returns(Task.FromResult<FederationIdentityInstalled?>(null));
-        _dial.RecordDialExchange();
+        _dial.RecordDialExchange(FederationDialDirection.Pull);
         _result = await Read();
     }
 

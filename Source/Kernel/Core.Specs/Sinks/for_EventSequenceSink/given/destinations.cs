@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Sinks.for_EventSequenceSink.given;
 public class destinations
 {
     readonly Dictionary<string, List<AppendedEvent>> _events = [];
-    readonly Dictionary<string, Dictionary<string, (string Fingerprint, EventSequenceNumber Number)>> _publications = [];
+    readonly Dictionary<string, Dictionary<string, StoredEventPublication>> _publications = [];
     readonly ExpandoObjectConverter _converter = new(new TypeFormats());
     readonly JsonSchema _schema;
 
@@ -71,6 +71,10 @@ public class destinations
 
     public bool Fail { get; set; }
 
+    public bool LoseNextAcknowledgement { get; set; }
+
+    public bool PublicationLookupUnavailable { get; set; }
+
     static string Key(EventStoreName store, EventStoreNamespaceName ns, EventSequenceId sequence) => $"{sequence}+{store}+{ns}";
 
     IEventSequence SequenceFor(string grainKey)
@@ -92,7 +96,7 @@ public class destinations
                 if (ids.TryGetValue(id, out var found))
                 {
                     if (found.Fingerprint != fingerprint) throw new EventPublicationConflict();
-                    return Task.FromResult(AppendResult.Success(correlation, found.Number));
+                    return Task.FromResult(AppendResult.Success(correlation, found.SequenceNumber));
                 }
 
                 var list = _events.TryGetValue(key, out var existing) ? existing : _events[key] = [];
@@ -103,7 +107,13 @@ public class destinations
                     CausedBy = call.Arg<Identity>()
                 };
                 list.Add(new AppendedEvent(context, _converter.ToExpandoObject(@event.Content, _schema)));
-                ids[id] = (fingerprint, number);
+                ids[id] = new StoredEventPublication(number, fingerprint);
+                if (LoseNextAcknowledgement)
+                {
+                    LoseNextAcknowledgement = false;
+                    throw new TimeoutException();
+                }
+
                 return Task.FromResult(AppendResult.Success(correlation, number));
             });
         return sequence;
@@ -111,7 +121,26 @@ public class destinations
 
     IEventSequenceStorage StorageFor(string key)
     {
-        var storage = Substitute.For<IEventSequenceStorage>();
+        var storage = PublicationLookupUnavailable
+            ? Substitute.For<IEventSequenceStorage>()
+            : Substitute.For<IEventSequenceStorage, IEventPublicationStorage>();
+        if (storage is IEventPublicationStorage publications)
+        {
+            publications.TryGetPublications(Arg.Any<IEnumerable<string>>()).Returns(call =>
+            {
+                var found = new Dictionary<string, StoredEventPublication>();
+                if (_publications.TryGetValue(key, out var ids))
+                {
+                    foreach (var id in call.Arg<IEnumerable<string>>())
+                    {
+                        if (ids.TryGetValue(id, out var publication)) found[id] = publication;
+                    }
+                }
+
+                return Task.FromResult<IReadOnlyDictionary<string, StoredEventPublication>>(found);
+            });
+        }
+
         storage.TryGetLastInstanceOfAny(Arg.Any<EventSourceId>(), Arg.Any<IEnumerable<EventTypeId>>()).Returns(call =>
         {
             var source = call.Arg<EventSourceId>();

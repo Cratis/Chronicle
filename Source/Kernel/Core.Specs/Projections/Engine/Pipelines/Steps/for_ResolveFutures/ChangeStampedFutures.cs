@@ -6,22 +6,22 @@ using Cratis.Chronicle.Concepts.Projections;
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;
 
 /// <summary>
-/// Serves a substituted futures grain's change-stamped read from its configured <see cref="IProjectionFutures.GetFutures"/> list,
+/// Serves a substituted futures grain's change-stamped read from its configured <see cref="IProjectionFutures.GetFuturesWithReferences"/> list,
 /// presenting every read as changed.
 /// </summary>
 public static class ChangeStampedFutures
 {
     /// <summary>
-    /// Makes <see cref="IProjectionFutures.GetFuturesIfChanged"/> return whatever <see cref="IProjectionFutures.GetFutures"/> currently returns.
+    /// Makes <see cref="IProjectionFutures.GetFuturesWithReferencesIfChanged"/> return whatever <see cref="IProjectionFutures.GetFuturesWithReferences"/> currently returns.
     /// </summary>
     /// <param name="grain">The substituted grain.</param>
     public static void ServeFuturesFromTheFullList(this IProjectionFutures grain)
     {
         var activation = Guid.NewGuid();
         long version = 0;
-        grain.GetFuturesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(async _ =>
+        grain.GetFuturesWithReferencesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(async _ =>
         {
-            var futures = (await grain.GetFutures()).ToArray();
+            var futures = (await grain.GetFuturesWithReferences()).ToArray();
             return new ProjectionFuturesSnapshot(new ProjectionFuturesStamp(activation, ++version), futures, futures.Length);
         });
     }

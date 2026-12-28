@@ -47,11 +47,20 @@ public class an_event_with_protected_history : Specification
             Revisions = [new(2, CorrelationId.NotSet, [], Concepts.Identities.Identity.System, DateTimeOffset.UtcNow, Content(2))]
         };
         _metadata.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), "event-subject", Arg.Any<JsonObject>())
+            .Returns(call => ReleaseProtected(call.Arg<JsonSchema>(), call.Arg<JsonObject>()));
+        _metadata.ReleaseReportingErasedProperties(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), "event-subject", Arg.Any<JsonObject>())
             .Returns(call =>
             {
-                var property = call.Arg<JsonSchema>().Properties.Keys.Single();
-                call.Arg<JsonObject>()[property]!.GetValue<string>().ShouldEqual("protected");
-                return new JsonObject { [property] = _releasedValue };
+                var schema = call.Arg<JsonSchema>();
+                IReadOnlyList<string> erased = _releasedValue.Length == 0 ? [schema.Properties.Keys.Single()] : [];
+                return (ReleaseProtected(schema, call.Arg<JsonObject>()), erased);
             });
+    }
+
+    JsonObject ReleaseProtected(JsonSchema schema, JsonObject content)
+    {
+        var property = schema.Properties.Keys.Single();
+        content[property]!.GetValue<string>().ShouldEqual("protected");
+        return new JsonObject { [property] = _releasedValue };
     }
 }

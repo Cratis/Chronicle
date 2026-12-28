@@ -72,8 +72,8 @@ public class and_release_fails : Specification
 
     async Task Because() => _error = await Catch.Exception(() => _reactor.Revised(_request, _context));
 
-    [Fact] void should_fail_instead_of_revising_with_blanks() => _error.ShouldBeOfExactType<SchemaMetadataActionFailed>();
-    [Fact] void should_not_call_the_revision_grain() => _sequence.ReceivedCalls().Any(call => call.GetMethodInfo().Name == "Revise").ShouldBeFalse();
-    [Fact] void should_not_write_a_revision() => _sequenceStorage.ReceivedCalls().Any(call => call.GetMethodInfo().Name == "Revise").ShouldBeFalse();
-    [Fact] void should_leave_existing_content_unchanged() => _original.ToJsonString().ShouldEqual(_originalText);
+    [Fact] public void should_fail_instead_of_revising_with_blanks() => _error.ShouldBeOfExactType<SchemaMetadataActionFailed>();
+    [Fact] public void should_not_call_the_revision_grain() => _sequence.ReceivedCalls().Any(call => call.GetMethodInfo().Name == "Revise").ShouldBeFalse();
+    [Fact] public void should_not_write_a_revision() => _sequenceStorage.ReceivedCalls().Any(call => call.GetMethodInfo().Name == "Revise").ShouldBeFalse();
+    [Fact] public void should_leave_existing_content_unchanged() => _original.ToJsonString().ShouldEqual(_originalText);
 }

@@ -14,11 +14,6 @@ public enum ShapeWaveKind
     Store = 0,
 
     /// <summary>
-    /// Ensure the namespace, once the event store exists.
-    /// </summary>
-    Namespace = 4,
-
-    /// <summary>
     /// Register event types and event sources.
     /// </summary>
     Types = 1,
@@ -31,5 +26,10 @@ public enum ShapeWaveKind
     /// <summary>
     /// Register constraints, projections, reactors, and reducers.
     /// </summary>
-    Observers = 3
+    Observers = 3,
+
+    /// <summary>
+    /// Ensure the namespace, once the event store exists.
+    /// </summary>
+    Namespace = 4
 }

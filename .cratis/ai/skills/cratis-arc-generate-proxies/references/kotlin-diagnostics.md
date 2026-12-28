@@ -8,7 +8,7 @@
 - Contract types and validation
 - Build setup and interoperability
 
-Arc discovers commands, read models and validation rules at compile time. A declaration it cannot describe is reported against that declaration with a stable `ARCKSP` code. An error stops generation for the whole module: no endpoints, no manifest and no TypeScript clients are produced until it is fixed. A warning compiles, but usually means Arc ignores something you expected it to pick up. Fix the declaration; do not suppress the code.
+Arc discovers commands, read models and validation rules at compile time. A declaration it cannot describe is reported against that declaration with a stable `ARCKSP` code. An error stops generation for the whole module: no endpoints, no manifest and no TypeScript clients are produced until it is fixed. A warning compiles, but usually means Arc ignores something you expected it to pick up. Fix the declaration; do not suppress the code. Writes to a Chronicle-backed read model are reported by detekt, not KSP: add `detektPlugins("io.cratis:arc-detekt:<version>")`, enable `arc: WriteToReadModel`, run `detektMain`, and list models built by `IProjectionFor` or `@Reducer` under `models`.
 
 ## Commands
 
@@ -64,5 +64,6 @@ Arc discovers commands, read models and validation rules at compile time. A decl
 | Code | Meaning | Fix |
 | --- | --- | --- |
 | `ARCKSP0001` | A generator option is invalid or unreadable. | Let the Arc Gradle plugin configure the generator; correct the `cratisArc` block instead of passing options by hand. |
+| `ARCKSP0002` | Declarations were still unresolved when processing ended, so no artifact module, metadata or manifest was generated. | Make the listed types resolvable in this compilation; use KSP 2.3.14 or later. |
 | `ARCKSP0400` (warning) | A declaration behaves differently across Java and Kotlin, for example a Kotlin parameter default that callers never get to omit. | Follow the message; usually remove the default or make the type explicit. |
 | `ARCKSP9999` | An unclassified generator failure. | Read the message; if the declaration looks valid, reduce it to a minimal case and report it. |

@@ -17,7 +17,7 @@ A `specification` names a concrete scenario in its slice, `statemachine` or `wor
 `screenplay specs` (or the read-only MCP `run-specifications` tool) binds the model to its executable semantic model and runs the selected executable specifications in memory. The default runner starts no Arc, Chronicle, database or network, and runs no attached code. A specification that calls a query implemented by a performer is omitted with informational `PLAY0270`; it does not appear as unsupported. Each selected scenario ends as one of:
 
 - **passed**: every stated outcome matched.
-- **failed**: the report shows expected and actual facts, state, response or rows, and each fixture value's origin.
+- **failed**: differences show expected/actual values. `--verbose` (MCP `verbose: true`) adds snapshots and safe fixture details; `pii`/`secret` stay hidden.
 - **unsupported**: the scenario reached something the evaluator cannot execute, such as an opaque body, a policy predicate or a generated value nobody pinned. It reports a capability and a reason. An unsupported scenario never counts as a pass, and it never satisfies `then error`.
 
 Before writing or reviewing, read [scenario discipline](references/scenario-discipline.md).
@@ -158,7 +158,7 @@ Every line belongs inside a `specification` unless it says otherwise. Value line
 
 ### State and query outcomes
 
-- `then readmodel <ReadModel | Example> [exactly]` with the key and values: projected state.
+- `then readmodel <ReadModel | Example> [exactly]` with the key and values: projected state. For templates, assert the rendered string, not the template (see [view specs](references/view-specs.md)).
 - `then no readmodel <ReadModel> for <key>`: no instance exists for that scalar key in the final state. It passes for a never-existing key, so to prove a removal, give the instance, run the removing action, then assert absence. See [absence assertions](references/absence-assertions.md).
 - `then no readmodel <ReadModel> for` with an indented block of `<part> = <value>` assignments: no instance exists for that composite key; state every named part.
 - `then query <Query> [exactly]` with an `arguments` block and repeated `result [exactly]` blocks: the rows a caller gets. No `result` (and no refusal) means zero rows. Use one comparison mode for all rows.
@@ -188,7 +188,7 @@ Write these inside the `statemachine` or `workflow`. The full process semantics 
 
 ### Values
 
-- `<property> = <value>`: a concrete literal, object or list; expressions are not executable values. `null` is valid only for an optional read-model property (`PLAY0353`); a command or event value never takes `null`, because an optional fact is a separate event (`PLAY0350`).
+- `<property> = <value>`: a concrete literal, object or list, never an expression. `null` is only for an optional read-model property (`PLAY0353`); command and event values never take `null` (`PLAY0350`): omit an optional input; an optional fact is a separate event.
 - Structured values: write the property name on its own line, with the object's members indented beneath it. A list element is `item <value>`, or a bare `item` with an indented block. `<property> none` is an empty list, `<property> empty` an object without members, and a member named `item` is written `@item`. Screenplay has no JSON values (`PLAY0833`). Lists compare in order.
 
 ### Running
@@ -200,8 +200,8 @@ Write these inside the `statemachine` or `workflow`. The full process semantics 
 
 ## Off the default path
 
-- **The decision reads state.** For a policy that `reads` a view, seed that view with a complete `given readmodel` (key included) beside the `given caller`; the view's own specifications prove its projection. For a command's own `reads`, replay the declared facts that build the view, or seed it when none builds it. Never invent events to build a view. See Stateful and authorized commands in [scenarios](references/scenarios.md).
-- **The gate needs a caller.** Use `given caller as <Persona>` when a declared persona satisfies the policy. Otherwise write an explicit `given caller`. To exercise a denial, choose a caller the gate actually denies and assert `then denied`.
+- **The decision reads state.** For a policy that `reads` a view, seed a complete `given readmodel` (key included) beside `given caller`; its own specifications prove the projection. In a graph specification, give the view's events instead. For a command's own `reads`, replay the declared facts that build the view, or seed it when none builds it. Never invent events to build a view. See Stateful and authorized commands in [scenarios](references/scenarios.md).
+- **The gate needs a caller.** Use `given caller as <Persona>` when a declared persona satisfies the policy. Otherwise write `given caller`. To exercise a denial, use a caller the gate denies and assert `then denied`.
 - **Only the values differ between scenarios.** Use a case table; see [named cases](references/named-cases.md).
 - **An outcome comparison is unclear.** See Comparing outcomes in [scenarios](references/scenarios.md).
 - **The view is built from another slice's events.** Use `when append <Event>` in the view's slice, with `for <id>` indented beneath it. A slice can append an event declared elsewhere.
@@ -217,7 +217,7 @@ Write these inside the `statemachine` or `workflow`. The full process semantics 
 - **Finding cases:** ask the [case questions](references/case-questions.md).
 - **Handing off:** [coverage worksheet](references/coverage-worksheet.md); business readers: [scenario narrative](references/scenario-narrative.md).
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the project's languages are installed.
 
 ## Avoid
 

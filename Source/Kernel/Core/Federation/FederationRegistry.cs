@@ -69,7 +69,7 @@ public class FederationRegistry(
     public Task<FederationDialOptions?> GetToldDial() => Read(_ => _.Dial);
 
     /// <inheritdoc/>
-    public async Task ConfigureDial(FederationDialOptions dial)
+    public async Task ConfigureDial(FederationDialOptions dial, bool restrictedToBinding)
     {
         Require(dial.EventStore, "an event store is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
         Require(dial.Namespace, "a namespace is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
@@ -80,12 +80,7 @@ public class FederationRegistry(
             throw new InvalidFederationBinding(FederationDial.BindingId, "the System event store cannot receive the events of a link");
         }
 
-        var @event = new FederationDialConfigured(dial.EventStore, dial.Namespace, dial.LogicalSource, dial.Serve, [.. dial.ServeEventTypes]);
-        await Mutate(
-            FederationDial.BindingId,
-            @event,
-            history => EnsureInboxIsAvailable(FederationDial.Binding(dial)!, history.Bindings),
-            history => options.Value.Federation.Dial.Enabled || SameAs(history.Dial, dial));
+        await Mutate(FederationDial.BindingId, history => DecideDialConfiguration(history, dial, restrictedToBinding));
     }
 
     /// <inheritdoc/>
@@ -181,7 +176,7 @@ public class FederationRegistry(
         return dial is null ? bindings : [.. bindings.Where(_ => _.Id != dial.Id), dial];
     }
 
-    static bool SameAs(FederationDialOptions? told, FederationDialOptions dial) =>
+    static bool SameAs(FederationDialOptions? told, FederationDialConfigured dial) =>
         told is not null &&
         told.EventStore == dial.EventStore &&
         told.Namespace == dial.Namespace &&
@@ -276,6 +271,10 @@ public class FederationRegistry(
         }
 
         Require(grant.EventStore, "an event store is required", Invalid);
+        if (string.Equals(grant.EventStore, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            throw Invalid("the System event store cannot be read over a link");
+        }
 
         var namespaces = grant.Namespaces.ToArray();
         if (namespaces.Length == 0 || namespaces.Any(string.IsNullOrWhiteSpace))
@@ -289,7 +288,21 @@ public class FederationRegistry(
             throw Invalid("a grant that is not for all public event types needs at least one event type and none may be empty");
         }
 
-        return new(NormalizePin(grant.ClientPin, Invalid), grant.EventStore, namespaces, grant.AllPublic, eventTypes, origin);
+        var protectedEventTypes = FederationLists.Normalize(grant.ProtectedEventTypes);
+        if (!grant.AllPublic && protectedEventTypes.Except(eventTypes, StringComparer.Ordinal).Any())
+        {
+            throw Invalid("an event type that may carry protected values must also be a granted event type");
+        }
+
+        return new(
+            NormalizePin(grant.ClientPin, Invalid),
+            grant.EventStore,
+            namespaces,
+            grant.AllPublic,
+            eventTypes,
+            origin,
+            FederationLists.Normalize(grant.Audiences),
+            protectedEventTypes);
     }
 
     static void Require(string value, string reason, Func<string, Exception> invalid)
@@ -310,7 +323,9 @@ public class FederationRegistry(
             configured.AllPublic,
             [.. configured.EventTypes],
             false,
-            FederationOrigin.Configuration);
+            FederationOrigin.Configuration,
+            FederationLists.Normalize(configured.Audiences),
+            FederationLists.Normalize(configured.ProtectedEventTypes));
         return ToGrantEvent(state, FederationOrigin.Configuration);
     }
 
@@ -332,6 +347,32 @@ public class FederationRegistry(
         return new(subject, string.IsNullOrWhiteSpace(name) ? subject : name, string.IsNullOrWhiteSpace(preferredName) ? subject : preferredName);
     }
 
+    FederationDialConfigured? DecideDialConfiguration(FederationHistory history, FederationDialOptions dial, bool restrictedToBinding)
+    {
+        // A retry must honor a first binding appended by another silo.
+        var configured = options.Value.Federation.Dial;
+        var bound = configured.Enabled ? configured : history.Dial;
+        var sameBinding = bound is not null &&
+            string.Equals(bound.EventStore, dial.EventStore, StringComparison.Ordinal) &&
+            string.Equals(bound.Namespace, dial.Namespace, StringComparison.OrdinalIgnoreCase);
+        if (restrictedToBinding && bound is not null && !sameBinding)
+        {
+            throw new InvalidFederationBinding(
+                FederationDial.BindingId,
+                "the dial is already bound; an application can only adjust the logical source and serving for the event store and namespace it is bound to, and moving it needs an administrator");
+        }
+
+        var @namespace = sameBinding ? bound!.Namespace : dial.Namespace;
+        var @event = new FederationDialConfigured(dial.EventStore, @namespace, dial.LogicalSource, dial.Serve, [.. dial.ServeEventTypes]);
+        if (configured.Enabled || SameAs(history.Dial, @event))
+        {
+            return null;
+        }
+
+        EnsureInboxIsAvailable(FederationDial.Binding(dial)!, history.Bindings);
+        return @event;
+    }
+
     async Task<TResult> Read<TResult>(Func<FederationHistory, TResult> select)
     {
         await _lock.WaitAsync();
@@ -347,23 +388,18 @@ public class FederationRegistry(
     }
 
     Task Mutate(string id, object @event, Action<FederationHistory> validateAgainstState) =>
-        Mutate(id, @event, validateAgainstState, _ => false);
+        Mutate(id, history =>
+        {
+            validateAgainstState(history);
+            return @event;
+        });
 
-    async Task Mutate(string id, object @event, Action<FederationHistory> validateAgainstState, Func<FederationHistory, bool> alreadyDone)
+    async Task Mutate(string id, Func<FederationHistory, object?> decide)
     {
         await _lock.WaitAsync();
         try
         {
-            await MutateLocked(id, history =>
-            {
-                if (alreadyDone(history))
-                {
-                    return null;
-                }
-
-                validateAgainstState(history);
-                return @event;
-            });
+            await MutateLocked(id, decide);
         }
         finally
         {

@@ -13,6 +13,7 @@ using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
@@ -23,6 +24,7 @@ using KernelAppendedEvent = KernelConcepts::Cratis.Chronicle.Concepts.Events.App
 using KernelConceptsNs = KernelConcepts::Cratis.Chronicle.Concepts;
 using KernelKey = KernelConcepts::Cratis.Chronicle.Concepts.Keys.Key;
 using KernelProjectionEngine = KernelCore::Cratis.Chronicle.Projections.Engine;
+using KernelReadModelInitialization = KernelCore::Cratis.Chronicle.ReadModels.ReadModelInitialization;
 using KernelReadModels = KernelConcepts::Cratis.Chronicle.Concepts.ReadModels;
 using KernelSinks = KernelConcepts::Cratis.Chronicle.Concepts.Sinks;
 
@@ -252,7 +254,8 @@ internal static partial class ProjectionReadModelProcessor
             ReadModelType = readModelType,
             CreateSeedState = CreateSeedState,
             StrictEventSubscription = strictEventSubscription,
-            ExplicitInitialStateIsPresent = initialState is not null
+            ExplicitInitialStateIsPresent = initialState is not null,
+            TrackInitialization = engineProjection.OperationTypes.Values.Any(operation => operation.HasFlag(KernelProjectionEngine::ProjectionOperationType.UpdateOnly))
         };
 
         foreach (var (key, instance) in seededInstances ?? [])
@@ -406,6 +409,7 @@ internal static partial class ProjectionReadModelProcessor
     /// <param name="statesByKey">The state of each instance materialized so far, keyed as the sink keys its documents.</param>
     /// <param name="createSeedState">Produces the state a not-yet-seen instance starts from.</param>
     /// <param name="deferredChildren">Child branches whose keys must be retried after the seeded events.</param>
+    /// <param name="trackInitialization">Whether the root has update-only handlers and needs to distinguish placeholders from initialized rows.</param>
     /// <param name="joinKey">The join source value, which may differ from the resolved root key.</param>
     /// <returns>True when the event removed the root instance.</returns>
     /// <remarks>
@@ -423,9 +427,11 @@ internal static partial class ProjectionReadModelProcessor
         Dictionary<object, ExpandoObject> statesByKey,
         Func<ExpandoObject> createSeedState,
         List<(KernelProjectionEngine::IProjection Child, KernelAppendedEvent Event)> deferredChildren,
+        bool trackInitialization,
         object? joinKey = null)
     {
         var stateKey = sink.GetKeyValue(key);
+        var wasInitialized = trackInitialization && sink.Collection.TryGetValue(stateKey, out var stored) && IsInitialized(stored);
         var state = GetOrCreateState(projection, key, stateKey, statesByKey, createSeedState);
 
         var changeset = new Changeset<KernelAppendedEvent, ExpandoObject>(_objectComparer, @event, state);
@@ -445,8 +451,8 @@ internal static partial class ProjectionReadModelProcessor
 
         // The live pipeline writes the instance for a root event that creates it even when the event changes nothing
         // (SetInitialState), so an event without properties still brings its read model into existence.
-        var createsInstance = IsRootInstanceCreation(projection, @event, context, changeset) &&
-            await sink.FindOrDefault(key) is null;
+        var initializesInstance = IsRootInstanceCreation(projection, @event, context, changeset);
+        var createsInstance = initializesInstance && await sink.FindOrDefault(key) is null;
 
         // Apply to the sink BEFORE mutating the instance state. The sink clones the changeset's InitialState —
         // which is the SAME object as `state` — so mutating the state first would let the sink re-apply an
@@ -456,11 +462,21 @@ internal static partial class ProjectionReadModelProcessor
             await sink.ApplyChanges(key, changeset, @event.Context.SequenceNumber);
         }
 
+        // Children may leave a stored placeholder without a root creation event. Mark just the stored row,
+        // so bookkeeping alone cannot create a document for an otherwise empty changeset.
+        if (trackInitialization && sink.Collection.TryGetValue(stateKey, out var document))
+        {
+            ((IDictionary<string, object?>)document)[WellKnownProperties.ReadModelInstanceInitialized] = wasInitialized || initializesInstance;
+        }
+
         RemoveChildrenFromAllStates(changeset, statesByKey);
 
         statesByKey[stateKey] = removed ? new ExpandoObject() : ApplyActualChanges(key, changeset.Changes, state);
         return removed;
     }
+
+    static bool IsInitialized(ExpandoObject? document) =>
+        document is not null && !KernelReadModelInitialization.IsUninitialized(document);
 
     static ExpandoObject GetOrCreateState(
         KernelProjectionEngine::IProjection projection,

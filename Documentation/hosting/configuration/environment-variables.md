@@ -77,7 +77,13 @@ the same way (`compliance.encryption.migrateFromDefaultStorage` becomes
 | Cratis__Chronicle__Observers__MaximumBackoffDelay | Maximum observer backoff delay in seconds |
 | Cratis__Chronicle__Observers__DefinitionEvolution | Read-model evolution policy: `Automatic`, `PartialOnly`, or `Manual` |
 | Cratis__Chronicle__ReadModels__MaxBatchSize | Maximum items per read-model batch (default 500; must be greater than zero): events per subscriber call when replaying a projection, and documents per fenced sink write. Projection replay splits event pages at this limit; see Read Models for fenced writes. |
+| Cratis__Chronicle__ReadModels__MaxSnapshotsPerPage | Maximum snapshot limit and default page size for bounded snapshot requests (default 100; must be greater than zero). Calls without bounds are unaffected. |
 | Cratis__Chronicle__ReadModels__ReplayedVersionsToKeep | Number of replay-generated read model versions to keep |
+| Cratis__Chronicle__ReadModels__Futures__ParkingEnabled | Set aside projection futures that cannot be applied (default `false`). See [Parking projection futures](read-models.md#parking-projection-futures) |
+| Cratis__Chronicle__ReadModels__Futures__ParkAge | Age at which a failed retry parks a projection future (default `1.00:00:00`) |
+| Cratis__Chronicle__ReadModels__Futures__PendingCap | Maximum waiting futures per projection while parking is active (default 1000) |
+| Cratis__Chronicle__ReadModels__Futures__ReprobeInterval | Interval before a projection future is reported again (default `00:00:30`) |
+| Cratis__Chronicle__ReadModels__Futures__ReadmitBatchSize | Maximum projection futures parked or made to wait again at a time (default 100) |
 | Cratis__Chronicle__Events__Queues | Number of event queues |
 | Cratis__Chronicle__Webhooks__Validation | Webhook destination mode: `Warn`, `BlockLocalAddresses`, `BlockPrivateAddresses`, or `Enforce`; default `Warn` in Development builds, `BlockLocalAddresses` otherwise |
 | Cratis__Chronicle__Webhooks__AllowInsecureHttp | Allow webhook HTTP in the Development runtime environment only (default `false`) |

@@ -191,7 +191,7 @@ var eventStore = await chronicleClient.GetEventStore("warehouse", "contoso");
 
 **Arc tenancy.** Arc's `WithChronicle` registers the Chronicle client and sets `TenantNamespaceResolver`:
 
-- Arc's default tenant maps to `Default`.
+- In production, Arc's default tenant maps to `Default` and a named tenant maps to its own namespace. A rehearsal adds `~<lowercase rehearsal>` to an unqualified namespace (for example, `contoso~staging`).
 - A tenant ID that contains a comma throws `TenantIdIsNotAValidNamespace`.
 - If you set `EventStoreNamespaceResolverType` in Arc's options callback, or set a resolver in its builder callback, you replace Arc's mapping. See `cratis-arc-isolate-tenant`.
 

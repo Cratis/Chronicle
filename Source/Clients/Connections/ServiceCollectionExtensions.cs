@@ -117,6 +117,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient(sp => sp.GetRequiredService<IServices>().Occurrences);
         services.AddTransient(sp => sp.GetRequiredService<IServices>().Administrators);
         services.AddTransient(sp => sp.GetRequiredService<IServices>().ConstraintIndexes);
+        services.AddTransient(sp => sp.GetRequiredService<IServices>().EventStoreSubscriptionContributions);
 
         return services;
     }

@@ -50,6 +50,14 @@ internal static class InMemoryChanges
 
                     break;
 
+                case NestedCleared nestedCleared:
+                    if (state.TryGetExistingPath(nestedCleared.NestedProperty, nestedCleared.ArrayIndexers) is { } parent)
+                    {
+                        ((IDictionary<string, object?>)parent)[nestedCleared.NestedProperty.LastSegment.Value] = null;
+                    }
+
+                    break;
+
                 case Joined joined:
                     state = Apply(key, joined.Changes, state);
                     break;

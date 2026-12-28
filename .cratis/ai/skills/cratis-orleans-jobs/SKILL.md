@@ -20,7 +20,7 @@ license: MIT
 <!-- Copyright (c) Cratis. All rights reserved. -->
 <!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the project's languages are installed.
 
 Choreography is C#-only: TypeScript, Kotlin, Java, Go, Elixir and Python applications call the service that owns the job through its API.
 
@@ -122,13 +122,13 @@ Leave the step grain's lifecycle operations (prepare, start, retry, stop, status
 **Start and manage jobs**
 
 - Jobs service: start (key, request), start (key, job id, request), stop, delete, restart (failed job whose steps never ran), resume-failed (failed job from its prepared checkpoint; only once every silo runs 2.18+), stop-and-drain (timeout; zero polls).
-- Start errors: `NotAdmitted` (nothing written), `AlreadyBeenPrepared`, `AlreadyCompleted`, `InvalidStepPlan`, `CouldNotPrepareJobSteps`, `NoJobStepsToStart` (empty plan, job completes), `FailedStartingSomeJobSteps` (job **is** running), `AllJobStepsFailedStarting`, `NotFailed`, `StepsMayHaveRun` (restart refused), `CompletionPending`, `RestartConflict`, `Unknown`.
+- Start errors: `NotAdmitted` (nothing written), `AlreadyBeenPrepared`, `AlreadyCompleted`, `InvalidStepPlan`, `CouldNotPrepareJobSteps`, `NoJobStepsToStart` (empty plan, job completes), `FailedStartingSomeJobSteps` (job **is** running), `AllJobStepsFailedStarting`, `NotFailed`, `StepsMayHaveRun` (restart refused), `CompletionPending`, `RestartConflict`, `NamespaceRefused` (jobs storage refused the scope and namespace, e.g. a database owned by another tenant; nothing started), `Unknown`.
 - Stop result: stopped, not found, unknown job type, refused (`JobIsCompleted`, `JobIsNotRunning`, `CouldNotPersistStop`, `Unknown`).
 - Delete result: deleted, not found, unknown job type, refused (`JobIsCompleted`, `JobIsAlreadyBeingRemoved`, `CouldNotPersistRemoval`, `Unknown`).
 - Drain result: drained, timed out (call again), completed, not found, unknown job type.
 - Jobs manager for (scope, namespace): rehydrate, start (generic), resume (true/false), resume-if-running, stop, retry failed steps, delete, jobs of type, jobs by query (type, statuses, created before, skip, take - default 100), all jobs, clean up dead jobs.
 - Resume outcomes: success, `JobIsCompleted`, `JobAlreadyRunning`, `JobIsNotRunning`; cannot resume: `JobIsNotPrepared`, `JobCannotBeResumed`, `NotAdmitted`, `MissingStepPlan`, `NotFailed`, `Unknown`; or steps failed to resume.
-- Retry failed steps: count of steps run again, or `Unknown`, `NotSupported`, `JobIsNotCompletedWithFailures`, `CouldNotPersist`.
+- Retry failed steps: count of steps run again, or `Unknown`, `NotSupported`, `JobIsNotCompletedWithFailures`, `CouldNotPersist`, `CouldNotStart` (failed steps reopened but not started again).
 - Job grain: stop, resume, resume-if-running, resume-failed, restart, remove, retry failed; job drain: stop-and-drain (drained, timed out, completed).
 - Job state: status and status history, progress (total, successful, failed, stopped, unreachable steps; completed, stopped, has-failures), created, request, plan, pending drain.
 - Step stop errors: timeout (not quiescent), report failed, write failed.

@@ -82,7 +82,7 @@ query QueueBoard => observable Ticket[]
 
 | Signal | Cause | Fix |
 |---|---|---|
-| `PLAY0810` (compiler error) | A performer query's `by` or `filter` takes its value `from $context`. | Make it a caller-supplied argument, or read `context.Tenant`/`context.Identity` in the body. |
+| `PLAY0810` (compiler error) | A performer query's `by` or `filter` takes its value `from $context` or `from $identity`. | Make it a caller-supplied argument, use a bound query with a caller-sourced `by` key (the only way to take `$identity`), or read `context.Tenant`/`context.Identity` in the body. |
 | `STAGE-IMPL-LANGUAGE` (error) | The performer has bodies, but none in `csharp`. | Add a `csharp` body. No other language falls back or stubs. |
 | `STAGE-IMPL-006` (warning) | The attachment is missing, changed or hash-invalid; the body does not compile; an argument is named `readModels` or `context`; or a live read model has no projection or reducer. | Repair the attachment, body or model and re-render. |
 | `STAGE-ESM-007` (error) | The query has a code-implemented policy, a composite `by` key, an unresolved argument type, an observable single result, or a required argument after an optional one. | Change the query's declaration. |

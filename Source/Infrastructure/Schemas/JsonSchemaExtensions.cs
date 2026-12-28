@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Schemas;
@@ -237,6 +238,23 @@ public static class JsonSchemaExtensions
     }
 
     /// <summary>
+    /// Get whether a <see cref="JsonSchemaProperty"/> declares a default value in its schema.
+    /// </summary>
+    /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> to check.</param>
+    /// <returns>True if it declares a default, false if not.</returns>
+    public static bool DeclaresDefault(this JsonSchemaProperty schemaProperty) => schemaProperty.TryGetDeclaredDefault(out _);
+
+    /// <summary>
+    /// Get the default value a <see cref="JsonSchemaProperty"/> declares in its schema.
+    /// </summary>
+    /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> to read.</param>
+    /// <param name="declared">The declared default, which may be a JSON null.</param>
+    /// <returns>True if it declares a default, false if not.</returns>
+    public static bool TryGetDeclaredDefault(this JsonSchemaProperty schemaProperty, out JsonNode? declared) =>
+        schemaProperty.Node.TryGetPropertyValue("default", out declared) ||
+        schemaProperty.ActualSchema.Node.TryGetPropertyValue("default", out declared);
+
+    /// <summary>
     /// Get the default value for a <see cref="JsonSchemaProperty"/>.
     /// </summary>
     /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> to get default value for.</param>
@@ -251,29 +269,20 @@ public static class JsonSchemaExtensions
     /// </remarks>
     public static object? GetDefaultValue(this JsonSchemaProperty schemaProperty, ITypeFormats typeFormats)
     {
-        if (schemaProperty.IsNullable())
+        if (!schemaProperty.TryGetDeclaredDefault(out var declared))
         {
-            return null;
+            return schemaProperty.GetTypeDefaultValue(typeFormats);
         }
 
-        var type = schemaProperty.GetTargetTypeForJsonSchemaProperty(typeFormats);
-
-        if (type is not null && (type.IsPrimitive || !type.IsByRef) &&
-                type != typeof(string) &&
-                type != typeof(object))
+        if (declared is not JsonValue scalar)
         {
-            try
-            {
-                var defaultValue = Activator.CreateInstance(type);
-                return IsDeclaredMember(schemaProperty, defaultValue) ? defaultValue : null;
-            }
-            catch
-            {
-                return null;
-            }
+            return UnknownValueConverter.ToClrType(declared);
         }
 
-        return null;
+        var format = ConverterSchemas.FormatOf(schemaProperty);
+        return typeFormats.IsKnown(format)
+            ? SchemaScalarConverter.FromFormattedJsonValue(scalar, typeFormats.GetTypeForFormat(format))
+            : SchemaScalarConverter.FromJsonValue(scalar, schemaProperty);
     }
 
     /// <summary>
@@ -304,6 +313,39 @@ public static class JsonSchemaExtensions
     /// <returns><see langword="true"/> when the schemas are equal ignoring nullability markers; otherwise <see langword="false"/>.</returns>
     public static bool EqualsIgnoringNullableFormatMarkers(this JsonSchema schema, JsonSchema other) =>
         WithoutNullableFormatMarkers(schema.ToJson()) == WithoutNullableFormatMarkers(other.ToJson());
+
+    /// <summary>
+    /// Returns the type default without applying any declared schema default.
+    /// </summary>
+    /// <param name="schemaProperty">The property schema.</param>
+    /// <param name="typeFormats">The known type formats.</param>
+    /// <returns>The type default, if supported by the declaration.</returns>
+    internal static object? GetTypeDefaultValue(this JsonSchemaProperty schemaProperty, ITypeFormats typeFormats)
+    {
+        if (schemaProperty.IsNullable())
+        {
+            return null;
+        }
+
+        var type = schemaProperty.GetTargetTypeForJsonSchemaProperty(typeFormats);
+
+        if (type is not null && (type.IsPrimitive || !type.IsByRef) &&
+                type != typeof(string) &&
+                type != typeof(object))
+        {
+            try
+            {
+                var defaultValue = Activator.CreateInstance(type);
+                return IsDeclaredMember(schemaProperty, defaultValue) ? defaultValue : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
 
     static string WithoutNullableFormatMarkers(string schemaJson)
     {

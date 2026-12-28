@@ -7,7 +7,7 @@ using Cratis.Chronicle.Projections.Engine;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering_with_version;
 
-public class and_another_registrant_stored_a_newer_version : given.a_projections_manager_grain
+public class and_another_registrant_stored_a_newer_version : given.a_projections_manager_with_claim_based_retirement
 {
     ProjectionDefinition _registered;
     ProjectionDefinition _omitted;

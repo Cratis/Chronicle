@@ -71,10 +71,64 @@ public interface IEventCompliance
     Task<AppendedEvent> ReleaseReportingErasure(AppendedEvent @event, JsonSchema schema) => Release(@event, schema);
 
     /// <summary>
+    /// Releases events for public reads, omitting history for redacted and erased events.
+    /// </summary>
+    /// <param name="events">The events to release.</param>
+    /// <param name="eventTypeSchemas">The schemas keyed by event type.</param>
+    /// <returns>The publicly visible events.</returns>
+    Task<AppendedEvent[]> ReleaseForPublicRead(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => Release(events, eventTypeSchemas);
+
+    /// <summary>
     /// Releases current content and reports erased paths, skipping missing schemas and subjects.
     /// </summary>
     /// <param name="events">The events to release.</param>
     /// <param name="eventTypeSchemas">The schemas keyed by event type.</param>
     /// <returns>The events with released content and confirmed erased paths.</returns>
     Task<AppendedEvent[]> ReleaseReportingErasure(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => Release(events, eventTypeSchemas);
+
+    /// <summary>
+    /// Releases stored join history and fills its unprotected defaults using each payload's generation schema.
+    /// </summary>
+    /// <param name="event">The event with a subject and already released current content.</param>
+    /// <param name="eventTypeSchemas">The schemas for its stored history generations.</param>
+    /// <returns>The event with released and filled history.</returns>
+    internal Task<AppendedEvent> ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
+        ReleaseHistory(@event, eventTypeSchemas);
+
+    /// <summary>
+    /// Releases events for a client read, with readable placeholders for erased values.
+    /// </summary>
+    /// <param name="events">The events to release.</param>
+    /// <param name="schemas">The schemas keyed by event type.</param>
+    /// <param name="reportErasure">Whether to report the erased paths.</param>
+    /// <returns>The released events.</returns>
+    /// <remarks>
+    /// This and the following members are internal so that the kernel and gRPC can use them, but not the generated substitute assembly.
+    /// </remarks>
+    internal Task<AppendedEvent[]> ReleaseForClientRead(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas, bool reportErasure = false) =>
+        reportErasure ? ReleaseReportingErasure(events, schemas) : ReleaseForPublicRead(events, schemas);
+
+    /// <summary>
+    /// Releases events for an observer outside the kernel, with readable placeholders for erased values.
+    /// </summary>
+    /// <param name="events">The events to release.</param>
+    /// <param name="schemas">The schemas keyed by event type.</param>
+    /// <returns>The released events.</returns>
+    internal Task<AppendedEvent[]> ReleaseForExternalObserver(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> schemas) => Release(events, schemas);
+
+    /// <summary>
+    /// Releases the current content of an event for an observer outside the kernel, with readable placeholders for erased values.
+    /// </summary>
+    /// <param name="event">The event to release.</param>
+    /// <param name="schema">The content schema.</param>
+    /// <returns>The event with released current content.</returns>
+    internal Task<AppendedEvent> ReleaseCurrentForExternalObserver(AppendedEvent @event, JsonSchema schema) => Release(@event, schema);
+
+    /// <summary>
+    /// Releases the history of an event for an observer outside the kernel, with readable placeholders for erased values.
+    /// </summary>
+    /// <param name="event">The event with already released current content.</param>
+    /// <param name="schemas">The schemas for its stored history generations.</param>
+    /// <returns>The event with released history.</returns>
+    internal Task<AppendedEvent> ReleaseHistoryForExternalObserver(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> schemas) => ReleaseHistory(@event, schemas);
 }

@@ -8,6 +8,7 @@ namespace Cratis.Chronicle.Connections.for_ChronicleConnection.when_creating;
 public class without_credentials_and_tls_disabled : Specification
 {
     Exception _error;
+    bool _skipsCompatibilityCheck;
 
     void Because() => _error = Catch.Exception(() =>
     {
@@ -25,7 +26,9 @@ public class without_credentials_and_tls_disabled : Specification
             skipTlsValidation: true,
             skipCompatibilityCheck: true,
             skipKeepAlive: true);
+        _skipsCompatibilityCheck = ((IKernelCompatibilityCheck)connection).IsSkipped;
     });
 
     [Fact] void should_create_the_connection() => _error.ShouldBeNull();
+    [Fact] void should_report_that_compatibility_checking_is_skipped() => _skipsCompatibilityCheck.ShouldBeTrue();
 }

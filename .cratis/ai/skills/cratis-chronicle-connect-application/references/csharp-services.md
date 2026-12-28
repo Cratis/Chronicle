@@ -29,7 +29,7 @@ Never hold a scoped service in a singleton: it would pin one tenant's namespace.
 | Member | Purpose | Skill that teaches it |
 | --- | --- | --- |
 | `EventLog`, `GetEventSequence(id)`, `EventSources`, `UnitOfWorkManager`, `Occurrences`, `Seeding` | Append and read events, transactions, effect receipts, seed data | `cratis-chronicle-record-event` |
-| `GetDecisionReads()` | Reads that guard a decision | `cratis-chronicle-guard-decision` |
+| `GetDecisionReads()` | Reads that guard a decision | `cratis-chronicle-protect-decision` |
 | `Constraints` | Server-enforced append rules | `cratis-chronicle-constrain-append` |
 | `EventTypes` | Registered event types and generations | `cratis-chronicle-evolve-event` |
 | `Reactors`, `ReadModelReactors` | Side effects | `cratis-chronicle-react-to-fact` |
@@ -71,7 +71,7 @@ The client reconnects by itself. Do not write a reconnect loop; decide only what
 
 | Exception | Meaning | React |
 | --- | --- | --- |
-| `ConnectionTimedOut` | No kernel answered within `ConnectTimeout` after the client had been connected before | Fail the operation; retry later |
+| `ConnectionTimedOut` | No kernel answered within `ConnectTimeout`, which can also happen on the first connection when keep-alive is disabled | Fail the operation; retry later |
 | `ConnectionUnavailable` | A connect attempt failed moments ago, so this call fails immediately instead of waiting | Same; do not retry in a tight loop |
 | `IncompatibleServerException` | Client and kernel releases do not fit | Align releases; never retry |
 | `CallDeadlineExceeded` (`Cratis.Chronicle.Connections`) | A unary call passed its deadline (`DefaultCallDeadline`, 60 s); the kernel may have committed a write | Read state before retrying; retry only keyed or idempotent writes |
@@ -79,7 +79,7 @@ The client reconnects by itself. Do not write a reconnect loop; decide only what
 | `ClientCredentialsRequireTls`, `InsecureTokenEndpoint`, `TokenEndpointDiscoveryFailed` | Client credentials need TLS; a token endpoint or authority must be an absolute `https` URL; the authority exposed no token endpoint | Fix configuration; never fall back to plaintext |
 | `CertificateDoesNotExist`, `InvalidCertificateOrPassword`, `CertificateAuthorityDoesNotExist`, `InvalidCertificateAuthority` | A configured certificate file is missing or unreadable | Fix the deployment secret |
 
-On first start the client waits for a kernel that is not up yet instead of failing, so a host can boot before its kernel; readiness belongs to the health check. All these exceptions are in `Cratis.Chronicle.Connections`.
+With keep-alive enabled, background connection recovery lets the host boot before its kernel; readiness belongs to the health check. Without keep-alive, including the short-lived preset, handle an initial connection timeout. All these exceptions are in `Cratis.Chronicle.Connections`.
 
 ## Artifact discovery and registration failures
 
@@ -96,12 +96,12 @@ Analyzer CHR0057 warns about the first two at build time; treat it as an error.
 
 ## Federation management
 
-Federation lets two independently operated kernels exchange public events. It is set up by operators, normally in the Workbench or CLI; `cratis-chronicle-deploy-kernel` owns the model and the kernel configuration. The same operations exist on the client for automation:
+Federation lets two independently operated kernels exchange public events. Operators normally set it up in the Workbench. The CLI has no federation commands. `cratis-chronicle-deploy-kernel` owns the model and the kernel configuration. The same operations exist on the client for automation:
 
 | Member on `IChronicleClient` | Operations |
 | --- | --- |
 | `Federation`, connected to the kernel that issues enrollments | `Create(subject, instance)` returns a single-use, expiring `FederationEnrollmentCode` (`Id`, `Code`, `ExpiresAt`); `Revoke(enrollmentId)` also revokes every certificate issued from it; `GetEnrollments()`; `GetIssuedCertificates()` |
-| `Federation`, connected to the kernel being enrolled | `Redeem(code)` gives that kernel its certificate without a restart and returns `Identity`, `Serial`, `NotAfter`, `Endpoint` and `AlreadyEnrolled`; redeeming again with the same issuer changes nothing. `GetStatus()` reports the enrollment |
+| `Federation`, connected to the kernel being enrolled | `Redeem(code)` gives that kernel its certificate without a restart and returns `Identity`, `Serial`, `NotAfter`, `Endpoint` and `AlreadyEnrolled`; redeeming again with the same issuer changes nothing. `GetStatus()` reports the enrollment. `ConfigureDial(eventStore, logicalSource)` after `Redeem` starts the link without `Federation:Dial` configuration or a restart, is remembered across restarts and is idempotent; configuration that enables dialing wins |
 | `FederationPolicies`, connected to the kernel that accepts links | `Set(subject, entry)`, `Suspend(subject)`, `Resume(subject)`, `Revoke(subject)`, `RevokeDirection(subject, direction)`, `GetPolicies()`, `GetLinks()`, `GetLink(subject)` |
 
 A policy entry is `new FederationPolicyEntry(FederationDirection.AcceptorOutbound, "dispatch", "production", AllPublic: false, EventTypes: ["parcel-cleared"])`. `Set` governs one direction (`AcceptorOutbound` or `AcceptorInbound`) and leaves the other as it is. `Suspend` refuses the subject's links at once and can be resumed; `RevokeDirection` refuses one direction until it is set again; `Revoke` is **permanent**: the subject needs a new ID to be admitted again. A failed command throws. The code is a one-time secret shown only in the result of `Create`: hand it over out of band and never log it. Every call acts on the kernel the client is connected to and needs administrator rights there.

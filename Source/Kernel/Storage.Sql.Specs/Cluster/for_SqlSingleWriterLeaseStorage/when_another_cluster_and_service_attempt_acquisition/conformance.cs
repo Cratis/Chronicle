@@ -20,5 +20,5 @@ public abstract class conformance(LeaseHarness harness) : a_lease(harness)
         _result = await Storage.TryAcquire(Claim with { Owner = new("owner-b"), ClusterId = "other-cluster", ServiceId = "other-service" }, CancellationToken.None);
     }
 
-    [Fact] void should_protect_the_whole_kernel_storage() => _result.Acquired.ShouldBeFalse();
+    [Fact] public void should_protect_the_whole_kernel_storage() => _result.Acquired.ShouldBeFalse();
 }

@@ -107,6 +107,10 @@ public class DeclarativeCodeGenerator
         {
             operations.Add(".ExcludeChildProjections()");
         }
+        if (definition.SubscribesToAllEvents && every.UnmatchedJoinFallback)
+        {
+            operations.Add(".WithUnmatchedJoinFallback()");
+        }
         var method = definition.SubscribesToAllEvents ? "FromAll" : "FromEvery";
         var callback = operations.Exists(operation => operation.StartsWith('.'))
             ? $"_ => _{string.Concat(operations)}"

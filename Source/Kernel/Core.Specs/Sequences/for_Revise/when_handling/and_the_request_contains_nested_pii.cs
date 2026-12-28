@@ -80,10 +80,10 @@ public class and_the_request_contains_nested_pii : Specification
             .Handle(_grainFactory, new RequestCausation(new HttpContextAccessor()), Substitute.For<ICurrentPrincipalAccessor>(), _storage, _manager, _correlationId));
     }
 
-    [Fact] void should_use_the_generated_correlation_identifier() => _systemSequence.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventSequence.Append)).GetArguments()[2].ShouldEqual(_correlationId);
-    [Fact] void should_not_persist_personal_plaintext_in_the_request() => _request.Content.Contains("revised name", StringComparison.Ordinal).ShouldBeFalse();
-    [Fact] void should_release_the_request_before_the_revision_protects_it_again() => _released["profile"]!["name"]!.GetValue<string>().ShouldEqual("revised name");
-    [Fact] void should_not_reveal_the_request_after_erasure() => _erased["profile"]!["name"]!.GetValue<string>().ShouldEqual(string.Empty);
-    [Fact] void should_reject_new_personal_content_after_erasure() => _errorAfterErasure.ShouldBeOfExactType<SchemaMetadataActionFailed>();
-    [Fact] void should_not_append_a_request_for_an_erased_subject() => _systemSequence.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IEventSequence.Append)).ShouldEqual(1);
+    [Fact] public void should_use_the_generated_correlation_identifier() => _systemSequence.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventSequence.Append)).GetArguments()[2].ShouldEqual(_correlationId);
+    [Fact] public void should_not_persist_personal_plaintext_in_the_request() => _request.Content.Contains("revised name", StringComparison.Ordinal).ShouldBeFalse();
+    [Fact] public void should_release_the_request_before_the_revision_protects_it_again() => _released["profile"]!["name"]!.GetValue<string>().ShouldEqual("revised name");
+    [Fact] public void should_not_reveal_the_request_after_erasure() => _erased["profile"]!["name"]!.GetValue<string>().ShouldEqual(string.Empty);
+    [Fact] public void should_reject_new_personal_content_after_erasure() => _errorAfterErasure.ShouldBeOfExactType<SchemaMetadataActionFailed>();
+    [Fact] public void should_not_append_a_request_for_an_erased_subject() => _systemSequence.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IEventSequence.Append)).ShouldEqual(1);
 }

@@ -59,9 +59,7 @@ The guard uses Bash and Git, not an application SDK. Run it inside a clone with
 full history and current refs; it fetches nothing. For Git prerequisites or a
 manual fallback, read [verification details](references/verification-details.md).
 
-For SDK-specific inspection of the folded code in its own skill:
-
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Inspect SDK-specific folded code with the skill that owns it.
 
 1. **Resolve every source first.** A source's change is the diff from its fork
    point to its tip. If any source cannot be resolved, shares no history with

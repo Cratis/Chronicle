@@ -18,10 +18,10 @@ public class when_two_silos_configure_different_dial_settings : given.a_federati
             _attempts++;
             if (_attempts == 1)
             {
-                await otherSilo.ConfigureDial(new FederationDialOptions { Enabled = true, EventStore = "first" });
+                await otherSilo.ConfigureDial(new FederationDialOptions { Enabled = true, EventStore = "first" }, false);
             }
         };
-        await _registry.ConfigureDial(new FederationDialOptions { Enabled = true, EventStore = "second" });
+        await _registry.ConfigureDial(new FederationDialOptions { Enabled = true, EventStore = "second" }, false);
         _currentDial = await otherSilo.GetToldDial();
     }
 

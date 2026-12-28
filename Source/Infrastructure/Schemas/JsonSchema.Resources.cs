@@ -91,7 +91,7 @@ public partial class JsonSchema
     {
         var scope = ResourceId(node, inherited);
         context.Scopes.Add(node, scope);
-        context.Origins[node.GetPath()] = node;
+        context.Origins[OriginOf(node)] = node;
         if (context.Scopes.Count == 1 || scope != inherited) context.Roots.TryAdd(scope.AbsoluteUri, node);
         IndexAnchor(node, scope, context);
         IndexDynamicAnchor(node, scope, context);
@@ -164,7 +164,7 @@ public partial class JsonSchema
     JsonSchemaProperty CreateChildProperty(string name, JsonObject node) => new(name, (JsonObject)node.DeepClone(), Root, ChildResolutionContext(node));
 
     JsonSchema CreateResolvedSchema(JsonObject target) =>
-        new((JsonObject)target.DeepClone(), Root, EnterResource(Root.ResourceIndex.Scopes.GetValueOrDefault(target, Root.ResourceBase), target.GetPath(), Root.ResolutionScope.OriginRoot));
+        new((JsonObject)target.DeepClone(), Root, EnterResource(Root.ResourceIndex.Scopes.GetValueOrDefault(target, Root.ResourceBase), OriginOf(target), Root.ResolutionScope.OriginRoot));
 
     JsonSchema? ResolveScopedRef(string reference)
     {

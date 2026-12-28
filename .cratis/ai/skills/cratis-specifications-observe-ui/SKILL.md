@@ -6,7 +6,7 @@ description: Use when proving browser-visible behavior such as dialog focus, key
 
 # Observe UI behavior in a browser
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed.
 
 For a Playwright journey spec that arranges prerequisites through application APIs, read [the browser-specification guide](references/browser-specification.md) (any language).
 

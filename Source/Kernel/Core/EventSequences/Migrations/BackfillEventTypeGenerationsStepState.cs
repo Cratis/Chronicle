@@ -15,4 +15,9 @@ public class BackfillEventTypeGenerationsStepState : JobStepState
     /// Gets or sets the event type being backfilled.
     /// </summary>
     public EventTypeId EventTypeId { get; set; } = EventTypeId.Unknown;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the scan is closed to new registrations for this run.
+    /// </summary>
+    public bool ScanClosed { get; set; }
 }

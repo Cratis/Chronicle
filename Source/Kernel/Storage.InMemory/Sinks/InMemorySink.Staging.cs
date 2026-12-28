@@ -23,9 +23,10 @@ public partial class InMemorySink
     /// <param name="changeset">The changeset to evaluate.</param>
     /// <param name="eventSequenceNumber">The <see cref="EventSequenceNumber"/> being applied.</param>
     /// <param name="mode">The <see cref="SinkWriteMode"/> of the keyed write.</param>
+    /// <param name="useStoredState">Whether to start from the row currently held under the lock.</param>
     /// <returns>The staged write, ready to publish.</returns>
     /// <remarks>Callers must hold <c language="csharp">_collectionLock</c>.</remarks>
-    StagedWrite Stage(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
+    StagedWrite Stage(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, bool useStoredState = false)
     {
         var staged = new StagedWrite(Collection);
         var changes = changeset.Changes.ToArray();
@@ -53,7 +54,9 @@ public partial class InMemorySink
         }
 
         var keyedWrite = new KeyedWrite(key, keyValue, IsRejectedWatermarkWrite(keyValue, eventSequenceNumber, mode), mode);
-        var state = changeset.InitialState.Clone();
+        var state = useStoredState && Collection.TryGetValue(keyValue, out var current)
+            ? current.Clone()
+            : changeset.InitialState.Clone();
         if (changes.Any(change => change is Joined or ChildRemovedFromAll))
         {
             StageKeyedChanges(staged, keyedWrite, changes, state);
@@ -62,6 +65,7 @@ public partial class InMemorySink
         {
             state = ApplyActualChanges(key, changes, state);
             if (key is not FlatCompositeKey) ((IDictionary<string, object?>)state)["id"] = Detached(key.Value);
+            staged.WroteDirect = changes.Length > 0;
             staged.Stage(keyValue, state, advancesWatermark: true);
         }
         else
@@ -128,6 +132,7 @@ public partial class InMemorySink
 
         state = ApplyActualChanges(keyedWrite.Key, directChanges, state);
         if (keyedWrite.Key is not FlatCompositeKey) ((IDictionary<string, object?>)state)["id"] = Detached(keyedWrite.Key.Value);
+        staged.WroteDirect |= directChanges.Any(change => change is not ChildRemovedFromAll);
         staged.Stage(keyedWrite.KeyValue, state, advancesWatermark: true);
         return state;
     }
@@ -176,6 +181,7 @@ public partial class InMemorySink
         {
             Collection.Remove(removedKey);
             LastHandledEventSequenceNumbers.Remove(removedKey);
+            Claims.Remove(removedKey);
         }
 
         foreach (var (rowKey, row, advancesWatermark) in staged.Candidates())

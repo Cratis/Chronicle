@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
@@ -24,6 +25,7 @@ public class a_partition_replay_job : Specification
     protected TestKitSilo _silo = new();
     protected TestableReplayObserverPartition _job;
     protected IObserver _observer;
+    protected IJobStepStorage _jobStepStorage;
     protected IObserverServiceClient _replayStateServiceClient;
     protected ReplayObserverPartitionRequest _request;
     protected IStorage<JobStateWithLastHandledEvent> _stateStorage;
@@ -42,7 +44,7 @@ public class a_partition_replay_job : Specification
         _replayStateServiceClient = Substitute.For<IObserverServiceClient>();
         _observer = Substitute.For<IObserver>();
         var jobStorage = Substitute.For<IJobStorage>();
-        var jobStepStorage = Substitute.For<IJobStepStorage>();
+        var jobStepStorage = _jobStepStorage = Substitute.For<IJobStepStorage>();
         var jobTypes = Substitute.For<IJobTypes>();
         var storage = Substitute.For<Cratis.Chronicle.Storage.IStorage>();
         var eventStore = _eventStore = Substitute.For<Cratis.Chronicle.Storage.IEventStoreStorage>();
@@ -57,6 +59,9 @@ public class a_partition_replay_job : Specification
         jobTypes.GetFor(Arg.Any<Type>())
             .Returns(Result<JobType, IJobTypes.GetForError>.Success(new JobType("ReplayObserverPartition")));
 
+        var jobsStorage = Substitute.For<IJobsStorage>();
+        jobsStorage.GetFor("event-store", "namespace").Returns(new JobsStorage(jobStorage, jobStepStorage));
+        _silo.AddService(jobsStorage);
         _silo.AddService(new JsonSerializerOptions());
         _silo.AddService(storage);
         _silo.AddService(jobTypes);

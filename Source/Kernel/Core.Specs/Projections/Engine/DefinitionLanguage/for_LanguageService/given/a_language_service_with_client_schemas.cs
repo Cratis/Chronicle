@@ -55,7 +55,7 @@ public abstract class a_language_service_with_client_schemas<TReadModel> : Speci
 
     protected async Task<IDictionary<string, object>> ResolveKey(string expression, PropertyPath identifiedBy)
     {
-        var projection = Substitute.For<IProjection>();
+        var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.Identifier.Returns((ProjectionId)"FluentCompositeKey");
         projection.ReadModel.Returns(_readModelDefinition);
         var eventValueResolvers = Substitute.For<IEventValueProviderExpressionResolvers>();

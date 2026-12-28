@@ -10,11 +10,11 @@ public class when_the_session_fails_and_then_recovers : given.an_enrolled_kernel
 
     async Task Because()
     {
-        _dial.RecordDialExchange();
+        _dial.RecordDialExchange(FederationDialDirection.Pull);
         _dial.RecordDialFailed("The producer did not complete the pull");
         _failed = await Read();
         _time.Advance(TimeSpan.FromMinutes(2));
-        _dial.RecordDialExchange();
+        _dial.RecordDialExchange(FederationDialDirection.Pull);
         _recovered = await Read();
     }
 

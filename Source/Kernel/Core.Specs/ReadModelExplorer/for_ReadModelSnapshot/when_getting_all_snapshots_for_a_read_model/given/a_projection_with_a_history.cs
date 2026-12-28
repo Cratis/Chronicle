@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Projections;
@@ -21,6 +22,7 @@ using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.ReadModels;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.ReadModelExplorer.for_ReadModelSnapshot.when_getting_all_snapshots_for_a_read_model.given;
 
@@ -40,6 +42,9 @@ public class a_projection_with_a_history : Specification
     protected JsonSerializerOptions _jsonSerializerOptions;
     protected IProjection _projection;
     protected int _foldCount;
+    protected IEventSequenceStorage _eventSequenceStorage;
+    protected IOptions<ChronicleOptions> _options;
+    protected virtual int MaxSnapshotsPerPage => new ChronicleOptions().ReadModels.MaxSnapshotsPerPage;
 
     void Establish()
     {
@@ -50,6 +55,7 @@ public class a_projection_with_a_history : Specification
         _eventCompliance = Substitute.For<IEventCompliance>();
         _expandoObjectConverter = Substitute.For<IExpandoObjectConverter>();
         _jsonSerializerOptions = new JsonSerializerOptions();
+        _options = Options.Create(new ChronicleOptions { ReadModels = new() { MaxSnapshotsPerPage = MaxSnapshotsPerPage } });
 
         var readModelDefinition = new ReadModelDefinition(
             "test-read-model",
@@ -109,15 +115,18 @@ public class a_projection_with_a_history : Specification
             EventAt(4, SecondCorrelation)
         };
 
-        var cursor = Substitute.For<IEventCursor>();
-        cursor.MoveNext().Returns(true, false);
-        cursor.Current.Returns(events);
-
-        var eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
-        eventSequenceStorage
+        _eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
+        _eventSequenceStorage.GetTailSequenceNumber().Returns((EventSequenceNumber)4UL);
+        _eventSequenceStorage
             .GetFromSequenceNumber(EventSequenceNumber.First, Arg.Any<EventSourceId>(), eventTypes: Arg.Any<IEnumerable<EventType>>())
-            .Returns(cursor);
-        namespaceStorage.GetEventSequence("event-log").Returns(eventSequenceStorage);
+            .Returns(_ =>
+            {
+                var cursor = Substitute.For<IEventCursor>();
+                cursor.MoveNext().Returns(true, false);
+                cursor.Current.Returns(events);
+                return Task.FromResult(cursor);
+            });
+        namespaceStorage.GetEventSequence("event-log").Returns(_eventSequenceStorage);
 
         var eventTypesStorage = Substitute.For<IEventTypesStorage>();
         eventStoreStorage.EventTypes.Returns(eventTypesStorage);
@@ -133,25 +142,42 @@ public class a_projection_with_a_history : Specification
             .Returns(call =>
             {
                 _foldCount++;
-                return Task.FromResult(call.ArgAt<ExpandoObject>(1));
+                var state = call.ArgAt<ExpandoObject>(1);
+                var properties = (IDictionary<string, object?>)state;
+                properties["applied"] = (properties.TryGetValue("applied", out var applied) ? (int)applied! : 0) + call.Arg<IEnumerable<AppendedEvent>>().Count();
+                return Task.FromResult(state);
             });
 
-        _expandoObjectConverter.ToJsonObject(Arg.Any<ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(new JsonObject());
+        _expandoObjectConverter.ToJsonObject(Arg.Any<ExpandoObject>(), Arg.Any<JsonSchema>())
+            .Returns(call => JsonSerializer.SerializeToNode(call.Arg<ExpandoObject>())!.AsObject());
     }
 
-    protected Task<IEnumerable<ReadModelSnapshot>> AllSnapshots(string grouping = nameof(ReadModelSnapshotGrouping.Correlation)) =>
+    protected Task<IEnumerable<ReadModelSnapshot>> AllSnapshots(string grouping = nameof(ReadModelSnapshotGrouping.Correlation)) => Snapshots(grouping);
+
+    protected Task<IEnumerable<ReadModelSnapshot>> Snapshots(
+        string grouping = nameof(ReadModelSnapshotGrouping.Correlation),
+        ulong? from = null,
+        ulong? to = null,
+        int? limit = null,
+        string? token = null,
+        string readModelKey = "my-instance") =>
         ReadModelSnapshot.AllSnapshotsForReadModel(
             _grainFactory,
             _storage,
             _eventCompliance,
             _expandoObjectConverter,
             _jsonSerializerOptions,
+            _options,
             "test-store",
             "test-namespace",
             "test-read-model",
-            "my-instance",
+            readModelKey,
             "event-log",
-            grouping);
+            grouping,
+            from,
+            to,
+            limit,
+            token);
 
     static AppendedEvent EventAt(ulong sequenceNumber, CorrelationId correlationId) =>
         new(

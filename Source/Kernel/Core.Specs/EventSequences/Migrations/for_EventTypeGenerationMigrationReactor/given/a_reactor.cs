@@ -11,6 +11,7 @@ using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
+using StorageJobStepError = Cratis.Choreography.Storage.Jobs.JobStepError;
 
 namespace Cratis.Chronicle.EventSequences.Migrations.for_EventTypeGenerationMigrationReactor.given;
 
@@ -20,6 +21,9 @@ public class a_reactor : Specification
     protected EventTypeGenerationMigrationReactor _reactor;
     protected IJobsManager _jobsManager;
     protected IJobStorage _jobStorage;
+    protected IJobStepStorage _jobSteps;
+    protected ImmutableList<JobStepState> _steps = ImmutableList<JobStepState>.Empty;
+    protected BackfillEventTypeGenerationsStepState _typedStep;
     protected Dictionary<EventStoreNamespaceName, (IJobsManager Manager, IJobStorage Storage)> _jobs = [];
     protected IEnumerable<EventStoreNamespaceName> _namespaces = [EventStoreNamespaceName.Default];
     protected ImmutableList<JobState> _outstanding = ImmutableList<JobState>.Empty;
@@ -55,13 +59,21 @@ public class a_reactor : Specification
                 .Returns(Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
 
             var jobStorage = Substitute.For<IJobStorage>();
-            store.GetNamespace(@namespace).Jobs.Returns(jobStorage);
+            var namespaceStorage = store.GetNamespace(@namespace);
+            namespaceStorage.Jobs.Returns(jobStorage);
+            var jobSteps = Substitute.For<IJobStepStorage>();
+            namespaceStorage.JobSteps.Returns(jobSteps);
+            jobSteps.GetForJob(Arg.Any<JobId>(), Arg.Any<JobStepStatus[]>()).Returns(_ =>
+                Catch<IImmutableList<JobStepState>>.Success(@namespace == EventStoreNamespaceName.Default ? _steps : ImmutableList<JobStepState>.Empty));
             jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult(Catch<IImmutableList<JobState>>.Success(
-                @namespace == EventStoreNamespaceName.Default ? _outstanding : [])));
+                @namespace == EventStoreNamespaceName.Default ? _outstanding : ImmutableList<JobState>.Empty)));
             _jobs.Add(@namespace, (jobs, jobStorage));
         }
 
         (_jobsManager, _jobStorage) = _jobs[EventStoreNamespaceName.Default];
+        _jobSteps = store.GetNamespace(EventStoreNamespaceName.Default).JobSteps;
+        _jobSteps.Read<BackfillEventTypeGenerationsStepState>(Arg.Any<JobId>(), Arg.Any<JobStepId>()).Returns(_ =>
+            Catch<BackfillEventTypeGenerationsStepState, StorageJobStepError>.Success(_typedStep));
         _reactor = new EventTypeGenerationMigrationReactor(grainFactory, storage, Substitute.For<ILogger<EventTypeGenerationMigrationReactor>>());
     }
 }

@@ -59,7 +59,16 @@ public interface IProjectionDefinitionsStorage
     /// </summary>
     /// <param name="id"><see cref="ProjectionId"/> of the <see cref="ProjectionDefinition"/> to delete.</param>
     /// <returns>Awaitable task.</returns>
+    /// <remarks>Recorded registrants are neither read nor changed. Use <see cref="DeleteWithRegistrant"/> to remove the registrant as well.</remarks>
     Task Delete(ProjectionId id);
+
+    /// <summary>
+    /// Delete a <see cref="ProjectionDefinition"/> and its recorded registrant by its <see cref="ProjectionId"/>.
+    /// </summary>
+    /// <param name="id"><see cref="ProjectionId"/> of the <see cref="ProjectionDefinition"/> to delete.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>An interrupted delete can leave the definition without a registrant, but never a registrant without its definition.</remarks>
+    Task DeleteWithRegistrant(ProjectionId id);
 
     /// <summary>
     /// Save a <see cref="ProjectionDefinition"/>.
@@ -76,4 +85,24 @@ public interface IProjectionDefinitionsStorage
     /// <param name="version">The version to store.</param>
     /// <returns>True if the version was set or already matched the requested version; false if the definition is missing or has a different version.</returns>
     Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version);
+
+    /// <summary>
+    /// Get the recorded registrant of each projection: the application that last registered it.
+    /// </summary>
+    /// <returns>The registrant per projection. A projection with no recorded registrant is absent.</returns>
+    Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants();
+
+    /// <summary>
+    /// Record the registrant of projections, replacing any previously recorded registrant.
+    /// </summary>
+    /// <param name="registrants">The registrant per projection.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>Saving a definition or setting its version leaves its recorded registrant unchanged.</remarks>
+    Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants);
+
+    /// <summary>
+    /// Remove all recorded registrants for this event store without changing its projection definitions.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    Task ClearRegistrants();
 }

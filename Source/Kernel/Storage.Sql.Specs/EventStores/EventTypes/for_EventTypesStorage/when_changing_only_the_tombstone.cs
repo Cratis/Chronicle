@@ -9,5 +9,5 @@ public class when_changing_only_the_tombstone : when_changing_only_metadata
 {
     protected override Task<bool> RegisterMetadata() => _storage.Register(new(_chain.Id, 1, true), _chain.Generations.First().Schema, source: EventTypeSource.Unknown);
 
-    [Fact] void should_store_the_tombstone() => _after.Tombstone.ShouldBeTrue();
+    [Fact] public void should_store_the_tombstone() => _after.Tombstone.ShouldBeTrue();
 }

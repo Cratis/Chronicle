@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
 [ProtoContract]
 public enum EventStoreSubscriptionWithdrawalOutcome
 {
-    /// <summary>The revision no longer matches. Nothing was changed.</summary>
+    /// <summary>The revision no longer matches, or contributions remain. Nothing was changed.</summary>
     Changed = 0,
 
     /// <summary>The withdrawal was committed.</summary>

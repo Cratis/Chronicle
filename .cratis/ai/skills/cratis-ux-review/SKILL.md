@@ -36,7 +36,7 @@ It reviews; it does not build. Each finding names the smallest change and the sk
 
 This review never claims WCAG conformance: accessibility problems seen in a screenshot are risks, verified elsewhere. A routed skill may sit in another profile (the accessibility and theme skills are in `cratis/components`); when it is not installed, name it in the handoff instead of improvising its steps.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed.
 
 Capture, scoring and reporting use no SDK. For implementation details, see Review-to-implementation handoff in your language reference if present; otherwise route remedies directly to their owners.
 

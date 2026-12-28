@@ -25,4 +25,9 @@ public class EncryptionKeyStorageUnavailable(EncryptionKeyIdentifier identifier,
     /// Gets the failures reported by the stores that could not be reached.
     /// </summary>
     public IReadOnlyList<Exception> Failures { get; } = failures;
+
+    /// <summary>
+    /// Gets a value indicating whether every store that could not be reached was only temporarily unavailable.
+    /// </summary>
+    public bool IsTemporary { get; } = EncryptionKeyFenceUnavailable.AreTemporary(failures);
 }

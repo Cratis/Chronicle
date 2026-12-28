@@ -16,7 +16,7 @@ public class when_registering_a_stale_batch : given.a_populated_migration_chain
         _cold = await ReadCold();
     }
 
-    [Fact] void should_not_report_mutated_ids() => _changed.ShouldBeEmpty();
-    [Fact] void should_keep_all_generations() => ShouldRetainSchemas(_cold);
-    [Fact] void should_keep_all_bridges() => ShouldRetainBridges(_cold);
+    [Fact] public void should_not_report_mutated_ids() => _changed.ShouldBeEmpty();
+    [Fact] public void should_keep_all_generations() => ShouldRetainSchemas(_cold);
+    [Fact] public void should_keep_all_bridges() => ShouldRetainBridges(_cold);
 }

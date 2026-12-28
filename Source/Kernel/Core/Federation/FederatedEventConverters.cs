@@ -25,7 +25,16 @@ public static class FederatedEventConverters
         @event.CorrelationId,
         @event.Subject,
         @event.Content,
-        [.. @event.Tags]);
+        [.. @event.Tags],
+        @event.NamedTags.ToCore());
+
+    /// <summary>
+    /// Convert the named tags from the contract. A peer that predates named tags sends none.
+    /// </summary>
+    /// <param name="namedTags">The named tags of the contract, if any.</param>
+    /// <returns>The named tags.</returns>
+    public static IEnumerable<FederatedNamedTag> ToCore(this IEnumerable<Contracts.Federation.FederatedNamedTag>? namedTags) =>
+        [.. (namedTags ?? []).Select(_ => new FederatedNamedTag(_.Name, _.Value))];
 
     /// <summary>
     /// Convert to the contract.
@@ -45,6 +54,7 @@ public static class FederatedEventConverters
         CorrelationId = @event.CorrelationId,
         Subject = @event.Subject,
         Content = @event.Content,
-        Tags = [.. @event.Tags]
+        Tags = [.. @event.Tags],
+        NamedTags = [.. (@event.NamedTags ?? []).Select(_ => new Contracts.Federation.FederatedNamedTag { Name = _.Name, Value = _.Value })]
     };
 }

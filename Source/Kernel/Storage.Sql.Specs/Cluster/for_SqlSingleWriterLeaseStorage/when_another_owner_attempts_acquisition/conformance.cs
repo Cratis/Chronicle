@@ -20,6 +20,6 @@ public abstract class conformance(LeaseHarness harness) : a_lease(harness)
         _result = await Storage.TryAcquire(Claim with { Owner = new("owner-a") }, CancellationToken.None);
     }
 
-    [Fact] void should_refuse_the_other_owner() => _result.Acquired.ShouldBeFalse();
-    [Fact] void should_return_the_current_holder() => _result.Holder!.Owner.ShouldEqual(Claim.Owner);
+    [Fact] public void should_refuse_the_other_owner() => _result.Acquired.ShouldBeFalse();
+    [Fact] public void should_return_the_current_holder() => _result.Holder!.Owner.ShouldEqual(Claim.Owner);
 }

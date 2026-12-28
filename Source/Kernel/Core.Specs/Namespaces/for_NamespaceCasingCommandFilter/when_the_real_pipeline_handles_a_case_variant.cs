@@ -23,7 +23,7 @@ public class when_the_real_pipeline_handles_a_case_variant : Specification
         var services = new ServiceCollection();
         services.AddOptions();
         services.AddLogging();
-        services.Configure<ArcOptions>(_ => { });
+        services.Configure<ArcOptions>(_ => _.Artifacts.Include(typeof(WellKnownServices).Assembly));
         services.AddCratisArcCore();
         services.AddKernelSideCommandExtensionPointsForKernelCommands();
         services.AddSingleton(casing);

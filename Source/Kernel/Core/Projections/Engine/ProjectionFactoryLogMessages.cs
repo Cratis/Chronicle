@@ -10,6 +10,9 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// </summary>
 internal static partial class ProjectionFactoryLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' at path '{Path}' skips events of type '{EventType}' that have no value for the key declared for every event. This is logged once for each event type while the projection is loaded.")]
+    internal static partial void EveryEventKeyHasNoValue(this ILogger<ProjectionFactory> logger, string projectionId, string path, string eventType);
+
     [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' has an unsupported root join key expression '{KeyExpression}'; using the raw event source id to avoid read model key coercion")]
     internal static partial void UnsupportedRootJoinKey(this ILogger<ProjectionFactory> logger, string projectionId, string keyExpression);
 
@@ -36,9 +39,6 @@ internal static partial class ProjectionFactoryLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' declares children inside nested object '{NestedPath}', which is not supported; its child subscriptions were not created.")]
     internal static partial void NestedChildrenNotSupported(this ILogger<ProjectionFactory> logger, string projectionId, string nestedPath);
-
-    [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' declares a join inside nested object '{NestedPath}' under children, which is not supported; its join subscriptions were not created.")]
-    internal static partial void NestedJoinInChildrenNotSupported(this ILogger<ProjectionFactory> logger, string projectionId, string nestedPath);
 
     [LoggerMessage(LogLevel.Warning, "Projection '{ProjectionId}' declares remove via join inside nested object '{NestedPath}', which is not supported; its removal subscriptions were not created.")]
     internal static partial void NestedRemovalViaJoinNotSupported(this ILogger<ProjectionFactory> logger, string projectionId, string nestedPath);

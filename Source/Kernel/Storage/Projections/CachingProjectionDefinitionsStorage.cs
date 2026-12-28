@@ -36,8 +36,20 @@ public sealed class CachingProjectionDefinitionsStorage(IProjectionDefinitionsSt
     public Task Delete(ProjectionId id) => inner.Delete(id);
 
     /// <inheritdoc/>
+    public Task DeleteWithRegistrant(ProjectionId id) => inner.DeleteWithRegistrant(id);
+
+    /// <inheritdoc/>
     public Task Save(ProjectionDefinition definition) => inner.Save(definition);
 
     /// <inheritdoc/>
     public Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version) => inner.TrySetVersion(id, expectedVersion, version);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants() => inner.GetRegistrants();
+
+    /// <inheritdoc/>
+    public Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants) => inner.SetRegistrants(registrants);
+
+    /// <inheritdoc/>
+    public Task ClearRegistrants() => inner.ClearRegistrants();
 }

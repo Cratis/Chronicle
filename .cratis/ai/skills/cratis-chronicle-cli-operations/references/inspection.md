@@ -51,7 +51,8 @@ Exit codes are stable and worth branching on. JSON errors carry the matching
 | 9 | `strict_unaccepted` | Strict render acceptance failed |
 | 10 | `unexpected_error` | Internal CLI failure |
 
-Chronicle store commands return 0 to 5, or 10 for an internal CLI failure. Codes 6 and 9 come from rendering and
+Chronicle store commands return 0 to 5, or 10 for an internal CLI failure;
+`constraints reindex --wait` exits 8 when it cannot verify the started job's outcome. Otherwise codes 6 and 9 come from rendering and
 7 and 8 from model comparison (`cratis screenplay conform-namespace`); none of
 them is a Chronicle read failure.
 
@@ -64,7 +65,7 @@ them is a Chronicle read failure.
 | Which observers exist and where are they? | `chronicle observers list` (`-t reactor`, `reducer` or `projection` to narrow), then `chronicle observers show <id>` |
 | Why has this read model stopped updating? | `chronicle failed-partitions list --observer <id>` — inspect the partition failure records |
 | An observer is quarantined — why? | `chronicle failed-partitions show <observer> <partition> --detailed`, with attempt history |
-| Did this event actually get appended? | `chronicle events get --event-type <type> --event-source-id <id> -e <store> -n <namespace> -o json` (pass `--from` and `--to` to bound the read) and count the returned events. `events tail` returns a position, not a count. Pin `-e`/`-n` explicitly in scripts |
+| Did this event actually get appended? | `chronicle events get --event-type <type> --event-source-id <id> -e <store> -n <namespace> -o json` (narrow with `--from` and the event filters; `--to` only trims the result locally) and count the returned events. `events tail` returns a position, not a count. Pin `-e`/`-n` explicitly in scripts |
 | What is this event's shape in the store? | `chronicle event-types list`, then `chronicle event-types show <type>` |
 | Is this projection registered? | `chronicle projections list`, then `chronicle projections show <id>` |
 | What does the read model actually hold? | `chronicle read-models get <read-model> <key>`, or `read-models instances` |
@@ -85,8 +86,9 @@ action.
 of `read-models list`, not the container name. `events get` accepts `--sequence`,
 `--from`, `--to`, `--event-source-id` and `--event-type` (comma-separated
 identifiers). `--event-type` filters by identifier only: a `+<generation>` suffix is
-accepted but does not restrict generation. It has no limit option: bound
-`--from`/`--to`. Use `-o plain` only to list events. To assert anything about the
+accepted but does not restrict generation. It has no limit option, and
+`--to` filters locally after the server has answered, so start from a late `--from`
+and filter by source or type. Use `-o plain` only to list events. To assert anything about the
 events, such as their generation, use `-o json`: each event has `sequenceNumber`,
 `eventType`, `generation`, `eventSourceId`, `occurred`, `correlationId`,
 `causedBy` and `content`. Table and plain output show no generation.

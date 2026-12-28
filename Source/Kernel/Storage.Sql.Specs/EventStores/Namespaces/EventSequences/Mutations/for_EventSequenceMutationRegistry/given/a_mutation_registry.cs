@@ -53,6 +53,7 @@ public class a_mutation_registry : Specification, IDisposable
         var options = new DbContextOptionsBuilder<NamespaceDbContext>()
             .UseSqlite(connection)
             .AddConceptAsSupport()
+            .IgnoringManyServiceProviders()
             .Options;
         return new NamespaceDbContext(options);
     }

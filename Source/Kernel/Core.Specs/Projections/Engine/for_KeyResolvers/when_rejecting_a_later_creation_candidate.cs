@@ -72,11 +72,11 @@ public class when_rejecting_a_later_creation_candidate : Specification
 
     static IProjection CreateChildProjection()
     {
-        var root = Substitute.For<IProjection>();
+        var root = Substitute.For<IProjection>().ReleasingEventsAsStored();
         root.OwnEventTypes.Returns([]);
-        var descendant = Substitute.For<IProjection>();
+        var descendant = Substitute.For<IProjection>().ReleasingEventsAsStored();
         descendant.OwnEventTypes.Returns([_child]);
-        var projection = Substitute.For<IProjection>();
+        var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.Identifier.Returns(FuturesTelemetry.Key.ProjectionId);
         projection.Path.Returns((ProjectionPath)Path);
         projection.HasParent.Returns(true);

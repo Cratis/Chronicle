@@ -37,6 +37,26 @@ internal sealed class SerializedMessages<TMessage>(TMessage initial) : IDisposab
         }
     }
 
+    /// <summary>
+    /// Publishes a message when <paramref name="admit"/> still allows it, unless already disposed.
+    /// </summary>
+    /// <param name="message">The message.</param>
+    /// <param name="admit">Evaluated inside the lock, immediately before writing, so nothing can slip in between the decision and the send.</param>
+    /// <returns>True when the message was sent; false when it was refused or the instance is disposed.</returns>
+    public bool Publish(TMessage message, Func<bool> admit)
+    {
+        lock (_lock)
+        {
+            if (_disposed || !admit())
+            {
+                return false;
+            }
+
+            _subject.OnNext(message);
+            return true;
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {

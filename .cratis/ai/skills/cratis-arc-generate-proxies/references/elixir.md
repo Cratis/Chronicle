@@ -19,7 +19,7 @@ Set `arc: [application: Venue.Arc]` in the keyword list returned by `project/0` 
 mix arc.gen.proxies --output assets/src/arc
 ```
 
-For instance, a `Venue.Rooms.Booking.ReserveRoom` command produces `assets/src/arc/Rooms/Booking/ReserveRoom.ts` with the default namespace layout. Import it from that folder's `index.ts` and type-check the frontend. To verify committed output **instead of updating it**, run `mix arc.gen.proxies --output assets/src/arc --check` from a clean checkout. A pending write or removal fails the check. Keep the `:arc` compiler **out of the check configuration**: the task runs `compile` before comparing, so that compiler could otherwise repair the drift first.
+For instance, a `Venue.Rooms.Booking.ReserveRoom` command produces `assets/src/arc/Rooms/Booking/ReserveRoom.ts` with the default namespace layout. Import it from that folder's `index.ts` and type-check the frontend. To verify committed output **instead of updating it**, run `mix arc.gen.proxies --output assets/src/arc --check` from a clean checkout. A pending proxy write or removal fails the check, as does drift in a configured availability tree. Keep the `:arc` compiler **out of the check configuration**: the task runs `compile` before comparing, so that compiler could otherwise repair the drift first.
 
 ## Inputs, routing and publication controls
 
@@ -56,4 +56,5 @@ artifacts = ProxyGenerator.render(Venue.Arc) # path, source and body; no writes
 - No source-file bundling, filename suffix, index suppression, custom header or import-extension switch. Consume the emitted modules in a compatible frontend; use a separate handwritten entry point when needed.
 - No custom client type/package mappings, type/namespace exclusion filters, arbitrary extra roots, model-interface mode or concept subclass switch. Declare accurate backend types and adapt generated classes at the consumer boundary.
 - No framework-free mode, generator response override or client-profile check. Declare the response on the command and type-check against the actual React client packages; a different client can consume the service contract directly.
-- No manifest input, availability manifest export, inferred server module/client-only inference, server metadata drift check, validation projection report, adapter publication, endpoint-options resource or API-description/Screenplay companion switches. Generate from compiled application descriptors, inspect the emitted validators and part identities, and use `--check` for proxy drift only.
+- `--availability-tree FILE` (or `arc: [availability_tree: ...]`) also writes the availability tree; `Cratis.Arc.Availability.Manifest.to_json/1` returns the availability manifest as JSON.
+- No manifest input, inferred server module/client-only inference, server metadata drift check, validation projection report, adapter publication, endpoint-options resource or API-description/Screenplay companion switches. Generate from compiled application descriptors, inspect the emitted validators and part identities, and use `--check` for proxy and configured availability-tree drift only.

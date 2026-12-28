@@ -95,6 +95,16 @@ public static class ObserverReleaseNotifications
         observer.ReleaseRefusedReplay(request.OwnershipEpoch, jobId);
 
     /// <summary>
+    /// Reports that a replay was cancelled because its job was removed.
+    /// </summary>
+    /// <param name="observer">The <see cref="IObserver"/> to report to.</param>
+    /// <param name="request">The <see cref="IObserverJobRequest"/> the job runs.</param>
+    /// <param name="jobId">The replay job reporting the cancellation.</param>
+    /// <returns>Awaitable task.</returns>
+    public static Task ReplayCancelled(this IObserver observer, IObserverJobRequest request, JobId jobId) =>
+        observer.ReplayCancelled(request.OwnershipEpoch, jobId);
+
+    /// <summary>
     /// Reports that a replay could not prepare its steps.
     /// </summary>
     /// <param name="observer">The <see cref="IObserver"/> to report to.</param>

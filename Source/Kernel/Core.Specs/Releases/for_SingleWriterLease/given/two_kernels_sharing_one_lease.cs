@@ -53,7 +53,11 @@ public class two_kernels_sharing_one_lease : Specification
         var lifecycle = Substitute.For<ISiloLifecycle>();
         lifecycle.Subscribe(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<ILifecycleObserver>()).Returns(call =>
         {
-            observer = call.ArgAt<ILifecycleObserver>(2);
+            if (call.ArgAt<int>(1) < ServiceLifecycleStage.BecomeActive)
+            {
+                observer = call.ArgAt<ILifecycleObserver>(2);
+            }
+
             return Substitute.For<IDisposable>();
         });
         keeper.Participate(lifecycle);

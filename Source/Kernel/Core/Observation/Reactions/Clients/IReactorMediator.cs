@@ -58,7 +58,8 @@ public interface IReactorMediator
     /// <param name="completions">The <see cref="TaskCompletionSource{T}"/> of each partition to return its <see cref="ObserverSubscriberResult"/> to.</param>
     /// <param name="deliverWithin">How long the kernel waits for the results, or null when it waits without a deadline.</param>
     /// <param name="origin">The <see cref="ObservationOrigin"/> the events came from.</param>
-    void OnNextPage(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>> completions, TimeSpan? deliverWithin = null, ObservationOrigin origin = ObservationOrigin.Unknown);
+    /// <param name="traceParent">The W3C trace parent for the delivery, if available.</param>
+    void OnNextPage(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>> completions, TimeSpan? deliverWithin = null, ObservationOrigin origin = ObservationOrigin.Unknown, string? traceParent = null);
 
     /// <summary>
     /// Subscribe to replay notifications for a specific <see cref="ConnectionId"/>.
@@ -82,7 +83,8 @@ public interface IReactorMediator
     /// <param name="taskCompletionSource"><see cref="TaskCompletionSource{T}"/> to return <see cref="ObserverSubscriberResult"/> to.</param>
     /// <param name="deliverWithin">How long the kernel waits for the result, or null when it waits without a deadline.</param>
     /// <param name="origin">The <see cref="ObservationOrigin"/> the events came from.</param>
-    void OnNext(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition, IEnumerable<AppendedEvent> events, TaskCompletionSource<ObserverSubscriberResult> taskCompletionSource, TimeSpan? deliverWithin = null, ObservationOrigin origin = ObservationOrigin.Unknown);
+    /// <param name="traceParent">The W3C trace parent for the delivery, if available.</param>
+    void OnNext(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition, IEnumerable<AppendedEvent> events, TaskCompletionSource<ObserverSubscriberResult> taskCompletionSource, TimeSpan? deliverWithin = null, ObservationOrigin origin = ObservationOrigin.Unknown, string? traceParent = null);
 
     /// <summary>
     /// Notify that a replay has begun for a specific reactor.
@@ -131,4 +133,14 @@ public interface IReactorMediator
     /// <param name="replayTarget"><see cref="ReactorReplayObserver"/> delegate the disconnecting stream registered.</param>
     /// <returns>True if the disconnecting stream still owned the events registration, or none was registered; false if a later stream replaced it.</returns>
     bool Disconnected(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, ReactorEventsObserver target, ReactorReplayObserver replayTarget);
+
+    /// <summary>
+    /// Gets whether a client stream of this silo is registered for the reactor.
+    /// </summary>
+    /// <param name="reactorId"><see cref="ReactorId"/> the stream observes.</param>
+    /// <param name="connectionId"><see cref="ConnectionId"/> of the client.</param>
+    /// <param name="eventStore"><see cref="EventStoreName"/> the stream observes.</param>
+    /// <param name="namespace"><see cref="EventStoreNamespaceName"/> the stream observes.</param>
+    /// <returns>True from the moment the stream registered until it disconnected.</returns>
+    bool IsObserving(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 }

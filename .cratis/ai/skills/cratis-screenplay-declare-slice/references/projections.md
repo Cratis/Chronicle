@@ -10,6 +10,7 @@
 - Mapping lines
 - Dictionary entries
 - Expressions
+  - Text templates
 - Projection fragment
 - Joins
 - Children and nested objects
@@ -58,6 +59,7 @@ Compiling does not report a read-model field that neither automatic mapping nor 
 - A projection-level `all` subscribes to every event type, including types no `from` names, and runs its mappings for each.
 - Use one `every` or `all` block per level. Inside `children` or `nested`, `all` loses the system-wide subscription and behaves as `every` (warning PLAY0380).
 - `all` keeps the event-source default key: it produces one instance per event source that appends any event, never one total across sources. A `from` with its own key still routes that event by that key.
+- An event type that only a `join` handles updates nothing when the join matches no instance, even with `all`. Add `include unmatched joins` as a line in the root `all` block to run the `all` mappings on the instance keyed by the event's source instead; the join mappings are not applied. A matching join routes the event as before. An older compiler rejects the line. It is allowed once, only at the root (`PLAY1264`). The executable model refuses it (`PLAY0268`), so such a projection cannot be specified or rendered yet; use it only when the owner wants those events counted.
 - The reference evaluator refuses `all` beside removals, children or nested objects. Keep a projection you want to specify flat, or prove it on the runtime.
 
 ## Routing: which instance an event changes
@@ -91,7 +93,7 @@ projection InvoiceBalance
 - Missing: `PaymentRecorded` for an invoice that has no row: no row is created and nothing is written.
 - Late creation: `InvoiceRegistered` arriving after that payment starts `outstanding` at the total; the earlier payment is not applied. A `join` would have applied it.
 
-The model form selects ESM v82 and requires at least one such handler there. Stage refuses it on the Cratis target until Chronicle provides an explicit no-backfill update path, and it must not be rewritten as a join, which can backfill by event-source id. See [Screenplay#716](https://github.com/Cratis/Screenplay/issues/716).
+The model form selects ESM v82 and requires at least one such handler there. Stage renders it (from 6.80) as Chronicle's `UpdateOnly()` or `[FromEvent<T>(updateOnly: true)]`. It still refuses an event that the projection also uses in a join or a `remove via join` (`STAGE-ESM-093`). It also generates no read-model or query specification whose events reach the handler (`STAGE-ESM-011`), because Chronicle's `ReadModelScenario` does not honor update-only handlers ([Chronicle#7004](https://github.com/Cratis/Chronicle/issues/7004)); prove those cases against a running store. Never rewrite the handler as a join, which can backfill by event-source id.
 
 For each event, write down its event source, its payload and the row it should change before writing the handler. Test two rows that would collide under the wrong key.
 
@@ -137,9 +139,28 @@ An explicit line wins over automatic mapping for the same target. A mapping whos
 | `$eventContext.eventSourceId`, `$eventContext.eventType` | Other occurrence metadata. |
 | `$causedBy.subject`, `$causedBy.name`, `$causedBy.userName` | The identity recorded as the cause. |
 | `"text"`, `42`, `true` | A literal. |
-| `` `Order ${orderNumber}` `` | A template string, in backticks; a double-quoted string is a plain literal. Compiles, but refused at executable binding (`PLAY0268`). |
+| `` `Order ${orderNumber}` `` | An executable text template in a `from` or `join` assignment; double quotes make a plain literal. See Text templates below. |
 
 `$eventContext.` is the event's metadata. It is a different namespace from the command-side `$context.`; neither falls back to the other.
+
+### Text templates
+
+In a `from` or `join` handler, use ``fullName = `${firstName} ${lastName}` `` to set a scalar text property. `set` overwrites; `set once` keeps an existing value. Projection templates require ESM v68 support. Check that the target admits templates and that the Chronicle kernel evaluates them; passing specifications alone does not prove target support.
+
+Each `${…}` reads a scalar event property path, `$eventSourceId`, an admitted scalar `$eventContext` path or a `$causedBy` member. The reference evaluator supports `$causedBy.subject`, `.name` and `.userName`; an admitted context path can still require a host evaluator. Holes are reads, not arbitrary expressions.
+
+Parts concatenate in order: text is unchanged, booleans are `true` or `false`, and numbers use invariant formatting. Null or an absent optional value contributes empty text without trimming surrounding text; an absent required number contributes `0`.
+
+| Diagnostic | What to change |
+| --- | --- |
+| `PLAY1202` | Use `set` or `set once` on scalar text, not an enum, a collection, a non-text target or an arithmetic operand. Assign an enum property its member as quoted text, `stage = "won"`; a bare member is read as an event property (`PLAY0273`). |
+| `PLAY1203` | A template key or parent key reaching the binder is refused. Map the stored identity property instead. A template in a typed composite key part fails earlier, at source compilation (`PLAY0073`). |
+| `PLAY1204` | A graph mapping cannot use a template. Read the desired text from an event property. |
+| `PLAY1205` | Move the assignment from `every` or `all` to a `from` or `join` handler. |
+| `PLAY1206` | Use literal text or an admitted scalar read. Date-times, including `$eventContext.occurred` and DateTime-based concepts, can format in host-local time and fail even at source compilation. Map the date-time separately or read already formatted text. |
+| `PLAY1207` | A projection template cannot contain a literal `${` or escape a hole with `\${`. Use a plain string or read the literal text from an event property. |
+
+`PLAY1201`, the blanket projection-template refusal, is retired.
 
 ## Projection fragment
 
@@ -211,7 +232,7 @@ The fragment assumes the concepts and the events are declared elsewhere in the m
 `join <label> on <property>` matches the joined event's **event source id** against the read-model property. A payload field with the same name does not establish the match. The label is for readers.
 
 - A join enriches instances that exist. It never creates one.
-- When a `from` later sets the `on` property, the latest joined values are looked up, so both arrival orders end in the same state. Prove both orders in specifications.
+- When a `from` later sets the `on` property, the latest joined values are looked up, so both arrival orders end in the same state. Prove both orders in specifications. A `with` block that sets the `on` property does not trigger that lookup: the row keeps the old joined values until the next joined event. When an event moves rows to another record, as a merge does, carry the new joined values on that event and set them in the same `with` block.
 - Inside a `with` block, `automap` copies same-named properties of the joined event.
 - Inside `children`, the child's identity is what must match.
 
@@ -228,6 +249,7 @@ Declare the item shape as an application-root `type` and the property as `Type[]
 ## Removal
 
 - Root `remove with <Event>` deletes the whole instance; a later `from` for the same key creates it again.
+- When a removed record can be restored, every view that removes it on the delete fact also needs a `from` on the restore fact, or the record never returns to that view. That `from` can only set what the restore fact carries, so give the fact the values the view needs, or keep the row and map a deleted flag. Specify delete followed by restore for each such view.
 - Use the same key rule for removal as for creation: `remove with UserDeleted key userId`, or a `key` block naming every part.
 - Inside `children`, `remove with` removes one item and leaves the parent.
 - `remove via join on <Event> [key <expr>]` works only inside `children`, never inside a `nested` object. It removes, from every parent, the children whose identity equals the removal event's key (its event source id, or the explicit `key`). At the projection root it parses and validates, but Chronicle does not delete root instances through it, and `screenplay specs` refuses the whole projection (`UnsupportedProjectionBlock`), so every specification that depends on that projection is reported unsupported. A `join` only copies values; it never cascades a deletion. To delete a root row, use `remove with <Event>` on an event that carries that row's own key. When rows must disappear with a related entity, model them as `children` identified by that entity's key and use `remove via join on` its deletion event.

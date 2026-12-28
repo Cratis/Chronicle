@@ -15,6 +15,7 @@
         <PackageReference Include="Microsoft.Extensions.Hosting" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
         <PackageReference Include="OpenTelemetry" />
+        <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 
 </Project>

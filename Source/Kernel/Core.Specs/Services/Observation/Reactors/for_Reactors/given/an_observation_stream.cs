@@ -23,6 +23,7 @@ public class an_observation_stream : Specification
     protected readonly Subject<ReactorMessage> _messages = new();
     protected readonly List<EventsToObserve> _deliveries = [];
     protected ReactorEventsObserver _deliver;
+    protected ReactorPageObserver _deliverPage;
     IDisposable _subscription;
 
     private protected virtual IActivitySource<Reactors> CreateActivitySource() => new ActivitySource<Reactors>();
@@ -32,6 +33,7 @@ public class an_observation_stream : Specification
     async Task Establish()
     {
         var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pagesSubscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var mediator = Substitute.For<IReactorMediator>();
         mediator.Disconnected(Arg.Any<ReactorId>(), Arg.Any<ConnectionId>(), Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ReactorEventsObserver>(), Arg.Any<ReactorReplayObserver>()).Returns(true);
         mediator.When(_ => _.Subscribe(Arg.Any<ReactorId>(), Arg.Any<ConnectionId>(), Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ReactorEventsObserver>()))
@@ -39,6 +41,12 @@ public class an_observation_stream : Specification
             {
                 _deliver = call.Arg<ReactorEventsObserver>();
                 subscribed.TrySetResult();
+            });
+        mediator.When(_ => _.SubscribePages(Arg.Any<ReactorId>(), Arg.Any<ConnectionId>(), Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ReactorPageObserver>(), Arg.Any<Concepts.Observation.PageDeliveryDefinition>()))
+            .Do(call =>
+            {
+                _deliverPage = call.Arg<ReactorPageObserver>();
+                pagesSubscribed.TrySetResult();
             });
         var reactors = new Reactors(
             Substitute.For<IGrainFactory>(),
@@ -63,6 +71,10 @@ public class an_observation_stream : Specification
             Reactor = new Contracts.Observation.Reactors.ReactorDefinition { ReactorId = "reactor", EventSequenceId = "event-log" }
         })));
         await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (PageDelivery is not null)
+        {
+            await pagesSubscribed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
     }
 
     protected void Reply(ulong deliveryId = 0) => _messages.OnNext(new(new(new ReactorResult

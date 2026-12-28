@@ -22,6 +22,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class a_subscriber_with_events : Specification
 {
+    protected TestKitSilo _silo = null!;
     protected IEncryptionKeyStorage _encryptionKeyStorage = null!;
     protected IStorage _storage = null!;
     protected IEventGenerationRelease _generationRelease = null!;
@@ -40,8 +41,8 @@ public class a_subscriber_with_events : Specification
 
     async Task Establish()
     {
-        var silo = new TestKitSilo();
-        _namespaceCasing = silo.AddNamespaceCasing();
+        _silo = new();
+        _namespaceCasing = _silo.AddNamespaceCasing();
         _storage = Substitute.For<IStorage>();
         _generationRelease = CreateGenerationRelease();
 
@@ -51,13 +52,13 @@ public class a_subscriber_with_events : Specification
             SourceEventStore,
             [new("event-type-1", EventTypeGeneration.First), new("event-type-2", EventTypeGeneration.First), new("event-type-3", EventTypeGeneration.First)]));
         await registered_target_event_types.Register(_storage, "event-type-1", "event-type-2", "event-type-3");
-        silo.AddService(_storage);
-        silo.AddService(_generationRelease);
-        silo.AddService(new JsonSerializerOptions());
-        silo.AddService(Substitute.For<ILogger<EventStoreSubscriptionObserverSubscriber>>());
+        _silo.AddService(_storage);
+        _silo.AddService(_generationRelease);
+        _silo.AddService(new JsonSerializerOptions());
+        _silo.AddService(Substitute.For<ILogger<EventStoreSubscriptionObserverSubscriber>>());
         _encryptionKeyStorage = Substitute.For<IEncryptionKeyStorage>();
         _encryptionKeyStorage.HasFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>()).Returns(true);
-        silo.AddService(_encryptionKeyStorage);
+        _silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
         _inboxSequence.AppendForwardedFromSubscription(
@@ -73,7 +74,7 @@ public class a_subscriber_with_events : Specification
             Arg.Any<CorrelationId>(),
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Concepts.Identities.Identity>()).Returns(call => _appendManyResultFor(call.Arg<IReadOnlyList<IdempotencyKey>>(), call.Arg<CorrelationId>()));
-        silo.AddProbe<IEventSequence>(identity =>
+        _silo.AddProbe<IEventSequence>(identity =>
         {
             _inboxKey = identity.ToString();
             return _inboxSequence;
@@ -86,7 +87,7 @@ public class a_subscriber_with_events : Specification
             EventSequenceId.Outbox,
             new EventSourceId("partition-1"),
             "127.0.0.1:11111@1");
-        _subscriber = await silo.CreateGrainAsync<EventStoreSubscriptionObserverSubscriber>(subscriberKey.ToString());
+        _subscriber = await _silo.CreateGrainAsync<EventStoreSubscriptionObserverSubscriber>(subscriberKey.ToString());
         _events = [CreateEvent(42UL, "event-type-1"), CreateEvent(43UL, "event-type-2"), CreateEvent(44UL, "event-type-3")];
     }
 

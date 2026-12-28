@@ -181,6 +181,11 @@ public static class WellKnownTableNames
     public const string ProjectionDefinitions = "Projections";
 
     /// <summary>
+    /// The table that holds the recorded registrant of each projection.
+    /// </summary>
+    public const string ProjectionRegistrants = "ProjectionRegistrants";
+
+    /// <summary>
     /// The table that holds the definitions of constraints.
     /// </summary>
     public const string Constraints = "Constraints";

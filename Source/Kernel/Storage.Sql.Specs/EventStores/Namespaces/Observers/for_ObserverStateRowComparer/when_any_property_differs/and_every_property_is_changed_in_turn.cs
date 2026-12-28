@@ -62,6 +62,7 @@ public class and_every_property_is_changed_in_turn : Specification
         _ when type == typeof(FailedPartitionRecoveryCursor) => new FailedPartitionRecoveryCursor(1, FailedPartitionRecoveryMode.Live, null),
         _ when type == typeof(FailedPartitionRecoveryOwner) => new FailedPartitionRecoveryOwner(Guid.NewGuid(), Guid.NewGuid(), 1, default, 1),
         _ when type == typeof(FailedPartitionHold) => new FailedPartitionHold(FailedPartitionHoldReason.WaitingForHandler, "event-type", _other),
+        _ when type == typeof(FailedPartitionRetryStart) => new FailedPartitionRetryStart(1, Guid.NewGuid()),
         _ when type == typeof(DeliveryFenceContext) => new DeliveryFenceContext(_other, null),
         _ => throw new NotSupportedException(type.FullName)
     };

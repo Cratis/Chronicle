@@ -18,7 +18,7 @@ public enum DecisionReadRefusalReason
     /// <summary>The projection uses a join.</summary>
     Join = 3,
 
-    /// <summary>The projection has children or nested projections.</summary>
+    /// <summary>The projection hierarchy or the connected kernel does not support a decision read over one event source.</summary>
     Hierarchy = 4,
 
     /// <summary>The projection subscribes to all events.</summary>

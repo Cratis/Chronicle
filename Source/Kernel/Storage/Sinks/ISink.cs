@@ -39,9 +39,20 @@ public interface ISink
     bool IsInBulkMode => false;
 
     /// <summary>
-    /// Tells whether this sink writes a <see cref="SinkWriteMode.ExactlyOnce"/> change exactly once: the document write and the
-    /// record of the applied event commit together, so a redelivered event is not applied twice and a retried partition is not lost.
+    /// Gets whether the sink keeps a time of day as text with every digit, in a store that otherwise keeps fewer.
     /// </summary>
+    /// <remarks>
+    /// The number <see cref="KeptTime"/> gives for such a time of day counts in a finer unit than the one the same store gives
+    /// otherwise, so texts made from the two must not be mistaken for each other. A sink that wraps another must pass on the
+    /// answer of the one it wraps.
+    /// </remarks>
+    bool KeepsTimeOfDayAsText => false;
+
+    /// <summary>
+    /// Tells whether this sink can commit the requested write and its applied position together, so a redelivered event
+    /// is not applied twice and a retried partition is not lost.
+    /// </summary>
+    /// <param name="write">The kind of write for which the guarantee is requested.</param>
     /// <returns><see langword="true"/> when the sink guarantees it; <see langword="false"/> when it cannot.</returns>
     /// <remarks>
     /// <para>
@@ -50,17 +61,42 @@ public interface ISink
     /// with the document. A sink that answers <see langword="false"/> is reported by the kernel for every projection that needs the guarantee.
     /// </para>
     /// <para>
+    /// What was applied belongs to the physical destination it was written to, not to the read model: a replay, a branch and the live
+    /// read model each keep their own positions, and promoting a replay promotes its positions with it.
+    /// </para>
+    /// <para>
     /// A sink that holds nothing durable, such as a preview or a rebuild of one partition, returns <see langword="true"/> because it
     /// is written once per run.
     /// </para>
     /// </remarks>
-    Task<bool> CanGuaranteeExactlyOnceWrites();
+    Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write);
+
+    /// <summary>
+    /// Clears the position recorded by the sink for a root-join partition before starting its replay.
+    /// </summary>
+    /// <param name="partition">The observer partition to replay.</param>
+    /// <param name="writer">The projection and sequence whose position to clear.</param>
+    /// <returns>The clear operation, or a completed task when the sink keeps no root-join positions.</returns>
+    Task ClearAppliedPartition(Key partition, ProjectionSinkWriter writer) => Task.CompletedTask;
 
     /// <summary>
     /// Revalidates database provenance before a retained pipeline starts another operation.
     /// </summary>
     /// <returns>The admission task.</returns>
     Task EnsureProvenance() => Task.CompletedTask;
+
+    /// <summary>
+    /// Gets a number for what the sink keeps of a time, so that a time and what is read back after storing it give the same number.
+    /// </summary>
+    /// <param name="time">The <see cref="TimeOnly"/>, <see cref="DateTime"/> or <see cref="DateTimeOffset"/>.</param>
+    /// <returns>The number. Two times of the same type that the sink stores as the same value always have the same number.</returns>
+    /// <remarks>
+    /// Times with the same number are treated as one time, so a sink must not give the same number to times that are further apart than
+    /// the precision it compares times by. That precision may be coarser than what it stores, when it compares stored times as coarsely.
+    /// The default is for a sink that keeps every digit. A sink that stores fewer digits, or converts a time when storing it,
+    /// must answer with what it stores, and a sink that wraps another must pass on the answer of the one it wraps.
+    /// </remarks>
+    long KeptTime(object time) => TimeValues.Ticks(time);
 
     /// <summary>
     /// Replaces an isolated instance unless its stored watermark is beyond the supplied watermark.
@@ -79,6 +115,30 @@ public interface ISink
     /// <exception cref="NotSupportedException">The sink does not support isolated replacement.</exception>
     Task<IsolatedReplaceResult> ReplaceIsolated(Key key, ExpandoObject? state, EventSequenceNumber watermark) =>
         throw new NotSupportedException();
+
+    /// <summary>
+    /// Get the position of the last event the read model instance for a key has handled.
+    /// </summary>
+    /// <param name="key">Key of the read model instance.</param>
+    /// <returns>
+    /// <see cref="LastHandledPosition.NoRow"/> when there is no instance, <see cref="LastHandledPosition.At"/> the position
+    /// the instance holds, or <see cref="LastHandledPosition.Unknown"/> when the sink cannot tell.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The answer comes from the live read model, never from a replay container.
+    /// </para>
+    /// <para>
+    /// The answer is a stored position, never one only held in memory. An implementation settles the writes this instance
+    /// holds back before it reads, and throws when a held-back write failed. It neither claims nor reports those failures;
+    /// they stay for the caller that owns the writes.
+    /// </para>
+    /// <para>
+    /// A read that fails throws. It is never answered as <see cref="LastHandledPosition.NoRow"/> or
+    /// <see cref="LastHandledPosition.Unknown"/>.
+    /// </para>
+    /// </remarks>
+    Task<LastHandledPosition> GetLastHandledPosition(Key key) => Task.FromResult(LastHandledPosition.Unknown);
 
     /// <summary>
     /// Find a read model by key, or return an empty object if not found.
@@ -105,6 +165,7 @@ public interface ISink
     /// </summary>
     /// <param name="key">Key of the read model to find.</param>
     /// <returns>The primary instance, or null if the key is absent.</returns>
+    /// <exception cref="ReadModelPrimaryIsChanging">Replay promotion prevents a reliable read of the primary container.</exception>
     /// <remarks>This query-side read does not use the projection's replay state or pending bulk writes.</remarks>
     Task<ExpandoObject?> FindInPrimaryOrDefault(Key key);
 
@@ -119,6 +180,33 @@ public interface ISink
     /// For optimal performance, ensure the child property path has an index defined using <c language="csharp">[Index]</c> attribute.
     /// </remarks>
     Task<Option<Key>> TryFindRootKeyByChildValue(PropertyPath childPropertyPath, object childValue);
+
+    /// <summary>
+    /// Gets whether a root-level join of the given value would write to at least one existing read model instance.
+    /// </summary>
+    /// <param name="joinOnProperty">The property the join matches on.</param>
+    /// <param name="joinValue">The join value, as the join write receives it.</param>
+    /// <returns>True if the join write would match an instance; otherwise false.</returns>
+    /// <remarks>
+    /// A sink should answer with the predicate and value conversion its own join write uses. The default answers with
+    /// <see cref="TryFindRootKeyByChildValue"/>.
+    /// </remarks>
+    async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue) =>
+        (await TryFindRootKeyByChildValue(joinOnProperty, joinValue)).TryGetValue(out _);
+
+    /// <summary>
+    /// Gets whether a root-level join of the given value would write to an instance once this sink stores it.
+    /// </summary>
+    /// <param name="joinOnProperty">The property the join matches on.</param>
+    /// <param name="joinValue">The join value, as the join write receives it.</param>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="instance">The instance, which this sink does not have to hold yet.</param>
+    /// <returns>True if the join write would match the instance; otherwise false.</returns>
+    /// <remarks>
+    /// Read-only. A sink should convert the instance as <see cref="ReplaceIsolated"/> stores it and answer with the predicate
+    /// its own join write uses. The default is true, for a sink that cannot tell.
+    /// </remarks>
+    Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance) => Task.FromResult(true);
 
     /// <summary>
     /// Find a root containing the child only within the specified read model instance.
@@ -208,6 +296,57 @@ public interface ISink
         SinkWriteResult.Applied(await ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode));
 
     /// <summary>
+    /// Apply changes and, when supported, record a claim on the keyed row with the write.
+    /// </summary>
+    /// <remarks>
+    /// Callers must not deliver overlapping events for the same partition, and must release the claim when every write of the
+    /// event is done. The claim of a later event is never removed by an earlier one, so claims that are not released stay on the row.
+    /// </remarks>
+    /// <param name="key">The key of the read model to upsert.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
+    /// <param name="mode">The write mode.</param>
+    /// <param name="claim">The identity of the requested write.</param>
+    /// <param name="immediately">Whether the write must bypass bulk buffering.</param>
+    /// <returns>The write and claim outcomes.</returns>
+    async Task<SinkClaimResult> ApplyChangesWithClaim(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, SinkWriteClaim claim, bool immediately = false) =>
+        new(
+            immediately
+                ? await ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
+                : await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode),
+            SinkClaimOutcome.NotStored);
+
+    /// <summary>
+    /// Check whether the keyed row holds the claim.
+    /// </summary>
+    /// <param name="key">The row to check.</param>
+    /// <param name="claim">The claim to check for.</param>
+    /// <returns>True if the claim is stored on the row.</returns>
+    Task<bool> HasClaim(Key key, SinkWriteClaim claim) => Task.FromResult(false);
+
+    /// <summary>
+    /// Remove the specified claims from the specified rows without changing the read models.
+    /// </summary>
+    /// <param name="keys">The keys of the rows to release claims from.</param>
+    /// <param name="claims">The claims to release.</param>
+    /// <returns>A task that represents the release.</returns>
+    Task ReleaseClaims(IReadOnlyCollection<Key> keys, IReadOnlyCollection<SinkWriteClaim> claims) => Task.CompletedTask;
+
+    /// <summary>
+    /// Apply a root-join cycle and record its event position atomically.
+    /// </summary>
+    /// <param name="key">Key of the read model to upsert.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
+    /// <param name="writer">The projection and sequence owning the applied position.</param>
+    /// <returns>The write result.</returns>
+    /// <remarks>
+    /// A sink that keeps no root-join positions, because its writes are idempotent or never stored, can use the default implementation.
+    /// </remarks>
+    Task<SinkWriteResult> ApplyRootJoinChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, ProjectionSinkWriter writer) =>
+        ApplyChangesWithResult(key, changeset, eventSequenceNumber, SinkWriteMode.ExactlyOnceRootJoins);
+
+    /// <summary>
     /// Begin bulk operation mode.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
@@ -257,18 +396,32 @@ public interface ISink
     Task ResumeReplay(ReplayContext context);
 
     /// <summary>
-    /// End replay state.
+    /// End replay state and put the rebuilt read model in place.
     /// </summary>
+    /// <remarks>
+    /// Returning means that the rebuilt read model is live, or that the replay wrote nothing to put in place. That holds
+    /// for every process ending the same replay, also when another process does the work: the caller then forgets the
+    /// replay, and what is unfinished at that point cannot be tried again.
+    /// <para>
+    /// Throwing means that the read model from before the replay is live, or that the outcome is unknown. Calling it again
+    /// with the same context must be safe, and must finish the replay or confirm that it is finished.
+    /// </para>
+    /// </remarks>
     /// <param name="context">The <see cref="ReplayContext"/> for the replay.</param>
     /// <returns>The partitions whose writes failed during the final flush.</returns>
     Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context);
 
     /// <summary>
-    /// Stop writing to the replay container for a replay that another silo has already ended and promoted.
+    /// Stop writing to the replay container for a replay that was abandoned or that another silo has already ended and promoted.
     /// </summary>
     /// <remarks>
     /// A sink that keeps its replay state per process stays in replay mode until it is told otherwise, sending every
     /// later write to a container that nothing reads. Sinks without a replay container have nothing to leave.
+    /// <para>
+    /// The read model is served again once this returns. A sink that cannot put a read model in place, either the rebuilt
+    /// one or the one from before the replay, must throw: the observer then stays in replay instead of continuing on a read
+    /// model that is missing. What only the abandoned replay applied must not hide an event from the read model that is live.
+    /// </para>
     /// </remarks>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     Task LeaveReplay() => Task.CompletedTask;
@@ -315,6 +468,7 @@ public interface ISink
     /// <param name="skip">Number of instances to skip.</param>
     /// <param name="take">Number of instances to take.</param>
     /// <returns>Instances ordered by their key within the sink, and the total count.</returns>
+    /// <exception cref="ReadModelPrimaryIsChanging">Replay promotion prevents a reliable read of the primary container.</exception>
     /// <remarks>
     /// Re-reading a page is repeatable while membership stays unchanged. Offset paging does not provide
     /// a consistent walk if instances are inserted or deleted between page reads.
@@ -339,6 +493,7 @@ public interface ISink
     /// <param name="take">Number of instances to take.</param>
     /// <param name="visibility">The <see cref="ReadModelInstanceVisibility"/> to apply.</param>
     /// <returns>Instances ordered by their key within the sink, and the total count.</returns>
+    /// <exception cref="ReadModelPrimaryIsChanging">Replay promotion prevents a reliable read of the primary container.</exception>
     /// <remarks>
     /// The overload without a visibility is the <see cref="ReadModelInstanceVisibility.InitializedOnly"/> contract. The default
     /// implementation ignores the visibility so that a sink written against the previous contract keeps compiling.

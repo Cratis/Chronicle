@@ -11,6 +11,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -28,13 +29,20 @@ public class a_service_that_can_add : an_event_store_subscriptions_service
     internal CommittedSubscriptionEvents _committed;
 
     protected virtual IKernelEventProof? RegistrationProof => null;
+    protected virtual IClusterReleases? ClusterReleases => null;
     private protected virtual ILogger<Services.Observation.EventStoreSubscriptions.EventStoreSubscriptions>? Logger => null;
 
     void Establish()
     {
         var store = _storage.GetEventStore(Target);
         _committed = new(store, Target);
-        _service = new(_grainFactory, _storage, Options.Create(new ChronicleOptions { Observers = new() { SubscriptionReadyTimeout = 0 } }), serializer: _committed.Serializer, logger: Logger);
+        _service = new(
+            _grainFactory,
+            _storage,
+            Options.Create(new ChronicleOptions { Observers = new() { SubscriptionReadyTimeout = 0 } }),
+            serializer: _committed.Serializer,
+            logger: Logger,
+            clusterReleases: ClusterReleases);
 
         var namespaces = Substitute.For<INamespaces>();
         namespaces.HasEveryNamespace().GetAll().Returns([EventStoreNamespaceName.Default]);

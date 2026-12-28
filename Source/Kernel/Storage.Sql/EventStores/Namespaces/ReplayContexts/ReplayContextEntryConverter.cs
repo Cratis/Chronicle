@@ -24,7 +24,8 @@ public static class ReplayContextEntryConverter
             Generation = context.Type.Generation,
             ReadModel = context.ContainerName.Value,
             RevertModel = context.RevertContainerName.Value,
-            Started = context.Started
+            Started = context.Started,
+            ReplayJobId = context.ReplayJobId
         };
     }
 
@@ -41,6 +42,6 @@ public static class ReplayContextEntryConverter
                 new ReadModelGeneration(entry.Generation)),
             new ReadModelContainerName(entry.ReadModel),
             new ReadModelContainerName(entry.RevertModel),
-            entry.Started);
+            entry.Started) { ReplayJobId = entry.ReplayJobId };
     }
 }

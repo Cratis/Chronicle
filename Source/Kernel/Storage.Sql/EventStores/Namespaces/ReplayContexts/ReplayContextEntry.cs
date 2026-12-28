@@ -35,4 +35,9 @@ public class ReplayContextEntry
     /// Gets or sets the started date and time.
     /// </summary>
     public DateTimeOffset Started { get; set; }
+
+    /// <summary>
+    /// Gets or sets the replay job that established the context, if known.
+    /// </summary>
+    public Guid? ReplayJobId { get; set; }
 }

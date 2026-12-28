@@ -62,6 +62,7 @@ projection AssignmentsProjection => graph Assignments
 ```
 
 - A node handler needs `key`; an edge handler needs `source` and `target`. Add `identified by <expr>` when two nodes may have several edges of the same type.
+- A node key, edge source, target or identity, or property mapping of the wrong type is refused (`PLAY0273`), although older compilers accept it. Map a property of the right type or change the declared type. The rule includes a property filled only because the event has one with the same name: a read model skips such a mismatch, a graph refuses it.
 - `every` applies common mappings on each `from` in the same node block.
 - `remove with` removes a node by `key` or an edge by `source`, `target` and `identified by` if declared. Add `detach` to node removal to delete incident edges; without it they can dangle (`PLAY0870`). Do not use `detach` on edge removal.
 - Put `foreach <collection>` after the event on `from` or `remove with` to run once for each item of a top-level list of composites. `<collection>.<property>` reads the current item; other expressions read the event. An absent or empty list does nothing.
@@ -105,3 +106,12 @@ sink Network for graphs
 - A sink is realization metadata, not part of the executable semantic model. Adding, moving or removing a `sink` line leaves the ESM bytes and revision unchanged, and binding reports it as information PLAY0270. A compilation exposes the choices beside the ESM as `Sinks`, `ReadModelSinks` and `GraphSinks`; a renderer or cache keyed on the ESM revision must include those in its hashed input, or a sink move will not re-render.
 
 Use a named sink when a view belongs in a separate store, for example a reporting database.
+
+### Stores and event models
+
+The language has no store or event-model declaration; do not invent one. Map backend store scope onto existing constructs (Screenplay decision 0212, "Backend store scope is the application boundary"):
+
+- One Screenplay application is one event store and one event model. `eventsource` and `stream` route events inside that one event log; they do not select a store.
+- A separate document store is a named sink: `sink <Name> for readmodels` or `sink <Name> for graphs`. A sink never holds events.
+- A separate event store or event model is a separate application, reached through public events declared `from "<store>"` (Translate slices inbound, public-event projections outbound; see `cratis-screenplay-model-translation`, profile `cratis/screenplay`).
+- A command that appends to two event stores cannot be expressed: one application is one event store. Source generation does not detect that case as such. `GEN0062` reports backend-scope provenance that `.play` cannot express (the fact is partially lowered); `GEN0063` reports distinct scoped occurrences that would erase to the same emitted name and kind, and omits them. There is no `PLAY` diagnostic for it. Split the work into one command per application, connected by a public event.

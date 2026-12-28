@@ -65,7 +65,7 @@ public class a_pinned_projection_grain : Specification
 
     EngineProjection CreateEngineProjection(Key key)
     {
-        var projection = Substitute.For<EngineProjection>();
+        var projection = Substitute.For<EngineProjection>().ReleasingEventsAsStored();
         projection.GenerationDelivery.Returns(Delivery);
         projection.EventTypes.Returns([_pin]);
         projection.ReleaseEvent(_pin, Arg.Any<AppendedEvent>()).Returns(_released);

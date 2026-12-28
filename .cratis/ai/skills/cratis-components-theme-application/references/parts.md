@@ -25,6 +25,7 @@ Each line lists a component (or components with identical parts), then its `data
 - Tooltip: trigger, popup (open; portalled into the overlay container, so `className` on Tooltip reaches the trigger, not the popup)
 - ToggleGroup: root (disabled, invalid), option (selected, disabled, invalid), icon, label
 - Tabs: root (disabled), list, tab (selected, disabled), panel (selected)
+- LanguageSelector: root, option
 - TagGroup: root (disabled, invalid), list, tag (disabled), remove, input (invalid)
 - Breadcrumbs: root, item (selected), link (selected), separator
 - Dialog / CommandDialog: backdrop (open, busy), positioner (open, busy), root (open, busy), header, title, subtitle, header-actions, close (disabled, busy), content (open, busy), busy-scope (busy), footer, confirm (disabled, busy), cancel (disabled, busy)

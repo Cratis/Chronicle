@@ -17,6 +17,7 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
     ExternalServiceEndpointType _type = ExternalServiceEndpointType.Http;
     string _url = string.Empty;
     OneOf<BasicAuthorization, BearerTokenAuthorization, OAuthAuthorization>? _authorization;
+    byte[]? _grpcDescriptorSet;
     string _host = string.Empty;
     int _port;
     string _database = string.Empty;
@@ -38,6 +39,26 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
         _type = ExternalServiceEndpointType.Grpc;
         _url = url;
 
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder WithGrpcDescriptorSet(byte[] fileDescriptorSet)
+    {
+        ArgumentNullException.ThrowIfNull(fileDescriptorSet);
+        if (fileDescriptorSet.Length == 0)
+        {
+            throw new ArgumentException("A descriptor set cannot be empty.", nameof(fileDescriptorSet));
+        }
+
+        _grpcDescriptorSet = fileDescriptorSet;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder WithGrpcReflection()
+    {
+        _grpcDescriptorSet = null;
         return this;
     }
 
@@ -102,9 +123,15 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
     /// <param name="id">The identifier of the external service.</param>
     /// <param name="name">The human-readable name of the external service.</param>
     /// <returns>The built <see cref="ExternalServiceDefinition"/>.</returns>
+    /// <exception cref="InvalidOperationException">A gRPC descriptor set was given to an endpoint that is not gRPC.</exception>
     public ExternalServiceDefinition Build(string id, string name)
     {
         var endpoint = new ExternalServiceEndpoint { Type = _type };
+
+        if (_grpcDescriptorSet is not null && _type != ExternalServiceEndpointType.Grpc)
+        {
+            throw new InvalidOperationException($"The external service '{name}' has a gRPC descriptor set, but it is not a gRPC endpoint.");
+        }
 
         if (_type is ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc)
         {
@@ -126,6 +153,11 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
                 Password = _password,
                 Options = _options
             };
+        }
+
+        if (_grpcDescriptorSet is not null)
+        {
+            endpoint.Schema = new GrpcSchema { Source = GrpcSchemaSource.Descriptor, FileDescriptorSet = _grpcDescriptorSet };
         }
 
         return new ExternalServiceDefinition

@@ -42,11 +42,14 @@ What `cratis update` changes beyond the CLI and the templates, and what it leave
   or with no tag that parses as a numeric version, is skipped.
 - **Installation method.** The running .NET global tool installation and a
   detected Homebrew installation on macOS are updated by the command itself; a
-  .NET local tool is not. `--version <version>` works only for the .NET global
-  tool; on a detected macOS Homebrew installation it exits 5 and updates
-  nothing. Any other native installation, including a Homebrew installation on
-  Linux, is not updated: the command ignores `--version`, prints how to update
-  it, still attempts the image and template refreshes, reports `updated: false`
+  .NET local tool is not. Only the .NET global tool updates
+  itself to a specified `--version <version>`; on a detected macOS Homebrew
+  installation it exits 5 and updates nothing. Any other native installation,
+  including a Homebrew installation on Linux, is not updated: the command only
+  prints how to update it. For WinGet and Chocolatey that printed `winget
+  upgrade`/`choco upgrade` command carries the normalized `--version` for you to
+  run yourself, and a version that does not parse exits 5 before anything
+  runs; other native methods ignore `--version`. It still attempts the image and template refreshes, reports `updated: false`
   in `-o json`, and exits 0. Exit 0
   therefore does not prove a newer CLI, and on the automatic paths `updated` can
   reflect the expected version rather than a verified one. Confirm with
@@ -119,8 +122,8 @@ edit generated output to force a match.
 
 `cratis ai install` records the selected profiles, harnesses and languages in
 `.cratis/ai.json`. `cratis ai update` re-applies that selection; its own options
-are only `--source`, `--force` and `--dry-run` (global options such as `--output`
-still apply). Run `install` again to change the selection.
+are only `--source`, `--force`, `--dry-run` and `--accept-moved-tags` (global
+options such as `--output` still apply). Run `install` again to change the selection.
 When stdin is redirected, install cannot prompt: pass `--profiles` and
 `--harnesses` (`--languages` is optional), or it exits 5 and downloads nothing.
 A CI job or agent session whose stdin is still a terminal can reach a prompt, so
@@ -132,12 +135,22 @@ cratis ai update --dry-run
 ```
 
 Both commands take whatever the corpus source currently holds; the installed
-revision does not pin later runs. To reproduce a reviewed revision, pass
+revision does not pin later runs. Only a configured plugin whose tag moved stops
+them, before any write, until you review it and pass `--accept-moved-tags`. To reproduce a reviewed revision, pass
 `--source <local Cratis/AI checkout>` or set `CRATIS_AI_SOURCE`, and use a fresh
 checkout of the reviewed revision on every run. The CLI reads the corpus files
 that match its layout and your selection from the working tree, not from a
 recorded commit, so eligible untracked or ignored files are included and a clean
 `git status` is not enough.
+
+When the corpus supplies them, install and update also link command and file guards
+for the selected harness: `.codex/hooks.json`, `.github/hooks/cratis-ai.json`
+(Copilot CLI), `.cursor/hooks.json` and `.opencode/plugins/cratis-ai.js`. A file your
+repository already owns at that path is kept, and the CLI warns that the guards are
+not active; read that warning before you rely on them. Codex and Copilot CLI load the
+hooks only after you trust them or the folder; Codex asks again when an update adds a hook.
+No guard checks files that an MCP tool writes. The Copilot, Cursor and OpenCode guards are
+not enforced on Windows. The guards prevent mistakes and are not a security boundary. `.cratis/ai/hooks/README.md` lists what each harness checks.
 
 `.pi/agents` links to Pi-native corpus adapters when available. Do not
 hand-edit generated adapters to restore missing tools; update the CLI/corpus.

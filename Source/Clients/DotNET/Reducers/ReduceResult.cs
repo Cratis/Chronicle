@@ -23,6 +23,9 @@ public record ReduceResult(
     /// </summary>
     public bool IsSuccess => !ErrorMessages.Any() && RetryAfter is null;
 
+    /// <summary>Gets the exception that failed the reduction, used to tell an interruption by shutdown from a genuine failure.</summary>
+    internal Exception? Error { get; init; }
+
     /// <summary>Gets the internal exception type for failure tracing, without its message.</summary>
     internal string? ExceptionType { get; init; }
 

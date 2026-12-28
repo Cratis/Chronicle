@@ -95,6 +95,6 @@ public record RegisterEventTypes
     }
 
     static bool IsRegistrationRefusal(Exception exception) =>
-        exception is EventTypeSchemaChanged or InvalidMigrationPropertyForEventType ||
+        exception is EventTypeSchemaChanged or InvalidMigrationPropertyForEventType or EventTypePropertyEvolutionRejected ||
             (exception is AggregateException aggregate && aggregate.InnerExceptions.All(error => error is EventTypeSchemaChanged));
 }

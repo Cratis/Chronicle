@@ -28,7 +28,7 @@ public partial class JsonSchema
 
     MetadataReach ReachMetadata(bool includeChildren) => new MetadataTraversal(includeChildren).Walk(this);
 
-    JsonSchema MetadataView(JsonObject node) => new(node, Root, new(Root.ResourceIndex.Scopes.GetValueOrDefault(node, ResourceBase), node.GetPath(), [], Root.Node));
+    JsonSchema MetadataView(JsonObject node) => new(node, Root, new(Root.ResourceIndex.Scopes.GetValueOrDefault(node, ResourceBase), OriginOf(node), [], Root.Node));
 
     JsonObject MetadataChildOrigin(JsonObject node)
     {
@@ -37,7 +37,7 @@ public partial class JsonSchema
         JsonNode ancestor = node;
         while (ancestor.Parent is { } parent) ancestor = parent;
         if (!ReferenceEquals(ancestor, Node)) return node;
-        var origin = ResolutionScope.Origin + node.GetPath()[1..];
+        var origin = ResolutionScope.Origin + OriginOf(node)[1..];
         return index.Origins.GetValueOrDefault(origin, node);
     }
 

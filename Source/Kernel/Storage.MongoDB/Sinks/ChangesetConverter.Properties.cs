@@ -50,8 +50,7 @@ public partial class ChangesetConverter
     {
         // A removal takes the key away entirely. $unset of a field - or of a field under a parent - that does not
         // exist is a no-op in MongoDB, so no missing parents need to be created first.
-        var removed = converter.ToMongoDBProperty(propertyDifference.PropertyPath, propertyDifference.ArrayIndexers);
-        updates.AddArrayFilters(removed);
+        var removed = updates.AddArrayFilters(converter.ToMongoDBProperty(propertyDifference.PropertyPath, propertyDifference.ArrayIndexers));
         updates.Unset(removed.Property);
     }
 
@@ -65,8 +64,7 @@ public partial class ChangesetConverter
 
     void ApplySet(UpdateAccumulator updates, PropertyDifference propertyDifference)
     {
-        var property = converter.ToMongoDBProperty(propertyDifference.PropertyPath, propertyDifference.ArrayIndexers);
-        updates.AddArrayFilters(property);
+        var property = updates.AddArrayFilters(converter.ToMongoDBProperty(propertyDifference.PropertyPath, propertyDifference.ArrayIndexers));
         var value = converter.ToBsonValue(propertyDifference.Changed, propertyDifference.PropertyPath);
         updates.Set(property.Property, value);
     }

@@ -29,7 +29,7 @@ public class NullSink : ISink
 
     /// <inheritdoc/>
     /// <remarks>It stores nothing, so there is nothing to apply twice.</remarks>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(true);
 
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> ApplyChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber) =>
@@ -52,6 +52,10 @@ public class NullSink : ISink
 
     /// <inheritdoc/>
     public Task Remove(ReadModelContainerName containerName) => Task.CompletedTask;
+
+    /// <inheritdoc/>
+    /// <remarks>Nothing is kept, so there is never an instance.</remarks>
+    public Task<LastHandledPosition> GetLastHandledPosition(Key key) => Task.FromResult(LastHandledPosition.NoRow);
 
     /// <inheritdoc/>
     public Task<ExpandoObject?> FindOrDefault(Key key) => Task.FromResult<ExpandoObject?>(null);

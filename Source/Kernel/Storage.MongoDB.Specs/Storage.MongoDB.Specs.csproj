@@ -9,6 +9,8 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="../Core.Specs/OwnGenerationSchemaCache.cs" Link="OwnGenerationSchemaCache.cs" />
+        <Compile Include="../Core.Specs/Sequences/for_AppendedEvent/when_reading_protected_revision_history.cs" Link="EventSequences/for_AppendedEvent/when_reading_protected_revision_history.cs" />
         <Compile Include="../Core.Specs/Compliance/given/protected_values.cs" Link="Compliance/given/protected_values.cs" />
         <PackageReference Include="Cratis.Arc" />
         <PackageReference Include="Testcontainers" />

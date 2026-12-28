@@ -101,8 +101,9 @@ public class ReducerHandler(
     /// <param name="initial">The current read model state.</param>
     /// <param name="serviceProvider">The <see cref="IServiceProvider"/> for the reduction.</param>
     /// <param name="context">The <see cref="BatchContext"/> of the page, or null when there is none.</param>
+    /// <param name="deferNotification">When given, receives the observer notification to run once the reply is admitted, instead of it running immediately.</param>
     /// <returns>The <see cref="ReduceResult"/>.</returns>
-    internal async Task<ReduceResult> OnNext(IEnumerable<AppendedEvent> events, object? initial, IServiceProvider serviceProvider, BatchContext? context)
+    internal async Task<ReduceResult> OnNext(IEnumerable<AppendedEvent> events, object? initial, IServiceProvider serviceProvider, BatchContext? context, Action<Action>? deferNotification = null)
     {
         var eventAndContexts = events.Select(@event => new EventAndContext(@event.Content, @event.Context));
         var result = context is not null && invoker is IBatchReducerInvoker batchInvoker
@@ -113,13 +114,27 @@ public class ReducerHandler(
             return result;
         }
 
+        if (context?.CancellationToken.IsCancellationRequested == true)
+        {
+            // The delivery is discarded and redelivered, so observers must not see its result.
+            return result;
+        }
+
         var modelKey = new ReadModelKey(events.First().Context.EventSourceId.Value);
         var @namespace = eventStore.Namespace;
         var removed = result.ReadModelState == null;
 
         var notifyMethod = typeof(IReducerObservers).GetMethod(nameof(IReducerObservers.NotifyChange))!
             .MakeGenericMethod(ReadModelType);
-        notifyMethod.Invoke(reducerObservers, [@namespace, modelKey, result.ReadModelState, removed]);
+        void Notify() => notifyMethod.Invoke(reducerObservers, [@namespace, modelKey, result.ReadModelState, removed]);
+        if (deferNotification is null)
+        {
+            Notify();
+        }
+        else
+        {
+            deferNotification(Notify);
+        }
 
         return result;
     }

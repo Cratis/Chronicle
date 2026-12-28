@@ -67,7 +67,7 @@ public class when_identifying_model_key_from_parent_hierarchy_with_four_levels :
 
     IProjection SetupProjection(EventType eventType, string key, string childrenProperty = "no-levels", IProjection? parent = null)
     {
-        var projection = Substitute.For<IProjection>();
+        var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.EventTypes.Returns([eventType]);
         projection.OwnEventTypes.Returns([eventType]);
         projection.Path.Returns((ProjectionPath)childrenProperty);

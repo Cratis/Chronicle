@@ -18,6 +18,14 @@ namespace Cratis.Chronicle.Projections;
 public class FromAllBuilder<TReadModel>(INamingPolicy namingPolicy) : IFromAllBuilder<TReadModel>
 {
     readonly List<IPropertyExpressionBuilder> _propertyExpressions = [];
+    bool _unmatchedJoinFallback;
+
+    /// <inheritdoc/>
+    public IFromAllBuilder<TReadModel> WithUnmatchedJoinFallback()
+    {
+        _unmatchedJoinFallback = true;
+        return this;
+    }
 
     /// <inheritdoc/>
     public IAllSetBuilder<TReadModel, IFromAllBuilder<TReadModel>> Set<TProperty>(Expression<Func<TReadModel, TProperty>> readModelPropertyAccessor)
@@ -65,7 +73,7 @@ public class FromAllBuilder<TReadModel>(INamingPolicy namingPolicy) : IFromAllBu
     /// Builds a <see cref="FromEveryDefinition"/> from expressions.
     /// </summary>
     /// <returns>A new <see cref="FromEveryDefinition"/> instance.</returns>
-    internal FromEveryDefinition Build() => new() { Properties = _propertyExpressions.ToDictionary(_ => (string)_.TargetProperty, _ => _.Build()), IncludeChildren = true };
+    internal FromEveryDefinition Build() => new() { Properties = _propertyExpressions.ToDictionary(_ => (string)_.TargetProperty, _ => _.Build()), IncludeChildren = true, UnmatchedJoinFallback = _unmatchedJoinFallback };
 
     FromAllBuilder<TReadModel> AddOperation(PropertyPath targetProperty, string operationExpression)
     {

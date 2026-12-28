@@ -18,6 +18,7 @@ public class and_the_kernel_lacks_precise_schemas : given.all_dependencies
     void Establish()
     {
         ((IKernelCapabilities)_eventStore.Connection).Capabilities.Returns([]);
+        ((IKernelCapabilities)_eventStore.Connection).CapabilitiesAreKnown.Returns(true);
         _clientArtifacts.EventTypes.Returns([typeof(AmountRecorded)]);
         _schemaGenerator.GenerateLegacyEventType(typeof(AmountRecorded)).Returns(JsonSchema.FromJson("""{"type":"object","properties":{"amount":{"default":null}}}"""));
         _eventTypesService.RegisterEventTypes(Arg.Do<RegisterEventTypesRequest>(request => _request = request));

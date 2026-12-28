@@ -24,14 +24,14 @@ public class and_retry_jobs_can_never_run : given.an_observer
     void Establish()
     {
         var failedPartitions = new FailedPartitions();
-        failedPartitions.AddFailedPartition(Partition);
+        var recoveryToken = failedPartitions.AddFailedPartition(Partition).RetryStart!.Token;
         _failedPartitionsStorage.State = failedPartitions;
         _stateStorage.State = _stateStorage.State with { FailedPartitionCount = 1 };
 
         var otherObserverKey = _observerKey with { ObserverId = new ObserverId("some-other-observer") };
-        _neverPrepared = given.stopped_retry_jobs.NeverPrepared(_observerKey, Partition);
-        _staleEpisode = given.stopped_retry_jobs.Prepared(_observerKey, Partition, FailedPartitionId.New());
-        _current = given.stopped_retry_jobs.Prepared(_observerKey, Partition);
+        _neverPrepared = given.stopped_retry_jobs.NeverPrepared(_observerKey, Partition, recoveryToken: recoveryToken);
+        _staleEpisode = given.stopped_retry_jobs.Prepared(_observerKey, Partition, FailedPartitionId.New(), recoveryToken);
+        _current = given.stopped_retry_jobs.Prepared(_observerKey, Partition, recoveryToken: recoveryToken);
         _otherObserver = given.stopped_retry_jobs.NeverPrepared(otherObserverKey, Partition);
         HasOutstandingJobs(_neverPrepared, _staleEpisode, _current, _otherObserver);
         _jobsManager.Resume(_current.Id).Returns(true);

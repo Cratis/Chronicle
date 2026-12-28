@@ -18,14 +18,17 @@ namespace Cratis.Chronicle.Observation;
 [Alias("Cratis.Chronicle.Observation.ObserverSubscriberResult")]
 public record ObserverSubscriberResult([Id(0)] ObserverSubscriberState State, [Id(1)] EventSequenceNumber LastSuccessfulObservation, [Id(2)] IEnumerable<string> ExceptionMessages, [Id(3)] string ExceptionStackTrace)
 {
+    /// <summary>The durable failure reason used when a newer read model prevented a retry from writing.</summary>
+    internal const string RefusedRetryReason = "Replay the observer, or clear the failure to accept the read model as it is; the failure stays if the event could not be replayed.";
+
     /// <summary>
-    /// Gets the partition containing the first failing event in a page.
+    /// Gets the partition of the event at <see cref="FailedAt"/>, when the subscriber knows it.
     /// </summary>
     [Id(4)]
     public Key? FailedPartition { get; init; }
 
     /// <summary>
-    /// Gets the sequence number of the first failing event in a page.
+    /// Gets the sequence number of the first failing event. It can be earlier than the delivered events when a buffered write failed.
     /// </summary>
     [Id(5)]
     public EventSequenceNumber FailedAt { get; init; } = EventSequenceNumber.Unavailable;
@@ -47,6 +50,18 @@ public record ObserverSubscriberResult([Id(0)] ObserverSubscriberState State, [I
     /// </summary>
     [Id(8)]
     public WebhookGoneDelivery? WebhookGone { get; init; }
+
+    /// <summary>
+    /// Gets what the subscriber did with the partition rebuild the delivery belonged to.
+    /// </summary>
+    [Id(9)]
+    public PartitionRebuildAnswer Rebuild { get; init; }
+
+    /// <summary>
+    /// Gets the first event a retry could not apply and the stored position that prevented its write, if known.
+    /// </summary>
+    [Id(10)]
+    public (EventSequenceNumber Event, EventSequenceNumber StoredPosition)? RefusedRetry { get; init; }
 
     /// <summary>
     /// Gets a value indicating whether the <see cref="ObserverSubscriberResult"/> indicates that any event was successfully handled.

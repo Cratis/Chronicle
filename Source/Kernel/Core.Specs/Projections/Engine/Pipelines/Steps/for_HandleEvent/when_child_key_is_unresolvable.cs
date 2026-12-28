@@ -13,7 +13,7 @@ public class when_child_key_is_unresolvable : given.a_handle_event_step
 
     void Establish()
     {
-        _childProjection = Substitute.For<IProjection>();
+        _childProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _childProjection.Path.Returns(new ProjectionPath("Items"));
         _childProjection.Identifier.Returns(new ProjectionId("items-child"));
         _childProjection.ChildrenPropertyPath.Returns(new PropertyPath("Items"));

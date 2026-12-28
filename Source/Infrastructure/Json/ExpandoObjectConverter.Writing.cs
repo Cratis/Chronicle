@@ -23,21 +23,22 @@ public partial class ExpandoObjectConverter
         {
             foreach (var (key, value) in expandoObjectAsDictionary)
             {
-                WriteProperty(writer, key, UnknownValueConverter.ToJsonNode(value));
+                WriteProperty(writer, key, UnknownValueConverter.ToJsonNode(value), writeNull: false);
             }
         }
         else
         {
             foreach (var property in schemaProperties)
             {
-                WriteSchemaProperty(writer, FindSourceValue(expandoObjectAsDictionary, property.Name), property);
+                var found = TryFindSourceValue(expandoObjectAsDictionary, property.Name, out var sourceValue);
+                WriteSchemaProperty(writer, sourceValue, property, found);
             }
         }
 
         writer.WriteEndObject();
     }
 
-    void WriteSchemaProperty(Utf8JsonWriter writer, object? sourceValue, JsonSchemaProperty property)
+    void WriteSchemaProperty(Utf8JsonWriter writer, object? sourceValue, JsonSchemaProperty property, bool found)
     {
         var name = property.Name;
 
@@ -53,19 +54,21 @@ public partial class ExpandoObjectConverter
         }
         else
         {
-            WriteProperty(writer, name, ConvertToJsonNodeOrDefault(sourceValue, property));
+            WriteProperty(writer, name, ConvertToJsonNodeOrDefault(sourceValue, property, found), ShouldKeepNull(property, found, sourceValue is null));
         }
     }
 
-    void WriteProperty(Utf8JsonWriter writer, string name, JsonNode? node)
+    void WriteProperty(Utf8JsonWriter writer, string name, JsonNode? node, bool writeNull)
     {
-        if (node is null)
+        if (node is not null)
         {
-            return;
+            writer.WritePropertyName(name);
+            node.WriteTo(writer, SerializerOptions);
         }
-
-        writer.WritePropertyName(name);
-        node.WriteTo(writer, SerializerOptions);
+        else if (writeNull)
+        {
+            writer.WriteNull(name);
+        }
     }
 
     bool IsStructured(object value, JsonSchema schema) =>

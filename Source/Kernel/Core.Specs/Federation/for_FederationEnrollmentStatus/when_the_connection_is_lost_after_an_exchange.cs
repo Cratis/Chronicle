@@ -9,7 +9,7 @@ public class when_the_connection_is_lost_after_an_exchange : given.an_enrolled_k
 
     async Task Because()
     {
-        _dial.RecordDialExchange();
+        _dial.RecordDialExchange(FederationDialDirection.Pull);
         _time.Advance(TimeSpan.FromMinutes(1));
         _dial.RecordDialClosed();
         _result = await Read();

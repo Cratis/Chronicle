@@ -47,6 +47,8 @@ public static class system_store_command_policy
         "Cratis.Chronicle.Namespaces.RemoveNamespace",
         "Cratis.Chronicle.Namespaces.RemoveNamespaceIncarnation",
         "Cratis.Chronicle.Namespaces.ResumeNamespaceRemoval",
+        "Cratis.Chronicle.Observation.EventStoreSubscriptions.ContributeToEventStoreSubscription",
+        "Cratis.Chronicle.Observation.EventStoreSubscriptions.WithdrawEventStoreSubscriptionContribution",
         "Cratis.Chronicle.Observation.RemoveObserver",
         "Cratis.Chronicle.Observation.Webhooks.AddWebhook",
         "Cratis.Chronicle.Observation.Webhooks.AddWebhooks",

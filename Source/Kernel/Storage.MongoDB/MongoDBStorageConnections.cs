@@ -348,7 +348,8 @@ public class MongoDBStorageConnections(
         }
         catch
         {
-            // Nothing was dropped, so the handles serve again and a retry reads through them before it drops.
+            // The database may be gone all the same, as the reply can be lost. The handles serve again here; the namespace
+            // lifecycle above treats the outcome as unknown: it does not reissue the drop and requires recovery.
             Reopen(removal);
             throw;
         }

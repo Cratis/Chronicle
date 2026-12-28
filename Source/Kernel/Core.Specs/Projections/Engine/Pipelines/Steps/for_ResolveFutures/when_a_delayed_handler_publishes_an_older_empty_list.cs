@@ -14,9 +14,9 @@ public class when_a_delayed_handler_publishes_an_older_empty_list : given.a_reso
         ResolveWithAChild();
         _future = FutureAt(1);
         await _grain.AddFuture(_future);
-        _projectionFutures.GetFuturesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(async call =>
+        _projectionFutures.GetFuturesWithReferencesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(async call =>
         {
-            var snapshot = await _grain.GetFuturesIfChanged(call.Arg<ProjectionFuturesStamp?>());
+            var snapshot = await _grain.GetFuturesWithReferencesIfChanged(call.Arg<ProjectionFuturesStamp?>());
 
             // A handler that read the store before the future was added publishes its older, empty list while this pass is reading.
             _tracker.Update(new ProjectionFuturesStamp(Guid.NewGuid(), 0), []);

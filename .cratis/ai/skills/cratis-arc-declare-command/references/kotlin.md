@@ -146,7 +146,7 @@ data class OpenTicket(@CommandKey val id: TicketId, val subject: TicketSubject) 
 
 - A plain event, or a non-empty collection or array of `@EventType` values, is appended to the event source named by the command key. Without a usable `@CommandKey` the command is refused; Arc never guesses an event source.
 - `EventForEventSourceId` (`io.cratis.chronicle.eventSequences`) routes an event to another event source. A collection may mix plain and routed events; it is appended atomically.
-- `EventsWithConcurrencyScopes` carries routed events with explicit per-source concurrency scopes.
+- `EventsWithConcurrencyScopes` carries routed events with explicit per-source concurrency scopes. By default Arc checks each event source's current tail when it appends returned events; the first append is unchecked and scheduled events are not checked. A conflict fails the command with `concurrencyViolation`. To change this, register a `ConcurrencyScopeStrategy` bean (`io.cratis.arc.chronicle`). Return `null` to let Chronicle choose the scope, or `ConcurrencyScope.none` to skip the check for that source. `EventsWithConcurrencyScopes` bypasses the strategy.
 - Class annotations set defaults for every returned event: `@CommandEventSourceType`, `@CommandEventStreamType`, `@CommandEventStreamId`, `@CommandEventSubject`. Implement `CommandEventStreamIdProvider` or `CommandEventSubjectProvider` when the value depends on the command instance; do not combine a provider with the matching annotation (`ARCKSP0110`). Metadata already on an `EventForEventSourceId` wins.
 - All events of one outermost command commit together; a failed or cancelled nested command discards them all.
 

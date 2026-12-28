@@ -47,7 +47,7 @@ The order identifies the history; the populated `@subject()` property identifies
 
 ## Read after authorization
 
-- **Managed query:** `await store.readModels.findInstanceById(DispatchContact, orderId)` returns a typed instance or `null`; a third argument can select a session. Reducer queries also perform SDK-side release when the registered schema has top-level compliance metadata. Verify actual storage and the authorized fresh read independently.
+- **Managed query:** `await store.readModels.findInstanceById(DispatchContact, orderId)` returns a typed instance or `null`; a third argument can select a session. For reducer-backed models, `getSnapshotsById` performs SDK-side release when the registered schema has top-level compliance metadata. Verify actual storage and the authorized fresh read independently.
 - **Typed single-owner instances:** `await store.readModels.release(DispatchContact, instance)` returns a released instance using the annotated subject property, falling back to `id`; missing both fails. For multiple such instances use `await store.readModels.releaseMany(DispatchContact, instances)` (parallel individual releases, not one transaction).
 - **Raw stored document, especially a mixed-owner projection:** `await store.readModels.releaseDocument(DispatchContact, storedDocument)` returns a new plain object containing only schema-declared data. Keep `__subject` and `__subjects` on the input. Each top-level property override owns its entire subtree; absent an override, the stored default applies. Without either, the value is copied unchanged, **not** released under `id` or the decorated property. Do not convert to a typed instance first. Handle release failures without logging payloads; a successful response alone does not prove every field decrypted.
 
@@ -61,8 +61,9 @@ Import the following helpers from `@cratis/chronicle`. For `const p = DispatchCo
 - Only for a separately approved new lifecycle, `await store.pii.allowNewEncryptionKeyFor(technicianId)` lifts the fence for future provisioning. It cannot restore previously protected values.
 - To redact event content rather than destroy a subject key, use `await store.eventLog.redact(result.sequenceNumber, reason)` or `await store.eventLog.redactForEventSource(orderId, reason, [DispatchContactRecorded])`. Omitting the type list targets the source without a type filter. Do not put personal values in the reason.
 
+Read erased property paths with `getFromSequenceNumberWithErasedProperties` on the event sequence. Do not infer erasure from empty values: empty erasure metadata is not proof that nothing was erased.
+
 ## Not supported in this SDK
 
 - Custom compliance metadata providers: use the property/type decorators and verify the registered schema instead.
-- Application event reads returning erased property paths: do not infer erasure from empty values. If path evidence is required, delegate the read to an owning service with a path-aware SDK.
-- Per-append causation property retention policy: configure `events.causationPropertyRetention` on the kernel (`Omit` rather than `Retain` for future causation property values). Handle historical and downstream copies separately.
+- Per-append causation property retention policy: configure `events.causationPropertyRetention` on the kernel (`Omit` rather than `Retain` for future causation property values). Handle historical and downstream copies separately. To keep only request URLs out, pass `causationRequestDetails: 'routeTemplateOnly'` to each `withRequestCausation` call; its default stores the path and query string.

@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -36,14 +37,14 @@ public class and_many_children_wait_for_a_parent_while_a_child_event_is_handled 
 
     void Establish()
     {
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("activity"));
         _projection.TargetReadModelSchema.Returns(new JsonSchema());
         _projection.ChildrenPropertyPath.Returns(PropertyPath.Root);
         _projection.EventTypes.Returns([_parentType, _childType]);
         _projection.OwnEventTypes.Returns([_parentType]);
 
-        _child = Substitute.For<IProjection>();
+        _child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _child.Parent.Returns(_projection);
         _child.Path.Returns(new ProjectionPath("children"));
         _child.ChildrenPropertyPath.Returns(new PropertyPath("children"));
@@ -63,10 +64,11 @@ public class and_many_children_wait_for_a_parent_while_a_child_event_is_handled 
             new PropertyPath("id"),
             new PropertyPath("id"),
             new Key($"no-parent-{index}", ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow)).ToArray();
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log }).ToArray();
 
         var store = Substitute.For<IProjectionFutures>();
-        store.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>(futures));
+        store.GetFuturesWithReferences().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>(futures));
         store.ServeFuturesFromTheFullList();
         _tracker = new ProjectionFuturesTracker { HasPending = true };
         _step = new ResolveFutures(

@@ -60,8 +60,16 @@ OAuth uses the application's credentials, without an interactive user sign-in. I
 
 A gRPC External Service is registered like an HTTP one: its base URL (`https://spectrum.example.com` or `http://spectrum:50051`), an authorization type, and headers, which Chronicle sends as call metadata. A capture on it names the method to call instead of an HTTP route, and Chronicle reads what the method answers.
 
-Chronicle calls the method **without the service's generated types**. It asks the server's [reflection service](https://github.com/grpc/grpc/blob/master/doc/server-reflection.md) (v1, and v1alpha for older servers) for the method's descriptor, so **the server must have gRPC server reflection enabled**. The call is made with an empty request message, which suits list-style methods such as `FindParameters`; the declaration language has no setting for a request body yet.
+Chronicle calls the method **without the service's generated types**, so it needs a description of the method's messages. There are two sources, chosen per External Service:
 
+| Schema source | Where the description comes from | Use it when |
+| --- | --- | --- |
+| **Reflection** (the default) | The server's [reflection service](https://github.com/grpc/grpc/blob/master/doc/server-reflection.md) (v1, and v1alpha for older servers) | The server has gRPC server reflection enabled |
+| **Descriptor** | A protobuf descriptor set the client registers with the service | The server does not expose reflection, which many teams switch off in production |
+
+An External Service registered without a schema, by any client, uses reflection, as before. With a **descriptor**, Chronicle builds the method from the registered set and never asks the server for anything but the method itself, so the server needs no reflection. Write the set with `protoc --descriptor_set_out=spectrum.desc --include_imports spectrum.proto`: it must contain the service and every file it imports. The set is a snapshot of the `.proto` the client has: **what the client registers is what Chronicle reads with**. Register it again when the service changes (clients do on every connection), and the next poll uses the new set. Fields the set does not know are not read, and a capture on a route the set lacks is refused when the capture is registered.
+
+The call is made with an empty request message, which suits list-style methods such as `FindParameters`; the declaration language has no setting for a request body yet.
 A **unary** or **server-streaming** method can be captured; a method that streams from the client cannot. Each response message becomes JSON the capture's `\$.path` expressions read, with the property names the fields have in the `.proto` file (`maker_name`), 64-bit integers as numbers, enums by name, `bytes` as base64, maps as objects, and `google.protobuf.Struct`, `Timestamp` and `Duration` as the JSON they stand for. A response whose only field is a repeated message is a page of items, which is how a service streams a list in chunks, and each element is one item; any other response is one item.
 
 ```cdl

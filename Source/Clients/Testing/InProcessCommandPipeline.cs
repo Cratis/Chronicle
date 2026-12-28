@@ -49,7 +49,7 @@ internal static class InProcessCommandPipeline
         services.AddSingleton(new KernelCore::Cratis.Chronicle.Security.InProcessKernelHost());
         services.AddOptions();
         services.AddLogging();
-        services.Configure<ArcOptions>(_ => { });
+        services.Configure<ArcOptions>(_ => _.Artifacts.Include(typeof(KernelCore::Cratis.Chronicle.WellKnownServices).Assembly));
         services.AddCratisArcCore();
 
         // The in-process kernel pipeline serves the append path, not the host application's commands. Type

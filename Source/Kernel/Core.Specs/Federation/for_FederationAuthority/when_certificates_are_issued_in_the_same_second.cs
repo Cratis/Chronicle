@@ -16,7 +16,7 @@ public class when_certificates_are_issued_in_the_same_second : given.a_federatio
         // The serial numbers are random, so several rounds make it near certain that both orders of a tie are met.
         for (var round = 0; round < Rounds; round++)
         {
-            var code = await Enroll("acme", $"prod{round}");
+            var code = await Enroll($"acme{round}", "prod");
             var (original, originalKey) = await Redeem(code);
             originalKey.Dispose();
             using var originalCertificate = CertificateOf(original);

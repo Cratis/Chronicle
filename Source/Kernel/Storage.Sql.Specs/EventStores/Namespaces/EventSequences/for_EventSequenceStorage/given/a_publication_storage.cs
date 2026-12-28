@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.Extensions.Logging;
 
@@ -34,10 +35,10 @@ public class a_publication_storage : an_event_sequence_storage
             new Subject("separate:subject"));
     }
 
-    protected EventSequenceStorage RecreateStorage() => new(
+    protected EventSequenceStorage RecreateStorage(EventSequenceId? eventSequenceId = null) => new(
         _eventStore,
         _namespace,
-        _eventSequenceId,
+        eventSequenceId ?? _eventSequenceId,
         _database,
         _identityStorage,
         Substitute.For<ILogger<EventSequenceStorage>>(),

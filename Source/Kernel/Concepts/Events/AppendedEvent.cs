@@ -53,6 +53,12 @@ public record AppendedEvent(EventContext Context, ExpandoObject Content)
     public EventTypeGeneration? RevisedGeneration { get; init; }
 
     /// <summary>
+    /// Gets whether public release withheld revision history, so generation compatibility cannot be inferred from its absence.
+    /// </summary>
+    [JsonIgnore]
+    public bool HistoryWithheld { get; init; }
+
+    /// <summary>
     /// Creates an empty <see cref="AppendedEvent"/> with no content and no context.
     /// </summary>
     /// <returns>An empty <see cref="AppendedEvent"/>.</returns>

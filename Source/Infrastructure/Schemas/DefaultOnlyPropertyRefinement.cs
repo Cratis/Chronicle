@@ -70,6 +70,25 @@ internal static class DefaultOnlyPropertyRefinement
     }
 
     /// <summary>
+    /// Enumerates properties, including boolean declarations, keyed by JSON Pointer into the schema.
+    /// </summary>
+    /// <param name="schema">The schema root.</param>
+    /// <returns>The property paths, parents, names and declarations.</returns>
+    internal static IEnumerable<(string Path, JsonObject Parent, string Name, JsonNode? Node)> Properties(JsonObject schema)
+    {
+        foreach (var (parent, _, _, path) in Pairs(schema, schema, path: string.Empty))
+        {
+            if (parent["properties"] is JsonObject properties)
+            {
+                foreach (var (name, node) in properties)
+                {
+                    yield return ($"{path}/properties/{Escape(name)}", parent, name, node);
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Normalizes declarations without interpreting data as schema.
     /// </summary>
     /// <param name="node">The schema root.</param>
@@ -154,6 +173,34 @@ internal static class DefaultOnlyPropertyRefinement
     }
 
     /// <summary>
+    /// Finds default-only properties whose precise declaration carries protection metadata.
+    /// </summary>
+    /// <param name="precise">The precise schema root.</param>
+    /// <param name="legacy">The schema root with default-only properties.</param>
+    /// <returns>The matching declarations.</returns>
+    internal static IEnumerable<(JsonObject Precise, JsonObject Legacy, string Path)> UnprotectedProperties(JsonNode? precise, JsonNode? legacy) =>
+        Pairs(precise, legacy)
+            .Where(pair => pair.Property && IsDefaultOnly(pair.Generated) && !HasMetadata(pair.Generated) && CarriesProtection(pair.Stored))
+            .Select(pair => (pair.Stored, pair.Generated, pair.Path));
+
+    /// <summary>
+    /// Replaces default-only properties that lost protection metadata with their precise declaration.
+    /// </summary>
+    /// <param name="precise">The precise schema root.</param>
+    /// <param name="legacy">The schema root to restore.</param>
+    internal static void RestoreProtectedProperties(JsonNode? precise, JsonNode? legacy)
+    {
+        foreach (var (source, target, _) in UnprotectedProperties(precise, legacy).ToArray())
+        {
+            target.Clear();
+            foreach (var entry in source)
+            {
+                target[entry.Key] = entry.Value?.DeepClone();
+            }
+        }
+    }
+
+    /// <summary>
     /// Keeps a stored nullable format marker when an older client re-registers the same generation without it.
     /// </summary>
     /// <param name="stored">The stored schema root.</param>
@@ -197,7 +244,21 @@ internal static class DefaultOnlyPropertyRefinement
             generated is JsonArray incoming && incoming.Any(next => JsonNode.DeepEquals(item, next)));
     }
 
-    static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+    /// <summary>
+    /// Escapes a single token of a JSON Pointer.
+    /// </summary>
+    /// <param name="value">The unescaped token.</param>
+    /// <returns>The escaped token.</returns>
+    internal static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+
+    static bool HasMetadata(JsonObject node) => _metadataKeys.Any(key => node[key] is JsonArray { Count: > 0 });
+
+    /// <summary>
+    /// Finds metadata on the declaration or below it, on collection items or on the members of an object.
+    /// </summary>
+    /// <param name="node">The declaration.</param>
+    /// <returns>Whether any part of the declaration carries protection metadata.</returns>
+    static bool CarriesProtection(JsonObject node) => Pairs(node, node).Any(pair => HasMetadata(pair.Stored));
 
     static bool IsDefaultOnly(JsonObject node) => node.ContainsKey("default") &&
         node.Where(entry => !JsonSchemaCompatibilityExtensions.IsAnnotationKeyword(entry.Key))

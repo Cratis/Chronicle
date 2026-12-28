@@ -3,6 +3,7 @@
 
 using System.Collections;
 using System.Dynamic;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Reflection;
 using MongoDB.Bson;
@@ -18,6 +19,19 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <param name="typeFormats"><see cref="ITypeFormats"/> for mapping type formats in a schema.</param>
 public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectConverter
 {
+    readonly TimeOfDayFormat _timeOfDayFormat;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ExpandoObjectConverter"/> class writing times of day in a given format.
+    /// </summary>
+    /// <param name="typeFormats"><see cref="ITypeFormats"/> for mapping type formats in a schema.</param>
+    /// <param name="timeOfDayFormat">The <see cref="TimeOfDayFormat"/> to write times of day in, which is for read models only, never event content.</param>
+    /// <remarks>
+    /// Not public, because the container would choose it over the primary constructor and cannot create the format.
+    /// </remarks>
+    internal ExpandoObjectConverter(ITypeFormats typeFormats, TimeOfDayFormat timeOfDayFormat)
+        : this(typeFormats) => _timeOfDayFormat = timeOfDayFormat;
+
     /// <inheritdoc/>
     public BsonDocument ToBsonDocument(ExpandoObject expandoObject, JsonSchema schema)
     {
@@ -147,7 +161,7 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
             return ConvertToBsonValueBasedOnSchemaType(value, schemaProperty);
         }
 
-        return value.ToBsonValueBasedOnSchemaPropertyType(schemaProperty);
+        return value.ToBsonValueBasedOnSchemaPropertyType(schemaProperty, _timeOfDayFormat);
     }
 
     object? ConvertFromBsonValue(BsonValue bsonValue, JsonSchema schemaProperty)
@@ -229,7 +243,7 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
             return document;
         }
 
-        var bsonValue = value.ToBsonValue();
+        var bsonValue = value.ToBsonValue(_timeOfDayFormat);
         if (bsonValue != BsonNull.Value)
         {
             return bsonValue;
@@ -237,7 +251,7 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
 
         if (value?.GetType().IsDictionary() == true)
         {
-            return value.ToBsonValue();
+            return value.ToBsonValue(_timeOfDayFormat);
         }
 
         if (value is IEnumerable enumerable)
@@ -346,7 +360,7 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
     BsonValue ConvertToBsonValueBasedOnSchemaType(object? input, JsonSchema schemaProperty)
     {
         var targetType = typeFormats.GetTypeForFormat(schemaProperty.Format!);
-        return input.ToBsonValue(targetType);
+        return input.ToBsonValue(_timeOfDayFormat, targetType);
     }
 
     string GetNameForPropertyInExpandoObject(BsonElement element)

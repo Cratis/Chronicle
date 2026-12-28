@@ -55,14 +55,14 @@ public partial class Changeset<TSource, TTarget>
     static void MergeJoinIntoChild(Changeset<TSource, TTarget> parent, ResolvedJoin resolvedJoin, ChildAdded childAdded)
     {
         ApplyDifferencesToChild(
-            childAdded.Child,
+            childAdded,
             resolvedJoin.Changes.OfType<PropertiesChanged<TTarget>>().SelectMany(_ => _.Differences));
 
         parent.LinkConsolidatedJoinToChild(resolvedJoin, childAdded);
     }
 
-    static void ApplyDifferencesToChild(object child, IEnumerable<PropertyDifference> differences) =>
-        differences.ForEach(difference => difference.ApplyToChild(child));
+    static void ApplyDifferencesToChild(ChildAdded childAdded, IEnumerable<PropertyDifference> differences) =>
+        differences.ForEach(difference => difference.ApplyToChild(childAdded.Child, childAdded.ChildrenProperty));
 
     static ChildAdded? FindMatchingChildAdded(List<ChildAdded> childAddedChanges, PropertyDifference diff)
     {
@@ -95,7 +95,7 @@ public partial class Changeset<TSource, TTarget>
                 continue;
             }
 
-            diff.ApplyToChild(matchingChildAdded.Child);
+            diff.ApplyToChild(matchingChildAdded.Child, matchingChildAdded.ChildrenProperty);
         }
 
         return remainingDifferences;
@@ -173,7 +173,7 @@ public partial class Changeset<TSource, TTarget>
             return;
         }
 
-        _consolidatedIntoChildren.ForEach(childAdded => ApplyDifferencesToChild(childAdded.Child, propertiesChanged.Differences));
+        _consolidatedIntoChildren.ForEach(childAdded => ApplyDifferencesToChild(childAdded, propertiesChanged.Differences));
         parent?.SortChildrenAddedInThisChangeset(parent.CurrentState);
     }
 

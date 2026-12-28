@@ -20,10 +20,13 @@ namespace Cratis.Chronicle.Sequences.for_VerifyContent.given;
 
 public class a_migrated_formatted_protected_value : a_stored_event
 {
+    EncryptionKey _key;
+    Encryption _encryption;
+
     void Establish()
     {
-        var encryption = new Encryption();
-        var key = encryption.GenerateKey();
+        var encryption = _encryption = new Encryption();
+        var key = _key = encryption.GenerateKey();
         var keys = Substitute.For<IEncryptionKeyStorage>();
         keys.TryGetFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>()).Returns(key);
         keys.TryGetLatestFor(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EncryptionKeyIdentifier>()).Returns(new EncryptionKeyAtRevision(key, EncryptionKeyRevision.Initial));
@@ -54,5 +57,22 @@ public class a_migrated_formatted_protected_value : a_stored_event
         using var cursor = await sequence.GetRange(EventSequenceNumber.First, EventSequenceNumber.First);
         (await cursor.MoveNext()).ShouldBeTrue();
         _stored = cursor.Current.Single();
+    }
+
+    /// <summary>
+    /// Replaces the migrated value with the quoted text that earlier versions protected.
+    /// </summary>
+    /// <param name="value">The plain value.</param>
+    protected void StoreMigratedValueWithQuotes(string value)
+    {
+        var encrypted = ProtectedValueCodec.Encrypt(_encryption, _key, JsonValue.Create($"\"{value}\""), EncryptionKeyRevision.Initial, new("store", "tenant", "source"));
+        _stored = _stored with
+        {
+            GenerationalContent = new Dictionary<int, string>
+            {
+                [1] = _stored.GenerationalContent[1],
+                [2] = new JsonObject { ["value"] = encrypted }.ToJsonString()
+            }
+        };
     }
 }

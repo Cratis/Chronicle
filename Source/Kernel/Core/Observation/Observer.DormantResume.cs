@@ -48,10 +48,32 @@ public partial class Observer
     /// <summary>
     /// Gets whether the stored state is one an observer can resume from without anybody else owning part of it.
     /// </summary>
-    bool IsResumableState =>
+    bool IsResumableState => State.RunningState == ObserverRunningState.Active && NobodyOwnsPartOfTheState;
+
+    /// <summary>
+    /// Gets whether the previous activation ended while it still owed the observer to a standby.
+    /// </summary>
+    /// <remarks>
+    /// Every subscription that ends gives up the standbys of its record in the write that disconnects the observer (see
+    /// <see cref="ForgetDurableSubscription"/>), so a disconnected observer whose record names standbys is one that woke without
+    /// finding the client that held it and stopped before anybody had taken over (#7099). That client can be connected again by
+    /// now, so it is offered the observer before the standbys (see <see cref="OfferToRecordedTargetsFirst"/>).
+    /// </remarks>
+    bool IsLeftWaitingForStandby =>
+        State.RunningState == ObserverRunningState.Disconnected &&
+        State.DurableSubscription?.Standbys?.Count > 0 &&
+        NothingButAReplayIsOwned;
+
+    bool NobodyOwnsPartOfTheState => !State.IsReplaying && NothingButAReplayIsOwned;
+
+    /// <summary>
+    /// Gets whether nobody owns part of the state, apart from a replay of the whole observer.
+    /// </summary>
+    /// <remarks>
+    /// A replay waiting for a subscriber starts once a standby takes over, so it must not keep the standby waiting.
+    /// </remarks>
+    bool NothingButAReplayIsOwned =>
         !HoldsCursorAheadOfTail &&
-        State.RunningState == ObserverRunningState.Active &&
-        !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&
         State.CatchingUpPartitions.Count == 0 &&
         State.InFlightPartitions.Count == 0 &&
@@ -67,7 +89,8 @@ public partial class Observer
     /// Runs before the state machine enters its state, so the machine finds the subscription it would have had. The record is
     /// advisory: each client it names is validated against the clients connected now, and a record that cannot be
     /// restored (no client left, a state that is not clean) is dropped, so a stale one costs this one activation and repairs
-    /// itself. Nothing is restored while the cluster is mixed, which is how the observer behaved before it could be released.
+    /// itself. So is a record that may not describe the latest subscription (see <see cref="MayBeOutdated"/>). A record whose standbys are still to be asked is kept until one of them has taken over or none can, so an
+    /// activation that ends before that leaves them for the next one. Nothing is restored while the cluster is mixed, which is how the observer behaved before it could be released.
     /// </remarks>
     async Task RestoreFromDurableSubscription()
     {
@@ -96,11 +119,30 @@ public partial class Observer
             return;
         }
 
-        if (!IsResumableState || !await TryApplyDurableSubscription(record))
+        var outdated = MayBeOutdated(record);
+        if (outdated)
         {
-            ForgetDurableSubscription();
+            logger.DurableSubscriptionIsOutdated();
+        }
+
+        if (!outdated && IsLeftWaitingForStandby)
+        {
+            RestoreSupersededRegistrations(record);
+            OfferToRecordedTargetsFirst(record);
+            _promoteStandbyAfterWake = _supersededRegistrations.Count > 0;
+        }
+
+        if (outdated || !IsResumableState || !await TryApplyDurableSubscription(record))
+        {
+            // A retired observer is not handed over, so nothing would ever give its record up.
+            var keepsStandbys = _promoteStandbyAfterWake && !IsRetired;
+            if (!keepsStandbys)
+            {
+                ForgetDurableSubscription();
+            }
+
             _repairDurableSubscriptionPending = true;
-            _metrics?.DormantResumed(DormantResumeOutcomes.Stale);
+            _metrics?.DormantResumed(outdated ? DormantResumeOutcomes.Outdated : DormantResumeOutcomes.Stale);
 
             // The record said a client held this observer until now, so this is when it was last seen: a client that
             // left while the observer was dormant starts the clock for removing unseen observers here.
@@ -108,7 +150,7 @@ public partial class Observer
             {
                 if (fromStorage)
                 {
-                    await HoldStaleRecordUntilSeen(record);
+                    await HoldStaleRecordUntilSeen(keepsStandbys ? record : record with { Standbys = null });
                 }
                 else
                 {
@@ -123,6 +165,22 @@ public partial class Observer
         _resumingFromDormancy = true;
         _wokenFromDormancyAndUnused = true;
     }
+
+    /// <summary>
+    /// Gets whether a later subscription may have replaced the one a record describes.
+    /// </summary>
+    /// <param name="record">The record to check.</param>
+    /// <returns>True when the record must not be used.</returns>
+    /// <remarks>
+    /// A silo from before the record existed accepts a subscription without changing the record, but it does renew the lifecycle
+    /// of the state. A record without a stamp cannot be checked, so it is only used when neither it nor a standby has a filter
+    /// that could make the observer pass over events the latest subscription wants.
+    /// </remarks>
+    bool MayBeOutdated(ObserverDurableSubscription record) =>
+        record.AlertLifecycleId is { } stamp && stamp != Guid.Empty
+            ? stamp != State.AlertLifecycleId
+            : record.Filters?.ToObserverFilters().CanExcludeEvents() == true ||
+              record.Standbys?.Any(standby => standby.Filters?.ToObserverFilters().CanExcludeEvents() == true) == true;
 
     async Task<bool> TryApplyDurableSubscription(ObserverDurableSubscription record)
     {
@@ -158,7 +216,8 @@ public partial class Observer
         {
             var connectionId = new ConnectionId(target.ConnectionId);
             var silo = SiloAddress.FromParsableString(target.Silo);
-            if (await ConnectedClientsLocator.Find(GrainFactory, silo, connectionId) is not { } owner)
+            if (await ConnectedClientsLocator.Find(GrainFactory, silo, connectionId) is not { } owner ||
+                await HasStoppedObserving(silo, connectionId))
             {
                 continue;
             }
@@ -171,6 +230,11 @@ public partial class Observer
         // The clients the subscription replaced wait for the one that holds it to leave. When none of the targets is left
         // the observer promotes one of them as soon as it has woken, which the state machine needs to have entered its state for.
         RestoreSupersededRegistrations(record);
+        if (!restored)
+        {
+            OfferToRecordedTargetsFirst(record);
+        }
+
         _promoteStandbyAfterWake = !restored && _supersededRegistrations.Count > 0;
         return restored;
     }
@@ -203,7 +267,7 @@ public partial class Observer
         var silo = ServiceProvider.GetService<ILocalSiloDetails>()?.SiloAddress ?? SiloAddress.Zero;
         if (State.SubscribesToAllEvents)
         {
-            _subscription = new(_observerId, _observerKey, [], typeof(TSubscriber), silo, null, Definition.IsReplayable)
+            _subscription = new(_observerId, _observerKey, [], typeof(TSubscriber), GetSubscriptionAddress<TSubscriber>(silo), null, Definition.IsReplayable)
             {
                 InstallationId = SubscriptionInstallationId.New()
             };
@@ -229,7 +293,7 @@ public partial class Observer
         if (_promoteStandbyAfterWake)
         {
             _promoteStandbyAfterWake = false;
-            await PromoteSupersededRegistrationOrUnsubscribe();
+            OwePromotion(wasHeldByClient: false);
         }
 
         if (!_resumingFromDormancy)
@@ -242,18 +306,24 @@ public partial class Observer
         {
             resumed = await ResumeFromCursor();
         }
-        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
+        catch (Exception ex) when (!_dormantRewindUnconfirmed && ObservationOnlyFailures.CanBeContained(ex))
         {
             logger.ResumeFromDormancyFailed(ex);
         }
 
-        // Routing (now without the flag) is what finds the events from the cursor by catch-up when the resume was not clean.
-        _resumingFromDormancy = false;
         _metrics?.DormantResumed(resumed ? DormantResumeOutcomes.Cursor : DormantResumeOutcomes.CatchUp);
-        if (!resumed)
+        if (OwesPromotion)
         {
-            await TransitionTo<Routing>();
+            await ForgetInFlightOfDepartedClient();
         }
+        else if (!resumed)
+        {
+            // Routing finds the events from the cursor by catch-up when the resume was not clean. It can wait for a job that asks
+            // this observer something, so it runs once the activation is done (#7043).
+            OweRouting();
+        }
+
+        _resumingFromDormancy = false;
     }
 
     async Task RepairStaleDurableSubscription()
@@ -296,6 +366,13 @@ public partial class Observer
         if (State.RunningState != ObserverRunningState.Active || !_subscription.IsSubscribed || !State.NextEventSequenceNumber.IsActualValue)
         {
             return true;
+        }
+
+        if (_heldBackDeliveries.Count > 0 || _missedDeliveries.Count > 0)
+        {
+            // What was held back needs a job of its own, which is started after the activation. The range is stored with the
+            // observer, so the cursor stays where it is and other partitions are not read again.
+            return false;
         }
 
         for (var round = 0; round < MaxDormantResumeRounds; round++)
@@ -362,10 +439,17 @@ public partial class Observer
     async Task<bool> DeliverDormantGap(List<AppendedEvent> gap)
     {
         var runs = AppendedEventsQueue.SplitIntoRuns(gap);
+        var configuration = await configurationProvider.GetFor(_observerKey);
         if (_subscription.DeliversPartitionPages && runs.Count > 1)
         {
-            await HandlePage([.. runs.Select(run => new ObserverPartitionBatch(run.Partition, run.Events))]);
-            return true;
+            ObserverPartitionBatch[] batches = [.. runs.Select(run => new ObserverPartitionBatch(run.Partition, run.Events))];
+            if (MergeByPartition(batches).Exists(batch => ExceedsLiveBudget(configuration, batch.Events.Count)))
+            {
+                return false;
+            }
+
+            await HandlePage(batches);
+            return !_dormantGapInterrupted;
         }
 
         if (runs.Count > AppendedEventsQueue.MaxPartitionRunsPerLiveDispatch)
@@ -374,11 +458,19 @@ public partial class Observer
         }
 
         var maxPerCall = await configurationProvider.GetMaxEventsPerSubscriberCallForObserver(_observerKey, _subscription.SubscriberType);
+        if (runs.Exists(run => ExceedsLiveBudget(configuration, maxPerCall > 0 ? Math.Min(maxPerCall, run.Events.Length) : run.Events.Length)))
+        {
+            // A batch over the live delivery budget is handed to a job, which cannot be started before the activation is done.
+            return false;
+        }
+
         foreach (var (partition, events) in runs)
         {
             foreach (var chunk in maxPerCall > 0 ? events.Chunk(maxPerCall) : [events])
             {
                 await Handle(partition, chunk);
+                if (_dormantGapInterrupted) return false;
+                if (!_subscription.IsSubscribed) return true;
             }
         }
 

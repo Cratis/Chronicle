@@ -102,6 +102,7 @@ def handle(_command, %{provided: %{membership: membership}}),
 | `{:append, [event, ...]}` | Record several, in order. |
 | `{:append, events, response}` | Record, and return `response` to the client. |
 | `{:append, {other_id, event}}` | Record on another event source. |
+| `{:append, [event, Cratis.Arc.Schedule.append(key, due, id, event)]}` | Record now and schedule a later event in one transaction. A refused schedule fails the command with a validation result. Needs a kernel that supports scheduled appends. |
 | `{:ok, response}` | Succeed without recording. |
 | `{:error, result_or_results}` | Refuse with `Cratis.Arc.Validation.error/3` results. |
 

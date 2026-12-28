@@ -3,15 +3,16 @@
 
 using System.Dynamic;
 using System.Text.Json.Nodes;
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.given;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.EventSequences.Migrations.for_EventTypeGenerationBackfill.given;
 
@@ -29,7 +30,17 @@ public class a_backfill : Specification
     protected List<GenerationToAdd> _additions = [];
     protected List<StoredEventGenerations> _writes = [];
     protected Func<StoredEventGenerations, bool> _writeResult = _ => true;
+    protected Func<bool, Task> _recordScanClosed = _ => Task.CompletedTask;
+    protected List<string> _calls = [];
+    protected JobStepResult _result;
+    protected CapturingLogger<a_backfill> _logger = new();
+    protected IStorageErrorClassifier _storageErrors = Substitute.For<IStorageErrorClassifier>();
+    protected CancellationToken _cancellationToken;
+    protected EventSequenceNumber[] _eventNumbers = [0];
+    protected Func<Exception?> _migrationFailure = () => null;
     EventTypeGenerationBackfill _backfill;
+
+    protected IList<string> ErrorMessages => _result is not null && _result.TryGetError(out var error) ? error.ErrorMessages : [];
 
     void Establish()
     {
@@ -47,14 +58,25 @@ public class a_backfill : Specification
         _namespaceStorage.GetEventSequences().Returns(_ => Task.FromResult(_listedSequences));
         _sequence = RegisterSequence(EventSequenceId.Log);
         var converter = new ExpandoObjectConverter(new TypeFormats());
-        _backfill = new(_storage, new EventTypeMigrations(_storage, converter), Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator());
+        var actualMigrations = new EventTypeMigrations(_storage, converter);
+        var migrations = Substitute.For<IEventTypeMigrations>();
+        migrations.MigrateToAllGenerations(Arg.Any<EventTypeDefinition>(), Arg.Any<EventType>(), Arg.Any<JsonObject>(), Arg.Any<ExpandoObject>())
+            .Returns(call => _migrationFailure() is { } error
+                ? Task.FromException<IDictionary<EventTypeGeneration, ExpandoObject>>(error)
+                : actualMigrations.MigrateToAllGenerations(call.Arg<EventTypeDefinition>(), call.Arg<EventType>(), call.Arg<JsonObject>(), call.Arg<ExpandoObject>()));
+        _backfill = new(_storage, migrations, Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator(), _storageErrors, closed =>
+        {
+            _calls.Add($"scan:{closed}");
+            return _recordScanClosed(closed);
+        });
     }
 
     protected IEventSequenceStorage RegisterSequence(EventSequenceId id, IEventStoreNamespaceStorage? namespaceStorage = null)
     {
         var sequence = Substitute.For<IEventSequenceStorage>();
         (namespaceStorage ?? _namespaceStorage).GetEventSequence(id).Returns(sequence);
-        sequence.GetStoredGenerations(0).Returns(_ => _snapshot);
+        sequence.GetStoredGenerations(Arg.Any<EventSequenceNumber>())
+            .Returns(call => _snapshot with { SequenceNumber = call.Arg<EventSequenceNumber>() });
         sequence.TryAddGenerations(Arg.Any<StoredEventGenerations>(), Arg.Any<IEnumerable<GenerationToAdd>>()).Returns(call =>
         {
             var observed = call.Arg<StoredEventGenerations>();
@@ -66,7 +88,12 @@ public class a_backfill : Specification
         return sequence;
     }
 
-    protected Task Perform() => _backfill.Perform("store", _namespace, TypeId, NullLogger.Instance, CancellationToken.None);
+    protected async Task Perform()
+    {
+        _eventTypes.When(types => types.GetDefinition(TypeId)).Do(_ => _calls.Add("definition"));
+        _result = await _backfill.Perform("store", _namespace, TypeId, _logger, _cancellationToken);
+    }
+
     protected string AddedValue() => (string)((IDictionary<string, object?>)_additions[0].Content)["renamed"]!;
 
     protected Task VerifyScansFromTheBeginning(int count, IEventSequenceStorage? sequence = null) =>
@@ -76,7 +103,7 @@ public class a_backfill : Specification
     {
         var cursor = Substitute.For<IEventCursor>();
         cursor.MoveNext().Returns(true, false);
-        cursor.Current.Returns([new AppendedEvent(EventContext.From("store", _namespace, new(TypeId, 2), EventSourceType.Default, "source", EventStreamType.All, EventStreamId.Default, 0, CorrelationId.NotSet), new ExpandoObject())]);
+        cursor.Current.Returns(_eventNumbers.Select(number => new AppendedEvent(EventContext.From("store", _namespace, new(TypeId, 2), EventSourceType.Default, "source", EventStreamType.All, EventStreamId.Default, number, CorrelationId.NotSet), new ExpandoObject())).ToArray());
         return cursor;
     }
 }

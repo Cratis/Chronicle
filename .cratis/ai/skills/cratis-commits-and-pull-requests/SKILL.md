@@ -51,9 +51,9 @@ Check the repository's triggers and required checks. Common policy triggers are 
 
 Some called policies wait briefly on an unlabeled, non-Dependabot opening into `main` with intent checking enabled. Do not rely on the grace period. Dependabot skips notes and drift and passes CI's intent check, but still gets work-record checks.
 
-The local checker is a **partial preflight**: it checks for exactly one intent itself, runs the notes and drift programs, and treats ordinary `no-release` body warnings other than missing notes as errors. It does not run the CI intent or work-record programs, pass configured agent-author inputs, or establish any required check on GitHub.
+The local checker is a **partial preflight**: it checks for exactly one intent itself, runs the notes and drift programs, and treats ordinary `no-release` body warnings other than missing notes as errors. It forwards only literal agent-trace inputs, does not run the CI intent or work-record programs, and establishes no required check on GitHub.
 
-With `cratis/release-action`, inspect the decision, then confirm the release and required artifacts for the intended commit. The main step emits intent; the post step creates the GitHub release, and the caller publishes artifacts. Neither a decision nor a green policy run proves publication or issue closure:
+With `cratis/release-action`, inspect the decision, then confirm the release and required artifacts for the intended commit. The main step emits intent; the post step, or `finalize` under `defer-release`, creates the GitHub release; the caller publishes artifacts. Neither a decision nor a green policy run proves publication or issue closure:
 
 | Outcome | Meaning |
 | --- | --- |
@@ -123,7 +123,7 @@ Before writing, checking or repairing a description, read [the pull request cont
 
 ### Release labels
 
-These are the default meanings. The Cratis Go SDKs are still v0.x and label a breaking change `minor`; see [Release labels and publication](references/pr-labels-and-release.md).
+These are the default meanings. The Cratis Go SDKs label a breaking change `minor` until a maintainer raises their major ceiling; see [Release labels and publication](references/pr-labels-and-release.md).
 
 - `major` — something a consumer compiles against, runs or relies on breaks; needs a human's explicit confirmation of that release and a human merge, every time.
 - `minor` — a new capability a consumer can adopt; nothing existing changes.

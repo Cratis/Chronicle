@@ -23,8 +23,12 @@ public partial class EventSequenceMigrator
     async Task ClearRevisionsOfRedactedEvents(EventSequenceDbContext context, string tableName)
     {
         if (!await tableMigrator.ColumnExists(context, tableName, nameof(EventEntry.Type))) return;
+        if (!await tableMigrator.ColumnExists(context, tableName, nameof(EventEntry.ContentHashes))) return;
         await context.Events
-            .Where(entry => entry.Type == GlobalEventTypes.Redaction && (entry.OriginalContent != null || entry.Revisions != null))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(entry => entry.OriginalContent, (string?)null).SetProperty(entry => entry.Revisions, (string?)null));
+            .Where(entry => entry.Type == GlobalEventTypes.Redaction && (entry.OriginalContent != null || entry.Revisions != null || entry.ContentHashes != string.Empty))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(entry => entry.OriginalContent, (string?)null)
+                .SetProperty(entry => entry.Revisions, (string?)null)
+                .SetProperty(entry => entry.ContentHashes, string.Empty));
     }
 }

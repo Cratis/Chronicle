@@ -75,6 +75,16 @@ Compatible refinements do not require a new generation:
 - Refining an existing default-only property declaration with type information while retaining the same default. Older clients can still submit the default-only representation during rolling upgrades; Chronicle retains the more precise declaration.
 - Adding compliance or security metadata. Existing protection declarations cannot be removed or changed, apart from their free-text `details`; their type and scope must remain intact.
 
+### Adding a property in place
+
+Client-owned event types can add properties to an existing generation when the event store allows additive evolution. The Kernel makes properties added to existing objects optional, even if the incoming schema declares them required. Members of a new object or array item keep their declared requirements. Older payloads and clients can omit the added property; append validation does not fill it in. The Kernel records the addition with `x-addedInPlace` so re-registering the schema keeps the property optional.
+
+On reads, the Kernel fills missing properties from recorded defaults, including inside existing objects and array items. Numeric, boolean, and nullable additions without a default are absent (read as `null`) in older events. A recorded default is frozen: changing it requires a new generation.
+
+The .NET client proposes non-null defaults from property initializers, constructor parameter defaults, and value-type defaults. It sends them in `EventTypeGenerationDefinition.propertyDefaults`, keyed by JSON Pointer, without changing the schema text for older kernels. Proposals for existing properties without a recorded default are ignored, and a proposed JSON `null` supplies no default.
+
+A non-nullable reference property or a required JSON Schema `true` or `false` property declaration needs a non-null default. Protected properties, such as those marked `[PII]` or `[Encrypted]`, cannot be added in place with a non-null default. If protection prevents you from supplying a required default, add a new generation.
+
 ### What an enum may still do
 
 Immutability is about what an already stored event *means*, so two kinds of change to an enum are accepted in place and update the registered schema rather than being rejected:
@@ -89,7 +99,7 @@ Two changes remain breaking, because both leave already stored values denoting s
 
 For those two, cut a new generation and declare a [value map](../concepts/event-type-migrations#value-map) in the migration saying what the old values became. Chronicle applies it forward when upcasting and inverted when downcasting.
 
-Outside these compatible refinements and enum changes, structural changes — adding, removing, retyping, or renaming a property — still require a new generation.
+Other structural changes, such as removing, retyping, or renaming a property, still require a new generation.
 
 ## Relaxing validation for development
 

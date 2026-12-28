@@ -76,7 +76,7 @@ public partial class InMemorySink(
 
     /// <inheritdoc/>
     /// <remarks>Document and position change under one lock, so an exactly-once write is atomic here.</remarks>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => Task.FromResult(true);
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) => Task.FromResult(write == ExactlyOnceWrite.Document);
 
     /// <inheritdoc/>
     public Task EnsureProvenance() => provenance is null ? Task.CompletedTask : SinkAcquisitionProvenance.Ensure(provenance);
@@ -133,6 +133,7 @@ public partial class InMemorySink(
         {
             Collection.Remove(keyValue);
             LastHandledEventSequenceNumbers.Remove(keyValue);
+            Claims.Remove(keyValue);
         }
     }
 
@@ -196,6 +197,7 @@ public partial class InMemorySink(
             // would let a second replay finish holding documents the first one produced.
             _rewindCollection.Clear();
             _rewindLastHandledEventSequenceNumbers.Clear();
+            _rewindClaims.Clear();
             _rewindAppliedPositions.Clear();
             _isReplaying = true;
         }
@@ -234,6 +236,7 @@ public partial class InMemorySink(
             {
                 _collection.Clear();
                 _lastHandledEventSequenceNumbers.Clear();
+                _claims.Clear();
                 _appliedPositions.Clear();
 
                 foreach (var (key, value) in _rewindAppliedPositions)
@@ -246,6 +249,11 @@ public partial class InMemorySink(
                     _collection[key] = value;
                 }
 
+                foreach (var (key, claims) in _rewindClaims)
+                {
+                    _claims[key] = claims;
+                }
+
                 foreach (var (key, value) in _rewindLastHandledEventSequenceNumbers)
                 {
                     _lastHandledEventSequenceNumbers[key] = value;
@@ -254,6 +262,7 @@ public partial class InMemorySink(
 
             _rewindCollection.Clear();
             _rewindLastHandledEventSequenceNumbers.Clear();
+            _rewindClaims.Clear();
             _rewindAppliedPositions.Clear();
             _isReplaying = false;
         }
@@ -275,6 +284,7 @@ public partial class InMemorySink(
         {
             _rewindCollection.Clear();
             _rewindLastHandledEventSequenceNumbers.Clear();
+            _rewindClaims.Clear();
             _rewindAppliedPositions.Clear();
             _isReplaying = false;
         }
@@ -296,12 +306,14 @@ public partial class InMemorySink(
             {
                 _collection.Clear();
                 _lastHandledEventSequenceNumbers.Clear();
+                _claims.Clear();
                 _appliedPositions.Clear();
             }
             else
             {
                 _rewindCollection.Clear();
                 _rewindLastHandledEventSequenceNumbers.Clear();
+                _rewindClaims.Clear();
                 _rewindAppliedPositions.Clear();
             }
         }
@@ -325,6 +337,7 @@ public partial class InMemorySink(
             clearedPrimary = !_isReplaying;
             Collection.Clear();
             LastHandledEventSequenceNumbers.Clear();
+            Claims.Clear();
             AppliedPositions.Clear();
         }
 
@@ -431,15 +444,26 @@ public partial class InMemorySink(
     static Key PartitionOf(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset) =>
         changeset.Incoming is { } incoming ? (Key)incoming.Context.EventSourceId : key;
 
-    SinkWriteResult ApplyStagedChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
+    SinkWriteResult ApplyStagedChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
+        ApplyStagedChanges(key, changeset, eventSequenceNumber, mode, null, out _);
+
+    SinkWriteResult ApplyStagedChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode, string? token, out SinkClaimOutcome outcome)
     {
         // Every row the update touches is evaluated as a private candidate first, so an evaluation failure leaves the
         // published rows and their watermarks exactly as they were and a retry of the same sequence number is admitted.
         // Only completed candidates are published, together, and observers are told once the lock is released.
         StagedWrite staged;
         bool wrotePrimary;
+        outcome = SinkClaimOutcome.NotStored;
         lock (_collectionLock)
         {
+            var claimKey = token is null ? null : GetKeyValue(key);
+            if (token is not null && Claims.TryGetValue(claimKey!, out var held) && held.Contains(token))
+            {
+                outcome = SinkClaimOutcome.AlreadyClaimed;
+                return _appliedWrite;
+            }
+
             if (mode == SinkWriteMode.ExactlyOnce && IsExactlyOnceWrite(changeset, eventSequenceNumber))
             {
                 // The positions and the documents change under this one lock, so the write and its record are atomic. Every
@@ -448,7 +472,6 @@ public partial class InMemorySink(
                 var wrote = false;
                 var applied = ExactlyOnceApplication.ApplyOnce(
                     new LockedPositions(AppliedPositions),
-                    readModel.Identifier,
                     PartitionOf(key, changeset),
                     eventSequenceNumber,
                     () =>
@@ -468,12 +491,17 @@ public partial class InMemorySink(
             }
             else
             {
-                staged = Stage(key, changeset, eventSequenceNumber, mode);
+                staged = Stage(key, changeset, eventSequenceNumber, mode, useStoredState: token is not null);
 
                 // Decided together with the write: reading the flag after the lock is released could see a replay
                 // that began in between and drop the announcement of a write that did reach the primary collection.
                 wrotePrimary = !_isReplaying;
                 Publish(staged, eventSequenceNumber);
+                if (token is not null && staged.WroteDirect && !staged.IsSuperseded)
+                {
+                    StoreClaim(claimKey!, token);
+                    outcome = SinkClaimOutcome.Stored;
+                }
             }
         }
 
@@ -605,6 +633,7 @@ public partial class InMemorySink(
     /// <summary>
     /// Compares composite dictionaries structurally and other values by equality or text.
     /// A composite dictionary never matches a non-dictionary value, including JSON text.
+    /// Times match only when they are equal, because their text leaves out seconds or fractions.
     /// </summary>
     /// <param name="value">The stored value.</param>
     /// <param name="targetValue">The value to look for.</param>
@@ -619,6 +648,7 @@ public partial class InMemorySink(
         }
 
         return targetValue is not IDictionary<string, object?> &&
-            (value.Equals(targetValue) || value.ToString() == targetValue.ToString());
+            (value.Equals(targetValue) ||
+             (value.ToString() == targetValue.ToString() && !TimeValues.Differ(value, targetValue, TimeValues.Ticks)));
     }
 }

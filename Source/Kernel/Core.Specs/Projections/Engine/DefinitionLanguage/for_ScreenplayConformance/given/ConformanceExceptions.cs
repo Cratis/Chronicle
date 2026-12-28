@@ -31,7 +31,6 @@ public static class ConformanceExceptions
         ["removal-root-remove-via-join"] = new(ConformanceDirection.ChronicleRejects, "ProjectionValidator admits 'remove via join' only inside 'children'; the semantic model binds every block at every level and leaves execution to its evaluator"),
         ["removal-nested-remove-via-join"] = new(ConformanceDirection.ChronicleRejects, "ProjectionValidator rejects 'remove via join' inside 'nested'; the semantic model binds every block at every level"),
         ["nested-children-inside"] = new(ConformanceDirection.ChronicleRejects, "ProjectionValidator rejects 'children' inside 'nested'; the semantic model binds every block at every level"),
-        ["nested-in-children-join"] = new(ConformanceDirection.ChronicleRejects, "ProjectionValidator rejects 'join' in a nested object under 'children'; the semantic model binds it (and notes that Chronicle does not apply joins inside 'nested', #4125)"),
 
         // Both reject, so there is no lowering to compare.
         ["every-twice"] = new(ConformanceDirection.BothReject, "One 'every' or 'all' per level: ProjectionValidator and the semantic model (PLAY0268) both reject a second one"),

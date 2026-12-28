@@ -31,7 +31,7 @@ A nested object is:
 - **A nullable, scalar property** on a read model — it holds at most one child object at a time.
 - **Set by one or more events** declared with `from <EventType>`. Each `from` event auto-maps (or explicitly maps) properties onto the nested object, creating it on first touch and merging into the existing instance on subsequent touches.
 - **Cleared by one or more events** declared with `clear with <EventType>`. When the clear event fires the property is set back to `null`.
-- **Recursive** — a nested object can contain event-specific and every-event mappings, `remove with`, and further nested objects. A nested object outside a child collection can also contain `join`. The declaration language rejects `children`, `all`, and `remove via join` inside `nested`, and rejects `join` in a nested object under `children`. Declare collections at the parent level instead.
+- **Recursive** — a nested object can contain event-specific and every-event mappings, `remove with`, and further nested objects. A nested object can also contain `join`, including a nested object under `children`. The declaration language rejects `children`, `all`, and `remove via join` inside `nested`. Declare collections at the parent level instead.
 
 ```mermaid
 stateDiagram-v2
@@ -80,7 +80,7 @@ graph TB
 
 ### PDL syntax
 
-A `nested` block is declared with a property name. It supports `from`, `every`, `remove with`, and `clear with`, and can contain further `nested` blocks. `join` is supported only when the nested object is not under `children` (including any deeper nested level there). It does not support `all`, `children`, or `remove via join` inside the nested block:
+A `nested` block is declared with a property name. It supports `from`, `every`, `remove with`, and `clear with`, and can contain further `nested` blocks. It also supports `join`, including when the nested object is under `children`; a join event then updates every child whose nested `on` property holds the join key. It does not support `all`, `children`, or `remove via join` inside the nested block:
 
 ```pdl
 projection Slice => MyApp.ReadModels.SliceReadModel
@@ -113,7 +113,7 @@ Two attributes drive the model-bound surface:
 
 <ChronicleClientTabs snippet="projections/nested-objects-design/model-bound" />
 
-The nested type is scanned for `[FromEvent<T>]`, `[ClearWith<T>]`, `[SetFrom<T>]`, `[AddFrom<T>]`, and `[Nested]`. Do not declare `[ChildrenFrom<T>]` or `[RemovedWithJoin<T>]` inside a nested scalar object: those definitions are not wired by the engine, and the engine logs a warning. A model-bound or fluent `Join` inside a nested object under children also logs a warning and is not wired. See [Model-Bound Nested Objects](model-bound/nested).
+The nested type is scanned for `[FromEvent<T>]`, `[ClearWith<T>]`, `[SetFrom<T>]`, `[AddFrom<T>]`, and `[Nested]`. Do not declare `[ChildrenFrom<T>]` or `[RemovedWithJoin<T>]` inside a nested scalar object: those definitions are not wired by the engine, and the engine logs a warning. See [Model-Bound Nested Objects](model-bound/nested).
 
 ### Recursive nesting
 
@@ -140,7 +140,9 @@ projection Slice => MyApp.ReadModels.SliceReadModel
 
 ### Nested within children
 
-A `nested` block may also live inside a [children](declarative/children) collection, attaching a single nullable child object to every item in the collection. The engine resolves the property path with the child's array indexers so each item maintains its own nested state. Joins inside that nested object (including deeper nested objects) are not supported: live join events cannot yet locate the correct child by its nested join property. PDL rejects them; the model-bound and fluent paths log a warning and omit their subscriptions:
+A `nested` block may also live inside a [children](declarative/children) collection, attaching a single nullable child object to every item in the collection. The engine resolves the property path with the child's array indexers so each item maintains its own nested state. A join inside that nested object, at any depth, updates every item whose nested `on` property holds the join key. When an item is added after its join event, the joined values are filled in when the item is added. The key can be set by the nested block's own `from` or by the item's `from`.
+
+A value an item's own event maps into a nested object of that item (such as `address.name`) is placed inside the nested object. Earlier versions wrote such a value directly on the item as `name`. A projection with that shape now writes its nested values in the right place when it replays. This applies even if it has no joins.
 
 ```pdl
 projection Project => MyApp.ReadModels.ProjectReadModel

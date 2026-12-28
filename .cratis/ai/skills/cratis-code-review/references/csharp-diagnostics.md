@@ -25,6 +25,7 @@ Severity is the default: E Error, W Warning, I Info. Info never fails a build, e
 | `ARC0016` E, `ARC0017` E, `ARC0018` E | Command operations: operation method shape, `CommandOperations` for a batch, an operation that cannot get a generated invoker |
 | `ARC0022` E, `ARC0023` E, `ARC0024` E, `ARC0025` W, `ARC0027` W, `ARC0028` I | Generated values: parameter type, only on `Handle()`, unique non-empty names, not supplied by `Provide()`, one generation contract, move inline generation to a parameter |
 | `ARC0030` I, `ARC0031` I | A composite key needing accessor registration; command key properties read through reflection |
+| `ARC0033` W, `ARC0034` W (off by default; enable with `dotnet_diagnostic.<id>.severity`) | A colocated specification file not wholly inside one `#if DEBUG` region; a command or query with no explicit `[Authorize]`, `[Roles]` or `[AllowAnonymous]` decision |
 
 ## Arc and Chronicle (ARCCHR)
 
@@ -48,6 +49,7 @@ Severity is the default: E Error, W Warning, I Info. Info never fails a build, e
 | `ARCCHR0033` W, `ARCCHR0035` W, `ARCCHR0036` W | Aggregate and read model on one source; aggregate committed before the decision ends; unproven exact scope coverage (Measure, On) |
 | `ARCCHR0034` I, `ARCCHR0038` I, `ARCCHR0040` I | Method-level `[Unprotected]` does not cover parameters; a stream guard widens to the source; prefer a read-model parameter over a reader or token |
 | `ARCCHR0037` E | A per-stream read model not on the command route |
+| `ARCCHR0041` W | A write to a Chronicle-backed read model through `IMongoCollection<T>`, `DbSet<T>`, `DbContext` or an EF bulk operation; append events instead |
 
 ## Chronicle client (CHR)
 
@@ -66,7 +68,7 @@ Severity is the default: E Error, W Warning, I Info. Info never fails a build, e
 | `CHR0026` W, `CHR0027` E, `CHR0055` E, `CHR0056` E, `CHR0064` E | Keys and streams: redundant `[Key]` on `EventSourceId<T>`, ambiguous stream id, typed filter conflicts, invalid read-model stream |
 | `CHR0062` I, `CHR0063` W | Concurrency: `CHR0062` the `Concurrency` dimensions declared on `[EventSource]` or `[EventStream]` are nonempty and omit `ConcurrencyDimensions.EventSourceId`, so the condition spans every event source within the remaining dimensions instead of guarding one (`ConcurrencyDimensions.None` is not reported); `CHR0063` a scope built from an event source definition is passed to a single-route append through the same definition but guards a different stream, reported only when both stream names are compile-time constants |
 | `CHR0034` E, `CHR0035` E, `CHR0043` W, `CHR0052` E, `CHR0053` E | Compliance: no `[PII]` or `[Encrypted]` on `EventSourceId<T>`, reserved subject property, key redirection carrying PII, not both `[PII]` and `[Encrypted]` |
-| `CHR0041` W, `CHR0045` W, `CHR0046` W, `CHR0057` W, `CHR0061` E | Inert filters, passive key redirection, one read model per artifact, unambiguous builder ownership |
+| `CHR0041` W, `CHR0045` W, `CHR0046` W, `CHR0057` W, `CHR0061` W/E | Inert filters, passive key redirection, one read model per artifact, unambiguous builder ownership (another visible builder warns; a proven conflict is an error) |
 | `CHR0066`–`CHR0076` E, `CHR0077` W, `CHR0078`–`CHR0081` E | Graph elements and views; batch methods and `[Sink]` (`CHR0077`: a batch method matching an event type it does not observe) |
 | `CHR0039` E, `CHR0082` W | Specs: an assertion or scenario task that is not awaited |
 

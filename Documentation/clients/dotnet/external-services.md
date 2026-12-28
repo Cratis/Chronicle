@@ -19,10 +19,18 @@ await eventStore.ExternalServices.Register("Spectrum", _ => _
     .Grpc("https://spectrum.example.com")
     .WithBearerToken(token));
 
+// A gRPC service whose server has no reflection: describe its messages with a descriptor set
+await eventStore.ExternalServices.Register("Spectrum", _ => _
+    .Grpc("https://spectrum.example.com")
+    .WithGrpcDescriptorSetFile("spectrum.desc")
+    .WithBearerToken(token));
+
 // A PostgreSQL database service
 await eventStore.ExternalServices.Register("CustomersDb", _ => _
     .PostgreSql("db.example.com", "customers", "postgres", password, port: 5432));
 ```
+
+A gRPC service is described by the server's reflection unless you give a descriptor set: `WithGrpcDescriptorSet(bytes)` or `WithGrpcDescriptorSetFile(path)` with the output of `protoc --descriptor_set_out --include_imports`. `WithGrpcReflection()` goes back to the default. See [gRPC services](/chronicle/external-services/#grpc-services).
 
 Use `WithBasicAuth` or `WithOAuth` instead of `WithBearerToken` when the HTTP service requires a different authorization scheme. The builder also exposes `MsSql` for Microsoft SQL Server connections and `WithOption` for additional connection options. Registering a database connection does not make it an API-polling source; API captures require an HTTP or gRPC service. A capture on a gRPC service names the method to call as its route (`package.Service/Method`) and reads it through the server's reflection, so the server must have gRPC server reflection enabled; see [gRPC services](/chronicle/external-services/#grpc-services).
 

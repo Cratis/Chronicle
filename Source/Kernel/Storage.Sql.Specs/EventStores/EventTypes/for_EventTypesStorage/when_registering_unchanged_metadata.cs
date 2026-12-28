@@ -19,9 +19,9 @@ public class when_registering_unchanged_metadata : given.a_populated_migration_c
         _after = await ReadRow();
     }
 
-    [Fact] void should_not_report_a_change() => _changed.ShouldBeFalse();
-    [Fact] async Task should_keep_the_warmed_latest_schema() => (await _storage.GetFor(_chain.Id, 3)).Schema.ToJson().ShouldEqual(_warmSchema.Schema.ToJson());
-    [Fact] void should_keep_the_explicit_visibility_when_unspecified() => _after.Visibility.ShouldEqual(EventTypeVisibility.Public);
-    [Fact] void should_not_rewrite_migrations() => _after.MigrationsJson.ShouldEqual(_before.MigrationsJson);
-    [Fact] void should_not_touch_history() => _after.MigrationVersionsJson.ShouldEqual(_before.MigrationVersionsJson);
+    [Fact] public void should_not_report_a_change() => _changed.ShouldBeFalse();
+    [Fact] public async Task should_keep_the_warmed_latest_schema() => (await _storage.GetFor(_chain.Id, 3)).Schema.ToJson().ShouldEqual(_warmSchema.Schema.ToJson());
+    [Fact] public void should_keep_the_explicit_visibility_when_unspecified() => _after.Visibility.ShouldEqual(EventTypeVisibility.Public);
+    [Fact] public void should_not_rewrite_migrations() => _after.MigrationsJson.ShouldEqual(_before.MigrationsJson);
+    [Fact] public void should_not_touch_history() => _after.MigrationVersionsJson.ShouldEqual(_before.MigrationVersionsJson);
 }

@@ -14,7 +14,7 @@ Cratis Components ships only for React. Names such as `StationFields`, `price` a
 1. In the feature slice (for example `Features/Stations/StationFields.tsx`), keep `number | null` for a price, `Date | null` for an opening date and `string | null` for an operator's option key.
 2. Bind `value` and `onChange` to the same state; a `useState` setter is a valid `onChange`.
 3. Name each control: `htmlFor` on a visible label for a control with an input-like `id`; `aria-labelledby` for `DatePickerInput`, whose `id` sits on a segment group a `<label>` cannot name.
-4. Under the provider, `NumberInput` and `DatePickerInput` use the provider locale (`en-US` when unset), not the browser's. When the app follows the browser, set `locale: navigator.language` in the provider `value` on the client, not on each field. Set `maximumFractionDigits` to suit the domain value.
+4. Pass `formatLocale` to `NumberInput` or `DatePickerInput` to override the format for one field. Without a field override, they use the provider's `formatLocale` or its UI locale (`en-US` by default). When the app follows the browser, set `locale: navigator.language` in the provider `value` on the client, not on each field. Set `maximumFractionDigits` to suit the domain value.
 
 ```tsx
 import { useState } from 'react';

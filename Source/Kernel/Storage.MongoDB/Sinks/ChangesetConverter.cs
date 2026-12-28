@@ -112,8 +112,7 @@ public partial class ChangesetConverter(
         // BinData and a string comparand matches nothing: the UpdateMany reports zero matched, which is
         // indistinguishable from a successful write. Convert through the schema, exactly as the child
         // branch above already does for its array-indexer identifier.
-        var (property, _) = converter.ToMongoDBProperty(joined.OnProperty, ArrayIndexers.NoIndexers);
-        return new(property, ToFilterValue(joined.Key, joined.OnProperty));
+        return JoinFilterTarget.ForRoot(converter, joined.OnProperty, joined.Key, () => logger.JoinKeyNotConvertible(readModel.Identifier, joined.OnProperty));
     }
 
     /// <summary>
@@ -138,7 +137,7 @@ public partial class ChangesetConverter(
             }
         }
 
-        return Builders<BsonDocument>.Filter.Eq(target.Property, target.Value);
+        return target.ToFilter();
     }
 
     async Task<UpdateDefinitionAndArrayFilters> ToUpdateDefinition(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkMultiDocumentWrites directWrites)
@@ -249,7 +248,7 @@ public partial class ChangesetConverter(
         // An absent comparand yields BsonNull, and Eq(property, null) matches every document whose column is
         // null OR missing — an UpdateMany would then stamp all of them. The SQL sink refuses the same shape
         // (Storage.Sql/Sinks/Sink.cs, ApplyJoinedChange), so refuse it here rather than write the collection.
-        if (target.Value is null or BsonNull)
+        if (target.HasNoValue)
         {
             logger.JoinHasNoKey(readModel.Identifier, joined.OnProperty);
             return;
@@ -295,20 +294,7 @@ public partial class ChangesetConverter(
 
     BsonValue ToFilterValue(object? value, PropertyPath property)
     {
-        try
-        {
-            return converter.ToBsonValue(value, property);
-        }
-        catch (Exception)
-        {
-            // The comparand is the join source's raw event source id, and the schema of the joined-on column
-            // cannot always represent it — a Guid-formatted column against a key that is not a Guid is the
-            // common shape, and the conversion raises a FormatException. Filtering on the unconverted value
-            // matches nothing, which is exactly what this filter did before the conversion was introduced;
-            // throwing instead would fail the write and freeze the partition permanently. The value is the
-            // compliance subject by default, so the diagnostic names the property and not the value.
-            logger.JoinKeyNotConvertible(readModel.Identifier, property);
-            return value.ToBsonValue();
-        }
+        // The value is the compliance subject by default, so the diagnostic names the property and not the value.
+        return JoinFilterTarget.ComparandFor(converter, value, property, () => logger.JoinKeyNotConvertible(readModel.Identifier, property));
     }
 }

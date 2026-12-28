@@ -46,6 +46,7 @@ A public plain or suspending method binds by its first `@EventType` argument, no
 - `@Tag("operations", "delivery")` labels the observer for inspection (`@Tag` is repeatable; `@Tags` is its container). To filter inputs instead, repeat `@FilterEventsByTag("priority")` for each accepted tag (any match). Combine with `@EventSourceType("parcel")` and/or `@EventStreamType("dispatch")` when those dimensions must also match. Without filters, all matching event types qualify.
 - On a replayable reactor, mark just a live method `@OnceOnly` to skip it on replay. Alternatively declare `@Replay fun rebuild(event: ParcelDispatched) { index.restore(event) }`: it replaces the normal method for this type during replay, or binds a replay-only type. Without an override the ordinary non-excluded method runs.
 - Implement `ICanBeNotifiedAboutReplay` and declare `fun replayBegan(context: ReplayContext) { index.begin(context.partition) }` and/or `fun replayEnded() { index.flush() }`. Both may suspend and either may take `ReplayContext` (observer, partition, sequence number). Notifications bracket flagged deliveries; no events means no notifications.
+- Pin the declared generation with `@GenerationDelivery(EventGenerationDelivery.Pinned)` on the class (needs a kernel that supports pinning).
 
 ## Resolve arguments and wrap invocations
 
@@ -112,7 +113,7 @@ Registration rejects a mis-shaped reactor; fix the class instead of catching.
 ## Not supported in this SDK
 
 - No `@EventLog` or `@EventStore` annotation: a reactor without an explicit sequence already reads the event log, and a source store is never inferred. `@ContextKey` can be applied but nothing reads it, so it changes no key.
-- No generation-pinning reactor option, automatic external-store selection, dynamic callback builder or raw delegate registration: register compatible typed methods on the intended sequence; cancel the registration job to stop listening.
+- No automatic external-store selection, dynamic callback builder or raw delegate registration: register compatible typed methods on the intended sequence; cancel the registration job to stop listening.
 - No per-event activation switch, per-reactor page limits or partition parallelism setting: keep instances stateless and bound downstream work. No dedicated readiness await: inspect observer state with a timeout.
 - No built-in receiver delivery key, automatic output epoch, guarded multi-target reactor return or custom return interpreter: deduplicate at the receiver, version effects deliberately, and move guarded decisions into an explicit write workflow. For operational work without a fact use an application-owned durable queue with receipts rather than returning an arbitrary object.
 - No reactor replay-request or quarantine-clear operation on these services: use the owning operator tooling after diagnosis (`cratis-chronicle-inspect-observer` where installed). Fast-forward is not a substitute. For durable materialized-change processing use an event reactor on the underlying facts rather than relying on a view watch.

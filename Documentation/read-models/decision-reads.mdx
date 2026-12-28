@@ -67,9 +67,18 @@ The middleware will not commit the completed unit again.
 
 ## Admitted projections
 
-For a whole-source projection read, Chronicle admits a single event-log projection keyed directly by event source ID, with a nonempty finite set of event types, including removal types. The client must be able to identify the events that affect the decision. Joins, including variants, children, nested projections, derivatives, event-property routing, all-event subscriptions and projections on other sequences are refused. Routing keys must be empty or `$eventSourceId`. Reducers have [separate admission rules](#reducers); stream-scoped projections are covered [below](#scoped-to-one-event-stream).
+For a whole-source projection read, Chronicle admits a single event-log projection keyed directly by event source ID, with a nonempty finite set of contributing event types. The guard includes removal and clear events as well as events that set state. Joins (including variants), derivatives, event-property routing, all-event subscriptions and projections on other sequences are refused. Reducers have [separate admission rules](#reducers); stream-scoped projections are covered [below](#scoped-to-one-event-stream).
 
-Use a string key without a converting format, or a GUID key in lowercase canonical `D` form. GUID concepts follow the same rule. Every writer of source IDs for a GUID-keyed model must use that form: an alternate casing or format is outside the guarantee even when the read key is canonical. Numeric and other converting key types, and models without a key property, are refused.
+Hierarchical decision reads require a kernel of the same version or later. Upgrade every silo (kernel node) before you use them: the client checks only the silo it is connected to, and an older silo can fold a nested object without applying its clear events. The read then returns the old value with a guard that still passes.
+
+These hierarchies are admitted:
+
+- A root can have source-keyed nested objects at any depth. Use an empty routing key or `$eventSourceId` for the root and its nested objects.
+- A root with no event types of its own can have direct child collections, including nested objects within each child. The parent key must be empty or `$eventSourceId`. A child key can also be a plain event property path: it selects the child, not the root. Use a consistent key for each event type, and don't use the same type in multiple child collections.
+
+Other hierarchies are refused, including grandchildren, collections inside nested objects, graph projections and stream-scoped hierarchy reads. `All` property mappings are not supported on children or nested objects, or on a root with child collections. For example, an order with its own events and a line collection is refused: Chronicle can route a line event written to another source into that order, and a guard on the order source would miss it. To use a decision read for the lines, project them into a separate model with no root events and write their events to the order source.
+
+For both flat and hierarchical projections, use a string root key without a converting format, or a GUID root key in lowercase canonical `D` form. GUID concepts follow the same rule. Every writer of source IDs for a GUID-keyed model must use that form: an alternate casing or format is outside the guarantee even when the read key is canonical. Numeric and other converting key types, and models without a key property, are refused.
 
 Empty keys, `*`, keys containing `#`, leading or trailing whitespace, and event type IDs containing commas are refused. `IDecisionReads.Admit<T>()` checks the projection shape without I/O; `Get` also validates the key. An unsafe shape or key throws `DecisionReadRefused` with a typed reason before reading.
 
@@ -127,7 +136,7 @@ When a decision concerns one stream within an event source, pass the source ID, 
 
 The stream type and stream id are strings here. With an [event source definition](../event-sources/defining.mdx) you can take them from the definition, so the read and the append use the same values. See [Event sources and the Dynamic Consistency Boundary](../event-sources/dcb.mdx).
 
-`AdmitForStream<T>()` admits the same finite, flat event-log projections as `Admit<T>()`. It also admits projections consistently keyed by `$eventContext(eventStreamId)` across their creation, update and removal events.
+`AdmitForStream<T>()` admits the finite, flat event-log projections that `Admit<T>()` admits, but not hierarchies. It also admits flat projections consistently keyed by `$eventContext(eventStreamId)` across their creation, update and removal events.
 
 A source-keyed projection keeps the source ID as its model key but folds only the selected stream. A stream-keyed projection uses the stream ID as its model key; its concurrency label still identifies the source. For a GUID-keyed stream projection, use lowercase canonical `D` form for stream IDs on every append and read, just as source-keyed GUID projections require it for source IDs.
 

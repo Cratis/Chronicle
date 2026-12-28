@@ -17,7 +17,7 @@ public class a_page : given.a_reducer_dispatcher
     {
         _handler.OnNext(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<object?>(), Arg.Any<IServiceProvider>())
             .Returns(new ReduceResult(new State("cached"), 7, [], string.Empty));
-        _seeded = _dispatcher.Dispatch(_handler, PageWith(("first", null, [6]), ("second", null, [7])), "ns", _ => { });
+        _seeded = _dispatcher.Dispatch(_handler, PageWith(("first", null, [6]), ("second", null, [7])), "ns", _ => true);
     }
 
     async Task Because()

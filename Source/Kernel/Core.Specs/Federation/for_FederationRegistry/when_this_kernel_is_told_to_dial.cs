@@ -12,7 +12,7 @@ public class when_this_kernel_is_told_to_dial : given.a_federation_registry
 
     async Task Because()
     {
-        await _registry.ConfigureDial(new() { Enabled = true, EventStore = "customer", Namespace = "prod", LogicalSource = "Direct", Serve = true, ServeEventTypes = ["one"] });
+        await _registry.ConfigureDial(new() { Enabled = true, EventStore = "customer", Namespace = "prod", LogicalSource = "Direct", Serve = true, ServeEventTypes = ["one"] }, false);
         _bindings = await _registry.GetBindings();
         _told = await _registry.GetToldDial();
     }

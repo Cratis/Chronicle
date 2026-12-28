@@ -47,7 +47,10 @@ public class ReducerReplayHandler(
             {
                 var replayManager = grainFactory.GetReadModelReplayManager(observerDetails.Key.EventStore, observerDetails.Key.Namespace, readModel.Identifier);
                 await replayManager.ApplyRetentionPolicy(options.Value.ReadModels.ReplayedVersionsToKeep);
-                return await ReplayContextsFor(observerDetails).Establish(new(readModel.Identifier, readModel.LatestGeneration), readModel.ContainerName);
+                var type = new ReadModelType(readModel.Identifier, readModel.LatestGeneration);
+                return observerDetails.ReplayJobId is Guid replayJobId
+                    ? await ReplayContextsFor(observerDetails).Establish(type, readModel.ContainerName, replayJobId)
+                    : await ReplayContextsFor(observerDetails).Establish(type, readModel.ContainerName);
             },
             async (sink, _, context) =>
             {
@@ -69,6 +72,11 @@ public class ReducerReplayHandler(
         readModel => ReplayContextsFor(observerDetails).TryGet(readModel.Identifier),
         async (sink, _, context) =>
         {
+            if (observerDetails.ReplayJobId is Guid callerJobId && context.ReplayJobId is Guid replayJobId && callerJobId != replayJobId)
+            {
+                return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
+            }
+
             await sink.ResumeReplay(context);
             return Result<ICanHandleReplayForObserver.Error>.Success();
         });
@@ -76,11 +84,18 @@ public class ReducerReplayHandler(
     /// <inheritdoc/>
     public async Task<Result<ICanHandleReplayForObserver.Error>> EndReplayFor(ObserverDetails observerDetails)
     {
+        var foreignContext = false;
         var result = await DoWorkOnSink(
             observerDetails,
             readModel => ReplayContextsFor(observerDetails).TryGet(readModel.Identifier),
             async (sink, readModel, context) =>
             {
+                if (observerDetails.ReplayJobId is Guid callerJobId && context.ReplayJobId is Guid replayJobId && callerJobId != replayJobId)
+                {
+                    foreignContext = true;
+                    return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
+                }
+
                 var failedPartitions = (await sink.EndReplay(context)).ToArray();
                 await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
                 if (failedPartitions.Length > 0)
@@ -98,7 +113,7 @@ public class ReducerReplayHandler(
             // silo's sink is still writing to the replay container, which nothing reads any more - it has to stop.
             sink => sink.LeaveReplay());
 
-        if (!result.TryGetError(out var error) || error != ICanHandleReplayForObserver.Error.CannotHandle)
+        if (!foreignContext && (!result.TryGetError(out var error) || error != ICanHandleReplayForObserver.Error.CannotHandle))
         {
             reducerMediator.OnEndReplay(ReducerIdFor(observerDetails), observerDetails.Key.EventStore, observerDetails.Key.Namespace);
         }
@@ -150,22 +165,42 @@ public class ReducerReplayHandler(
     }
 
     /// <inheritdoc/>
-    public async Task<Result<ICanHandleReplayForObserver.Error>> AbandonReplayFor(ObserverDetails observerDetails)
+    public Task<Result<ICanHandleReplayForObserver.Error>> AbandonReplayFor(ObserverDetails observerDetails) =>
+        AbandonReplayFor(observerDetails, mayCloseLocalReplay: true);
+
+    /// <inheritdoc/>
+    public async Task<Result<ICanHandleReplayForObserver.Error>> AbandonReplayFor(ObserverDetails observerDetails, bool mayCloseLocalReplay)
     {
+        var callerJobId = observerDetails.ReplayJobId;
+        mayCloseLocalReplay = mayCloseLocalReplay || callerJobId is null;
         var result = await DoWorkOnSink(
             observerDetails,
             readModel => ReplayContextsFor(observerDetails).TryGet(readModel.Identifier),
-            async (sink, readModel, _) =>
+            async (sink, readModel, context) =>
             {
-                await Abandon(sink);
-                await ReplayContextsFor(observerDetails).Evict(readModel.Identifier);
+                if (mayCloseLocalReplay && (callerJobId is null || context.ReplayJobId is null || context.ReplayJobId == callerJobId))
+                {
+                    await Abandon(sink);
+                }
+
+                var replayContexts = ReplayContextsFor(observerDetails);
+                if (callerJobId is null)
+                {
+                    await replayContexts.Evict(readModel.Identifier);
+                }
+                else
+                {
+                    var expectedReplayJobId = mayCloseLocalReplay && context.ReplayJobId is null ? null : callerJobId;
+                    await replayContexts.Evict(readModel.Identifier, expectedReplayJobId);
+                }
+
                 return Result<ICanHandleReplayForObserver.Error>.Success();
             },
 
             // Another silo has already evicted the context; this silo still has to stop writing to the replay container.
-            Abandon);
+            mayCloseLocalReplay ? Abandon : null);
 
-        if (!result.TryGetError(out var error) || error != ICanHandleReplayForObserver.Error.CannotHandle)
+        if (mayCloseLocalReplay && (!result.TryGetError(out var error) || error != ICanHandleReplayForObserver.Error.CannotHandle))
         {
             reducerMediator.OnEndReplay(ReducerIdFor(observerDetails), observerDetails.Key.EventStore, observerDetails.Key.Namespace);
         }

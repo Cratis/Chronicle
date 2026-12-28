@@ -60,7 +60,7 @@ public class when_reading_schema_aware_values : given.a_schema_aware_read
     [Fact] void should_preserve_the_maximum_decimal() => _content["maximum"].ShouldEqual(decimal.MaxValue);
     [Fact] void should_preserve_unsigned_integer_precision() => _content["wide"].ShouldEqual(ulong.MaxValue);
     [Fact] void should_preserve_signed_integer_precision() => _content["signed"].ShouldEqual(long.MinValue);
-    [Fact] void should_omit_nullable_primitive_nulls() => _content.ContainsKey("optional").ShouldBeFalse();
+    [Fact] void should_keep_an_explicit_null_for_a_nullable_primitive() => _content["optional"].ShouldBeNull();
     [Fact] void should_restore_the_date_time() => _content["timestamp"].ShouldEqual(DateTime.Parse("2025-01-02T03:04:05.1234567Z").ToUniversalTime());
     [Fact] void should_restore_the_date() => _content["date"].ShouldEqual(new DateOnly(2025, 1, 2));
     [Fact] void should_restore_the_time() => _content["time"].ShouldEqual(TimeOnly.Parse("03:04:05.1234567"));

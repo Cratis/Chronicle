@@ -40,7 +40,7 @@ public class a_header_event_query : Specification
         cursor.MoveNext().Returns(true, false);
         cursor.Current.Returns(_stored);
         _queryContext.Current.Returns(QueryContext.NotSet);
-        _compliance.Release(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>())
+        _compliance.ReleaseForPublicRead(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>())
             .Returns(call => Task.FromResult(call.ArgAt<IEnumerable<Concepts.Events.AppendedEvent>>(0).ToArray()));
     }
 }

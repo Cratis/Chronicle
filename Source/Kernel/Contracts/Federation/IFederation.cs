@@ -478,6 +478,18 @@ public class SetFederationGrantRequest
     /// </summary>
     [ProtoMember(6)]
     public IEnumerable<string> EventTypes { get; set; } = new List<string>();
+
+    /// <summary>
+    /// Gets or sets the Audiences.
+    /// </summary>
+    [ProtoMember(7)]
+    public IEnumerable<string>? Audiences { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ProtectedEventTypes.
+    /// </summary>
+    [ProtoMember(8)]
+    public IEnumerable<string>? ProtectedEventTypes { get; set; }
 }
 
 /// <summary>
@@ -521,6 +533,18 @@ public class SetFederationPolicyRequest
     /// </summary>
     [ProtoMember(6)]
     public IEnumerable<string> EventTypes { get; set; } = new List<string>();
+
+    /// <summary>
+    /// Gets or sets the Audiences.
+    /// </summary>
+    [ProtoMember(7)]
+    public IEnumerable<string>? Audiences { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ProtectedEventTypes.
+    /// </summary>
+    [ProtoMember(8)]
+    public IEnumerable<string>? ProtectedEventTypes { get; set; }
 }
 
 /// <summary>
@@ -857,6 +881,18 @@ public class FederationGrantInformationResponse
     /// </summary>
     [ProtoMember(12)]
     public global::System.UInt64 Throttled { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Audiences.
+    /// </summary>
+    [ProtoMember(13)]
+    public IEnumerable<string>? Audiences { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ProtectedEventTypes.
+    /// </summary>
+    [ProtoMember(14)]
+    public IEnumerable<string>? ProtectedEventTypes { get; set; }
 }
 
 /// <summary>

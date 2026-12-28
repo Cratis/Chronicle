@@ -10,6 +10,7 @@ audience: public
 # Frontend quality
 
 - Never ship stub controls, lorem ipsum or invented counts as real UI, because users act on what they see. Remove the placeholder and its strings when real behavior lands.
+- Trace every rendered value to a query, command response, user input or named constant; report one that traces to none as a gap, never fill it with a literal. State which screen states the change handles (at least pending, failure, empty, success; see `cratis-arc-react-bind-slice`).
 - After replacing a component body, read to the end of the file; partial edits leave stale JSX, duplicate bodies and unreachable code behind.
 - Show whether an action is offered from a read-model property or Arc availability, never a client copy of the business rule or threshold, which drifts from the server's decision.
 - Keep a helper or component in its slice until a second slice needs it; promoting a one-off freezes it as shared API.

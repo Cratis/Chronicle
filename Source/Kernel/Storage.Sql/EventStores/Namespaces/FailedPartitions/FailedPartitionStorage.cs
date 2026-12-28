@@ -29,7 +29,8 @@ public class FailedPartitionStorage(
             async () => (await GetFor(observerId)).Partitions.OrderBy(_ => _.Id.Value),
             database,
             "failed-partitions",
-            FailedPartitionEqualityComparer.Instance);
+            FailedPartitionEqualityComparer.Instance,
+            WatchedTables.Of(() => database.Namespace(eventStore, @namespace), context => context.FailedPartitions));
 
     /// <inheritdoc/>
     public async Task Save(ObserverId observerId, Concepts.Observation.FailedPartitions failedPartitions)

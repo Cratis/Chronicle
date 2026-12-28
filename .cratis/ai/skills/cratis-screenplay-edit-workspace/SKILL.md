@@ -78,7 +78,7 @@ Each proposal result has a one-paragraph `summary` for reporting. Check the deta
 
 - `read-proposal` with `view: "changes"`; if `droppedCommentCount` is not zero, also `view: "dropped-comments"`.
 - `view: "before"` and `view: "after"` with each changed `documentId` return exact bytes as base64 pages.
-- `view: "diagnostics"` (authoring checks) and `view: "executable-diagnostics"`. `introducedExecutableErrors` must be empty; otherwise fix them in a new proposal.
+- `view: "diagnostics"` (authoring checks) and `view: "executable-diagnostics"`. `introducedExecutableErrors` must be empty; otherwise fix them in a new proposal, using each error's `guidance` (example, hint) when present.
 - `stateChange` shows identity state before and after; `workspace-state` `view: "before"`/`"after"` with the proposal ID pages the exact identity bytes.
 - `orphanedNotes` lists notes whose anchor disappears. A null value with unreadable notes means unknown, not none.
 - `view: "semantic-diff"` shows model-level changes. Read `view: "release-baseline"` when event contracts change and `view: "notes"` for notes proposals.
@@ -104,7 +104,7 @@ A valid proposal can still change the wrong thing, so check every changed refere
 
 ## Capability catalog
 
-Proposals require `expectedRevision` and `expectedCatalogRevision`. All accept `expectedReleaseBaselineRevision` except `propose`. Page with `offset` and `limit`, echoing the returned revision on continuation. See [the tool reference](references/mcp-tools.md) for arguments, defaults and views.
+See [the tool reference](references/mcp-tools.md) for proposal revisions, pagination, arguments and views.
 
 ### Session and state
 
@@ -118,22 +118,23 @@ Proposals require `expectedRevision` and `expectedCatalogRevision`. All accept `
 - `read-workspace` — page documents, semantics, event contracts, diagnostics, `repairs`, `repair-intents`, routes, streams and executable outputs.
 - `repair-capabilities` — discover no-input `actions`, author-confirmed `intentActions`, evidence support and formatting.
 - `read-ast` — AST occurrences with handles, owners and locations, filtered by `documentId`, `path`, `kind`, `name` or `semanticId`; `includeContent` returns typed nodes to edit and submit as replacements.
-- `syntax-schema` (`kind`) — the supported AST kinds, or one kind's typed members; follow each `#/$defs/<Kind>` reference with another `syntax-schema` call, before building a node.
+- `syntax-schema` (`kind`) — the supported AST kinds, or one kind's typed members; follow each `#/$defs/<Kind>` reference with another call before building a node.
 - `read-document` (`path`) — exact source bytes as base64 chunks.
 - `merged-document` — the composed model as `source`, `syntax` or `both`.
 - `describe-application` — model counts, or the logical children under a parent; trust it over directory names.
 - `find-declaration` (`name`) and `search-declarations` (`match`: `exact`, `prefix`, `contains`) — locate declarations by name and kind.
 - `declaration-details` (`address`, `kind`) — one declaration's properties, occurrences, productions, route, syntax and more, by `view`.
-- `find-references` (`address`, `kind`) — every consumer, with roles; run it before a rename or removal.
+- `find-references` — semantic dependency owners and roles, e.g. before removal.
+- `read-occurrences` — exact saved-file spans `propose-rename` would rewrite, or why the target cannot be renamed this way. Then `propose-rename`, review and `apply`.
 - `dependencies` (`address`, `kind`, `direction`) and `dependency-graph` (edges, cycles, order, unresolved) — what depends on what.
-- `trace-lineage` (`address`) — where a value comes from and where it goes.
+- `trace-lineage` (`address`) — where a value comes from and goes.
 - `diagnostics` — compiler findings, filtered by `checks`, `scope` or `document`.
 - `list-storylines` — storylines with steps resolved, ambiguous or missing.
 - `ui-profiles` — each UI profile's application shell, theme and shell diagnostics.
 - `find-fixtures`, `find-assertion-gaps`, `find-specification-obligations` — specification assignments and origin, slices with no `then` assertion, per-declaration obligations (met or unmet).
 - `find-modeling-smells`, `processing-record` — advisory modeling questions; the personal-data processing inventory.
 - `list-release-baseline` — admitted event revisions, each `unchanged`, `changed` or `missing`.
-- `list-model-notes` — notes by `anchor`, `scope`, `kind`, `state` or `ref`, as `items` or open-question `findings`.
+- `list-model-notes` — notes by anchor, scope, kind, state, ref, as `items`, `findings`, `evidence`, `evidence-gaps`.
 
 ### Propose
 

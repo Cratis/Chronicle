@@ -166,7 +166,7 @@ File directives:
 
 ## References
 
-- `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir; only the project's languages are installed): read it to embed the compiler in your own tool or host a `.play` editor in a web page.
+- `references/<language>.md`: route by task. To embed the compiler in your own tool, read the reference for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript). To host a `.play` editor in a web page (Monaco), read `references/typescript.md` even when the server is .NET or another stack.
 - [Command selection and flags](references/cli.md): read it for standalone and Cratis CLI options, migration versions, delivery commands, desktop integration verbs and VS Code editor defaults.
 - [Smallest complete model](references/smallest-model.md): read it for a compiled first-slice example and specs.
 - [Workspace request catalog](references/workspace-mcp.md): read it for the arguments, views and paging of each workspace MCP tool.

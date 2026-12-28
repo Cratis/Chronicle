@@ -30,6 +30,8 @@ If the result contains `SequenceNumberCollisionsPersisted`, Chronicle stopped af
 
 If the result contains `EventSourceIsBeingMerged`, nothing was written. A merge into this event source is in progress. The refusal is retryable; wait for `RetryAfter` before trying again.
 
+If the result contains `EncryptionKeyFenceUnavailable`, nothing was written. The event holds personal data, and the store that records [key erasures](../compliance/key-lifecycle) did not answer, for example because of a timeout. The refusal is retryable; wait for `RetryAfter` before trying again. In a batch, no event was written. The kernel log contains the underlying storage error.
+
 ## When the outcome is unknown
 
 `AppendOutcomeUnknown` means the event or batch may or may not be stored. Chronicle could not confirm the attempted slots by reading them back, or lost the response while awaiting an append grain call because a kernel silo became unavailable or the call timed out. **Do not retry blindly:** doing so can store the events twice.
@@ -69,6 +71,8 @@ Prepared content is plaintext, just like an ordinary append request. Verificatio
 ## Appending once
 
 An idempotency key makes a retry safe. Append with the same key again and Chronicle writes nothing a second time. Use one when the outcome of an append is unknown, for example after a timeout, a dropped connection, or a restart in the middle of an operation.
+
+A key is also the only way to tell two identical events apart. If you append the same event twice with the same correlation ID and the same or nearly the same `occurred` time (within a millisecond, whether you set it or Chronicle does), and mean two separate facts, give each one its own key. Without keys, Chronicle can take the second event for a repeat of the first when it recovers from a lost connection or a competing writer.
 
 In the .NET client, call `AppendOnce` with an `IdempotencyKey` (or `AppendOnceWithNamedTags` when the event carries [named tags](./appending-with-tags)). It takes the same optional arguments as `Append`.
 

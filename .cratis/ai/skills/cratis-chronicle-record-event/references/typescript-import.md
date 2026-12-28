@@ -1,7 +1,7 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-record-event/references/typescript-import.md -->
 # Import ordered historical events
 
-Use `import` for an iterable or async iterable of historical events in one sequence. Positions are assigned anew. Supply known provenance; missing values are not taken from the importing process's ambient identity or correlation.
+Use `import` for an iterable or async iterable of historical events in one sequence. Positions are assigned anew. Supply known provenance. The kernel records the caller as `causedBy` when it is omitted or the caller uses an end-user token. Missing correlation uses a kernel-generated ID, not the importing process's ambient correlation.
 
 ```ts
 const result = await log.import([

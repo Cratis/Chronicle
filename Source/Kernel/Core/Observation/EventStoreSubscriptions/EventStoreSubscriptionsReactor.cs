@@ -73,6 +73,22 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
     }
 
     /// <summary>
+    /// Reconciles the subscription after a contribution was committed.
+    /// </summary>
+    /// <param name="event">The committed contribution.</param>
+    /// <param name="eventContext">The context of the event.</param>
+    /// <returns>Await Task.</returns>
+    public Task Contributed(EventStoreSubscriptionContributed @event, EventContext eventContext) => ReconcileSubscription(eventContext);
+
+    /// <summary>
+    /// Reconciles the subscription after a contribution withdrawal was committed.
+    /// </summary>
+    /// <param name="event">The committed withdrawal.</param>
+    /// <param name="eventContext">The context of the event.</param>
+    /// <returns>Await Task.</returns>
+    public Task ContributionWithdrawn(EventStoreSubscriptionContributionWithdrawn @event, EventContext eventContext) => ReconcileSubscription(eventContext);
+
+    /// <summary>
     /// Handles the addition of a source event store and retries any pending subscriptions immediately.
     /// </summary>
     /// <param name="event">The event containing the event store information.</param>
@@ -91,6 +107,16 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
         var tasks = targetEventStores.Select(targetEventStore =>
             NotifySubscriptionsManagerOfSourceEventStore(targetEventStore, @event.EventStore));
         await Task.WhenAll(tasks);
+    }
+
+    Task<bool> ReconcileSubscription(EventContext eventContext)
+    {
+        var subscriptionId = new EventStoreSubscriptionId(eventContext.EventSourceId.Value);
+        var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(eventContext.EventStore.Value);
+
+        // An unmatched token is a no-op on older silos. Here it triggers reconciliation without deleting a live row
+        // below the release floor, where only a removal event can delete it.
+        return subscriptionsManager.ReleaseReservation(subscriptionId, Guid.Empty);
     }
 
     async Task<EventStoreSubscriptionCreator?> ProvenCreator(EventStoreSubscriptionAdded @event, EventContext eventContext)

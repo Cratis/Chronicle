@@ -52,7 +52,7 @@ public class when_identifying_read_model_key_for_root_join : Specification
                 name = "Updated Name"
             }.AsExpandoObject());
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.HasParent.Returns(false);
 
         _storage = Substitute.For<IEventSequenceStorage>();

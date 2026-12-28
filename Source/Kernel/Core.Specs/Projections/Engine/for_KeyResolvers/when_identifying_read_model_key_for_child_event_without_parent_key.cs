@@ -58,7 +58,7 @@ public class when_identifying_read_model_key_for_child_event_without_parent_key 
                 childId = ChildKey
             }.AsExpandoObject());
 
-        _rootProjection = Substitute.For<IProjection>();
+        _rootProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _rootProjection.HasParent.Returns(false);
         _rootProjection.Parent.Returns((IProjection)null);
         _rootProjection.ChildrenPropertyPath.Returns(PropertyPath.NotSet);
@@ -67,7 +67,7 @@ public class when_identifying_read_model_key_for_child_event_without_parent_key 
         _rootProjection.OwnEventTypes.Returns([_rootEventType]);
         _rootProjection.EventTypes.Returns([_rootEventType]);
 
-        _childProjection = Substitute.For<IProjection>();
+        _childProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _childProjection.Identifier.Returns((ProjectionId)"my-projection");
         _childProjection.HasParent.Returns(true);
         _childProjection.Parent.Returns(_rootProjection);

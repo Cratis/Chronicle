@@ -25,7 +25,6 @@ public class and_unsupported_model_bound_joins : Specification
 {
     ILogger<ProjectionFactory> _logger;
     IProjection _root;
-    IProjection _withChildren;
 
     async Task Because()
     {
@@ -105,7 +104,6 @@ public class and_unsupported_model_bound_joins : Specification
             AutoMap: AutoMap.Disabled,
             Nested: new Dictionary<PropertyPath, ChildrenDefinition> { [(PropertyPath)"details"] = nested });
         _root = await factory.Create(eventStore, @namespace, definition, readModel, []);
-        _withChildren = _root.ChildProjections.Single();
     }
 
     bool Warned(string eventName) => _logger.ReceivedCalls().Any(_ =>
@@ -115,8 +113,5 @@ public class and_unsupported_model_bound_joins : Specification
 
     [Fact] void should_not_subscribe_to_root_join_removal() => _root.EventTypes.ShouldNotContain((EventType)"RootRemoved");
     [Fact] void should_warn_about_root_join_removal() => Warned("RootRemovalViaJoinNotSupported").ShouldBeTrue();
-    [Fact] void should_not_subscribe_to_nested_join_under_children() => _withChildren.EventTypes.ShouldNotContain((EventType)"NestedJoined");
-    [Fact] void should_not_wire_nested_join_under_children() => ((Projection)_withChildren).Subscriptions.ShouldBeEmpty();
-    [Fact] void should_warn_about_nested_join_under_children() => Warned("NestedJoinInChildrenNotSupported").ShouldBeTrue();
     [Fact] void should_warn_about_nested_join_removal() => Warned("NestedRemovalViaJoinNotSupported").ShouldBeTrue();
 }

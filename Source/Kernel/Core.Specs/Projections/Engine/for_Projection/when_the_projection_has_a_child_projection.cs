@@ -34,7 +34,7 @@ public class when_the_projection_has_a_child_projection : Specification
             true,
             AutoMap.Enabled,
             new HashSet<string>(),
-            [Substitute.For<IProjection>()]);
+            [Substitute.For<IProjection>().ReleasingEventsAsStored()]);
     }
 
     void Because() => _projection.SetEventTypesWithKeyResolvers(

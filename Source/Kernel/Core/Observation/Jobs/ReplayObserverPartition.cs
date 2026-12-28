@@ -26,10 +26,10 @@ public class ReplayObserverPartition(
     JsonSerializerOptions jsonSerializerOptions,
     ILogger<ReplayObserverPartition> logger) : Job<ReplayObserverPartitionRequest, JobStateWithLastHandledEvent>, IReplayObserverPartition
 {
-    bool _refusalNotificationScheduled;
+    bool _releaseScheduled;
 
     /// <summary>
-    /// Gets the retained notification releasing an observer after a refused partition replay.
+    /// Gets the retained notification releasing an observer after a partition replay that was refused or failed to start.
     /// </summary>
     internal Task CompletionNotification { get; private set; } = Task.CompletedTask;
 
@@ -57,20 +57,75 @@ public class ReplayObserverPartition(
         return await base.Resume();
     }
 
-    /// <inheritdoc/>
-    protected override async Task OnBeforeStartingJobSteps()
+    /// <summary>
+    /// Gets what a replay of a partition reports to its observer.
+    /// </summary>
+    /// <param name="observer">The observer reported to.</param>
+    /// <param name="request">The request of the replay.</param>
+    /// <param name="state">The recorded state of the replay.</param>
+    /// <returns>The handled and scanned positions and the event types the replay proved to have handled.</returns>
+    internal static async Task<(EventSequenceNumber Handled, EventSequenceNumber Scanned, EventType[] ReplayedEventTypes)> CoverageToReport(
+        IObserver observer,
+        ReplayObserverPartitionRequest request,
+        JobStateWithLastHandledEvent state)
     {
-        await EnsureReplaySupported();
-        await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+        // How far it read is only trusted from a replay that completed, so a stopped replay never skips events.
+        var lastScanned = state.HandledAllEvents ? state.LastScannedEventSequenceNumber : EventSequenceNumber.Unavailable;
+
+        // A selected-type replay cannot prove that it handled the event which failed for this partition.
+        var replayedEventTypes = state.HandledAllEvents && request.ReplaysAllEventTypes ? request.EventTypes.ToArray() : [];
+        lastScanned = ScannedBelowHeldBackDeliveryWhenNothingWasRead(request, state.LastHandledEventSequenceNumber, lastScanned, replayedEventTypes);
+
+        var (handled, scanned) = await CoverageHeldBelowLiveDelivery(observer, request, state.LastHandledEventSequenceNumber, lastScanned);
+        return (handled, scanned, replayedEventTypes);
     }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// Only the admission check is repeated: a persisted partition replay of a projection whose stored definition is
-    /// globally scoped must not continue writing into the shared sink. The replay itself is not begun again, so
-    /// reactors and reducers are not told twice that their partition replay started.
-    /// </remarks>
+    protected override async Task OnBeforeStartingJobSteps()
+    {
+        try
+        {
+            await EnsureReplaySupported();
+            if (Request.ObserverType == ObserverType.Projection)
+            {
+                await ClearAppliedPartition();
+            }
+            else
+            {
+                await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+            }
+        }
+        catch
+        {
+            // The job fails without running a step and will not report back; the failed start is all the observer sees.
+            await FailAndReleaseHeldPartition();
+            throw;
+        }
+    }
+
+    /// <inheritdoc/>
     protected override Task OnBeforeResumingJobSteps() => EnsureReplaySupported();
+
+    /// <inheritdoc/>
+    protected override async Task OnBeforeDispatchingJobSteps(JobStepDispatchContext context)
+    {
+        if (Request.ObserverType != ObserverType.Projection || State.ReplayPartitionLedgerCleared)
+        {
+            return;
+        }
+
+        // Older job documents have no flag. Choreography persists Scheduled before dispatching a step;
+        // a step that was already dispatched must not have its position reset on resume.
+        var steps = await Storage.JobSteps.GetForJob(JobId);
+        steps.RethrowError();
+        if (steps.AsT0.Any(step => step.Status is JobStepStatus.Scheduled or JobStepStatus.Running or JobStepStatus.CompletedSuccessfully or JobStepStatus.CompletedWithFailure ||
+            step.StatusChanges.Any(change => change.Status is JobStepStatus.Scheduled or JobStepStatus.Running)))
+        {
+            return;
+        }
+
+        await ClearAppliedPartition();
+    }
 
     /// <inheritdoc/>
     protected override async Task<bool> CanResume()
@@ -112,14 +167,8 @@ public class ReplayObserverPartition(
 
         // The observer is always told the replay is over, even when it handled nothing - a replay that read only
         // events the observer's filters exclude still has to stop holding back live delivery for the partition.
-        // How far it read is only trusted from a replay that completed, so a stopped replay never skips events.
-        var lastScanned = State.HandledAllEvents ? State.LastScannedEventSequenceNumber : EventSequenceNumber.Unavailable;
-
-        // A selected-type replay cannot prove that it handled the event which failed for this partition.
-        var replayedEventTypes = State.HandledAllEvents && Request.ReplaysAllEventTypes ? Request.EventTypes.ToArray() : [];
-        lastScanned = ScannedBelowHeldBackDeliveryWhenNothingWasRead(lastScanned, replayedEventTypes);
-
-        var (handled, scanned) = await CoverageHeldBelowLiveDelivery(observer, State.LastHandledEventSequenceNumber, lastScanned);
+        var (handled, scanned, replayedEventTypes) = await CoverageToReport(observer, Request, State);
+        await PersistReplayProof();
         await observer.PartitionReplayed(Request, Request.Key, handled, scanned, replayedEventTypes, JobId);
     }
 
@@ -134,8 +183,13 @@ public class ReplayObserverPartition(
     /// <inheritdoc/>
     protected override async Task OnStepCompletedOrStopped(JobStepId jobStepId, JobStepResult result)
     {
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), Request.ToSequenceNumber == EventSequenceNumber.Max ? null : Request.ToSequenceNumber);
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), Request.ToSequenceNumber == EventSequenceNumber.Max ? null : Request.ToSequenceNumber, replayJobId: JobId);
         State.HandleResult(result, jsonSerializerOptions);
+        var completed = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
+        State.AllReadEventsAcknowledged = completed is { AllReadEventsAcknowledged: true, EventTypesRead: not null };
+        State.ReadModelReplaced = completed is { ReadModelReplaced: true };
+        State.EventTypesRead = completed?.EventTypesRead ?? [];
+        State.FiltersApplied = completed?.FiltersApplied;
     }
 
     /// <inheritdoc/>
@@ -155,7 +209,9 @@ public class ReplayObserverPartition(
                     request.EventTypes)
                 {
                     ReaderScope = request.ReaderScope,
-                    ReplayEpoch = new ReplayEpoch(JobId.Value)
+                    ReplayEpoch = new ReplayEpoch(JobId.Value),
+                    OwnershipEpoch = request.OwnershipEpoch,
+                    RebuildsReadModel = true
                 })
         }.ToImmutableList();
     }
@@ -174,49 +230,51 @@ public class ReplayObserverPartition(
     /// An empty replay that did not prove every event type replayed must catch up from where live delivery was held
     /// back, not from First or from nowhere, so the events held back while it ran are still delivered.
     /// </summary>
+    /// <param name="request">The request of the replay.</param>
+    /// <param name="lastHandled">The last handled position of the replay.</param>
     /// <param name="lastScanned">The last scanned position the replay can vouch for.</param>
     /// <param name="replayedEventTypes">The event types the replay proved it replayed.</param>
     /// <returns>The scanned position to report.</returns>
-    EventSequenceNumber ScannedBelowHeldBackDeliveryWhenNothingWasRead(EventSequenceNumber lastScanned, EventType[] replayedEventTypes)
+    static EventSequenceNumber ScannedBelowHeldBackDeliveryWhenNothingWasRead(ReplayObserverPartitionRequest request, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned, EventType[] replayedEventTypes)
     {
-        var readNothing = !FurthestOf(State.LastHandledEventSequenceNumber, lastScanned).IsActualValue;
-        var heldBackAfterFirst = Request.HeldBackFrom.IsActualValue && Request.HeldBackFrom > EventSequenceNumber.First;
-        return readNothing && replayedEventTypes.Length == 0 && heldBackAfterFirst ? Request.HeldBackFrom - 1UL : lastScanned;
+        var readNothing = !FurthestOf(lastHandled, lastScanned).IsActualValue;
+        var heldBackAfterFirst = request.HeldBackFrom.IsActualValue && request.HeldBackFrom > EventSequenceNumber.First;
+        return readNothing && replayedEventTypes.Length == 0 && heldBackAfterFirst ? request.HeldBackFrom - 1UL : lastScanned;
     }
 
-    async Task<(EventSequenceNumber Handled, EventSequenceNumber Scanned)> CoverageHeldBelowLiveDelivery(IObserver observer, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned)
+    static async Task<(EventSequenceNumber Handled, EventSequenceNumber Scanned)> CoverageHeldBelowLiveDelivery(IObserver observer, ReplayObserverPartitionRequest request, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned)
     {
-        if (Request.ReplaysAllEventTypes)
+        if (request.ReplaysAllEventTypes)
         {
             return (lastHandled, lastScanned);
         }
 
-        if (!Request.HeldBackFrom.IsActualValue)
+        if (!request.HeldBackFrom.IsActualValue)
         {
-            return await CoverageForLegacyReplay(observer, lastHandled, lastScanned);
+            return await CoverageForLegacyReplay(observer, request, lastHandled, lastScanned);
         }
 
         var reach = FurthestOf(lastHandled, lastScanned);
-        if (!reach.IsActualValue || reach < Request.HeldBackFrom)
+        if (!reach.IsActualValue || reach < request.HeldBackFrom)
         {
             return (lastHandled, lastScanned);
         }
 
-        if (Request.HeldBackFrom == EventSequenceNumber.First)
+        if (request.HeldBackFrom == EventSequenceNumber.First)
         {
             return (EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable);
         }
 
-        var below = Request.HeldBackFrom - 1UL;
-        return (lastHandled.IsActualValue && lastHandled < Request.HeldBackFrom ? lastHandled : below, below);
+        var below = request.HeldBackFrom - 1UL;
+        return (lastHandled.IsActualValue && lastHandled < request.HeldBackFrom ? lastHandled : below, below);
     }
 
-    async Task<(EventSequenceNumber Handled, EventSequenceNumber Scanned)> CoverageForLegacyReplay(IObserver observer, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned)
+    static async Task<(EventSequenceNumber Handled, EventSequenceNumber Scanned)> CoverageForLegacyReplay(IObserver observer, ReplayObserverPartitionRequest request, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned)
     {
         try
         {
             var observedEventTypes = await observer.GetEventTypes();
-            return observedEventTypes.All(observed => Request.EventTypes.Any(selected => selected.Id == observed.Id))
+            return observedEventTypes.All(observed => request.EventTypes.Any(selected => selected.Id == observed.Id))
                 ? (lastHandled, lastScanned)
                 : (EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable);
         }
@@ -224,6 +282,31 @@ public class ReplayObserverPartition(
         {
             // Without a known held-back position or proof of full coverage, catch-up must start at First.
             return (EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable);
+        }
+    }
+
+    async Task PersistReplayProof()
+    {
+        if (!State.AllReadEventsAcknowledged || !Request.ReplaysAllEventTypes) return;
+        if (Request.FromSequenceNumber != EventSequenceNumber.First || Request.ToSequenceNumber != EventSequenceNumber.Max) return;
+
+        // Persist the step's proof before reporting. If the write fails, the replay still ends but the observer keeps
+        // the failure without stored proof.
+        await WriteState();
+    }
+
+    async Task ClearAppliedPartition()
+    {
+        await replayStateServiceClient.BeginReplayPartitionFor(State.ObserverDetails, Request.Key);
+        State.ReplayPartitionLedgerCleared = true;
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch
+        {
+            State.ReplayPartitionLedgerCleared = false;
+            throw;
         }
     }
 
@@ -236,19 +319,51 @@ public class ReplayObserverPartition(
         }
         catch (GlobalProjectionReplayNotSupported)
         {
-            if (!_refusalNotificationScheduled)
-            {
-                _refusalNotificationScheduled = true;
-
-                // Release the held partition without advancing its watermark or resolving its failures.
-                // Retain rather than await: the observer can still be waiting for this job's Start turn.
-                CompletionNotification = NotifyObserverOfRefusal(request);
-            }
-
+            ScheduleReleaseOfHeldPartition(request);
             throw;
         }
     }
 
-    async Task NotifyObserverOfRefusal(ReplayObserverPartitionRequest request) => await GrainFactory.GetGrain<IObserver>(request.ObserverKey)
+    /// <summary>
+    /// Releases the partition once it is durable that this job will never replay it.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// While the stored job still says it is starting, recovery can resume it and it keeps the partition. Releasing then
+    /// would let the replay clear the ledger under live delivery. The job framework records the reason for the failure.
+    /// </remarks>
+    async Task FailAndReleaseHeldPartition()
+    {
+        if (_releaseScheduled)
+        {
+            return;
+        }
+
+        var status = State.Status;
+        State.Status = JobStatus.Failed;
+        if ((await WriteState()).TryGetException(out _))
+        {
+            State.Status = status;
+            return;
+        }
+
+        ScheduleReleaseOfHeldPartition(Request);
+    }
+
+    void ScheduleReleaseOfHeldPartition(ReplayObserverPartitionRequest request)
+    {
+        if (_releaseScheduled)
+        {
+            return;
+        }
+
+        _releaseScheduled = true;
+
+        // Release the held partition without advancing its watermark or resolving its failures.
+        // Retain rather than await: the observer can still be waiting for this job's Start turn.
+        CompletionNotification = ReleaseHeldPartition(request);
+    }
+
+    async Task ReleaseHeldPartition(ReplayObserverPartitionRequest request) => await GrainFactory.GetGrain<IObserver>(request.ObserverKey)
         .ReleaseRefusedPartitionReplay(request, request.Key, request.HeldBackFrom);
 }

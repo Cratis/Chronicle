@@ -38,7 +38,7 @@ public partial class Sink
 
     async Task EnsureDestinationAvailable(ReadModelContainerName containerName)
     {
-        SinkProvenanceNames.EnsureNotReserved(containerName);
+        SinkProvenanceSchema.EnsureNotReserved(containerName);
         if (_provenance is not null) await EnsureProvenance();
         if (string.Equals(containerName.Value, _tableName, StringComparison.Ordinal) && _rawProvenance?.Target is not null) return; // Validated on cold initialization.
         var validation = _availableDestinations.GetOrAdd(containerName, ValidateDestination);

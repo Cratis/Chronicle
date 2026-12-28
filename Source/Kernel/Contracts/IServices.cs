@@ -213,4 +213,10 @@ public interface IServices
     /// </summary>
     /// <exception cref="NotSupportedException">This container predates federation support.</exception>
     global::Cratis.Chronicle.Contracts.Federation.IFederation Federation => throw new NotSupportedException("Federation is not supported by this service container.");
+
+    /// <summary>
+    /// Gets the <see cref="IEventStoreSubscriptionContributions"/> service.
+    /// </summary>
+    /// <exception cref="NotSupportedException">This container predates event store subscription contributions.</exception>
+    IEventStoreSubscriptionContributions EventStoreSubscriptionContributions => throw new NotSupportedException("Event store subscription contributions are not supported by this service container.");
 }

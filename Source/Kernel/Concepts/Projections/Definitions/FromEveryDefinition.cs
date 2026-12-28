@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json.Serialization;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Concepts.Projections.Definitions;
@@ -43,4 +44,16 @@ public record FromEveryDefinition(IReadOnlyDictionary<PropertyPath, string> Prop
     /// </remarks>
     [Id(3)]
     public PropertyExpression Key { get; init; } = WellKnownExpressions.EventSourceId;
+
+    /// <summary>
+    /// Gets or sets whether a root join-only event that matches no read model applies only the every-event mappings,
+    /// keyed by <see cref="Key"/>, instead of being dropped.
+    /// </summary>
+    /// <remarks>
+    /// Only meaningful for a root projection that subscribes to all events. Off by default, and omitted from the
+    /// serialized definition when off so that the definition digest and fingerprint are unchanged.
+    /// </remarks>
+    [Id(4)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UnmatchedJoinFallback { get; init; }
 }

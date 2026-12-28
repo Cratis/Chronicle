@@ -4,4 +4,6 @@ export * from './DatabaseEndpointConfiguration';
 export * from './ExternalServiceDefinition';
 export * from './ExternalServiceEndpoint';
 export * from './ExternalServiceEndpointType';
+export * from './GrpcSchema';
+export * from './GrpcSchemaSource';
 export * from './HttpEndpointConfiguration';

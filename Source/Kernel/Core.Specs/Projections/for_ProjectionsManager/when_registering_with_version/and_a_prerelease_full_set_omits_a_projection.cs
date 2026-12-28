@@ -7,7 +7,7 @@ using Cratis.Chronicle.Projections.Engine;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering_with_version;
 
-public class and_a_prerelease_full_set_omits_a_projection : given.a_projections_manager_grain
+public class and_a_prerelease_full_set_omits_a_projection : given.a_projections_manager_with_claim_based_retirement
 {
     [Theory]
     [InlineData("2.0.0-rc.2", "2.0.0-rc.10", true)]

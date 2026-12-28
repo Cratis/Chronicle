@@ -66,8 +66,20 @@ public class HeldListingStorage(SharedProjectionDefinitionsStorage shared) : IPr
     public Task Delete(ProjectionId id) => shared.Delete(id);
 
     /// <inheritdoc/>
+    public Task DeleteWithRegistrant(ProjectionId id) => shared.DeleteWithRegistrant(id);
+
+    /// <inheritdoc/>
     public Task Save(ProjectionDefinition definition) => shared.Save(definition);
 
     /// <inheritdoc/>
     public Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version) => shared.TrySetVersion(id, expectedVersion, version);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants() => shared.GetRegistrants();
+
+    /// <inheritdoc/>
+    public Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants) => shared.SetRegistrants(registrants);
+
+    /// <inheritdoc/>
+    public Task ClearRegistrants() => shared.ClearRegistrants();
 }

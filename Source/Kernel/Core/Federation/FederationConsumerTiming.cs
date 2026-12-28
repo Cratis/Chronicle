@@ -29,6 +29,11 @@ public record FederationConsumerTiming(
         TimeSpan.FromSeconds(30));
 
     /// <summary>
+    /// Gets the interval between serving settings checks while the pull direction is denied.
+    /// </summary>
+    public TimeSpan DeniedServingCheckInterval => TimeSpan.FromSeconds(15);
+
+    /// <summary>
     /// Gets the next backoff after an error, doubling from <see cref="InitialBackoff"/> up to <see cref="MaxBackoff"/>.
     /// </summary>
     /// <param name="current">The current backoff, zero when the link was healthy.</param>

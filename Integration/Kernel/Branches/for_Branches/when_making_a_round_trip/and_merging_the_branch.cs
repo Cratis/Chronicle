@@ -23,6 +23,7 @@ public class and_merging_the_branch(context context) : Given<context>(context)
         public IBranch Merged;
         public ulong ForkPoint;
         public ulong BranchSequenceNumber;
+        public ulong ProductionCountBeforeBranchAppend;
         public ulong ProductionCountBeforeMerge;
         public ulong ProductionCountAfterMerge;
         public KernelEventStoreNamespaceName? MergedFrom;
@@ -44,11 +45,13 @@ public class and_merging_the_branch(context context) : Given<context>(context)
             Branch = await EventStore.EventLog.Branch("Simulation", id, new BranchLease(TimeSpan.FromHours(1), TimeSpan.FromHours(1)));
             ForkPoint = Branch.ForkPoint.Value;
 
+            var setup = (IChronicleSetupFixture)this;
+            ProductionCountBeforeBranchAppend = (await setup.GetEventLogStorage().GetCount()).Value;
+
             var simulation = await Branch.GetEventStore();
             var appended = await simulation.EventLog.Append("product-1", new PriceChanged(20));
             BranchSequenceNumber = appended.SequenceNumber.Value;
 
-            var setup = (IChronicleSetupFixture)this;
             ProductionCountBeforeMerge = (await setup.GetEventLogStorage().GetCount()).Value;
 
             Merged = await Branch.Merge();
@@ -61,7 +64,7 @@ public class and_merging_the_branch(context context) : Given<context>(context)
     }
 
     [Fact] void should_number_the_branch_event_after_the_fork_point() => Context.BranchSequenceNumber.ShouldEqual(Context.ForkPoint + 1);
-    [Fact] void should_keep_the_branch_event_away_from_production() => Context.ProductionCountBeforeMerge.ShouldEqual(Context.ForkPoint + 1);
+    [Fact] void should_keep_the_branch_event_away_from_production() => Context.ProductionCountBeforeMerge.ShouldEqual(Context.ProductionCountBeforeBranchAppend);
     [Fact] void should_append_the_branch_event_to_production_when_merged() => Context.ProductionCountAfterMerge.ShouldEqual(Context.ProductionCountBeforeMerge + 1);
     [Fact] void should_record_where_the_merged_event_came_from() => Context.MergedFrom!.Value.ShouldEqual(Context.Branch.Namespace.Value);
     [Fact] void should_end_the_branch() => Context.Merged.Status.ShouldEqual(BranchStatus.Merged);

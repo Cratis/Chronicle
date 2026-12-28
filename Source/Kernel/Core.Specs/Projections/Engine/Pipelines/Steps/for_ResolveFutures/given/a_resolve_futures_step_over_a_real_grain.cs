@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Diagnostics;
@@ -26,16 +27,16 @@ public class a_resolve_futures_step_over_a_real_grain : a_resolve_futures_step
     {
         _telemetry = new();
         (_grain, _) = await a_persisted_futures_store.CreateStore(_telemetry, FuturesTelemetry.Key);
-        _projectionFutures.GetFuturesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(async call =>
+        _projectionFutures.GetFuturesWithReferencesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(async call =>
         {
             if (_beforeGrainCall is not null) await _beforeGrainCall(_grainCalls + 1);
             _grainCalls++;
-            return await _grain.GetFuturesIfChanged(call.Arg<ProjectionFuturesStamp?>());
+            return await _grain.GetFuturesWithReferencesIfChanged(call.Arg<ProjectionFuturesStamp?>());
         });
         _projectionFutures.ResolveFuture(Arg.Any<ProjectionFutureId>()).Returns(call => _grain.ResolveFuture(call.Arg<ProjectionFutureId>()));
         _tracker.HasPending = true;
 
-        _child = Substitute.For<IProjection>();
+        _child = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("id");
         _child.Parent.Returns(_projection);
         _child.Path.Returns(new ProjectionPath("children"));
         _child.ChildrenPropertyPath.Returns(new PropertyPath("children"));
@@ -67,7 +68,8 @@ public class a_resolve_futures_step_over_a_real_grain : a_resolve_futures_step
         new PropertyPath("id"),
         new PropertyPath("id"),
         new Key("parent-key", ArrayIndexers.NoIndexers),
-        DateTimeOffset.UtcNow);
+        DateTimeOffset.UtcNow)
+    { EventSequenceId = EventSequenceId.Log };
 
     protected void ResolveWithoutChanges() => _onChildNext = _ => { };
 

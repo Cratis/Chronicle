@@ -56,6 +56,7 @@ public class a_rebuild_constraint_indexes_for_utc_instants_patch : Specification
         _grainFactory.GetGrain<IEventSequences>(0, new EventSequencesKey(eventStore, namespaceName)).Returns(_eventSequences);
         _eventSequences.GetEventSequences().Returns(Task.FromResult<IEnumerable<EventSequenceId>>([]));
         _grainFactory.GetGrain<IJobsManager>(0, new JobsManagerKey(eventStore, namespaceName)).Returns(_jobsManager);
+        _grainFactory.ForwardReindexAdmissionTo(_jobsManager);
         _jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(ImmutableList<JobState>.Empty);
         _jobsManager.Start<IReindexConstraints, ReindexConstraintsRequest>(Arg.Any<ReindexConstraintsRequest>())
             .Returns(Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));

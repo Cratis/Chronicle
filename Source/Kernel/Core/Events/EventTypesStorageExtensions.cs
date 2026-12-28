@@ -107,6 +107,9 @@ public static class EventTypesStorageExtensions
             return [];
         }
 
+        // A storage that knows no definition for the type has no registered schema to offer.
+        if (definition is null) return [];
+
         var registrations = _registrations.GetValue(definition, _ => new());
         var registered = missing.Where(type => registrations.GetOrAdd(type.Generation, static (generation, snapshot) => snapshot.Generations.Any(candidate => candidate.Generation == generation), definition)).ToArray();
         if (registered.Length == 0) return [];

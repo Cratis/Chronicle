@@ -58,12 +58,12 @@ public interface IEventStoreSubscriptions
     Task<AddedEventStoreSubscriptions> AddWithRevisions(AddEventStoreSubscriptions request, CallContext context = default);
 
     /// <summary>
-    /// Takes back a registration only if its lifecycle and touch revision still match, restoring the preceding live
-    /// definition or removing the subscription if none existed.
+    /// Takes back an intact registration at the tail only if its lifecycle and touch revision still match and there are
+    /// no live contributions. Restores the preceding registration or removes the subscription if none existed.
     /// </summary>
     /// <param name="request">The subscription and registration revision to withdraw.</param>
     /// <param name="context">gRPC call context.</param>
-    /// <returns>The outcome and the latest live revision, when one exists.</returns>
+    /// <returns>The outcome and the latest revision the caller may withdraw, when one exists.</returns>
     [Operation]
     Task<EventStoreSubscriptionWithdrawal> Withdraw(WithdrawEventStoreSubscription request, CallContext context = default);
 }

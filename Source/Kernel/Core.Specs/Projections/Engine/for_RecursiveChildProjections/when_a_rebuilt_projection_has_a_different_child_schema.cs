@@ -16,11 +16,11 @@ public class when_a_rebuilt_projection_has_a_different_child_schema : given.two_
     {
         var id = new ProjectionId("feature");
         _parent.Identifier.Returns(id);
-        _rebuilt = Substitute.For<IProjection>();
+        _rebuilt = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _rebuilt.Identifier.Returns(id);
         _rebuilt.TargetReadModelSchema.Returns(_parentSchema);
         _rebuilt.OwnEventTypes.Returns([_parentEvent]);
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         var schema = JsonSchema.FromJson(_childSchema.ToJson());
         schema.Properties["id"].Type = JsonObjectType.Integer;
         child.TargetReadModelSchema.Returns(schema);

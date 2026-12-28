@@ -23,7 +23,7 @@ compatibility: Requires the Screenplay CLI.
 
 Automation is work the system starts. A reaction observes a fact or signal; it appends facts or delegates a decision. Direct productions run before invocations, each in authored order; separate reactions have no shared ordering guarantee. Expect redelivery and protect each effect. An invoked command still runs its authorization, validation and constraints.
 
-A state machine tracks one entity per read-model key. Only a transition runs entry effects, not initialization. A workflow tracks durable work per subject key, one active run at a time. An unconnected negative outlet (`failed`, `refused`, `rejected`, `expired`) fails the run; a positive one ends the branch.
+A state machine tracks one entity per read-model key. Starting in a state runs its entry effects, as a transition does. A workflow tracks durable work per subject key, one active run at a time. An unconnected negative outlet (`failed`, `refused`, `rejected`, `expired`) fails the run; a positive one ends the branch.
 
 ## Choose the mechanism
 
@@ -144,7 +144,7 @@ Written under an `invokes <Command>`; the first matching branch wins. Classifica
 - `approval <Name> by <Persona or Policy> [expires after <n> <unit>]`: outlets `approved`, `rejected`, `expired`.
 - `foreach <Name> over <collection property> [parallel <n>]`: `each` once per item in order, then `completed`.
 - `join <Name> all | any | at least <n>`: outlet `next`; `all` counts every incoming branch, per item when a `foreach` feeds it.
-- Authoring-only: `compute` nodes, `approval ... via <System>.<Ability>`, and a `decide` that reads an ability or compute result.
+- `compute` binds with a pure `WorkflowCompute` contract. Authoring-only: approval `via`, `decide` on ability or compute results.
 
 ### Specification forms for automation
 
@@ -193,8 +193,6 @@ screenplay specs <model-folder> --format json
 
 - Reference specs settle own-slice observers in memory and discard foreign-command facts. Lifecycle specs compare effects without running commands. The CLI does not run attachments or call external providers.
 - Before deployment check [Stage target admission](references/stage-subset.md) for the Host, executor, renderer and generated specs. For a native observer use `cratis-chronicle-react-to-fact`.
-
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
 
 ## References
 

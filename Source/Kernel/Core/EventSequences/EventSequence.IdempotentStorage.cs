@@ -11,6 +11,9 @@ namespace Cratis.Chronicle.EventSequences;
 
 public partial class EventSequence
 {
+    static bool IsDurableInItsOwnSlot(IdentitiesAlreadyDurable durable, List<EventToAppendToStorage> batch) =>
+        batch.Exists(@event => @event.Identity is { } identity && durable.Receipts.TryGetValue(identity.Id, out var receipt) && receipt.SequenceNumber == @event.SequenceNumber);
+
     async Task StoreKeyedBatch(List<KeyedAppend> requests, List<EventToAppendToStorage> batch, List<ConstraintValidationContext> contexts, CorrelationId correlationId, ConcurrencyScopes scopes, IReadOnlyCollection<KeyedAppend>? batchRequests = null)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
@@ -49,6 +52,25 @@ public partial class EventSequence
             }
 
             var failure = result.GetError();
+
+            // Decided before anything is renumbered or removed: an event without a key has nothing else that keeps it from being
+            // stored again when this batch took the numbers itself. Storage settles the keys before it reports a taken number.
+            if (_namespaceAppendStorage is null && batch.Exists(@event => @event.Identity is null) && (failure.IsT0 || IsDurableInItsOwnSlot(failure.AsT1, batch)))
+            {
+                var (owner, own) = await FindOwnerOfTakenSlots(batch);
+                if (owner == TakenSlotsOwner.ThisAppend)
+                {
+                    await CompleteKeyedAppend(requests, batch, contexts, own, correlationId, concurrencyChecked);
+                    return;
+                }
+                if (owner == TakenSlotsOwner.Unknown)
+                {
+                    MarkAppendOutcomeUnknown(batch[0].SequenceNumber);
+                    await SettleUnknownKeys(requests, correlationId);
+                    return;
+                }
+            }
+
             if (failure.IsT0)
             {
                 HandleAppendedDuplicateEventForMany(batch, failure.AsT0.NextAvailableSequenceNumber);

@@ -139,6 +139,9 @@ public class two_observation_streams_for_the_same_connection : Specification
         public Concepts.Observation.PageDeliveryDefinition? GetPageDelivery(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
             inner.GetPageDelivery(reducerId, connectionId, eventStore, @namespace);
 
+        public bool IsObserving(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+            inner.IsObserving(reducerId, connectionId, eventStore, @namespace);
+
         public void OnNextPage(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, IReadOnlyList<ReduceOperation> operations, IReadOnlyDictionary<Key, TaskCompletionSource<ReducerSubscriberResult>> completions) =>
             inner.OnNextPage(reducerId, connectionId, eventStore, @namespace, operations, completions);
 

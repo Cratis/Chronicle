@@ -13,7 +13,7 @@ public class and_a_subject_was_erased : given.protected_events
 
     async Task Because() => await Perform();
 
-    [Fact] void should_complete_without_an_exception() => _result.TryGetException(out _).ShouldBeFalse();
+    [Fact] void should_complete_without_an_exception() => (_result.TryGetException(out _) || _result.GetResult().TryGetError(out _)).ShouldBeFalse();
     [Fact] void should_replace_both_events() => _stored.Values.All(generations => generations.ContainsKey(2)).ShouldBeTrue();
     [Fact] void should_keep_the_erased_target_empty() => Target(1)["renamed"]!.GetValue<string>().ShouldEqual(string.Empty);
     [Fact] void should_migrate_erased_plaintext() => _migrationInputs[0].ShouldEqual(string.Empty);

@@ -14,9 +14,9 @@ public class when_two_silos_configure_the_same_dial_settings : given.a_federatio
         _beforeDialAppend = async () =>
         {
             _beforeDialAppend = null;
-            await otherSilo.ConfigureDial(dial);
+            await otherSilo.ConfigureDial(dial, false);
         };
-        await _registry.ConfigureDial(dial);
+        await _registry.ConfigureDial(dial, false);
     }
 
     [Fact] void should_record_the_same_decision_only_once() => _appended.Count.ShouldEqual(1);

@@ -80,6 +80,7 @@ await app.run();
 | `argument(name, Array, { elementType: Type })` | A repeated GET key or JSON array, each element decoded to `Type` |
 | `service(Token)` | A service from the request's (or subscription's) scope |
 | `queryOptions()` | The request's paging and sorting as `QueryOptions` |
+| `callerIdentity(name, 'id' \| 'userName')` | The caller's `sub` claim, or `preferred_username` falling back to the principal name. It is not a wire argument: a request value under that name is dropped, and an unidentified caller gets 403 before parsing. Registration checks the parameter names in the running JavaScript, so keep them through bundling or minifying |
 
 Default: install generated artifact metadata (see `cratis-arc-generate-proxies` where installed). Bare `@query()` is then enough: a primitive, concept or array of them becomes an argument, and a concrete class becomes a service. Without generated metadata, list one descriptor per parameter in signature order:
 
@@ -185,7 +186,7 @@ A plain source does not become a current-value source after emitting. On the que
 
 - One live query: GET its route with `Accept: text/event-stream`, or upgrade that route to WebSocket on a host with upgrades attached. The standalone host handles upgrades; Express needs `middleware.injectWebSocket(listener)` and separate upgrade authentication, not just HTTP middleware.
 - Many queries: open `/.cratis/queries/ws`, wait for `Connected`, then send e.g. `{"type":"Subscribe","queryId":"permits","revision":1,"payload":{"queryName":"Parking.Permits.Listing.ParkingPermit.observeAllPermits","transferMode":"full"}}`. To stop, send `{"type":"Unsubscribe","queryId":"permits","revision":1}`. Use a new higher revision for a replacement subscription.
-- Alternatively GET `/.cratis/queries/sse`. POST JSON to `/.cratis/queries/sse/subscribe` with `connectionId` from `Connected.payload`, `queryId`, `revision`, and `request` containing the same payload as above. POST the same identifiers without `request` to `/.cratis/queries/sse/unsubscribe`. Keep tenant and caller consistent across stream and controls. EventSource cannot set bearer headers; use the authenticated session cookie, not an identity display cookie.
+- Alternatively GET `/.cratis/queries/sse`. POST JSON to `/.cratis/queries/sse/subscribe` with `connectionId` from `Connected.payload`, `queryId`, `revision`, and `request` containing the same payload as above. POST the same identifiers without `request` to `/.cratis/queries/sse/unsubscribe`. Keep tenant and caller consistent across stream and controls. EventSource cannot set bearer headers; use the authenticated session cookie, not an identity display cookie. With `query: { singleRequestSubscribe: true }` in `ArcOptions` (off by default), `GET /.cratis/queries/sse?subscribe=<base64url JSON with queryId, revision and request>` starts the first subscription in the stream request, so it does not need a second request to reach the same instance (later POSTs still do). Only same-origin or `allowedOrigins` callers may use it (else 403); disabled or malformed gives 400, over 4 KiB 414. Keep secrets out of the URL.
 - `full` sends each snapshot. `delta` sends initial array data, then `changeSet` with `added`, `replaced`, `removed`; scalars remain full. Use a stable unique `id` (property name case-insensitive); without reliable IDs the comparison uses JSON set membership. Use full for order-only changes. Identity matching is not an access check.
 
 ## Subscription lifetime and caller-scoped rows
@@ -340,7 +341,7 @@ builder.services.addScoped(activeSession, () => new ActiveSessionGuard());
 | Option | Controls |
 | --- | --- |
 | `keepAliveIntervalMs` | Keep-alive on streams |
-| `allowedOrigins` | Origins allowed to open WebSocket subscriptions; a list or a callback |
+| `allowedOrigins` | Trusted origins for WebSocket and SSE requests, including the `subscribe=` GET; a list or a callback |
 | `observableEmissionGuards` | Guard tokens, in order |
 | `enableObservableHealth` | The opt-in live health query |
 | `maxObservableSubscriptions`, `maxObservableSubscriptionsPerCaller` | Subscription budgets |

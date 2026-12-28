@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation.Webhooks;
 using Orleans.CodeGeneration;
@@ -11,7 +12,7 @@ namespace Cratis.Chronicle.Observation.Webhooks;
 /// <summary>
 /// Defines a system that is responsible for supervises webhooks in the system.
 /// </summary>
-[Version(1)]
+[Version(2)]
 public interface IWebhooks : IGrainWithStringKey
 {
     /// <summary>
@@ -38,6 +39,21 @@ public interface IWebhooks : IGrainWithStringKey
     /// <param name="webhookId">The registered webhook.</param>
     /// <returns>Awaitable task.</returns>
     Task ReactivateAfterRegistration(WebhookId webhookId);
+
+    /// <summary>
+    /// Retries the deferred reactivation of one namespace's Gone-retired observer.
+    /// </summary>
+    /// <param name="webhookId">The registered webhook.</param>
+    /// <param name="namespaceName">The namespace of the observer asking for the retry.</param>
+    /// <param name="lifecycleId">The alert lifecycle of the retirement; a request for another lifecycle does nothing.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The observer asks from its own turn and the manager calls back into that observer, so awaiting the manager would
+    /// deadlock; the call is therefore one-way. It can be lost without an error, so the observer keeps asking until its
+    /// lifecycle is over.
+    /// </remarks>
+    [OneWay]
+    Task RetryReactivation(WebhookId webhookId, EventStoreNamespaceName namespaceName, Guid lifecycleId);
 
     /// <summary>
     /// Get all the <see cref="WebhookDefinition">webhook definitions</see> available.

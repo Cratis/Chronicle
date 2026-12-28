@@ -24,7 +24,7 @@ public class a_striped_pipeline_over_a_shared_read_model : Specification
         _eventType = new EventType("d6e1f4c0-6b2a-4a0e-9d47-2a8f5c0e1b33", EventTypeGeneration.First);
         _counters = new ConcurrentDictionary<string, PartitionCounters>();
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.IsEventSourceKeyed.Returns(true);
         _projection.GetOperationTypeFor(Arg.Any<EventType>()).Returns(ProjectionOperationType.None);
 

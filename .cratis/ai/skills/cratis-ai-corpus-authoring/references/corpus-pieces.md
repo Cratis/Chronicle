@@ -18,7 +18,7 @@ Both channels include every profile named in the selection, plus each profile it
 | Rule with `profile: cratis/<id>` | Needs that ID or a descendant named directly in the selection; composition does not count | Matches the composed selection |
 | Rule whose globs all name one language's files | Installed only when that language is selected, so an install naming no languages gets none | Kept when no languages are configured |
 | Path-scoped rules | Installed as files each harness loads by path (Copilot through generated instructions) | Only universal rules enter the system prompt; scoped rules attach when a matching file is touched |
-| Agents, prompts, hooks | Installed for every profile and linked into each selected harness | Only its extensions load (hooks, MCP, path guidance); agents and prompts are not served |
+| Agents, prompts, hooks | Installed for every profile (agents filtered by a profile's `agents` list) and linked into each selected harness | Only its extensions load (hooks, MCP, path guidance); agents and prompts are not served |
 
 ## Corpus pieces
 
@@ -61,7 +61,7 @@ Both channels include every profile named in the selection, plus each profile it
 - `readonly: true`: for review-only roles; generation fails when such an agent also lists `Edit` or `Write`.
 - `modelTier`: `scoped`, `strongest` or `reviewer`, which each consumer binds to a model; reviewers use `reviewer`. Never write a native `model`, which fails generation because model IDs are not portable.
 - `reviewIndependence: different-provider`: on a reviewer whose verdict must come from a provider family other than the writer's; when the harness cannot honor it, the review report states `single-provider`.
-- **Body:** inputs, permitted reads and writes, handoffs, stop conditions and a verifiable return contract, plus a safe fallback or stop when a named skill, rule or tool is not installed, because agents install for every profile.
+- **Body:** inputs, permitted reads and writes, handoffs, stop conditions and a verifiable return contract, plus a safe fallback or stop when a named skill, rule or tool is not installed, because an agent can install without the skills it names.
 
 ## Profile entries
 

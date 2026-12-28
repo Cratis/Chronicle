@@ -10,6 +10,10 @@ namespace Cratis.Chronicle.Storage.InMemory.Sinks;
 
 public partial class InMemorySink
 {
+    /// <inheritdoc/>
+    public Task<bool> WouldMatchJoin(PropertyPath joinOnProperty, object joinValue, Key key, ExpandoObject instance) =>
+        Task.FromResult(TryFindValueInDocument(instance, [.. joinOnProperty.Segments], 0, joinValue));
+
     void StageRootJoins(StagedWrite staged, Joined[] rootJoins)
     {
         if (rootJoins.Length == 0)

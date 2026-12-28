@@ -20,6 +20,8 @@ public class and_a_registered_projection_is_no_longer_in_the_set : given.a_proje
     ProjectionDefinition _remaining;
     ProjectionDefinition _orphan;
 
+    protected override Configuration.ChronicleOptions CreateOptions() => new() { Registration = new() { ClaimBasedRetirement = false } };
+
     void Establish()
     {
         _remaining = CreateDefinition("remaining-projection", "remaining-read-model");

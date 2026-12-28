@@ -137,14 +137,14 @@ The Norwegian Bokmål pack leaves `filter.searchAriaLabel` unset so the search p
 
 ## Language switcher
 
-`LanguageSelector` from `@cratis/components/Localization` is a native select of languages.
+`LanguageSelector` from `@cratis/components/Localization` is a native select of languages; `variant='segmented'` renders a native radio group instead, and `labels` (by language tag) replaces a language's own name.
 
 - **Under Arc's locale it needs no props.** It lists the languages Arc supports and asks Arc to switch; nothing reloads.
 - Each language is shown in its own name (for example "English", "Norsk bokmål"). When two supported tags share a language, each of them that carries a region adds it; a tag without a region shows the language name alone.
 - **It renders nothing** when it has no selected language, no options or no change handler. That is the case when `<Arc>` has no locale configured and you pass no props.
-- **Application-owned state:** pass `value`, `options` (language tags) and `onChange`; each one you pass replaces Arc's.
+- **Application-owned state:** pass `value`, `options` (language tags) and `onChange`; each one you pass replaces Arc's. Without Arc, wrap the subtree in `LanguageProvider` (`value`, `options`, `onChange`) instead: the selector reads its props first, then the nearest `LanguageProvider`, then Arc's locale. `useLanguage()` ignores selector props and reads only `LanguageProvider`, then Arc's locale; it is empty without either, so share application-owned state through `LanguageProvider` when your own switcher needs it.
 - A `value` outside `options` selects the first option with the same language; with no such option nothing is selected.
-- Accessible name: the `languageSelector.label` message by default. Pass `label` to name it yourself, or give `pt.root` an `id` and associate a visible label with it.
+- Accessible name: the `languageSelector.label` message by default. Pass `label` to name it yourself. For the native select you can instead give `pt.root` an `id` and associate a visible `<label htmlFor>`; the `segmented` radio group is not named by `<label htmlFor>`, so use `label` or `pt.root` `aria-labelledby`.
 - Styling: `className`, and `pt.root` / `pt.option` for other attributes.
 
 ```tsx

@@ -23,7 +23,7 @@ license: MIT
 
 Spring Data maps and stores the read model. Arc calls the model's queries and can supply its persisted state to commands. Neither mapping nor injecting a repository establishes an authorization policy, tenant boundary or live subscription.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`*.kt` → kotlin, `*.java` → java); only the project's languages are installed.
 
 JVM only (Kotlin and Java); other SDKs use `cratis-arc-connect-storage`.
 

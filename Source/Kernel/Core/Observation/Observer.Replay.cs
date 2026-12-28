@@ -7,8 +7,11 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Observation.Reducers;
 using Cratis.Chronicle.Observation.States;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Observation;
+using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 namespace Cratis.Chronicle.Observation;
 
@@ -16,6 +19,7 @@ public partial class Observer
 {
     const string ReplayCompletionReport = "a replay completion";
     const string ReplayRefusalReport = "a replay refusal";
+    const string ReplayCancellationReport = "a replay cancellation";
     const string ReplayPreparationFailureReport = "a replay preparation failure";
 
     /// <summary>
@@ -42,11 +46,18 @@ public partial class Observer
             return JobId.NotSet;
         }
 
+        if (await IsHeldByFailedReplay())
+        {
+            // The observer owes a replay that no job owns. Routing starts it now instead of after the watchdog's delay.
+            await TransitionTo<Routing>();
+        }
+
         // Nothing from here until the transition has marked itself in progress may yield: CanTransitionTo completes
         // synchronously and the transition is marked in progress before its first await, so no handover can start
         // routing in between and replace it.
         if (State.RunningState != ObserverRunningState.Replaying)
         {
+            ForgetPartitionProgress();
             Skips.Reset();
             var canReplay = await CanTransitionTo<Replay>();
             await TransitionTo<Replay>();
@@ -63,7 +74,7 @@ public partial class Observer
         }
 
         var states = await GetStates();
-        return states.OfType<Replay>().First().LastStartedJobId;
+        return HasRequestedReplayWaiting ? JobId.NotSet : states.OfType<Replay>().First().LastStartedJobId;
     }
 
     /// <inheritdoc/>
@@ -100,9 +111,21 @@ public partial class Observer
     public async Task ReplayedSuccessfullySince(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, ulong? ownershipEpoch, JobId jobId)
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
+        var replayedWildcard = ReaderScope.IsWildcard && replayedPartitions.Count > 0 &&
+            await GetReplayRequest(jobId) is ReplayObserverRequest { ReaderScope.IsWildcard: true };
+        if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
         if (await IsFromAReplacedReplayJob(jobId, ReplayCompletionReport)) return;
+        var hasCompleted = await HasCompletedReplayJob(jobId);
+        if (HasRequestedReplayWaiting && IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
+        if (IsReportFromBlockingReplay(ownershipEpoch, jobId)) return;
+        if (hasCompleted)
+        {
+            IgnoredRepeatedReplayCompletion(logger, jobId);
+            await RouteAfterRepeatedReport();
+            return;
+        }
 
-        await CompleteReplay(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt);
+        await CompleteReplay(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt, replayedWildcard, jobId);
     }
 
     /// <inheritdoc/>
@@ -124,17 +147,23 @@ public partial class Observer
         PartitionReplayed(partition, lastHandledEventSequenceNumber, lastScannedEventSequenceNumber, replayedEventTypes, ownershipEpoch, JobId.NotSet);
 
     /// <inheritdoc/>
-    public Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, EventType[] replayedEventTypes, ulong? ownershipEpoch, JobId jobId)
+    public async Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, EventType[] replayedEventTypes, ulong? ownershipEpoch, JobId jobId)
     {
-        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return Task.CompletedTask;
+        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
+        var replayedWildcard = ReaderScope.IsWildcard && replayedEventTypes.Length > 0 &&
+            await GetReplayRequest(jobId) is ReplayObserverPartitionRequest { ReplaysAllEventTypes: true, ReaderScope.IsWildcard: true } request &&
+            request.Key == partition && request.FromSequenceNumber == EventSequenceNumber.First;
+        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return;
         if (jobId != JobId.NotSet && _partitionReplayJobs.TryGetValue(partition, out var trackedJob) && jobId != trackedJob)
         {
             IgnoredPartitionReplayCompletion(logger, partition, jobId, trackedJob);
-            return Task.CompletedTask;
+            return;
         }
 
+        var start = jobId == JobId.NotSet ? null : TakePartitionReadStart(partition, _ => _.Replay == jobId);
+        ForgetPartitionReplayRetryStarts(partition);
         _partitionReplayJobs.Remove(partition);
-        return CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber);
+        await CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber, jobId, replayedWildcard, start);
     }
 
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
@@ -142,6 +171,9 @@ public partial class Observer
 
     [LoggerMessage(LogLevel.Information, "Observer ignored {Report} from replay job {ReportingJob}; the replay is run by job {TrackedJob}")]
     static partial void IgnoredReportFromReplacedReplayJob(ILogger logger, string report, JobId reportingJob, JobId trackedJob);
+
+    [LoggerMessage(LogLevel.Information, "Observer ignored a repeated completion from replay job {ReportingJob}; the replay it ran has already ended")]
+    static partial void IgnoredRepeatedReplayCompletion(ILogger logger, JobId reportingJob);
 
     [LoggerMessage(LogLevel.Information, "Observer ignored a partition replay completion for {Partition} from job {ReportingJob}; the partition replay is run by job {TrackedJob}")]
     static partial void IgnoredPartitionReplayCompletion(ILogger logger, Key partition, JobId reportingJob, JobId trackedJob);
@@ -155,6 +187,51 @@ public partial class Observer
 
         IgnoredReportFromReplacedReplayJob(logger, report, jobId, trackedJob);
         return true;
+    }
+
+    /// <summary>
+    /// Checks whether a report from a job has already ended the replay it ran.
+    /// </summary>
+    /// <param name="jobId">The job that reports, when it is known.</param>
+    /// <returns>True if it has, false if not.</returns>
+    /// <remarks>
+    /// Only this activation remembers it, so a report repeated after the observer was activated again is applied once more.
+    /// </remarks>
+    async Task<bool> HasCompletedReplayJob(JobId jobId) =>
+        jobId != JobId.NotSet && (await GetStates()).OfType<Replay>().First().CompletedJobId == jobId;
+
+    /// <summary>
+    /// Routes the observer when the end of its replay is reported again, unless it already observes.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The report can come again because routing after the first one failed, at any point, so every other state is routed.
+    /// Routing an observer that observes would take its working queue subscription down. It stores its state again, as that may be
+    /// what failed, and looks for the events it knows it may have missed, with the subscription in place.
+    /// </remarks>
+    async Task RouteAfterRepeatedReport()
+    {
+        if (IsRetired || _removed || IsQuarantined) return;
+
+        using var scope = logger.BeginObserverScope(_observerId, _observerKey);
+        if (await GetCurrentState() is Observing { HasEntered: true } observing)
+        {
+            await WriteStateAsync();
+
+            // Left while the state was written: whatever took over routes the observer itself.
+            if (!observing.HasEntered) return;
+
+            if (observing.MissedEventsCheckOwed)
+            {
+                // What cannot be checked now stays owed, and the watchdog repeats it.
+                await CheckOwedMissedEvents();
+                return;
+            }
+
+            if (!observing.RoutesAgain) return;
+        }
+
+        await TransitionTo<Routing>();
     }
 
     /// <summary>
@@ -184,7 +261,42 @@ public partial class Observer
         return !(IsRetired || _removed || !Definition.IsReplayable);
     }
 
-    async Task CompleteReplay(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt)
+    async Task<IObserverJobRequest?> GetReplayRequest(JobId jobId)
+    {
+        if (jobId == JobId.NotSet) return null;
+        var jobs = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs;
+        var result = await jobs.GetJob(jobId);
+        return result.TryGetResult(out var job) && job.Request is IObserverJobRequest request && request.ObserverKey == _observerKey
+            ? request
+            : null;
+    }
+
+    async Task<bool> ReplayReadFailedEvent(IEventSequenceStorage eventSequenceStorage, Key partition, EventSequenceNumber failedAt, HashSet<EventTypeId> eventTypeIds, bool replayedWildcard, bool checkFilters = false)
+    {
+        // A later event in this partition or in another partition does not prove the failed event was read.
+        AppendedEvent failedEvent;
+        try
+        {
+            failedEvent = await eventSequenceStorage.GetEventAt(failedAt);
+        }
+        catch (Exception exception)
+        {
+            logger.FailedLookingUpReplayFailure(exception, partition, failedAt);
+            return false;
+        }
+
+        if (failedEvent is null || failedEvent.Context.SequenceNumber != failedAt ||
+            failedEvent.Context.EventSourceId != partition.ToString() ||
+            (!replayedWildcard && !eventTypeIds.Contains(failedEvent.Context.EventType.Id)))
+        {
+            return false;
+        }
+
+        return !checkFilters || ObserverEventPreparation.Prepare(
+            EventObservationState.Replay, [failedEvent], eventTypeIds.Where(type => type != GlobalEventTypes.Redaction).ToHashSet(), _subscription.Filters).Length != 0;
+    }
+
+    async Task CompleteReplay(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, bool replayedWildcard, JobId jobId)
     {
         if (IsRetired || _removed) return;
         try
@@ -200,40 +312,39 @@ public partial class Observer
         Skips.Reset();
 
         var eventTypeIds = replayedEventTypes.Select(_ => _.Id).ToHashSet();
-        if (eventTypeIds.Count > 0 && replayedPartitions.Count > 0)
+        if ((replayedWildcard || eventTypeIds.Count > 0) && replayedPartitions.Count > 0)
         {
             var eventSequenceStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).GetEventSequence(_observerKey.EventSequenceId);
+            var coversEveryEventType = ReaderScope.IsWildcard ? replayedWildcard : Definition.EventTypes.All(_ => eventTypeIds.Contains(_.Id));
             foreach (var failedPartition in Failures.Partitions.ToArray())
             {
+                if (failedPartition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedPartition))
+                {
+                    Func<EventSequenceNumber, Task<bool>>? confirmsCoverage = RefusedRetryAttempt(failedPartition) is { } refused
+                        ? replayWatermark => refused.SequenceNumber.IsActualValue && refused.SequenceNumber <= replayWatermark
+                            ? ReplayReadFailedEvent(eventSequenceStorage, failedPartition.Partition, refused.SequenceNumber, eventTypeIds, replayedWildcard, checkFilters: true)
+                            : Task.FromResult(false)
+                        : null;
+                    await ResolveFailureCoveredByFullReplay(failedPartition, replayedPartitions, coversEveryEventType, replayStartedAt, confirmsCoverage);
+                    continue;
+                }
+
                 if (!replayedPartitions.TryGetValue(failedPartition.Partition, out var handledTo) ||
                     !handledTo.IsActualValue || failedPartition.LastAttempt.SequenceNumber > handledTo ||
-                    failedPartition.LastAttempt.Occurred > replayStartedAt)
+                    failedPartition.LastAttempt.Occurred > replayStartedAt ||
+                    !ReplayCanClearRetryStart(failedPartition, handledTo, eventTypeIds, replayedWildcard))
                 {
                     continue;
                 }
 
-                // The failure record stores a sequence number, not an event type. Check the stored event itself:
-                // a newer event in this partition (or in another partition) does not prove the failed type was read.
-                AppendedEvent failedEvent;
-                try
-                {
-                    failedEvent = await eventSequenceStorage.GetEventAt(failedPartition.LastAttempt.SequenceNumber);
-                }
-                catch (Exception exception)
-                {
-                    logger.FailedLookingUpReplayFailure(exception, failedPartition.Partition, failedPartition.LastAttempt.SequenceNumber);
-                    continue;
-                }
-
-                if (failedEvent.Context.SequenceNumber == failedPartition.LastAttempt.SequenceNumber &&
-                    failedEvent.Context.EventSourceId == failedPartition.Partition.ToString() &&
-                    eventTypeIds.Contains(failedEvent.Context.EventType.Id))
+                if (await ReplayReadFailedEvent(eventSequenceStorage, failedPartition.Partition, failedPartition.LastAttempt.SequenceNumber, eventTypeIds, replayedWildcard))
                 {
                     await ResolveFailedPartition(failedPartition.Partition);
                 }
             }
         }
 
+        ResetWaitingReplayStartBackoff();
         State = State with
         {
             IsReplaying = false,
@@ -241,12 +352,24 @@ public partial class Observer
             NextEventSequenceNumber = lastHandledEventSequenceNumber == EventSequenceNumber.Unavailable ? EventSequenceNumber.First : lastHandledEventSequenceNumber.Next()
         };
         State.CatchingUpPartitions.Clear();
+        _ownerlessCatchUps.Clear();
         ResetRegisteredCatchUp();
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
         _partitionReplayJobs.Clear();
+        _countsRemovedForReplay.Clear();
+        _ownerlessReplays.Clear();
+        _unconfirmedReplayStarts.Clear();
+        _reportedUnreadableDefinitions.Clear();
+        _reportedReplayRepairFailures.Clear();
+        _failuresCountedForReplays.Clear();
+        ForgetFullReplayRetryStarts();
+        _retryStartsCoveredByReplay.Clear();
         _partitionHoldsVersion++;
         await WriteStateAsync();
+
+        // Not before the write: a report that was not stored must be applied when it comes again.
+        (await GetStates()).OfType<Replay>().First().CompletedJobId = jobId;
         await ReplayInRehearsalsAndBranches();
         if (!IsQuarantined)
         {
@@ -259,8 +382,11 @@ public partial class Observer
     /// </summary>
     /// <param name="partition">The partition that was replayed.</param>
     /// <param name="lastHandledEventSequenceNumber">The last event the replay handled, or <see cref="EventSequenceNumber.Unavailable"/>.</param>
-    /// <param name="replayedEventTypes">The event types the replay proves it handled; non-empty only proves a complete all-type replay. Stopped or selected-type replays that read nothing report HeldBackFrom - 1 as the scanned position when known. When no read or held-back boundary is known (legacy jobs or HeldBackFrom at <see cref="EventSequenceNumber.First"/>), catch-up falls back to the partition's start.</param>
+    /// <param name="replayedEventTypes">The explicit event types reported by a complete all-type replay. A wildcard replay can report none.</param>
     /// <param name="lastScannedEventSequenceNumber">The last event the replay read, handled or excluded by the observer's filters.</param>
+    /// <param name="jobId">The job that ran the replay, when it is known.</param>
+    /// <param name="replayedWildcard">Whether the completed job read with wildcard scope.</param>
+    /// <param name="start">Where the job started reading, when this activation started it.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// Live delivery holds back a partition while it is replaying, so the replay marker must come down however the
@@ -268,9 +394,16 @@ public partial class Observer
     /// Events held back while it replayed are handed to catch-up from the furthest event the replay read.
     /// If no read or held-back boundary is known (including legacy jobs), catch-up falls back to the partition's start.
     /// </remarks>
-    async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber)
+    async Task CompletePartitionReplay(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventType[] replayedEventTypes, EventSequenceNumber lastScannedEventSequenceNumber, JobId? jobId = null, bool replayedWildcard = false, PartitionReadStart? start = null)
     {
         if (IsRetired || _removed) return;
+        var subscription = _subscription;
+        var run = _partitionProgressRun;
+        var invalidations = _partitionProgressInvalidations;
+
+        // An older server reports without a job id, so this replay's own job can still be tracked here. It is not a newer replay.
+        var completedJob = _partitionReplayJobs.GetValueOrDefault(partition);
+        _countsRemovedForReplay.Remove(partition);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         var replayReach = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         Skips.Completing(partition, replayReach);
@@ -285,8 +418,30 @@ public partial class Observer
             _partitionHoldsVersion++;
         }
 
-        if (replayedEventTypes.Length > 0 && lastHandledEventSequenceNumber.IsActualValue &&
-            Failures.TryGet(partition, out var failure) && failure.LastAttempt.SequenceNumber <= lastHandledEventSequenceNumber)
+        if (Failures.TryGet(partition, out var failedWithoutPosition) &&
+            (failedWithoutPosition.LastAttempt.SequenceNumber.IsUnavailable || HasLostItsCatchUp(failedWithoutPosition)))
+        {
+            var lastAttempt = failedWithoutPosition.LastAttempt;
+            if (HasLostItsCatchUp(failedWithoutPosition) && Definition.Type is ObserverType.Projection or ObserverType.Reducer)
+            {
+                // Unless the replay replaced the read model, the failure is the only sign that it can be wrong.
+                // Replaying one partition of a projection never does.
+                if (Definition.Type == ObserverType.Projection ||
+                    !await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred, mustReplaceReadModel: true) ||
+                    !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
+                {
+                    logger.PartitionNeedsReplayOfTheWholeObserver(partition);
+                }
+            }
+            else if (!await ReplayedEverythingSinceFailureWithoutPosition(partition, jobId, lastAttempt.Occurred) ||
+                !await ResolveFailedPartition(partition, replayedFailure: (failedWithoutPosition, lastAttempt)))
+            {
+                logger.PartitionNeedsAnotherFullReplay(partition);
+            }
+        }
+        else if (replayedEventTypes.Length > 0 && lastHandledEventSequenceNumber.IsActualValue &&
+            Failures.TryGet(partition, out var failure) && failure.LastAttempt.SequenceNumber <= lastHandledEventSequenceNumber &&
+            ReplayCanClearRetryStart(failure, lastHandledEventSequenceNumber, replayedEventTypes.Select(type => type.Id).ToHashSet(), replayedWildcard))
         {
             var eventSequenceStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).GetEventSequence(_observerKey.EventSequenceId);
             AppendedEvent? failedEvent = null;
@@ -300,19 +455,33 @@ public partial class Observer
             }
 
             if (failedEvent is not null && failedEvent.Context.SequenceNumber == failure.LastAttempt.SequenceNumber &&
-                failedEvent.Context.EventSourceId == partition.ToString() && replayedEventTypes.Any(_ => _.Id == failedEvent.Context.EventType.Id))
+                failedEvent.Context.EventSourceId == partition.ToString() && (replayedWildcard || replayedEventTypes.Any(_ => _.Id == failedEvent.Context.EventType.Id)))
             {
                 await ResolveFailedPartition(partition);
             }
         }
 
-        HandleNewLastHandledEventForPartition(partition, lastHandledEventSequenceNumber);
+        if (IsRetired || _removed) return;
+        var sameRun = IsPartitionProgressRun(subscription, run) && invalidations == _partitionProgressInvalidations;
+        var allTypesReplayed = ReaderScope.IsWildcard
+            ? replayedWildcard
+            : Definition.EventTypes.All(observed => replayedEventTypes.Any(replayed => replayed == observed));
+        RecordPartitionResult(partition, lastHandledEventSequenceNumber, sameRun && allTypesReplayed ? start : null);
+
+        // A hold that was there before this read may skip this partition's events, so only one taken during the read owns the follow-up.
+        var heldBeforeReading = IsHeldByCatchUp(partition);
+        if (sameRun) await AdvanceThroughPartitionResults(partition, lastHandledEventSequenceNumber);
+        if (IsRetired || _removed) return;
         await WriteStateAsync();
+        if (IsRetired || _removed || (_partitionReplayJobs.TryGetValue(partition, out var currentJob) && currentJob != completedJob)) return;
 
         // Defer catch-up to the follow-up, but give it this partition's first undelivered position.
         // The shared cursor can be ahead of it; a selected-type replay cannot vouch for that gap.
         var heldBackFrom = replayReach.IsActualValue ? replayReach.Next() : EventSequenceNumber.First;
-        if (hasFollowUp && await StartPendingPartitionReplay(partition, heldBackFrom)) return;
+        if (await StartPendingPartitionReplay(partition, heldBackFrom)) return;
+
+        // Catch-up cannot drain a replay queue whose replay hold this completion kept in place.
+        if (!heldBeforeReading && IsHeldByCatchUp(partition)) return;
 
         // Empty partial replays report the position before held-back delivery when known; otherwise preserve the legacy fallback.
         await StartCatchupJobIfNeeded(partition, replayReach, fromStartWhenNothingRead: true);
@@ -324,9 +493,18 @@ public partial class Observer
         await using var admission = await AdmitRehearsalObserverStart();
         ThrowIfSealed();
         await ThrowIfKeyDoesNotOwnDefinition();
+
+        // Asked before looking at the state, so nothing changes between that look and the mark on the partition.
+        var replaysEveryEventType = retainOtherCounts && await NeedsEveryEventType(sequenceNumber);
         if (IsRetired || !Definition.IsReplayable)
         {
             return;
+        }
+
+        if (replaysEveryEventType)
+        {
+            eventTypes = Definition.EventTypes;
+            retainOtherCounts = false;
         }
 
         if (State.RunningState == ObserverRunningState.Replaying)
@@ -345,11 +523,22 @@ public partial class Observer
         await StartPartitionReplay(partition, request);
     }
 
-    async Task StartPartitionReplay(Key partition, PendingPartitionReplay request, EventSequenceNumber? heldBackFromPreviousReplay = null)
+    /// <summary>
+    /// Checks whether a replay of some event types has to read all of them, because the read model is rebuilt from its first event.
+    /// </summary>
+    /// <param name="sequenceNumber">The last event to replay.</param>
+    /// <returns>True if it has to, false if not.</returns>
+    async Task<bool> NeedsEveryEventType(EventSequenceNumber sequenceNumber) =>
+        Definition.Type == ObserverType.Reducer &&
+        sequenceNumber == EventSequenceNumber.Max &&
+        (await PartitionRebuildEligibility.For(_observerKey, storage, clusterReleases)).IsEligible;
+
+    async Task StartPartitionReplay(Key partition, PendingPartitionReplay request, EventSequenceNumber? heldBackFromPreviousReplay = null, Action? onHoldGranted = null)
     {
         var (sequenceNumber, eventTypesToReplay, retainOtherCounts) = request;
         await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
+        ForgetPartitionProgress(partition);
         logger.AttemptReplayPartition(partition, sequenceNumber);
 
         var eventTypeIdsToReplay = eventTypesToReplay.Select(_ => _.Id).ToHashSet();
@@ -361,6 +550,8 @@ public partial class Observer
         State = WithSubtractedPartitionHandledEventCounts(State, replayedPartitionCounts);
         RecordedHandlingState();
         await handledCountsStorage.RemoveFor(_observerId, partition);
+        TakePendingCountsForReplay(partition, retainOtherCounts ? eventTypeIdsToReplay : null, replayedPartitionCounts);
+        _countsRemovedForReplay[partition] = replayedPartitionCounts;
         var retainedPartitionCounts = retainOtherCounts
             ? partitionCounts.Where(_ => !eventTypeIdsToReplay.Contains(_.Key)).ToDictionary()
             : new Dictionary<EventTypeId, EventCount>();
@@ -377,32 +568,48 @@ public partial class Observer
         Skips.JobStarted(partition);
         RecordedHandlingState();
         using var start = BeginPartitionJobStart(isReplay: true);
+        _ownerlessReplays.Remove(partition);
+        _unconfirmedReplayStarts.Remove(partition);
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
+        onHoldGranted?.Invoke();
+        ForgetPartitionReplayRetryStarts(partition);
+
+        // An earlier replay may have ended without reporting. Its id must not make this replay's completion look replaced
+        // when the answer to this start is lost.
+        _partitionReplayJobs.Remove(partition);
+        var coveredStarts = !retainOtherCounts && Failures.TryGet(partition, out var failure)
+            ? new Dictionary<Key, Guid?> { [partition] = failure.RetryStart?.Token }
+            : null;
+        var readStart = !retainOtherCounts ? ReadStart(EventSequenceNumber.First, ReaderScope) : null;
+        Result<JobId, StartJobError>? result;
         try
         {
-            var result = await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(new(_observerKey, Definition.Type, partition, EventSequenceNumber.First, sequenceNumber, eventTypesToReplay)
+            result = await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(new(_observerKey, Definition.Type, partition, EventSequenceNumber.First, sequenceNumber, eventTypesToReplay)
             {
                 ReplaysAllEventTypes = !retainOtherCounts,
                 ReaderScope = ReaderScope,
                 HeldBackFrom = heldBackFrom,
                 OwnershipEpoch = epochs[partition]
             });
-            if (result?.TryGetResult(out var jobId) is true)
-            {
-                _partitionReplayJobs[partition] = jobId;
-            }
-            else
-            {
-                _partitionReplayJobs.Remove(partition);
-            }
         }
         catch
         {
-            // No job owns the marker, so nothing would ever release it. The sink is untouched: hand the partition
-            // back to catch-up from the captured bound, as a refused replay does, and report the failure.
-            await ReleaseRefusedPartitionReplay(partition, heldBackFrom, epochs[partition]);
+            // Without an answer, the job may still be stored later. Keep checking until it is found.
+            await SettleReplayWithLostStartAnswer(partition, epochs[partition]);
             throw;
         }
+
+        if (result?.TryGetResult(out var jobId) is true)
+        {
+            _partitionReplayJobs[partition] = jobId;
+            if (readStart is not null && IsCurrentReadStart(readStart) && State.ReplayingPartitions.Contains(partition))
+            {
+                RememberPartitionReadStart(partition, readStart with { Replay = jobId });
+            }
+            if (coveredStarts is not null) _retryStartsCoveredByReplay[jobId] = coveredStarts;
+        }
+
+        await SettleReplayThatDidNotStart(partition, heldBackFrom, epochs[partition], result);
     }
 
     void QueuePartitionReplay(Key partition, PendingPartitionReplay request)
@@ -422,17 +629,22 @@ public partial class Observer
 
     void ReleaseCatchUpHold(Key partition)
     {
-        if (State.CatchingUpPartitions.Remove(partition)) _partitionHoldsVersion++;
+        _ownerlessCatchUps.Remove(partition);
+        if (!State.CatchingUpPartitions.Remove(partition)) return;
+        _partitionHoldsVersion++;
+        QueueRecoveriesReleasedByCatchUp();
     }
 
     async Task DrainCatchUpPartitionReplays()
     {
         foreach (var partition in _pendingPartitionReplays.Keys.ToArray())
         {
-            var heldBackFrom = _heldBackDeliveries.TryGetValue(partition, out var heldBack) ? heldBack.First : State.NextEventSequenceNumber;
-            await DrainCatchUpPartitionReplay(partition, heldBackFrom);
+            await DrainCatchUpPartitionReplay(partition);
         }
     }
+
+    Task<bool> DrainCatchUpPartitionReplay(Key partition) =>
+        DrainCatchUpPartitionReplay(partition, _heldBackDeliveries.TryGetValue(partition, out var heldBack) ? heldBack.First : State.NextEventSequenceNumber);
 
     async Task<bool> DrainCatchUpPartitionReplay(Key partition, EventSequenceNumber heldBackFrom)
     {
@@ -445,14 +657,15 @@ public partial class Observer
         // Transfer the hold before any await in replay preparation can let live delivery through.
         State.ReplayingPartitions.Add(partition);
         _partitionHoldsVersion++;
+        var holdGranted = false;
         try
         {
-            return await StartPendingPartitionReplay(partition, heldBackFrom);
+            return await StartPendingPartitionReplay(partition, heldBackFrom, () => holdGranted = true);
         }
         catch
         {
-            // Failures after acquiring the claim are settled by StartPartitionReplay.
-            if (_shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay)
+            // Once granted, StartPartitionReplay settles the hold, including when no epoch could be stamped.
+            if (!holdGranted && _shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay)
             {
                 State.ReplayingPartitions.Remove(partition);
                 _partitionHoldsVersion++;
@@ -462,7 +675,7 @@ public partial class Observer
         }
     }
 
-    async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom)
+    async Task<bool> StartPendingPartitionReplay(Key partition, EventSequenceNumber heldBackFrom, Action? onHoldGranted = null)
     {
         if (State.RunningState == ObserverRunningState.Replaying || !_pendingPartitionReplays.TryGetValue(partition, out var pending)) return false;
 
@@ -473,7 +686,7 @@ public partial class Observer
             _pendingPartitionReplays.Remove(partition);
         }
 
-        await StartPartitionReplay(partition, next, heldBackFrom);
+        await StartPartitionReplay(partition, next, heldBackFrom, onHoldGranted);
         return true;
     }
 

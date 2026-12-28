@@ -23,8 +23,6 @@ A **surface** is one screen, endpoint, command, query, workflow, module or rule 
 
 Name the **failure class** by its violated property. Give it an **owning gate**: one check that finds every member that violates the property, including members added later. Prove the check catches a violation, then fix it. Never make a red check pass by weakening, skipping or deleting it; preserve the guarantee it protects.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
-
 This skill uses no application SDK and has no language-specific references. Use the repository's existing test or analysis tools. Names in examples are illustrative.
 
 ## When to use it
@@ -70,7 +68,7 @@ Every executable gate:
 - Reports how many subjects it checked and fails when that count is zero or below the expected floor.
 - Names the class and the offending member in its failure message.
 - Records a reason for every exemption, with a check that fails when the exemption is no longer needed (the `guards-and-fuses` rule, installed with every profile).
-- Runs with the repository's normal gates, never as a separate command someone must remember. Where the managed Cratis quality gate runs locally, an override cannot add a gate, so put the check inside what it already runs (build, specification run, lint) or wire the script into CI (see `cratis-engineering-ci-gates`).
+- Runs with the repository's normal gates, never as a separate command someone must remember. Where the managed Cratis quality gate runs locally, a project override cannot add a gate (only a replacement configuration through `CRATIS_HOOKS_GATES` can), so put the check inside what it already runs (build, specification run, lint) or wire the script into CI (see `cratis-engineering-ci-gates`).
 
 ### Proof options
 

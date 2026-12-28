@@ -24,7 +24,7 @@ const accessTokenHeader = () => ({ Authorization: `Bearer ${session.accessToken}
 - **Served under a path prefix:** set `apiBasePath` for requests and the router's `basename` for routes, to the same prefix. The host's `basePath` configures nothing.
 - `origin`: only for a backend on a different origin.
 - `httpHeadersCallback`: for headers the application owns, such as a bearer token. Called as each request is sent, so new credentials apply to the next request. Keep the function stable (define it outside the component or memoize it). Never return `Accept-Language` from it: Arc sends the UI language itself from the host's `locale` (see [UI language](typescript-localization.md)).
-- **Outside React**, `<Arc>` has written `microservice`, `apiBasePath`, `origin` and the callback to the process-wide `Globals`. An instance constructed with `new` uses the first three. Whether it sends the callback's headers depends on the request:
+- **Outside React**, only an outermost `<Arc>` writes `microservice`, `apiBasePath`, `origin` and the callback to the process-wide `Globals`. A host with a locale store skips this on the server or when the store is request-scoped. Use hooks inside a nested `<Arc>` to get its settings. An instance constructed with `new` uses the first three globals. Whether it sends the callback's headers depends on the request:
     - **A command:** yes, on execution and validation.
     - **A query's snapshot request** (`perform()`, on an observable query too): no.
     - **An observable query's subscription:** yes on polling requests and on the hub's subscribe and unsubscribe calls, as in the table below.

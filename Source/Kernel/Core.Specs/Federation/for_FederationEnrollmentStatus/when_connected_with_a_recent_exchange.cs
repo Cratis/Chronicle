@@ -10,7 +10,7 @@ public class when_connected_with_a_recent_exchange : given.an_enrolled_kernel_wi
     async Task Because()
     {
         _time.Advance(TimeSpan.FromMinutes(5));
-        _dial.RecordDialExchange();
+        _dial.RecordDialExchange(FederationDialDirection.Pull);
         _result = await Read();
     }
 

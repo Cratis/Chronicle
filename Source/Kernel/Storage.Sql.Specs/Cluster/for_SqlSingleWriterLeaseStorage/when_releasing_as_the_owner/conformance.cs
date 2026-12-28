@@ -21,5 +21,5 @@ public abstract class conformance(LeaseHarness harness) : a_lease(harness)
         _result = await Storage.TryAcquire(Claim with { Owner = new("owner-b") }, CancellationToken.None);
     }
 
-    [Fact] void should_admit_the_successor_immediately() => _result.Acquired.ShouldBeTrue();
+    [Fact] public void should_admit_the_successor_immediately() => _result.Acquired.ShouldBeTrue();
 }

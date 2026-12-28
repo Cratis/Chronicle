@@ -19,5 +19,5 @@ public class a_declarative_projection_while_connected : given.projections_for_ex
     [Fact] void should_not_claim_the_full_set() => _registrations.Single().FullSet.ShouldBeFalse();
     [Fact] void should_send_it_for_the_event_store() => _registrations.Single().EventStore.ShouldEqual("test-event-store");
     [Fact] void should_use_the_event_log_for_the_read_model() => ((IKnowProjectionEventSequences)_projections).GetEventSequenceIdForModel(typeof(Inventory)).ShouldEqual(EventSequenceId.Log);
-    [Fact] void should_not_request_an_external_subscription() => _ensureExternalSubscription.DidNotReceive()(Arg.Any<string>());
+    [Fact] void should_not_request_an_external_subscription() => _ensureExternalSubscription.DidNotReceive()(Arg.Any<string>(), Arg.Any<string>());
 }

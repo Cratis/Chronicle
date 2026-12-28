@@ -39,8 +39,6 @@ Prefer thin callers of shared actions and workflows. Private repositories use sh
 Follow the `github-actions` rule for timeouts, concurrency,
 runner routing, pinning and publish gating; this skill explains the levers behind it.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
-
 The CI mechanisms here are not application SDK APIs. Examples use illustrative names.
 
 ## How a run spends time
@@ -170,7 +168,7 @@ Used as a step: `uses: Cratis/Workflows/.github/actions/<name>@<ref>`.
 | `yarn-cache` | The same for the Yarn cache, never `node_modules`: `working-directory`, `path`, `key-prefix`, `mode` |
 | `skip-if-already-ran` | Output `skip` when this workflow already passed for the commit: `events`, `sha`, `token`; also `previous-run-url` |
 | `pr-code-run-gate` | Fails a label or edit run unless the code run of the same head passed: `head-sha`, `workflow-file`, `code-marker`, `timeout-seconds`, `poll-seconds`, `token` |
-| `affected-cli` | Installs an exact Cratis CLI `version` for `cratis affected`; output `path` |
+| `affected-cli` | Installs an exact Cratis CLI `version` for `cratis affected`; needs `sdk-version`; output `path` |
 | `pulumi-guarded` | Runs one Pulumi command and withholds secret-bearing output: `command`, `stack-name`, `work-dir`, `args`, `output-file` |
 
 Both cache actions output `cache-hit`, `matched-key`, `key` and `mode`.

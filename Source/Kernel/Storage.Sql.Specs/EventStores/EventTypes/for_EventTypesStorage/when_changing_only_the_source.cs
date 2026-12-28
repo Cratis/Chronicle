@@ -9,5 +9,5 @@ public class when_changing_only_the_source : when_changing_only_metadata
 {
     protected override Task<bool> RegisterMetadata() => _storage.Register(new(_chain.Id, 1), _chain.Generations.First().Schema, source: EventTypeSource.User);
 
-    [Fact] void should_store_the_source() => _after.Source.ShouldEqual(EventTypeSource.User);
+    [Fact] public void should_store_the_source() => _after.Source.ShouldEqual(EventTypeSource.User);
 }

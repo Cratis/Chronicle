@@ -65,4 +65,14 @@ public class ReplayContextsStorage(EventStoreName eventStore, EventStoreNamespac
             await scope.DbContext.SaveChangesAsync();
         }
     }
+
+    /// <inheritdoc/>
+    public async Task Remove(ReadModelIdentifier readModel, Guid? replayJobId)
+    {
+        var readModelValue = readModel.Value;
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        await scope.DbContext.ReplayContexts
+            .Where(context => context.ReadModelIdentifier == readModelValue && context.ReplayJobId == replayJobId)
+            .ExecuteDeleteAsync();
+    }
 }

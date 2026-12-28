@@ -4,6 +4,7 @@
 extern alias KernelConcepts;
 extern alias KernelCore;
 extern alias KernelGrpc;
+extern alias KernelStorage;
 
 using System.Reflection;
 using Cratis.Arc.Commands;
@@ -11,8 +12,10 @@ using Cratis.Arc.Queries;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using AdminPasswordStatus = KernelCore::Cratis.Chronicle.Security.AdminPasswordStatus;
 using ArcCommandResult = Cratis.Arc.Commands.CommandResult;
 using KernelSecurity = KernelConcepts::Cratis.Chronicle.Concepts.Security;
+using KernelStorageService = KernelStorage::Cratis.Chronicle.Storage.IStorage;
 
 namespace Cratis.Chronicle.Testing.for_KernelArtifactExclusion.given;
 
@@ -57,6 +60,7 @@ public abstract class an_application_host_with_the_kernel : Specification, IDisp
             AddKernel(builder);
         }
 
+        builder.Services.AddSingleton(Substitute.For<KernelStorageService>());
         _application = builder.Build();
 
         var types = _application.Services.GetRequiredService<ITypes>();
@@ -84,6 +88,18 @@ public abstract class an_application_host_with_the_kernel : Specification, IDisp
 
         await using var scope = _application.Services.CreateAsyncScope();
         _kernelCommandResult = await scope.ServiceProvider.GetRequiredService<ICommandPipeline>().Execute(command, scope.ServiceProvider);
+    }
+
+    protected async Task<QueryResult> DispatchAKernelQuery()
+    {
+        await using var scope = _application.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IQueryPipeline>().Perform(
+            $"{typeof(AdminPasswordStatus).FullName}.{nameof(AdminPasswordStatus.GetStatus)}",
+            QueryArguments.Empty,
+            Paging.NotPaged,
+            Sorting.None,
+            scope.ServiceProvider,
+            TestContext.Current.CancellationToken);
     }
 
     static void AddKernel(WebApplicationBuilder builder) =>

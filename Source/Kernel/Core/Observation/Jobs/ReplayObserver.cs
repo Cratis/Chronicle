@@ -9,7 +9,9 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Jobs;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -26,17 +28,24 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <param name="jsonSerializerOptions">The serializer options used for JSON serialization.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="jobGauges">The <see cref="IObserverJobGauges"/> the job reports its progress to.</param>
+/// <param name="clusterReleases">The releases the cluster runs, deciding whether the steps can end at a fixed event.</param>
 public partial class ReplayObserver(
     IObserverServiceClient replayStateServiceClient,
     IStorage storage,
     JsonSerializerOptions jsonSerializerOptions,
     ILogger<ReplayObserver> logger,
-    IObserverJobGauges? jobGauges = null) : Job<ReplayObserverRequest, JobStateWithLastHandledEvent>, IReplayObserver
+    IObserverJobGauges? jobGauges = null,
+    IClusterReleases? clusterReleases = null) : Job<ReplayObserverRequest, JobStateWithLastHandledEvent>, IReplayObserver
 {
     /// <summary>
     /// The number of times the observer is notified that the replay concluded before it is left to the observer's watchdog.
     /// </summary>
     internal const int MaximumNotificationAttempts = 5;
+
+    /// <summary>
+    /// The number of times a cancelled replay is ended on every silo before the observer is left replaying for its watchdog.
+    /// </summary>
+    internal const int MaximumTeardownAttempts = 5;
 
     /// <summary>
     /// The number of partition steps a replay keeps active at once.
@@ -62,7 +71,8 @@ public partial class ReplayObserver(
     internal Task CompletionNotification { get; private set; } = Task.CompletedTask;
 
     /// <summary>
-    /// Gets or sets how long to wait before notifying the observer again after it did not take the notification.
+    /// Gets or sets how long to wait before notifying the observer again after it did not take the notification, or
+    /// before ending a cancelled replay again after a silo could not end it.
     /// </summary>
     internal TimeSpan NotificationRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
 
@@ -151,13 +161,24 @@ public partial class ReplayObserver(
         }
 
         var eventStoreStorage = storage.GetEventStore(JobKey.Scope);
-        var observerKeyIndexes = eventStoreStorage.GetNamespace(JobKey.Namespace).ObserverKeyIndexes;
+        var namespaceStorage = eventStoreStorage.GetNamespace(JobKey.Namespace);
+        var observerKeyIndexes = namespaceStorage.ObserverKeyIndexes;
 
         // Legacy key enumeration used the stored definition at preparation time, not the request's types.
         var readerScope = request.ReaderScope ?? ObserverReaderScope.For(
             false,
             (await eventStoreStorage.Observers.Get(request.ObserverKey.ObserverId)).EventTypes);
         var index = await observerKeyIndexes.GetFor(request.ObserverKey, readerScope);
+
+        // The steps finish at different times, and the furthest event any of them handled moves the observer. They all end at the same
+        // event, read before the event sources are listed, and the catch-up that follows the replay handles what was appended later (#7340).
+        // A silo of an earlier release would take that end for a limit of the retry, so while there is one the steps have no end.
+        var end = EventSequenceNumber.Max;
+        if (WholeReplayEndFloor.IsReached(clusterReleases))
+        {
+            end = await namespaceStorage.GetEventSequence(request.ObserverKey.EventSequenceId).GetTailSequenceNumber();
+            if (!end.IsActualValue) return [];
+        }
 
         var keys = index.GetKeys(EventSequenceNumber.First);
         var steps = new List<JobStepDetails>();
@@ -171,7 +192,7 @@ public partial class ReplayObserver(
                     request.ObserverType,
                     key,
                     EventSequenceNumber.First,
-                    EventSequenceNumber.Max,
+                    end,
                     EventObservationState.Replay,
                     request.EventTypes)
                 {
@@ -197,7 +218,7 @@ public partial class ReplayObserver(
         await EnsureNotReplaced();
         await EnsureReplaySupported();
         await DeleteAllOtherJobsForObserver();
-        await replayStateServiceClient.BeginReplayFor(State.ObserverDetails);
+        await replayStateServiceClient.BeginReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
@@ -218,6 +239,19 @@ public partial class ReplayObserver(
         }
 
         await EnsureReplaySupported();
+        try
+        {
+            if (!await CheckRecovery())
+            {
+                return false;
+            }
+        }
+        catch (Exception exception) when (exception is GenerationInitializationReplayNotSupported or ReplayResumeHeld)
+        {
+            WarnReplayHeld(exception);
+            return false;
+        }
+
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
         if (!await observer.IsSubscribed())
         {
@@ -248,9 +282,24 @@ public partial class ReplayObserver(
     /// </para>
     /// </remarks>
     /// <exception cref="ObserverDidNotEnterReplay">The observer did not enter replay with this job.</exception>
+    /// <exception cref="ReplayResumeHeld">The replay is held because its context cannot be verified.</exception>
+    /// <exception cref="InterruptedReplayMustStartAgain">The replay was failed so it can start again with a new job.</exception>
     protected override async Task OnBeforeResumingJobSteps()
     {
         await EnsureReplaySupported();
+        try
+        {
+            if (!await CheckRecovery())
+            {
+                throw new InterruptedReplayMustStartAgain(JobId);
+            }
+        }
+        catch (Exception exception) when (exception is GenerationInitializationReplayNotSupported or ReplayResumeHeld)
+        {
+            WarnReplayHeld(exception);
+            throw;
+        }
+
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
         var observerState = await observer.GetState();
         if (observerState.RunningState != ObserverRunningState.Replaying)
@@ -262,7 +311,17 @@ public partial class ReplayObserver(
             }
         }
 
-        await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails);
+        try
+        {
+            await replayStateServiceClient.ResumeReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
+        }
+        catch (Exception exception) when (ObserverService.RebuildsReadModel(State.ObserverDetails) && exception is not OperationCanceledException)
+        {
+            WarnReplayHeld(exception);
+            throw;
+        }
+
+        _lastHeldWarning = null;
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
@@ -277,7 +336,7 @@ public partial class ReplayObserver(
     /// <inheritdoc/>
     protected override async Task OnStepCompletedOrStopped(JobStepId jobStepId, JobStepResult result)
     {
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value));
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), replayJobId: JobId);
         State.HandleResult(result, jsonSerializerOptions);
         var handled = result.TryGetError(out _) ? null : HandleEventsStepResults.ReadProgress(result, jsonSerializerOptions);
         if (handled?.LastHandledEventSequenceNumber.IsActualValue == true)
@@ -343,29 +402,21 @@ public partial class ReplayObserver(
             return;
         }
 
+        if (State.Status == JobStatus.Removing)
+        {
+            // Removal was accepted and persisted before the steps stopped, so nothing is promoted even if every step succeeded.
+            await CancelReplay();
+            return;
+        }
+
         JobFailures.Completed(ServiceProvider, "replay", State.Progress);
         _gauge.Release();
         await EnsureReplaySupported();
         using var scope = logger.BeginJobScope(JobId, JobKey);
-        var finalized = true;
-        var release = !AllStepsCompletedSuccessfully && ReleasesAbandonedReplayAtRetainedCursor;
-        try
-        {
-            finalized = await FinalizeOrAbandon(promote: AllStepsCompletedSuccessfully);
-        }
-        catch (ReplayAbandoned exception)
-        {
-            logger.ReplayAbandonedAfterFailedFlush(exception);
-            finalized = false;
-            release = true;
-        }
-        catch (Exception exception) when (exception is not ReplayNotSupported)
-        {
-            // A refusal is not a failed finalization: it propagates, its notification already scheduled, so nothing
-            // reports the replay as completed and the observer does not advance past work that was never promoted.
-            logger.ReplayFinalizationFailed(exception);
-            finalized = false;
-        }
+
+        // A refusal propagates from here, its notification already scheduled, so nothing reports the replay as completed
+        // and the observer does not advance past work that was never promoted.
+        var ending = await EndCompletedReplay(promote: AllStepsCompletedSuccessfully);
 
         if (!AllStepsCompletedSuccessfully)
         {
@@ -379,9 +430,29 @@ public partial class ReplayObserver(
             }
         }
 
+        if (ending == ReplayEnding.Replaced)
+        {
+            // A newer replay owns the observer already.
+            return;
+        }
+
+        if (ending == ReplayEnding.NothingReplayed)
+        {
+            // Not awaited, for the same reason as the completion notification below.
+            CompletionNotification = ReleaseWithNothingReplayed(Request);
+            return;
+        }
+
+        if (_hold is not null)
+        {
+            // Fails the job, which is never resumed. The observer stays in replay without a job, which its watchdog answers with
+            // a new replay. The job is kept, so an operator can see it and the watchdog can space out the replays that follow.
+            throw _hold;
+        }
+
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
 
-        var canResolve = finalized && AllStepsCompletedSuccessfully && State.HandledAllEvents && State.LastHandledEventSequenceNumber.IsActualValue;
+        var canResolve = ending == ReplayEnding.Finalized && AllStepsCompletedSuccessfully && State.HandledAllEvents && State.LastHandledEventSequenceNumber.IsActualValue;
         Dictionary<Key, EventSequenceNumber> coveredPartitions = [];
         EventType[] eventTypes = [];
         if (canResolve)
@@ -409,7 +480,7 @@ public partial class ReplayObserver(
 
         // Do not await from job.Start's turn: Replay() on the observer may still be waiting on us.
         // The notification is kept and retried rather than dropped, so a failed one is not silently lost.
-        CompletionNotification = release
+        CompletionNotification = ending == ReplayEnding.Abandoned
             ? NotifyObserverOfRefusal(observer, Request)
             : NotifyObserverOfCompletion(observer, canResolve, coveredPartitions, eventTypes, State.LastHandledEventSequenceNumber);
     }
@@ -423,22 +494,141 @@ public partial class ReplayObserver(
     /// <remarks>
     /// If any step failed or stopped, what the replay rebuilt is partial or missing, and promoting it would replace
     /// complete data with it. The replay is abandoned instead and the read model keeps the state it had before the
-    /// replay started. A reactor's replay rebuilds nothing and is always ended as before.
+    /// replay started. A reactor's replay rebuilds nothing and is always ended as before, also when the replay is cancelled.
     /// </remarks>
     /// <param name="promote">Whether every step completed successfully.</param>
     /// <returns>True if the replay was finalized; false if it was abandoned.</returns>
     async Task<bool> FinalizeOrAbandon(bool promote)
     {
         await EnsureReplaySupported();
+        return await EndOrAbandon(promote);
+    }
+
+    async Task<bool> EndOrAbandon(bool promote)
+    {
         if (!promote && Request.ObserverType != ObserverType.Reactor)
         {
             logger.AbandoningReplay(Request.ObserverKey.ObserverId);
-            await replayStateServiceClient.AbandonReplayFor(State.ObserverDetails);
+            await replayStateServiceClient.AbandonReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
             return false;
         }
 
-        await replayStateServiceClient.EndReplayFor(State.ObserverDetails);
+        await replayStateServiceClient.EndReplayFor(State.ObserverDetails with { ReplayJobId = JobId.Value });
         return true;
+    }
+
+    /// <summary>
+    /// Cancels the replay of a removed job: ends it on every silo without promoting it, then releases the observer.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The observer is released only once every silo has ended the replay. Until then nothing releases it, neither
+    /// the cancellation nor a refusal: a silo still in replay would write live events to the abandoned output while the
+    /// observer moves past them.
+    /// </para>
+    /// <para>
+    /// Ownership must be verified before every attempt. Each silo closes only the window owned by this job, and
+    /// context storage deletes only an entry owned by this job, even if a replacement starts after the check.
+    /// </para>
+    /// <para>
+    /// When every attempt fails, or the replay is refused, the observer is deliberately not notified. Releasing it
+    /// would risk live writes into the abandoned output, which loses data. Leaving it replaying without a job only
+    /// risks its watchdog starting the deleted replay again, which is wasteful but safe. The same holds when an earlier
+    /// replay may have put its read model in place: the observer's position from before that replay does not fit it.
+    /// </para>
+    /// </remarks>
+    async Task CancelReplay()
+    {
+        using var scope = logger.BeginJobScope(JobId, JobKey);
+        logger.CancellingReplay(Request.ObserverKey.ObserverId);
+        if (!await EndCancelledReplay())
+        {
+            return;
+        }
+
+        if (ReleasesAbandonedReplayAtRetainedCursor && await HoldForEarlierReplays(null) is { } unconfirmed)
+        {
+            logger.UnconfirmedReplayKeptReplaying(unconfirmed, Request.ObserverKey.ObserverId);
+            return;
+        }
+
+        var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
+
+        // Do not await from job.Start's turn, for the same reason as the completion notification.
+        CompletionNotification = NotifyObserverWithRetry(() => observer.ReplayCancelled(Request, JobId));
+    }
+
+    async Task<bool> EndCancelledReplay()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            if (await ObserverStateForFence() is { } state)
+            {
+                if (!await MayEndCancelledReplay(state))
+                {
+                    return false;
+                }
+
+                try
+                {
+                    // Awaited in the job's own turn, so a removal that is reactivated before its state is cleared ends it again.
+                    await EndOrAbandon(promote: false);
+                    return true;
+                }
+                catch (Exception exception)
+                {
+                    logger.CancelledReplayTeardownFailed(exception, Request.ObserverKey.ObserverId, attempt);
+                }
+            }
+            else
+            {
+                logger.CancelledReplayOwnershipNotVerified(JobId, Request.ObserverKey.ObserverId);
+            }
+
+            if (attempt >= MaximumTeardownAttempts)
+            {
+                logger.CancelledReplayKeptReplaying(Request.ObserverKey.ObserverId);
+                return false;
+            }
+
+            await Task.Delay(NotificationRetryDelay);
+        }
+    }
+
+    /// <summary>
+    /// Checks, without notifying the observer or failing the job, that this job may still end its replay.
+    /// </summary>
+    /// <param name="state">The observer state read for this attempt.</param>
+    /// <returns>True if this job still owns the observer and the replay is not refused.</returns>
+    async Task<bool> MayEndCancelledReplay(ObserverState state)
+    {
+        if (!OwnsCancelledReplay(state))
+        {
+            logger.CancelledReplayOwnershipNotVerified(JobId, Request.ObserverKey.ObserverId);
+            return false;
+        }
+
+        try
+        {
+            await GlobalProjectionReplay.EnsureSupported(storage, Request.ObserverKey, Request.ObserverType);
+            await GenerationInitializationReplay.EnsureContinueAllowed(storage, Request.ObserverKey, Request.ObserverType);
+            return true;
+        }
+        catch (ReplayNotSupported exception)
+        {
+            logger.CancelledReplayRefused(exception, Request.ObserverKey.ObserverId);
+            return false;
+        }
+    }
+
+    bool OwnsCancelledReplay(ObserverState state)
+    {
+        // A waiting request has not chosen a job, even when the job being removed carries its epoch.
+        if (ObserverJobScope.HasRequestedReplayWaiting(state)) return false;
+        if (state.ObserverWideClaim is not { Holder: ClaimHolderKind.ObserverReplay } claim) return false;
+        if (claim.Job is { } job && job != JobId.NotSet && job != JobId) return false;
+
+        return Request.OwnershipEpoch is ulong epoch ? claim.Epoch.Value == epoch : claim.Job == JobId;
     }
 
     Task NotifyObserverOfRefusal(IObserver observer, ReplayObserverRequest request) => NotifyObserverWithRetry(() => observer.ReleaseRefusedReplay(request, JobId));
@@ -483,7 +673,10 @@ public partial class ReplayObserver(
 
         // Another replay job is deleted only when its epoch is strictly older than this job's. A job without an epoch on
         // either side falls back to creation order.
-        var deletable = jobs.Where(job => job.Id != State.Id && !IsKeptBeside(job)).ToList();
+        // The failed replays are kept as well, until they expire: the observer's watchdog counts them to space out the next ones,
+        // and a later replay reads in them whether an earlier read model may be live.
+        var failedReplays = FailedReplays.Of(jobs, observerDetails.Key).Select(job => job.Id).ToHashSet();
+        var deletable = jobs.Where(job => job.Id != State.Id && !failedReplays.Contains(job.Id) && !IsKeptBeside(job)).ToList();
 
         // Ownership may have moved to a newer replay while the jobs were listed. Then nothing here is this job's to delete.
         await EnsureNotReplaced();

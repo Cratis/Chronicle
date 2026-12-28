@@ -11,9 +11,9 @@ One shared policy, English beside each slice, one locale root. Three facts decid
 
 - **English is the only built-in language.** Every other language is an opt-in catalog: files the application owns, or an optional pack such as `@cratis/arc.locale.nb`. Packs are never downloaded; a missing one falls back to English.
 - **The nearest Arc locale decides the language.** Read it from the `<Arc locale>` root (or the request on the server). Never pick it from the browser or a message's wording.
-- **Language and regional format are independent.** The UI language never selects date, number, currency or time zone format; set the format locale separately.
+- **Language and regional format are independently configurable.** The format locale defaults to the UI language, so switching languages can change date and number formatting. Set `formatLocale` explicitly to preserve regional formatting across a language switch.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir). The React frontend is always in `typescript.md`, plus `typescript-switcher.md` and `typescript-tooling.md`. Kotlin, Java and Elixir backends have no released localization: do the frontend steps and expect English server text. Arc for Python has no localization: do the frontend steps and expect English server text.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `go.mod` → go). The React frontend is always in `typescript.md`, plus `typescript-switcher.md` and `typescript-tooling.md`. Kotlin/Java (the Spring Boot `ArcLocalization` bean) and Elixir (the `localization:` application option) negotiate the UI language and serve server catalogs; follow their SDK documentation for the backend side. Arc for Python has no localization: do the frontend steps and expect English server text.
 
 ## Default path
 

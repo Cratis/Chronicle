@@ -880,35 +880,33 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// <param name="lane">The <see cref="AppendedEventsQueueObserverLane"/> of the observer.</param>
     /// <param name="events">The events, in sequence order.</param>
     /// <param name="verifiedSubscription">The subscription that passed live-start verification.</param>
-    /// <returns>Awaitable task.</returns>
-    async Task DeliverToObserver(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, AppendedEventsQueueObserverSubscription verifiedSubscription)
+    /// <returns>The undispatched events not already reported by a spill.</returns>
+    async Task<IReadOnlyList<AppendedEvent>> DeliverToObserver(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, AppendedEventsQueueObserverSubscription verifiedSubscription)
     {
         var runs = SplitIntoPartitionRuns(events);
         var deliversPages = await DeliversPages(lane);
         if (!deliversPages && runs.Count > MaxPartitionRunsPerLiveDispatch && await SpillLaneToCatchup(lane, events, AppendedEventsQueueSpillReasons.FragmentedBacklog))
         {
-            return;
+            return [];
         }
 
         if (_isResetting || lane.IsClosed)
         {
-            return;
+            return events;
         }
 
         if (_liveDeliveryAdmission?.TryEnter() == false)
         {
             // A saturated gate must never block work a permit holder may be awaiting (a reactor waiting on another observer).
-            // The observer's events are not lost: catch-up is admitted on its own path and re-reads from the persisted cursor.
-            await SpillLaneToCatchup(lane, events, AppendedEventsQueueSpillReasons.AdmissionSaturated);
-            return;
+            // A successful spill already reported these events. If the lane was closed concurrently, report them at the caller.
+            return await SpillLaneToCatchup(lane, events, AppendedEventsQueueSpillReasons.AdmissionSaturated) ? [] : events;
         }
 
         try
         {
-            if (await CanDispatchAdmittedDelivery(lane, events, verifiedSubscription))
-            {
-                await DispatchLiveDelivery(lane, runs, deliversPages);
-            }
+            return await CanDispatchAdmittedDelivery(lane, events, verifiedSubscription)
+                ? await DispatchLiveDelivery(lane, runs, deliversPages)
+                : events;
         }
         finally
         {
@@ -923,7 +921,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         return verified && !_isResetting && !lane.IsClosed;
     }
 
-    async Task DispatchLiveDelivery(AppendedEventsQueueObserverLane lane, List<(EventSourceId Partition, AppendedEvent[] Events)> runs, bool deliversPages)
+    async Task<IReadOnlyList<AppendedEvent>> DispatchLiveDelivery(AppendedEventsQueueObserverLane lane, List<(EventSourceId Partition, AppendedEvent[] Events)> runs, bool deliversPages)
     {
         if (deliversPages && runs.Count > 1)
         {
@@ -937,19 +935,20 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
                 LaneFailed(ex);
             }
 
-            return;
+            return [];
         }
 
-        foreach (var (partition, partitionEvents) in runs)
+        for (var index = 0; index < runs.Count; index++)
         {
             // A spill or unsubscribe closes the lane: nothing after a hole may reach the observer.
             if (_isResetting || lane.IsClosed)
             {
-                return;
+                return [.. runs.Skip(index).SelectMany(run => run.Events)];
             }
 
             try
             {
+                var (partition, partitionEvents) = runs[index];
                 await Dispatch(lane.Observer, partition, partitionEvents, CurrentSubscriptionOf(lane));
             }
             catch (Exception ex)
@@ -958,6 +957,8 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
                 LaneFailed(ex);
             }
         }
+
+        return [];
     }
 
     /// <summary>

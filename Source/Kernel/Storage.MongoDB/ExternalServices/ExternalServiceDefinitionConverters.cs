@@ -40,14 +40,26 @@ public static class ExternalServiceDefinitionConverters
         {
             Type = endpoint.Type,
             Http = endpoint.Http?.ToMongoDB(),
-            Database = endpoint.Database?.ToMongoDB()
+            Database = endpoint.Database?.ToMongoDB(),
+            Schema = endpoint.Schema?.ToMongoDB()
         };
 
     static Concepts.ExternalServices.ExternalServiceEndpoint ToKernel(this ExternalServiceEndpoint endpoint) =>
         new(
             endpoint.Type,
             endpoint.Http?.ToKernel(),
-            endpoint.Database?.ToKernel());
+            endpoint.Database?.ToKernel(),
+            endpoint.Schema?.ToKernel());
+
+    static GrpcSchema ToMongoDB(this Concepts.ExternalServices.GrpcSchema schema) =>
+        new()
+        {
+            Source = schema.Source,
+            FileDescriptorSet = schema.FileDescriptorSet
+        };
+
+    static Concepts.ExternalServices.GrpcSchema ToKernel(this GrpcSchema schema) =>
+        new(schema.Source, schema.FileDescriptorSet);
 
     static HttpEndpointConfiguration ToMongoDB(this Concepts.ExternalServices.HttpEndpointConfiguration configuration)
     {

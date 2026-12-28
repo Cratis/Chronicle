@@ -15,15 +15,20 @@ public class Specification<TChronicleFixture>(TChronicleFixture fixture) : XUnit
     public override bool AutoDiscoverArtifacts => false;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The specification's client always talks to the silo in the test process, also when the fixture runs a kernel container,
+    /// so that silo needs the import gate in every mode.
+    /// </remarks>
     public override IReadOnlyDictionary<string, string?>? AdditionalHostConfiguration =>
-        ChronicleFixture is ChronicleConfigurableFixture { Options.Mode: ChronicleRuntimeMode.InProcess } configurable
+        ChronicleFixture is ChronicleConfigurableFixture configurable
             ? new Dictionary<string, string?> { ["Cratis:Chronicle:Imports:CommitGateDirectory"] = configurable.ImportGateDirectory }
             : base.AdditionalHostConfiguration;
 
     /// <inheritdoc/>
     protected override void ConfigureWebHostBuilder(IWebHostBuilder builder)
     {
-        if (ChronicleFixture is ChronicleConfigurableFixture { Options.Mode: ChronicleRuntimeMode.InProcess })
+        // The kernel only honors the import gate in Development.
+        if (ChronicleFixture is ChronicleConfigurableFixture)
         {
             builder.UseEnvironment(Environments.Development);
         }

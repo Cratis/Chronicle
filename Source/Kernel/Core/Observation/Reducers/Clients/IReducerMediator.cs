@@ -125,4 +125,14 @@ public interface IReducerMediator
     /// <param name="replayTarget"><see cref="ReducerReplayObserver"/> delegate the disconnecting stream registered.</param>
     /// <returns>True if the disconnecting stream still owned the events registration, or none was registered; false if a later stream replaced it.</returns>
     bool Disconnected(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, ReducerEventsObserver target, ReducerReplayObserver replayTarget);
+
+    /// <summary>
+    /// Gets whether a client stream of this silo is registered for the reducer.
+    /// </summary>
+    /// <param name="reducerId"><see cref="ReducerId"/> the stream observes.</param>
+    /// <param name="connectionId"><see cref="ConnectionId"/> of the client.</param>
+    /// <param name="eventStore"><see cref="EventStoreName"/> the stream observes.</param>
+    /// <param name="namespace"><see cref="EventStoreNamespaceName"/> the stream observes.</param>
+    /// <returns>True from the moment the stream registered until it disconnected.</returns>
+    bool IsObserving(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 }

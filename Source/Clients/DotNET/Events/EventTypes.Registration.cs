@@ -3,8 +3,6 @@
 
 using System.Collections.Frozen;
 using System.Runtime.ExceptionServices;
-using Cratis.Chronicle.Connections;
-using Cratis.Chronicle.Contracts.Clients;
 using Cratis.Chronicle.Contracts.Commands;
 using Cratis.Chronicle.Contracts.Events;
 using Cratis.Chronicle.Contracts.EventTypes;
@@ -122,11 +120,9 @@ public partial class EventTypes
         _adoptedDiscovery = null;
         _adoptedSchemaCopies = null;
         var store = _eventStore ?? throw new InvalidOperationException("Event types can only be registered when they belong to an event store.");
-        var precise = store.Connection is IKernelCapabilities capabilities &&
-            capabilities.Capabilities.Contains(KernelCapabilities.PreciseEventTypeSchemas);
-        _schemasByEventType = _typesByEventType.ToFrozenDictionary(entry => entry.Key, entry => precise
-            ? _jsonSchemaGenerator.Generate(entry.Value, this)
-            : _jsonSchemaGenerator.GenerateLegacyEventType(entry.Value, this));
+        var support = store.Connection.GetPreciseEventTypeSchemaSupport();
+        _schemasByEventType = _typesByEventType.ToFrozenDictionary(entry => entry.Key, entry => _jsonSchemaGenerator.GenerateEventTypeSchema(entry.Value, this, support));
+        WarnAboutProtectedLegacyProperties(store.Connection, support);
         var registrations = new List<EventTypeRegistrationContract>();
 
         // Group all CLR types by event type ID so that all generations of the same event
@@ -153,14 +149,15 @@ public partial class EventTypes
             // because the underlying dictionary's enumeration order is not generation-ascending and
             // is randomized per process - interleaving let a migrator's placeholder win the race
             // against a lower generation's real schema depending on enumeration order.
-            foreach (var (eventType, _) in orderedGroup)
+            foreach (var (eventType, clrType) in orderedGroup)
             {
                 var schema = _schemasByEventType[eventType];
-                registration.Generations.Add(new EventTypeGenerationDefinition
+                var generation = new EventTypeGenerationDefinition { Generation = eventType.Generation, Schema = schema.ToJson() };
+                if (_jsonSchemaGenerator is JsonSchemaGenerator generator)
                 {
-                    Generation = eventType.Generation,
-                    Schema = schema.ToJson()
-                });
+                    generator.CollectEventPropertyDefaults(clrType, schema, generation, this);
+                }
+                registration.Generations.Add(generation);
             }
 
             // Pass 2: add migration definitions, backfilling an empty placeholder schema only for a

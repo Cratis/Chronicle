@@ -83,7 +83,7 @@ Give every action either an `icon` or a `swatch`. With both, the swatch is shown
 - By default the toolbar positions against its parent element, the element it is rendered directly inside. It never positions against the viewport.
 - It is rendered through a portal into the application's overlay container, not inside the item, so the item does not need `position: relative`.
 - A scrolling or `overflow: hidden` ancestor of the item does not clip it, and canvas zoom does not scale it, as long as the overlay container lies outside those elements. By default that container is the document body.
-- It is hidden while its anchor (the parent element, or the `anchor` element when given) lies wholly outside the visible area: the nearest scrolling or clipping ancestor of the anchor, limited to the viewport.
+- It is hidden while its anchor (the parent element, or the `anchor` element when given) lies wholly outside the visible area. This area is the intersection of the viewport and the boxes of all scrolling or clipping ancestors below the document body.
 - It stacks just below the dialog layer; inside a dialog it stacks above that dialog.
 - `className` adds a class to the toolbar element.
 
@@ -131,7 +131,7 @@ The menu's trigger takes part in the toolbar's arrow-key navigation, after the a
 - The toolbar has the toolbar role, named by `label`. A toggle exposes its pressed state.
 - The actions share one Tab stop. Left and Right arrow keys (swapped in right-to-left layouts), Home and End move between the enabled buttons, including focusable `children`. Up and Down do nothing.
 - A focusable element passed as `children`, such as the plain `button` trigger in the menu example, keeps its own Tab stop, so that toolbar has two.
-- Tab order follows the item: Tab reaches the toolbar at the item's place in the page, although the toolbar is rendered elsewhere in the DOM. Leaving is best-effort: Tab pressed on the toolbar's last enabled button, or Shift+Tab on its first, continues to the next focusable control from the item's place. From any other button, or with no such control, the browser's own Tab order applies, counted from where the toolbar is rendered. Do not rely on a particular control receiving focus after the toolbar.
+- Tab order follows the item: Tab reaches the toolbar at the item's place in the page, although the toolbar is rendered elsewhere in the DOM. Leaving is best-effort. Shift+Tab from the first Tab stop (any focused action) goes to the previous focusable control from the item's place. Tab from the last Tab stop (an action or a tabbable `children` element) goes to the next one. If the toolbar cannot move focus, the browser's own Tab order applies, counted from where the toolbar is rendered. Do not rely on a particular control receiving focus after the toolbar.
 - `pointerdown`, `mousedown`, `click` and `dblclick` on the toolbar do not bubble to the item or the canvas, so pressing an action does not start a pan, a drag, a deselect or a marquee. Other pointer and mouse events, such as `pointerup` and `pointermove`, still bubble.
 - Enter and Space pressed in the toolbar do not reach the host, with or without modifier keys. Left, Right, Home, End and Tab are kept from the host only when they move focus; one that has nowhere to go still bubbles.
 - A key press that a control inside the toolbar has already handled and default-prevented does not reach the host either.

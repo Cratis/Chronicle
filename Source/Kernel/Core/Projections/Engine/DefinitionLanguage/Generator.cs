@@ -25,6 +25,13 @@ public partial class Generator : IGenerator
     /// <inheritdoc/>
     public string Generate(ProjectionDefinition definition, ReadModelDefinition readModelDefinition)
     {
+        // The declaration language has no directive for this setting. A declaration without it would re-parse into a
+        // different projection, so refuse rather than drop it.
+        if (definition.FromEvery.UnmatchedJoinFallback)
+        {
+            throw new UnexpressibleProjectionDefinition(definition.Identifier, nameof(FromEveryDefinition.UnmatchedJoinFallback));
+        }
+
         if (definition.Graph is not null)
         {
             return GenerateGraph(definition, readModelDefinition);

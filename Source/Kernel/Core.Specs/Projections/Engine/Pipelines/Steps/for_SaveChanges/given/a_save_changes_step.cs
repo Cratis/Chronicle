@@ -28,7 +28,7 @@ public class a_save_changes_step : Specification
         _sink = new RecordingSink();
         _logger = Substitute.For<ILogger<SaveChanges>>();
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("test-projection"));
         _projection.IsEventSourceKeyed.Returns(true);
         _projection.ReadModel.Returns(CreateReadModelDefinition());

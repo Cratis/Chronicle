@@ -23,8 +23,11 @@ public class when_connecting_to_an_enrolled_endpoint : Specification
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var endpoint = $"https://{host}:{((IPEndPoint)listener.LocalEndpoint).Port}";
+        var listening = (IPEndPoint)listener.LocalEndpoint;
+
+        // Only stops a hang; no outcome depends on how long anything takes.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var endpoint = $"https://{host}:{listening.Port}";
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest("CN=Test federation peer", key, HashAlgorithmName.SHA256);
         var now = DateTimeOffset.UtcNow;
@@ -45,9 +48,10 @@ public class when_connecting_to_an_enrolled_endpoint : Specification
         var context = new CallContext(new CallOptions(cancellationToken: timeout.Token));
 
 #pragma warning disable CA2025 // The finally block awaits this task before the listener is disposed.
-        var contacted = ObserveConnection(listener, timeout.Token);
+        var firstContact = AcceptFirst(listener, timeout.Token);
 #pragma warning restore CA2025
-        bool accepted;
+        using var marker = new TcpClient(AddressFamily.InterNetwork);
+        EndPoint? first;
         try
         {
             // No TLS server is needed: the peer closes the accepted socket and the RPC fails either way.
@@ -55,24 +59,20 @@ public class when_connecting_to_an_enrolled_endpoint : Specification
         }
         finally
         {
-            await timeout.CancelAsync();
-            accepted = await contacted;
+            // The RPC can fail before the listener has accepted its socket. Sockets are accepted in the order they connect, so
+            // the marker is the first contact only when the RPC never opened one.
+            await marker.ConnectAsync(listening, timeout.Token);
+            first = await firstContact;
         }
 
-        accepted.ShouldEqual(allowRestricted);
+        var contacted = !Equals(first, marker.Client.LocalEndPoint);
+        contacted.ShouldEqual(allowRestricted);
     }
 
-    static async Task<bool> ObserveConnection(TcpListener listener, CancellationToken cancellationToken)
+    static async Task<EndPoint?> AcceptFirst(TcpListener listener, CancellationToken cancellationToken)
     {
-        try
-        {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
-            return true;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return false;
-        }
+        using var socket = await listener.AcceptSocketAsync(cancellationToken);
+        return socket.RemoteEndPoint;
     }
 
     sealed class LoopbackPolicy(IOptions<ChronicleOptions> options, IHostEnvironment environment) : FederationEndpointPolicy(options, environment)

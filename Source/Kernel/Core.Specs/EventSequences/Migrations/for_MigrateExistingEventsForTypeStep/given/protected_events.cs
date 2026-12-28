@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Choreography.Jobs;
@@ -50,6 +49,8 @@ public class protected_events : Specification
         : """{"type":"object","properties":{"name":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""";
     protected virtual string SourceContentJson => UsesObjectArray ? """{"contacts":[{"name":"Jane"}]}""" : """{"name":"Jane"}""";
 
+    protected virtual string TargetSchemaJson => """{"type":"object","properties":{"renamed":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""";
+
     protected virtual Encryption CreateEncryption() => new();
 
     async Task Establish()
@@ -62,7 +63,7 @@ public class protected_events : Specification
             NullLogger<JsonSchemaMetadataManager>.Instance);
         _converter = new ExpandoObjectConverter(new TypeFormats());
         _sourceSchema = await JsonSchema.FromJsonAsync(SourceSchemaJson);
-        _targetSchema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"renamed":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}""");
+        _targetSchema = await JsonSchema.FromJsonAsync(TargetSchemaJson);
         EventTypeId typeId = "protected-event";
         var eventTypes = Substitute.For<IEventTypesStorage>();
         eventTypes.GetFor(typeId, 1).Returns(new EventTypeSchema(new EventType(typeId, 1), EventTypeOwner.Server, EventTypeSource.Code, _sourceSchema));
@@ -117,6 +118,7 @@ public class protected_events : Specification
         ns.GetEventSequence(WellKnownEventSequences.EventLog).Returns(_sequence);
         var silo = new TestKitSilo();
         silo.AddService(storage);
+        silo.AddService(Substitute.For<IStorageErrorClassifier>());
         silo.AddService(migrations);
         silo.AddService<IEventHashCalculator>(new EventHashCalculator());
         silo.AddService<IJsonSchemaMetadataManager>(_manager);
@@ -129,8 +131,7 @@ public class protected_events : Specification
         _state = new MigrateExistingEventsForTypeStepState { EventTypeId = typeId };
     }
 
-    protected async Task Perform() => _result = await (Task<Catch<JobStepResult>>)typeof(MigrateExistingEventsForTypeStep)
-        .GetMethod("PerformStep", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_step, [_state, CancellationToken.None]);
+    protected async Task Perform() => _result = await _step.BeginTestRun().Perform(_state);
 
     protected JsonObject Target(ulong number) => _converter.ToJsonObject(_stored[number][2], _targetSchema);
 

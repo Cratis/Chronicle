@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 namespace Cratis.Chronicle.Schemas;
@@ -28,7 +29,28 @@ public partial class JsonSchema
 
     string? ReferenceValue => Node["$ref"]?.GetValue<string>();
 
-    ResolutionContext ResolutionScope => _resolutionContext ?? new(ResourceBase, Node.GetPath(), [ResourceBase], Node);
+    ResolutionContext ResolutionScope => _resolutionContext ?? new(ResourceBase, OriginOf(Node), [ResourceBase], Node);
+
+    /// <summary>
+    /// Gets the location of a node in its tree, with every property name escaped as in a JSON pointer.
+    /// </summary>
+    /// <param name="node">The node to locate.</param>
+    /// <returns>The location, unique within the tree.</returns>
+    /// <remarks>
+    /// <see cref="JsonNode.GetPath"/> does not escape quotes in names on .NET 10, so two declarations can get the same path.
+    /// </remarks>
+    static string OriginOf(JsonNode node)
+    {
+        var segments = new Stack<string>();
+        for (var current = node; current.Parent is { } parent; current = parent)
+        {
+            segments.Push(parent is JsonArray
+                ? current.GetElementIndex().ToString(CultureInfo.InvariantCulture)
+                : current.GetPropertyName().Replace("~", "~0").Replace("/", "~1"));
+        }
+
+        return segments.Count == 0 ? "$" : $"$/{string.Join('/', segments)}";
+    }
 
     static ResolutionContext? ScopeFromParent(JsonSchema? root, JsonObject node) => root?.ChildResolutionContext(node);
 
@@ -107,7 +129,7 @@ public partial class JsonSchema
     ResolutionContext ChildResolutionContext(JsonObject node)
     {
         var isChild = IsChildOf(node, Node);
-        var origin = isChild ? ResolutionScope.Origin + node.GetPath()[Node.GetPath().Length..] : node.GetPath();
+        var origin = isChild ? ResolutionScope.Origin + OriginOf(node)[OriginOf(Node).Length..] : OriginOf(node);
         var originRoot = isChild ? ResolutionScope.OriginRoot : node;
         return EnterResource(ResourceId(node, ResourceBase), origin, originRoot);
     }

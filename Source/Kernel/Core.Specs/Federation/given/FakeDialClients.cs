@@ -14,11 +14,13 @@ public class FakeDialClients(FakePull pull, FakeServe serve) : IFederationDialCl
 {
     public string? Serial { get; set; } = "serial-1";
 
+    public Func<Task<string?>>? SerialLookup { get; set; }
+
     public int Created { get; private set; }
 
     public int Closed { get; private set; }
 
-    public Task<string?> GetCurrentSerial() => Task.FromResult(Serial);
+    public Task<string?> GetCurrentSerial() => SerialLookup?.Invoke() ?? Task.FromResult(Serial);
 
     public Task<IFederationPullConnection> Create(FederationBindingState binding)
     {

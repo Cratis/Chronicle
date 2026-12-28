@@ -12,7 +12,7 @@
 ## Screens that only read
 
 These screens issue no state-changing operation: both Dashboards, Pivot,
-Patterns, Pattern heatmap, Failed partition groups, Read Models, Identities,
+Patterns, Pattern heatmap, Failed partition groups, Read Models, Branches, Identities,
 Closed streams, Event sources, both Seed Data views, Connected Clients and
 Servers. Sequences is read-only until you pick Append, Redact, Revise or
 Compensate; **Export** changes nothing on the server but writes unmasked event

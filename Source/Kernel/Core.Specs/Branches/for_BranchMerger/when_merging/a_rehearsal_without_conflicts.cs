@@ -33,14 +33,21 @@ public class a_rehearsal_without_conflicts : given.a_branch_merger
     [Fact] void should_record_where_each_came_from() => _appended.SelectMany(_ => _).Select(_ => BranchProvenance.MergedFrom(_.Causation!)).ShouldEachConformTo(_ => _ == _scope.ScopedNamespace);
     [Fact] void should_not_carry_the_watermark_into_the_origin() => _appended.SelectMany(_ => _).ShouldEachConformTo(_ => BranchProvenance.WatermarkOf(_.Causation!) == null);
     [Fact] void should_expect_the_origin_as_the_rehearsal_saw_it() => _appendedScopes[0].Scopes[(EventSourceId)"order-1"].SequenceNumber.ShouldEqual(new EventSequenceNumber(4));
-    [Fact] void should_hold_both_origin_fences_from_before_the_first_conflict_check_until_after_the_last_append() => Received.InOrder(() =>
+    [Fact] void should_fence_both_origins_before_conflict_validation()
     {
-        _ = _originSequence.FenceForMerge(_fence.Token, Arg.Is<IReadOnlyCollection<EventSourceId>>(sources => sources.Count == 2 && sources.Contains((EventSourceId)"order-1") && sources.Contains((EventSourceId)"order-2")));
-        _ = _secondOrigin.FenceForMerge(_fence.Token, Arg.Is<IReadOnlyCollection<EventSourceId>>(sources => sources.Count == 1 && sources.Contains((EventSourceId)"order-3")));
+        var firstFence = FirstFenceCall(_originSequence, "order-1", "order-2");
+        var secondFence = FirstFenceCall(_secondOrigin, "order-3");
+        var firstRead = _originLog.ReceivedCalls().First(call => call.GetMethodInfo().Name == nameof(IEventSequenceStorage.GetFromSequenceNumber)).GetSequenceNumber();
+        firstFence.ShouldBeLessThan(secondFence);
+        secondFence.ShouldBeLessThan(firstRead);
+    }
+
+    [Fact] void should_keep_both_origin_fences_until_after_the_last_append() => Received.InOrder(() =>
+    {
         _ = _originLog.GetFromSequenceNumber((EventSequenceNumber)5, (EventSourceId)"order-1");
         _ = _secondOriginStorage.GetFromSequenceNumber((EventSequenceNumber)5, (EventSourceId)"order-3");
-        _ = _originSequence.AppendMergeBatch(_fence.Token, Arg.Any<IEnumerable<EventToAppend>>(), Arg.Any<IReadOnlyList<IdempotencyKey?>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());
-        _ = _secondOrigin.AppendMergeBatch(_fence.Token, Arg.Any<IEnumerable<EventToAppend>>(), Arg.Any<IReadOnlyList<IdempotencyKey?>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());
+        _ = _originSequence.AppendMergeBatch(_fence.Token, Arg.Is<IEnumerable<EventToAppend>>(events => events.Any()), Arg.Any<IReadOnlyList<IdempotencyKey?>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());
+        _ = _secondOrigin.AppendMergeBatch(_fence.Token, Arg.Is<IEnumerable<EventToAppend>>(events => events.Any()), Arg.Any<IReadOnlyList<IdempotencyKey?>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());
         _ = _originSequence.ReleaseMergeFence(_fence.Token);
         _ = _secondOrigin.ReleaseMergeFence(_fence.Token);
     });
@@ -51,4 +58,9 @@ public class a_rehearsal_without_conflicts : given.a_branch_merger
         _ = _storageCleanup.Remove(_scope);
         _ = _catalog.ReleaseMerge(_scope, _fence.Token);
     });
+
+    long FirstFenceCall(IEventSequence sequence, params EventSourceId[] sources) => sequence.ReceivedCalls().First(call =>
+        call.GetMethodInfo().Name == nameof(IEventSequence.FenceForMerge) &&
+        call.GetArguments()[0] is Guid token && token == _fence.Token &&
+        call.GetArguments()[1] is IReadOnlyCollection<EventSourceId> fencedSources && fencedSources.ToHashSet().SetEquals(sources)).GetSequenceNumber();
 }

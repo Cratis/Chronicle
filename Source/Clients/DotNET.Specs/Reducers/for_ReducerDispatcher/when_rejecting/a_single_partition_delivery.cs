@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Reducers.for_ReducerDispatcher.when_rejecting;
 
 public class a_single_partition_delivery : given.a_reducer_dispatcher
 {
-    void Because() => _dispatcher.Reject(_handler, OperationWith(1), DeliveryRejection.Stale, Publish);
+    void Because() => _dispatcher.Reject(_handler, OperationWith(1), DeliveryRejection.Stale, _published.Add);
 
     [Fact] void should_publish_one_failure_for_the_delivery_partition() => _published
         .Select(_ => (_.DeliveryId, _.Partition, _.State, _.LastSuccessfulObservation))

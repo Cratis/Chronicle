@@ -67,6 +67,7 @@ message ExternalServiceEndpoint {
    ExternalServiceEndpointType Type = 1;
    HttpEndpointConfiguration Http = 2;
    DatabaseEndpointConfiguration Database = 3;
+   GrpcSchema Schema = 4;
 }
 enum ExternalServiceEndpointType {
    Http = 0;
@@ -90,6 +91,14 @@ message ExternalServiceResponse {
 }
 message GetExternalServicesRequest {
    string EventStore = 1;
+}
+message GrpcSchema {
+   GrpcSchemaSource Source = 1;
+   bytes FileDescriptorSet = 2;
+}
+enum GrpcSchemaSource {
+   Reflection = 0;
+   Descriptor = 1;
 }
 message HttpEndpointConfiguration {
    string Url = 1;

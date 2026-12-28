@@ -9,7 +9,7 @@ public class when_the_certificate_has_expired_while_connected : given.an_enrolle
 
     async Task Because()
     {
-        _dial.RecordDialExchange();
+        _dial.RecordDialExchange(FederationDialDirection.Pull);
         _time.Advance(TimeSpan.FromDays(30));
         _result = await Read();
     }

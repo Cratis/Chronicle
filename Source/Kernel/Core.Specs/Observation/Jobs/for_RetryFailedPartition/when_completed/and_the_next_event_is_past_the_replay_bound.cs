@@ -25,6 +25,6 @@ public class and_the_next_event_is_past_the_replay_bound : given.a_retry_failed_
 
     async Task Because() => await _job.Start(_request);
 
-    [Fact] void should_clear_the_failure() => _observer.Received(1).FailedPartitionRecovered(_request.Key, _request.FromSequenceNumber, EventSequenceNumber.Unavailable);
+    [Fact] void should_clear_the_failure() => _observer.Received(1).FailedPartitionRecovered(_request.Key, _request.FromSequenceNumber, EventSequenceNumber.Unavailable, retryStart: _request.FromSequenceNumber);
     [Fact] void should_not_schedule_another_retry() => _observer.DidNotReceive().FailedPartitionNotRecovered(Arg.Any<Key>());
 }

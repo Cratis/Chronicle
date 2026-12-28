@@ -15,9 +15,9 @@ public abstract class conformance(LeaseHarness harness) : a_lease(harness)
         _result = await Storage.TryAcquire(Claim, CancellationToken.None);
     }
 
-    [Fact] void should_acquire_the_lease() => _result.Acquired.ShouldBeTrue();
-    [Fact] void should_return_the_owner() => _result.Holder!.Owner.ShouldEqual(Claim.Owner);
-    [Fact] void should_return_the_host() => _result.Holder!.HostName.ShouldEqual(Claim.HostName);
-    [Fact] void should_return_the_version() => _result.Holder!.Version.ShouldEqual(Claim.Version);
-    [Fact] void should_use_the_requested_lifetime() => (_result.Holder!.ExpiresAt - _result.Holder.AcquiredAt).ShouldBeInRange(TimeSpan.FromSeconds(29), TimeSpan.FromSeconds(31));
+    [Fact] public void should_acquire_the_lease() => _result.Acquired.ShouldBeTrue();
+    [Fact] public void should_return_the_owner() => _result.Holder!.Owner.ShouldEqual(Claim.Owner);
+    [Fact] public void should_return_the_host() => _result.Holder!.HostName.ShouldEqual(Claim.HostName);
+    [Fact] public void should_return_the_version() => _result.Holder!.Version.ShouldEqual(Claim.Version);
+    [Fact] public void should_use_the_requested_lifetime() => (_result.Holder!.ExpiresAt - _result.Holder.AcquiredAt).ShouldBeInRange(TimeSpan.FromSeconds(29), TimeSpan.FromSeconds(31));
 }

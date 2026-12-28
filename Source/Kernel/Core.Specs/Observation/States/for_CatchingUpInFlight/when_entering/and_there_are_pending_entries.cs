@@ -15,6 +15,7 @@ public class and_there_are_pending_entries : given.a_catching_up_in_flight_state
     void Establish() =>
         _storedState = _storedState with
         {
+            NextEventSequenceNumber = (EventSequenceNumber)10UL,
             LastHandledEventSequenceNumber = (EventSequenceNumber)9UL,
             InFlightPartitions = new HashSet<Key> { _firstPartition, _secondPartition }
         };

@@ -14,6 +14,11 @@ public class ReadModels
     public int MaxBatchSize { get; init; } = 500;
 
     /// <summary>
+    /// Gets the maximum snapshot limit and the page size for a bounded snapshot request without a limit.
+    /// </summary>
+    public int MaxSnapshotsPerPage { get; init; } = 100;
+
+    /// <summary>
     /// Gets the number of replayed read model versions to retain.
     /// Older replayed collections are removed when a new replay starts.
     /// </summary>
@@ -37,6 +42,11 @@ public class ReadModels
     /// Gets the maximum number of retired generations that keep following. Takes effect only when <see cref="Features.ProjectionGenerations"/> is enabled.
     /// </summary>
     public int MaxFollowingRetiredGenerations { get; init; } = 1;
+
+    /// <summary>
+    /// Gets the parking and re-admission settings for projection futures.
+    /// </summary>
+    public ProjectionFutures Futures { get; init; } = new();
 
     /// <summary>
     /// Gets a value indicating whether a read model write is made conditional on the incoming event advancing the

@@ -32,15 +32,15 @@ public partial class Changeset<TSource, TTarget>
         var workingState = CurrentState.Clone();
         var addition = new ChildAddition(childrenProperty, identifiedByProperty, key, arrayIndexers, ordering);
 
-        // Check if there's already a ChildAdded change that matches this child in the same parent context
-        var parentKey = arrayIndexers.All.First().Identifier;
+        // A child that was added within this changeset carries everything below it, so a sink never gets two overlapping additions.
         var existingChildAdded = _changes
             .OfType<ChildAdded>()
-            .FirstOrDefault(_ => Equals(_.Key.ToString(), parentKey.ToString()));
+            .FirstOrDefault(_ => IsSameChildOrAncestor(_, arrayIndexers));
 
         if (existingChildAdded is not null)
         {
-            UpdateExistingChildAdded(workingState, existingChildAdded, addition, propertyMappers);
+            var created = AddMissingChild<TChild>(workingState, addition, childInitialState, out var addressed);
+            UpdateExistingChildAdded(workingState, existingChildAdded, addressed, propertyMappers, created);
             return;
         }
 
@@ -100,17 +100,56 @@ public partial class Changeset<TSource, TTarget>
         Add(new ChildRemovedFromAll(childrenProperty, identifiedByProperty, key, arrayIndexers));
     }
 
+    /// <summary>
+    /// Check whether an added child is the child array indexers address, or one of the children that child is in.
+    /// </summary>
+    /// <param name="childAdded">The added child.</param>
+    /// <param name="arrayIndexers">The <see cref="ArrayIndexers"/> addressing a child.</param>
+    /// <returns>True if it is, false if not.</returns>
+    /// <remarks>
+    /// The key alone does not tell: several collections can hold the same key, and so can the same collection of different parents.
+    /// A child of its own kind repeats the same collection for every level, so the order of those levels counts. The levels are
+    /// compared the way they are looked up in the state, so a change is only added to a child that holds it there.
+    /// A child without an identity, such as a plain value, can not be addressed again.
+    /// </remarks>
+    static bool IsSameChildOrAncestor(ChildAdded childAdded, ArrayIndexers arrayIndexers) =>
+        childAdded.IdentifiedByProperty.IsSet &&
+        childAdded.ArrayIndexers.HasFor(childAdded.ChildrenProperty) &&
+        childAdded.ArrayIndexers.All
+            .GroupBy(_ => _.ArrayProperty)
+            .All(levels => StartsWith(arrayIndexers.All.Where(_ => _.ArrayProperty == levels.Key), levels.ToArray()));
+
+    static bool StartsWith(IEnumerable<ArrayIndexer> levels, ArrayIndexer[] start)
+    {
+        var first = levels.Take(start.Length).ToArray();
+        return first.Length == start.Length &&
+            first.Zip(start).All(_ => _.First.IdentifierProperty == _.Second.IdentifierProperty && _.First.Identifier.IsEqualTo(_.Second.Identifier));
+    }
+
+    static bool AddMissingChild<TChild>(TTarget workingState, ChildAddition addition, TTarget? childInitialState, out ChildAddition addressed)
+        where TChild : new()
+    {
+        var items = workingState.EnsureCollection<TTarget, object>(addition.ChildrenProperty, addition.ArrayIndexers);
+        var (item, itemIndexers) = CreateChild<TChild>(items, addition, childInitialState);
+        addressed = addition with { ArrayIndexers = itemIndexers };
+        if (item is null)
+        {
+            return false;
+        }
+
+        items.Add(item);
+        return true;
+    }
+
     static (object? Item, ArrayIndexers ArrayIndexers) CreateChild<TChild>(ICollection<object> items, ChildAddition addition, TTarget? childInitialState)
         where TChild : new()
     {
         if (!addition.IdentifiedByProperty.IsSet)
         {
-            var item = NewChild<TChild>(childInitialState);
-            var indexers = new ArrayIndexers(
-            [
-                addition.ArrayIndexers.All.First() with { Identifier = items.Count }
-            ]);
-            return (item, indexers);
+            // Nothing in the child tells it apart, so it is addressed by the index it is appended at, below the same parents.
+            var own = addition.ArrayIndexers.GetFor(addition.ChildrenProperty);
+            var indexers = addition.ArrayIndexers.All.Select(_ => ReferenceEquals(_, own) ? own with { Identifier = items.Count } : _);
+            return (NewChild<TChild>(childInitialState), new ArrayIndexers(indexers));
         }
 
         return (CreateIdentifiedChild<TChild>(items, addition, childInitialState), addition.ArrayIndexers);
@@ -144,10 +183,17 @@ public partial class Changeset<TSource, TTarget>
         TTarget workingState,
         ChildAdded existingChildAdded,
         ChildAddition addition,
-        IEnumerable<PropertyMapper<TSource, TTarget>> propertyMappers)
+        IEnumerable<PropertyMapper<TSource, TTarget>> propertyMappers,
+        bool created)
     {
         // Optimize by updating the existing child in-memory instead of creating a new change
         ApplyPropertyMappers(workingState!, propertyMappers, addition.ArrayIndexers);
+        if (created)
+        {
+            workingState
+                .EnsureCollection<TTarget, object>(addition.ChildrenProperty, addition.ArrayIndexers)
+                .PlaceAppendedChild(addition.Ordering, addition.IdentifiedByProperty);
+        }
 
         var existingCollection = workingState.EnsureCollection<TTarget, object>(
             existingChildAdded.ChildrenProperty,

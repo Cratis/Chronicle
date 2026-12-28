@@ -107,7 +107,7 @@ For a weekly bucket take the ISO date parts from the context: `ToEventContextPro
 | `Set(m => m.P).ToEventSourceId()` | Set from the event source id. |
 | `Set(m => m.P).ToEventContextProperty(c => c.Occurred)` | Set from event context, including `c.CausedBy.Subject`. |
 | `SetOnce(m => m.P).To(...)` and the other `To...` forms | First value wins; a cleared value can be set again. |
-| `Set(m => m.P).ToTemplate("${FirstName} ${LastName}")` | A string built from literal text and event values. |
+| `Set(m => m.P).ToTemplate("${FirstName} ${LastName}")` | Build a string from literal text and event values. Use `SetOnce(m => m.P).ToTemplate(...)` to keep the first value. |
 | `From<TEvent>(f => f.UpdateOnly()...)` | Root only: an event for an instance that does not exist is discarded permanently instead of creating one. Refused on child and join handlers. |
 | `Clear(m => m.P)` | Set a nullable member to null. |
 | `Add(m => m.P).With(e => e.Q)`, `Subtract(m => m.P).With(e => e.Q)` | Add or subtract an event value. |
@@ -166,6 +166,8 @@ public class ProductSalesProjection : IProjectionFor<ProductSales>
 |---|---|
 | `FromEvery(...)`: every event type the projection already handles, including child events | `Set(...)` and `SetOnce(...)` with `ToValue`, `ToEventSourceId`, `ToEventContextProperty`; `ExcludeChildProjections()` keeps child events from triggering it. |
 | `FromAll(...)`: every event type in the sequence, creating instances keyed by event source id by default. Combines with `From<T>`: that event applies these mappings once, with its configured key. Child-only events apply to the parent, using the child's parent key; there is no `ExcludeChildProjections()` | `Set`, `SetOnce`, `Count`, `Increment`, `Decrement`, each of the counters also with a dictionary and an event-context key selector, such as `Count(m => m.ByType, c => c.EventType.Id)`. |
+
+Join-only events with `FromAll`: read [Joins](csharp-fluent-shapes.md#joins) first.
 
 ## Read next
 

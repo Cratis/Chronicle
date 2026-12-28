@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Dynamic;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
@@ -85,6 +86,11 @@ public partial class EventSequenceStorage(
     ];
 
     /// <summary>
+    /// Gets the source of the <see cref="Stopwatch"/> timestamps that measure how long a batch has been retried.
+    /// </summary>
+    internal Func<long> BatchRetryTimestamp { get; init; } = Stopwatch.GetTimestamp;
+
+    /// <summary>
     /// Gets the estimated stored-content byte budget for each converted cursor batch.
     /// </summary>
     internal long MaxBytesPerReadBatch { get; init; }
@@ -149,6 +155,12 @@ public partial class EventSequenceStorage(
         EventSequenceQuerySort? sort = null,
         CancellationToken cancellationToken = default)
     {
+        // MongoDB treats a limit of zero as no limit, so asking for no events has to be answered here.
+        if (take < 1)
+        {
+            return new MaterializedEventCursor([]);
+        }
+
         var order = sort ?? EventSequenceQuerySort.Default;
         var collection = _collection;
         var find = collection.Find(CreateFilterFor(criteria), _cursorFindOptions);
@@ -166,7 +178,7 @@ public partial class EventSequenceStorage(
             .ToCursorAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return CreateEventCursor(cursor, nameof(GetPage));
+        return CreateEventCursor(cursor, nameof(GetPage), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -211,7 +223,7 @@ public partial class EventSequenceStorage(
         var find = _collection.Find(filter, _cursorFindOptions);
         var sorted = descending ? find.SortByDescending(_ => _.SequenceNumber) : find.SortBy(_ => _.SequenceNumber);
         var cursor = await sorted.Limit(limit).ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        return CreateEventCursor(cursor, nameof(GetWindow));
+        return CreateEventCursor(cursor, nameof(GetWindow), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -396,7 +408,7 @@ public partial class EventSequenceStorage(
         var collection = _collection.WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary);
         var filter = Builders<Event>.Filter.Gte(e => e.SequenceNumber, first) & Builders<Event>.Filter.Lte(e => e.SequenceNumber, last);
         var cursor = await collection.Find(filter, _cursorFindOptions).SortByAscendingSequenceNumber().ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        return CreateEventCursor(cursor, nameof(ReadBackAppend));
+        return CreateEventCursor(cursor, nameof(ReadBackAppend), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -455,52 +467,40 @@ public partial class EventSequenceStorage(
         logger.Redacting(eventSequenceId, sequenceNumber);
         var collection = _collection;
 
-        // Atomically claim the redaction: FindOneAndUpdate with a filter that only matches an
-        // event that has NOT already been redacted, returning the pre-update document. If two
-        // callers race (e.g. a fixture that drives the redaction directly and the kernel's
-        // EventSequencesReactor reacting to the same EventRedactionRequested system event),
-        // only the call that actually flipped Type to Redaction gets back the non-null original.
-        // The losing call gets null, falls through to a plain read, and signals
-        // "already redacted" by returning the @event with EventType == Redaction so the caller
-        // in EventSequence.Redact can skip the duplicate RewindPartitionForAffectedObservers.
-        var alreadyRedactedFilter = Builders<Event>.Filter.And(
+        // Read the original auditing fields for the marker. Only the writer that changes the type
+        // to Redaction returns the original type, allowing the caller to skip duplicate rewinds.
+        var unredactedFilter = Builders<Event>.Filter.And(
             Builders<Event>.Filter.Eq(_ => _.SequenceNumber, sequenceNumber),
             Builders<Event>.Filter.Ne(_ => _.Type, GlobalEventTypes.Redaction));
 
-        var existingRaw = await collection.Find(alreadyRedactedFilter)
+        var existingRaw = await collection.Find(unredactedFilter)
                                           .Limit(1)
                                           .SingleOrDefaultAsync()
                                           .ConfigureAwait(false);
 
-        if (existingRaw is null)
+        if (existingRaw is not null)
         {
-            logger.RedactionAlreadyApplied(eventSequenceId, sequenceNumber);
-            var redactedRaw = await collection.Find(Builders<Event>.Filter.Eq(_ => _.SequenceNumber, sequenceNumber))
-                                              .Limit(1)
-                                              .SingleAsync()
-                                              .ConfigureAwait(false);
-            return await converter.ToAppendedEvent(redactedRaw);
+            var updateModel = CreateRedactionUpdateModelFor(existingRaw, reason, correlationId, causation, causedByChain, occurred, jsonSerializerOptions);
+            var updateResult = await collection.UpdateOneAsync(updateModel.Filter, updateModel.Update).ConfigureAwait(false);
+            if (updateResult.ModifiedCount != 0)
+            {
+                return await converter.ToAppendedEvent(existingRaw);
+            }
         }
 
-        var updateModel = CreateRedactionUpdateModelFor(existingRaw, reason, correlationId, causation, causedByChain, occurred, jsonSerializerOptions);
-        var updateResult = await collection.UpdateOneAsync(
-            updateModel.Filter,
-            updateModel.Update).ConfigureAwait(false);
-
-        if (updateResult.ModifiedCount == 0)
-        {
-            // Another caller redacted between our pre-read and our conditional update.
-            // Signal the caller via the synthetic Redaction event type so the duplicate
-            // rewind is skipped.
-            logger.RedactionAlreadyApplied(eventSequenceId, sequenceNumber);
-            var redactedRaw = await collection.Find(Builders<Event>.Filter.Eq(_ => _.SequenceNumber, sequenceNumber))
-                                              .Limit(1)
-                                              .SingleAsync()
-                                              .ConfigureAwait(false);
-            return await converter.ToAppendedEvent(redactedRaw);
-        }
-
-        return await converter.ToAppendedEvent(existingRaw);
+        // Clean up revisions and original hashes left on older markers without replacing the marker.
+        // This also handles another writer redacting after the original read.
+        logger.RedactionAlreadyApplied(eventSequenceId, sequenceNumber);
+        var cleanup = ClearRedactedHistory(sequenceNumber);
+        var redactedRaw = await collection.FindOneAndUpdateAsync(
+            cleanup.Filter,
+            cleanup.Update,
+            new FindOneAndUpdateOptions<Event> { ReturnDocument = ReturnDocument.After }).ConfigureAwait(false);
+        redactedRaw ??= await collection.Find(Builders<Event>.Filter.Eq(_ => _.SequenceNumber, sequenceNumber))
+                                        .Limit(1)
+                                        .SingleAsync()
+                                        .ConfigureAwait(false);
+        return await converter.ToAppendedEvent(redactedRaw);
     }
 
     /// <inheritdoc/>
@@ -543,6 +543,7 @@ public partial class EventSequenceStorage(
                 if (rawEvent.Type == GlobalEventTypes.Redaction)
                 {
                     logger.RedactionAlreadyApplied(eventSequenceId, rawEvent.SequenceNumber);
+                    updates.Add(ClearRedactedHistory(rawEvent.SequenceNumber));
                     continue;
                 }
 
@@ -890,6 +891,12 @@ public partial class EventSequenceStorage(
         IEnumerable<Concepts.Events.Tag>? tags = default,
         CancellationToken cancellationToken = default)
     {
+        // MongoDB treats a limit of zero as no limit, so asking for no events has to be answered here.
+        if (limit < 1)
+        {
+            return new MaterializedEventCursor([]);
+        }
+
         logger.GettingRange(eventSequenceId, start, EventSequenceNumber.Unavailable);
 
         var collection = _collection;
@@ -930,7 +937,7 @@ public partial class EventSequenceStorage(
                                      .Limit(limit)
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return CreateEventCursor(cursor, nameof(GetEventsWithLimit));
+        return CreateEventCursor(cursor, nameof(GetEventsWithLimit), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -1041,6 +1048,17 @@ public partial class EventSequenceStorage(
             return new EventsNotCommitted(error);
         }
         return ClassifyAppendFailure(error, writeIssued);
+    }
+
+    static UpdateOneModel<Event> ClearRedactedHistory(EventSequenceNumber sequenceNumber)
+    {
+        IDictionary<string, string> noHashes = new Dictionary<string, string>();
+        var filter = Builders<Event>.Filter;
+        return new(
+            filter.Eq(e => e.SequenceNumber, sequenceNumber) &
+            filter.Eq(e => e.Type, GlobalEventTypes.Redaction) &
+            (filter.SizeGt(e => e.Revisions, 0) | filter.Ne(e => e.ContentHashes, noHashes)),
+            Builders<Event>.Update.Set(e => e.Revisions, []).Set(e => e.ContentHashes, noHashes));
     }
 
     static EventSequenceNumber ToEventSequenceNumber(BsonValue value)
@@ -1219,7 +1237,7 @@ public partial class EventSequenceStorage(
                                      .SortByAscendingSequenceNumber()
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return CreateEventCursor(cursor, operation);
+        return CreateEventCursor(cursor, operation, cancellationToken);
     }
 
     async Task<IEventCursor> ReadRange(
@@ -1272,10 +1290,10 @@ public partial class EventSequenceStorage(
                                      .SortByAscendingSequenceNumber()
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return CreateEventCursor(cursor, operation);
+        return CreateEventCursor(cursor, operation, cancellationToken);
     }
 
-    EventCursor CreateEventCursor(IAsyncCursor<Event> cursor, string operation) => new(converter, cursor)
+    EventCursor CreateEventCursor(IAsyncCursor<Event> cursor, string operation, CancellationToken cancellationToken) => new(converter, cursor, cancellationToken)
     {
         MaxBytesPerReadBatch = MaxBytesPerReadBatch,
         ReadBatchMetrics = EventReadBatchMetrics.Kernel,
@@ -1307,6 +1325,13 @@ public partial class EventSequenceStorage(
         var options = new UpdateOptions { IsUpsert = true };
         if (session is null)
         {
+            // The merge still needs to discover this sequence after a primary election, even if later snapshots fail.
+            // A fenced save already has majority write concern at the transaction level.
+            if (Chronicle.EventSequences.EventSequence.IsBranchSequenceRegistration(state))
+            {
+                collection = collection.WithWriteConcern(WriteConcern.WMajority);
+            }
+
             await collection.UpdateOneAsync(filter, update, options, cancellationToken).ConfigureAwait(false);
             return;
         }

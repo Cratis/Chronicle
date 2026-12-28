@@ -35,13 +35,14 @@ If inspection points to a write, identify the exact target and effect, preserve 
 - **Replay observer / Replay partition** — reprocess the observer, or limit replay to one event source when only its state needs rebuilding.
 - **Fast forward** — skip unhandled events to the tail, discarding failed partitions while retaining built state; not a retry.
 - **Clear quarantine** — lift quarantine only after addressing its cause.
-- **Remove observer** — remove the selected observer when explicitly retiring it.
+- **Remove observer** — retire the observer store-wide: deletes its definition, state and failed partitions in every namespace (and a projection's definition), not read models; refused while it runs.
 - **Failed partitions / Retry** — inspect failure attempts first; request recovery of the selected partition after repair.
 - **Failed partition groups** — compare counts, quarantine, time range and example partitions by observer and failure kind.
 - **Constraints / Reindex** — when authorized to rebuild constraint indexes, confirm the namespace-wide event-log job and follow its job ID.
 - **Jobs** — inspect status and progress; stop or resume the selected job, or tick one or more jobs (or **Select all**) and delete them, only when managing their lifecycle. Deleting a single job is not confirmed.
 - **Recommendations** — inspect active or ignored suggestions; perform an approved action, ignore a suggestion or unignore it to restore visibility.
 - **Read Models** — query occurrences and use historical views to compare state over time.
+- **Branches** — list rehearsals and branches (kind, origin, fork point, lease, status) and browse the events or read models of an active, expiring or expired one. Read-only.
 - **Identities** — inspect recorded identities when investigating attribution.
 - **Seed Data** — inspect namespace-specific entries; use the store view for global entries.
 
@@ -71,4 +72,4 @@ If inspection points to a write, identify the exact target and effect, preserve 
 - **Kernel path prefix** — set `workbench.basePath` when routing by path. Verify assets, API, streaming and WebSockets through the gateway; a prefix is not an access control.
 - **Application listener (C# only)** — when operators must reach the Workbench through an application deployment, host a separate listener using the application's Chronicle connection. Choose its bind address, port, base path and configuration section; optionally supply correlation, tenancy and identity settings. Bind to loopback for local access; authenticate remote traffic at a gateway and prevent direct access.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the project's languages are installed.

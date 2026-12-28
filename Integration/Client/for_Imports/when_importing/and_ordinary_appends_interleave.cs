@@ -97,6 +97,13 @@ public class and_ordinary_appends_interleave(context context) : Given<context>(c
                 .Where(_ => _.Count() > 1)
                 .Select(_ => $"{_.Key} {_.First().Name} at {string.Join(',', _.Select(delivery => delivery.Position))}"));
 
+        /// <summary>
+        /// Gets how many imported events were stored between the first and the last ordinary append. Anything but zero means the commit was not held.
+        /// </summary>
+        /// <returns>The number of imported events.</returns>
+        public int CountImportedBetweenOrdinaryAppends() =>
+            All.SkipWhile(IsImported).Reverse().SkipWhile(IsImported).Count(IsImported);
+
         public bool IsImported(AppendedEvent @event) => ((CustomerImported)@event.Content).Name.StartsWith("interleaved-", StringComparison.Ordinal);
     }
 
@@ -104,6 +111,7 @@ public class and_ordinary_appends_interleave(context context) : Given<context>(c
     [Fact] void should_keep_every_ordinary_append() => Context.All.Count(_ => ((CustomerImported)_.Content).Name.StartsWith("ordinary-", StringComparison.Ordinal)).ShouldEqual(context.OrdinaryAppends);
     [Fact] void should_keep_every_imported_event() => Context.All.Count(Context.IsImported).ShouldEqual(context.NumberOfEvents);
     [Fact] void should_have_ordinary_appends_between_imported_events() => Context.All.SkipWhile(_ => !Context.IsImported(_)).Reverse().SkipWhile(_ => !Context.IsImported(_)).Any(_ => !Context.IsImported(_)).ShouldBeTrue();
+    [Fact] void should_hold_the_commit_during_the_ordinary_appends() => Context.CountImportedBetweenOrdinaryAppends().ShouldEqual(0);
     [Fact] void should_deliver_every_event_to_the_observer_exactly_once() => Context.DescribeDuplicates().ShouldEqual(string.Empty);
     [Fact] void should_deliver_every_event_to_the_observer() => ImportedCustomersReactor.Handled.Count.ShouldEqual(Context.All.Count);
 }

@@ -100,18 +100,24 @@ internal sealed class ReactorDispatcher(
         using var diagnosticScope = ReactorsDeliveryDiagnosticsLogging.BeginScope(logger, diagnosticStream, diagnosticBatch);
         ReactorsDeliveryDiagnosticsLogging.Members(logger, diagnosticStream, diagnosticBatch, events);
 #endif
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
         if (events.ReplayState != ReplayState.None)
         {
             if (handle is null)
             {
-                await HandleReplayNotification(handler, @namespace, events.ReplayState, events.Partition);
+                await HandleReplayNotification(handler, @namespace, events.ReplayState, events.Partition ?? string.Empty);
             }
             return;
         }
 
         using var span = activitySource.Handle(
             new(eventStore.Name, @namespace, handler.EventSequenceId, handler.Id),
-            SpanNames);
+            SpanNames,
+            ClientSpanCompatibility.ParseDeliveryParent(events.TraceParent));
 
         var partitions = events.PartitionsOf();
         var outcomes = new List<PartitionOutcome>(partitions.Count);
@@ -129,10 +135,7 @@ internal sealed class ReactorDispatcher(
                 outcomes.Add(outcome);
             }
 
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                PublishResult();
-            }
+            PublishResult();
             return;
         }
 
@@ -201,19 +204,24 @@ internal sealed class ReactorDispatcher(
                 .ToHashSet();
             var problems = new List<PartitionProblem>();
             var batchEvents = new List<(string Partition, EventAndContext Event)>();
-            foreach (var partition in partitions)
+            var eventsForBatches = partitions.SelectMany(partition => partition.Events
+                .Where(_ => batchEventTypeIds.Contains(_.Context.EventType.Id))
+                .Select(@event => (Partition: partition.Partition ?? string.Empty, Event: @event)));
+            foreach (var (partition, @event) in eventsForBatches)
             {
-                foreach (var @event in partition.Events.Where(_ => batchEventTypeIds.Contains(_.Context.EventType.Id)))
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    try
-                    {
-                        var (context, content) = await Deserialize(@event);
-                        batchEvents.Add((partition.Partition ?? string.Empty, new EventAndContext(content, context)));
-                    }
-                    catch (Exception ex)
-                    {
-                        problems.Add(PartitionProblem.Failed(partition.Partition ?? string.Empty, @event.Context.SequenceNumber, ex));
-                    }
+                    return [];
+                }
+
+                try
+                {
+                    var (context, content) = await Deserialize(@event);
+                    batchEvents.Add((partition, new EventAndContext(content, context)));
+                }
+                catch (Exception ex)
+                {
+                    problems.Add(PartitionProblem.Failed(partition, @event.Context.SequenceNumber, ex));
                 }
             }
 
@@ -313,7 +321,7 @@ internal sealed class ReactorDispatcher(
                     ReactorsDeliveryDiagnosticsLogging.Record(logger, 7, diagnosticStream, diagnosticBatch, events.DeliveryId, lastSuccessfullyObservedEvent.Value, previousSequence);
 #endif
                 }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                catch (Exception ex) when (ex.IsInterruptedByShutdown(cancellationToken))
                 {
 #if CHRONICLE_ROLLING_DIAGNOSTICS
                     ReactorsDeliveryDiagnosticsLogging.Record(logger, 10, diagnosticStream, diagnosticBatch, events.DeliveryId, @event.Context.SequenceNumber);
@@ -332,7 +340,10 @@ internal sealed class ReactorDispatcher(
         async Task<PartitionOutcome> DispatchToInstance(PartitionEvents partition, ReactorInvoker reactorInvoker, IReadOnlySet<EventTypeId>? handledByBatches = null)
         {
             var lastSuccessfullyObservedEvent = EventSequenceNumber.Unavailable;
-            foreach (var @event in partition.Events.Where(_ => handledByBatches?.Contains(_.Context.EventType.Id) != true))
+            var remainingEvents = partition.Events
+                .Where(_ => handledByBatches?.Contains(_.Context.EventType.Id) != true)
+                .TakeWhile(_ => !cancellationToken.IsCancellationRequested);
+            foreach (var @event in remainingEvents)
             {
                 logger.EventReceived(@event.Context.EventType.Id, handler.Id);
 
@@ -410,6 +421,11 @@ internal sealed class ReactorDispatcher(
 
         void PublishResult()
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             var result = events.Partitions.Count > 0
                 ? new ReactorResult
                 {
@@ -418,7 +434,7 @@ internal sealed class ReactorDispatcher(
                 }
                 : new ReactorResult
                 {
-                    Partition = events.Partition,
+                    Partition = events.Partition!, // Echo the legacy partition unchanged, including omission.
                     DeliveryId = events.DeliveryId,
                     State = outcomes[0].State == ObservationState.Deferred ? ObservationState.Failed : outcomes[0].State,
                     LastSuccessfulObservation = outcomes[0].LastSuccessfulObservation,
@@ -469,7 +485,7 @@ internal sealed class ReactorDispatcher(
             }
             : new ReactorResult
             {
-                Partition = events.Partition,
+                Partition = events.Partition!, // Echo the legacy partition unchanged, including omission.
                 DeliveryId = events.DeliveryId,
                 State = ObservationState.Failed,
                 LastSuccessfulObservation = EventSequenceNumber.Unavailable,

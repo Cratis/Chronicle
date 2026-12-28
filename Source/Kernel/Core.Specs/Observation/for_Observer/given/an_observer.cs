@@ -34,6 +34,7 @@ using NSubstitute.Extensions;
 using Orleans.Core;
 using Orleans.TestKit;
 using Orleans.TestKit.Storage;
+using Orleans.Timers;
 using AppendedEventsQueueSubscription = Cratis.Chronicle.EventSequences.AppendedEventsQueueSubscription;
 using IAppendedEventsQueues = Cratis.Chronicle.EventSequences.IAppendedEventsQueues;
 using IChronicleEventStoreStorage = Cratis.Chronicle.Storage.IEventStoreStorage;
@@ -121,6 +122,14 @@ public class an_observer : Specification
 
     protected virtual IActivitySource<Observer> CreateActivitySource() => new ActivitySource<Observer>();
 
+    protected virtual IEventCompliance CreateEventCompliance()
+    {
+        var compliance = Substitute.For<IEventCompliance>();
+        compliance.Release(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
+            .Returns(call => Task.FromResult(call.Arg<IEnumerable<AppendedEvent>>().ToArray()));
+        return compliance;
+    }
+
     void AddServices(TestKitSilo silo)
     {
         var options = Substitute.For<IOptionsMonitor<ChronicleOptions>>();
@@ -153,7 +162,7 @@ public class an_observer : Specification
         }
 
         var management = Substitute.For<IManagementGrain>();
-        management.GetHosts(true).Returns(new Dictionary<SiloAddress, SiloStatus>());
+        management.GetHosts(true).Returns(_ => ActiveSilos());
         silo.AddProbe(_ => management);
         silo.AddProbe(_ => _observerAlerts);
         silo.AddProbe(_ => _subscriber);
@@ -163,6 +172,12 @@ public class an_observer : Specification
         silo.AddProbe(_ => _namespaces);
         ConfigureProbes(silo);
     }
+
+    /// <summary>
+    /// Gets the active silos of the cluster. By default none is listed.
+    /// </summary>
+    /// <returns>The silos and their status.</returns>
+    protected virtual Dictionary<SiloAddress, SiloStatus> ActiveSilos() => [];
 
     /// <summary>
     /// Creates the meter the observer records its metrics on. By default there is none, so the observer records nothing.
@@ -192,7 +207,7 @@ public class an_observer : Specification
     ClusterReleaseSummary ClusterSummary()
     {
         if (HeldBackFloorIsReached) return new ClusterReleaseSummary([(ClusterReleaseBoundary.HeldBackDeliveries, 1)], 0, 0);
-        if (DormantFloorIsReached) return new ClusterReleaseSummary([(new SemanticVersion(19, 173, 0), 1)], 0, 0);
+        if (DormantFloorIsReached) return new ClusterReleaseSummary([(new SemanticVersion(19, 178, 0), 1)], 0, 0);
         return new ClusterReleaseSummary([(new SemanticVersion(19, 172, 0), 1), (new SemanticVersion(19, 173, 0), 1)], 0, 0);
     }
 
@@ -200,7 +215,7 @@ public class an_observer : Specification
     {
         _observersConfig = CreateObserversConfig();
         _clusterReleases = Substitute.For<IClusterReleases>();
-        _clusterReleases.Summarize().Returns(ClusterSummary());
+        _clusterReleases.Summarize().Returns(_ => ClusterSummary());
         _configurationProvider = Substitute.For<IConfigurationForObserverProvider>();
         _configurationProvider.GetFor(Arg.Any<string>()).Returns(_observersConfig);
         _subscriber = Substitute.For<IObserverSubscriber>();
@@ -235,7 +250,7 @@ public class an_observer : Specification
         _observerHandledCountsStorage = Substitute.For<IObserverHandledCountsStorage>();
         _eventTypesStorage = EventTypesWithCachedDefinitions();
         _eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
-        _eventCompliance = Substitute.For<IEventCompliance>();
+        _eventCompliance = CreateEventCompliance();
         _eventGenerationRelease = Substitute.For<IEventGenerationRelease>();
 
         // Wire the storage chain: IStorage → IEventStoreStorage → IEventTypesStorage and IEventStoreNamespaceStorage → IInFlightEventsStorage / IObserverHandledCountsStorage
@@ -261,11 +276,6 @@ public class an_observer : Specification
 
         // By default, no schemas are known — events pass through unchanged.
         _eventTypesStorage.GetFor(Arg.Any<IEnumerable<EventType>>()).Returns([]);
-
-        // By default, the compliance helper passes events through unchanged.
-        _eventCompliance
-            .Release(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>())
-            .Returns(callInfo => Task.FromResult(callInfo.Arg<IEnumerable<AppendedEvent>>().ToArray()));
 
         _failedPartitionsState = Substitute.For<FailedPartitions>();
 
@@ -393,8 +403,9 @@ public class an_observer : Specification
     /// Discards activation memory without running OnDeactivateAsync or its flushes.
     /// </summary>
     /// <param name="resetStorageStatistics">Whether to reset the write counts after activation.</param>
+    /// <param name="keepReminders">Whether the new activation uses the same durable reminder store.</param>
     /// <returns>The fresh activation backed by copies of the stored records.</returns>
-    protected async Task<Observer> Crash(bool resetStorageStatistics = true)
+    protected async Task<Observer> Crash(bool resetStorageStatistics = true, bool keepReminders = false)
     {
         var stored = PersistedObserverState;
         var persistedState = stored with
@@ -418,11 +429,16 @@ public class an_observer : Specification
                 WebhookRecoveryId = partition.WebhookRecoveryId,
                 AttemptsBeforeBudgetReset = partition.AttemptsBeforeBudgetReset,
                 Deferral = partition.Deferral,
-                RecoveryCursor = partition.RecoveryCursor
+                RecoveryCursor = partition.RecoveryCursor,
+                ReplayEpoch = partition.ReplayEpoch,
+                ReplayUpTo = partition.ReplayUpTo,
+                RetryStart = partition.RetryStart
             }).ToArray()
         };
 
+        var reminders = _silo.ReminderRegistry;
         _silo = new();
+        if (keepReminders) _silo.AddService<IReminderRegistry>(reminders);
         AddServices(_silo);
         ConfigureStorage(_silo, persistedState);
         _stateStorage = _silo.StorageManager.GetStorage<ObserverState>(typeof(Observer).FullName);

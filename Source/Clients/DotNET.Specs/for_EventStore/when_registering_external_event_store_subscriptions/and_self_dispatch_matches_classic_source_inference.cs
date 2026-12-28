@@ -60,6 +60,7 @@ public class and_self_dispatch_matches_classic_source_inference : Specification
         var store = (EventStore)RuntimeHelpers.GetUninitializedObject(typeof(EventStore));
         Set(store, "_eventStoreName", new EventStoreName(currentStore));
         Set(store, "_clientArtifactsProvider", artifacts);
+        Set(store, "_contributions", ImplicitSubscriptionContributionsForSpecifications.CreateUnsupported());
         Set(store, "<EventTypes>k__BackingField", _registry);
         Set(store, "<Reactors>k__BackingField", Substitute.For<IReactors>());
         Set(store, "<Reducers>k__BackingField", reducers);

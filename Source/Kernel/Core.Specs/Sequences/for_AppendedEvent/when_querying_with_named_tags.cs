@@ -35,7 +35,7 @@ public class when_querying_with_named_tags : Specification
         _eventSequence.GetCountMatching(Arg.Any<EventSequenceQueryCriteria>()).Returns(new EventCount(2));
         _eventSequence.GetPage(Arg.Any<EventSequenceQueryCriteria>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<EventSequenceQuerySort>()).Returns(cursor);
         cursor.MoveNext().Returns(Task.FromResult(false));
-        _compliance.Release(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>())
+        _compliance.ReleaseForPublicRead(Arg.Any<IEnumerable<Concepts.Events.AppendedEvent>>(), Arg.Any<IDictionary<Concepts.Events.EventType, EventTypeSchema>>())
             .Returns(Task.FromResult(Array.Empty<Concepts.Events.AppendedEvent>()));
         _queryContextManager.Current.Returns(QueryContext.NotSet);
     }

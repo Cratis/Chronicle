@@ -37,7 +37,7 @@ public static class PartitionReplayabilityClassifier
         [typeof(FromEveryDefinition)] =
         [
             nameof(FromEveryDefinition.Properties), nameof(FromEveryDefinition.IncludeChildren),
-            nameof(FromEveryDefinition.AutoMap), nameof(FromEveryDefinition.Key)
+            nameof(FromEveryDefinition.AutoMap), nameof(FromEveryDefinition.Key), nameof(FromEveryDefinition.UnmatchedJoinFallback)
         ],
         [typeof(RemovedWithDefinition)] = [nameof(RemovedWithDefinition.Key), nameof(RemovedWithDefinition.ParentKey)],
         [typeof(FromDerivatives)] = [nameof(FromDerivatives.EventTypes), nameof(FromDerivatives.From)]
@@ -75,7 +75,7 @@ public static class PartitionReplayabilityClassifier
 
     static bool HasClosedEventDefinitions(ProjectionDefinition definition) =>
         definition.From is not null && definition.RemovedWith is not null && definition.FromDerivatives is not null &&
-        HasKnownShape(definition.FromEvery) && IsEventSourceKey(definition.FromEvery.Key) &&
+        HasKnownShape(definition.FromEvery) && !definition.FromEvery.UnmatchedJoinFallback && IsEventSourceKey(definition.FromEvery.Key) &&
         definition.From.Values.All(IsClosedFrom) &&
         definition.RemovedWith.Values.All(removed => HasKnownShape(removed) && removed.ParentKey is null && IsEventSourceKey(removed.Key)) &&
         definition.FromDerivatives.All(derivatives => HasKnownShape(derivatives) && derivatives.EventTypes is not null && IsClosedFrom(derivatives.From)) &&

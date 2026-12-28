@@ -28,8 +28,8 @@ public class two_projection_types : Specification
             }
             """);
         _childSchema = JsonSchema.FromJson(_parentSchema.ToJson());
-        _parent = Substitute.For<IProjection>();
-        _child = Substitute.For<IProjection>();
+        _parent = Substitute.For<IProjection>().ReleasingEventsAsStored();
+        _child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _parent.TargetReadModelSchema.Returns(_parentSchema);
         _child.TargetReadModelSchema.Returns(_childSchema);
         _parent.ChildProjections.Returns([_child]);

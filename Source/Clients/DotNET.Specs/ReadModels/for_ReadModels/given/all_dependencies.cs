@@ -53,7 +53,7 @@ public class all_dependencies : Specification
 
         _services = Substitute.For<IServices>();
 
-        var connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
+        var connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor, IKernelCapabilities>();
         _servicesAccessor = connection as IChronicleServicesAccessor;
         _servicesAccessor.Services.Returns(_services);
         _eventStore.Connection.Returns(connection);

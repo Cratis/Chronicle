@@ -71,6 +71,7 @@ message FromEveryDefinition {
    bool IncludeChildren = 2;
    AutoMap AutoMap = 3;
    string Key = 4;
+   bool UnmatchedJoinFallback = 5;
 }
 message GetAllDeclarationsRequest {
    string EventStore = 1;
@@ -212,6 +213,7 @@ message ProjectionWithDeclaration {
    string Identifier = 1;
    string ContainerName = 2;
    string Declaration = 3;
+   string DeclarationUnavailableReason = 4;
 }
 message ReadModelDefinition {
    ReadModelType Type = 1;

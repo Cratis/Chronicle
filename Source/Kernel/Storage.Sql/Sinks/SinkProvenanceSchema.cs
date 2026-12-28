@@ -54,6 +54,20 @@ internal static class SinkProvenanceSchema
     };
 
     /// <summary>
+    /// Rejects a destination reserved for sink metadata or the applied ledger.
+    /// </summary>
+    /// <param name="destination">The requested destination.</param>
+    /// <exception cref="InvalidOperationException">The destination is reserved.</exception>
+    internal static void EnsureNotReserved(string destination)
+    {
+        SinkProvenanceNames.EnsureNotReserved(destination);
+        if (string.Equals(destination, WellKnownTableNames.SinkAppliedPositions, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Read-model storage is not available.");
+        }
+    }
+
+    /// <summary>
     /// Delimits and escapes an identifier for the selected provider.
     /// </summary>
     /// <param name="type">The provider.</param>
@@ -109,16 +123,17 @@ internal static class SinkProvenanceSchema
     internal static async Task EnsureDestinationAvailable(ReadModelDbContext context, ReadModelContainerName? containerName)
     {
         if (containerName is null) return;
-        SinkProvenanceNames.EnsureNotReserved(containerName);
+        EnsureNotReserved(containerName);
         if (context.Database.GetDatabaseType() != DatabaseType.SqlServer) return;
         await context.Database.OpenConnectionAsync();
         try
         {
             await using var command = context.Database.GetDbConnection().CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE s.name = @schema AND t.name IN (@marker, @inventory) AND t.name = @destination";
+            command.CommandText = "SELECT COUNT(*) FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE ((s.name = @schema AND t.name IN (@marker, @inventory)) OR (s.name = SCHEMA_NAME() AND t.name = @ledger)) AND t.name = @destination";
             Add(command, "@schema", Schema(DatabaseType.SqlServer, context.ProvenanceSchema));
             Add(command, "@marker", SinkProvenanceNames.Metadata);
             Add(command, "@inventory", SinkProvenanceNames.Inventory);
+            Add(command, "@ledger", WellKnownTableNames.SinkAppliedPositions);
             Add(command, "@destination", containerName.Value);
             if (Convert.ToInt32(await command.ExecuteScalarAsync()) != 0) throw new InvalidOperationException("Read-model storage is not available.");
         }

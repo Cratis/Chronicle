@@ -11,8 +11,10 @@ public class and_a_backfill_for_the_type_is_outstanding_in_one_namespace : given
 {
     void Establish()
     {
+        var jobId = JobId.New();
         _namespaces = [EventStoreNamespaceName.Default, OtherNamespace];
-        _outstanding = [new JobState { Status = JobStatus.Running, Request = new BackfillEventTypeGenerationsRequest(_event.EventTypeId) }];
+        _outstanding = [new JobState { Id = jobId, Status = JobStatus.Running, Request = new BackfillEventTypeGenerationsRequest(_event.EventTypeId) }];
+        _steps = [new BackfillEventTypeGenerationsStepState { Id = new(jobId, JobStepId.New()), Status = JobStepStatus.Running, ScanClosed = false }];
     }
 
     async Task Because() => await _reactor.EventTypeGenerationAdded(_event, _context);

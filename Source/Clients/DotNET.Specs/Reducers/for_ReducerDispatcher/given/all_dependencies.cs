@@ -60,7 +60,11 @@ public class all_dependencies : Specification
 
     void Destroy() => _traceSource.Dispose();
 
-    protected void Publish(ReducerResult result) => _published.Add(result);
+    protected bool Publish(ReducerResult result)
+    {
+        _published.Add(result);
+        return true;
+    }
 
     protected static ReduceOperationMessage OperationWith(params ulong[] sequenceNumbers) => new()
     {

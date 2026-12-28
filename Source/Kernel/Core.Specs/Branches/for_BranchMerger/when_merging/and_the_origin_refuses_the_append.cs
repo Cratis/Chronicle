@@ -13,8 +13,8 @@ public class and_the_origin_refuses_the_append : given.a_branch_merger
     void Establish()
     {
         _rehearsalEvents.Add(EventFor("order-1", 0, Watermark(4)));
-        _originSequence.Configure().AppendMergeBatch(default, default!, default!, default!, default!, default!, default!)
-            .ReturnsForAnyArgs(new IdempotentAppendManyResult(AppendManyResult.Failed(CorrelationId.New(), [AppendError.AppendOutcomeUnknown])));
+        EventBatchOn(_originSequence.Configure())
+            .Returns(new IdempotentAppendManyResult(AppendManyResult.Failed(CorrelationId.New(), [AppendError.AppendOutcomeUnknown])));
     }
 
     async Task Because() => _error = await Catch.Exception(() => _merger.Merge(EventStore, _scope, []));

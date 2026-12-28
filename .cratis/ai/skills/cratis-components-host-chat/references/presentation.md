@@ -44,7 +44,7 @@ With `modal`, the panel renders as a modal overlay: a backdrop blocks the page a
 
 ## Labels
 
-Every string is English by default and is localized only through the component's `labels`, not through the components provider's messages. Unset fields keep their default; placeholders in braces are substituted. The close glyph comes from the provider's `close` icon.
+Every string is English by default and is translated by the components provider catalog (`components.chat.*` message ids); the component's `labels` override it. Unset fields keep their default; placeholders in braces are substituted. The close glyph comes from the provider's `close` icon.
 
 - Sidebar (`ChatSidebarLabels`): `topics` (list title), `unnamedTopic` (title and list rows), `back`, `close`, `topicList`, `conversation`.
 - Topic list (`ChatTopicListLabels`): `newTopic`, `unnamedTopic`, `startedBy` (`{name}`), `loading`, `failed`, `unauthorized`, `empty`, `timestamps`.
@@ -57,5 +57,5 @@ Every string is English by default and is localized only through the component's
 
 - Parts through `pt` (`ChatSidebarParts`): `backdrop`, `root`, `header`, `title`, `back`, `close`, `content`; each takes element attributes such as class, style, ARIA and `data-*`. `back` and `close` take button attributes except the click handler and type.
 - The panel exposes `data-position`, `data-open`, `data-selected` (a topic is open), `data-entering` and `data-exiting` for styling states.
-- A rendered mention carries the class `cratis-chat-message__mention` and `data-kind` (`user` or `agent`); agents get a dotted underline by default.
+- A rendered mention carries the class `cratis-chat-message__mention` and `data-kind` (`user` or `agent`). If the supplied mentions include a person and an agent with the same name, ignoring case, `data-kind` is omitted for that name. Mentions marked as `agent` get a dotted underline by default.
 - Colors come from the `--cratis-*` theme tokens (see `cratis-components-theme-application`).

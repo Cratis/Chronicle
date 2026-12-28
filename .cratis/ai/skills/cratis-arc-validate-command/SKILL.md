@@ -1,6 +1,6 @@
 ---
 name: cratis-arc-validate-command
-description: Use when an Arc command on a .NET, Go or Elixir backend must reject invalid input, or place a business refusal in `Provide` or `Handle`. Not for a Node server (use cratis-arc-validation-typescript), a Kotlin or Java server (use cratis-arc-validation-kotlin), or uniqueness across writers (use cratis-chronicle-constrain-append).
+description: Use when an Arc command in .NET, Go, Python or Elixir must reject invalid input or refuse a business rule in `Provide` or `Handle`. Not for Node (use cratis-arc-validation-typescript), Kotlin or Java (use cratis-arc-validation-kotlin), or uniqueness across writers (use cratis-chronicle-constrain-append).
 compatibility: Requires an Arc backend with the command already declared.
 ---
 <!-- cratis-ai-managed: skills/cratis-arc-validate-command/SKILL.md -->
@@ -9,9 +9,9 @@ compatibility: Requires an Arc backend with the command already declared.
 
 A command rule checks a bound command and returns findings against wire member names. Blocking findings stop execution before the handler. A validator holds input rules only (presence, format, range, cross-field input) and takes no dependencies; a rule that depends on stored state is a decision, made in `Handle`, or in `Provide` when data must first be acquired or combined. Validation is neither authorization nor a reservation of the state that was checked.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
 
-This skill does not cover Node (TypeScript) or JVM (Kotlin, Java) servers: use `cratis-arc-validation-typescript` (where installed) or `cratis-arc-validation-kotlin` (where installed) instead, which own rule authoring and its defaults for those SDKs.
+This skill does not cover Node (TypeScript) or JVM (Kotlin, Java) servers: use `cratis-arc-validation-typescript` (installed by the `cratis/arc/typescript` profile) or `cratis-arc-validation-kotlin` (where installed) instead, which own rule authoring and its defaults for those SDKs.
 
 ## Default path
 

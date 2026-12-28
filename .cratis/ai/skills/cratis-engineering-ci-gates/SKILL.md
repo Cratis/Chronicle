@@ -64,7 +64,7 @@ output path is configured, and repository overrides can run other commands.
 - **What it sees.** Tracked files that differ from `HEAD` plus untracked,
   non-ignored files. Committed work is invisible: after a commit the runner
   finds nothing and stays silent, so it is not a pre-push gate. The shipped
-  gates ignore changes under `.cratis/`, `.pi/` and `.claude/`.
+  gates ignore changes under `.cratis/`, `.pi/` and `.claude/`, and in the agent scratch folder.
 - **Which gates run.** A gate runs when a changed file matches its `changed`
   globs and not its `excludeChanged` globs, every `requires` entry holds, and
   its project is found. Otherwise it is skipped (no matching change) or a
@@ -85,8 +85,8 @@ output path is configured, and repository overrides can run other commands.
   Dry run can print that prerequisite error and still exit 0 without a plan.
 
 The runner covers the current working-tree changes, not the whole CI matrix.
-Fix what it reports; never change code merely to make a gate pass, and never
-suppress warnings.
+Fix what this change caused and report a failure that predates it as unrelated;
+never change code merely to make a gate pass, and never suppress warnings.
 
 ## Default path
 
@@ -188,7 +188,7 @@ Gate fields:
 - `timeoutSeconds`: per-directory deadline, a whole number from 1 to 86400; any other value reports UNVERIFIED. A timeout is not verified.
 - `timeoutHint`: the narrower command to print on timeout; never executed.
 
-Shipped gates, in order. The backend gates trigger on `.cs`, project and solution files (the builds also on `.props` and `.targets`), need `dotnet`, and run in the directory of the discovered `.slnx` or `.sln`, root first. The frontend gates trigger on `.ts` and `.tsx` files, need `yarn`, and run in the discovered `package.json` directory, root first. No other change, such as a `package.json`, stylesheet or workflow edit, selects a shipped gate.
+Shipped gates, in order. The backend gates trigger on `.cs`, project and solution files (the builds also on `.props` and `.targets`), need `dotnet`, and run in the directory of the discovered `.slnx` or `.sln`, root first. The frontend gates trigger on `.ts` and `.tsx` files, need `yarn`, and run in the discovered `package.json` directory, root first. Apart from `.play` files, which select `screenplay-validate`, no other change, such as a `package.json`, stylesheet or workflow edit, selects a shipped gate.
 
 - `backend-build-debug`: Debug build; regenerates Arc proxies where the project sets a proxy output path.
 - `backend-specs`: runs built Debug specs for each target framework of the selected solution (120-second deadline). Built executables run directly; only supported legacy VSTest projects use `dotnet test`. Needs Node.js. A selected suite with no passing specs or unverifiable counts fails, as does an unsupported runner or custom entry point; a solution with no test projects is a no-op. Use a repository-owned `command` for unsupported runners.
@@ -197,6 +197,7 @@ Shipped gates, in order. The backend gates trigger on `.cs`, project and solutio
 - `frontend-compile`: `yarn g:compile`, when that script exists.
 - `frontend-compile-specs`: `yarn g:compile:specs`, when that script exists.
 - `frontend-specs`: `yarn test`, when that script exists.
+- `screenplay-validate`: triggers on `.play` files, needs `cratis`, and runs `cratis-validate-play.sh` from the repository root to validate each affected Screenplay model.
 
 Built-spec runner (`cratis-run-specs.sh`) options, for overrides that run already built suites:
 

@@ -23,9 +23,10 @@ C# offers all four templates. `MyApp`, `MyAppDbContext` and `OpenTicket` below a
 - **Node.js and Yarn** for `cratis` and `cratis-aspire`: a Node.js release in the range the generated
   README states, and `corepack enable` so `yarn` uses the release `package.json` declares. The
   Chronicle-only templates have no frontend.
-- **NuGet access.** The project files are generated with floating package references; `cratis new`
-  resolves each to the latest release and writes it into the `.csproj`. A failed reference step is
-  reported in the summary and leaves that reference floating.
+- **NuGet access.** `cratis`: versions live in `Directory.Packages.props` as major ranges (`Cratis` `25.*`)
+  and are not pinned at scaffold time; the `.csproj` references carry no version. For the other templates,
+  `cratis new` resolves floating references to the latest release; a failed step is reported in the
+  summary and leaves that reference floating.
 
 ## What the cratis template generates
 
@@ -33,6 +34,8 @@ C# offers all four templates. `MyApp`, `MyAppDbContext` and `OpenTicket` below a
 | --- | --- |
 | `MyApp.csproj` | Web SDK project. `Cratis` brings Arc, the Chronicle client, Swagger and the proxy generator; `Cratis.Arc.MongoDB` or `Cratis.Arc.EntityFrameworkCore` reads the projected read models |
 | `Program.cs` | `AddCratis` and `UseCratis`, the route setting, Swagger, static files and the fallback to `index.html` |
+| `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig` | Shared build settings (warnings as errors), central package versions and analyzer rules |
+| `SomeModule/SomeFeature/Registration/when_registering` | A specification for `Register`; specs compile into the application in Debug only |
 | `appsettings.json` | Chronicle connection and event store, Arc route settings, read-model store |
 | `MyAppDbContext.cs` | SQL choices only: a read-only Entity Framework Core context over the projected tables |
 | `SomeModule/SomeFeature/Registration` | Command `Register`, event `Registered`, reactor that logs `Registered: <name>` |
@@ -132,9 +135,9 @@ What differs from `cratis new`:
   Once the Cratis CLI is available, run `cratis ai update` in `MyApp` and commit the result.
 - **Template updates** come from `dotnet new update`, not `cratis update`.
 
-The NuGet references are added by `dotnet new` itself, and those steps continue on error. Do not
-assume the result equals what `cratis new` writes: read the output, then open every generated
-`.csproj`. Check the Cratis `PackageReference` entries that are active for the chosen database: each
+For `cratis-aspire`, the NuGet references are added by `dotnet new` itself, and those steps continue on
+error. Do not assume the result equals what `cratis new` writes: read the output, then open every
+generated `.csproj`. Check the Cratis `PackageReference` entries that are active for the chosen database: each
 must carry a release version. Where one still says `*`, set the version in place and keep the
 `Condition` on its `ItemGroup`; a reference under a condition for a database you did not choose is
 inactive and can keep `*`. Add a reference that is really missing with

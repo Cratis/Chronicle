@@ -102,6 +102,15 @@ public interface ICanHandleReplayForObserver
         Task.FromResult(Result.Failed(Error.CannotHandle));
 
     /// <summary>
+    /// Abandon the job's replay context and, only if it owns the local window, leave replay mode on this silo.
+    /// </summary>
+    /// <param name="observerDetails">The observer and replay job.</param>
+    /// <param name="mayCloseLocalReplay">Whether the job owns the silo-local window.</param>
+    /// <returns>Awaitable task.</returns>
+    Task<Result<Error>> AbandonReplayFor(ObserverDetails observerDetails, bool mayCloseLocalReplay) =>
+        mayCloseLocalReplay ? AbandonReplayFor(observerDetails) : Task.FromResult(Result.Failed(Error.CannotHandle));
+
+    /// <summary>
     /// Begin replay for a specific partition of an observer.
     /// </summary>
     /// <param name="observerDetails">The <see cref="ObserverDetails"/> for the observer.</param>

@@ -16,21 +16,21 @@ public class when_remembering_states : Specification
 
     void Because()
     {
-        _cache.Set("reducer", "a", "{\"v\":1}");
-        _cache.Set("other", "a", "{\"v\":2}");
-        _cache.TryGet("reducer", "a", out _first);
-        _cache.TryGet("other", "a", out _otherReducer);
+        _cache.Set(1, "reducer", "a", "{\"v\":1}");
+        _cache.Set(1, "other", "a", "{\"v\":2}");
+        _cache.TryGet(1, "reducer", "a", out _first);
+        _cache.TryGet(1, "other", "a", out _otherReducer);
 
-        _cache.Forget("reducer", "a");
-        _forgottenFound = _cache.TryGet("reducer", "a", out _);
+        _cache.Forget(1, "reducer", "a");
+        _forgottenFound = _cache.TryGet(1, "reducer", "a", out _);
 
-        _cache.Set("other", "b", "{}");
-        _cache.ForgetAll("other");
-        _allForgottenFound = _cache.TryGet("other", "a", out _) || _cache.TryGet("other", "b", out _);
+        _cache.Set(1, "other", "b", "{}");
+        _cache.ForgetAll(1, "other");
+        _allForgottenFound = _cache.TryGet(1, "other", "a", out _) || _cache.TryGet(1, "other", "b", out _);
 
-        _cache.Set("reducer", "c", "{}");
-        _cache.Set("reducer", "c", null);
-        _nullledFound = _cache.TryGet("reducer", "c", out _);
+        _cache.Set(1, "reducer", "c", "{}");
+        _cache.Set(1, "reducer", "c", null);
+        _nullledFound = _cache.TryGet(1, "reducer", "c", out _);
     }
 
     [Fact] void should_hold_the_state_per_reducer_and_partition() => _first.ShouldEqual("{\"v\":1}");

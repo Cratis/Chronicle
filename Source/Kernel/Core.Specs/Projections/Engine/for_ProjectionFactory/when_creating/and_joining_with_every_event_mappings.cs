@@ -41,7 +41,7 @@ public class and_joining_with_every_event_mappings : Specification
     [Fact] void should_count_the_join_once_when_children_are_excluded() => _withoutChildren.Count.ShouldEqual(1);
     [Fact] void should_keep_join_only_events_unkeyed() => _withoutChildren.HasKeyedFrom.ShouldBeFalse();
 
-    internal static async Task<(int Subscriptions, long Count, bool HasKeyedFrom)> ProjectJoin(bool includeChildren, bool isChild = false, bool fromAlsoJoins = false, bool subscribeToAllEvents = false, bool includeJoin = true)
+    internal static async Task<(int Subscriptions, long Count, bool HasKeyedFrom)> ProjectJoin(bool includeChildren, bool isChild = false, bool fromAlsoJoins = false, bool subscribeToAllEvents = false, bool includeJoin = true, bool unmatchedJoinFallback = false)
     {
         EventStoreName eventStore = "event-store";
         EventStoreNamespaceName @namespace = "namespace";
@@ -75,7 +75,7 @@ public class and_joining_with_every_event_mappings : Specification
             joins[(EventType)"Joined"] = new JoinDefinition((PropertyPath)"joinId", new Dictionary<PropertyPath, string>(), PropertyExpression.NotSet);
         }
 
-        var every = new FromEveryDefinition(new Dictionary<PropertyPath, string> { [(PropertyPath)"count"] = WellKnownExpressions.Count }, includeChildren);
+        var every = new FromEveryDefinition(new Dictionary<PropertyPath, string> { [(PropertyPath)"count"] = WellKnownExpressions.Count }, includeChildren) { UnmatchedJoinFallback = unmatchedJoinFallback };
         var children = new Dictionary<PropertyPath, ChildrenDefinition>();
         if (isChild)
         {

@@ -10,6 +10,7 @@ A client registers its artifacts every time it starts or reconnects. Chronicle a
 {
   "registration": {
     "acceptAsynchronously": true,
+    "claimBasedRetirement": false,
     "maxConcurrentRegistrations": 4,
     "maxQueueAgeSeconds": 20,
     "busyRetryAfterSeconds": 5,
@@ -22,6 +23,7 @@ A client registers its artifacts every time it starts or reconnects. Chronicle a
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | acceptAsynchronously | boolean | true | Accept a projection registration with one write and apply it afterwards. Every [storage provider](storage.mdx) keeps registration intents: MongoDB, SQL and in-memory. Set it to false to apply each registration before answering it. |
+| claimBasedRetirement | boolean | false | Store which registrant registered each projection, so a client's full registration can retire projections the same registrant registered before a kernel restart but now omits. While off, a full registration only retires what the same registrant registered since the kernel activated the event store. |
 | maxConcurrentRegistrations | number | 4 | How many distinct projection registrations one event store applies at the same time. The rest wait in arrival order. Identical registrations share the one in flight |
 | maxQueueAgeSeconds | number | 20 | How long a registration waits for a place before it is answered with a retryable "unavailable" response carrying a `retry-after` trailer, instead of waiting for the 30 second call timeout |
 | busyRetryAfterSeconds | number | 5 | The `retry-after` the busy response carries |
@@ -61,5 +63,7 @@ The kernel keeps one *registration intent* for each registrant that registers a 
 `GetRegistrationStatus` on the projections service returns `Pending`, `Applied` or `Failed` for a registrant, with the latest and the last applied revision and, for a failure, why it failed. A registration that could not be applied after `maxApplyAttempts` stays `Failed` and is written to the log as an error; registering it again unchanged retries it. The .NET client waits for the status after it registers, with short calls, and throws `ProjectionRegistrationNotApplied` for a failure.
 
 ## Upgrading
+
+Enable `registration.claimBasedRetirement` only when the data stores have never held registrant records, or when those records were removed after the last older kernel that could write to them had stopped. Stopping and starting the kernel does not establish that by itself: records from an earlier version stay in the data store. Do not enable it while any older kernel is running, because it can reuse a projection identifier without clearing the old registrant record.
 
 This is a stop-start release for the grain contracts: the kernel adds the `IRegistrationInbox` grain and `IProjectionsManager.RegisterShared` takes a cancellation token. Stop every node, then start the new version. The client gRPC contract only gains `GetRegistrationStatus`; older clients keep working and are answered earlier, and a newer client talking to an older kernel does not wait for a status the kernel cannot give.

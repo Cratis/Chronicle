@@ -10,6 +10,8 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Releases;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Keys;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
@@ -33,6 +35,9 @@ public class a_replay_observer_job : Specification
     protected IChronicleStorage _storage;
     protected IEventStoreStorage _eventStoreStorage;
     protected IEventStoreNamespaceStorage _namespaceStorage;
+    protected IEventSequenceStorage _eventSequenceStorage;
+    protected EventSequenceNumber _lastEvent = 1000UL;
+    protected IClusterReleases _clusterReleases;
     protected IJobStorage _jobStorage;
     protected IJobStepStorage _jobStepStorage;
     protected IJobTypes _jobTypes;
@@ -52,6 +57,57 @@ public class a_replay_observer_job : Specification
     {
     }
 
+    protected void GivenEarlierReplays(params JobState[] replays) => _jobStorage.GetJobs(Arg.Any<JobQuery>())
+        .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Success(replays.ToImmutableList())));
+
+    protected void GivenEarlierReplaysCannotBeRead() => _jobStorage.GetJobs(Arg.Any<JobQuery>())
+        .Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Failed(new TimeoutException())));
+
+    /// <summary>
+    /// Creates a replay of the observer that ended before this job, an hour after it started.
+    /// </summary>
+    /// <param name="hoursAgo">How long ago it started.</param>
+    /// <param name="status">How it ended.</param>
+    /// <param name="failure">What failed it, if anything did.</param>
+    /// <returns>The stored job.</returns>
+    protected JobState EarlierReplay(int hoursAgo, JobStatus status, Exception? failure = null) => new()
+    {
+        Id = JobId.New(),
+        Status = status,
+        Created = DateTimeOffset.UtcNow.AddHours(-hoursAgo),
+        StatusChanges =
+        [
+            new JobStatusChanged
+            {
+                Status = status,
+                Occurred = DateTimeOffset.UtcNow.AddHours(1 - hoursAgo),
+                ExceptionMessages = failure?.GetAllMessages() ?? []
+            }
+        ],
+        Request = _request
+    };
+
+    protected JobState UnconfirmedReplay(int hoursAgo) => EarlierReplay(hoursAgo, JobStatus.Failed, ReplayCouldNotBeEnded.PromotionNotConfirmed(null));
+
+    /// <summary>
+    /// Creates a replay of the observer that ended successfully and recorded that it put its read model in place.
+    /// </summary>
+    /// <param name="hoursAgo">How long ago it started.</param>
+    /// <returns>The stored job.</returns>
+    protected JobState PromotedReplay(int hoursAgo)
+    {
+        var replay = EarlierReplay(hoursAgo, JobStatus.CompletedSuccessfully);
+        return new JobStateWithLastHandledEvent
+        {
+            Id = replay.Id,
+            Status = replay.Status,
+            Created = replay.Created,
+            StatusChanges = replay.StatusChanges,
+            Request = replay.Request,
+            ReadModelReplaced = true
+        };
+    }
+
     async Task Establish()
     {
         _jobId = Guid.Parse("44444444-4444-4444-4444-444444444444");
@@ -67,6 +123,7 @@ public class a_replay_observer_job : Specification
         _storage = Substitute.For<IChronicleStorage>();
         _eventStoreStorage = Substitute.For<IEventStoreStorage>();
         _namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
+        _eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
         _jobStorage = Substitute.For<IJobStorage>();
         _jobStepStorage = Substitute.For<IJobStepStorage>();
         _jobTypes = Substitute.For<IJobTypes>();
@@ -76,6 +133,9 @@ public class a_replay_observer_job : Specification
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(_eventStoreStorage);
         _eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(_namespaceStorage);
         _eventStoreStorage.Observers.Get(Arg.Any<ObserverId>()).Returns(ObserverDefinition.Empty);
+        _namespaceStorage.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(_eventSequenceStorage);
+        _eventSequenceStorage.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>>(), Arg.Any<EventSourceId>(), Arg.Any<EventSourceType>(), Arg.Any<EventStreamId>(), Arg.Any<EventStreamType>())
+            .Returns(_ => Task.FromResult(_lastEvent));
         _namespaceStorage.Jobs.Returns(_jobStorage);
         _namespaceStorage.JobSteps.Returns(_jobStepStorage);
         _namespaceStorage.ObserverKeyIndexes.Returns(_keyIndexes);
@@ -86,11 +146,16 @@ public class a_replay_observer_job : Specification
         _jobStepStorage.GetForJob(Arg.Any<JobId>(), Arg.Any<JobStepStatus[]>())
             .Returns(Task.FromResult(Catch<IImmutableList<JobStepState>>.Success(ImmutableList<JobStepState>.Empty)));
 
+        GivenEarlierReplays();
+
         _jobTypes.GetFor(Arg.Any<Type>())
             .Returns(Result<JobType, IJobTypes.GetForError>.Success(new JobType("ReplayObserver")));
 
         _silo.AddService(new JsonSerializerOptions());
         _silo.AddService(_replayServiceClient);
+        _clusterReleases = Substitute.For<IClusterReleases>();
+        _clusterReleases.Summarize().Returns(new ClusterReleaseSummary([(ClusterReleaseBoundary.WholeReplayEnd, 1)], 0, 0));
+        _silo.AddService(_clusterReleases);
         _silo.AddService(_storage);
         _silo.AddService(_jobTypes);
         _silo.AddService(NullLogger<IJob>.Instance);
@@ -101,6 +166,10 @@ public class a_replay_observer_job : Specification
         loggerFactory.CreateLogger(Arg.Any<string>()).Returns(NullLogger.Instance);
 
         _observer = Substitute.For<IObserver>();
+        _observer.GetState().Returns(ObserverState.Empty with
+        {
+            ObserverWideClaim = new(ClaimHolderKind.ObserverReplay, _jobId, new(1), EventSequenceNumber.First, [])
+        });
         _observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
         _silo.AddProbe(_ => _observer);
 

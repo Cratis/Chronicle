@@ -49,12 +49,7 @@ static class EventTypeSchemaComparison
             return null;
         }
 
-        var newSchema = await JsonSchema.FromJsonAsync(genDef.Schema);
-
-        // Storage applies EnsureComplianceMetadata() when deserializing a stored schema
-        // (in EventTypeConverters.ToDefinition). Apply the same transformation to the incoming
-        // schema so both sides go through identical normalization before comparison.
-        newSchema.EnsureComplianceMetadata();
+        var newSchema = await EventTypeRegistrationSchema.Read(storedDefinition.Id.Value, genDef, existingGeneration.Schema, allowEvolution);
 
         // Compare for compatibility rather than equality. Two differences cannot change what an already
         // stored payload means and must not be rejected: a nullability marker ('?' on a format value), which

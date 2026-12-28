@@ -34,16 +34,16 @@ public class a_recursive_collection : Specification
             }
             """);
         var schema = document.Properties["features"].Item!.ActualSchema;
-        _parent = Substitute.For<IProjection>();
+        _parent = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _parent.ChildrenPropertyPath.Returns((PropertyPath)"features");
         _parent.TargetReadModelSchema.Returns(schema);
-        _recursive = Substitute.For<IProjection>();
+        _recursive = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _recursive.HasParent.Returns(true);
         _recursive.Parent.Returns(_parent);
         _recursive.ChildrenPropertyPath.Returns((PropertyPath)"features.subFeatures");
         _recursive.TargetReadModelSchema.Returns(schema.Properties["subFeatures"].Item!.ActualSchema);
         _parent.ChildProjections.Returns([_recursive]);
-        _slices = Substitute.For<IProjection>();
+        _slices = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _slices.HasParent.Returns(true);
         _slices.Parent.Returns(_parent);
         _slices.ChildrenPropertyPath.Returns((PropertyPath)"features.slices");

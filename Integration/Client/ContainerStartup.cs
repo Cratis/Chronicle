@@ -32,7 +32,7 @@ public sealed class ContainerStartup(
     /// <param name="build">Builds a fresh container for each attempt.</param>
     /// <returns>The configured startup helper.</returns>
     public static ContainerStartup ForDocker(Func<IContainer> build) =>
-        new(build, DockerContainerEvidence.Inspect, (container, token) => DockerContainerEvidence.ReadTail(container, 64, token), Console.Out.WriteLine, TimeSpan.FromSeconds(10));
+        new(build, DockerContainerEvidence.Inspect, (container, token) => DockerContainerEvidence.ReadTail(container, 64, 16 * 1024, token), Console.Out.WriteLine, TimeSpan.FromSeconds(10));
 
     /// <summary>
     /// Starts a fresh container, retrying only confirmed startup crashes.

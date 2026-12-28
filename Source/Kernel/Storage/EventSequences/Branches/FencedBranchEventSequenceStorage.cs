@@ -49,7 +49,7 @@ public class FencedBranchEventSequenceStorage(
         Fenced.AppendPublication(context, publication, @event);
 
     /// <inheritdoc/>
-    public Task<EffectReceipt?> GetEffectReceipt(NamespaceCommitContext context, string id) => Fenced.GetEffectReceipt(context, id);
+    public async Task<EffectReceipt?> GetEffectReceipt(NamespaceCommitContext context, string id) => (await FindEffectReceipt(context, id)).Receipt;
 
     /// <inheritdoc/>
     public Task<IEnumerable<EffectReceipt>> GetEffectReceipts(NamespaceCommitContext context, OccurrenceId occurrenceId) => Fenced.GetEffectReceipts(context, occurrenceId);
@@ -59,6 +59,17 @@ public class FencedBranchEventSequenceStorage(
         Fenced.GetEffectReceiptsForOccurrences(context, occurrenceIds);
 
     /// <inheritdoc/>
-    public Task<EffectReceiptWriteResult> AppendManyWithEffectReceipt(NamespaceCommitContext context, IEnumerable<EventToAppendToStorage> events, EffectReceipt receipt) =>
-        Fenced.AppendManyWithEffectReceipt(context, events, receipt);
+    public async Task<EffectReceiptWriteResult> AppendManyWithEffectReceipt(NamespaceCommitContext context, IEnumerable<EventToAppendToStorage> events, EffectReceipt receipt) =>
+        (await FindEffectReceipt(context, receipt.Id)).Receipt is not null
+            ? EffectReceiptWriteResult.AlreadyRecorded
+            : await Fenced.AppendManyWithEffectReceipt(context, events, receipt);
+
+    /// <summary>
+    /// Finds a visible receipt after checking the namespace fence.
+    /// </summary>
+    /// <param name="context">The namespace commit context.</param>
+    /// <param name="id">The effect receipt id.</param>
+    /// <returns>The receipt, if found, and whether it is inherited.</returns>
+    internal Task<(EffectReceipt? Receipt, bool Inherited)> FindEffectReceipt(NamespaceCommitContext context, string id) =>
+        FindEffectReceipt(id, key => Fenced.GetEffectReceipt(context, key));
 }

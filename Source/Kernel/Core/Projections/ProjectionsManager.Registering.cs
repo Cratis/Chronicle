@@ -218,21 +218,94 @@ public partial class ProjectionsManager
     /// </summary>
     /// <param name="definitions">The definitions in the registration.</param>
     /// <param name="registrant">The registrant, if the client identified itself.</param>
-    /// <returns><see langword="true"/> if the recorded registrants changed and state needs writing.</returns>
+    /// <returns>True if a recorded registrant changed.</returns>
     bool RecordRegistrant(IEnumerable<ProjectionDefinition> definitions, string? registrant)
     {
         if (string.IsNullOrEmpty(registrant)) return false;
 
         var changed = false;
+
         var registrants = new Dictionary<string, string>(State.Registrants);
         foreach (var definition in definitions)
         {
-            if (registrants.TryGetValue(definition.Identifier.Value, out var current) && current == registrant) continue;
-            registrants[definition.Identifier.Value] = registrant;
+            var found = registrants.TryGetValue(definition.Identifier.Value, out var current);
+            if (found && current == registrant) continue;
             changed = true;
+            registrants[definition.Identifier.Value] = registrant;
         }
 
         if (changed) State.Registrants = registrants;
         return changed;
+    }
+
+    /// <summary>
+    /// Persists the recorded registrants of the registered projections that are stored but not yet durable with that
+    /// registrant, so retirement by a full set survives a reactivation of the manager.
+    /// </summary>
+    /// <param name="definitions">The definitions in the registration.</param>
+    /// <param name="failures">The registration failures to report to the caller.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// What was written is tracked separately from the recorded state. A projection whose definition was not stored
+    /// yet, or whose write failed or committed only in part, is written again by the next registration that names it.
+    /// </remarks>
+    Task PersistRegistrants(IEnumerable<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures) =>
+        _claimBasedRetirement ? PersistRecordedRegistrants(definitions, failures) : Task.CompletedTask;
+
+    async Task PersistRecordedRegistrants(IEnumerable<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures)
+    {
+        var stored = State.Projections.Select(definition => definition.Identifier.Value).ToHashSet();
+        var candidates = definitions
+            .Select(definition => definition.Identifier.Value)
+            .Distinct()
+            .Where(identifier =>
+                stored.Contains(identifier) &&
+                State.Registrants.TryGetValue(identifier, out var recorded) &&
+                !(_persistedRegistrants.TryGetValue(identifier, out var persisted) && persisted == recorded))
+            .ToList();
+
+        // A definition that failed to apply keeps its claim in memory, but unconfirmed: it is neither stored nor
+        // trusted for retirement until a registration applies it.
+        foreach (var identifier in candidates.Where(identifier => failures.ContainsKey(new ProjectionId(identifier))))
+        {
+            _unconfirmedRegistrants.Add(identifier);
+        }
+
+        var pending = candidates
+            .Where(identifier => !failures.ContainsKey(new ProjectionId(identifier)))
+            .ToDictionary(identifier => new ProjectionId(identifier), identifier => State.Registrants[identifier]);
+        if (pending.Count == 0) return;
+
+        try
+        {
+            await storage.GetEventStore(_eventStoreName).Projections.SetRegistrants(pending);
+            foreach (var (identifier, registrant) in pending)
+            {
+                _persistedRegistrants[identifier.Value] = registrant;
+                _unconfirmedRegistrants.Remove(identifier.Value);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Part of the batch may have committed, so what is stored for these is unknown until a write succeeds.
+            foreach (var identifier in pending.Keys)
+            {
+                _persistedRegistrants.Remove(identifier.Value);
+                _unconfirmedRegistrants.Add(identifier.Value);
+                failures.TryAdd(identifier, ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Forgets the recorded registrant of a projection that is no longer registered, so a later registration of the
+    /// same identifier records and persists its registrant again.
+    /// </summary>
+    /// <param name="identifier">The projection identifier.</param>
+    void ForgetRegistrant(ProjectionId identifier)
+    {
+        State.Registrants = State.Registrants.Where(_ => _.Key != identifier.Value).ToDictionary(_ => _.Key, _ => _.Value);
+        _persistedRegistrants.Remove(identifier.Value);
+        _unconfirmedRegistrants.Remove(identifier.Value);
     }
 }

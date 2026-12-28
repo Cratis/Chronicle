@@ -17,5 +17,5 @@ public abstract class conformance(LeaseHarness harness) : a_lease(harness)
         _winners = results.Count(result => result.Acquired);
     }
 
-    [Fact] void should_admit_exactly_one_owner() => _winners.ShouldEqual(1);
+    [Fact] public void should_admit_exactly_one_owner() => _winners.ShouldEqual(1);
 }

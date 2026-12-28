@@ -41,6 +41,7 @@ public class and_external_event_types_are_discovered : Specification
         _eventStore = (EventStore)RuntimeHelpers.GetUninitializedObject(typeof(EventStore));
         SetField("_eventStoreName", new EventStoreName("Lobby"));
         SetField("_clientArtifactsProvider", clientArtifactsProvider);
+        SetField("_contributions", ImplicitSubscriptionContributionsForSpecifications.CreateUnsupported());
         SetAutoProperty("EventTypes", eventTypes);
         SetAutoProperty("Reactors", reactors);
         SetAutoProperty("Reducers", Substitute.For<IReducers>());

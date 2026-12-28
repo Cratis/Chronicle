@@ -83,7 +83,7 @@ rehearsal Staging
 | --- | --- |
 | `available for\|when\|with ...` | The availability gate grammar, as on a module or slice. Several lines all have to hold. |
 | `authorize <Policy>` | One declared policy that decides from the caller alone. At most one per rehearsal. |
-| `overrides narrow\|widen for <Audiences>` | Who may override availability per request inside the rehearsal. `narrow` switches parts and audiences off only; `widen` switches them on and off. An optional nested `authorize <Policy>` adds a policy. |
+| `overrides narrow\|widen for <Audiences>` | Who may override availability per request inside the rehearsal. `narrow` switches parts and audiences off only; `widen` switches them on and off. An optional nested `authorize <Policy>` adds a caller-only policy. |
 
 ### Rules
 
@@ -92,7 +92,7 @@ rehearsal Staging
 - With neither gate, nobody may select the rehearsal outside Development. The compiler reports this as information (`PLAY1223`).
 - Without `overrides`, nobody may override availability inside the rehearsal outside Development. Suspensions a rehearsal declares are never overridable, and production always runs as declared.
 - A refused caller is told which gate refused. `NotAvailable`: an operator can grant the audiences the rehearsal is available for. `Forbidden`: the application decides who satisfies its policy. Whether switching is allowed at all, and operator locks, are runtime refusals, not model content.
-- A policy named by `authorize` has no inputs and no `reads`, because there is no command or query to supply them.
+- A rehearsal's `authorize` and any `authorize` under `overrides` use caller-only policies because there is no command or query. Use role checks or claims matched against literals. Policies with inputs or `reads` are refused (`PLAY1222`); so are conditions that use `matches subject`, match a command or query property, or compare recorded state, even inside `not`, `and` or `or` (`PLAY1259`).
 
 ## Diagnostics
 
@@ -106,8 +106,9 @@ rehearsal Staging
 | `PLAY1218` | Error | Fix `suspends` to name an existing module, feature or slice by its `/`-separated path. |
 | `PLAY1219` | Error | Declare `rehearsal <Name>` or fix the name in `setting ... in`. |
 | `PLAY1221` | Error | `authorize` (on the rehearsal or under `overrides`) names an undeclared policy. Declare it with `policy <Name>`. |
-| `PLAY1222` | Error | The rehearsal's `authorize` policy has inputs or `reads`. Name a policy that decides from the caller alone. |
+| `PLAY1222` | Error | A rehearsal or override policy has inputs or `reads`. Name a policy that decides from the caller alone. |
 | `PLAY1223` | Information | Neither `available` nor `authorize` is declared. Add `available for <Audience>`, `authorize <Policy>` or both. |
+| `PLAY1259` | Error | A rehearsal or override policy condition needs a subject, command or query data, or recorded state. Name a policy that decides from the caller alone. |
 
 ## Executable model
 

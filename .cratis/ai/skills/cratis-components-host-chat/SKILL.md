@@ -21,7 +21,7 @@ compatibility: Requires react, @cratis/components, @cratis/arc, @cratis/arc.reac
 
 Cratis Components Chat, imported from the `@cratis/components/Chat` subpath, renders topic-based conversations: a list of topics, each with its own message thread, in a panel that slides in beside the work. It is a renderer. The host owns all data and every write: the components raise intents (send, start a topic, name a topic, run an action), the host runs its commands, and the updated topics and messages flow back in, normally through live (observable) queries. A message stores only its author's identifier; the host resolves names and avatars at render time. The components never learn whether a write succeeded, and their states are presentation only: the server authorizes every read and write.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed. The chat lives in the React frontend whatever the backend SDK, so its bindings are in the TypeScript reference. Names in this skill are illustrative.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed. The chat lives in the React frontend whatever the backend SDK, so its bindings are in the TypeScript reference. Names in this skill are illustrative.
 
 ## When to use it
 
@@ -62,7 +62,7 @@ The conversation kit (its `Chat` panel, `ChatComposer`, `ChatMessageBubble`, rea
 
 **Observable-query wrapper.** The topics query subscribes on mount, even while `open` is false, and closing does not unsubscribe, so mount it only where that subscription should be live. The messages query subscribes while a topic is open and `messagesArguments` returns arguments. Denial maps to `Unauthorized`; exceptions, validation errors and other unsuccessful results to `Failed`; performing or not ready to `Loading`. After a topic or argument switch it never shows the previous rows and reports `Loading` until a result for the new arguments arrives, which is immediate when Arc already holds a cached result: never rely on a loading frame. A failed result without data does not keep the last good collection.
 
-**Presentation.** The default panel is non-modal: it moves no focus and ignores Escape and outside clicks; only close (calling `onClose`) dismisses it, and Back returns to the list. The panel and emoji picker portal into the components provider's `overlayEnvironment` container (the document body by default) and wait while it returns nothing. All text is English by default and is localized only through `labels`. Messages and authors (including when it scrolls), composer, actions, panel, label fields and styling hooks: [presentation details](references/presentation.md).
+**Presentation.** The default panel is non-modal: it moves no focus and ignores Escape and outside clicks; only close (calling `onClose`) dismisses it, and Back returns to the list. The panel and emoji picker portal into the components provider's `overlayEnvironment` container (the document body by default) and wait while it returns nothing. All text is English by default and is translated by the components provider catalog; `labels` override it. Messages and authors (including when it scrolls), composer, actions, panel, label fields and styling hooks: [presentation details](references/presentation.md).
 
 ## Default path
 
@@ -156,7 +156,7 @@ If a sent message never appears, check that the command persisted it and the mes
 - `ChatTopic`, `ChatMessage` — the shapes under Data above; extend them with host fields.
 - `ChatIdentifier` — string or any value with a string form.
 - `ChatAuthor` — `name`, `kind`, optional `hasAvatar`, `avatarVersion` (changes to bust the image cache) and `initials` (the built-in avatar derives initials from `name`; use `renderAvatar` for custom ones).
-- `ChatAuthorKind` — `User` or `Agent`; decides avatar lookup and mention styling.
+- `ChatAuthorKind` — `User` or `Agent`; decides avatar lookup and styling for mentions whose names are not shared across kinds.
 - `ChatMention` — `id`, `name`, `kind`; what `onSendMessage` reports and a message stores.
 - `MentionCandidate` — `id`, `name`, `hasAvatar`, `kind`, optional `avatarVersion`.
 - `ChatTypingAuthor` — `id`, `name`, `hasAvatar`, `kind`.

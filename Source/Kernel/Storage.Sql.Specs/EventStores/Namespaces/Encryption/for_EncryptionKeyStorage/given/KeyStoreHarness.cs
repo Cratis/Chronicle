@@ -18,6 +18,8 @@ public sealed class KeyStoreHarness(string provider, Func<Task<string>> createDa
     bool _counting;
     public EncryptionKeyStorage Storage { get; private set; }
 
+    internal string ConnectionString => _connectionString;
+
     public int Commands => _commands.Count;
 
     public DbCommandInterceptor Interceptor { get; set; }

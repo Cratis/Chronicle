@@ -138,6 +138,6 @@ Export `--format openapi` from the accepted full model when any selected operati
 
 In-process export and direct Stage planning are C#-only; otherwise use the CLI or MCP. The library opens roots with identities, opens a read-only root for release-baseline checks, exports and narrows ESM, admits screens, emits API/UI/agent contracts, and reads ESM strictly or while preserving unknown fields.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp); only the project's languages are installed.
 
 Read [provenance](references/provenance.md) when checking attribution.

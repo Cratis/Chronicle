@@ -193,7 +193,7 @@ Scope these beans to a development profile: the rosters authenticate nobody, and
 
 ## Introspection and built-in routes
 
-Arc's own layer serves `GET /.cratis/commands`, `/.cratis/queries`, `/.cratis/users`, `/.cratis/tenants` and `/.cratis/identity-details/schema` anonymously in every profile; restrict them with a Spring Security chain or at the ingress on deployed hosts. `/.cratis/me` requires an authenticated principal. `/.cratis/queries/health` requires authentication whenever authentication handlers are registered.
+Arc's own layer serves `GET /.cratis/commands`, `/.cratis/queries`, `/.cratis/users`, `/.cratis/tenants` and `/.cratis/identity-details/schema` anonymously by default; restrict them with a Spring Security chain or at the ingress on deployed hosts. `cratis.arc.introspection.enabled=false` unmaps `/.cratis/commands`, `/.cratis/queries` and `/.cratis/authorization`. `cratis.arc.introspection.roles=a,b` requires an authenticated caller with one of those roles, even in Development. When it is unset, the catalogs stay anonymous, the manifest requires sign-in outside Development, and Arc logs a startup warning outside Development. `/.cratis/users`, `/.cratis/tenants` and the identity-details schema are not affected. `/.cratis/me` requires an authenticated principal. `/.cratis/queries/health` requires authentication whenever authentication handlers are registered.
 
 To list the registered endpoints in code, inject `IntrospectionService` (`io.cratis.arc.introspection`): `commands` and `queries` return the same descriptors the two listing routes serve.
 
@@ -232,7 +232,7 @@ Package the built frontend under `src/main/resources/static/` (including `index.
 - Standalone Arc listener, port groups or controller opt-out: mount the starter in Spring MVC; separate services/listeners at deployment when isolation matters.
 - Dedicated session/workload/personal-token verifiers or caller-kind capability groups: verify credentials in the identity service or Spring Security and authorize operations against the verified principal. Signed AuthProxy forwarding and on-behalf verification are default-off `cratis.arc.forwarded-identity` and `cratis.arc.on-behalf-of`; unsigned platform headers are not delegation.
 - Protected-read rollout controls: enforce admission policy explicitly in application services. Availability is on once an `AvailabilityOptions` bean exists (`cratis-screenplay-availability`); do not substitute UI visibility for a server check.
-- Arc switches for catalog access, explorer names, OpenAPI dialect or an embedded event model viewer: secure catalog paths at ingress and supply separate documentation/tooling if needed.
+- Arc switches for explorer names, OpenAPI dialect or an embedded event model viewer: supply separate documentation/tooling if needed. Catalog access is configured through `cratis.arc.introspection.*`.
 - Arc static file policy or automatic SPA fallback: use Spring resources or a frontend server. Configure transport-level header, idle, write and shutdown limits on the servlet container or ingress.
 - Host-level JSON metadata-context or calendar-zone options: customize Spring’s Jackson mapper without replacing Arc’s customizer, and pass the application zone explicitly to calendar logic.
 - Graph view projection or an Arc MCP host adapter: use the owning graph service or a separately secured protocol adapter to intentionally exposed operations.

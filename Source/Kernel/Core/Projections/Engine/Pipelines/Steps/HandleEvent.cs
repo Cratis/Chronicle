@@ -20,6 +20,12 @@ public class HandleEvent(IEventSequenceStorage eventSequenceStorage, ISink sink,
     {
         logger.HandlingEvent(context.Event.Context.SequenceNumber);
 
+        if (context.HasNoEveryEventKeyValue)
+        {
+            logger.SkippingDueToNoEveryEventKeyValue(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
+            return context;
+        }
+
         if (context.IsUnresolvable)
         {
             logger.SkippingDueToUnresolvableKey(context.Event.Context.SequenceNumber, projection.Identifier, projection.Path);
@@ -53,6 +59,12 @@ public class HandleEvent(IEventSequenceStorage eventSequenceStorage, ISink sink,
                 {
                     logger.ChildKeyResolutionDeferred(child.Path, eventType.Id, context.Event.Context.SequenceNumber);
                     context.AddDeferredFuture(deferredChild.Future);
+                    continue;
+                }
+
+                if (keyResult is EveryEventKeyHasNoValue)
+                {
+                    logger.SkippingDueToNoEveryEventKeyValue(context.Event.Context.SequenceNumber, child.Identifier, child.Path);
                     continue;
                 }
 

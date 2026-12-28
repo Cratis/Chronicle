@@ -9,6 +9,7 @@ namespace Cratis.Chronicle.Concepts.ExternalServices;
 /// <param name="Type">The <see cref="ExternalServiceEndpointType"/> discriminating which configuration applies.</param>
 /// <param name="Http">The HTTP configuration, set when <see cref="Type"/> is <see cref="ExternalServiceEndpointType.Http"/>.</param>
 /// <param name="Database">The database configuration, set for database endpoint types (MSSQL, PostgreSQL, ...).</param>
+/// <param name="Schema">How the messages of a gRPC endpoint are described: none, or <see cref="GrpcSchemaSource.Reflection"/>, asks the server by reflection.</param>
 /// <remarks>
 /// A single flat record keeps the endpoint trivially serializable across storage, contracts and the
 /// Workbench while the <see cref="Type"/> discriminator keeps the model open to new endpoint types.
@@ -16,7 +17,8 @@ namespace Cratis.Chronicle.Concepts.ExternalServices;
 public record ExternalServiceEndpoint(
     ExternalServiceEndpointType Type,
     HttpEndpointConfiguration? Http = default,
-    DatabaseEndpointConfiguration? Database = default)
+    DatabaseEndpointConfiguration? Database = default,
+    GrpcSchema? Schema = default)
 {
     /// <summary>
     /// Gets a value indicating whether the endpoint is a database endpoint.

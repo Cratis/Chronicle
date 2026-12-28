@@ -41,10 +41,25 @@ public static class DecisionReadExtensions
     /// <exception cref="ImmediateAppendRefused">Immediate appends are refused in the current flow.</exception>
     /// <exception cref="DecisionReadValidateOnlyNotSupported">The kernel rejected a validate-only append.</exception>
     /// <exception cref="ArgumentException">At least one guard is required.</exception>
-    public static async Task<AppendManyResult> AppendMany(
+    public static Task<AppendManyResult> AppendMany(
         this IEventSequence sequence,
         IEnumerable<EventForEventSourceId> events,
-        IEnumerable<IDecisionRead> guardedBy)
+        IEnumerable<IDecisionRead> guardedBy) => AppendMany(sequence, events, guardedBy, null);
+
+    /// <summary>Appends events guarded by decision reads, optionally deriving keys for a reactor delivery.</summary>
+    /// <param name="sequence">The event-log sequence.</param>
+    /// <param name="events">The events to append.</param>
+    /// <param name="guardedBy">The protected reads to validate.</param>
+    /// <param name="returnedBy">The source reactor delivery, when applicable.</param>
+    /// <returns>The append result.</returns>
+    /// <exception cref="DecisionReadTargetMismatch">The sequence or a token targets a different log.</exception>
+    /// <exception cref="ArgumentException">At least one guard is required.</exception>
+    /// <exception cref="DecisionReadValidateOnlyNotSupported">The kernel rejected a validate-only append.</exception>
+    internal static async Task<AppendManyResult> AppendMany(
+        this IEventSequence sequence,
+        IEnumerable<EventForEventSourceId> events,
+        IEnumerable<IDecisionRead> guardedBy,
+        Reactors.SideEffects.ReactorContext? returnedBy)
     {
         ImmediateAppendGuard.Append(nameof(AppendMany));
         var reads = guardedBy.ToArray();
@@ -69,7 +84,9 @@ public static class DecisionReadExtensions
         scopes = DecisionReadScopes.ForEvents(scopes, batch);
         try
         {
-            return await sequence.AppendMany(batch, concurrencyScopes: scopes);
+            return returnedBy is null
+                ? await sequence.AppendMany(batch, concurrencyScopes: scopes)
+                : await concrete.AppendManyReturnedEvents(returnedBy, batch, scopes);
         }
         catch (CommandFailed exception) when (
             batch.Length == 0 &&

@@ -29,6 +29,11 @@ internal static class ReactorBatches
         var problems = new List<PartitionProblem>();
         foreach (var method in invoker.Batches)
         {
+            if (context.CancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
             var observed = events.Where(_ => method.Observes(_.Event.Event.GetType())).ToArray();
             if (observed.Length == 0)
             {

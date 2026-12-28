@@ -181,6 +181,14 @@ public class ReadModelsForTesting(IReadModels inner) : IReadModels
     }
 
     /// <inheritdoc/>
+    public Task<ReadModelSnapshotPage<TReadModel>> GetSnapshotsById<TReadModel>(ReadModelKey readModelKey, ReadModelSnapshotRange range)
+    {
+        ReadProtectionGuard.Read(nameof(GetSnapshotsById));
+        EventStreamReadModel.RequireStreamScope(typeof(TReadModel));
+        return inner.GetSnapshotsById<TReadModel>(readModelKey, range);
+    }
+
+    /// <inheritdoc/>
     public IObservable<ReadModelChangeset<TReadModel>> Watch<TReadModel>()
     {
         ReadProtectionGuard.Read(nameof(Watch));

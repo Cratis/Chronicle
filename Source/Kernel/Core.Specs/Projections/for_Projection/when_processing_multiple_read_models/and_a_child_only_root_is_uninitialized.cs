@@ -17,7 +17,7 @@ public class and_a_child_only_root_is_uninitialized : Specification
 
     void Establish()
     {
-        _projection = Substitute.For<Engine.IProjection>();
+        _projection = Substitute.For<Engine.IProjection>().ReleasingEventsAsStored();
         _projection.HasParent.Returns(false);
         _projection.SubscribesToAllEvents.Returns(false);
         _projection.ChildProjections.Returns([Substitute.For<Engine.IProjection>()]);

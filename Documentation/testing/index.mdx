@@ -45,6 +45,8 @@ The .NET integration fixtures available in `Cratis.Chronicle.XUnit.Integration` 
 
 Only the in-process and out-of-process fixtures are documented here; the others are for framework or advanced scenarios.
 
+`ChronicleInProcessFixture` runs the kernel in the same service container as your application. If your application sets Arc's `ArcOptions.RequireAuthenticationByDefault`, its own undeclared commands and queries require an authenticated caller, while the kernel's undeclared commands and queries are exempt, so appends without a caller keep working. Authorization the kernel declares explicitly still applies. The exemption also covers HTTP: if the test host maps Arc's command and query endpoints, it maps the kernel's too, and an anonymous request to an undeclared one succeeds. Do not use this host outside tests.
+
 ### Switching off an integration tier
 
 Skipping every fact does not necessarily stop xUnit from initializing the context fixture. Override `ShouldBootstrap` on your `ChronicleClientFixture<TChronicleFixture>` or either `Specification` variant with your tier predicate, for example `protected override bool ShouldBootstrap => TierIsEnabled;`. Keep the predicate stable for the context's lifetime. It defaults to `true`; returning `false` skips context-owned bootstrap, storage/grain/client reset, scenario initialization and matching cleanup. A no-op `OnInitializeAsync` alone does not stop the earlier bootstrap and reset.
@@ -62,9 +64,11 @@ Use these references for Chronicle-only specs. `Cratis.Chronicle.Testing` brings
 
 ### Application hosts that reference Testing
 
-If your application host references `Cratis.Chronicle.Testing`, register the Chronicle client as usual. Testing keeps kernel commands and queries out of the application's Arc endpoints without changing application commands, queries, or authorization policies. Registration order between Arc and Chronicle does not matter.
+The Testing packages belong in test projects. Do not reference them from production builds.
 
-A dependency-injection container that also hosts the kernel keeps its kernel commands and queries. The kernel still needs them to dispatch its own work through Arc. This includes the in-process silo used by the xUnit fixtures. Chronicle identifies that host through the kernel's administrator authorization policy, regardless of registration order.
+As a safeguard, a host that does reference `Cratis.Chronicle.Testing` does not expose the kernel's commands or queries through its Arc endpoints, even if it doesn't register the Chronicle client. Only hosts that run the Chronicle kernel opt in to its artifacts. Application commands, queries, and authorization policies are unchanged.
+
+A dependency-injection container that also hosts the kernel keeps its kernel commands and queries. The kernel still needs them to dispatch its own work through Arc. This includes the in-process silo used by the xUnit fixtures. The Chronicle client also uses the kernel's administrator authorization policy to recognize a shared kernel host, regardless of registration order.
 
 For custom Arc providers, register individual `ICommandHandlerProvider` and `IQueryPerformerProvider` implementations. Do not replace the `IInstancesOf<ICommandHandlerProvider>` or `IInstancesOf<IQueryPerformerProvider>` collections. Testing rejects a replacement during client registration if it is already present, or at host startup if added afterward. The error explains how to register individual providers instead.
 

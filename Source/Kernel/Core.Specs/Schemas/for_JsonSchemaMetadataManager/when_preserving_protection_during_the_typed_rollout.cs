@@ -106,6 +106,33 @@ public class when_preserving_protection_during_the_typed_rollout : Specification
     }
 
     [Theory]
+    [InlineData(195, "\"001\"", "\"001\"")]
+    [InlineData(195, "42.5", "\"42.5\"")]
+    [InlineData(196, "\"001\"", "\"001\"")]
+    [InlineData(196, "42.5", "42.5")]
+    [InlineData(196, "true", "true")]
+    async Task should_protect_a_property_described_only_by_its_default(int minor, string value, string expected)
+    {
+        var (manager, _, _) = Create(minor);
+        var schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"value":{"default":null,"compliance":[{"metadataType":"PII","details":""}]}}}""");
+        var stored = await manager.Apply("store", "tenant", schema, "subject", new JsonObject { ["value"] = JsonNode.Parse(value) });
+        Version(stored).ShouldEqual(minor == 195 ? 3 : 4);
+        var released = await manager.Release("store", "tenant", schema, "subject", stored);
+        released["value"].ToJsonString().ShouldEqual(expected);
+    }
+
+    [Fact]
+    async Task should_restore_the_kind_once_the_property_type_is_known()
+    {
+        var (manager, _, _) = Create(195);
+        var schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"value":{"default":null,"compliance":[{"metadataType":"PII","details":""}]}}}""");
+        var refined = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"value":{"default":null,"type":["number","null"],"compliance":[{"metadataType":"PII","details":""}]}}}""");
+        var stored = await manager.Apply("store", "tenant", schema, "subject", new JsonObject { ["value"] = 42.5 });
+        var released = await manager.Release("store", "tenant", refined, "subject", stored);
+        released["value"].ToJsonString().ShouldEqual("42.5");
+    }
+
+    [Theory]
     [InlineData(195)]
     [InlineData(196)]
     async Task should_keep_concrete_ordinary_protection_in_an_indeterminate_document(int minor)

@@ -6,7 +6,7 @@
 - New properties are strings with the first free name of `newProperty`, `newProperty1`, `newProperty2`, …
 - A name must match `^[a-zA-Z_][a-zA-Z0-9_]*$`, be unique among its siblings and not be `__proto__`, `constructor` or `prototype`; then `validatePropertyName` runs. A rename to a sibling's name is refused (the old name stays); any other invalid name is written into the draft and flagged on its row. The flags and the Save guard cover only the level on screen, so a host that persists the draft checks every level itself.
 - Renaming or deleting keeps the object's `required` list consistent. Delete has no confirmation; there is no undo, batch edit or row selection.
-- Retyping normalizes: `array` gets string `items`, `object` gets empty `properties`, a leaf drops nested structure, and a type without a format drops `format`. Changing an array's item type replaces `items`.
+- Retyping normalizes: `array` gets string `items`, `object` gets empty `properties`, a leaf drops nested structure, and a type without a format drops `format` (a nullable property keeps the `?` marker as `format: '?'`). Changing an array's item type replaces `items`.
 - Objects and arrays of objects open through breadcrumbs whose root text is `eventTypeName` (blank by default).
 
 ## Tree layout

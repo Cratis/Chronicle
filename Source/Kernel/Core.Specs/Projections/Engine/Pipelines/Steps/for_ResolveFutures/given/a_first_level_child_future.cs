@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
@@ -20,14 +21,14 @@ public class a_first_level_child_future : a_resolve_futures_step
 
     void Establish()
     {
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored().ResolvingChildKeysFrom("childId");
         child.Parent.Returns(_projection);
         child.Path.Returns(new ProjectionPath("children"));
         child.ChildrenPropertyPath.Returns(new PropertyPath("children"));
         child.OnNext(Arg.Do<ProjectionEventContext>(context =>
             context.Changeset.AddChild<ExpandoObject>(new PropertyPath("children"), new PropertyPath("childId"), "child-key", [], context.Key.ArrayIndexers)));
         _projection.ChildProjections.Returns([child]);
-        _projectionFutures.GetFutures().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
+        _projectionFutures.GetFuturesWithReferences().Returns(_ => Task.FromResult<IEnumerable<ProjectionFuture>>(_resolved ? [] : [_future]));
         _tracker.HasPending = true;
     }
 
@@ -43,7 +44,8 @@ public class a_first_level_child_future : a_resolve_futures_step
             new PropertyPath("childId"),
             new PropertyPath("childId"),
             new Key(key, ArrayIndexers.NoIndexers),
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow)
+        { EventSequenceId = EventSequenceId.Log };
         _projectionFutures.ResolveFuture(_future.Id).Returns(_ =>
         {
             _resolved = true;

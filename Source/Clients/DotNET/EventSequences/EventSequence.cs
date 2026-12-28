@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using Cratis.Chronicle.Auditing;
 using Cratis.Chronicle.Connections;
@@ -1079,6 +1080,22 @@ public partial class EventSequence(
     internal bool MatchesTarget(EventStoreName store, EventStoreNamespaceName targetNamespace) =>
         eventStoreName == store && @namespace == targetNamespace && eventSequenceId == EventSequenceId.Log;
 
+    /// <summary>
+    /// Appends guarded reactor results, deriving keys only after the effective guards are known.
+    /// </summary>
+    /// <param name="reactorContext">The context of the delivery.</param>
+    /// <param name="events">The events in their returned order.</param>
+    /// <param name="concurrencyScopes">The concurrency scopes for the append.</param>
+    /// <returns>The append outcome.</returns>
+    internal Task<AppendManyResult> AppendManyReturnedEvents(
+        ReactorContext reactorContext,
+        IEnumerable<EventForEventSourceId> events,
+        IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>> concurrencyScopes)
+    {
+        RequireAppendAllowed(nameof(AppendMany));
+        return AppendManyCore(events, [], concurrencyScopes: concurrencyScopes, returnedBy: reactorContext);
+    }
+
     static void RequireAppendAllowed(string operation)
     {
         ImmediateAppendGuard.Append(operation);
@@ -1105,6 +1122,8 @@ public partial class EventSequence(
 
     static EventStreamId ResolveEventStreamId(EventStreamId? value) =>
         string.IsNullOrEmpty(value?.Value) ? (EventStreamId)EventStreamId.Default : value;
+
+    static ReadOnlyCollection<string> CaptureSubmittedTags(IEnumerable<string> tags) => tags.ToList().AsReadOnly();
 
     static void ThrowIfUnknownEventType(IEventTypes eventTypes, Type eventClrType)
     {
@@ -1206,7 +1225,8 @@ public partial class EventSequence(
             var identity = identityProvider.GetCurrent();
 
             // Merge static tags from the event type with dynamic tags
-            var allTags = preparedEvent.Tags.Concat(tags ?? []).Distinct().ToList();
+            var submittedTags = CaptureSubmittedTags(preparedEvent.Tags.Concat(tags ?? []));
+            var allTags = submittedTags.Distinct().ToList();
 
             var resolvedNamedTags = ResolveTags(eventSourceId, eventType, @event, namedTags);
             var request = new Contracts.Sequences.AppendRequest
@@ -1270,7 +1290,7 @@ public partial class EventSequence(
                     Subject = subject ?? new Subject(eventSourceId.Value),
                     EventSource = routing?.EventSource ?? EventSourceName.NotSet
                 };
-                NotifyAppendedEvents(handler, [new AppendedEventWithResult(new AppendedEvent(context, @event), result)]);
+                NotifyAppendedEvents(handler, [new AppendedEventWithResult(new AppendedEvent(context, @event), result) { SubmittedTags = submittedTags }]);
             }
 
             span?.Activity?.RecordAppendOutcome(result);
@@ -1402,8 +1422,8 @@ public partial class EventSequence(
             // Merge static tags from every event type in the batch with dynamic tags. AppendManyRequest carries one
             // shared Tags field for the whole batch rather than a per-event one, so per-event-type static tags are
             // unioned across the batch rather than scoped to just the event that declared them.
-            var staticTags = eventsList.SelectMany(_ => _.GetType().GetTags());
-            var allTags = staticTags.Concat(tags ?? []).Distinct().ToList();
+            var staticTags = eventsList.SelectMany(_ => _.GetType().GetTags()).Distinct();
+            var submittedTags = CaptureSubmittedTags(staticTags.Concat(tags ?? []));
 
             // The legacy single-source batch contract cannot carry routing metadata. Use the existing
             // multi-source contract for explicit routes, retaining the batch-wide union of tags and scope.
@@ -1422,9 +1442,10 @@ public partial class EventSequence(
                         Subject = subject
                     }),
                     correlationId,
-                    allTags,
+                    null,
                     new Dictionary<EventSourceId, ConcurrencyScope> { [eventSourceId] = concurrencyScope },
-                    callNamedTags);
+                    callNamedTags,
+                    sharedSubmittedTags: submittedTags);
             }
 
             var eventsToAppend = new List<Contracts.Sequences.EventToAppend>(eventsList.Count);
@@ -1457,7 +1478,7 @@ public partial class EventSequence(
                 EventSourceId = eventSourceId,
                 Events = eventsToAppend,
                 CorrelationId = resolvedCorrelationId,
-                Tags = allTags,
+                Tags = submittedTags.Distinct().ToList(),
                 Occurred = ToWireOccurred(occurred),
                 Causation = causation.ToSequencesContract(),
                 CausedBy = identity.ToSequencesContract(),
@@ -1507,7 +1528,8 @@ public partial class EventSequence(
                 identity,
                 result,
                 occurred,
-                eventNamedTags);
+                eventNamedTags,
+                submittedTags);
             span?.Activity?.RecordAppendOutcome(result);
             return result;
         }
@@ -1525,13 +1547,14 @@ public partial class EventSequence(
         IEnumerable<string>? tags = default,
         IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>>? concurrencyScopes = default,
         ReadProtectionCommit? readProtectionCommit = null,
-        IReadOnlyList<ScheduledEvent>? schedules = null)
+        IReadOnlyList<ScheduledEvent>? schedules = null,
+        ReactorContext? returnedBy = null)
     {
         using var span = _activitySource.AppendMany(new(eventStoreName.Value, @namespace.Value, eventSequenceId.Value), _spanNames);
 
         try
         {
-            var result = await AppendManyForEventSources(events, correlationId, tags, concurrencyScopes, namedTags, readProtectionCommit, schedules: schedules);
+            var result = await AppendManyForEventSources(events, correlationId, tags, concurrencyScopes, namedTags, readProtectionCommit, schedules: schedules, returnedBy: returnedBy);
             span?.Activity?.RecordAppendOutcome(result);
             return result;
         }
@@ -1605,7 +1628,9 @@ public partial class EventSequence(
         IEnumerable<NamedTag> namedTags,
         ReadProtectionCommit? readProtectionCommit = null,
         Contracts.Occurrences.EffectReceipt? effectReceipt = null,
-        IReadOnlyList<ScheduledEvent>? schedules = null)
+        IReadOnlyList<ScheduledEvent>? schedules = null,
+        ReactorContext? returnedBy = null,
+        IReadOnlyList<string>? sharedSubmittedTags = null)
     {
         events = events.ToList();
         if (schedules is { Count: > 0 } && (effectReceipt is not null || events.Any(_ => _.IdempotencyKey is not null)))
@@ -1616,7 +1641,7 @@ public partial class EventSequence(
         if (events.Any(_ => _.IdempotencyKey is not null))
         {
             if (effectReceipt is not null) throw new IdempotentAppendsNotSupported("with effect receipts");
-            IdempotentAppendSupport.Require(connection);
+            if (!IdempotentAppendSupport.IsBatchSupported(connection)) throw new IdempotentAppendsNotSupported();
         }
 
         concurrencyScopes = concurrencyScopes?.Select(_ => new KeyValuePair<EventSourceId, ConcurrencyScope>(_.Key, NormalizeConcurrencyScope(_.Value))).ToArray();
@@ -1645,6 +1670,9 @@ public partial class EventSequence(
             .ToArray();
         var causation = causationManager.GetCurrentChain();
         var eventCausations = eventsList.ConvertAll(@event => @event.Causation is null ? causation : causation.Add(@event.Causation));
+        var submittedTags = new IReadOnlyList<string>[eventsList.Count];
+        IReadOnlyList<string>? callTagsSnapshot = null;
+        var callTags = SnapshotCallTags();
 
         for (var i = 0; i < eventsList.Count; i++)
         {
@@ -1655,7 +1683,10 @@ public partial class EventSequence(
 
             // Merge static tags from the event type with the event's own tags and the call-level dynamic tags
             var staticTags = eventClrType.GetTags();
-            var allTags = staticTags.Concat(@event.Tags).Concat(tags ?? []).Distinct().ToList();
+            submittedTags[i] = sharedSubmittedTags ?? CaptureSubmittedTags(staticTags.Concat(@event.Tags).Concat(callTags));
+
+            // A routed single-source batch still sends each event type's static tags first on the wire.
+            var allTags = (sharedSubmittedTags is null ? submittedTags[i] : staticTags.Concat(sharedSubmittedTags)).Distinct().ToList();
 
             eventsToAppend.Add(new Contracts.Sequences.EventForEventSourceId
             {
@@ -1695,14 +1726,13 @@ public partial class EventSequence(
                     Scope = NormalizeConcurrencyScope(_.Value).ToSequencesContract()
                 })
                 .ToList(),
-            Schedules = schedules is { Count: > 0 } ? await ToScheduleContracts(schedules, tags, callNamedTags) : null
+            Schedules = schedules is { Count: > 0 } ? await ToScheduleContracts(schedules, callTags, callNamedTags) : null
         };
-        var keys = eventsList.Select(_ => _.IdempotencyKey).ToArray();
-        var hasKeys = keys.Any(_ => _ is not null);
+        var keys = ResolveBatchKeys(eventsList, request, returnedBy);
 
         Contracts.Sequences.AppendManyResponse? response = null;
         AppendManyResult clientResult;
-        if (hasKeys)
+        if (keys.Any(_ => _ is not null))
         {
             clientResult = await IdempotentAppendSupport.Wrap(() => AppendManyKeyed(request, eventsToAppend, effectiveNamedTags, keys));
         }
@@ -1764,13 +1794,50 @@ public partial class EventSequence(
                     EventSource = routings[i]?.EventSource ?? EventSourceName.NotSet
                 };
 
-                allResults.Add(new AppendedEventWithResult(new AppendedEvent(context, evt.Event), ToAppendResult(resolvedCorrelationId, sequenceNumber, result, evtType)));
+                allResults.Add(new AppendedEventWithResult(new AppendedEvent(context, evt.Event), ToAppendResult(resolvedCorrelationId, sequenceNumber, result, evtType))
+                {
+                    SubmittedTags = submittedTags[i]
+                });
             }
 
             NotifyAppendedEvents(handler, allResults);
         }
 
         return result;
+
+        IEnumerable<string> SnapshotCallTags()
+        {
+            // Defer the snapshot until the first event or schedule reaches its call tags.
+            foreach (var tag in callTagsSnapshot ??= CaptureSubmittedTags(tags ?? []))
+            {
+                yield return tag;
+            }
+        }
+    }
+
+    IdempotencyKey?[] ResolveBatchKeys(
+        IReadOnlyList<EventForEventSourceId> events,
+        Contracts.Sequences.AppendManyForEventSourcesRequest request,
+        ReactorContext? returnedBy)
+    {
+        if (returnedBy is not null)
+        {
+            var supportUndetermined = IdempotentAppendSupport.IsUndetermined(connection);
+            var supportsKeys = IdempotentAppendSupport.IsBatchSupported(connection);
+            var requiresUnkeyedGuards = IdempotentAppendSupport.RequiresUnkeyedGuards(connection, request);
+            events = ReactorEffectKeys.Apply(
+                returnedBy,
+                events,
+                supportsKeys,
+                requiresUnkeyedGuards,
+                supportUndetermined || IdempotentAppendSupport.IsUndetermined(connection));
+        }
+        else if (events.Any(_ => _.IdempotencyKey is not null) && IdempotentAppendSupport.RequiresUnkeyedGuards(connection, request))
+        {
+            throw new KeyedAppendGuardsNotSupported();
+        }
+
+        return events.Select(_ => _.IdempotencyKey).ToArray();
     }
 
     async Task<Contracts.Sequences.AppendManyResponse> AppendManyUnkeyed(
@@ -1987,7 +2054,8 @@ public partial class EventSequence(
         Identity identity,
         AppendManyResult result,
         DateTimeOffset? occurred,
-        List<IReadOnlyList<NamedTag>> namedTags)
+        List<IReadOnlyList<NamedTag>> namedTags,
+        IReadOnlyList<string> submittedTags)
     {
         var handler = _appendNotifications.Handler;
         if (events.Count == 0 || handler is null) return;
@@ -2021,7 +2089,10 @@ public partial class EventSequence(
                 Subject = new Subject(eventsToAppend[i].Subject ?? eventSourceId.Value)
             };
 
-            results.Add(new AppendedEventWithResult(new AppendedEvent(context, events[i]), ToAppendResult(correlationId, sequenceNumber, result, evtType)));
+            results.Add(new AppendedEventWithResult(new AppendedEvent(context, events[i]), ToAppendResult(correlationId, sequenceNumber, result, evtType))
+            {
+                SubmittedTags = submittedTags
+            });
         }
 
         NotifyAppendedEvents(handler, results);

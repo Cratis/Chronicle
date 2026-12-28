@@ -40,7 +40,7 @@ store.webhooks.register("billing-feed", targetUrl) { it.withEventType(ParcelDisp
 | `notReplayable()` | replayable | The kernel must not redeliver history on replay |
 | `notActive()` | active | Register the definition without delivering |
 | `withHeader(key, value)` | none | Add a request header; the same key replaces |
-| `withBasicAuth(user, password)`, `withBearerToken(token)`, `withOAuth(authority, clientId, clientSecret)` | no authorization | Outbound authorization; the last one given wins |
+| `withBasicAuth(user, password)`, `withBearerToken(token)`, `withOAuth(authority, clientId, clientSecret[, scope])` | no authorization | Outbound authorization; the last one given wins |
 
 - `store.webhooks.register(BillingFeed())` sends annotated definer instances explicitly (use with automatic registration off). Re-registering an ID replaces its definition.
 - `store.webhooks.getAll()` lists definitions (`identifier`, `eventSequenceId`, `eventTypesList`, `target.url`, `target.headersMap`, `isActive`, `isReplayable`); `remove(id)` deletes one. Credentials are not returned, so never re-register a read-back definition as an update.
@@ -49,7 +49,7 @@ store.webhooks.register("billing-feed", targetUrl) { it.withEventType(ParcelDisp
 
 ## Describe an external service
 
-An external service names an HTTP endpoint or database the kernel itself contacts, for example as a capture source. The name is also its identifier. Register it at startup, before anything that refers to it:
+An external service names an HTTP or gRPC (`grpc(url)`, server reflection enabled) endpoint or database the kernel itself contacts, for example as a capture source. The name is also its identifier. Register it at startup, before anything that refers to it:
 
 ```kotlin
 store.externalServices.register("CarrierApi") {

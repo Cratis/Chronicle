@@ -64,7 +64,9 @@ public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider 
         var projectionKey = ProjectionKey.Parse(grainId.Key.ToString());
         var eventStore = storage.GetEventStore(projectionKey.EventStore);
         await provenance.Preserve(projectionKey.EventStore);
-        await eventStore.Projections.Delete(projectionKey.ProjectionId);
+        await (options.Value.Registration.ClaimBasedRetirement
+            ? eventStore.Projections.DeleteWithRegistrant(projectionKey.ProjectionId)
+            : eventStore.Projections.Delete(projectionKey.ProjectionId));
     }
 
     /// <inheritdoc/>

@@ -7,7 +7,7 @@ public class when_this_kernel_is_told_to_dial_the_system_store : given.a_federat
 {
     Exception _result;
 
-    async Task Because() => _result = await Catch.Exception(() => _registry.ConfigureDial(new() { Enabled = true, EventStore = "system", Namespace = "Default", LogicalSource = "Direct" }));
+    async Task Because() => _result = await Catch.Exception(() => _registry.ConfigureDial(new() { Enabled = true, EventStore = "system", Namespace = "Default", LogicalSource = "Direct" }, false));
 
     [Fact] void should_refuse() => _result.ShouldBeOfExactType<InvalidFederationBinding>();
     [Fact] void should_record_nothing() => _appended.ShouldBeEmpty();

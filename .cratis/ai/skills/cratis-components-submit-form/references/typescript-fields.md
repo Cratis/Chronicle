@@ -49,7 +49,7 @@ Every field takes the binding props: `value` (required accessor of one top-level
 - `TextAreaField`: `rows`, `cols`, `placeholder`.
 - `PasswordField`: `placeholder`; `showLabel` and `hideLabel` name the visibility toggle.
 - `NumberField`: `min`, `max`, `step`, `placeholder`.
-- `NumberInputField`: locale-formatted number with `locale`, `useGrouping`, `minimumFractionDigits`, `maximumFractionDigits`, `min`, `max`, `step`, `prefix`, `suffix`, `showSteppers`, `placeholder`, `readOnly`, `disabled`, `name`; `aria-labelledby` names it by an existing visible element instead of `title`.
+- `NumberInputField`: locale-formatted number with `formatLocale` (or legacy `locale`), `useGrouping`, `minimumFractionDigits`, `maximumFractionDigits`, `min`, `max`, `step`, `prefix`, `suffix`, `showSteppers`, `placeholder`, `readOnly`, `disabled`, `name`; `aria-labelledby` names it by an existing visible element instead of `title`.
 - `SliderField`: `min`, `max`, `step`.
 - `RatingField`: `stars`, `name` (generated when omitted), `starAriaLabel(starValue)`.
 - `CheckboxField`, `ToggleSwitchField`: `label` (inline text, also the accessible name).

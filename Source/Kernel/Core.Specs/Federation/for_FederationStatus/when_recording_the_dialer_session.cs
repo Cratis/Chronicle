@@ -20,7 +20,7 @@ public class when_recording_the_dialer_session : Specification
         _initial = _status.GetDial();
         _status.RecordDialRenewed();
         _afterRenewal = _status.GetDial();
-        _status.RecordDialExchange();
+        _status.RecordDialExchange(FederationDialDirection.Pull);
         _afterExchange = _status.GetDial();
         _status.RecordDialClosed();
         _afterClose = _status.GetDial();

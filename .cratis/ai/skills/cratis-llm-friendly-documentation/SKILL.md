@@ -43,9 +43,7 @@ robots and sitemaps. Use `cratis-engineering-docs-authoring` for one page's
 structure and prose, and `cratis-documentation-writing` for reader journeys.
 
 Site publishing itself has no SDK-specific steps. For an application question,
-use the skill that owns the application mechanism:
-
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+use the skill that owns the application mechanism.
 
 A public index or export does not prove crawler adoption, better answers or
 that the export fits a model's context window.
@@ -247,7 +245,7 @@ fix. This works when a page or area must be retrievable or citable.
   disabled so notes, tips, expandable details and formatting survive.
 - `SIZE_WARNINGS` sets the budgets. Every `llms-small.txt` may hold up to
   400,000 bytes and every `llms-full.txt` up to 19,000,000 bytes, and this
-  includes the product and family downloads.
+  includes the product and family downloads; each `llms-quick.txt` quick card may hold 15,000 bytes.
 - `compactFullText` trims the full-text downloads without losing content.
   Outside code fences, it drops the "Section titled" anchor lines and the
   padding in Markdown tables.

@@ -26,7 +26,7 @@ Arc validates a bound command or the supplied arguments of a query before the ha
 
 Choose a shared rule whenever a literal per-member check expresses the requirement. Choose an imperative validator when it needs state, services, several members or a warning. Validation is neither authorization nor a reservation of the state it read.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (`*.kt` → kotlin, `*.java` → java); only the project's languages are installed.
 
 ## Runtime behavior
 

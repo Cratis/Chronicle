@@ -24,7 +24,8 @@ public partial class Sink
     AppliedLedger Ledger => new(Collection.Database);
 
     /// <inheritdoc/>
-    public Task<bool> CanGuaranteeExactlyOnceWrites() => SupportsTransactions();
+    public Task<bool> CanGuaranteeExactlyOnceWrites(ExactlyOnceWrite write) =>
+        write == ExactlyOnceWrite.Document ? SupportsTransactions() : Task.FromResult(false);
 
     /// <summary>
     /// Writes a changeset exactly once: the document update and the record of the applied event commit in one transaction, and an
@@ -41,13 +42,13 @@ public partial class Sink
         EventSequenceNumber eventSequenceNumber,
         SinkWriteOptions options)
     {
-        var converted = await ConvertForExactlyOnce(key, changeset, eventSequenceNumber);
+        var converted = await ConvertForExactlyOnce(key, changeset, eventSequenceNumber, options.TimeMode);
         if (!converted.hasChanges)
         {
             return SinkWriteResult.Applied([]);
         }
 
-        var plan = PlanWrite(key, changeset);
+        var plan = PlanWrite(key, changeset, options.TimeMode);
         var write = new UpdateWrite(key, eventSequenceNumber, converted, plan.Filter, plan.IsUpsert);
         if (write.Key is FlatCompositeKey && write.IsUpsert)
         {
@@ -55,7 +56,7 @@ public partial class Sink
             {
                 Converted = write.Converted with
                 {
-                    UpdateDefinition = Builders<BsonDocument>.Update.Combine(write.Converted.UpdateDefinition, Builders<BsonDocument>.Update.SetOnInsert("_id", converter.ToBsonValue(write.Key)))
+                    UpdateDefinition = Builders<BsonDocument>.Update.Combine(write.Converted.UpdateDefinition, Builders<BsonDocument>.Update.SetOnInsert("_id", options.TimeMode.Converter.ToBsonValue(write.Key)))
                 }
             };
         }
@@ -65,21 +66,30 @@ public partial class Sink
         var collection = Collection;
         using var session = await collection.Database.Client.StartSessionAsync();
         await EnsureLedgerIndexed(ledger);
-        var applied = await session.WithTransactionAsync(
-            async (transaction, _) => await ExactlyOnceApplication.ApplyOnce(
-                ledger.In(transaction),
-                readModel.Identifier,
-                partition,
-                eventSequenceNumber,
-                () => collection.UpdateOneAsync(
-                    transaction,
-                    write.Filter,
-                    write.Converted.UpdateDefinition,
-                    new UpdateOptions { IsUpsert = write.IsUpsert, ArrayFilters = write.Converted.ArrayFilters })),
-            _exactlyOnceTransaction);
+        bool applied;
+        try
+        {
+            applied = await session.WithTransactionAsync(
+                async (transaction, _) => await ExactlyOnceApplication.ApplyOnce(
+                    ledger.In(transaction, readModel.Identifier),
+                    partition,
+                    eventSequenceNumber,
+                    () => collection.UpdateOneAsync(
+                        transaction,
+                        write.Filter,
+                        write.Converted.UpdateDefinition,
+                        options.TimeMode.Apply(new UpdateOptions { IsUpsert = write.IsUpsert, ArrayFilters = write.Converted.ArrayFilters }))),
+                _exactlyOnceTransaction);
+        }
+        catch (Exception exception) when (TimeFormatRefusal.IsRefusal(exception))
+        {
+            // This write does not go through ISinkWrites, which is where refusals are otherwise observed.
+            TimeModes?.Forget();
+            throw;
+        }
 
         // The document is read back from the collection from now on: nothing this window cached describes it any more.
-        writes.AfterCommit(() => EvictBulkState(key));
+        writes.AfterCommit(() => EvictBulkState(key, options.TimeMode));
         return applied ? SinkWriteResult.Applied([]) : SinkWriteResult.Superseded;
     }
 
@@ -119,7 +129,14 @@ public partial class Sink
         }
     }
 
-    Task<bool> SupportsTransactions() => _supportsTransactions ??= ProbeTransactions();
+    async Task<bool> SupportsTransactions()
+    {
+        // Remembered only once it has succeeded, so a failed probe is asked again and never displaces an answer another caller got.
+        var probe = _supportsTransactions ?? ProbeTransactions();
+        var supported = await probe;
+        _supportsTransactions = probe;
+        return supported;
+    }
 
     async Task<bool> ProbeTransactions()
     {
@@ -132,9 +149,9 @@ public partial class Sink
         return supported;
     }
 
-    async Task<UpdateDefinitionAndArrayFilters> ConvertForExactlyOnce(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber)
+    async Task<UpdateDefinitionAndArrayFilters> ConvertForExactlyOnce(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkTimeMode timeMode)
     {
-        DirectWrites.BeforeWrite();
-        return await changesetConverter.ToUpdateDefinition(key, changeset, eventSequenceNumber);
+        DirectWritesFor(timeMode).BeforeWrite();
+        return await timeMode.ChangesetConverter.ToUpdateDefinition(key, changeset, eventSequenceNumber);
     }
 }

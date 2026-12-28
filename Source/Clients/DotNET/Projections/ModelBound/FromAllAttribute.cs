@@ -20,4 +20,10 @@ public sealed class FromAllAttribute(string? contextProperty = default, string? 
     /// Gets the optional event property to map from.
     /// </summary>
     public string? Property { get; } = property;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a root join-only event that matches no read model applies only the all-events mappings.
+    /// </summary>
+    /// <remarks>Off by default. Changing it changes the projection definition, so the projection replays.</remarks>
+    public bool UnmatchedJoinFallback { get; init; }
 }

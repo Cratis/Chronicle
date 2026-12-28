@@ -23,4 +23,11 @@ public record ReplayContext(
     [Id(0)] ReadModelType Type,
     [Id(1)] ReadModelContainerName ContainerName,
     [Id(2)] ReadModelContainerName RevertContainerName,
-    [Id(3)] DateTimeOffset Started);
+    [Id(3)] DateTimeOffset Started)
+{
+    /// <summary>
+    /// Gets the job that established the context, or null for a context established without a replay job identity.
+    /// </summary>
+    [Id(4)]
+    public Guid? ReplayJobId { get; init; }
+}

@@ -51,7 +51,8 @@ internal static class EventSequenceQuerying
             criteria,
             paging.IsPaged ? paging.Page * paging.Size : 0,
             paging.IsPaged ? paging.Size : int.MaxValue,
-            new EventSequenceQuerySort(sortBy, descending));
+            new EventSequenceQuerySort(sortBy, descending),
+            normalizeForClient: true);
 
         // Paging is over the events matching the criteria, not over the whole sequence.
         queryContext.TotalItems = (int)totalCount;
@@ -71,6 +72,7 @@ internal static class EventSequenceQuerying
     /// <param name="skip">The number of matching events to skip.</param>
     /// <param name="take">The number of matching events to take.</param>
     /// <param name="sort">How the page is ordered.</param>
+    /// <param name="normalizeForClient">Whether the result is an interactive client response rather than a data export.</param>
     /// <returns>The matching events for the page, with the total count of events matching the criteria.</returns>
     internal static async Task<(IEnumerable<Concepts.Events.AppendedEvent> Events, ulong TotalCount)> QueryPage(
         IStorage storage,
@@ -81,7 +83,8 @@ internal static class EventSequenceQuerying
         EventSequenceQueryCriteria criteria,
         int skip,
         int take,
-        EventSequenceQuerySort sort)
+        EventSequenceQuerySort sort,
+        bool normalizeForClient = false)
     {
         var narrowed = await OutboxEventTypeQueryFilter.Narrow(storage, eventStore, eventSequenceId, criteria);
         if (narrowed is null)
@@ -102,7 +105,7 @@ internal static class EventSequenceQuerying
             }
         }
 
-        var released = await ReleaseCompliance(appendedEvents, storage, eventStore, eventCompliance);
+        var released = await ReleaseCompliance(appendedEvents, storage, eventStore, eventCompliance, normalizeForClient);
         return (released, totalCount);
     }
 
@@ -241,7 +244,7 @@ internal static class EventSequenceQuerying
             }
         }
 
-        var released = await ReleaseCompliance(appendedEvents, storage, eventStore, reportErasure ? eventCompliance.ReleaseReportingErasure : eventCompliance.Release);
+        var released = await ReleaseCompliance(appendedEvents, storage, eventStore, (events, schemas) => eventCompliance.ReleaseForClientRead(events, schemas, reportErasure));
         var reply = released.Select(e => e.ToApi(jsonSerializerOptions)).ToArray();
         largeReadWarnings.Check(
             operation,
@@ -318,7 +321,7 @@ internal static class EventSequenceQuerying
         }
 
         var returned = window.Take(count).ToArray();
-        var released = await ReleaseCompliance(returned, storage, eventStore, eventCompliance);
+        var released = await ReleaseCompliance(returned, storage, eventStore, eventCompliance, normalizeForClient: true);
         ulong? next = null;
         if (window.Count > count)
         {
@@ -336,12 +339,18 @@ internal static class EventSequenceQuerying
     /// <param name="storage">The <see cref="IStorage"/> to read event type schemas from.</param>
     /// <param name="eventStore">The event store the events belong to.</param>
     /// <param name="eventCompliance">The <see cref="IEventCompliance"/> to release with.</param>
+    /// <param name="normalizeForClient">Whether to normalize the released values for a client response.</param>
     /// <returns>The events, with PII content decrypted where applicable.</returns>
     internal static Task<IEnumerable<Concepts.Events.AppendedEvent>> ReleaseCompliance(
         IEnumerable<Concepts.Events.AppendedEvent> events,
         IStorage storage,
         string eventStore,
-        IEventCompliance eventCompliance) => ReleaseCompliance(events, storage, eventStore, eventCompliance.Release);
+        IEventCompliance eventCompliance,
+        bool normalizeForClient = false) => ReleaseCompliance(
+            events,
+            storage,
+            eventStore,
+            normalizeForClient ? (batch, schemas) => eventCompliance.ReleaseForClientRead(batch, schemas) : eventCompliance.ReleaseForPublicRead);
 
     static DateTimeOffset EarliestHistogramStart(DateTimeOffset to, HistogramResolution resolution, int maximumBuckets)
     {

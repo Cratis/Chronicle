@@ -178,6 +178,9 @@ public class Projection : IProjection, IDisposable
     public bool SupportsExactlyOnceWrites { get; private set; }
 
     /// <inheritdoc/>
+    public bool SupportsExactlyOnceJoinWrites { get; internal set; }
+
+    /// <inheritdoc/>
     public bool SupportsFencedGlobalWrites => Scope == ProjectionScope.Global && FencedGlobalIneligibilityReason is null;
 
     /// <inheritdoc/>
@@ -202,6 +205,9 @@ public class Projection : IProjection, IDisposable
     /// </remarks>
     internal IObservable<ProjectionEventContext> EventIncludingDescendantEvents { get; }
 
+    /// <summary>Gets the release callback for a future read with latest delivery.</summary>
+    internal Func<AppendedEvent, Task<AppendedEvent>>? ReleaseCompatibilityFutureEvent { get; init; }
+
     /// <inheritdoc/>
     public IObservable<ProjectionEventContext> FilterEventTypes(IObservable<ProjectionEventContext> observable) => observable.Where(_ => Accepts(_.Event.Context.EventType));
 
@@ -209,10 +215,10 @@ public class Projection : IProjection, IDisposable
     public IObservable<AppendedEvent> FilterEventTypes(IObservable<AppendedEvent> observable) => observable.Where(_ => Accepts(_.Context.EventType));
 
     /// <inheritdoc/>
-    public void OnNext(ProjectionEventContext context) => _subject.OnNext(context);
+    public void OnNext(ProjectionEventContext context) => context.Dispatch.Send(_subject, context);
 
     /// <inheritdoc/>
-    public void OnDescendantEvent(ProjectionEventContext context) => _descendantEventSubject.OnNext(context);
+    public void OnDescendantEvent(ProjectionEventContext context) => context.Dispatch.Send(_descendantEventSubject, context);
 
     /// <inheritdoc/>
     public bool Accepts(EventType eventType) => SubscribesToAllEvents ||

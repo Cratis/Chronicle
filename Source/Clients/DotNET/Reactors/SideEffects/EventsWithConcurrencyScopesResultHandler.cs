@@ -30,20 +30,26 @@ public class EventsWithConcurrencyScopesResultHandler : IReactorSideEffectHandle
             return Result.Success<ReactorSideEffectFailure>();
         }
 
-        var concurrencyScopes = eventsWithConcurrencyScopes.Entries;
-        var events = ReactorEffectKeys.Apply(reactorContext, eventStore, eventsWithConcurrencyScopes.Events.ToList());
-        var result = concurrencyScopes.GroupBy(_ => _.Key).Any(_ => _.Count() > 1)
-            ? await eventStore.EventLog.AppendMany(events, null, null, concurrencyScopes)
-            : await eventStore.EventLog.AppendMany(events, concurrencyScopes: concurrencyScopes.ToDictionary(_ => _.Key, _ => _.Value));
+        var result = eventStore.EventLog is EventSequence sequence
+            ? await sequence.AppendManyReturnedEvents(reactorContext, eventsWithConcurrencyScopes.Events, eventsWithConcurrencyScopes.Entries)
+            : await AppendToCustomEventLog(reactorContext, eventStore, eventsWithConcurrencyScopes);
 
         if (!result.IsSuccess)
         {
             return Result.Failed(ReactorSideEffectFailure.FromAppendResult(
                 result,
-                events.Select(_ => _.EventSourceId),
+                eventsWithConcurrencyScopes.Events.Select(_ => _.EventSourceId),
                 reactorContext));
         }
 
         return Result.Success<ReactorSideEffectFailure>();
+    }
+
+    static Task<AppendManyResult> AppendToCustomEventLog(ReactorContext context, IEventStore store, EventsWithConcurrencyScopes batch)
+    {
+        var events = ReactorEffectKeys.Apply(context, store, batch.Events.ToList());
+        return batch.Entries.GroupBy(_ => _.Key).Any(_ => _.Count() > 1)
+            ? store.EventLog.AppendMany(events, null, null, batch.Entries)
+            : store.EventLog.AppendMany(events, concurrencyScopes: batch.Entries.ToDictionary(_ => _.Key, _ => _.Value));
     }
 }

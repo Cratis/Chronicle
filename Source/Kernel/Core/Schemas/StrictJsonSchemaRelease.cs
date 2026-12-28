@@ -40,6 +40,7 @@ internal sealed class StrictJsonSchemaRelease
     /// <returns>The original value, or null if it cannot be restored without loss.</returns>
     internal JsonNode? TryRestore(JsonSchema schema, JsonNode released)
     {
+        released = ReleasedFormattedText.WithoutQuotes(released, schema);
         if (AuthenticatedProtectedValue.HasKind(released)) return released;
         var type = _types.For(schema);
         released = RestoreJsonKind(type, released)!;

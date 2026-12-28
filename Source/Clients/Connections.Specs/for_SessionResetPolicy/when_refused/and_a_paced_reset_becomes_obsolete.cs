@@ -25,5 +25,5 @@ public abstract class and_a_paced_reset_becomes_obsolete : given.a_connection
         await AwaitTimer();
     }
 
-    [Fact] void should_not_request_the_obsolete_reset() => _resets.Count.ShouldEqual(3);
+    [Fact] public void should_not_request_the_obsolete_reset() => _resets.Count.ShouldEqual(3);
 }

@@ -337,6 +337,7 @@ message AppendedEventResponse {
    repeated KeyValuePair_Int32_String GenerationalContent = 6;
    uint32 RevisedGeneration = 7;
    repeated string ErasedProperties = 8;
+   bool HistoryWithheld = 9;
 }
 message AppendedEventsRequest {
    string EventStore = 2;

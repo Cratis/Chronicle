@@ -3,6 +3,8 @@
 
 using Cratis.Chronicle.Concepts.ReadModels;
 
+using MongoDB.Bson.Serialization.Attributes;
+
 namespace Cratis.Chronicle.Storage.MongoDB.ReadModels;
 
 /// <summary>
@@ -18,4 +20,11 @@ public record ReplayContext(
     ReadModelGeneration Generation,
     ReadModelContainerName ContainerName,
     ReadModelContainerName RevertContainerName,
-    DateTimeOffset Started);
+    DateTimeOffset Started)
+{
+    /// <summary>
+    /// Gets the replay job that established the context, if known.
+    /// </summary>
+    [BsonIgnoreIfNull]
+    public string? ReplayJobId { get; init; }
+}

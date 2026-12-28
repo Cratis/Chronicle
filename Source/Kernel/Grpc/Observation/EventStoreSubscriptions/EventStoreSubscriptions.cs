@@ -13,6 +13,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Grpc.Core;
@@ -37,6 +38,7 @@ namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
 /// <param name="httpContextAccessor">The current request accessor.</param>
 /// <param name="proof">The kernel proof service that binds a subscription's creator to its registration.</param>
 /// <param name="logger">The logger for reporting subscriptions that were not ready in time.</param>
+/// <param name="clusterReleases">The releases of the silos serving subscriptions.</param>
 internal sealed partial class EventStoreSubscriptions(
     IGrainFactory grainFactory,
     IStorage storage,
@@ -44,7 +46,8 @@ internal sealed partial class EventStoreSubscriptions(
     IEventSerializer serializer,
     IHttpContextAccessor? httpContextAccessor = null,
     IKernelEventProof? proof = null,
-    ILogger<EventStoreSubscriptions>? logger = null) : ContractIEventStoreSubscriptions
+    ILogger<EventStoreSubscriptions>? logger = null,
+    IClusterReleases? clusterReleases = null) : ContractIEventStoreSubscriptions
 {
     static readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
 
@@ -228,9 +231,13 @@ internal sealed partial class EventStoreSubscriptions(
         {
             var pins = subscription.EventTypes.Select(et => new EventType(et.Id, et.Generation)).ToArray();
             EventStoreSubscriptionGenerationValidation.ValidatePins(pins);
+
+            // Getting a store registers it, so a source that does not exist yet is refused before it is looked up.
+            var source = await storage.GetRegisteredSource(new EventStoreSubscriptionId(subscription.Identifier), subscription.SourceEventStore, pins[0]);
+
             foreach (var pin in pins.Distinct())
             {
-                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(subscription.SourceEventStore).EventTypes, pin);
+                await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(source).EventTypes, pin);
                 await EventStoreSubscriptionGenerationValidation.GetExactSchema(storage.GetEventStore(request.TargetEventStore).EventTypes, pin);
             }
         }
@@ -264,9 +271,9 @@ internal sealed partial class EventStoreSubscriptions(
         for (var attempt = 0; attempt < 8; attempt++)
         {
             var (tail, lifecycle) = await target.History.Read(definition.Identifier);
-            var committed = (lifecycle as EventStoreSubscriptionLifecycle.Live)?.Definition;
-            var covered = EventStoreSubscriptionCoverage.Covers(committed, definition) &&
-                (creator is null || committed?.Creator == definition.Creator);
+            var legacy = (lifecycle as EventStoreSubscriptionLifecycle.Live)?.LegacyDefinition;
+            var covered = EventStoreSubscriptionCoverage.Covers(legacy, definition) &&
+                (creator is null || legacy?.Creator == definition.Creator);
             if (!covered) return await CommitRegistration(target, definition, creator, withRevisions);
             if (await target.Manager.TryTouch(definition.Identifier, tail)) return (tail, null);
         }
@@ -329,9 +336,11 @@ internal sealed partial class EventStoreSubscriptions(
     /// <summary>
     /// Gets the authenticated caller as the creator, only while ownership is enforced and the caller can be identified.
     /// </summary>
-    PrincipalKey? ProvenCreator(CallContext context)
+    PrincipalKey? ProvenCreator(CallContext context) =>
+        options.Value.Authentication.EnforceStoreEntitlements && proof is not null ? IdentifiedCaller(context) : null;
+
+    PrincipalKey? IdentifiedCaller(CallContext context)
     {
-        if (!options.Value.Authentication.EnforceStoreEntitlements || proof is null) return null;
         var holder = PrincipalKey.From(SystemStoreGuard.HttpContextFor(context)?.User ?? httpContextAccessor?.HttpContext?.User, options.Value.Authentication);
         return holder.IsUnidentified || string.IsNullOrWhiteSpace(holder.Subject) ? null : holder;
     }
@@ -340,7 +349,7 @@ internal sealed partial class EventStoreSubscriptions(
         new(target, serializer, options.Value.Authentication.EnforceStoreEntitlements ? proof : null);
 
     EventStoreSubscriptionReadiness ReadinessFor(EventStoreName targetName, IEventStoreStorage target, EventStoreSubscriptionHistory history) =>
-        new(target, history, new EventStoreSubscriptionObservers(grainFactory, targetName));
+        new(target, history, new EventStoreSubscriptionObservers(grainFactory, storage, targetName), EventStoreSubscriptionsFloor.IsReached(clusterReleases));
 
     async Task<EventSequenceNumber> AppendRegistration(
         string targetEventStore,

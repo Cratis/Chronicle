@@ -15,9 +15,9 @@ public class a_rehearsal_waiting_for_merge_cleanup : given.a_branch_catalog
     {
         await _catalog.RegisterRehearsal("Staging", true);
         var fence = await _catalog.BeginMerge(_scope);
-        _clock.Now += BranchCatalog.MergeFenceLifetime / 2;
+        _clock.Advance(BranchCatalog.MergeFenceLifetime / 2);
         await _catalog.RecordMerge(_scope, 2, fence.Token);
-        _clock.Now = _started + BranchCatalog.MergeFenceLifetime + TimeSpan.FromTicks(1);
+        _clock.Advance((BranchCatalog.MergeFenceLifetime / 2) + TimeSpan.FromTicks(1));
         _appended.Clear();
     }
 

@@ -20,7 +20,12 @@ public class an_enrolled_kernel_with_a_dialer_session : Specification
             new FederationIdentityInstalled("acme", "01", _start.AddDays(-1), _start.AddDays(29), "https://authority.example", "abcdef", string.Empty, string.Empty, string.Empty, "Enrollment")));
     }
 
-    protected Task<FederationEnrollmentStatus> Read() => FederationEnrollmentStatus.CurrentEnrollmentStatus(_registry, _time, _dial);
+    protected Task<FederationEnrollmentStatus> Read() => FederationEnrollmentStatus.CurrentEnrollmentStatus(_registry, _time, new LocalDialStatus(_dial));
+
+    sealed class LocalDialStatus(FederationStatus status) : IFederationDialStatusSource
+    {
+        public Task<FederationDialStatus> Get(CancellationToken cancellationToken = default) => Task.FromResult(status.GetDial());
+    }
 
     protected sealed class MutableTimeProvider(DateTimeOffset now) : TimeProvider
     {

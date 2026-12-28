@@ -20,7 +20,7 @@ description: Use when writing or repairing an isolated TypeScript spec for a cal
 
 An isolated spec arranges inputs and owned collaborators, calls one behavior directly, and observes its result or effect without starting the application. Use the package's test project and match the adjacent specs. Keep one behavior per file and one read-only observation per test. Follow the `specs` rule for naming and the language reference for runner setup.
 
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
+Read `references/<language>.md` for the project's SDK (Node server `package.json` → typescript); only the project's languages are installed.
 
 ## Choose the boundary
 

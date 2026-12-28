@@ -95,7 +95,7 @@ public partial class UnitOfWork
             var response = _effectReceipt.Response is null ? null : JsonNode.Parse(_effectReceipt.Response);
             EffectReceipt = await RecordNoEventsReceipt(response);
         }
-        if (IsEnforcingReadProtection && _appendManyResult.IsSuccess) _readProtectionFrameLease!().CommittedSuccessfully();
+        if (IsEnforcingReadProtection && ReadAppendResult().IsSuccess) _readProtectionFrameLease!().CommittedSuccessfully();
     }
 
     void SkipAppendForSatisfiedReadsWithoutEvents(CommitBatch batch)
@@ -202,7 +202,10 @@ public partial class UnitOfWork
         {
             _lastCommittedEventSequenceNumber = result.SequenceNumbers.MaxBy(_ => _.Value);
         }
-        _appendManyResult = result;
+        lock (_decisionLock)
+        {
+            PublishAppendResult(result);
+        }
         if (_effectReceipt is null) return;
 
         EffectReceipt = result.EffectReceipt;
@@ -217,7 +220,11 @@ public partial class UnitOfWork
         }
         if (appendOwner is not null || batch.ProtectedCommit || _effectReceipt is not null)
         {
-            _appendManyResult = AppendManyResult.Failed(CorrelationId, [new AppendError(exception.Message)]);
+            var result = AppendManyResult.Failed(CorrelationId, [new AppendError(exception.Message)]);
+            lock (_decisionLock)
+            {
+                PublishAppendResult(result);
+            }
         }
     }
 

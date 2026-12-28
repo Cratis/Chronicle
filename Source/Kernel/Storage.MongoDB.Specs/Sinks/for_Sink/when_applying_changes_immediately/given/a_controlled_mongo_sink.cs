@@ -48,6 +48,11 @@ public class a_controlled_mongo_sink(MongoDBFixture fixture) : a_bulk_sink(fixtu
     protected async Task QueueBelowThreshold()
     {
         await _sink.ApplyChanges(_queuedKey, Changes(1), 1UL);
+        await QueueOtherWritesBelowThreshold();
+    }
+
+    protected async Task QueueOtherWritesBelowThreshold()
+    {
         for (var index = 2; index < 1000; index++)
         {
             await _sink.ApplyChanges(new Key($"root-{index}", ArrayIndexers.NoIndexers), Changes(index), (ulong)index);

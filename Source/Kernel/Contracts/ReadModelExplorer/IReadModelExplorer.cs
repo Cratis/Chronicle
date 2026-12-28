@@ -58,6 +58,12 @@ public class ReadModelSnapshotResponse
     /// </summary>
     [ProtoMember(4)]
     public IEnumerable<global::Cratis.Chronicle.Contracts.ReadModelExplorer.Event> Events { get; set; } = new List<global::Cratis.Chronicle.Contracts.ReadModelExplorer.Event>();
+
+    /// <summary>
+    /// Gets or sets the ContinuationToken.
+    /// </summary>
+    [ProtoMember(5)]
+    public string? ContinuationToken { get; set; }
 }
 
 /// <summary>
@@ -101,4 +107,28 @@ public class AllSnapshotsForReadModelRequest
     /// </summary>
     [ProtoMember(6)]
     public string Grouping { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the from.
+    /// </summary>
+    [ProtoMember(7)]
+    public global::System.UInt64? From { get; set; }
+
+    /// <summary>
+    /// Gets or sets the to.
+    /// </summary>
+    [ProtoMember(8)]
+    public global::System.UInt64? To { get; set; }
+
+    /// <summary>
+    /// Gets or sets the limit.
+    /// </summary>
+    [ProtoMember(9)]
+    public int? Limit { get; set; }
+
+    /// <summary>
+    /// Gets or sets the continuationToken.
+    /// </summary>
+    [ProtoMember(10)]
+    public string? ContinuationToken { get; set; }
 }

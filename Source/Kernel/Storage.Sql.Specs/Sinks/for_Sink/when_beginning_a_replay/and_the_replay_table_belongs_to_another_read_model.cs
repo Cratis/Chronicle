@@ -17,8 +17,8 @@ public abstract class and_the_replay_table_belongs_to_another_read_model<THarnes
         _victim = await VictimCount();
     }
 
-    [Fact] void should_refuse_the_replay() => _error.ShouldBeOfExactType<ReplayTableBelongsToAnotherReadModel>();
-    [Fact] void should_keep_the_other_read_models_rows() => _victim.ShouldEqual(7);
-    [Fact] void should_keep_the_primary() => _primary.ShouldEqual(1);
-    [Fact] void should_read_the_registered_read_models_once() => _registeredReads.ShouldEqual(1);
+    [Fact] public void should_refuse_the_replay() => _error.ShouldBeOfExactType<ReplayTableBelongsToAnotherReadModel>();
+    [Fact] public void should_keep_the_other_read_models_rows() => _victim.ShouldEqual(7);
+    [Fact] public void should_keep_the_primary() => _primary.ShouldEqual(1);
+    [Fact] public void should_read_the_registered_read_models_once() => _registeredReads.ShouldEqual(1);
 }

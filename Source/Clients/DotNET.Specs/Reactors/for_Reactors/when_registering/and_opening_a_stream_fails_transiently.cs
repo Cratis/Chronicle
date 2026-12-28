@@ -47,9 +47,9 @@ public class and_opening_a_stream_fails_transiently : given.a_paced_reactor_regi
         }
     }
 
-    [Fact] void should_complete_register_without_failing() => _subscriptionsAfterRegister.ShouldEqual(0);
+    [Fact] public void should_complete_register_without_failing() => _subscriptionsAfterRegister.ShouldEqual(0);
 
-    [Fact] void should_reconnect_with_backoff()
+    [Fact] public void should_reconnect_with_backoff()
     {
         _delay.ShouldEqual((TimeSpan?)ReconnectDelay);
         ReactorSubscriptions.ShouldEqual(1);

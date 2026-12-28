@@ -19,18 +19,11 @@ public sealed class ReplayContexts : IReplayContexts
     public Task<IReadOnlyList<ReplayContext>> GetAll() => Task.FromResult<IReadOnlyList<ReplayContext>>([.. _contexts.Values]);
 
     /// <inheritdoc/>
-    public Task<ReplayContext> Establish(ReadModelType type, ReadModelContainerName containerName)
-    {
-        var replayStarted = DateTimeOffset.UtcNow;
-        var rewoundCollectionsPrefix = $"{containerName}-";
+    public Task<ReplayContext> Establish(ReadModelType type, ReadModelContainerName containerName) => Establish(type, containerName, null);
 
-        // The time alone names two replays of one read model started in the same second alike, and the second one's
-        // promotion then fails renaming the read model to a revert container that already exists.
-        var revertContainerName = $"{rewoundCollectionsPrefix}{replayStarted:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..8]}";
-        var context = new ReplayContext(type, containerName, revertContainerName, replayStarted);
-        _contexts[type.Identifier] = context;
-        return Task.FromResult(context);
-    }
+    /// <inheritdoc/>
+    public Task<ReplayContext> Establish(ReadModelType type, ReadModelContainerName containerName, Guid replayJobId) =>
+        Establish(type, containerName, (Guid?)replayJobId);
 
     /// <inheritdoc/>
     public Task<Result<ReplayContext, GetContextError>> TryGet(ReadModelIdentifier readModel) =>
@@ -44,5 +37,29 @@ public sealed class ReplayContexts : IReplayContexts
     {
         _contexts.TryRemove(readModel, out _);
         return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task Evict(ReadModelIdentifier readModel, Guid? replayJobId)
+    {
+        if (_contexts.TryGetValue(readModel, out var context) && context.ReplayJobId == replayJobId)
+        {
+            _contexts.TryRemove(new KeyValuePair<ReadModelIdentifier, ReplayContext>(readModel, context));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    Task<ReplayContext> Establish(ReadModelType type, ReadModelContainerName containerName, Guid? replayJobId)
+    {
+        var replayStarted = DateTimeOffset.UtcNow;
+        var rewoundCollectionsPrefix = $"{containerName}-";
+
+        // The time alone names two replays of one read model started in the same second alike, and the second one's
+        // promotion then fails renaming the read model to a revert container that already exists.
+        var revertContainerName = $"{rewoundCollectionsPrefix}{replayStarted:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..8]}";
+        var context = new ReplayContext(type, containerName, revertContainerName, replayStarted) { ReplayJobId = replayJobId };
+        _contexts[type.Identifier] = context;
+        return Task.FromResult(context);
     }
 }

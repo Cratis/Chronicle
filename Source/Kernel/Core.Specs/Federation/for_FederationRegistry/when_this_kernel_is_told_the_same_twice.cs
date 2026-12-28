@@ -10,8 +10,8 @@ public class when_this_kernel_is_told_the_same_twice : given.a_federation_regist
     async Task Because()
     {
         var dial = new FederationDialOptions { Enabled = true, EventStore = "customer", Namespace = "prod", LogicalSource = "Direct", Serve = true };
-        await _registry.ConfigureDial(dial);
-        await _registry.ConfigureDial(dial);
+        await _registry.ConfigureDial(dial, false);
+        await _registry.ConfigureDial(dial, false);
     }
 
     [Fact] void should_record_it_once() => _appended.Count.ShouldEqual(1);

@@ -28,7 +28,6 @@ and the fresh-context reader review. The owning repository decides placement,
 navigation and rendering.
 
 For SDK details, use the installed skill that owns the feature; this writing skill has only site and editorial references.
-Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
 
 Neighbors own the rest. Read each before the work it covers; an installed skill
 is not evidence that its instructions were read.

@@ -41,7 +41,7 @@ public class and_the_sink_reports_failed_partitions : Specification
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema>(),
             []);
-        var projection = Substitute.For<IProjection>();
+        var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.ReadModel.Returns(readModel);
 
         _context = new(new ReadModelType("id", ReadModelGeneration.First), "things", "things-revert", DateTimeOffset.UtcNow);
