@@ -181,8 +181,6 @@ public partial class Observer
 
         State = State with { NextEventSequenceNumber = next };
 
-        // A reactivation right after the write must continue these partitions, not start the whole replay again.
-        if (State.RunningState == ObserverRunningState.Replaying) State = State with { RunningState = ObserverRunningState.Initializing };
         if (unread.Length == 0) return;
 
         ContinuingUnfinishedReplay(logger, jobId, unread.Length, end);

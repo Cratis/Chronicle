@@ -167,6 +167,7 @@ public class Replay(
         return state with
         {
             IsReplaying = true,
+            LastConcludedReplayJob = null,
             HandledEventCount = EventCount.Zero,
             HandledEventCountPerEventType = ImmutableDictionary<EventTypeId, EventCount>.Empty
         };
