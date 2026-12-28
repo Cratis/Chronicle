@@ -23,7 +23,7 @@ public class when_listing_with_custom_headers : given.stored_headers
     {
         var operation = _result.Operations["upsert"];
         operation.Headers.Keys.ShouldContainOnly(_operationHeaders.Keys);
-        operation.Headers.Values.All(_ => _ == string.Empty).ShouldBeTrue();
+        operation.Headers.Values.All(_ => _.Length == 0).ShouldBeTrue();
     }
 
     [Fact] void should_report_which_operation_header_values_are_set()

@@ -145,9 +145,25 @@ public class when_registering_operation_headers : given.stored_headers
         await using var single = ChronicleCommandScenario.For<AddExternalService>();
         single.Services.AddSingleton(_storage);
         return await single.Execute(new AddExternalService(
-            "store", definition.Id, definition.Name, definition.Endpoint.Type, definition.Endpoint.Http!.Url, AuthorizationType.None,
-            string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, new Dictionary<string, string>(),
-            string.Empty, 0, string.Empty, string.Empty, string.Empty, new Dictionary<string, string>()) { Writes = definition.Endpoint.Writes });
+            "store",
+            definition.Id,
+            definition.Name,
+            definition.Endpoint.Type,
+            definition.Endpoint.Http!.Url,
+            AuthorizationType.None,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            new Dictionary<string, string>(),
+            string.Empty,
+            0,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            new Dictionary<string, string>()) { Writes = definition.Endpoint.Writes });
     }
 
     static ExternalServiceDefinition Definition(string id, string url, IDictionary<string, string> headers, ExternalServiceEndpointType endpointType = ExternalServiceEndpointType.Http) =>
