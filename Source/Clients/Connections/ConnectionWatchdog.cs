@@ -37,10 +37,15 @@ public class ConnectionWatchdog(
     static readonly TimeSpan _keepAliveStaleAfter = TimeSpan.FromSeconds(5);
     static readonly TimeSpan _maxReconnectBackoff = TimeSpan.FromSeconds(30);
 
+    /// <summary>A session that stays up this long was healthy, and the next drop starts over; one that drops sooner is flapping.</summary>
+    static readonly TimeSpan _flapWindow = _maxReconnectBackoff;
+
     readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     DateTimeOffset _lastKeepAlive = (timeProvider ?? TimeProvider.System).GetUtcNow();
     int _running;
     int _reconnectRequested;
+    DateTimeOffset? _lastReconnectedAt;
+    int _quickDrops;
 
     /// <summary>
     /// Gets or sets what describes the connect attempt for the log when a reconnect attempt fails: the endpoint and phase it reached.
@@ -82,6 +87,24 @@ public class ConnectionWatchdog(
         }
 
         _ = ExecutionContextDetached.Start(() => tasks.Run(RunAsync, cancellationToken));
+    }
+
+    /// <summary>
+    /// The wait before the first reconnect attempt of a drop.
+    /// </summary>
+    /// <remarks>
+    /// A session that comes up and drops again straight away - a kernel answering ClientIsNotConnected right after the
+    /// registration, say - would otherwise be reconnected within a second, for ever. Each drop within the flap window of the
+    /// last reconnect doubles the wait, up to the longest reconnect backoff, and a session that stayed up for the whole window
+    /// starts over with the short jittered wait.
+    /// </remarks>
+    int InitialDelay()
+    {
+        var flapping = _lastReconnectedAt is { } at && _timeProvider.GetUtcNow() - at < _flapWindow;
+        _quickDrops = flapping ? _quickDrops + 1 : 0;
+        return _quickDrops == 0
+            ? (int)(Math.Clamp(Jitter(), 0, 1) * MaxInitialReconnectDelayMilliseconds)
+            : (int)BackoffFor(_quickDrops + 1).TotalMilliseconds;
     }
 
     TimeSpan BackoffFor(int attempt)
@@ -146,7 +169,7 @@ public class ConnectionWatchdog(
 
     async Task ReconnectWithRetry()
     {
-        await tasks.Delay((int)(Math.Clamp(Jitter(), 0, 1) * MaxInitialReconnectDelayMilliseconds), cancellationToken);
+        await tasks.Delay(InitialDelay(), cancellationToken);
 
         for (var attempt = 1; !cancellationToken.IsCancellationRequested; attempt++)
         {
@@ -154,6 +177,7 @@ public class ConnectionWatchdog(
             try
             {
                 await reconnect();
+                _lastReconnectedAt = _timeProvider.GetUtcNow();
                 return;
             }
             catch (Exception ex) when (ex is ObjectDisposedException || (ex is OperationCanceledException && cancellationToken.IsCancellationRequested))

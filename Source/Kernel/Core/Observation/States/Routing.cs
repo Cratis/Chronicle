@@ -88,6 +88,25 @@ public class Routing(
             return state;
         }
 
+        if (StateMachine is Observer observer)
+        {
+            var recovered = await observer.RecoverTerminalCatchUp();
+            _subscription = await Observer.GetSubscription();
+            if (!recovered)
+            {
+                NextEventLookupFailed = _subscription.IsSubscribed;
+                if (!_subscription.IsSubscribed) await StateMachine.TransitionTo<Disconnected>();
+                return observer.CurrentObserverState;
+            }
+
+            state = observer.CurrentObserverState;
+            if (observer.IsBackingOffIncompleteCatchUp || observer.TakeRecoveredCatchUpSettlement())
+            {
+                await StateMachine.TransitionTo<Observing>();
+                return state;
+            }
+        }
+
         _tailEventSequenceNumber = await LookUp(eventSequence.GetTailSequenceNumber);
         if (_tailEventSequenceNumber.IsActualValue && (!state.TailEventSequenceNumber.IsActualValue || state.TailEventSequenceNumber < _tailEventSequenceNumber))
         {
@@ -267,7 +286,7 @@ public class Routing(
         // pass the events appended while it was dormant, and it must not start a catch-up job for them: it takes the queue
         // subscription by entering Observing and then reads from its cursor to the tail itself, falling back to this routing
         // (without the flag) when that is not clean.
-        if (StateMachine is Observer observer && (observer.IsResumingFromDormancy || await observer.HasOutstandingCatchUpWalk()))
+        if (StateMachine is Observer observer && (observer.IsResumingFromDormancy || observer.IsBackingOffIncompleteCatchUp || await observer.HasOutstandingCatchUpWalk()))
         {
             await StateMachine.TransitionTo<Observing>();
             return state;
