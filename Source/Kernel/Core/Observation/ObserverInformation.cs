@@ -44,6 +44,11 @@ public record ObserverInformation(
     bool IsReplayable)
 {
     /// <summary>
+    /// Gets whether a replay has been requested but has no job yet.
+    /// </summary>
+    public bool IsReplayWaiting { get; init; }
+
+    /// <summary>
     /// Gets the recorded reason for the observer's quarantine.
     /// </summary>
     public ObserverQuarantineReason QuarantineReason { get; init; }

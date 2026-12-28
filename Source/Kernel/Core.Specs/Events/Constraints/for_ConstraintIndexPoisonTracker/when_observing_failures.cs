@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage.InMemory;
 
 namespace Cratis.Chronicle.Events.Constraints.for_ConstraintIndexPoisonTracker;
@@ -18,6 +19,7 @@ public class when_observing_failures : Specification
     [Fact] void should_not_settle_a_failure_without_an_event_position() => Observe(6, eventIdentified: false).ShouldBeEmpty();
     [Fact] void should_not_settle_cancellation() => Observe(6, error: new OperationCanceledException()).ShouldBeEmpty();
     [Fact] void should_not_settle_timeout() => Observe(6, error: new TimeoutException()).ShouldBeEmpty();
+    [Fact] void should_not_settle_unavailable_protection_keys() => Observe(6, error: new ProtectedValueKeysUnavailable(nameof(TimeoutException))).ShouldBeEmpty();
 
     [Fact]
     void should_restart_the_count_for_another_exception_type()

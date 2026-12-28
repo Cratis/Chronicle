@@ -4,10 +4,12 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Observation.Reducers;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation;
@@ -20,12 +22,16 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <param name="definitionsCacheClient">The <see cref="IObserverDefinitionsCacheClient"/> that tells every silo a definition was deleted.</param>
 /// <remarks>
-/// Removal is deliberately store-wide rather than per namespace. An observer's definition, and the projection
-/// definition it has when it is a projection, are store-level records shared by every namespace; deleting those while
-/// leaving the namespaced state behind elsewhere produces exactly the half-present observer the removal exists to get
-/// rid of. The guard is evaluated in every namespace before sequential, nontransactional cleanup. A later failure
-/// does not restore earlier namespaces or undo committed retirement. Concurrent explicit registration is not fenced
-/// across namespaces or shared-definition cleanup.
+/// Removal is deliberately store-wide rather than per namespace. Observer, projection and reducer definitions are
+/// store-level records shared by every namespace. The guard is evaluated in every namespace before sequential,
+/// nontransactional cleanup. A later failure does not restore earlier namespaces or undo committed retirement.
+/// Explicit removal deletes the reducer definition last; unseen removal keeps it. Concurrent registration is not
+/// fenced across namespaces or shared-definition cleanup. Both removal and registration check for a missing definition
+/// after their respective operations. If a changed definition is saved between removal's check and write-back, removal
+/// can restore the old version; the next registration corrects it. If that check fails, the definition is put back and
+/// the removal fails, so that it can be repeated. A process that stops between the delete and the check, or storage that
+/// also fails the write-back, can leave a client that has just subscribed without a definition until it registers again.
+/// The check only covers the event sequence the observer was removed from.
 /// </remarks>
 public class ObserverRemover(
     IGrainFactory grainFactory,
@@ -34,7 +40,18 @@ public class ObserverRemover(
     IObserverDefinitionsCacheClient definitionsCacheClient) : IObserverRemover
 {
     /// <inheritdoc/>
-    public async Task<ObserverRemovalResult> Remove(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId)
+    public Task<ObserverRemovalResult> Remove(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId) =>
+        Remove(eventStore, observerId, eventSequenceId, removeReducerDefinition: true);
+
+    /// <inheritdoc/>
+    public Task<ObserverRemovalResult> RemoveUnseen(EventStoreName eventStore, ObserverId observerId, EventSequenceId eventSequenceId) =>
+        Remove(eventStore, observerId, eventSequenceId, removeReducerDefinition: false);
+
+    async Task<ObserverRemovalResult> Remove(
+        EventStoreName eventStore,
+        ObserverId observerId,
+        EventSequenceId eventSequenceId,
+        bool removeReducerDefinition)
     {
         var eventStoreStorage = storage.GetEventStore(eventStore);
         var namespaces = (await grainFactory.GetGrain<INamespaces>(eventStore).GetAll()).ToArray();
@@ -48,9 +65,24 @@ public class ObserverRemover(
         }
 
         var isRegistered = await eventStoreStorage.Observers.Has(observerId);
-        if (!isRegistered && !await HasStateInAnyNamespace(eventStore, observerId, namespaces))
+        ReducerId reducerId = observerId.Value;
+        ReducerDefinition? reducer = null;
+        if (removeReducerDefinition && await eventStoreStorage.Reducers.Has(reducerId))
         {
-            return ObserverRemovalResult.NotFound;
+            reducer = await eventStoreStorage.Reducers.Get(reducerId);
+        }
+
+        if (!isRegistered)
+        {
+            if (reducer is null && !await HasStateInAnyNamespace(eventStore, observerId, namespaces))
+            {
+                return ObserverRemovalResult.NotFound;
+            }
+
+            if (reducer is not null && reducer.EventSequenceId != EventSequenceId.Unspecified && !string.IsNullOrEmpty(reducer.EventSequenceId.Value))
+            {
+                eventSequenceId = reducer.EventSequenceId;
+            }
         }
 
         var guardResult = await EvaluateGuard(eventStore, observerId, eventSequenceId, namespaces);
@@ -70,8 +102,55 @@ public class ObserverRemover(
         await eventStoreStorage.Observers.Delete(observerId);
         await definitionsCacheClient.Invalidate(eventStore, observerId);
 
+        if (reducer is not null)
+        {
+            await DeleteReducerDefinition(eventStoreStorage.Reducers, reducer, eventStore, observerId, eventSequenceId, namespaces);
+        }
+
         logger.RemovedObserver(observerId, eventStore);
         return ObserverRemovalResult.Removed;
+    }
+
+    async Task DeleteReducerDefinition(
+        IReducerDefinitionsStorage reducers,
+        ReducerDefinition definition,
+        EventStoreName eventStore,
+        ObserverId observerId,
+        EventSequenceId eventSequenceId,
+        EventStoreNamespaceName[] namespaces)
+    {
+        await reducers.Delete(definition.Identifier);
+
+        // A subscription can start after the guard. Registration also checks for the definition after subscribing.
+        try
+        {
+            foreach (var @namespace in namespaces)
+            {
+                var observer = grainFactory.GetGrain<IObserver>(new ObserverKey(observerId, eventStore, @namespace, eventSequenceId));
+                if (!await observer.IsSubscribed())
+                {
+                    continue;
+                }
+
+                if (!await reducers.Has(definition.Identifier))
+                {
+                    await reducers.Save(definition);
+                    logger.RestoredReducerDefinitionAfterRemoval(observerId, eventStore, @namespace);
+                }
+
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // It is unknown whether a client subscribed, so keep the definition. Removing the observer again deletes it.
+            if (!await reducers.Has(definition.Identifier))
+            {
+                await reducers.Save(definition);
+            }
+
+            throw;
+        }
     }
 
     async Task<bool> HasStateInAnyNamespace(EventStoreName eventStore, ObserverId observerId, IEnumerable<EventStoreNamespaceName> namespaces)

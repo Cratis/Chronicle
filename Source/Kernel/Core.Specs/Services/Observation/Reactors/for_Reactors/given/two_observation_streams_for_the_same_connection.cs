@@ -125,6 +125,9 @@ public class two_observation_streams_for_the_same_connection : Specification
         public Concepts.Observation.PageDeliveryDefinition? GetPageDelivery(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
             inner.GetPageDelivery(reactorId, connectionId, eventStore, @namespace);
 
+        public bool IsObserving(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+            inner.IsObserving(reactorId, connectionId, eventStore, @namespace);
+
         public void OnNextPage(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, IReadOnlyList<ObserverPartitionBatch> batches, IReadOnlyDictionary<Key, TaskCompletionSource<ObserverSubscriberResult>> completions, TimeSpan? deliverWithin = null, Concepts.Observation.ObservationOrigin origin = Concepts.Observation.ObservationOrigin.Unknown, string? traceParent = null) =>
             inner.OnNextPage(reactorId, connectionId, eventStore, @namespace, batches, completions, deliverWithin, origin, traceParent);
 

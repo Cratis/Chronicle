@@ -557,8 +557,7 @@ public partial class SinkCollections(
 
     async Task<IReadOnlyCollection<string>> ExistingAmong(params string[] names)
     {
-        var filter = new BsonDocument("name", new BsonDocument("$in", new BsonArray(names)));
-        using var cursor = await database.ListCollectionNamesAsync(new ListCollectionNamesOptions { Filter = filter });
+        using var cursor = await database.ListCollectionNamesAsync(new ListCollectionNamesOptions { Filter = CollectionNameFilter.MatchingAny(names) });
         return await cursor.ToListAsync();
     }
 

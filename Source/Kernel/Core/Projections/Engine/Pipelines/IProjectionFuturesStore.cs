@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Projections;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines;
@@ -43,4 +44,34 @@ public interface IProjectionFuturesStore
     /// <param name="futureId">The future identifier.</param>
     /// <returns>The awaitable task.</returns>
     Task ResolveFuture(ProjectionFutureId futureId);
+
+    /// <summary>
+    /// Parks the oldest futures above the pending cap, at most one batch per call. Isolated futures are never parked.
+    /// </summary>
+    /// <param name="current">The event sequence the projection reads now.</param>
+    /// <returns>The pending futures count.</returns>
+    Task<int> EnforcePendingCap(EventSequenceId current);
+
+    /// <summary>
+    /// Reports that a future was retried and still could not be resolved. It is parked when it is old enough. Isolated futures are never parked.
+    /// </summary>
+    /// <param name="futureId">The future identifier.</param>
+    /// <param name="current">The event sequence the projection reads now.</param>
+    /// <returns>True when the future is no longer pending; otherwise false.</returns>
+    Task<bool> ReportRetryFailed(ProjectionFutureId futureId, EventSequenceId current);
+
+    /// <summary>
+    /// Reports that a future can never be resolved by the current projection. It is parked whatever its age. Isolated futures are never parked.
+    /// </summary>
+    /// <param name="futureId">The future identifier.</param>
+    /// <param name="reason">Why the future does not apply.</param>
+    /// <param name="current">The event sequence the projection reads now.</param>
+    /// <returns>True when the future is no longer pending; otherwise false.</returns>
+    Task<bool> ReportNotApplicable(ProjectionFutureId futureId, ParkReason reason, EventSequenceId current);
+
+    /// <summary>
+    /// Gets the number of parked futures.
+    /// </summary>
+    /// <returns>The number of parked futures.</returns>
+    Task<int> GetParkedCount();
 }

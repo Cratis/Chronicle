@@ -24,7 +24,9 @@ namespace Cratis.Chronicle.Observation;
 /// Removal covers the whole event store rather than the namespace named here, because an observer's definition is a
 /// store-level record: <paramref name="Namespace"/> only says which namespace the caller is working in. It refuses
 /// while the observer is running or has a subscribed client in any namespace, so what can be removed is only ever an
-/// observer no client is reporting. Sink containers and read model data are left untouched.
+/// observer no client is reporting through a subscription. This also deletes the stored reducer definition, even
+/// if a passive reducer's client is still connected. The definition is absent until that client registers again.
+/// Sink containers and read model data are left untouched.
 /// </para>
 /// </remarks>
 [Command]

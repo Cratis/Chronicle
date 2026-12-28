@@ -4,11 +4,13 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Observation;
+using Cratis.Chronicle.Storage.Observation.Reducers;
 using Cratis.Chronicle.Storage.Projections;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -25,6 +27,7 @@ public class all_dependencies : Specification
     protected IStorage _storage;
     protected IEventStoreStorage _eventStoreStorage;
     protected IObserverDefinitionsStorage _observerDefinitions;
+    protected IReducerDefinitionsStorage _reducerDefinitions;
     protected IProjectionDefinitionsStorage _projectionDefinitions;
     protected INamespaces _namespaces;
     protected IProjectionsManager _projectionsManager;
@@ -43,12 +46,14 @@ public class all_dependencies : Specification
         _storage = Substitute.For<IStorage>();
         _eventStoreStorage = Substitute.For<IEventStoreStorage>();
         _observerDefinitions = Substitute.For<IObserverDefinitionsStorage>();
+        _reducerDefinitions = Substitute.For<IReducerDefinitionsStorage>();
         _projectionDefinitions = Substitute.For<IProjectionDefinitionsStorage>();
         _namespaces = Substitute.For<INamespaces>();
         _projectionsManager = Substitute.For<IProjectionsManager>();
 
         _storage.GetEventStore(_eventStore).Returns(_eventStoreStorage);
         _eventStoreStorage.Observers.Returns(_observerDefinitions);
+        _eventStoreStorage.Reducers.Returns(_reducerDefinitions);
         _eventStoreStorage.Projections.Returns(_projectionDefinitions);
 
         _firstNamespaceStorage = SetupNamespaceStorage(_firstNamespace);
@@ -78,6 +83,21 @@ public class all_dependencies : Specification
             Identifier = _observerId,
             RunningState = runningState
         });
+    }
+
+    protected ReducerDefinition StoreReducerDefinition(EventSequenceId eventSequenceId)
+    {
+        var definition = new ReducerDefinition(_observerId.Value, eventSequenceId, [], "the-read-model", true, []);
+        _reducerDefinitions.Has(definition.Identifier).Returns(true);
+        _reducerDefinitions.Get(definition.Identifier).Returns(definition);
+        return definition;
+    }
+
+    protected void ForgetObserverRegistration()
+    {
+        _observerDefinitions.Has(_observerId).Returns(false);
+        _firstNamespaceStorage.Observers.Get(_observerId).Returns(ObserverState.Empty);
+        _secondNamespaceStorage.Observers.Get(_observerId).Returns(ObserverState.Empty);
     }
 
     protected Task<ObserverRemovalResult> Remove() => _remover.Remove(_eventStore, _observerId, EventSequenceId.Log);
