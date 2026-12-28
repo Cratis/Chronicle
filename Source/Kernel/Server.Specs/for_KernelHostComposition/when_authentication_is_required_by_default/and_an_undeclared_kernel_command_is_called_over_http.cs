@@ -13,6 +13,7 @@ public class and_an_undeclared_kernel_command_is_called_over_http : given.an_aut
     HttpOutcome _anonymous;
     int _storageCallsWhenAnonymous;
     HttpOutcome _authenticated;
+    HttpOutcome _identityTicketCaller;
 
     void Establish() => _endpoint = MappedEndpoint($"Execute{typeof(RenameIdentity).FullName}", HttpMethod.Post);
 
@@ -22,6 +23,7 @@ public class and_an_undeclared_kernel_command_is_called_over_http : given.an_aut
         _anonymous = await Send(_endpoint, HttpMethod.Post, body: body);
         _storageCallsWhenAnonymous = _storage.ReceivedCalls().Count();
         _authenticated = await Send(_endpoint, HttpMethod.Post, body: body, token: _token);
+        _identityTicketCaller = await Send(_endpoint, HttpMethod.Post, body: body, token: CreateIdentityTicket());
     }
 
     [Fact] void should_have_the_setting_on() => _arc.RequireAuthenticationByDefault.ShouldEqual(true);
@@ -29,4 +31,5 @@ public class and_an_undeclared_kernel_command_is_called_over_http : given.an_aut
     [Fact] void should_refuse_the_anonymous_caller_as_unauthenticated() => _anonymous.Status.ShouldEqual(HttpStatusCode.Unauthorized);
     [Fact] void should_not_run_the_command_for_the_anonymous_caller() => _storageCallsWhenAnonymous.ShouldEqual(0);
     [Fact] void should_accept_the_authenticated_caller() => _authenticated.Failure.ShouldEqual(string.Empty);
+    [Fact] void should_accept_the_identity_ticket_caller() => _identityTicketCaller.Failure.ShouldEqual(string.Empty);
 }

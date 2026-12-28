@@ -4,6 +4,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Security.Claims;
 using Cratis.Arc;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Server.Authentication;
@@ -12,8 +13,11 @@ using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Identities;
 using Grpc.AspNetCore.Server;
 using Grpc.Net.Client;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -186,6 +190,15 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
         using var response = await _client.SendAsync(request, TestContext.Current.CancellationToken);
         var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         return new(response.StatusCode, content, TakeMatchedEndpoint());
+    }
+
+    protected string CreateIdentityTicket()
+    {
+        var scheme = IdentityConstants.BearerScheme;
+        var format = _app.Services.GetRequiredService<IOptionsMonitor<BearerTokenOptions>>().Get(scheme).BearerTokenProtector;
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", IdentitySubject)], scheme));
+        var properties = new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.AddHours(1) };
+        return format.Protect(new AuthenticationTicket(principal, properties, scheme));
     }
 
     IEnumerable<RouteEndpoint> Endpoints => _app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>();

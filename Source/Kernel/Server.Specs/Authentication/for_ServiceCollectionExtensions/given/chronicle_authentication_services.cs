@@ -31,37 +31,10 @@ public class chronicle_authentication_services : for_CertificateLoader.given.a_c
         SharedDataProtectionKeys? sharedKeys,
         Action<IServiceCollection>? configureServices)
     {
-        var (authenticationEnabled, useInternalAuthority, externalAdministratorClaim, http) = scenario;
         sharedKeys ??= new();
-        var dataProtectionKeys = sharedKeys.CreateGrain();
-        var grainFactory = Substitute.For<IGrainFactory>();
-        grainFactory.GetGrain<IDataProtectionKeys>(Arg.Any<string>()).Returns(dataProtectionKeys);
-
-        if (authenticationEnabled && useInternalAuthority)
-        {
-            // Exercise the production certificate requirement in both build configurations.
-            WritePkcs12(null);
-        }
-
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(grainFactory);
-        services.AddSingleton(Substitute.For<Storage.ISystemStorage>());
-        services.AddChronicleAuthentication(new Configuration.ChronicleOptions
-        {
-            Storage = new() { Type = Storage.StorageType.InMemory },
-            EncryptionCertificate = new()
-            {
-                CertificatePath = authenticationEnabled && useInternalAuthority ? _certificatePath : null
-            },
-            Authentication = new Configuration.Authentication
-            {
-                Enabled = authenticationEnabled,
-                Authority = authenticationEnabled && !useInternalAuthority ? "https://identity.example" : null,
-                ExternalAdministratorClaim = externalAdministratorClaim,
-                Http = http ?? new()
-            }
-        });
+        var (grainFactory, dataProtectionKeys, _, _) = RegisterAuthentication(services, scenario, sharedKeys);
 
         configureServices?.Invoke(services);
         var serviceProvider = services.BuildServiceProvider();
@@ -76,6 +49,44 @@ public class chronicle_authentication_services : for_CertificateLoader.given.a_c
             serviceProvider.GetRequiredService<IOptions<KeyManagementOptions>>(),
             serviceProvider.GetRequiredService<IDataProtectionProvider>(),
             services);
+    }
+
+    protected (IGrainFactory GrainFactory, IDataProtectionKeys Keys, Storage.ISystemStorage Storage, Configuration.ChronicleOptions Options) RegisterAuthentication(
+        IServiceCollection services,
+        AuthenticationScenario scenario,
+        SharedDataProtectionKeys sharedKeys)
+    {
+        var (authenticationEnabled, useInternalAuthority, externalAdministratorClaim, http) = scenario;
+        var dataProtectionKeys = sharedKeys.CreateGrain();
+        var grainFactory = Substitute.For<IGrainFactory>();
+        grainFactory.GetGrain<IDataProtectionKeys>(Arg.Any<string>()).Returns(dataProtectionKeys);
+
+        if (authenticationEnabled && useInternalAuthority)
+        {
+            // Exercise the production certificate requirement in both build configurations.
+            WritePkcs12(null);
+        }
+
+        services.AddSingleton(grainFactory);
+        var storage = Substitute.For<Storage.ISystemStorage>();
+        services.AddSingleton(storage);
+        var options = new Configuration.ChronicleOptions
+        {
+            Storage = new() { Type = Storage.StorageType.InMemory },
+            EncryptionCertificate = new()
+            {
+                CertificatePath = authenticationEnabled && useInternalAuthority ? _certificatePath : null
+            },
+            Authentication = new Configuration.Authentication
+            {
+                Enabled = authenticationEnabled,
+                Authority = authenticationEnabled && !useInternalAuthority ? "https://identity.example" : null,
+                ExternalAdministratorClaim = externalAdministratorClaim,
+                Http = http ?? new()
+            }
+        };
+        services.AddChronicleAuthentication(options);
+        return (grainFactory, dataProtectionKeys, storage, options);
     }
 
     protected sealed record AuthenticationScenario(
