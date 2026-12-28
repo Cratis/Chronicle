@@ -11,7 +11,7 @@ using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_requesting_a_replay;
 
-public class and_a_same_epoch_blocker_reports_cancellation_after_reactivation : given.an_unsubscribed_projection
+public sealed class and_a_same_epoch_blocker_reports_cancellation_after_reactivation : given.an_unsubscribed_projection
 {
     static readonly TimeSpan _watchdogTimeout = TimeSpan.FromSeconds(5);
     readonly for_Observer.given.snapshotting_observer_state_storage _snapshots = new();
