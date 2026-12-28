@@ -244,7 +244,7 @@ public partial class Sink
     }
 
     /// <summary>
-    /// Ends the partition blocks a replay leaves behind when nothing in the ledger will report them. Call it under <see cref="_bulkLock"/>.
+    /// Ends the partition blocks a replay leaves behind when nothing will report them. Call it under <see cref="_bulkLock"/>.
     /// </summary>
     /// <remarks>
     /// A replay that is given up drops the reports of its writes with the collection they were for. Blocking on such a failure would
@@ -257,9 +257,16 @@ public partial class Sink
             .Where(failure => failure.Owner is not null)
             .Select(failure => (failure.Owner!, failure.EventSourceId))
             .ToHashSet();
+
+        // A batch that is still resending its other writes reports its rejections when it is done.
+        foreach (var failure in _inFlight.SelectMany(batch => FailuresOfOperations(batch).Concat(batch.RefusedEvents)))
+        {
+            if (failure.Owner is { } owner) reported.Add((owner, failure.EventSourceId));
+        }
+
         foreach (var (key, failure) in _eventFailures)
         {
-            if (!reported.Contains(key)) failure.Blocks = false;
+            if (!failure.IsWaitingToBeTaken && !reported.Contains(key)) failure.Blocks = false;
         }
     }
 
