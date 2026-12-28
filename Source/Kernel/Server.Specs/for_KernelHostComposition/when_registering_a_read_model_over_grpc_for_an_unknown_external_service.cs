@@ -48,7 +48,7 @@ public class when_registering_a_read_model_over_grpc_for_an_unknown_external_ser
         var client = _channel.CreateGrpcService<IReadModels>();
         var headers = new Metadata { { "authorization", $"Bearer {_token}" } };
         var context = new CallContext(new CallOptions(headers, cancellationToken: TestContext.Current.CancellationToken));
-        _error = await Assert.ThrowsAsync<RpcException>(() => client.RegisterSingle(new()
+        _error = await Catch.Exception<RpcException>(() => client.RegisterSingle(new()
         {
             EventStore = EventStore,
             ReadModel = new()
@@ -68,10 +68,6 @@ public class when_registering_a_read_model_over_grpc_for_an_unknown_external_ser
         }, context));
     }
 
-    [Fact]
-    void should_return_the_refusal_as_a_failed_precondition()
-    {
-        _error.StatusCode.ShouldEqual(StatusCode.FailedPrecondition);
-        _error.Status.Detail.ShouldEqual(_refusal.Message);
-    }
+    [Fact] void should_answer_with_a_failed_precondition() => _error.StatusCode.ShouldEqual(StatusCode.FailedPrecondition);
+    [Fact] void should_explain_the_refusal() => _error.Status.Detail.ShouldEqual(_refusal.Message);
 }

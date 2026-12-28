@@ -215,14 +215,7 @@ internal sealed class ReadModels(
             },
             indexes);
 
-        try
-        {
-            await readModelsManager.UpdateDefinition(updatedDefinition);
-        }
-        catch (ExternalServiceSinkRefused exception)
-        {
-            throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
-        }
+        await readModelsManager.UpdateDefinition(updatedDefinition);
     }
 
     /// <inheritdoc/>
