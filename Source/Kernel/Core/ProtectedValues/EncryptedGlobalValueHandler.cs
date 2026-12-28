@@ -102,5 +102,6 @@ public class EncryptedGlobalValueHandler(
             EncryptedValueKeyIdentifiers.GlobalEventStore,
             EncryptedValueKeyIdentifiers.GlobalNamespace,
             EncryptedValueKeyIdentifiers.ForGlobal(),
-            value);
+            value,
+            emptyOnUnavailable: false);
 }

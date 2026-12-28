@@ -67,7 +67,7 @@ public partial class Observer
             return null;
         }
 
-        if (_isPreparingCatchup)
+        if (_isPreparingCatchup || IsCheckingTerminalCatchUp)
         {
             return SuspectedSkipReason.HeldBackWhilePreparingCatchUp;
         }

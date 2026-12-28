@@ -76,6 +76,15 @@ public partial class Sink
             var result = state is null
                 ? await RemoveIsolated(rows, eligible)
                 : await WriteIsolated(scope.DbContext, rows, eligible, ReplacementEntity(key, state, bound, scope.DbContext.Database.GetDatabaseType()));
+
+            // The replacement UPDATE already holds the table's write lock, even if it matched no row.
+            // An ALTER cannot introduce claims between this check and committing the replacement.
+            if (result == IsolatedReplaceResult.Replaced && !SinkClaimsColumn.Collides(scope.DbContext))
+            {
+                var claims = new SinkClaimsColumn(scope.DbContext);
+                await claims.ClearInReplacement(ClaimKey(scope.DbContext, key), transaction);
+            }
+
             await transaction.CommitAsync();
             return result;
         });

@@ -140,6 +140,12 @@ public class ReadModelDbContext(
     internal Task EnsureSinkCycleReceipts() => migrator.EnsureSinkCycleReceipts(this);
 
     /// <summary>
+    /// Ensures the optional column used by claimed writes.
+    /// </summary>
+    /// <returns>Whether claimed writes can use the column.</returns>
+    internal Task<bool> EnsureSinkClaims() => migrator.EnsureSinkClaims(this);
+
+    /// <summary>
     /// Creates the shared table of applied positions, the first time an exactly-once write needs it.
     /// </summary>
     /// <returns>Awaitable task.</returns>

@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -45,7 +46,7 @@ internal static partial class ObserverLogMessages
     [LoggerMessage("Could not settle the replay of partition {Partition}; it stays held")]
     internal static partial void OwnerlessReplayRepairFailed(this ILogger<Observer> logger, LogLevel level, Exception exception, Key partition);
 
-    [LoggerMessage(LogLevel.Warning, "Releasing partition {Partition} although read model {ReadModel} is also built by {Other}; held events may be missing. A read model should have one projection or one reducer")]
+    [LoggerMessage(LogLevel.Warning, "Releasing partition {Partition} although read model {ReadModel} is also built by {Other}; held events may be missing. A read model should have one projection or one reducer. If that observer no longer exists in your code, remove that observer explicitly")]
     internal static partial void ReleasingOwnerlessReplayOfSharedReadModel(this ILogger<Observer> logger, Key partition, ReadModelIdentifier readModel, string other);
 
     [LoggerMessage(LogLevel.Warning, "Partition {Partition} stays held: the read model position of its reducer can not be read. Replay the observer to release it")]
@@ -177,6 +178,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Released a refused replay without starting a replay job: {Reason}")]
     internal static partial void ReleasedRefusedReplayStart(this ILogger<Observer> logger, Exception? exception, string reason);
 
+    [LoggerMessage(LogLevel.Warning, "Starting the requested replay was refused and the replay is still waiting: {Reason}")]
+    internal static partial void WaitingReplayStartRefused(this ILogger<Observer> logger, Exception? exception, string reason);
+
     [LoggerMessage(LogLevel.Debug, "Skipping partition catch-up because observer is replaying")]
     internal static partial void SkippingPartitionCatchUpBecauseObserverIsReplaying(this ILogger<Observer> logger);
 
@@ -297,6 +301,24 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Observer {ObserverKey} activation {ActivationId} applied catch-up job {JobId}: cursor {PreviousCursor} -> {NextCursor}, last handled {LastHandled}, last scanned {LastScanned}")]
     internal static partial void CatchUpCursorApplied(this ILogger<Observer> logger, ObserverKey observerKey, ActivationId? activationId, JobId jobId, EventSequenceNumber previousCursor, EventSequenceNumber nextCursor, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned);
 
+    [LoggerMessage(LogLevel.Warning, "Starting the replay of observer {ObserverKey} failed, but its job may exist. The observer continues as replaying, and the replay covers what a concluded catch-up left")]
+    internal static partial void AdoptingUnconfirmedReplay(this ILogger<Observer> logger, ObserverKey observerKey);
+
+    [LoggerMessage(LogLevel.Warning, "Could not look up the replay job of observer {ObserverKey} after its start failed")]
+    internal static partial void UnconfirmedReplayLookupFailed(this ILogger<Observer> logger, ObserverKey observerKey, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Catch-up job {JobId} for observer {ObserverKey} was not found at conclusion; catch-up will restart")]
+    internal static partial void CatchUpConclusionJobNotFound(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey);
+
+    [LoggerMessage(LogLevel.Warning, "Catch-up job {JobId} for observer {ObserverKey} did not record its incomplete partitions")]
+    internal static partial void CatchUpConclusionHasNoIncompletePartitions(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey);
+
+    [LoggerMessage(LogLevel.Information, "Catch-up job {JobId} for observer {ObserverKey} is no longer stored; continuing from the current cursor")]
+    internal static partial void TerminalCatchUpNotFound(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey);
+
+    [LoggerMessage(LogLevel.Warning, "Could not recover terminal catch-up job {JobId} for observer {ObserverKey}; keeping the catch-up holds")]
+    internal static partial void TerminalCatchUpRecoveryFailed(this ILogger<Observer> logger, JobId jobId, ObserverKey observerKey, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "No catch-up job took ownership of the preparation - clearing it rather than waiting for a job that will never report")]
     internal static partial void NoCatchUpJobTookOwnership(this ILogger logger);
 
@@ -331,6 +353,12 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Information, "The client {ConnectionId} that was superseded by a later registration is no longer connected. Dropping its registration.")]
     internal static partial void SupersededClientDisconnected(this ILogger<Observer> logger, ConnectionId connectionId);
+
+    [LoggerMessage(LogLevel.Information, "The client {ConnectionId} that was superseded by a later registration is connected but no longer observes. Dropping its registration.")]
+    internal static partial void SupersededClientStoppedObserving(this ILogger<Observer> logger, ConnectionId connectionId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not ask whether the client {ConnectionId} still observes. It is taken to observe.")]
+    internal static partial void AskingWhetherClientStoppedObservingFailed(this ILogger<Observer> logger, Exception exception, ConnectionId connectionId);
 
     [LoggerMessage(LogLevel.Debug, "Client {ConnectionId} disconnected; subscribed to {SubscribedConnectionIds}: {Outcome}")]
     internal static partial void ClientDisconnectedFromObserver(this ILogger<Observer> logger, ConnectionId connectionId, string subscribedConnectionIds, string outcome);
@@ -549,8 +577,23 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches to replay the observer in after it was replayed")]
     internal static partial void FailedFindingRehearsalsAndBranchesToReplay(this ILogger<Observer> logger, Exception exception);
 
-    [LoggerMessage(LogLevel.Warning, "Could not replay the observer in {Scoped} after it was replayed in production")]
-    internal static partial void FailedReplayingInRehearsalOrBranch(this ILogger<Observer> logger, Exception exception, EventStoreNamespaceName scoped);
+    [LoggerMessage(LogLevel.Warning, "Could not replay the observer in the rehearsal or branch {Name} after it was replayed in production")]
+    internal static partial void FailedReplayingInRehearsalOrBranch(this ILogger<Observer> logger, Exception exception, BranchName name);
+
+    [LoggerMessage(LogLevel.Warning, "The observer refused to replay in {Scoped} after it was replayed in production")]
+    internal static partial void ReplayRefusedInRehearsalOrBranch(this ILogger<Observer> logger, EventStoreNamespaceName scoped);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is refused: the observer is removed, retired, not replayable or not a projection or reducer that could wait")]
+    internal static partial void RequestedReplayRefused(this ILogger<Observer> logger);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is refused, as replaying this observer is not supported")]
+    internal static partial void RequestedReplayNotSupported(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Information, "The requested replay is stored and waits to start (subscribed: {Subscribed}, quarantined: {Quarantined})")]
+    internal static partial void RequestedReplayIsWaiting(this ILogger<Observer> logger, bool subscribed, bool quarantined);
+
+    [LoggerMessage(LogLevel.Warning, "The requested replay of observer {ObserverId} is refused: it could not be stored")]
+    internal static partial void RequestedReplayWasNotStored(this ILogger<Observer> logger, ObserverId observerId);
 }
 
 internal static class ObserverScopes

@@ -311,7 +311,16 @@ def snippet_files() -> list[Path]:
         if key in snippets:
             raise ValueError(f"Duplicate client snippet {key}: {snippets[key]} and {path.relative_to(REPO_ROOT)}")
         snippets[key] = path.relative_to(REPO_ROOT)
-    return files
+    return [path for path in files if not is_unsupported_snippet(path)]
+
+
+def is_unsupported_snippet(path: Path) -> bool:
+    """Whether a snippet only states that this client does not support the workflow.
+
+    Documentation/contributing/clients/index.mdx defines that form: one text fence and no code to compile.
+    """
+    matches = FENCE_RE.findall(path.read_text(encoding="utf-8"))
+    return len(matches) == 1 and matches[0][0] == "text" and "does not support this workflow yet." in matches[0][1]
 
 
 def snippet_key(path: Path) -> str:

@@ -927,6 +927,7 @@ public partial class Observer(
             _alertMutationLock.Release();
         }
 
+        _replayStartInFlight = state is Replay;
         BeginTransitionHook();
     }
 
@@ -934,6 +935,7 @@ public partial class Observer(
     protected override async Task OnAfterEnteringState(IState<ObserverState> state)
     {
         _stateTransitionInProgress = false;
+        _replayStartInFlight = false;
         KeepWhatWasRecordedDuringTransitionHook();
         PublishRunningStateGauge();
         await RecoverSubscriptionAfterLeaving();
@@ -952,6 +954,7 @@ public partial class Observer(
             // explicitly-typed subscription. The initial Disconnected entry still owes its recovery.
             _retryRecoveryAfterQuarantine = false;
             _owedRecoveryAttempts = 0;
+            if (state is Observing observing) observing.HasEntered = true;
             return;
         }
 

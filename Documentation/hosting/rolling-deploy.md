@@ -136,6 +136,8 @@ Chronicle reads the referenced event again when it resolves a reference. If the 
 
 A projection future in the old format does not record which event sequence it came from. When its parent arrives, Chronicle reads the event with the same sequence number from the projection's current event sequence, and adds the child only if that event has the same event type and event source. The event type generation is not compared, so a future stored before an event type changed is still added. If that event has been redacted, the future is removed when the event source and the original event type match. If the event is a different one, or cannot be found, the future stays pending and Chronicle logs a warning. A failed read is tried again in the same way as for a reference. A future that stays pending does not change the read model. If the read model looks incomplete, replay the projection to rebuild the read model from its current event sequence. A child whose event is only in the earlier sequence is not added.
 
+Chronicle removes parked content that belongs to an erased person while the projection is active. If the projection is inactive, the content stays stored until the next activation. If the projection never activates again, the content stays stored.
+
 ## Know what a starting node does
 
 Every node runs the same startup sequence. In the default `SchemaMode=Migrate` mode, `ClusterDbContextMigrator` prepares the cluster database before the node joins, including the membership table used by SQL clustering.

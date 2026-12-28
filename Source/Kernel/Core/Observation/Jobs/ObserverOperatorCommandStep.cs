@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -74,7 +75,9 @@ public class ObserverOperatorCommandStep(
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return await Run(observer, command, arguments, attempt == 1);
+                return command == ObserverOperatorCommand.Replay
+                    ? await StartOrFollowReplay(observer, retryDelay, cancellationToken)
+                    : await Run(observer, command, arguments, attempt == 1);
             }
             catch (TimeoutException) when (attempt < maxAttempts)
             {
@@ -150,19 +153,49 @@ public class ObserverOperatorCommandStep(
         }
     }
 
+    static async Task<JobId> StartOrFollowReplay(IObserver observer, TimeSpan pollInterval, CancellationToken cancellationToken)
+    {
+        var started = await observer.Replay();
+        if (started != JobId.NotSet) return started;
+
+        var information = await observer.GetInformation().WaitAsync(cancellationToken);
+        if (information is null || !ObserverJobScope.HasRequestedReplayWaiting(information.State))
+        {
+            throw new InvalidOperationException(ReplayNotStartedMessage);
+        }
+
+        while (true)
+        {
+            await Task.Delay(pollInterval, cancellationToken);
+            try
+            {
+                information = await observer.GetInformation().WaitAsync(cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                // A known waiting request consumes no command attempts, even when a poll times out.
+                continue;
+            }
+
+            if (information.State.AlertDisposition == AlertDisposition.Retired || information.Definition == ObserverDefinition.Empty)
+            {
+                return JobId.NotSet;
+            }
+
+            if (!ObserverJobScope.HasRequestedReplayWaiting(information.State))
+            {
+                // The waiting request can have started, been cancelled, or disappeared with the observer.
+                return information.State is { IsReplaying: true, ObserverWideClaim: { Holder: ClaimHolderKind.ObserverReplay, Job: { } job } }
+                    ? job
+                    : JobId.NotSet;
+            }
+        }
+    }
+
     static async Task<JobId> Run(IObserver observer, ObserverOperatorCommand command, OperatorCommandArguments arguments, bool firstAttempt)
     {
         switch (command)
         {
-            case ObserverOperatorCommand.Replay:
-                var replayJobId = await observer.Replay();
-                if (replayJobId == JobId.NotSet)
-                {
-                    throw new InvalidOperationException(ReplayNotStartedMessage);
-                }
-
-                return replayJobId;
-
             case ObserverOperatorCommand.RetryFailedPartitions:
                 var failedPartitions = (await observer.GetFailedPartitionKeys()).ToArray();
 
