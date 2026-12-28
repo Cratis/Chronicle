@@ -97,7 +97,7 @@ public class and_a_failed_replay_admission_is_retried : given.a_subscriber_that_
         var unrelated = unrelatedReplay ? Replay(_details with { ReplayJobId = Guid.NewGuid() }) : new ObserverSubscriberContext(null);
 
         var ordinary = await _subscriber.OnNextPage([_nextEvent], unrelated);
-        var ownerEvent = _nextEvent with { Context = _nextEvent.Context with { SequenceNumber = 44 } };
+        var ownerEvent = _nextEvent with { Context = _nextEvent.Context with { SequenceNumber = new EventSequenceNumber(44) } };
         var owned = await _subscriber.OnNextPage([ownerEvent], Replay(_details));
 
         (ordinary.State, owned.State).ShouldEqual((ObserverSubscriberState.Ok, ObserverSubscriberState.Ok));

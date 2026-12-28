@@ -36,6 +36,7 @@ public class GraphProjectionPipeline(
 {
     long _activity;
     bool _sessionOpen;
+    bool _replayOpen;
     Action? _sessionOpened;
 
     /// <summary>
@@ -49,6 +50,8 @@ public class GraphProjectionPipeline(
     /// <inheritdoc/>
     public bool IsPinned() => Volatile.Read(ref _sessionOpen);
 
+    internal bool HasReplaySession() => Volatile.Read(ref _replayOpen);
+
     /// <inheritdoc/>
     public void ObserveSessions(Action onSessionOpened) => _sessionOpened = onSessionOpened;
 
@@ -59,6 +62,7 @@ public class GraphProjectionPipeline(
         Interlocked.Increment(ref _activity);
         OpenSession();
         await sink.BeginReplay(projection.Identifier, context);
+        Volatile.Write(ref _replayOpen, true);
     }
 
     /// <inheritdoc/>
@@ -68,6 +72,7 @@ public class GraphProjectionPipeline(
         Interlocked.Increment(ref _activity);
         OpenSession();
         await sink.ResumeReplay(projection.Identifier, context);
+        Volatile.Write(ref _replayOpen, true);
     }
 
     /// <inheritdoc/>
@@ -75,14 +80,17 @@ public class GraphProjectionPipeline(
     {
         await VerifyProvenance();
         Volatile.Write(ref _sessionOpen, false);
-        return await sink.EndReplay(projection.Identifier, context);
+        var failures = await sink.EndReplay(projection.Identifier, context);
+        Volatile.Write(ref _replayOpen, false);
+        return failures;
     }
 
     /// <inheritdoc/>
-    public Task LeaveReplay()
+    public async Task LeaveReplay()
     {
         Volatile.Write(ref _sessionOpen, false);
-        return sink.LeaveReplay(projection.Identifier);
+        await sink.LeaveReplay(projection.Identifier);
+        Volatile.Write(ref _replayOpen, false);
     }
 
     /// <inheritdoc/>

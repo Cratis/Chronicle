@@ -58,28 +58,18 @@ public class ProjectionCatchupHandler(
         });
 
     /// <inheritdoc/>
-    public async Task<BulkFlushResult> FlushFor(ObserverDetails observerDetails)
-    {
-        if (!CanHandle(observerDetails) || !projectionPipelineManager.TryGetFor(observerDetails.Key.EventStore, observerDetails.Key.Namespace, observerDetails.Key.ObserverId, out var binding))
-        {
-            return new(null, []);
-        }
-
-        var result = await binding.Pipeline.FlushBulk();
-        await ProjectionBulkFailures.Record(grainFactory, observerDetails, result.FailedPartitions);
-        return result;
-    }
+    public async Task<BulkFlushResult> FlushFor(ObserverDetails observerDetails) =>
+        ProjectionBulkWindows.SingleResult(await FlushWindowsFor(observerDetails));
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<Storage.Sinks.FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken)
-    {
-        if (!CanHandle(observerDetails) || !projectionPipelineManager.TryGetFor(observerDetails.Key.EventStore, observerDetails.Key.Namespace, observerDetails.Key.ObserverId, out var binding))
-        {
-            return [];
-        }
+    public Task<IEnumerable<Storage.Sinks.FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken) =>
+        CanHandle(observerDetails) ? ProjectionBulkWindows.End(BulkPipelines(observerDetails), cancellationToken) : Task.FromResult<IEnumerable<Storage.Sinks.FailedPartition>>([]);
 
-        return await binding.Pipeline.EndBulk(cancellationToken);
-    }
+    internal Task<BulkFlushResult[]> FlushWindowsFor(ObserverDetails observerDetails) =>
+        CanHandle(observerDetails) ? ProjectionBulkWindows.Flush(BulkPipelines(observerDetails), grainFactory, observerDetails) : Task.FromResult<BulkFlushResult[]>([]);
+
+    IEnumerable<IProjectionPipeline> BulkPipelines(ObserverDetails observer) =>
+        ProjectionBulkWindows.For(projectionPipelineManager, observer.Key, LocalProjectionReplays.For(projectionPipelineManager).Find(observer.Key));
 
     static bool CanHandle(ObserverDetails observerDetails) => observerDetails.Type == ObserverType.Projection;
 

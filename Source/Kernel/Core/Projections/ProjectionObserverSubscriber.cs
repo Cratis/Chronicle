@@ -70,6 +70,7 @@ public class ProjectionObserverSubscriber(
     ObserverSubscriberKey _key = ObserverSubscriberKey.Unspecified;
     ObserverKey _observerKey = ObserverKey.NotSet;
     ProjectionPipelineBinding? _binding;
+    ProjectionPipelineBinding? _replayBinding;
     IProjectionChangesetNotifier? _changesetNotifier;
     ProjectionWatchGate _watchGate = ProjectionWatchGate.Closed;
     Exception? _pipelineBuildFailure;
@@ -77,11 +78,13 @@ public class ProjectionObserverSubscriber(
     Dictionary<Key, AppendedEvent>? _affectedParents;
     long _comparedAnnouncement;
 
-    IProjectionPipeline? Pipeline => _binding?.Pipeline;
+    ProjectionPipelineBinding? DeliveryBinding => _replayBinding ?? _binding;
 
-    EngineProjection? Projection => _binding?.Projection;
+    IProjectionPipeline? Pipeline => DeliveryBinding?.Pipeline;
 
-    JsonSchema? Schema => _binding?.ReadModel.GetSchemaForLatestGeneration();
+    EngineProjection? Projection => DeliveryBinding?.Projection;
+
+    JsonSchema? Schema => DeliveryBinding?.ReadModel.GetSchemaForLatestGeneration();
 
     /// <inheritdoc/>
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
@@ -100,7 +103,7 @@ public class ProjectionObserverSubscriber(
 
         // Only the Projection grain persists definitions. Subscribers retain no grain state.
         _definition = await projection.GetDefinition();
-        if (_localReplays.Find(_observerKey) is null) await HandlePipeline();
+        await HandlePipeline();
     }
 
     /// <inheritdoc/>
@@ -124,115 +127,135 @@ public class ProjectionObserverSubscriber(
 
         // Pipeline caches are silo-local; a definition notification must evict this subscriber's cache too.
         projectionPipelineManager.EvictFor(_key.EventStore, _key.Namespace, _key.ObserverId);
-        if (_localReplays.Find(_observerKey) is null) await HandlePipeline();
+        await HandlePipeline();
     }
 
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var owner = _localReplays.Find(_observerKey);
+        var ownerAtStart = _localReplays.Find(_observerKey);
+        var owner = ReplayOwnerFor(context, ownerAtStart);
         using var delivery = owner?.EnterDelivery(context.ReplayEpoch?.Value);
-        if (!UseReplayOwner(owner, delivery)) return ReplayOwnerUnavailable();
+        if (owner is not null && delivery is null) return ReplayOwnerUnavailable();
 
-        var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context.Origin, context.ReplayEpoch is not null, null, owner is not null));
-        ScheduleAffectedParentNotifications();
-        if (result.State != ObserverSubscriberState.Ok)
-        {
-            return result;
-        }
+        _replayBinding = owner?.Binding;
 
         try
         {
-            if (notification is not null)
+            var (result, notification) = await HandleRun(partition, events, BuildNotificationIfWatched, (context.Origin, context.ReplayEpoch is not null, null, owner is not null, ownerAtStart));
+            ScheduleAffectedParentNotifications();
+            if (result.State != ObserverSubscriberState.Ok)
             {
-                await _changesetNotifier!.Notify(_key.Namespace, notification.ReadModelKey, notification.ReadModel, notification.Change);
+                return result;
             }
-        }
-        catch (Exception ex)
-        {
-            // The events are handled and persisted, so handling them again only to repeat the notification would apply them twice.
-            logger.NotificationFailed(ex, _key);
-        }
 
-        logger.SuccessfullyHandledAllEvents(_key);
-        return result;
+            try
+            {
+                if (notification is not null)
+                {
+                    await _changesetNotifier!.Notify(_key.Namespace, notification.ReadModelKey, notification.ReadModel, notification.Change);
+                }
+            }
+            catch (Exception ex)
+            {
+                // The events are handled and persisted, so handling them again only to repeat the notification would apply them twice.
+                logger.NotificationFailed(ex, _key);
+            }
+
+            logger.SuccessfullyHandledAllEvents(_key);
+            return result;
+        }
+        finally
+        {
+            _replayBinding = null;
+        }
     }
 
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNextPage(IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var owner = _localReplays.Find(_observerKey);
+        var ownerAtStart = _localReplays.Find(_observerKey);
+        var owner = ReplayOwnerFor(context, ownerAtStart);
         using var delivery = owner?.EnterDelivery(context.ReplayEpoch?.Value);
-        if (!UseReplayOwner(owner, delivery)) return ReplayOwnerUnavailable();
+        if (owner is not null && delivery is null) return ReplayOwnerUnavailable();
 
-        var budgetElapsed = StartBudget(context.HandlingBudget);
-        var page = events.ToArray();
-        var notifications = new List<ReadModelChangeNotification>();
-        var lastSuccessful = EventSequenceNumber.Unavailable;
-        ObserverSubscriberResult? failure = null;
-        await PreparePage(page, owner is not null, IsReplayDelivery(context.Origin, context.ReplayEpoch is not null));
-        var preparedPipeline = Pipeline;
-        var preparedSchema = Schema;
+        _replayBinding = owner?.Binding;
+
         try
         {
-            // An already watched page keeps its per-run payloads. For an unwatched page collect only keys and
-            // change metadata. A watcher that joins mid-page needs the final state, not a retained run state
-            // (a bulk sink can mutate that state in place).
-            var touched = await StartPageChangeTracking(page.Length);
-            Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification = ForPage;
-            foreach (var (partition, run) in UntilBudgetElapsed(PartitionRuns(page), budgetElapsed))
-            {
-                var (result, notification) = await HandleRun(partition, run, buildNotification, (context.Origin, context.ReplayEpoch is not null, budgetElapsed, owner is not null));
-                if (result.State != ObserverSubscriberState.Ok)
-                {
-                    failure = FailureInPage(page, partition, run, result, lastSuccessful);
-                    break;
-                }
-
-                if (notification is not null)
-                {
-                    notifications.Add(notification);
-                }
-
-                logger.SuccessfullyHandledAllEvents(_key);
-                lastSuccessful = result.LastSuccessfulObservation;
-            }
-
-            ScheduleAffectedParentNotifications();
+            var budgetElapsed = StartBudget(context.HandlingBudget);
+            var page = events.ToArray();
+            var notifications = new List<ReadModelChangeNotification>();
+            var lastSuccessful = EventSequenceNumber.Unavailable;
+            ObserverSubscriberResult? failure = null;
+            await PreparePage(page, owner is not null, IsReplayDelivery(context.Origin, context.ReplayEpoch is not null));
+            var preparedPipeline = Pipeline;
+            var preparedSchema = Schema;
             try
             {
-                await PublishPageNotifications(touched, preparedPipeline, preparedSchema, notifications);
-            }
-            catch (Exception ex)
-            {
-                // The handled runs are already persisted. A run that failed on its own keeps its own failure.
-                logger.NotificationFailed(ex, _key);
-            }
-
-            return failure ?? ObserverSubscriberResult.Ok(lastSuccessful);
-
-            ValueTask<ReadModelChangeNotification?> ForPage(PendingNotification? pending)
-            {
-                if (pending is not { } candidate)
+                // An already watched page keeps its per-run payloads. For an unwatched page collect only keys and
+                // change metadata. A watcher that joins mid-page needs the final state, not a retained run state
+                // (a bulk sink can mutate that state in place).
+                var touched = await StartPageChangeTracking(page.Length);
+                Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification = ForPage;
+                foreach (var (partition, run) in UntilBudgetElapsed(PartitionRuns(page), budgetElapsed))
                 {
-                    return ValueTask.FromResult<ReadModelChangeNotification?>(null);
+                    var (result, notification) = await HandleRun(partition, run, buildNotification, (context.Origin, context.ReplayEpoch is not null, budgetElapsed, owner is not null, ownerAtStart));
+                    if (result.State != ObserverSubscriberState.Ok)
+                    {
+                        failure = FailureInPage(page, partition, run, result, lastSuccessful);
+                        break;
+                    }
+
+                    if (notification is not null)
+                    {
+                        notifications.Add(notification);
+                    }
+
+                    logger.SuccessfullyHandledAllEvents(_key);
+                    lastSuccessful = result.LastSuccessfulObservation;
                 }
 
-                if (touched is not null && ReferenceEquals(preparedPipeline, Pipeline))
+                ScheduleAffectedParentNotifications();
+                try
                 {
-                    var wasCreatedInPage = touched.TryGetValue(candidate.Context.Key, out var previous) && previous.IsNewInstance;
-                    touched[candidate.Context.Key] = new(candidate.Partition, candidate.IsNewInstance || wasCreatedInPage, candidate.LastEvent);
-                    return ValueTask.FromResult<ReadModelChangeNotification?>(null);
+                    await PublishPageNotifications(touched, preparedPipeline, preparedSchema, notifications);
+                }
+                catch (Exception ex)
+                {
+                    // The handled runs are already persisted. A run that failed on its own keeps its own failure.
+                    logger.NotificationFailed(ex, _key);
                 }
 
-                // A definition refresh can replace the prepared pipeline during a run. The replacement uses the eager path.
-                touched?.Remove(candidate.Context.Key);
-                return ValueTask.FromResult<ReadModelChangeNotification?>(BuildNotification(candidate));
+                return failure ?? ObserverSubscriberResult.Ok(lastSuccessful);
+
+                ValueTask<ReadModelChangeNotification?> ForPage(PendingNotification? pending)
+                {
+                    if (pending is not { } candidate)
+                    {
+                        return ValueTask.FromResult<ReadModelChangeNotification?>(null);
+                    }
+
+                    if (touched is not null && ReferenceEquals(preparedPipeline, Pipeline))
+                    {
+                        var wasCreatedInPage = touched.TryGetValue(candidate.Context.Key, out var previous) && previous.IsNewInstance;
+                        touched[candidate.Context.Key] = new(candidate.Partition, candidate.IsNewInstance || wasCreatedInPage, candidate.LastEvent);
+                        return ValueTask.FromResult<ReadModelChangeNotification?>(null);
+                    }
+
+                    // A definition refresh can replace the prepared pipeline during a run. The replacement uses the eager path.
+                    touched?.Remove(candidate.Context.Key);
+                    return ValueTask.FromResult<ReadModelChangeNotification?>(BuildNotification(candidate));
+                }
+            }
+            finally
+            {
+                preparedPipeline?.ClearPreparedPage();
             }
         }
         finally
         {
-            preparedPipeline?.ClearPreparedPage();
+            _replayBinding = null;
         }
     }
 
@@ -411,21 +434,8 @@ public class ProjectionObserverSubscriber(
         return null;
     }
 
-    bool UseReplayOwner(LocalProjectionReplays.Owner? owner, IDisposable? delivery)
-    {
-        if (owner is null) return true;
-        if (delivery is null) return false;
-
-        if (!ReferenceEquals(_binding, owner.Binding))
-        {
-            Pipeline?.ClearPreparedPage();
-            _binding = owner.Binding;
-            _comparedAnnouncement = 0;
-            _pipelineBuildFailure = null;
-        }
-
-        return true;
-    }
+    static LocalProjectionReplays.Owner? ReplayOwnerFor(ObserverSubscriberContext context, LocalProjectionReplays.Owner? owner) =>
+        IsReplayDelivery(context.Origin, context.ReplayEpoch is not null) && owner?.MatchesDelivery(context.ReplayEpoch?.Value) == true ? owner : null;
 
     static ObserverSubscriberResult ReplayOwnerUnavailable() => new(
         ObserverSubscriberState.Failed,
@@ -634,7 +644,7 @@ public class ProjectionObserverSubscriber(
         Key partition,
         IEnumerable<AppendedEvent> events,
         Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification,
-        (ObservationOrigin Origin, bool HasReplayEpoch, Func<bool>? BudgetElapsed, bool HasReplayOwner) delivery)
+        (ObservationOrigin Origin, bool HasReplayEpoch, Func<bool>? BudgetElapsed, bool HasReplayOwner, LocalProjectionReplays.Owner? OwnerAtStart) delivery)
     {
         // Retry the build on every delivery: a pipeline that failed to build (e.g. from a stale definition)
         // heals as soon as the definition is corrected, without requiring the grain to be reactivated.
@@ -699,7 +709,7 @@ public class ProjectionObserverSubscriber(
                     : @event;
 
                 // Admission may have happened while a normal delivery was awaiting a refresh or event release.
-                if (!delivery.HasReplayOwner && _localReplays.Find(_observerKey) is not null)
+                if (!delivery.HasReplayOwner && _localReplays.Find(_observerKey) is { IsOpen: true } admitted && !ReferenceEquals(admitted, delivery.OwnerAtStart))
                 {
                     var unavailable = ReplayOwnerUnavailable() with { LastSuccessfulObservation = lastSuccessfullyObservedEvent?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable };
                     return (await ConfirmHandledWrites(unavailable, partition, events, writers, (handledContext?.FailedPartitions, false)), null);

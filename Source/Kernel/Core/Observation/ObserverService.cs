@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
 using Cratis.Types;
 using Microsoft.Extensions.Logging;
@@ -151,14 +152,23 @@ public class ObserverService(
     public Task<Guid[]> FlushFor(ObserverDetails observerDetails, bool replay) => _drain.Run(observerDetails, replay, async () =>
     {
         var results = replay
-            ? await Task.WhenAll(replayHandlers.Select(handler => handler.FlushFor(observerDetails)))
-            : await Task.WhenAll(catchupHandlers.Select(handler => handler.FlushFor(observerDetails)));
-        if (results.Any(result => result.FailedPartitions.Any()))
+            ? await Task.WhenAll(replayHandlers.Select(FlushReplayWindows))
+            : await Task.WhenAll(catchupHandlers.Select(FlushCatchupWindows));
+        var windows = results.SelectMany(result => result).ToArray();
+        if (windows.Any(result => result.FailedPartitions.Any()))
         {
             throw new ObserverFlushFailed();
         }
 
-        return results.Where(result => result.WindowId is not null).Select(result => result.WindowId!.Value).Distinct().ToArray();
+        return windows.Select(result => result.WindowId).OfType<BulkWindowId>().Select(window => window.Value).Distinct().ToArray();
+
+        async Task<BulkFlushResult[]> FlushReplayWindows(ICanHandleReplayForObserver handler) => handler is ProjectionReplayHandler projection
+            ? await projection.FlushWindowsFor(observerDetails)
+            : [await handler.FlushFor(observerDetails)];
+
+        async Task<BulkFlushResult[]> FlushCatchupWindows(ICanHandleCatchupForObserver handler) => handler is ProjectionCatchupHandler projection
+            ? await projection.FlushWindowsFor(observerDetails)
+            : [await handler.FlushFor(observerDetails)];
     });
 
     /// <summary>

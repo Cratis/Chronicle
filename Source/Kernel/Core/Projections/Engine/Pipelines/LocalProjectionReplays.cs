@@ -33,6 +33,8 @@ internal sealed class LocalProjectionReplays
 
         internal ProjectionPipelineBinding Binding { get; } = binding;
 
+        internal Guid? JobId { get; } = jobId;
+
         internal bool IsOpen
         {
             get
@@ -41,8 +43,15 @@ internal sealed class LocalProjectionReplays
             }
         }
 
-        // The legacy single-sweep delivery does not carry an epoch. Its admitted local session is the evidence.
-        internal bool Matches(Guid? caller) => jobId is null || caller is null || jobId == caller;
+        internal bool MatchesOperation(Guid? caller) => JobId is null || caller is null || JobId == caller;
+
+        // An epoch-less replay uses the local session, but a known epoch must identify that session.
+        internal bool MatchesDelivery(Guid? epoch) => epoch is null || epoch == JobId;
+
+        internal bool Reopen()
+        {
+            lock (_gate) return _open = HasReplaySession();
+        }
 
         internal void Open()
         {
@@ -53,7 +62,7 @@ internal sealed class LocalProjectionReplays
         {
             lock (_gate)
             {
-                if (!_open || !Matches(epoch) || !HasReplaySession()) return null;
+                if (!_open || !MatchesDelivery(epoch) || !HasReplaySession()) return null;
                 _deliveries++;
                 return new Delivery(this);
             }
@@ -71,7 +80,7 @@ internal sealed class LocalProjectionReplays
         bool HasReplaySession() => Binding.Pipeline switch
         {
             ProjectionPipeline pipeline => pipeline.IsReplaying(),
-            GraphProjectionPipeline pipeline => pipeline.IsPinned(),
+            GraphProjectionPipeline pipeline => pipeline.HasReplaySession(),
             _ => true
         };
 

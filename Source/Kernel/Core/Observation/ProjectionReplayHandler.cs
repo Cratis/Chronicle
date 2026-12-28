@@ -86,11 +86,6 @@ public class ProjectionReplayHandler(
         },
         async (pipeline, projection, context) =>
         {
-            if (observerDetails.ReplayJobId is Guid callerJobId && context.ReplayJobId is Guid replayJobId && callerJobId != replayJobId)
-            {
-                return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
-            }
-
             var failedPartitions = (await pipeline.EndReplay(context)).ToArray();
             await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
             if (failedPartitions.Length > 0)
@@ -124,7 +119,7 @@ public class ProjectionReplayHandler(
     /// <inheritdoc/>
     public async Task<Result<ICanHandleReplayForObserver.Error>> AbandonReplayFor(ObserverDetails observerDetails, bool mayCloseLocalReplay) => await DoWorkOnPipeline(
         observerDetails,
-        mayCloseLocalReplay || observerDetails.ReplayJobId is null ? ReplayOperation.Close : ReplayOperation.IgnoreLocal,
+        mayCloseLocalReplay ? ReplayOperation.Close : ReplayOperation.IgnoreLocal,
         async projection =>
         {
             var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
@@ -133,7 +128,7 @@ public class ProjectionReplayHandler(
         async (pipeline, projection, context) =>
         {
             var callerJobId = observerDetails.ReplayJobId;
-            if (callerJobId is null || (mayCloseLocalReplay && (context.ReplayJobId is null || context.ReplayJobId == callerJobId)))
+            if (mayCloseLocalReplay && (callerJobId is null || context.ReplayJobId is null || context.ReplayJobId == callerJobId))
             {
                 await Abandon(pipeline);
             }
@@ -141,7 +136,7 @@ public class ProjectionReplayHandler(
             var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
             if (callerJobId is null)
             {
-                await namespaceStorage.ReplayContexts.Evict(projection.ReadModel.Identifier);
+                if (mayCloseLocalReplay) await namespaceStorage.ReplayContexts.Evict(projection.ReadModel.Identifier);
             }
             else
             {
@@ -153,43 +148,49 @@ public class ProjectionReplayHandler(
         },
 
         // Another silo has already evicted the context; this silo still has to stop writing to the replay container.
-        mayCloseLocalReplay || observerDetails.ReplayJobId is null ? Abandon : null);
+        mayCloseLocalReplay ? Abandon : null);
 
     /// <inheritdoc/>
     public async Task<Result<ICanHandleReplayForObserver.Error>> FlushReplayFor(ObserverDetails observerDetails)
     {
+        if (!CanHandle(observerDetails)) return ICanHandleReplayForObserver.Error.CannotHandle;
+
+        var key = observerDetails.Key;
+        var reservation = _localReplays.Find(key);
+        var owner = reservation?.MatchesOperation(observerDetails.ReplayJobId) == true ? reservation : null;
+        var stopped = false;
+        var drained = false;
         try
         {
-            if (!CanHandle(observerDetails))
-            {
-                return ICanHandleReplayForObserver.Error.CannotHandle;
-            }
-
-            var owner = _localReplays.Find(observerDetails.Key);
-            if (owner is not null && !owner.Matches(observerDetails.ReplayJobId)) return ICanHandleReplayForObserver.Error.Unknown;
-            var binding = FindSessionBinding(observerDetails.Key, owner);
+            var binding = FindSessionBinding(key, reservation, owner);
             if (binding is null)
             {
-                logger.ProjectionMissing(observerDetails.Key);
+                logger.ProjectionMissing(key);
                 return ICanHandleReplayForObserver.Error.Unknown;
             }
 
-            if (owner is not null) await owner.StopDeliveries();
-            if (binding.Projection.Scope == ProjectionScope.Global)
+            if (!await MatchesPersistedReplay(observerDetails, binding, reservation)) return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
+            if (binding.Projection.Scope == ProjectionScope.Global) throw new GlobalProjectionReplayNotSupported();
+
+            if (owner is not null)
             {
-                throw new GlobalProjectionReplayNotSupported();
+                stopped = true;
+                await owner.StopDeliveries();
             }
 
             var failedPartitions = (await binding.Pipeline.EndBulk()).ToArray();
             await ProjectionBulkFailures.Record(grainFactory, observerDetails, failedPartitions);
-            return failedPartitions.Length > 0
-                ? ICanHandleReplayForObserver.Error.Unknown
-                : Result<ICanHandleReplayForObserver.Error>.Success();
+            drained = failedPartitions.Length == 0;
+            return drained ? Result<ICanHandleReplayForObserver.Error>.Success() : ICanHandleReplayForObserver.Error.Unknown;
         }
         catch (Exception ex) when (ex is not GlobalProjectionReplayNotSupported)
         {
-            logger.Failed(ex, observerDetails.Key.ObserverId, observerDetails.Type);
+            logger.Failed(ex, key.ObserverId, observerDetails.Type);
             return ICanHandleReplayForObserver.Error.Unknown;
+        }
+        finally
+        {
+            if (stopped && !drained && owner is not null) RestoreOwner(key, owner);
         }
     }
 
@@ -202,35 +203,42 @@ public class ProjectionReplayHandler(
         CheckPartitionReplay(observerDetails);
 
     /// <inheritdoc/>
-    public async Task<BulkFlushResult> FlushFor(ObserverDetails observerDetails)
-    {
-        if (!CanHandle(observerDetails)) return new(null, []);
-
-        var owner = _localReplays.Find(observerDetails.Key);
-        using var checkpoint = owner?.EnterDelivery(observerDetails.ReplayJobId);
-        if (owner is not null && checkpoint is null) throw new ObserverFlushFailed();
-        var binding = FindSessionBinding(observerDetails.Key, owner);
-        if (binding is null) return new(null, []);
-
-        var result = await binding.Pipeline.FlushBulk();
-        await ProjectionBulkFailures.Record(grainFactory, observerDetails, result.FailedPartitions);
-        return result;
-    }
+    public async Task<BulkFlushResult> FlushFor(ObserverDetails observerDetails) =>
+        ProjectionBulkWindows.SingleResult(await FlushWindowsFor(observerDetails));
 
     /// <inheritdoc/>
     public async Task<IEnumerable<Storage.Sinks.FailedPartition>> EndBulkFor(ObserverDetails observerDetails, CancellationToken cancellationToken)
     {
         if (!CanHandle(observerDetails)) return [];
 
-        var owner = _localReplays.Find(observerDetails.Key);
-        if (owner is not null && !owner.Matches(observerDetails.ReplayJobId)) throw new ObserverFlushFailed();
-        var binding = FindSessionBinding(observerDetails.Key, owner);
-        if (binding is null) return [];
+        var key = observerDetails.Key;
+        var reservation = _localReplays.Find(key);
+        var owner = reservation?.MatchesOperation(observerDetails.ReplayJobId) == true ? reservation : null;
+        var pipelines = await FindBulkPipelines(observerDetails, reservation, owner);
+        try
+        {
+            if (owner is not null) await owner.StopDeliveries().WaitAsync(cancellationToken);
 
-        if (owner is not null) await owner.StopDeliveries().WaitAsync(cancellationToken);
+            // Shutdown settles writes without promoting any container.
+            return await ProjectionBulkWindows.End(pipelines, cancellationToken);
+        }
+        catch
+        {
+            if (owner is not null) RestoreOwner(key, owner);
+            throw;
+        }
+    }
 
-        // Unlike replay finalization, shutdown must retain the sink and must not promote its container.
-        return await binding.Pipeline.EndBulk(cancellationToken);
+    internal async Task<BulkFlushResult[]> FlushWindowsFor(ObserverDetails observerDetails)
+    {
+        if (!CanHandle(observerDetails)) return [];
+
+        var reservation = _localReplays.Find(observerDetails.Key);
+        var owner = reservation?.MatchesOperation(observerDetails.ReplayJobId) == true ? reservation : null;
+        var pipelines = await FindBulkPipelines(observerDetails, reservation, owner);
+        using var checkpoint = owner?.EnterDelivery(null);
+        if (owner is not null && checkpoint is null && observerDetails.ReplayJobId is not null) throw new ObserverFlushFailed();
+        return await ProjectionBulkWindows.Flush(pipelines, grainFactory, observerDetails);
     }
 
     static bool CanHandle(ObserverDetails observerDetails) => observerDetails.Type == ObserverType.Projection;
@@ -302,10 +310,51 @@ public class ProjectionReplayHandler(
         return Result<ICanHandleReplayForObserver.Error>.Success();
     }
 
-    ProjectionPipelineBinding? FindSessionBinding(ObserverKey key, LocalProjectionReplays.Owner? owner)
+    static bool OtherReplay(ObserverDetails observer, ReplayContext context) =>
+        observer.ReplayJobId is Guid caller && context.ReplayJobId is Guid job && caller != job;
+
+    void RestoreOwner(ObserverKey key, LocalProjectionReplays.Owner owner)
+    {
+        if (!owner.Reopen()) _localReplays.Release(key, owner);
+    }
+
+    ProjectionPipelineBinding? FindSessionBinding(ObserverKey key, LocalProjectionReplays.Owner? reservation, LocalProjectionReplays.Owner? owner)
     {
         if (owner is not null) return owner.Binding;
+        if (reservation is not null && projectionPipelineManager.TryGetCurrent(key.EventStore, key.Namespace, key.ObserverId, out var current)) return current;
         return projectionPipelineManager.TryGetFor(key.EventStore, key.Namespace, key.ObserverId, out var binding) ? binding : null;
+    }
+
+    async Task<bool> MatchesPersistedReplay(ObserverDetails observer, ProjectionPipelineBinding binding, LocalProjectionReplays.Owner? reservation)
+    {
+        if (reservation is null || observer.ReplayJobId is null) return true;
+
+        var key = observer.Key;
+        var contexts = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).ReplayContexts;
+        var result = await contexts.TryGet(binding.ReadModel.Identifier);
+        return result.TryGetResult(out var context) ? !OtherReplay(observer, context) : reservation.MatchesOperation(observer.ReplayJobId);
+    }
+
+    async Task<IEnumerable<IProjectionPipeline>> FindBulkPipelines(ObserverDetails observer, LocalProjectionReplays.Owner? reservation, LocalProjectionReplays.Owner? owner)
+    {
+        var key = observer.Key;
+        if (observer.ReplayJobId is null) return ProjectionBulkWindows.For(projectionPipelineManager, key, owner).ToArray();
+
+        var binding = FindSessionBinding(key, reservation, owner);
+        if (binding is null) return [];
+        if (!await MatchesPersistedReplay(observer, binding, reservation)) throw new ObserverFlushFailed();
+        return [binding.Pipeline];
+    }
+
+    async Task<ProjectionPipelineBinding?> AcquireBinding(ObserverKey key, bool preferCurrent)
+    {
+        if (!preferCurrent) return await ProjectionPipelineLookup.GetFor(projections, projectionPipelineManager, key);
+        if (projectionPipelineManager.TryGetCurrent(key.EventStore, key.Namespace, key.ObserverId, out var current)) return current;
+
+        var projection = await projections.GetCurrent(key.EventStore, key.Namespace, key.ObserverId);
+        return projection is null
+            ? await ProjectionPipelineLookup.GetFor(projections, projectionPipelineManager, key)
+            : await projectionPipelineManager.GetBindingFor(key.EventStore, key.Namespace, projection);
     }
 
     async Task<Result<ICanHandleReplayForObserver.Error>> DoWorkOnPipeline(
@@ -318,21 +367,30 @@ public class ProjectionReplayHandler(
         if (!CanHandle(observerDetails)) return ICanHandleReplayForObserver.Error.CannotHandle;
 
         var key = observerDetails.Key;
-        var owner = _localReplays.Find(key);
-        if (owner is not null && operation != ReplayOperation.IgnoreLocal && !owner.Matches(observerDetails.ReplayJobId))
-        {
-            return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
-        }
+        var reservation = _localReplays.Find(key);
+        if (operation == ReplayOperation.IgnoreLocal && reservation is not null) return Result<ICanHandleReplayForObserver.Error>.Success();
 
-        // Beginning twice would empty the owner's replay container a second time.
-        if (owner is not null && operation == ReplayOperation.Begin)
-        {
-            return owner.IsOpen ? Result<ICanHandleReplayForObserver.Error>.Success() : ICanHandleReplayForObserver.Error.Failed;
-        }
-
+        var owner = reservation?.MatchesOperation(observerDetails.ReplayJobId) == true ? reservation : null;
+        var opening = operation is ReplayOperation.Begin or ReplayOperation.Resume;
+        var reservedHere = false;
+        var stopped = false;
+        var succeeded = false;
         try
         {
-            var binding = owner?.Binding ?? await ProjectionPipelineLookup.GetFor(projections, projectionPipelineManager, key);
+            if (operation == ReplayOperation.Begin && reservation is not null)
+            {
+                // Only the same identified, successfully admitted job may skip reopening its sink.
+                if (observerDetails.ReplayJobId is Guid caller && reservation.JobId == caller && reservation.IsOpen)
+                {
+                    return Result<ICanHandleReplayForObserver.Error>.Success();
+                }
+
+                await reservation.StopDeliveries();
+                _localReplays.Release(key, reservation);
+                owner = null;
+            }
+
+            var binding = owner?.Binding ?? await AcquireBinding(key, preferCurrent: reservation is not null);
             if (binding is null)
             {
                 logger.ProjectionMissing(key);
@@ -340,31 +398,54 @@ public class ProjectionReplayHandler(
             }
 
             if (binding.Projection.Scope == ProjectionScope.Global) throw new GlobalProjectionReplayNotSupported();
-            if (operation == ReplayOperation.IgnoreLocal && owner is not null) return Result<ICanHandleReplayForObserver.Error>.Success();
 
             var getReplayContext = await getContext(binding.Projection);
             if (!getReplayContext.TryGetResult(out var replayContext))
             {
-                return await HandleMissingContext(key, binding.Pipeline, owner, onMissingContext);
-            }
+                if (onMissingContext is not null && (reservation is null || owner is not null))
+                {
+                    if (owner is not null)
+                    {
+                        stopped = true;
+                        await owner.StopDeliveries();
+                    }
 
-            if (owner is not null && !owner.Matches(replayContext.ReplayJobId)) return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
-            if (operation == ReplayOperation.Resume && observerDetails.ReplayJobId is Guid caller && replayContext.ReplayJobId is Guid job && caller != job)
-            {
+                    await onMissingContext(binding.Pipeline);
+                    if (owner is not null) _localReplays.Release(key, owner);
+                    stopped = false;
+                }
+
                 return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
             }
 
-            var opening = operation is ReplayOperation.Begin or ReplayOperation.Resume;
+            if (OtherReplay(observerDetails, replayContext)) return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
             if (opening && owner is null)
             {
-                // The sink can be partially open if admission fails. Keep the reservation but refuse delivery until admitted.
+                if (operation == ReplayOperation.Resume && reservation is not null)
+                {
+                    await reservation.StopDeliveries();
+                    _localReplays.Release(key, reservation);
+                }
+
                 owner = new(binding, observerDetails.ReplayJobId ?? replayContext.ReplayJobId);
                 if (!_localReplays.Reserve(key, owner)) return ICanHandleReplayForObserver.Error.Failed;
+                reservedHere = true;
             }
 
-            if (owner is not null) await owner.StopDeliveries();
+            if (owner is not null && !reservedHere)
+            {
+                stopped = true;
+                await owner.StopDeliveries();
+            }
+
             var result = await doWork(binding.Pipeline, binding.Projection, replayContext);
-            if (result.IsSuccess && owner is not null) CompleteReplayOperation(key, owner, opening);
+            succeeded = result.IsSuccess;
+            if (succeeded && owner is not null)
+            {
+                if (opening) owner.Open();
+                else _localReplays.Release(key, owner);
+            }
+
             return result;
         }
         catch (Exception ex) when (ex is not GlobalProjectionReplayNotSupported)
@@ -372,23 +453,14 @@ public class ProjectionReplayHandler(
             logger.Failed(ex, key.ObserverId, observerDetails.Type);
             return ICanHandleReplayForObserver.Error.Failed;
         }
-    }
-
-    async Task<Result<ICanHandleReplayForObserver.Error>> HandleMissingContext(
-        ObserverKey key, IProjectionPipeline pipeline, LocalProjectionReplays.Owner? owner, Func<IProjectionPipeline, Task>? close)
-    {
-        if (close is null) return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
-
-        if (owner is not null) await owner.StopDeliveries();
-        await close(pipeline);
-        if (owner is not null) _localReplays.Release(key, owner);
-        return ICanHandleReplayForObserver.Error.CouldNotGetReplayContext;
-    }
-
-    void CompleteReplayOperation(ObserverKey key, LocalProjectionReplays.Owner owner, bool opening)
-    {
-        if (opening) owner.Open();
-        else _localReplays.Release(key, owner);
+        finally
+        {
+            if (!succeeded && owner is not null)
+            {
+                if (reservedHere) _localReplays.Release(key, owner);
+                else if (stopped) RestoreOwner(key, owner);
+            }
+        }
     }
 
     enum ReplayOperation
