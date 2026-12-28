@@ -58,7 +58,7 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         {
             ReplayJobId = Guid.NewGuid()
         };
-        var admission = await _handler.BeginReplayFor(_observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var admission = await _handler.BeginReplayFor(_observer).WaitAsync(_timeout, TimeProvider.System);
         admission.IsSuccess.ShouldBeTrue();
 
         var first = await Deliver("before-announcement", 42);
@@ -68,13 +68,13 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         }
 
         ReadValue(_ownerSink).ShouldEqual("before-announcement");
-        var ownerPrimary = await _ownerSink.FindInPrimaryOrDefault(_key.EventSourceId).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var ownerPrimary = await _ownerSink.FindInPrimaryOrDefault(_key.EventSourceId).WaitAsync(_timeout, TimeProvider.System);
         ownerPrimary.ShouldBeNull();
 
         _readModelGrain.GetDefinition().Returns(_replacement);
         _manager.EvictFor(_key.EventStore, _key.Namespace, _key.ObserverId);
         _announced.Set(_announced.Begin(), _key.EventStore, [_replacement]);
-        await _manager.GetBindingFor(_key.EventStore, _key.Namespace, _replacementProjection).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        await _manager.GetBindingFor(_key.EventStore, _key.Namespace, _replacementProjection).WaitAsync(_timeout, TimeProvider.System);
     }
 
     async Task Because()
@@ -84,14 +84,14 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
 
         // Without the local owner neither the current registry nor its draining bindings can route these calls.
         _manager.Clear();
-        var checkpoint = await _handler.FlushFor(_observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
-        var drain = await _handler.FlushReplayFor(_observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var checkpoint = await _handler.FlushFor(_observer).WaitAsync(_timeout, TimeProvider.System);
+        var drain = await _handler.FlushReplayFor(_observer).WaitAsync(_timeout, TimeProvider.System);
         var late = await Deliver("too-late", 44);
         _lateDelivery = (late.State, ReadValue(_replacementSink));
 
-        var promotion = await _handler.EndReplayFor(_observer).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var promotion = await _handler.EndReplayFor(_observer).WaitAsync(_timeout, TimeProvider.System);
         _close = (checkpoint.WindowId, drain.IsSuccess, promotion.IsSuccess);
-        var primary = await _ownerSink.FindInPrimaryOrDefault(_key.EventSourceId).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        var primary = await _ownerSink.FindInPrimaryOrDefault(_key.EventSourceId).WaitAsync(_timeout, TimeProvider.System);
         _promotedValue = primary is null ? null : (string?)((IDictionary<string, object?>)primary)[ValueProperty];
 
         var next = await Deliver("live", 45, replay: false);
@@ -204,7 +204,7 @@ public class and_a_whole_replay_is_open : a_subscriber_with_a_cached_pipeline
         var context = replay
             ? new ObserverSubscriberContext(null) { Origin = ObservationOrigin.Replay, ReplayEpoch = new ReplayEpoch(_observer.ReplayJobId!.Value) }
             : new ObserverSubscriberContext(null);
-        return _subscriber.OnNextPage([@event], context).WaitAsync(_timeout, _silo.GrainRuntime.TimeProvider);
+        return _subscriber.OnNextPage([@event], context).WaitAsync(_timeout, TimeProvider.System);
     }
 
     string? ReadValue(InMemorySink sink) =>

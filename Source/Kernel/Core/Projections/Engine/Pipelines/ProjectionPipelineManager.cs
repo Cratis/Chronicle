@@ -493,10 +493,10 @@ public partial class ProjectionPipelineManager(
             generation is not null || projection.Scope != ProjectionScope.Global);
     }
 
+    readonly record struct BuildObservation(Publication Publication, long Revision, long ClearRevision);
+
     sealed class Publication
     {
         internal long Revision { get; set; }
     }
-
-    readonly record struct BuildObservation(Publication Publication, long Revision, long ClearRevision);
 }
