@@ -57,8 +57,9 @@ public interface IEventImport : IAsyncDisposable
     /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
     /// <returns>The <see cref="ImportResult"/>, once committed unless <see cref="ImportOptions.WaitForCommit"/> is false.</returns>
     /// <exception cref="Contracts.Commands.CommandFailed">The kernel fails or refuses the completion.</exception>
-    /// <exception cref="Contracts.Queries.QueryFailed">The kernel accepted the completion, but does not permit the caller to read the import. The commit goes on.</exception>
+    /// <exception cref="Contracts.Queries.QueryFailed">The kernel accepted the completion, but does not permit the caller to read the import. This does not stop the commit.</exception>
     /// <remarks>
+    /// When the kernel answers that the import cannot be completed, the result holds its state and the reason, without waiting.
     /// While waiting for the commit, a read the kernel refuses for any other reason is tried again until the import ends or
     /// <paramref name="cancellationToken"/> is cancelled. An import that no longer exists is reported as <see cref="ImportState.Failed"/>;
     /// that does not tell whether any of its events were committed.
