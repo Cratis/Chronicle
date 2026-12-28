@@ -366,11 +366,13 @@ public partial class ProjectionPipelineManager(
         lock (_registryGate) return CheckPublication(key, observation, projection, isCurrent);
     }
 
-    ProjectionPipelineBinding? CheckPublication(string key, BuildObservation observation, EngineProjection projection, Func<bool>? isCurrent)
+    ProjectionPipelineBinding? CheckPublication(string key, BuildObservation observation, EngineProjection projection, Func<bool>? isCurrent, bool publishing = false)
     {
         if (isCurrent?.Invoke() == false) throw new ProjectionPipelineAcquisitionSuperseded();
-        if (_pipelines.TryGetValue(key, out var current) && current.IsFor(projection)) return current;
-        if (observation.ClearRevision != _clearRevision || observation.Revision != observation.Publication.Revision)
+        var superseded = observation.ClearRevision != _clearRevision || observation.Revision != observation.Publication.Revision;
+        // After a cache miss, a binding at the same revision is a swept session owner that reattached, not a new publication.
+        if ((!publishing || superseded) && _pipelines.TryGetValue(key, out var current) && current.IsFor(projection)) return current;
+        if (superseded)
         {
             throw new ProjectionPipelineAcquisitionSuperseded();
         }
@@ -382,7 +384,7 @@ public partial class ProjectionPipelineManager(
     {
         lock (_registryGate)
         {
-            if (CheckPublication(key, observation, projection, isCurrent) is { } winner) return winner;
+            if (CheckPublication(key, observation, projection, isCurrent, publishing: true) is { } winner) return winner;
             if (_pipelines.TryGetValue(key, out var previous))
             {
                 previous.Pipeline.ClearPreparedPage();
