@@ -85,6 +85,7 @@ message ExternalServiceOperation {
    ExternalServiceOperationBody Body = 5;
    string KeyField = 6;
    string BodyField = 7;
+   map<string,bool> HeaderValuesSet = 8;
 }
 enum ExternalServiceOperationBody {
    ReadModel = 0;
