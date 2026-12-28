@@ -8,6 +8,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_catching_up_while_a_par
 /// <summary>
 /// The catch-up in one sweep left the source out. Its replay ends before or after the catch-up reports.
 /// </summary>
+[PerFactSpecificationLifecycle]
 public class in_one_sweep_and_the_replay_ends : given.a_catch_up_beside_a_partition_replay
 {
     async Task CatchUpAndEndTheReplay(bool replayEndsFirst)
