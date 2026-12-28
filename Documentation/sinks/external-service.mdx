@@ -16,10 +16,10 @@ The sink type is `ExternalService`. It names the registered service and the oper
 | Service | The registered External Service. It must allow writes |
 | Upsert | The operation that creates or replaces an instance. Required |
 | Remove | The operation that removes an instance. Without it, removals are refused |
-| Read | The operation that reads an instance back. Required for a stateful read model or reducer |
+| Read | The operation that reads an instance back. Required: the previous state always comes from the service |
 | Replay | `Allowed` (the default) or `None` |
 
-Registration is refused when the service does not exist or does not allow writes, when a named operation is missing or has the wrong role, when a stateful read model or reducer has no `Read` operation, and when the read model carries compliance metadata (`[PII]`): protected values are not sent to a service Chronicle does not store. Listing or observing the instances of such a read model is refused with a clear error, because Chronicle holds none. Bulk and batch writes and ETag concurrency are not supported.
+Registration is refused when the service does not exist or does not allow writes, when a named operation is missing or has the wrong role, when the sink names no `Read` operation, and when the read model carries compliance metadata (`[PII]`): protected values are not sent to a service Chronicle does not store. Listing or observing the instances of such a read model is refused with a clear error, because Chronicle holds none. Bulk and batch writes and ETag concurrency are not supported.
 
 See [Write operations](../external-services/index.md#write-operations) for how the operations are declared on the service and [Writing state to an external service](../clients/dotnet/external-services.md#writing-state-to-an-external-service) for the .NET client.
 
@@ -29,7 +29,7 @@ For each change of an instance Chronicle reads the instance back with the `Read`
 
 Every call carries a stable idempotency key made from the event store, namespace, observer, key and input position, and the correlation id. A retried or redelivered step sends the same key. The service is expected to treat a repeated key as the same write.
 
-A failed call fails the partition with the reason, like any sink failure, and is retried.
+A failed call fails the partition with the reason, like any sink failure. A removal on a sink without a `Remove` operation fails the partition the same way.
 
 ## Replay
 
@@ -44,9 +44,9 @@ An external service that is both written and captured would loop: the write chan
 
 1. **Write only on a difference.** Chronicle compares the computed state with the state read back, comparing the read model's properties only, normalized, and writes only when they differ. A change that returns through a capture meets an equal state and ends there.
 2. **Causation names the service.** An event a polled capture appends carries causation naming the external service and the route (`externalService`, `route`).
-3. **Circuit breaker.** When the causation chain of a write repeats the same service and key, the partition is parked as failed instead of writing again.
+3. **Circuit breaker.** When the causation chain of an event carries a capture of the service being written and the same service and key are written five times within five minutes, the partition is parked as failed instead of writing again.
 
-A service that is both captured and written gets an informational diagnostic.
+Screenplay models report an informational diagnostic for a service that is both captured and written.
 
 ## Safety
 

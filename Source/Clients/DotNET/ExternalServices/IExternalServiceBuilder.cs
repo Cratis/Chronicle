@@ -151,7 +151,7 @@ public interface IExternalServiceBuilder
     IExternalServiceBuilder HttpRemove(string name, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure = null);
 
     /// <summary>
-    /// Declares the operation of an HTTP service that reads one instance back. Stateful read models and reducers need it.
+    /// Declares the operation of an HTTP service that reads one instance back. A sink needs one, as the previous state is read back from the service.
     /// </summary>
     /// <param name="name">The name sinks refer to the operation by.</param>
     /// <param name="method">The HTTP method, typically GET.</param>
@@ -180,7 +180,7 @@ public interface IExternalServiceBuilder
     IExternalServiceBuilder GrpcRemove(string name, string method, string keyField);
 
     /// <summary>
-    /// Declares the unary method of a gRPC service that reads one instance back. Stateful read models and reducers need it.
+    /// Declares the unary method of a gRPC service that reads one instance back. A sink needs one, as the previous state is read back from the service.
     /// </summary>
     /// <param name="name">The name sinks refer to the operation by.</param>
     /// <param name="method">The unary method as <c language="text">package.Service/Method</c>.</param>

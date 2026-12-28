@@ -92,7 +92,7 @@ A service is read only until you allow writes. Allowing writes adds a write part
 | --- | --- |
 | `Upsert` | Creates or replaces the state of one instance |
 | `Remove` | Removes one instance. Without a `Remove` operation, removals are refused |
-| `Read` | Reads one instance back, so a stateful read model or reducer gets its previous state from the service |
+| `Read` | Reads one instance back, so the previous state of a read model or reducer comes from the service. A sink needs one |
 
 An HTTP operation has a verb, a route relative to the base URL with `{key}` where the key goes, optional headers and a body (`ReadModel` sends the read model as JSON; `None` sends nothing). A gRPC operation is a unary method (`package.Service/Method`), the request field that takes the key (`KeyField`) and the field that takes the read model (`BodyField`; empty means the read model is the request message). Streaming methods are refused.
 
@@ -100,7 +100,7 @@ Writes need the permission on the service (`AllowWrites`, default `false`). They
 
 ### Captured and written
 
-A service can be both captured and written. That is allowed, and Chronicle protects against the state it wrote coming back through the capture: see [Echo protection](../sinks/external-service.mdx#echo-protection). Registering such a service gives an informational diagnostic, since the two directions form a loop that is only safe because of that protection.
+A service can be both captured and written. That is allowed, and Chronicle protects against the state it wrote coming back through the capture: see [Echo protection](../sinks/external-service.mdx#echo-protection). Screenplay models report an informational diagnostic for such a service, since the two directions form a loop that is only safe because of that protection.
 
 ## Custom header visibility
 

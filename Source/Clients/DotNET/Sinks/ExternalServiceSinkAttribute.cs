@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Sinks;
 /// </summary>
 /// <remarks>
 /// The service and its named operations are registered with <see cref="ExternalServices.IExternalServices"/>. The service must allow writes.
-/// A stateful read model or reducer needs a read operation, so previous state is read back from the service.
+/// A read operation is required, so previous state is read back from the service.
 /// </remarks>
 /// <param name="service">The name of the registered external service.</param>
 /// <param name="upsert">The name of the operation that creates or replaces an instance.</param>
@@ -32,7 +32,7 @@ public sealed class ExternalServiceSinkAttribute(string service, string upsert) 
     public string? Remove { get; set; }
 
     /// <summary>
-    /// Gets or sets the name of the operation that reads an instance back. Needed by stateful read models and reducers.
+    /// Gets or sets the name of the operation that reads an instance back. Required: the previous state is read back from the service.
     /// </summary>
     public string? Read { get; set; }
 
