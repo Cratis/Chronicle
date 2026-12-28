@@ -39,5 +39,5 @@ public class and_a_rehearsal_of_production_cannot_be_addressed : given.an_observ
     async Task Because() => _exception = await Cratis.Specifications.Catch.Exception(() => _observer.ReplayedSuccessfullySince(42UL, new Dictionary<Key, EventSequenceNumber>(), [], DateTimeOffset.UtcNow));
 
     [Fact] void should_complete_the_replay() => _exception.ShouldBeNull();
-    [Fact] void should_replay_the_projection_in_the_branch() => _observerInBranch.Received(1).Replay();
+    [Fact] void should_replay_the_projection_in_the_branch() => _observerInBranch.Received(1).RequestReplay();
 }

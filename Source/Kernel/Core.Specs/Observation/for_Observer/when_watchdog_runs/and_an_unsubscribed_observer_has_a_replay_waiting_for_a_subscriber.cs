@@ -3,7 +3,7 @@
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_watchdog_runs;
 
-public class and_an_unsubscribed_observer_has_a_replay_pending : given.an_idle_observer
+public class and_an_unsubscribed_observer_has_a_replay_waiting_for_a_subscriber : given.an_idle_observer
 {
     async Task Establish() => await ActivateAgainFrom(stored => stored with { IsReplaying = true });
 
@@ -14,5 +14,5 @@ public class and_an_unsubscribed_observer_has_a_replay_pending : given.an_idle_o
     }
 
     [Fact] void should_still_have_the_replay_pending() => _stateStorage.State.IsReplaying.ShouldBeTrue();
-    [Fact] void should_keep_the_activation_for_the_replay() => ReleaseRequests.ShouldEqual(0);
+    [Fact] void should_release_the_activation() => ReleaseRequests.ShouldEqual(1);
 }

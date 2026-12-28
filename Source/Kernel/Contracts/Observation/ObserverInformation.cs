@@ -89,4 +89,10 @@ public class ObserverInformation
     /// </summary>
     [ProtoMember(13)]
     public SerializableDateTimeOffset? RunningStateChangedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a replay has been requested but has no job yet.
+    /// </summary>
+    [ProtoMember(14)]
+    public bool IsReplayWaiting { get; set; }
 }

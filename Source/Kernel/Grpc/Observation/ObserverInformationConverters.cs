@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Contracts.Observation;
+using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Services.Observation;
@@ -49,6 +50,7 @@ internal static class ObserverInformationConverters
             HandledEventCount = state.HandledEventCount,
             RunningState = state.RunningState.ToContract(),
             RunningStateChangedAt = runningStateChangedAt,
+            IsReplayWaiting = ObserverJobScope.HasRequestedReplayWaiting(state),
 
             // A recorded subscription is a subscription, resident or dormant, so a listing can say so without waking anything.
             IsSubscribed = state.DurableSubscription is not null,
