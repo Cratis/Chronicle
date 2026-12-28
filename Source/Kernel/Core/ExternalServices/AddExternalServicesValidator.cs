@@ -45,6 +45,13 @@ internal class AddExternalServicesValidator : CommandValidator<AddExternalServic
                     }
                 })
                 .When(_ => _.Endpoint.Schema is { Source: Contracts.ExternalServices.GrpcSchemaSource.Descriptor });
+            service.RuleFor(_ => _.Endpoint).Custom((endpoint, context) =>
+            {
+                foreach (var problem in ExternalServiceWritesRules.Problems(endpoint.Type, endpoint.Writes))
+                {
+                    context.AddFailure(problem);
+                }
+            });
         });
     }
 }

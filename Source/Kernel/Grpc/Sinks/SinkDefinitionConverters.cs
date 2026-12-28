@@ -33,12 +33,26 @@ internal static class SinkDefinitionConverters
             };
         }
 
+        Contracts.Sinks.ExternalServiceSinkConfiguration? externalService = null;
+        if (definition.ExternalService is not null)
+        {
+            externalService = new()
+            {
+                Service = definition.ExternalService.Service,
+                Upsert = definition.ExternalService.Upsert,
+                Remove = definition.ExternalService.Remove,
+                Read = definition.ExternalService.Read,
+                Replay = (Contracts.Sinks.ExternalServiceReplay)(int)definition.ExternalService.Replay
+            };
+        }
+
         return new()
         {
             ConfigurationId = definition.Configuration,
-            TypeId = definition.EventSequence is null ? definition.Type : WellKnownSinkTypes.EventSequence,
+            TypeId = TypeIdOf(definition),
             Name = definition.Name?.Value ?? string.Empty,
-            EventSequence = eventSequence
+            EventSequence = eventSequence,
+            ExternalService = externalService
         };
     }
 
@@ -59,9 +73,35 @@ internal static class SinkDefinitionConverters
                 eventSequence.IsPublic);
         }
 
-        return new(new SinkConfigurationId(contract.ConfigurationId), eventSequence is null ? contract.TypeId : WellKnownSinkTypes.EventSequence, configuration)
+        ExternalServiceSinkConfiguration? externalService = null;
+        if (contract.ExternalService is { } target)
+        {
+            externalService = new(
+                target.Service,
+                target.Upsert,
+                string.IsNullOrWhiteSpace(target.Remove) ? null : target.Remove,
+                string.IsNullOrWhiteSpace(target.Read) ? null : target.Read,
+                (ExternalServiceReplay)(int)target.Replay);
+        }
+
+        var type = TypeIdOf(contract, eventSequence is not null, externalService is not null);
+        return new(new SinkConfigurationId(contract.ConfigurationId), type, configuration, externalService)
         {
             Name = string.IsNullOrWhiteSpace(contract.Name) ? SinkName.Default : contract.Name.Trim()
         };
+    }
+
+    static SinkTypeId TypeIdOf(SinkDefinition definition)
+    {
+        if (definition.EventSequence is not null) return WellKnownSinkTypes.EventSequence;
+        if (definition.ExternalService is not null) return WellKnownSinkTypes.ExternalService;
+        return definition.Type;
+    }
+
+    static SinkTypeId TypeIdOf(Contracts.Sinks.SinkDefinition contract, bool hasEventSequence, bool hasExternalService)
+    {
+        if (hasEventSequence) return WellKnownSinkTypes.EventSequence;
+        if (hasExternalService) return WellKnownSinkTypes.ExternalService;
+        return contract.TypeId;
     }
 }

@@ -123,4 +123,68 @@ public interface IExternalServiceBuilder
     /// <param name="value">The option value.</param>
     /// <returns>The builder continuation.</returns>
     IExternalServiceBuilder WithOption(string key, string value);
+
+    /// <summary>
+    /// Allows read models and reducers to write state to the service. Without this, the service is read only and a sink that names it is refused.
+    /// </summary>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder AllowWrites();
+
+    /// <summary>
+    /// Declares the operation of an HTTP service that creates or replaces one instance. The read model is sent as the JSON body.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="method">The HTTP method, typically PUT or POST.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpUpsert(string name, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure = null);
+
+    /// <summary>
+    /// Declares the operation of an HTTP service that removes one instance. Without it, removals are refused.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="method">The HTTP method, typically DELETE.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpRemove(string name, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure = null);
+
+    /// <summary>
+    /// Declares the operation of an HTTP service that reads one instance back. A sink needs one, as the previous state is read back from the service.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="method">The HTTP method, typically GET.</param>
+    /// <param name="route">The route relative to the base URL, with <c language="text">{key}</c> where the key of the instance goes.</param>
+    /// <param name="configure">Optional details of the operation.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder HttpRead(string name, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure = null);
+
+    /// <summary>
+    /// Declares the unary method of a gRPC service that creates or replaces one instance.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="method">The unary method as <c language="text">package.Service/Method</c>.</param>
+    /// <param name="keyField">The request message field the key of the instance goes in.</param>
+    /// <param name="bodyField">The request message field the read model goes in. Empty means the read model is the request message.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder GrpcUpsert(string name, string method, string keyField, string bodyField = "");
+
+    /// <summary>
+    /// Declares the unary method of a gRPC service that removes one instance. Without it, removals are refused.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="method">The unary method as <c language="text">package.Service/Method</c>.</param>
+    /// <param name="keyField">The request message field the key of the instance goes in.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder GrpcRemove(string name, string method, string keyField);
+
+    /// <summary>
+    /// Declares the unary method of a gRPC service that reads one instance back. A sink needs one, as the previous state is read back from the service.
+    /// </summary>
+    /// <param name="name">The name sinks refer to the operation by.</param>
+    /// <param name="method">The unary method as <c language="text">package.Service/Method</c>.</param>
+    /// <param name="keyField">The request message field the key of the instance goes in.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder GrpcRead(string name, string method, string keyField);
 }

@@ -16,7 +16,10 @@ public static class SinkProvenanceExemptions
         [SinkTypeId.None] = true,
 
         // Event publication stores events, not read-model rows, and public read-model reads are refused.
-        [WellKnownSinkTypes.EventSequence] = false
+        [WellKnownSinkTypes.EventSequence] = false,
+
+        // The external service is the storage; Chronicle holds no database for it to mark and never serves it as a public read model.
+        [WellKnownSinkTypes.ExternalService] = false
     };
 
     /// <summary>

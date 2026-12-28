@@ -198,7 +198,7 @@ public class Capturer(
                     await Captures.SaveObservation(pending);
                 }
 
-                if (!await Append(capture, events))
+                if (!await Append(capture, definition.Source, events))
                 {
                     return;
                 }
@@ -311,7 +311,7 @@ public class Capturer(
         return schema.Type;
     }
 
-    async Task<bool> Append(Capture capture, List<(EventToAppend Event, IdempotencyKey Key)> events)
+    async Task<bool> Append(Capture capture, SourceDefinition source, List<(EventToAppend Event, IdempotencyKey Key)> events)
     {
         var eventSequence = GrainFactory.GetGrain<IEventSequence>(
             new EventSequenceKey(EventSequenceId.Log, _eventStoreName, EventStoreNamespaceName.Default));
@@ -320,7 +320,7 @@ public class Capturer(
             events.Select(item => item.Event).ToArray(),
             events.Select(item => (IdempotencyKey?)item.Key).ToArray(),
             CorrelationId.New(),
-            [CaptureCausation.For(capture)],
+            [CaptureCausation.For(capture, source)],
             Identity.System,
             new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope>()));
 
