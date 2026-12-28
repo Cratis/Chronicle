@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 
@@ -29,7 +30,7 @@ public class and_a_replay_has_already_bound_its_pipeline : given.a_subscriber_th
             });
     }
 
-    async Task Because() => _result = await Deliver(_nextEvent);
+    async Task Because() => _result = await _subscriber.OnNext("the-partition", [_nextEvent], new(null) { Origin = ObservationOrigin.Replay });
 
     [Fact] void should_handle_the_event_with_a_pipeline_for_the_changed_read_model() => _ = _changedPipeline.Received(1).Handle(_nextEvent);
     [Fact] void should_not_handle_the_event_with_the_pipeline_it_held() => _ = _cachedPipeline.DidNotReceive().Handle(Arg.Any<AppendedEvent>());

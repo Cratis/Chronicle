@@ -170,7 +170,7 @@ public class ProjectionObserverSubscriber(
         var notifications = new List<ReadModelChangeNotification>();
         var lastSuccessful = EventSequenceNumber.Unavailable;
         ObserverSubscriberResult? failure = null;
-        await PreparePage(page, owner is not null);
+        await PreparePage(page, owner is not null, IsReplayDelivery(context.Origin, context.ReplayEpoch is not null));
         var preparedPipeline = Pipeline;
         var preparedSchema = Schema;
         try
@@ -433,14 +433,16 @@ public class ProjectionObserverSubscriber(
         ["The local projection replay cannot accept this delivery."],
         string.Empty);
 
-    async Task PreparePage(AppendedEvent[] page, bool hasReplayOwner)
+    static bool IsReplayDelivery(ObservationOrigin origin, bool hasReplayEpoch) => origin == ObservationOrigin.Replay || hasReplayEpoch;
+
+    async Task PreparePage(AppendedEvent[] page, bool hasReplayOwner, bool isReplayDelivery)
     {
         if (page.Length == 0)
         {
             return;
         }
 
-        if (!hasReplayOwner) await EnsurePipeline();
+        if (!hasReplayOwner) await EnsurePipeline(isReplayDelivery);
 
         if (Pipeline is null)
         {
@@ -637,7 +639,7 @@ public class ProjectionObserverSubscriber(
         // Retry the build on every delivery: a pipeline that failed to build (e.g. from a stale definition)
         // heals as soon as the definition is corrected, without requiring the grain to be reactivated.
         // A definition written after activation is also picked up here.
-        if (!delivery.HasReplayOwner) await EnsurePipeline();
+        if (!delivery.HasReplayOwner) await EnsurePipeline(IsReplayDelivery(delivery.Origin, delivery.HasReplayEpoch));
 
         if (Pipeline is null)
         {
@@ -887,11 +889,16 @@ public class ProjectionObserverSubscriber(
         }
     }
 
-    async Task EnsurePipeline()
+    async Task EnsurePipeline(bool isReplayDelivery)
     {
         if (Pipeline is not null)
         {
             FollowCurrentBinding();
+
+            // Registration evicts the old binding as well as publishing the announcement. Neither signal alone
+            // should move an ownerless replay off a held pipeline. A changed projection fingerprint still refreshes it.
+            if (isReplayDelivery) return;
+
             if (_binding?.WasInvalidated?.Invoke() == true)
             {
                 await HandlePipeline();
@@ -900,6 +907,7 @@ public class ProjectionObserverSubscriber(
             {
                 await FollowAnnouncedReadModel();
             }
+
             return;
         }
 
