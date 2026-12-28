@@ -1,8 +1,10 @@
 name: Affected tests
 
 # A check to start by hand on a branch without a pull request. It builds and tests only the spec projects the change can
-# reach, compared to base_ref. Pull requests and the nightly run are covered by .NET Build & Integration.
+# reach, compared to base_ref. The nightly run covers every spec project. .NET Build & Integration covers pull requests.
 on:
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -28,7 +30,7 @@ jobs:
     with:
       cli-version: 3.192.0
       parallelism: 2
-      mode: ${{ inputs.mode }}
+      mode: ${{ inputs.mode || 'nightly' }}
       base-ref: ${{ inputs.base_ref }}
       level: project
       framework: net11.0
