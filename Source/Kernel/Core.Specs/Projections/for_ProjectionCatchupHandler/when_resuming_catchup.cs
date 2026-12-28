@@ -24,7 +24,8 @@ public class when_resuming_catchup : Specification
         projections.GetCurrent(_details.Key.EventStore, _details.Key.Namespace, _details.Key.ObserverId).Returns(Task.FromResult<Engine.IProjection?>(projection));
         _pipeline = Substitute.For<IProjectionPipeline>();
         var pipelines = Substitute.For<IProjectionPipelineManager>();
-        pipelines.GetBindingFor(_details.Key.EventStore, _details.Key.Namespace, projection).Returns(new ProjectionPipelineBinding(projection, _pipeline));
+        var binding = new ProjectionPipelineBinding(projection, _pipeline);
+        pipelines.GetBindingFor(_details.Key.EventStore, _details.Key.Namespace, projection).Returns(binding);
         _handler = new(projections, pipelines, Substitute.For<IGrainFactory>(), NullLogger<ProjectionCatchupHandler>.Instance);
     }
 

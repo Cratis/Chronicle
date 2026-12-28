@@ -144,8 +144,9 @@ public class ProjectionProducer
             };
         });
         var pipelines = Substitute.For<IProjectionPipelineManager>();
+        var binding = new ProjectionPipelineBinding(projection, pipeline);
         pipelines.GetBindingFor(_key.EventStore, _key.Namespace, projection, Arg.Any<Func<bool>>())
-            .Returns(new ProjectionPipelineBinding(projection, pipeline));
+            .Returns(binding);
         silo.AddService(pipelines);
 
         var referenceRuntime = Substitute.For<IGrainReferenceRuntime>();

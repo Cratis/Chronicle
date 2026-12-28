@@ -37,8 +37,9 @@ public class when_a_page_is_dispatched_after_a_definition_change : given.a_subsc
         var updated = _definition with { IsRewindable = false };
         _storage.GetEventStore(_key.EventStore).Projections.Get(_key.ObserverId).Returns(updated);
         _factory.Create(_key.EventStore, _key.Namespace, updated, _readModel).Returns(refreshed);
+        var binding = new ProjectionPipelineBinding(refreshed, _refreshedPipeline);
         _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, refreshed, Arg.Any<Func<bool>>())
-            .Returns(new ProjectionPipelineBinding(refreshed, _refreshedPipeline));
+            .Returns(binding);
         _refreshedPipeline.Handle(_event).Returns(ProjectionEventContext.Empty(Substitute.For<Changes.IObjectComparer>(), _event));
     }
 

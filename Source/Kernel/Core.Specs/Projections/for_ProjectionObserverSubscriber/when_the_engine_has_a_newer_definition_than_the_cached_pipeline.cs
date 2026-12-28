@@ -39,8 +39,9 @@ public class when_the_engine_has_a_newer_definition_than_the_cached_pipeline : g
         var updated = _definition with { IsRewindable = false };
         _storage.GetEventStore(_key.EventStore).Projections.Get(_key.ObserverId).Returns(updated);
         _factory.Create(_key.EventStore, _key.Namespace, updated, _readModel).Returns(refreshed);
+        var binding = new ProjectionPipelineBinding(refreshed, _refreshedPipeline);
         _pipelines.GetBindingFor(_key.EventStore, _key.Namespace, refreshed, Arg.Any<Func<bool>>())
-            .Returns(new ProjectionPipelineBinding(refreshed, _refreshedPipeline));
+            .Returns(binding);
         _refreshedPipeline.Handle(_event).Returns(ProjectionEventContext.Empty(Substitute.For<Changes.IObjectComparer>(), _event));
     }
 

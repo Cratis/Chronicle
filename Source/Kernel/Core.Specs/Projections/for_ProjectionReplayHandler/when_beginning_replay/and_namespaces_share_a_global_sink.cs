@@ -27,7 +27,8 @@ public class and_namespaces_share_a_global_sink : given.a_projection_replay_hand
         _projection.Scope.Returns(ProjectionScope.Global);
         _secondNamespace = _observerDetails with { Key = _observerDetails.Key with { Namespace = "OtherNamespace" } };
         _projections.GetCurrent(_secondNamespace.Key.EventStore, _secondNamespace.Key.Namespace, _secondNamespace.Key.ObserverId).Returns(_projection);
-        _projectionPipelineManager.GetBindingFor(_secondNamespace.Key.EventStore, _secondNamespace.Key.Namespace, _projection).Returns(new ProjectionPipelineBinding(_projection, _projectionPipeline));
+        var binding = new ProjectionPipelineBinding(_projection, _projectionPipeline);
+        _projectionPipelineManager.GetBindingFor(_secondNamespace.Key.EventStore, _secondNamespace.Key.Namespace, _projection).Returns(binding);
         _context = new(_readModelType, _readModelName, "previous", DateTimeOffset.UtcNow);
         _replayContexts.Establish(_readModelType, _readModelName).Returns(_context);
 
