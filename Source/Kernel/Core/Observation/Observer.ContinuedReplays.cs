@@ -126,7 +126,7 @@ public partial class Observer
         {
             // The replay is not over until this is stored, so its job keeps the observer and can report again. The cursor goes
             // back as well: any later write would otherwise store it past the unread events without their holds.
-            _shadowClaims = ShadowClaimLedger.RestoreReadable(claims, wide, revision);
+            _shadowClaims = ShadowClaimLedger.Restore(claims, wide, revision, out _);
             State = State with
             {
                 RunningState = before.RunningState,

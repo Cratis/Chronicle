@@ -417,15 +417,12 @@ public partial class Observer
     /// <returns>Awaitable task.</returns>
     async Task StoreReplayConclusion(JobId jobId, JobStateWithLastHandledEvent? unfinished, ObserverState before)
     {
-        if (jobId != JobId.NotSet)
+        // This write precedes routing. A crash in between must not leave a concluded replay recorded as running.
+        State = State with
         {
-            // This write precedes routing. A crash in between must not leave a concluded replay recorded as running.
-            State = State with
-            {
-                LastConcludedReplayJob = jobId,
-                RunningState = State.RunningState == ObserverRunningState.Replaying ? ObserverRunningState.Initializing : State.RunningState
-            };
-        }
+            LastConcludedReplayJob = jobId == JobId.NotSet ? State.LastConcludedReplayJob : jobId,
+            RunningState = State.RunningState == ObserverRunningState.Replaying ? ObserverRunningState.Initializing : State.RunningState
+        };
 
         try
         {
