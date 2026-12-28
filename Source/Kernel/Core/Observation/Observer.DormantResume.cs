@@ -62,11 +62,18 @@ public partial class Observer
     bool IsLeftWaitingForStandby =>
         State.RunningState == ObserverRunningState.Disconnected &&
         State.DurableSubscription?.Standbys?.Count > 0 &&
-        NobodyOwnsPartOfTheState;
+        NothingButAReplayIsOwned;
 
-    bool NobodyOwnsPartOfTheState =>
+    bool NobodyOwnsPartOfTheState => !State.IsReplaying && NothingButAReplayIsOwned;
+
+    /// <summary>
+    /// Gets whether nobody owns part of the state, apart from a replay of the whole observer.
+    /// </summary>
+    /// <remarks>
+    /// A replay waiting for a subscriber starts once a standby takes over, so it must not keep the standby waiting.
+    /// </remarks>
+    bool NothingButAReplayIsOwned =>
         !HoldsCursorAheadOfTail &&
-        !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&
         State.CatchingUpPartitions.Count == 0 &&
         State.InFlightPartitions.Count == 0 &&
@@ -209,7 +216,8 @@ public partial class Observer
         {
             var connectionId = new ConnectionId(target.ConnectionId);
             var silo = SiloAddress.FromParsableString(target.Silo);
-            if (await ConnectedClientsLocator.Find(GrainFactory, silo, connectionId) is not { } owner)
+            if (await ConnectedClientsLocator.Find(GrainFactory, silo, connectionId) is not { } owner ||
+                await HasStoppedObserving(silo, connectionId))
             {
                 continue;
             }

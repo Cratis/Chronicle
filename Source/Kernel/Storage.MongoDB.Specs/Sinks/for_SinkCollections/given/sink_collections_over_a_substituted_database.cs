@@ -38,11 +38,7 @@ public class sink_collections_over_a_substituted_database : Specification
         _database.ListCollectionsAsync(Arg.Any<ListCollectionsOptions>(), Arg.Any<CancellationToken>())
             .Returns(call => Lookup(NameIn(call.Arg<ListCollectionsOptions>().Filter)));
         _database.ListCollectionNamesAsync(Arg.Any<ListCollectionNamesOptions>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                var names = NamesIn(call.Arg<ListCollectionNamesOptions>().Filter);
-                return Task.FromResult(CursorOf(_containers.Keys.Where(names.Contains).ToArray()));
-            });
+            .Returns(call => Task.FromResult(CursorOf(BranchCollectionNames.Matching(_containers.Keys, call.Arg<ListCollectionNamesOptions>().Filter).ToArray())));
         _database.DropCollectionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -78,15 +74,11 @@ public class sink_collections_over_a_substituted_database : Specification
         _collections = new SinkCollections(readModel, _database) { RequestedFormat = Requested };
     }
 
-    static string NameIn(FilterDefinition<BsonDocument> filter) => NamesIn(filter)[0];
-
-    static string[] NamesIn(FilterDefinition<BsonDocument> filter)
+    static string NameIn(FilterDefinition<BsonDocument> filter)
     {
         // The state of the read model is asked for together with the name of a promotion, which never runs here.
         var name = filter.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry))["name"];
-        if (name.IsBsonRegularExpression) return [Primary];
-
-        return name is BsonDocument several ? [.. several["$in"].AsBsonArray.Select(_ => _.AsString)] : [name.AsString];
+        return name.IsBsonRegularExpression ? Primary : name.AsString;
     }
 
     static IAsyncCursor<T> CursorOf<T>(params T[] items)

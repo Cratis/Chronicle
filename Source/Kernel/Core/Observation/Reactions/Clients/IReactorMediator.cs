@@ -133,4 +133,14 @@ public interface IReactorMediator
     /// <param name="replayTarget"><see cref="ReactorReplayObserver"/> delegate the disconnecting stream registered.</param>
     /// <returns>True if the disconnecting stream still owned the events registration, or none was registered; false if a later stream replaced it.</returns>
     bool Disconnected(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, ReactorEventsObserver target, ReactorReplayObserver replayTarget);
+
+    /// <summary>
+    /// Gets whether a client stream of this silo is registered for the reactor.
+    /// </summary>
+    /// <param name="reactorId"><see cref="ReactorId"/> the stream observes.</param>
+    /// <param name="connectionId"><see cref="ConnectionId"/> of the client.</param>
+    /// <param name="eventStore"><see cref="EventStoreName"/> the stream observes.</param>
+    /// <param name="namespace"><see cref="EventStoreNamespaceName"/> the stream observes.</param>
+    /// <returns>True from the moment the stream registered until it disconnected.</returns>
+    bool IsObserving(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 }

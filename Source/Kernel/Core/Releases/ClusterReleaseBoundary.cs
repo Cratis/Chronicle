@@ -80,6 +80,16 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion ProjectionFutureReferences = new(19, 274, 0, "0");
 
     /// <summary>
+    /// Gets the first release that can park and re-admit projection futures (#6353).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo cannot serve the parking calls and does not check parked futures for duplicates, so futures are parked only
+    /// while every silo runs a release at or after this one. The lowest prerelease of 19.279.0 is used, so that the prerelease images
+    /// continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion ProjectionFutureParking = new(19, 279, 0, "0");
+
+    /// <summary>
     /// The first release whose observer grain service can settle the writes it holds back for a read model key.
     /// </summary>
     /// <remarks>
@@ -87,6 +97,15 @@ public static class ClusterReleaseBoundary
     /// prerelease images continuous integration builds before the release also reach it.
     /// </remarks>
     public static readonly SemanticVersion SettleWrites = new(19, 275, 0, "0");
+
+    /// <summary>
+    /// The first release where a silo can tell whether it holds a client stream for an observer (#7287).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo does not host <see cref="Clients.IObserverStreams"/>, so it cannot answer for its streams. The lowest
+    /// prerelease of 19.279.0 is used, so that the prerelease images continuous integration builds before the release also reach it.
+    /// </remarks>
+    public static readonly SemanticVersion StoppedObserving = new(19, 279, 0, "0");
 
     /// <summary>
     /// The first release that reads stored DateTime keys from both PostgreSQL column types.

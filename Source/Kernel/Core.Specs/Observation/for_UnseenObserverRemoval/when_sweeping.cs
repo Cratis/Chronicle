@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation.for_UnseenObserverRemoval;
@@ -11,6 +13,9 @@ public class when_sweeping : given.an_unseen_observer_removal
 
     async Task Because() => _result = await _removal.Sweep();
 
+    [Fact] Task should_use_unseen_removal_for_the_stale_reducer() => _remover.Received(1).RemoveUnseen(EventStore, "stale", EventSequenceId.Log);
+    [Fact] Task should_not_use_explicit_removal_during_the_sweep() => _remover.DidNotReceive().Remove(Arg.Any<EventStoreName>(), Arg.Any<ObserverId>(), Arg.Any<EventSequenceId>());
+    [Fact] Task should_not_remove_a_reducer_with_only_a_definition() => _remover.DidNotReceive().RemoveUnseen(EventStore, "definition-only", Arg.Any<EventSequenceId>());
     [Fact] void should_report_the_removed_observers() => _result.ShouldEqual(1);
     [Fact] void should_remove_an_observer_no_client_has_used_for_the_period() => _removed.ShouldContain("stale");
     [Fact] void should_remove_nothing_else() => _removed.Count.ShouldEqual(1);
@@ -36,7 +41,9 @@ public class when_sweeping : given.an_unseen_observer_removal
 
     protected override async Task Seed()
     {
-        await Observer("stale", Old, Old);
+        await Observer("stale", Old, Old, type: ObserverType.Reducer);
+        await _reducerDefinitions.Save(new("stale", EventSequenceId.Log, [], "the-read-model", true, []));
+        await _reducerDefinitions.Save(new("definition-only", EventSequenceId.Log, [], "the-read-model", false, []));
         await Observer("recent", Recent, Recent);
         await Observer("seen-in-one-namespace", Old, Recent);
         await Observer("never-seen", null, null);
