@@ -25,9 +25,16 @@ public class when_the_retry_batch_ends_at_the_stored_position : given.a_subscrib
     void Establish()
     {
         var definition = new ReadModelDefinition(
-            "counter", "Counters", "Counter", ReadModelOwner.Client, ReadModelSource.Code, ReadModelObserverType.Reducer, "counter-reducer",
+            "counter",
+            "Counters",
+            "Counter",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.Reducer,
+            "counter-reducer",
             new SinkDefinition(SinkConfigurationId.None, WellKnownSinkTypes.InMemory),
-            new Dictionary<ReadModelGeneration, JsonSchema> { { (ReadModelGeneration)1, new JsonSchema() } }, []);
+            new Dictionary<ReadModelGeneration, JsonSchema> { { (ReadModelGeneration)1, new JsonSchema() } },
+            []);
         var sink = Substitute.For<ISink>();
         var stored = new ExpandoObject();
         sink.FindOrDefault((Key)"the-partition").Returns(stored);

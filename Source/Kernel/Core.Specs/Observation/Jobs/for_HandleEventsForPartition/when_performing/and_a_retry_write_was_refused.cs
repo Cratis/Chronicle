@@ -33,8 +33,13 @@ public class and_a_retry_write_was_refused : given.a_performing_job_step
         await _jobStep.InvokePerformStep(_performState);
 
         await _observer.Received(1).PartitionFailed(
-            (Key)"some-partition", (EventSequenceNumber)10UL, Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), FailureKind.Handling,
-            _performState.EpisodeId, _performState.DeferralId,
+            (Key)"some-partition",
+            (EventSequenceNumber)10UL,
+            Arg.Any<IEnumerable<string>>(),
+            Arg.Any<string>(),
+            FailureKind.Handling,
+            _performState.EpisodeId,
+            _performState.DeferralId,
             marked == true && positionKnown && refusalKnown ? WebhookDeliveryFailurePolicy.ParkPartition : WebhookDeliveryFailurePolicy.Retry);
     }
 
@@ -48,9 +53,9 @@ public class and_a_retry_write_was_refused : given.a_performing_job_step
         await _jobStep.InvokePerformStep(_performState);
 
         await _observerSubscriber.Received(1).OnNext(
-            _performState.Partition, Arg.Any<IEnumerable<AppendedEvent>>(),
-            Arg.Is<ObserverSubscriberContext>(context => context.RetriesFailedPartition == true &&
-                context.RetryPosition == null));
+            _performState.Partition,
+            Arg.Any<IEnumerable<AppendedEvent>>(),
+            Arg.Is<ObserverSubscriberContext>(context => context.RetriesFailedPartition == true && context.RetryPosition == null));
         _stateStorage.State.RetryPositionCaptured.ShouldBeFalse();
     }
 }

@@ -29,14 +29,25 @@ public class and_an_ordinary_failed_reducer_partition_retry_is_refused : given.a
         var notifier = Substitute.For<IProjectionChangesetNotifier>();
         silo.AddProbe(_ => notifier);
         var mediator = Substitute.For<IReducerMediator>();
-        mediator.When(_ => _.OnNext(Arg.Any<ReducerId>(), Arg.Any<ConnectionId>(), Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(),
-            Arg.Any<ReduceOperation>(), Arg.Any<TaskCompletionSource<ReducerSubscriberResult>>()))
+        mediator.When(_ => _.OnNext(
+            Arg.Any<ReducerId>(),
+            Arg.Any<ConnectionId>(),
+            Arg.Any<EventStoreName>(),
+            Arg.Any<EventStoreNamespaceName>(),
+            Arg.Any<ReduceOperation>(),
+            Arg.Any<TaskCompletionSource<ReducerSubscriberResult>>()))
             .Do(call => call.Arg<TaskCompletionSource<ReducerSubscriberResult>>().SetResult(new(ObserverSubscriberResult.Ok(_failedAt), null)));
         silo.AddService(mediator);
         silo.AddService(NullLogger<ReducerObserverSubscriber>.Instance);
         silo.AddService(_configurationProvider);
-        var pipeline = new ReducerPipeline(_readModel, _sink, new ObjectComparer(), Substitute.For<IReadModelsCompliance>(),
-            _observerKey.EventStore, _observerKey.Namespace, _sink.EnsureProvenance);
+        var pipeline = new ReducerPipeline(
+            _readModel,
+            _sink,
+            new ObjectComparer(),
+            Substitute.For<IReadModelsCompliance>(),
+            _observerKey.EventStore,
+            _observerKey.Namespace,
+            _sink.EnsureProvenance);
         var factory = Substitute.For<IReducerPipelineFactory>();
         factory.Create(_observerKey.EventStore, _observerKey.Namespace, _reducerDefinition).Returns(pipeline);
         silo.AddService(factory);

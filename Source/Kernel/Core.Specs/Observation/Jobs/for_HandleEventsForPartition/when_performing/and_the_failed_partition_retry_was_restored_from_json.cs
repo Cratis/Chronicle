@@ -18,7 +18,7 @@ public class and_the_failed_partition_retry_was_restored_from_json : given.an_or
         await PrepareProjectionRetry(new Key(id, ArrayIndexers.NoIndexers));
         var services = new ServiceCollection();
         SerializationConfigurationExtensions.ConfigureKernelSerialization(services);
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<JsonSerializerOptions>();
         var json = JsonSerializer.Serialize(_stateStorage.State, options);
         _stateStorage.State = JsonSerializer.Deserialize<HandleEventsForPartitionState>(json, options)!;

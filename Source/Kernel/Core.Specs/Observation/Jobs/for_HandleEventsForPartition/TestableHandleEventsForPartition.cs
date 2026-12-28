@@ -49,7 +49,7 @@ public class TestableHandleEventsForPartition(
     IClusterReleases? clusterReleases = null,
     IReadModelSinkProvenance? sinkProvenance = null,
     IProjectionFactory? projectionFactory = null)
-    : HandleEventsForPartition(state, throttle, storage, eventCompliance, subscriberSelector, configurationProvider, observerServiceClient, logger, eventGenerationRelease, timeProvider, clusterReleases: clusterReleases, sinkProvenance: sinkProvenance, projectionFactory: projectionFactory), IGrainType
+    : HandleEventsForPartition(state, throttle, storage, eventCompliance, subscriberSelector, configurationProvider, observerServiceClient, logger, eventGenerationRelease, timeProvider, clusterReleases: clusterReleases, projectionFactory: projectionFactory, sinkProvenance: sinkProvenance), IGrainType
 {
     static readonly FieldInfo _observerField = typeof(HandleEventsForPartition).GetField("_observer", BindingFlags.NonPublic | BindingFlags.Instance);
     static readonly FieldInfo _subscriberField = typeof(HandleEventsForPartition).GetField("_subscriber", BindingFlags.NonPublic | BindingFlags.Instance);

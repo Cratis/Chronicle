@@ -4,7 +4,6 @@
 using System.Text.Json;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reducers;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
@@ -29,9 +28,16 @@ public class and_the_retry_times_out_after_its_write : given.a_performing_job_st
         var partition = _performState.Partition;
         var eventStore = _storage.GetEventStore(key.EventStore);
         var readModel = new ReadModelDefinition(
-            "counter", "Counters", "Counter", ReadModelOwner.Client, ReadModelSource.Code, ReadModelObserverType.Reducer, "reducer",
+            "counter",
+            "Counters",
+            "Counter",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.Reducer,
+            "reducer",
             new SinkDefinition(SinkConfigurationId.None, WellKnownSinkTypes.InMemory),
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = new() }, []);
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = new() },
+            []);
         var definition = new ReducerDefinition(key.ObserverId.Value, key.EventSequenceId, [], readModel.Identifier, true, []);
         eventStore.Reducers.Has(definition.Identifier).Returns(true);
         eventStore.Reducers.Get(definition.Identifier).Returns(definition);
@@ -48,7 +54,7 @@ public class and_the_retry_times_out_after_its_write : given.a_performing_job_st
         _jobStep.SetupForTesting(_observer, _observerSubscriber, partition, subscription);
         _jobStep.TransientRetryDelay = TimeSpan.Zero;
         var storage = eventStore.GetNamespace(key.Namespace).GetEventSequence(key.EventSequenceId);
-        storage.GetRange(default!, default!, default!, default!, default, default).ReturnsForAnyArgs(_ =>
+        storage.GetRange(default!, default!, default, default, default, default).ReturnsForAnyArgs(_ =>
         {
             var cursor = Substitute.For<IEventCursor>();
             cursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(12UL)]);

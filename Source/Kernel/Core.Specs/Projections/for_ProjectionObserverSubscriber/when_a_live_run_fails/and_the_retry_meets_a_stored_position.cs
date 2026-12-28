@@ -33,6 +33,7 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
         _sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
             .Returns(fenced || storedPosition is null ? SinkWriteResult.Applied([]) : SinkWriteResult.Superseded);
         var change = Substitute.For<ICanPerformProjectionPipelineStep>();
+#pragma warning disable CA2012 // NSubstitute captures the configured call; each invocation returns a fresh value task.
         change.Perform(_projection, Arg.Any<ProjectionEventContext>()).Returns(call =>
         {
             var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
@@ -41,9 +42,18 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
             changeset.CurrentState.Returns(new ExpandoObject());
             return ValueTask.FromResult(call.Arg<ProjectionEventContext>() with { Key = _partition, Changeset = changeset, IsNewInstance = isInsert });
         });
+#pragma warning restore CA2012
         var save = new SaveChanges(_sink, _changesets, true, NullLogger<SaveChanges>.Instance);
-        var pipeline = new ProjectionPipeline(_projection, _sink, _changesets, new ObjectComparer(), [change, save], new ProjectionHandleLock(),
-            Substitute.For<IReplayScopedCache>(), NullLogger<ProjectionPipeline>.Instance, () => Task.CompletedTask);
+        var pipeline = new ProjectionPipeline(
+            _projection,
+            _sink,
+            _changesets,
+            new ObjectComparer(),
+            [change, save],
+            new ProjectionHandleLock(),
+            Substitute.For<IReplayScopedCache>(),
+            NullLogger<ProjectionPipeline>.Instance,
+            () => Task.CompletedTask);
         _pipelines.GetFor(_key.EventStore, _key.Namespace, _projection).Returns(pipeline);
         await _subscriber.OnProjectionDefinitionsChanged(_definition);
 
@@ -66,9 +76,12 @@ public class and_the_retry_meets_a_stored_position : given.a_run_using_the_proje
         else
         {
             _result.LastSuccessfulObservation.ShouldEqual((EventSequenceNumber)10UL);
+            var unfencedMode = isInsert ? SinkWriteMode.Always : SinkWriteMode.OnlyWhenAdvancingWatermark;
             await _sink.Received(1).ApplyChangesWithResult(
-                _partition, Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), (EventSequenceNumber)10UL,
-                fenced ? SinkWriteMode.FencedGlobal : isInsert ? SinkWriteMode.Always : SinkWriteMode.OnlyWhenAdvancingWatermark);
+                _partition,
+                Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(),
+                (EventSequenceNumber)10UL,
+                fenced ? SinkWriteMode.FencedGlobal : unfencedMode);
         }
     }
 }

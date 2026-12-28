@@ -4,6 +4,8 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 
+using EngineProjection = Cratis.Chronicle.Projections.Engine.IProjection;
+
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_performing;
 
 public class and_the_projection_factory_fails_during_retry_position_capture : given.an_ordinary_failed_partition_retry
@@ -12,7 +14,7 @@ public class and_the_projection_factory_fails_during_retry_position_capture : gi
     {
         await PrepareProjectionRetry(_partition);
         _projectionFactory.Create(_observerKey.EventStore, _observerKey.Namespace, _projectionDefinition, _readModel)
-            .Returns(_ => throw new InvalidOperationException());
+            .Returns(Task.FromException<EngineProjection>(new InvalidOperationException()));
         _projectionDelivery.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(ObserverSubscriberResult.Ok(_failedAt));
     }

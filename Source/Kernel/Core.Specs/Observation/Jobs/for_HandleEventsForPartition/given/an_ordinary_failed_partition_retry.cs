@@ -28,7 +28,6 @@ using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Orleans.Core;
 using Orleans.TestKit;
 using Orleans.Utilities;
 
@@ -61,10 +60,20 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         await SetUpTarget(partition, ObserverType.Projection, typeof(IProjectionObserverSubscriber));
 
         _projectionDefinition = new(
-            ProjectionOwner.Client, _observerKey.EventSequenceId, _observerKey.ObserverId, _readModel.Identifier,
-            true, true, new JsonObject(), new Dictionary<EventType, FromDefinition>(), new Dictionary<EventType, JoinDefinition>(),
-            new Dictionary<PropertyPath, ChildrenDefinition>(), [], new FromEveryDefinition(new Dictionary<PropertyPath, string>(), false),
-            new Dictionary<EventType, RemovedWithDefinition>(), new Dictionary<EventType, RemovedWithJoinDefinition>());
+            ProjectionOwner.Client,
+            _observerKey.EventSequenceId,
+            _observerKey.ObserverId,
+            _readModel.Identifier,
+            true,
+            true,
+            new JsonObject(),
+            new Dictionary<EventType, FromDefinition>(),
+            new Dictionary<EventType, JoinDefinition>(),
+            new Dictionary<PropertyPath, ChildrenDefinition>(),
+            [],
+            new FromEveryDefinition(new Dictionary<PropertyPath, string>(), false),
+            new Dictionary<EventType, RemovedWithDefinition>(),
+            new Dictionary<EventType, RemovedWithJoinDefinition>());
         var projections = _storage.GetEventStore(_observerKey.EventStore).Projections;
         projections.Has(_observerKey.ObserverId).Returns(true);
         projections.Get(_observerKey.ObserverId).Returns(_projectionDefinition);
@@ -101,8 +110,14 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
             Arg.Is<ObserverSubscriberContext>(context =>
                 context.Origin == ObservationOrigin.CatchUp && context.RetriesFailedPartition == true && context.RetryPosition == _storedPosition));
         await _observer.Received(1).PartitionFailed(
-            _partition, _failedAt, Arg.Is<IEnumerable<string>>(messages => messages.SequenceEqual(new[] { ObserverSubscriberResult.RefusedRetryReason })),
-            Arg.Any<string>(), FailureKind.Handling, null, null, WebhookDeliveryFailurePolicy.ParkPartition);
+            _partition,
+            _failedAt,
+            Arg.Is<IEnumerable<string>>(messages => messages.SequenceEqual(new[] { ObserverSubscriberResult.RefusedRetryReason })),
+            Arg.Any<string>(),
+            FailureKind.Handling,
+            null,
+            null,
+            WebhookDeliveryFailurePolicy.ParkPartition);
     }
 
     async Task SetUpTarget(Key partition, ObserverType observerType, Type subscriberType)
@@ -116,13 +131,19 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         _observer.GetSubscription().Returns(_subscription);
 
         var schema = partition.Value is Guid
-            ? JsonSchema.FromJson("""{"type":"object","properties":{"id":{"type":"string","format":"uuid"}}}""")
+            ? await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"id":{"type":"string","format":"uuid"}}}""")
             : new JsonSchema();
         _readModel = new(
-            "counter", "Counters", "Counter", ReadModelOwner.Client, ReadModelSource.Code,
+            "counter",
+            "Counters",
+            "Counter",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
             observerType == ObserverType.Projection ? ReadModelObserverType.Projection : ReadModelObserverType.Reducer,
-            _observerKey.ObserverId.Value, new SinkDefinition(SinkConfigurationId.None, WellKnownSinkTypes.InMemory),
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema }, []);
+            _observerKey.ObserverId.Value,
+            new SinkDefinition(SinkConfigurationId.None, WellKnownSinkTypes.InMemory),
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
+            []);
         _readModelGrain = Substitute.For<IReadModel>();
         _readModelGrain.GetDefinition().Returns(_readModel);
         _silo.AddProbe(_ => _readModelGrain);

@@ -13,7 +13,6 @@ using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Changes;
 using Microsoft.Extensions.Logging.Abstractions;
-using Orleans.Core;
 using Orleans.TestKit;
 
 using EngineProjectionsManager = Cratis.Chronicle.Projections.Engine.IProjectionsManager;
@@ -51,6 +50,7 @@ public class and_an_ordinary_failed_partition_retry_is_refused : given.an_ordina
         silo.AddService(NullLogger<ProjectionObserverSubscriber>.Instance);
 
         var change = Substitute.For<ICanPerformProjectionPipelineStep>();
+#pragma warning disable CA2012 // NSubstitute captures the configured call; each invocation returns a fresh value task.
         change.Perform(_projection, Arg.Any<ProjectionEventContext>()).Returns(call =>
         {
             var context = call.Arg<ProjectionEventContext>();
@@ -60,10 +60,19 @@ public class and_an_ordinary_failed_partition_retry_is_refused : given.an_ordina
             changeset.ReplaceState(state, [new PropertyDifference(new PropertyPath("count"), 1, 2)]);
             return ValueTask.FromResult(context with { Key = _partition, Changeset = changeset, IsNewInstance = false });
         });
+#pragma warning restore CA2012
         var changesets = Substitute.For<IChangesetStorage>();
         var save = new SaveChanges(_sink, changesets, true, NullLogger<SaveChanges>.Instance);
-        var pipeline = new ProjectionPipeline(_projection, _sink, changesets, new ObjectComparer(), [change, save], new ProjectionHandleLock(),
-            Substitute.For<IReplayScopedCache>(), NullLogger<ProjectionPipeline>.Instance, _sink.EnsureProvenance);
+        var pipeline = new ProjectionPipeline(
+            _projection,
+            _sink,
+            changesets,
+            new ObjectComparer(),
+            [change, save],
+            new ProjectionHandleLock(),
+            Substitute.For<IReplayScopedCache>(),
+            NullLogger<ProjectionPipeline>.Instance,
+            _sink.EnsureProvenance);
         var pipelines = Substitute.For<IProjectionPipelineManager>();
         pipelines.GetFor(_observerKey.EventStore, _observerKey.Namespace, _projection).Returns(pipeline);
         silo.AddService(pipelines);
