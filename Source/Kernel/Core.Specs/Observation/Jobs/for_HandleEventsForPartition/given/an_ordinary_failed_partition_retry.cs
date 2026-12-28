@@ -8,6 +8,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Changes;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -19,6 +20,7 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation.Jobs.for_RetryFailedPartition;
+using Cratis.Chronicle.Observation.Reducers;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine;
@@ -95,7 +97,7 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         await PrepareRecovery(ObserverType.Projection, replayEpoch, replayUpTo);
     }
 
-    protected async Task PrepareReducerRetry()
+    protected async Task PrepareReducerRetry(ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null)
     {
         _reducerDelivery = Substitute.For<IReducerObserverSubscriber>();
         _silo.AddProbe(_ => _reducerDelivery);
@@ -107,7 +109,43 @@ public abstract class an_ordinary_failed_partition_retry : a_performing_job_step
         reducers.Has(reducerId).Returns(true);
         reducers.Get(reducerId).Returns(_reducerDefinition);
 
-        await PrepareRecovery(ObserverType.Reducer, null, null);
+        await PrepareRecovery(ObserverType.Reducer, replayEpoch, replayUpTo);
+    }
+
+    protected async Task<ReducerObserverSubscriber> ActivateReducerSubscriber()
+    {
+        var silo = new TestKitSilo();
+        var state = Substitute.For<global::Orleans.Core.IStorage<ReducerDefinition>>();
+        state.State = _reducerDefinition;
+        silo.Options.StorageFactory = _ => state;
+        var notifier = Substitute.For<IProjectionChangesetNotifier>();
+        silo.AddProbe(_ => notifier);
+        var mediator = Substitute.For<IReducerMediator>();
+        mediator.When(_ => _.OnNext(
+            Arg.Any<ReducerId>(),
+            Arg.Any<ConnectionId>(),
+            Arg.Any<EventStoreName>(),
+            Arg.Any<EventStoreNamespaceName>(),
+            Arg.Any<ReduceOperation>(),
+            Arg.Any<TaskCompletionSource<ReducerSubscriberResult>>()))
+            .Do(call => call.Arg<TaskCompletionSource<ReducerSubscriberResult>>().SetResult(new(ObserverSubscriberResult.Ok(_failedAt), null)));
+        silo.AddService(mediator);
+        silo.AddService(NullLogger<ReducerObserverSubscriber>.Instance);
+        silo.AddService(_configurationProvider);
+        var pipeline = new ReducerPipeline(
+            _readModel,
+            _sink,
+            new ObjectComparer(),
+            Substitute.For<IReadModelsCompliance>(),
+            _observerKey.EventStore,
+            _observerKey.Namespace,
+            _sink.EnsureProvenance);
+        var factory = Substitute.For<IReducerPipelineFactory>();
+        factory.Create(_observerKey.EventStore, _observerKey.Namespace, _reducerDefinition).Returns(pipeline);
+        silo.AddService(factory);
+
+        var key = _subscription.GetSubscriberKeyFor(_partition, SiloAddress.Zero).ToString();
+        return await silo.CreateGrainAsync<ReducerObserverSubscriber>(key);
     }
 
     protected async Task ShouldParkRefusedRetry(IObserverSubscriber delivery)
