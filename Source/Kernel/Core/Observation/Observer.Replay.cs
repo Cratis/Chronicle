@@ -185,6 +185,7 @@ public partial class Observer
     /// </summary>
     /// <param name="waiting">Whether an existing requested replay owns the start.</param>
     /// <returns>True if the job may start; false if the watchdog must retry.</returns>
+    /// <exception cref="ObserverActivationSealed">The activation could not confirm that the conclusion was cleared.</exception>
     internal async Task<bool> TryPersistClearedReplayConclusion(bool waiting)
     {
         if (State.LastConcludedReplayJob is not { } concluded) return true;
