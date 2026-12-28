@@ -350,14 +350,14 @@ public interface ISink
     /// <summary>
     /// Begin handling an event, before anything is read or written for it.
     /// </summary>
-    /// <param name="owner">The projection handling the event.</param>
+    /// <param name="owner">The projection or reducer handling the event.</param>
     /// <param name="partition">The partition the event is delivered for.</param>
     /// <param name="position">The sequence number of the event.</param>
-    /// <param name="sharesDocuments">Whether several partitions of the projection can write the same read model instance.</param>
+    /// <param name="sharesDocuments">Whether several partitions of the owner can write the same read model instance.</param>
     /// <returns>The event to name in its writes, or null when the sink does not need to know.</returns>
     /// <remarks>
     /// Only a sink that queues writes needs this. MongoDB does, and refuses an event that started after a queued write that is
-    /// rejected. It queues for one projection at a time: a second one makes it write what is queued, which this call waits for.
+    /// rejected. It queues for one owner at a time: a second one makes it write what is queued, which this call waits for.
     /// SQL, in-memory and graph sinks write every change straight away and use the default implementation.
     /// </remarks>
     ValueTask<SinkEvent?> BeginEvent(ProjectionId owner, Key partition, EventSequenceNumber position, bool sharesDocuments) => ValueTask.FromResult<SinkEvent?>(null);
@@ -385,7 +385,7 @@ public interface ISink
     /// <summary>
     /// Give back failures that could not be reported to their observer, so they are not lost.
     /// </summary>
-    /// <param name="owner">The projection reporting the failures, or null for a writer without an owner.</param>
+    /// <param name="owner">The projection or reducer reporting the failures, or null for a writer without an owner.</param>
     /// <param name="failures">The failures the observer did not accept.</param>
     /// <remarks>
     /// MongoDB hands each of them out once more with the next failures it reports, unless its partition has been retried since.
@@ -417,8 +417,8 @@ public interface ISink
     /// <returns>The window identity and unreported buffered write failures.</returns>
     Task<BulkFlushResult> FlushBulk() => Task.FromResult(new BulkFlushResult(null, []));
 
-    /// <summary>Drain buffered writes and take failures of the specified projection and unnamed writes.</summary>
-    /// <param name="owner">The projection draining the sink.</param>
+    /// <summary>Drain buffered writes and take failures of the specified projection or reducer and unnamed writes.</summary>
+    /// <param name="owner">The projection or reducer draining the sink.</param>
     /// <returns>The window identity and failures that could be taken.</returns>
     Task<BulkFlushResult> FlushBulk(ProjectionId owner) => FlushBulk();
 
@@ -435,13 +435,13 @@ public interface ISink
     /// <returns>Failed partitions, including batches whose outcome is unknown after cancellation.</returns>
     Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => EndBulk();
 
-    /// <summary>End bulk mode and take failures of the specified projection and unnamed writes.</summary>
-    /// <param name="owner">The projection ending the window.</param>
+    /// <summary>End bulk mode and take failures of the specified projection or reducer and unnamed writes.</summary>
+    /// <param name="owner">The projection or reducer ending the window.</param>
     /// <returns>The failures that could be taken.</returns>
     Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner) => EndBulk();
 
-    /// <summary>End bulk mode within a shutdown deadline for the given projection.</summary>
-    /// <param name="owner">The projection ending the window.</param>
+    /// <summary>End bulk mode within a shutdown deadline for the given projection or reducer.</summary>
+    /// <param name="owner">The projection or reducer ending the window.</param>
     /// <param name="cancellationToken">The token bounding the drain.</param>
     /// <returns>The failures that could be taken.</returns>
     Task<IEnumerable<FailedPartition>> EndBulk(ProjectionId owner, CancellationToken cancellationToken) => EndBulk(cancellationToken);
@@ -478,7 +478,7 @@ public interface ISink
 
     /// <summary>Ends replay and takes failures for the given owner and unnamed writes.</summary>
     /// <param name="context">The replay being ended.</param>
-    /// <param name="owner">The projection ending the replay.</param>
+    /// <param name="owner">The projection or reducer ending the replay.</param>
     /// <returns>The failures that could be taken.</returns>
     Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context, ProjectionId owner) => EndReplay(context);
 
@@ -497,8 +497,8 @@ public interface ISink
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     Task LeaveReplay() => Task.CompletedTask;
 
-    /// <summary>Leaves replay without consuming failures of other projections.</summary>
-    /// <param name="owner">The projection leaving replay.</param>
+    /// <summary>Leaves replay without consuming failures of other projections or reducers.</summary>
+    /// <param name="owner">The projection or reducer leaving replay.</param>
     /// <returns>Awaitable task.</returns>
     Task LeaveReplay(ProjectionId owner) => LeaveReplay();
 

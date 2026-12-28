@@ -7,7 +7,7 @@ using Cratis.Chronicle.Concepts.Keys;
 namespace Cratis.Chronicle.Storage.Sinks;
 
 /// <summary>
-/// Represents the handling of one event by one projection, so a sink that queues writes knows which of them belong together.
+/// Represents the handling of one event by one projection or reducer, so a sink that queues writes knows which of them belong together.
 /// </summary>
 /// <param name="partition">The partition the event was delivered for.</param>
 /// <param name="position">The sequence number of the delivered event.</param>

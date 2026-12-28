@@ -45,7 +45,7 @@ public record FailedPartition([Id(0)] Key EventSourceId, [Id(1)] EventSequenceNu
     [Id(4)]
     public bool IsRefusalOnly { get; init; }
 
-    /// <summary>Gets the projection that owns the failure, if the write named an event.</summary>
+    /// <summary>Gets the projection or reducer that owns the failure, if the write named an event.</summary>
     [Id(5)]
     public ProjectionId? Owner { get; init; }
 }
