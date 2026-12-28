@@ -98,6 +98,16 @@ An HTTP operation has a verb, a route relative to the base URL with `{key}` wher
 
 Writes need the permission on the service (`AllowWrites`, default `false`). They also go through the `ExternalServices` [destination policy](#http-capture-destination-policy) below, exactly as capture polling does, so a host that is not approved is not written to. Every call carries a stable idempotency key and the correlation id: `Idempotency-Key` and `X-Correlation-Id` headers for HTTP, `idempotency-key` and `x-correlation-id` metadata for gRPC.
 
+### Registering write operations
+
+An HTTP service declares each operation with a verb and a route that has `{key}` where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared without a body.
+
+<ChronicleClientTabs snippet="external-services/write-operations/register-http" />
+
+A gRPC service declares unary methods as `package.Service/Method`, the request field that takes the key and, for the upsert, the field that takes the read model.
+
+<ChronicleClientTabs snippet="external-services/write-operations/register-grpc" />
+
 ### Captured and written
 
 A service can be both captured and written. That is allowed, and Chronicle protects against the state it wrote coming back through the capture: see [Echo protection](../sinks/external-service.mdx#echo-protection). Screenplay models report an informational diagnostic for such a service, since the two directions form a loop that is only safe because of that protection.
