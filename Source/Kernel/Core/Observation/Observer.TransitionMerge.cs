@@ -31,11 +31,24 @@ public partial class Observer
     /// transition completes, which only makes the fast handover fall back to the full subscribe.
     /// </remarks>
     bool _stateTransitionInProgress;
+
+    /// <summary>
+    /// Whether the replay state is being entered and its start has not failed.
+    /// </summary>
+    /// <remarks>
+    /// A start that throws leaves the running state as replaying although nothing replays, so the running state alone can not tell.
+    /// </remarks>
+    bool _replayStartInFlight;
     bool _leavingState;
     TaskCompletionSource? _stateLeaveCompletion;
     TaskCompletionSource? _failedStateLeave;
     bool _recoverSubscriptionAfterLeaving;
     IGrainTimer? _subscriptionRecoveryAfterLeaveTimer;
+
+    /// <summary>
+    /// Ends a replay start that threw, so the observer does not count as replaying when nothing replays it.
+    /// </summary>
+    internal void ReplayStartFailed() => _replayStartInFlight = false;
 
     /// <summary>
     /// Ends a failed leave and schedules any owed recovery after Choreography has unwound the transition.
@@ -188,6 +201,7 @@ public partial class Observer
             var (claims, wide, revision) = _shadowClaims.Snapshot();
             State = State with { PartitionClaims = claims, ObserverWideClaim = wide, OwnershipRevision = revision };
         });
+        RefreshPageWriteLimit();
         if (handed is null || recorded is null)
         {
             return;

@@ -23,7 +23,7 @@ compatibility: Requires the Screenplay CLI.
 
 Automation is work the system starts. A reaction observes a fact or signal; it appends facts or delegates a decision. Direct productions run before invocations, each in authored order; separate reactions have no shared ordering guarantee. Expect redelivery and protect each effect. An invoked command still runs its authorization, validation and constraints.
 
-A state machine tracks one entity per read-model key. Only a transition runs entry effects, not initialization. A workflow tracks durable work per subject key, one active run at a time. An unconnected negative outlet (`failed`, `refused`, `rejected`, `expired`) fails the run; a positive one ends the branch.
+A state machine tracks one entity per read-model key. Starting in a state runs its entry effects, as a transition does. A workflow tracks durable work per subject key, one active run at a time. An unconnected negative outlet (`failed`, `refused`, `rejected`, `expired`) fails the run; a positive one ends the branch.
 
 ## Choose the mechanism
 

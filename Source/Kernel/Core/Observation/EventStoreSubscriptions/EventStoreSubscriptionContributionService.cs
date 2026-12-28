@@ -103,7 +103,7 @@ internal sealed class EventStoreSubscriptionContributionService(
     /// <returns>The <see cref="EventStoreSubscriptionContributionOutcome"/>.</returns>
     internal async Task<EventStoreSubscriptionContributionOutcome> Withdraw(EventStoreName authorizedSource, EventStoreName target, EventStoreSubscriptionId id, EventStoreSubscriptionContributor contributor)
     {
-        if (!SubscriptionContributionsFloor.IsReached(releases)) return EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.NotYetAvailable);
+        if (!SubscriptionContributionsFloor.IsReached(releases)) return await WithdrawBeforeFloor(target, id, contributor);
 
         var history = HistoryFor(target);
         var manager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(target.Value);
@@ -138,6 +138,14 @@ internal sealed class EventStoreSubscriptionContributionService(
         }
 
         return Identity.System;
+    }
+
+    async Task<EventStoreSubscriptionContributionOutcome> WithdrawBeforeFloor(EventStoreName target, EventStoreSubscriptionId id, EventStoreSubscriptionContributor contributor)
+    {
+        var committed = await HistoryFor(target).Read(id);
+        return EventStoreSubscriptionContributionWithdrawal.EventsFor(committed.Lifecycle, contributor).Count == 0
+            ? EventStoreSubscriptionContributionOutcome.Succeeded(true)
+            : EventStoreSubscriptionContributionOutcome.Refused(EventStoreSubscriptionContributionRefusal.NotYetAvailable);
     }
 
     EventStoreSubscriptionHistory HistoryFor(EventStoreName target) =>

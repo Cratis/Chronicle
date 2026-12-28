@@ -42,8 +42,8 @@ public class and_production_has_rehearsals_and_branches : given.an_observer
 
     async Task Because() => await _observer.ReplayedSuccessfullySince(42UL, new Dictionary<Key, EventSequenceNumber>(), [], DateTimeOffset.UtcNow);
 
-    [Fact] void should_replay_the_projection_in_the_rehearsal() => _scoped[KeyIn(_rehearsal).ToString()].Received(1).Replay();
-    [Fact] void should_replay_the_projection_in_the_branch() => _scoped[KeyIn(_branch).ToString()].Received(1).Replay();
+    [Fact] void should_replay_the_projection_in_the_rehearsal() => _scoped[KeyIn(_rehearsal).ToString()].Received(1).RequestReplay();
+    [Fact] void should_replay_the_projection_in_the_branch() => _scoped[KeyIn(_branch).ToString()].Received(1).RequestReplay();
 
     ObserverKey KeyIn(BranchDescriptor branch) => _observerKey with { Namespace = BranchScope.For(_production, branch).ScopedNamespace };
 }

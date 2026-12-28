@@ -44,7 +44,7 @@ With `modal`, the panel renders as a modal overlay: a backdrop blocks the page a
 
 ## Labels
 
-Every string is English by default and is localized only through the component's `labels`, not through the components provider's messages. Unset fields keep their default; placeholders in braces are substituted. The close glyph comes from the provider's `close` icon.
+Every string is English by default and is translated by the components provider catalog (`components.chat.*` message ids); the component's `labels` override it. Unset fields keep their default; placeholders in braces are substituted. The close glyph comes from the provider's `close` icon.
 
 - Sidebar (`ChatSidebarLabels`): `topics` (list title), `unnamedTopic` (title and list rows), `back`, `close`, `topicList`, `conversation`.
 - Topic list (`ChatTopicListLabels`): `newTopic`, `unnamedTopic`, `startedBy` (`{name}`), `loading`, `failed`, `unauthorized`, `empty`, `timestamps`.

@@ -66,7 +66,8 @@ cwd="" file="" notebook="" new_content="" new_string="" references="" parser_sta
     # Slurping parses the whole input before any output, and exactly one document is accepted,
     # so no field from a later document can stand in for the sentinel.
     if length == 1 then .[0] else error("expected one JSON document") end
-    | [field(.cwd), field(.tool_input.file_path), field(.tool_input.notebook_path),
+    # Copilot CLI also runs Claude hooks, and names the file in `path`.
+    | [field(.cwd), field(.tool_input.file_path // .tool_input.path), field(.tool_input.notebook_path),
      field(.tool_input.content), field(.tool_input.new_string), (field(.tool_input.file_paths) | if . == "" then "[]" else . end)]
     | .[] | ., "\u0000"
 ' <<<"$input" 2>/dev/null && printf 'ok\0') || parser_failed
@@ -251,7 +252,12 @@ origin_matches() {
 # One policy vocabulary for normal Write/Edit and whole-command reference checks.
 manifest_patterns=(package.json Directory.Packages.props global.json NuGet.config yarn.lock package-lock.json pnpm-lock.yaml packages.lock.json)
 environment_patterns=('.env' '.env.*' '*.env')
-control_patterns=('.claude/settings.json' '.claude/settings.local.json' '.mcp.json' '.pi/settings.json' '.pi/extensions/*' '.cratis/ai.manifest.json' '.cratis/ai.json')
+# The hook file of every harness, and the project settings that can switch those hooks off or load other tools. Keep this
+# on one line of plain quoted patterns: cratis-guard-shell-writes-repair.mjs reads it.
+control_patterns=('.claude/settings.json' '.claude/settings.local.json' '.mcp.json' '.pi/settings.json' '.pi/extensions/*' '.codex/hooks.json' '.codex/config.toml' '.cursor/hooks.json' '.cursor/mcp.json' '.github/hooks/*' '.github/copilot/settings.json' '.github/copilot/settings.local.json' '.opencode/plugin/*' '.opencode/plugins/*' '.opencode/opencode.json' '.opencode/opencode.jsonc' 'opencode.json' 'opencode.jsonc' '.cratis/ai.manifest.json' '.cratis/ai.json')
+# Codex and OpenCode also load these from any folder between the repository root and the working directory. They match
+# literal paths only: as reference globs they would turn every ordinary folder glob (src/*) into a control reference.
+nested_control_patterns=('*/.codex/hooks.json' '*/.codex/config.toml' '*/.opencode/plugin/*' '*/.opencode/plugins/*' '*/.opencode/opencode.json' '*/.opencode/opencode.jsonc' '*/opencode.json' '*/opencode.jsonc')
 
 # Glob-language intersection, not expansion/eval. A star has an epsilon transition and
 # a character loop. The product automaton accepts iff the two patterns share a spelling.
@@ -317,36 +323,49 @@ function compatible(a, b) {
     if (b != "*" && b != "?") return accepts(a, b, 1)
     return 1
 }
-BEGIN {
-    tokens(ENVIRON["REF_LEFT"], 1); tokens(ENVIRON["REF_RIGHT"], 2); push(1, 1)
+# Whether the reference and one policy pattern share a spelling. Every pattern starts from an empty automaton.
+function intersects(pattern,    i, j, k, a, b, next_state) {
+    for (i = 1; i <= N[2]; i++) delete A[2, i]
+    N[2] = 0; last = 0; split("", seen)
+    tokens(pattern, 2); push(1, 1)
     while (next_state < last) {
         if (last > 65536) exit 2
         i = L[++next_state]; j = R[next_state]
-        if (i > N[1] && j > N[2]) exit 0
+        if (i > N[1] && j > N[2]) return 1
         a = A[1, i]; b = A[2, j]
         if (a == "*") push(i + 1, j)
         if (b == "*") push(i, j + 1)
         if (i <= N[1] && j <= N[2] && compatible(a, b)) push(i + (a != "*"), j + (b != "*"))
         if (i <= N[1] && j <= N[2] && compatible("?", b)) for (k = 1; k <= JUMPS[i]; k++) push(JUMP[i, k], j + (b != "*"))
     }
-    exit 1
+    return 0
+}
+BEGIN {
+    # One process for the whole list, one pattern per input line: policy patterns never hold a line break.
+    tokens(ENVIRON["REF_LEFT"], 1)
+    while ((status = (getline pattern)) > 0) if (intersects(pattern)) exit 0
+    # 3 is the only "no match": the shell itself reports 1 when it cannot supply the list.
+    exit status < 0 ? 2 : 3
 }
 AWK
 
 names_match() {
-    local value="$1" pattern status LC_ALL=C
+    local value="$1" pattern status list LC_ALL=C
     shift
+    [ "$#" -gt 0 ] || return 1
+    if [ "$reference_pattern" = 1 ]; then
+        # Standard input, not the environment, whose size the system limits.
+        printf -v list '%s\n' "$@"
+        if REF_LEFT="$value" LC_ALL=C awk "$glob_program" <<<"${list%$'\n'}"; then return 0
+        else status=$?; [ "$status" = 3 ] || parser_failed; fi
+        return 1
+    fi
     for pattern in "$@"; do
-        if [ "$reference_pattern" = 1 ]; then
-            if REF_LEFT="$value" REF_RIGHT="$pattern" LC_ALL=C awk "$glob_program" </dev/null; then return 0
-            else status=$?; [ "$status" = 1 ] || parser_failed; fi
-        else
-            shopt -s nocasematch
-            # Intentional policy glob matching, not literal filename equality.
-            # shellcheck disable=SC2053
-            if [[ "$value" == $pattern ]]; then shopt -u nocasematch; return 0; fi
-            shopt -u nocasematch
-        fi
+        shopt -s nocasematch
+        # Intentional policy glob matching, not literal filename equality.
+        # shellcheck disable=SC2053
+        if [[ "$value" == $pattern ]]; then shopt -u nocasematch; return 0; fi
+        shopt -u nocasematch
     done
     return 1
 }
@@ -463,8 +482,11 @@ agent_control_in_root() {
         return 1
     fi
     if [ -f "$policy_root/.cratis/ai.manifest.json" ] || [ -d "$policy_root/.cratis/ai" ]; then
-        # Project-owned files live inside the managed tree but belong to the repository, not the corpus.
-        if control_match "$target_rel" '.cratis/ai/*' && ! names_match "$target_rel" '.cratis/ai/rules/project.md' '.cratis/ai/rules/project/*' '.cratis/ai/quality-gates.project.json'; then return 0; fi
+        # Project-owned files live inside the managed tree but belong to the repository, not the corpus:
+        # rules under rules/project*, skills in a skills/project-* folder and the project gate overrides.
+        # `project-` is reserved for them (the corpus verification rejects a corpus skill with that prefix), so
+        # an install or update never ships a path that collides with one. Everything else stays protected.
+        if control_match "$target_rel" '.cratis/ai/*' && ! names_match "$target_rel" '.cratis/ai/rules/project.md' '.cratis/ai/rules/project/*' '.cratis/ai/skills/project-*' '.cratis/ai/quality-gates.project.json'; then return 0; fi
         if [ -f "$policy_root/.cratis/ai.manifest.json" ] && control_match "$target_rel" '.claude/*' '.pi/*'; then
             # Integration paths, not corpus Files, establish adapter ownership.
             managed="$(jq -r '
@@ -480,6 +502,7 @@ agent_control_in_root() {
             done <<<"$managed"
         fi
     fi
+    if [ "$reference_pattern" = 0 ] && names_match "$target_rel" "${nested_control_patterns[@]}"; then return 0; fi
     control_match "$target_rel" "${control_patterns[@]}"
 }
 
@@ -652,7 +675,8 @@ if [ "$reference_mode" = 1 ]; then
     if [ "${#inventory_directories[@]}" -gt 0 ]; then
         inventory_status=0
         if command -v node >/dev/null 2>&1; then
-            node "$script_directory/cratis-guard-writes-descendants.mjs" "${#environment_patterns[@]}" "${environment_patterns[@]}" "${inventory_directories[@]}" || inventory_status=$?
+            node "$script_directory/cratis-guard-writes-descendants.mjs" "$((${#environment_patterns[@]} + ${#nested_control_patterns[@]}))" \
+                "${environment_patterns[@]}" "${nested_control_patterns[@]}" "${inventory_directories[@]}" || inventory_status=$?
         else inventory_status=2; fi
         case "$inventory_status" in
             0) ;;

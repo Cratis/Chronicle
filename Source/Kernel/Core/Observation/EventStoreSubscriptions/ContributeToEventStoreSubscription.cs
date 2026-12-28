@@ -54,6 +54,7 @@ public record ContributeToEventStoreSubscription(
     /// <param name="services">The <see cref="IServiceProvider"/> to resolve the optional event proof and logging from.</param>
     /// <returns>The <see cref="EventStoreSubscriptionContributionOutcome"/>.</returns>
     /// <exception cref="EventTypeGenerationNotRegisteredForObserver">The source event store does not exist for a pinned contribution.</exception>
+    /// <exception cref="EventStoreSubscriptionSourceNameIsAmbiguous">The source event store of a pinned contribution is registered only in other casings, and in more than one.</exception>
     public async Task<EventStoreSubscriptionContributionOutcome> Handle(
         IGrainFactory grainFactory,
         IStorage storage,
@@ -75,7 +76,7 @@ public record ContributeToEventStoreSubscription(
             EventStoreSubscriptionGenerationValidation.ValidatePins(types);
 
             // Getting a store registers it, so a source that does not exist yet is refused before it is looked up.
-            var source = await storage.FindRegistered(EventStore) ?? throw new EventTypeGenerationNotRegisteredForObserver(types[0]);
+            var source = await storage.GetRegisteredSource(new EventStoreSubscriptionId(SubscriptionId), EventStore, types[0]);
 
             foreach (var pin in types.Distinct())
             {

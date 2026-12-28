@@ -141,6 +141,10 @@ public class ReactorMediator : IReactorMediator
         NotifyReplayObservers(reactorId, eventStore, @namespace, ReplayState.EndReplayPartition, partition.Value.ToString()!);
 
     /// <inheritdoc/>
+    public bool IsObserving(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+        _observers.ContainsKey(new(reactorId, connectionId, eventStore, @namespace));
+
+    /// <inheritdoc/>
     public bool Disconnected(
         ReactorId reactorId,
         ConnectionId connectionId,

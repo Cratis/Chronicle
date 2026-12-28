@@ -16,6 +16,7 @@ public class and_read_model_has_pii_property : given.all_dependencies
     IReadModelChangesetSubscriber _subscriber;
     TaskCompletionSource<ChangesetForwarder> _forwarderCaptured;
     string? _releasedSubject;
+    string? _clientModel;
 
     void Establish()
     {
@@ -31,13 +32,9 @@ public class and_read_model_has_pii_property : given.all_dependencies
                 return Task.FromResult(released);
             });
 
-        var property = new JsonSchemaProperty
-        {
-            ExtensionData = new Dictionary<string, object?>
-            {
-                { ComplianceJsonSchemaExtensions.ComplianceKey, new[] { new ComplianceSchemaMetadata("PII", string.Empty) } }
-            }
-        };
+        var schema = JsonSchema.FromJson("""
+            {"type":"object","properties":{"name":{"type":"string","format":"guid","compliance":[{"metadataType":"PII","details":""}]}}}
+            """);
 
         _readModelDefinition = _readModelDefinition with
         {
@@ -45,7 +42,7 @@ public class and_read_model_has_pii_property : given.all_dependencies
             {
                 {
                     (Concepts.ReadModels.ReadModelGeneration)1,
-                    new JsonSchema { Properties = { ["name"] = property } }
+                    schema
                 }
             }
         };
@@ -68,14 +65,14 @@ public class and_read_model_has_pii_property : given.all_dependencies
     {
         _service.Watch(
             new WatchRequest { EventStore = "test-store", Namespace = "test-namespace", ReadModelIdentifier = "test-read-model" },
-            default).Subscribe(_ => { });
+            default).Subscribe(change => _clientModel = change.ReadModel);
 
         var forwarder = await _forwarderCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         var model = new JsonObject
         {
             [WellKnownProperties.Subject] = "some-subject",
-            ["name"] = "encrypted-name"
+            ["name"] = string.Empty
         };
 
         await forwarder(
@@ -89,6 +86,7 @@ public class and_read_model_has_pii_property : given.all_dependencies
                 CorrelationId.NotSet));
     }
 
+    [Fact] void should_send_a_readable_erased_id() => Guid.Parse(JsonNode.Parse(_clientModel!)!["name"]!.GetValue<string>()).ShouldEqual(Guid.Empty);
     [Fact] void should_release_compliance_metadata() => _complianceHelper.Received(1).ReleaseJson(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<JsonObject>(), Arg.Any<string?>(), Arg.Any<IReadOnlyDictionary<string, string>>());
     [Fact] void should_release_using_the_document_subject() => _releasedSubject.ShouldEqual("some-subject");
 }

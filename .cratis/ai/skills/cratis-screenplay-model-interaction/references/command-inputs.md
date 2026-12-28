@@ -11,6 +11,8 @@ For each input, the first source that applies wins:
 4. One item key of the same nominal concept, for a required, non-generated, non-collection identifier. A matching primitive or similar name is not identity.
 5. The command form field, including its own `choose`, or the renderer's input.
 
+Stage does not apply source 3: the command is refused with `<input> is required`, although the row carries the field. Write `with <input> from item.<field>` for every required input the form does not ask for.
+
 A row binding that differs from case-insensitive name matching warns (`PLAY0819`); state the subject and the binding. A toolbar choice wins over the row's nominal-key fill with no warning: the input is chosen, not filled from the selected row. Without a host choice the form's picker still applies if no earlier source supplies the input.
 
 ## Form field pickers
@@ -50,3 +52,7 @@ toolbar invoiceActions
 | `PLAY0913` | Malformed form-field `choose`, single-result query or missing show field. For a toolbar picker, also no unique key of the input's concept or a required caller-supplied parameter. | Correct the line or use a compatible list query and show field. |
 
 Compile with the Screenplay CLI and expect `0 error(s)`: an editor's quick check does not verify query compatibility. Compilation isn't a rendering test; try the picker in the intended renderer.
+
+## Guarded actions
+
+A guarded action (`action "<label>"` with `when <cond> execute <Command>`) runs its command at once and opens no form. Use it when `with` can supply every required input from the item or screen. When a person must enter something, such as a note or an assignee, navigate to the screen that collects it and put the guarded action there. Otherwise every click is refused because required inputs are missing.

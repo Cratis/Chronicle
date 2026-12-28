@@ -171,7 +171,7 @@ public class ImmediateProjection(
             {
                 if (!cursor.Current.Any())
                 {
-                    break;
+                    continue;
                 }
 
                 var events = cursor.Current.ToArray();

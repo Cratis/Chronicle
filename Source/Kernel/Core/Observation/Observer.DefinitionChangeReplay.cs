@@ -145,6 +145,7 @@ public partial class Observer
                 // Replaying for another change (or none): enter again in this turn, which replaces that replay.
                 Skips.Reset();
                 State = await replayState.OnEnter(State);
+                RefreshPageWriteLimit();
                 if (replayState.StartRefusal is { } refusal)
                 {
                     await SettleRefusedReplayStart(refusal);

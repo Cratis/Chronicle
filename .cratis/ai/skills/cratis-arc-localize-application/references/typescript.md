@@ -154,7 +154,7 @@ const registry = createCatalogRegistry({
 });
 ```
 
-A bare dictionary is the application's English. A tag map holds loaders; a pack loader returns `{ messages, manifest }`, and Arc refuses a pack whose manifest range does not include its core version (it reports it and continues in English). A pack for another product, such as `@cratis/components`, is checked against the installed version you pass in `createCatalogRegistry({ products: { '@cratis/components': componentsVersion } })`: outside its same-minor range it is refused; without an entry Arc warns and still loads it. Pass `onDiagnostic` to receive those reports instead of the console. Your bundler must support literal dynamic JSON imports.
+A bare dictionary is the application's English. A tag map holds loaders; a pack loader returns `{ messages, manifest }`, and Arc refuses a pack whose manifest range does not include its core version (it reports it and continues in English). Register a Components pack (`@cratis/components.locale.<tag>`) with its messages only, `() => import('@cratis/components.locale.nb').then(m => m.default)`, as the generated loader does: its manifest is not an Arc pack manifest, so Arc refuses it at runtime, and `cratis-l10n build`/`check` check Components compatibility instead. The `products` check in `createCatalogRegistry({ products: { ... } })` applies to other products' packs whose manifest uses the `>=x.y.0 <x.(y+1).0` form: outside that range a pack is refused; without an entry Arc warns and still loads it. Pass `onDiagnostic` to receive those reports instead of the console. Your bundler must support literal dynamic JSON imports.
 
 ## Server rendering
 

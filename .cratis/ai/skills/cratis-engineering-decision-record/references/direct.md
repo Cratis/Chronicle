@@ -7,13 +7,13 @@
 - Submit, correct or revise
 - Retry keys
 - REST
-- Worker callback
+- Direct workers
 
 ## Consult
 
 Use the Direct MCP tools in the skill's capability catalog in an interactive
-session. Use REST for an HTTP integration and the callback URL for a Direct
-worker. All three consult or propose; none can revise or give a verdict.
+session. Use REST for an HTTP integration. A Direct worker gets the records in
+force in its prompt and cannot propose. None of these gives a verdict.
 
 - Prefer `direct_decisions_in_force` to the index. The result supplies `items`,
   `total`, `nextCursor`, `complete` and `note`. Keep reading with the same filters
@@ -48,9 +48,9 @@ worker. All three consult or propose; none can revise or give a verdict.
 - **A full record with `status: returned`:** a human sent an existing record
   back. Read `returnReason`. Only the original proposer may revise this record
   while it is open (`proposed` or `returned`); revision puts a returned record
-  back in `proposed` under the same id. If all you have is MCP, REST or the
-  worker callback, report the return reason and hand revision back to the
-  proposer; these interfaces cannot revise. Do not create a duplicate.
+  back in `proposed` under the same id. The proposer revises with `direct_decision_revise`, passing the
+  `revision` from `direct_decision_get`; anyone else reports the return
+  reason and hands it back. Do not create a duplicate.
 - **A full record with `status: accepted`:** follow its scope. When accepting a
   successor, Direct supersedes the whole predecessor, so confirm the successor
   carries every still-binding term and scope. Read back both records and their
@@ -70,8 +70,8 @@ requires a new key. Do not use a new key merely because the first reply was lost
 
 ## REST
 
-Use the signed-in integration's authorized access: `direct:read` for GET and
-`direct:write` for POST. The POST is made as the verified member.
+Use the signed-in integration's authorized access: `decisions:read` for GET and
+`decisions:propose` for POST. The POST is made as the verified member.
 
 - `GET /v1/decisions` — accepts `product`, `repository`, `path`, `cursor` and
   `limit` as query parameters, with the same conditions as the MCP list.
@@ -103,17 +103,11 @@ other text under `body` (including optional `consequences`), and `source.harness
 and `source.session` for provenance. Optional top-level `product`, `repositories`
 and `replaces` use the same scope and replacement semantics as MCP.
 
-## Worker callback
+## Direct workers
 
-Use `DIRECT_DECISIONS_URL` and the header `Authorization: Bearer` with the
-`DIRECT_CALLBACK_TOKEN` value. Never expose the token in provenance or output.
-These are authenticated HTTP callbacks, not MCP tools. Reads reach
-organization-wide records and records for products that own repositories of
-issues the work covers; a proposal is recorded as the agent doing the work.
-
-- `GET` the base URL with `repository`, `path`, `cursor` and `limit`; there is
-  no `product` query. The same pagination and path conditions apply.
-- `GET` the base URL plus `/{record}` to read a reachable record in full.
-- `POST` the base URL with the REST JSON and retry header. If specifying
-  `product`, supply the reachable product's id, not its name. If specifying
-  `replaces`, name an accepted predecessor reachable from the work.
+A Direct worker gets the records in force for its work in its prompt, each
+with number, revision and the file that holds its text in the checkout. It has
+no decision URL or credential and cannot propose: it writes the proposal
+(title, kind, reversibility, repositories, context, decision, options
+considered, default if unanswered, timeline and scope) in its final summary,
+and a person records it in Cratis Direct.

@@ -9,12 +9,12 @@ public class when_the_inner_cursor_returns_an_empty_batch : given.a_cursor_over_
 {
     protected override int Bound => 2;
 
-    protected override IReadOnlyList<AppendedEvent[]> Batches => [Events()];
+    protected override IReadOnlyList<AppendedEvent[]> Batches => [Events(), Events(0, 1)];
 
     bool _moved;
 
     async Task Because() => _moved = await _cursor.MoveNext();
 
-    [Fact] void should_pass_it_through_as_a_slice() => _moved.ShouldBeTrue();
-    [Fact] void should_have_no_events() => _cursor.Current.ShouldBeEmpty();
+    [Fact] void should_move() => _moved.ShouldBeTrue();
+    [Fact] void should_hand_out_the_events_after_it() => Joined(Numbers(_cursor.Current)).ShouldEqual("0, 1");
 }

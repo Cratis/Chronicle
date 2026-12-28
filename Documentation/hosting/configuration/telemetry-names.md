@@ -31,6 +31,7 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 | --- | --- | --- |
 | `observer.successful_observations` | `{observation}` | `chronicle-observer-successful-observations` |
 | `observer.partition_failures` | `{failure}` | `chronicle-observer-partitions-failed` |
+| `observer.first_positions` | `{observer}` | `chronicle-observer-first-positions` |
 | `observer.partitions_quarantined` | `{partition}` | `chronicle-observer-partitions-quarantined` |
 | `observer.partition_quarantines_cleared` | `{partition}` | `chronicle-observer-partition-quarantines-cleared` |
 | `observer.quarantines` | `{quarantine}` | `chronicle-observer-quarantined` |

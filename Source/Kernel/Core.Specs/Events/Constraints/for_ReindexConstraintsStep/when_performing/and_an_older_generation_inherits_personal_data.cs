@@ -36,7 +36,7 @@ public class and_an_older_generation_inherits_personal_data : for_ReindexConstra
         _converter.ToJsonObject(Arg.Any<ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(new JsonObject { ["email"] = "ciphertext" });
 
         // Only the effective schema, which inherits the later generation's PII classification, releases the plaintext.
-        _metadata.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Is<JsonSchema>(schema => ConstraintPersonalData.PropertiesOf(schema).Contains("email")), Arg.Any<string>(), Arg.Any<JsonObject>()).Returns(new JsonObject { ["email"] = "plaintext" });
+        _metadata.ReleaseReportingBlankedPaths(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Is<JsonSchema>(schema => ConstraintPersonalData.PropertiesOf(schema).Contains("email")), Arg.Any<string>(), Arg.Any<JsonObject>()).Returns((new JsonObject { ["email"] = "plaintext" }, (IReadOnlyList<string>)[]));
         _converter.ToExpandoObject(Arg.Any<JsonObject>(), Arg.Any<JsonSchema>()).Returns(Payload("email", "plaintext"));
         _events.Add(Event("Registered", 0, Payload("email", "ciphertext")));
     }

@@ -23,25 +23,8 @@ public partial class Observer : IObserverOwnershipClaims
     bool _claimsTrusted = true;
 
     /// <inheritdoc/>
-    public async Task<ulong?> GrantObserverWideBeforeStart(ClaimHolderKind holder, EventSequenceNumber resumePosition)
-    {
-        // Catch-up never takes the observer from a replay; its job then runs unchecked, as before claims were enforced.
-        if (!CanGrantClaims() || WouldTakeFromReplay(holder))
-        {
-            return null;
-        }
-
-        ClaimEpoch? epoch = null;
-        GuardShadowClaims(() =>
-        {
-            ReportShadowDivergences(_shadowClaims.GrantObserverWide(holder, null, resumePosition));
-            epoch = _shadowClaims.ObserverWide?.Epoch;
-            if (holder == ClaimHolderKind.ObserverReplay) ResetRegisteredCatchUp();
-        });
-
-        var scope = new ObserverJobScope(holder, null);
-        return await PersistedEpochs([(scope, epoch)]) is { Count: 1 } persisted ? persisted[scope] : null;
-    }
+    public Task<ulong?> GrantObserverWideBeforeStart(ClaimHolderKind holder, EventSequenceNumber resumePosition) =>
+        GrantObserverWideBeforeStart(holder, holder == ClaimHolderKind.ObserverReplay && ObserverJobScope.HasRequestedReplayWaiting(State) ? JobId.NotSet : null, resumePosition);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyDictionary<Key, ulong?>> GrantPartitionsBeforeStart(IEnumerable<Key> partitions, ClaimHolderKind holder, EventSequenceNumber resumePosition)
@@ -127,6 +110,26 @@ public partial class Observer : IObserverOwnershipClaims
         {
             ReportShadowDivergences(_shadowClaims.Grant(partition, ClaimHolderKind.PartitionCatchUp, null, resumePosition));
         }
+    }
+
+    async Task<ulong?> GrantObserverWideBeforeStart(ClaimHolderKind holder, JobId? job, EventSequenceNumber resumePosition)
+    {
+        // Catch-up never takes the observer from a replay; its job then runs unchecked, as before claims were enforced.
+        if (!CanGrantClaims() || WouldTakeFromReplay(holder))
+        {
+            return null;
+        }
+
+        ClaimEpoch? epoch = null;
+        GuardShadowClaims(() =>
+        {
+            ReportShadowDivergences(_shadowClaims.GrantObserverWide(holder, job, resumePosition));
+            epoch = _shadowClaims.ObserverWide?.Epoch;
+            if (holder == ClaimHolderKind.ObserverReplay) ResetRegisteredCatchUp();
+        });
+
+        var scope = new ObserverJobScope(holder, null);
+        return await PersistedEpochs([(scope, epoch)]) is { Count: 1 } persisted ? persisted[scope] : null;
     }
 
     bool CanGrantClaims() => _claimsTrusted && !_removed && !IsRetired && !CannotWriteState();

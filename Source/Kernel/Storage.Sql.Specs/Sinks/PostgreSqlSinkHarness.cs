@@ -74,7 +74,13 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
     /// </summary>
     public ILogger<SqlSink> Logger { get; init; } = Substitute.For<ILogger<SqlSink>>();
 
+    /// <summary>
+    /// Gets the cluster compatibility check for creating PostgreSQL DateTime columns.
+    /// </summary>
+    public IPostgreSqlDateTimeColumnGate? DateTimeColumnGate { get; init; }
+
     ReadModelMigrator Migrator => _migrator ??= new(
+        DateTimeColumnGate,
         new RecordingTableMigrator<ReadModelDbContext>(
             new TableMigrator<ReadModelDbContext>(Substitute.For<ILogger<TableMigrator<ReadModelDbContext>>>()),
             () => Interceptors.OfType<SqlCommandCapture>().FirstOrDefault()),

@@ -80,8 +80,8 @@ internal static class ChildEveryEventMappings
 
             // Unlike projecting a child creation, ancestor mappings must also run when the key targets a
             // deeper collection. Their full property paths select the containing ancestor through its indexer.
-            projection.Subscriptions.Add(observable.Subscribe(context =>
-                context.Changeset.SetProperties(propertyMappers, IndexersReaching(projection.ChildrenPropertyPath, context.Key.ArrayIndexers))));
+            projection.Subscriptions.Add(observable.Subscribe(ProjectionDispatch.Guard(context =>
+                context.Changeset.SetProperties(propertyMappers, IndexersReaching(projection.ChildrenPropertyPath, context.Key.ArrayIndexers)))));
         }
     }
 

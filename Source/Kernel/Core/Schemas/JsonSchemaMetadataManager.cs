@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
@@ -135,6 +137,35 @@ public partial class JsonSchemaMetadataManager(
         var result = (json.DeepClone() as JsonObject)!;
         await HandleActionFor(schema, identifier, result!, SchemaMetadataActionFailed.ReleaseAction, async (h, id, token) => await h.Release(eventStore, keysNamespace, id, token), releaseAddress: (eventStore, keysNamespace));
         return await ReleaseKeys.Complete(() => result);
+    }
+
+    /// <inheritdoc/>
+    public async Task<(JsonObject Value, IReadOnlyList<string> BlankedPaths)> ReleaseReportingBlankedPaths(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
+    {
+        if (!schema.HasSchemaMetadata()) return (json, []);
+
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
+        using var scope = ReleaseKeys.BeginScope();
+        var result = (JsonObject)json.DeepClone();
+        var blanked = new HashSet<string>(StringComparer.Ordinal);
+        var walk = new MetadataWalk
+        {
+            Identifier = identifier,
+            ActionName = SchemaMetadataActionFailed.ReleaseAction,
+            Action = static (_, _, value) => Task.FromResult(value),
+            Blanked = blanked,
+            ReleaseAddress = (eventStore, keysNamespace),
+            LegacyTypes = new()
+        };
+        await WalkObject(walk, schema, result, string.Empty);
+        try
+        {
+            return await ReleaseKeys.Complete<(JsonObject, IReadOnlyList<string>)>(() => (result, blanked.Order(StringComparer.Ordinal).ToArray()));
+        }
+        catch (Exception error)
+        {
+            throw new ProtectedValueKeysUnavailable(error.GetType().Name);
+        }
     }
 
     /// <inheritdoc/>
@@ -330,6 +361,10 @@ public partial class JsonSchemaMetadataManager(
         entry.Set(forComparison, classified);
         return classified;
     }
+
+    static bool IsUnreadableContent(Exception exception) => exception is
+        CryptographicException or EncryptionKeyUnrecoverable or EncryptionKeyUnwrapFailed or EncryptionEnvelopeBindingFailed or
+        FormatException or JsonException or ArgumentException or NotSupportedException;
 
     static ProtectionKeyLocation ProtectionLocation(string path, IJsonSchemaMetadataValueHandler[] handlers, string identifier)
     {
@@ -714,6 +749,11 @@ public partial class JsonSchemaMetadataManager(
 
     JsonNode? DegradeOrThrow(MetadataWalk walk, string path, JsonSchema schema, Exception exception)
     {
+        if (walk.Blanked is not null && !IsUnreadableContent(exception))
+        {
+            throw new ProtectedValueKeysUnavailable(exception.GetType().Name);
+        }
+
         var failure = new SchemaMetadataActionFailed(walk.ActionName, path, walk.Identifier, exception);
         var unrecoverable = UnrecoverableProtectedValueReporter.Find(exception);
         if (unrecoverable is not null && walk.ReleaseAddress is { } address)
@@ -731,6 +771,7 @@ public partial class JsonSchemaMetadataManager(
             throw failure;
         }
 
+        walk.Blanked?.Add(path);
         if (unrecoverable is null) logger.FailedToReleaseProperty(exception.GetType().Name);
         return RestoreReleasedContainerShape(JsonValue.Create(string.Empty), schema);
     }
@@ -755,6 +796,8 @@ public partial class JsonSchemaMetadataManager(
 
         public ErasedPathCollector? Erasure { get; init; }
 
+        public HashSet<string>? Blanked { get; init; }
+
         public bool Comparing => ComparisonTransform is not null;
 
         public Task<JsonNode> Handle(IJsonSchemaMetadataValueHandler handler, JsonSchema schema, JsonNode value, string path)
@@ -762,6 +805,11 @@ public partial class JsonSchemaMetadataManager(
             if (Erasure is not null)
             {
                 return Erasure.Release(handler, Identifier, value, path);
+            }
+
+            if (Blanked is not null)
+            {
+                return ReleaseTrackingBlanked(handler, value, path);
             }
 
             return ComparisonTransform is null ? Action(handler, Identifier, value) : Compare(ComparisonTransform, handler, schema, value);
@@ -773,6 +821,15 @@ public partial class JsonSchemaMetadataManager(
             JsonSchema schema,
             JsonNode value) =>
             await comparisonTransform(schema, handler, value) ?? throw new InvalidOperationException("Protected value cannot be compared.");
+
+        async Task<JsonNode> ReleaseTrackingBlanked(IJsonSchemaMetadataValueHandler handler, JsonNode value, string path)
+        {
+            var (store, ns) = ReleaseAddress!.Value;
+            var result = await handler.ReleaseReportingBlankedValue(store, ns, Identifier, value);
+            if (result.Blanked) Blanked!.Add(path);
+            else Blanked!.Remove(path);
+            return result.Value;
+        }
     }
 
     sealed class ClassifiedMetadata(bool cacheable)

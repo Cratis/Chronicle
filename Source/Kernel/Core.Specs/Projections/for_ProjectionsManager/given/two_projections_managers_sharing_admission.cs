@@ -38,6 +38,18 @@ public class two_projections_managers_sharing_admission : a_projections_manager_
     int _subscriptionEntries;
     bool _holdSubscriptions;
 
+    /// <summary>
+    /// The concurrent builds one grain's own fan-out can drive <see cref="_active"/> to before a second one joins.
+    /// Registering bounds a single grain's concurrency only by the shared host admission throttle of 8, which one
+    /// grain can reach alone. Repairing a namespace additionally fans a single grain's own pass out through the
+    /// automatic, processor-derived subscription concurrency
+    /// (<see cref="Cratis.Chronicle.Observation.SubscriptionAdmission.ResolveLimit"/>), which can be below 8 on a
+    /// small machine; a repair-driven scenario overrides this to the smaller of the two, and relies on a second
+    /// grain's own fan-out to reach the shared throttle's limit of 8 in combination, since that limit is never
+    /// less than twice the automatic minimum.
+    /// </summary>
+    protected virtual int SingleGrainAdmissionThreshold => 8;
+
     async Task Establish()
     {
         _readModelDefinitions = [CreateReadModelDefinition("model")];
@@ -112,7 +124,7 @@ public class two_projections_managers_sharing_admission : a_projections_manager_
         {
             _builds++;
             _peak = Math.Max(_peak, ++_active);
-            if (_active >= 8) _eightEntered.TrySetResult();
+            if (_active >= SingleGrainAdmissionThreshold) _eightEntered.TrySetResult();
         }
 
         await _release.Task;
