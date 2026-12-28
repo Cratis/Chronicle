@@ -50,4 +50,10 @@ public class ExternalServiceOperation
     /// </summary>
     [ProtoMember(7)]
     public string BodyField { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets whether each header has a non-empty value. This is populated only when reading services and ignored when registering them.
+    /// </summary>
+    [ProtoMember(8)]
+    public IDictionary<string, bool> HeaderValuesSet { get; set; } = new Dictionary<string, bool>();
 }

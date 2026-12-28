@@ -39,7 +39,7 @@ In the Workbench, open the event store that will use the connection and go to **
 
 For HTTP, enter the base URL and choose an authorization type from the table below. For MSSQL or PostgreSQL, enter the host, database, and any required username and password. The port is optional. After adding the service, confirm its name and endpoint in the service list; you can also view details or remove a selected service there.
 
-Passwords, bearer tokens, and OAuth client secrets are write-only in the Workbench: the read model used to list services does not return those credential fields. Configured headers and database provider options are included in that read model.
+Passwords, bearer tokens, and OAuth client secrets are write-only in the Workbench: the read model used to list services does not return those credential fields. It lists configured headers and database provider options by name, with empty values.
 
 To register connections from application code, follow [Registering External Services from code](/chronicle/clients/dotnet/external-services/) in the .NET client docs. Use that registration API for additional HTTP headers or database provider options; the Workbench form does not expose those fields.
 
@@ -116,7 +116,9 @@ A service can be both captured and written. That is allowed, and Chronicle prote
 
 Custom header values are write-only: configure them when registering an HTTP service. List and observable queries return `HeaderValuesSet`, a map of header names to whether a non-empty value is configured. Whitespace counts as a value; an empty string does not. The compatibility `Headers` map retains the names but contains only empty strings. Workbench shows these names and value-set indicators, never the values.
 
-This filtering applies when a definition is read, including definitions stored before the upgrade; no migration or replay is needed. HTTP delivery still uses the configured values. Registration remains a full replacement, not a header patch: do not re-register a query result as configuration, since redacted values cannot restore the originals. Workbench header editing is not available in this version.
+This filtering applies when a definition is read, including definitions stored before the upgrade; no migration or replay is needed. HTTP delivery still uses the configured values. For service-level headers, registration remains a full replacement, not a header patch: do not re-register a query result as configuration, since redacted values cannot restore the originals. Workbench header editing is not available in this version.
+
+Queries return operation header names and whether each value is set, but not the values. Leaving an operation header blank at registration keeps its stored value when the endpoint type, scheme, host, and port are unchanged; otherwise, supply any previously set value again. Only an empty value keeps the stored one; whitespace counts as a new value. Under a new operation name, supply every header value again.
 
 An older Kernel still returns legacy header values until upgraded. Upgrade every Kernel serving queries to protect list and observable responses during a rolling deployment.
 
