@@ -40,7 +40,7 @@ internal sealed class SinkClaimTransactionFailed : Exception
             MongoWriteException write => write.WriteError?.Code ?? write.WriteConcernError?.Code,
             MongoBulkWriteException { WriteErrors: [var first, ..] } => first.Code,
             MongoBulkWriteException bulk => bulk.WriteConcernError?.Code,
-            _ => default(int?)
+            _ => null
         };
         return code is { } numberCode && numberCode >= 0
             ? string.Create(CultureInfo.InvariantCulture, $"The read model claim operation failed ({type}, error {numberCode}).")
