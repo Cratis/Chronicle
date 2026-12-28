@@ -8,7 +8,7 @@ namespace Cratis.Chronicle.Imports.for_EventImport.when_completing;
 
 public class without_waiting_and_reading_the_import_is_not_permitted : given.an_event_import
 {
-    Exception _error;
+    ImportResult _result;
 
     async Task Establish()
     {
@@ -18,7 +18,8 @@ public class without_waiting_and_reading_the_import_is_not_permitted : given.an_
         await Import.Add(Events(1));
     }
 
-    async Task Because() => _error = await Catch.Exception(() => Import.Complete());
+    async Task Because() => _result = await Import.Complete();
 
-    [Fact] void should_stop_with_a_query_failure() => _error.ShouldBeOfExactType<QueryFailed>();
+    [Fact] void should_report_the_state_the_kernel_answered_the_completion_with() => _result.State.ShouldEqual(ImportState.Validating);
+    [Fact] void should_identify_the_import() => _result.ImportId.ShouldEqual(_importId);
 }

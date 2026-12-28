@@ -127,18 +127,9 @@ public sealed class EventImport(
                 })).EnsureSuccess();
                 _completed = true;
 
-                if (status.Error is not null)
-                {
-                    result = ToResult(await Read(), status);
-                }
-                else if (_options.WaitForCommit)
-                {
-                    result = await WaitForCommit(cancellationToken);
-                }
-                else
-                {
-                    result = ToResult(ThrowIfNotPermitted(await Read()), status);
-                }
+                result = _options.WaitForCommit && status.Error is null
+                    ? await WaitForCommit(cancellationToken)
+                    : ToResult(await Read(), status);
             },
             cancellationToken);
         return result!;
@@ -183,12 +174,6 @@ public sealed class EventImport(
     /// <param name="progress">The payload of the response.</param>
     /// <returns>True when the kernel knows the import.</returns>
     static bool Exists([NotNullWhen(true)] ImportProgressResponse? progress) => progress is not null && progress.ImportId != Guid.Empty;
-
-    static QueryResult<ImportProgressResponse?> ThrowIfNotPermitted(QueryResult<ImportProgressResponse?> read)
-    {
-        if (!read.IsAuthorized) read.EnsureSuccess();
-        return read;
-    }
 
     static bool IsTerminal(ImportState state) => state is ImportState.Completed or ImportState.Failed or ImportState.Abandoned;
 
@@ -356,7 +341,10 @@ public sealed class EventImport(
     {
         while (true)
         {
-            var read = ThrowIfNotPermitted(await Read());
+            var read = await Read();
+
+            // Asking again does not help a caller that is not permitted to read the import.
+            if (!read.IsAuthorized) read.EnsureSuccess();
 
             // The kernel may still be committing the import when it refuses the read for any other reason, so ask again.
             if (read.IsSuccess)
