@@ -66,6 +66,11 @@ public record AddExternalService(
     public string OAuthScope { get; init; } = string.Empty;
 
     /// <summary>
+    /// Gets how state is written to the service. Null means the service is read only.
+    /// </summary>
+    public Contracts.ExternalServices.ExternalServiceWrites? Writes { get; init; }
+
+    /// <summary>
     /// Handles the command by saving the assembled definition into the event store's external service storage.
     /// </summary>
     /// <param name="storage">The <see cref="IStorage"/> holding the definitions.</param>
@@ -81,7 +86,7 @@ public record AddExternalService(
 
     ExternalServiceEndpoint Endpoint() =>
         EndpointType is ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc
-            ? new() { Type = EndpointType, Http = Http() }
+            ? new() { Type = EndpointType, Http = Http(), Writes = Writes }
             : new() { Type = EndpointType, Database = DatabaseEndpoint() };
 
     HttpEndpointConfiguration Http() =>

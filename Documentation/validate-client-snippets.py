@@ -28,6 +28,13 @@ SNIPPET_USING_ALIASES = {
 }
 
 BODY_SNIPPETS = {
+    "external-services/write-operations/register-http": """
+        IEventStore eventStore = default!;
+        var token = "token";
+    """,
+    "external-services/write-operations/register-grpc": """
+        IEventStore eventStore = default!;
+    """,
     "webhooks/signature-verification/verify": """
         Microsoft.AspNetCore.Builder.WebApplication app = default!;
     """,
@@ -270,6 +277,8 @@ DECLARATION_NAMESPACE_ALIASES = {
 }
 
 DECLARATION_NAMESPACES = {
+    "sinks/external-service/declare-sink": "Cratis.Chronicle.Documentation.ExternalServiceSinkDeclare",
+    "sinks/external-service/disallow-replay": "Cratis.Chronicle.Documentation.ExternalServiceSinkDisallowReplay",
     "contributing/kernel/grain-interfaces/add-a-method": "Cratis.Chronicle.Contributing.GrainInterfaces",
     "contributing/kernel/grain-interfaces/forward-the-old-method": "Cratis.Chronicle.Contributing.GrainInterfaces",
     "contributing/kernel/patches/index/basic-structure": "Cratis.Chronicle.Patches",

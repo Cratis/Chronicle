@@ -14,6 +14,10 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
 {
     readonly Dictionary<string, string> _headers = [];
     readonly Dictionary<string, string> _options = [];
+    readonly Dictionary<string, ExternalServiceOperation> _operations = [];
+    readonly HashSet<string> _httpOperations = [];
+    readonly HashSet<string> _grpcOperations = [];
+    bool _allowWrites;
     ExternalServiceEndpointType _type = ExternalServiceEndpointType.Http;
     string _url = string.Empty;
     OneOf<BasicAuthorization, BearerTokenAuthorization, OAuthAuthorization>? _authorization;
@@ -117,6 +121,37 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
         return this;
     }
 
+    /// <inheritdoc/>
+    public IExternalServiceBuilder AllowWrites()
+    {
+        _allowWrites = true;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder HttpUpsert(string name, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        AddHttp(name, ExternalServiceOperationRole.Upsert, method, route, configure);
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder HttpRemove(string name, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        AddHttp(name, ExternalServiceOperationRole.Remove, method, route, configure);
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder HttpRead(string name, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure = null) =>
+        AddHttp(name, ExternalServiceOperationRole.Read, method, route, configure);
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder GrpcUpsert(string name, string method, string keyField, string bodyField = "") =>
+        AddGrpc(name, ExternalServiceOperationRole.Upsert, method, keyField, bodyField);
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder GrpcRemove(string name, string method, string keyField) =>
+        AddGrpc(name, ExternalServiceOperationRole.Remove, method, keyField, string.Empty);
+
+    /// <inheritdoc/>
+    public IExternalServiceBuilder GrpcRead(string name, string method, string keyField) =>
+        AddGrpc(name, ExternalServiceOperationRole.Read, method, keyField, string.Empty);
+
     /// <summary>
     /// Builds the <see cref="ExternalServiceDefinition"/>.
     /// </summary>
@@ -132,6 +167,8 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
         {
             throw new InvalidOperationException($"The external service '{name}' has a gRPC descriptor set, but it is not a gRPC endpoint.");
         }
+
+        ValidateOperations(name);
 
         if (_type is ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc)
         {
@@ -160,12 +197,68 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
             endpoint.Schema = new GrpcSchema { Source = GrpcSchemaSource.Descriptor, FileDescriptorSet = _grpcDescriptorSet };
         }
 
+        if (_allowWrites || _operations.Count > 0)
+        {
+            endpoint.Writes = new ExternalServiceWrites { AllowWrites = _allowWrites, Operations = _operations };
+        }
+
         return new ExternalServiceDefinition
         {
             Id = id,
             Name = name,
             Endpoint = endpoint
         };
+    }
+
+    static bool IsServiceMethod(string method)
+    {
+        var slash = method.IndexOf('/', StringComparison.Ordinal);
+        return slash > 0 && slash < method.Length - 1 && method.IndexOf('/', slash + 1) < 0;
+    }
+
+    ExternalServiceBuilder AddHttp(string name, ExternalServiceOperationRole role, HttpMethod method, string route, Action<IHttpOperationBuilder>? configure)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentException.ThrowIfNullOrWhiteSpace(route);
+        var builder = new HttpOperationBuilder(role, method, route);
+        configure?.Invoke(builder);
+        _operations[name] = builder.Build();
+        _httpOperations.Add(name);
+        return this;
+    }
+
+    ExternalServiceBuilder AddGrpc(string name, ExternalServiceOperationRole role, string method, string keyField, string bodyField)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(method);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyField);
+        _operations[name] = new ExternalServiceOperation { Role = role, Method = method, KeyField = keyField, BodyField = bodyField };
+        _grpcOperations.Add(name);
+        return this;
+    }
+
+    void ValidateOperations(string serviceName)
+    {
+        if (_httpOperations.Count > 0 && _type != ExternalServiceEndpointType.Http)
+        {
+            throw new InvalidOperationException($"The external service '{serviceName}' declares HTTP operations ({string.Join(", ", _httpOperations)}), but it is not an HTTP endpoint.");
+        }
+
+        if (_grpcOperations.Count > 0 && _type != ExternalServiceEndpointType.Grpc)
+        {
+            throw new InvalidOperationException($"The external service '{serviceName}' declares gRPC operations ({string.Join(", ", _grpcOperations)}), but it is not a gRPC endpoint.");
+        }
+
+        if (_httpOperations.FirstOrDefault(_ => !_operations[_].Route.Contains("{key}", StringComparison.Ordinal)) is { } name)
+        {
+            throw new InvalidOperationException($"The route of operation '{name}' of the external service '{serviceName}' must contain '{{key}}' where the key of the instance goes.");
+        }
+
+        if (_grpcOperations.FirstOrDefault(_ => !IsServiceMethod(_operations[_].Method)) is { } invalid)
+        {
+            throw new InvalidOperationException($"The method of operation '{invalid}' of the external service '{serviceName}' must be 'package.Service/Method'.");
+        }
     }
 
     ExternalServiceBuilder ConfigureDatabase(ExternalServiceEndpointType type, string host, string database, string username, string password, int port)

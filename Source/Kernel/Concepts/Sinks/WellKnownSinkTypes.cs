@@ -15,6 +15,12 @@ public static class WellKnownSinkTypes
     public static readonly SinkTypeId EventSequence = "EventSequence";
 
     /// <summary>
+    /// Gets the external-service sink identifier, which stores state in a registered HTTP or gRPC external service. The external
+    /// service is the storage: nothing is materialized in Chronicle.
+    /// </summary>
+    public static readonly SinkTypeId ExternalService = "ExternalService";
+
+    /// <summary>
     /// Gets the identifier of the InMemory projection sink.
     /// </summary>
     public static readonly SinkTypeId InMemory = "InMemory";
