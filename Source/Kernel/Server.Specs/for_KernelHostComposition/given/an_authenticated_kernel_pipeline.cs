@@ -79,6 +79,7 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
         builder.Services.AddSingleton(_issuer.GrainFactory);
         builder.Services.AddSingleton(Substitute.For<ISystemStorage>());
         builder.Services.AddSingleton(_storage);
+        ConfigureServices(builder.Services);
         _app = builder.Build();
 
         // Observes which endpoint routing matched, without taking a place in the order under specification.
@@ -134,6 +135,14 @@ public class an_authenticated_kernel_pipeline : Authentication.for_ServiceCollec
     /// </summary>
     /// <param name="options">The host's Arc options.</param>
     protected virtual void ConfigureArc(ArcOptions options) => KernelHostComposition.ConfigureArc(options);
+
+    /// <summary>
+    /// Registers dependencies for the kernel service under specification.
+    /// </summary>
+    /// <param name="services">The host's services.</param>
+    protected virtual void ConfigureServices(IServiceCollection services)
+    {
+    }
 
     /// <summary>
     /// Gets the authorization declarations on the given members; an undeclared operation has none.
