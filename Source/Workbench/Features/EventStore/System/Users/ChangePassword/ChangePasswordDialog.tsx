@@ -73,6 +73,11 @@ export const ChangePasswordDialog = () => {
             onCancel={() => closeDialog(DialogResult.Cancelled)}>
             <div className="p-fluid">
                 <InputTextField<ChangeUserPassword>
+                    value={c => c.oldPassword}
+                    title={strings.eventStore.system.users.dialogs.changePassword.currentPassword}
+                    type="password"
+                />
+                <InputTextField<ChangeUserPassword>
                     value={c => c.password}
                     title={strings.eventStore.system.users.dialogs.changePassword.password}
                     type={showPassword ? 'text' : 'password'}

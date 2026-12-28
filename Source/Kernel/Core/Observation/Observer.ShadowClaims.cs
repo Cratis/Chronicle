@@ -86,6 +86,12 @@ public partial class Observer
 
     bool IsObserverReplaying() => State.IsReplaying || State.RunningState == ObserverRunningState.Replaying;
 
+    /// <summary>
+    /// Gets whether a full replay owns every event, so that a catch-up has nothing left to settle.
+    /// </summary>
+    /// <returns>True while a replay runs or is starting; false after a start that failed, which reads nothing.</returns>
+    bool IsOwnedByObserverReplay() => State.IsReplaying || _replayStartInFlight;
+
     EventSequenceNumber ShadowResumePosition() => State.LastHandledEventSequenceNumber.IsActualValue
         ? State.LastHandledEventSequenceNumber.Next()
         : EventSequenceNumber.First;

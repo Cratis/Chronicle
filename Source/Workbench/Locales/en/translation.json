@@ -1158,6 +1158,7 @@
                     },
                     "changePassword": {
                         "title": "Change Password",
+                        "currentPassword": "Current Password",
                         "password": "New Password",
                         "confirmPassword": "Confirm Password",
                         "generatePassword": "Generate password",

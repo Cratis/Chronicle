@@ -117,7 +117,7 @@ public partial class Observer
     }
 
     async Task<bool> RecoveredBySettlingChecks() =>
-        await CheckDeferredRouting() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation() || await CheckOwedMissedEvents();
+        await CheckDeferredRouting() || await CheckTerminalCatchUp() || await CheckCatchUpBackoffElapsed() || await CheckOwedRecoveryAfterQuarantine() || await CheckJobTasks() || await CheckStrandedCatchupPreparation() || await CheckOwedMissedEvents();
 
     async Task<bool> IsWaitingForEventLookupRetry() =>
         !IsQuarantined && _subscription.IsSubscribed && await GetCurrentState() is Routing routing &&
