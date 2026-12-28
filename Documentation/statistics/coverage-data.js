@@ -6607,13 +6607,13 @@ window.COVERAGE_DATA = {
   "schemaVersion": 2,
   "latestAttempt": {
     "state": "measured",
-    "attemptedAt": 1798410364985,
+    "attemptedAt": 1798423014261,
     "observer": {
       "releaseContext": "unverified",
-      "runId": 52180763311,
+      "runId": 52205695772,
       "runAttempt": 1,
-      "executionSha": "ba71b0ab7cc3020491217c630a54fd98ca82d078",
-      "requestedVersion": "19.278.4"
+      "executionSha": "04f5d3eea9291295138704a2b8e02607a7c133cf",
+      "requestedVersion": "19.279.0"
     }
   },
   "measurement": {
