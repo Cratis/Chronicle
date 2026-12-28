@@ -114,7 +114,8 @@ public partial class ReducerObserverSubscriber(
     static ObserverSubscriberResult AsHandledByThePipeline(ObserverSubscriberResult result, IEnumerable<AppendedEvent> events) =>
         result.State switch
         {
-            ObserverSubscriberState.Failed => result with { LastSuccessfulObservation = EventSequenceNumber.Unavailable },
+            // The pipeline writes nothing for an unknown state either.
+            ObserverSubscriberState.Failed or ObserverSubscriberState.None => result with { LastSuccessfulObservation = EventSequenceNumber.Unavailable },
 
             // A reducer writes no state for a deferred batch either, so the whole batch is delivered again.
             ObserverSubscriberState.Deferred => result.WithNothingHandled().ResumingDeferralWithin(events),

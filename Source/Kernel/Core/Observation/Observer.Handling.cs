@@ -568,12 +568,14 @@ public partial class Observer
                         else await PromoteSupersededRegistrationOrUnsubscribe();
                         stateChanged = true;
                     }
-                    else if (result.State != ObserverSubscriberState.Ok &&
-                        eventsToHandle.FirstOrDefault(_ => !result.HandledAnyEvents || _.Context.SequenceNumber > result.LastSuccessfulObservation) is { } unacknowledged)
+                    else if (result.State != ObserverSubscriberState.Ok)
                     {
                         failed = true;
                         failureKind = FailureKind.Handling;
                         exceptionMessages = [UnknownSubscriberStateMessage];
+
+                        // An answer reporting the whole delivery as handled leaves no later event, so the last delivered one fails.
+                        var unacknowledged = eventsToHandle.FirstOrDefault(_ => !result.HandledAnyEvents || _.Context.SequenceNumber > result.LastSuccessfulObservation) ?? eventsToHandle[^1];
                         tailEventSequenceNumber = unacknowledged.Context.SequenceNumber;
                     }
 
