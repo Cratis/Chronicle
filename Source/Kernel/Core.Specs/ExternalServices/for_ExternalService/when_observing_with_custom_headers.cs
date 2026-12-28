@@ -17,6 +17,8 @@ public class when_observing_with_custom_headers : given.stored_headers
         _headers.Remove("x-second");
         _headers["x-empty"] = "synthetic-new";
         _headers["x-whitespace"] = string.Empty;
+        _operationHeaders["x-operation-set"] = string.Empty;
+        _operationHeaders["x-operation-empty"] = "synthetic-operation-replacement";
         _source.OnNext([_definition]);
     }
 
@@ -30,4 +32,22 @@ public class when_observing_with_custom_headers : given.stored_headers
     [Fact] void should_update_the_whitespace_flag() => _results[1].HeaderValuesSet["x-whitespace"].ShouldBeFalse();
     [Fact] void should_remove_names_from_legacy_headers() => _results[1].Headers.Keys.ShouldContainOnly("x-first", "x-empty", "x-whitespace");
     [Fact] void should_remove_names_from_metadata() => _results[1].HeaderValuesSet.Keys.ShouldContainOnly("x-first", "x-empty", "x-whitespace");
+
+    [Fact] void should_return_operation_header_names_without_values_in_every_emission()
+    {
+        foreach (var result in _results)
+        {
+            var operation = result.Operations["upsert"];
+            operation.Headers.Keys.ShouldContainOnly(_operationHeaders.Keys);
+            operation.Headers.Values.All(_ => _ == string.Empty).ShouldBeTrue();
+        }
+    }
+
+    [Fact] void should_report_operation_header_presence_for_each_emission()
+    {
+        _results[0].Operations["upsert"].HeaderValuesSet["x-operation-set"].ShouldBeTrue();
+        _results[0].Operations["upsert"].HeaderValuesSet["x-operation-empty"].ShouldBeFalse();
+        _results[1].Operations["upsert"].HeaderValuesSet["x-operation-set"].ShouldBeFalse();
+        _results[1].Operations["upsert"].HeaderValuesSet["x-operation-empty"].ShouldBeTrue();
+    }
 }
