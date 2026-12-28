@@ -42,6 +42,10 @@ SQL providers drop a namespace database or file only if Chronicle placed it and 
 
 The PostgreSQL maintenance connection must connect to `postgres` as the database owner or a superuser, with permission to close remaining sessions. The SQL Server maintenance connection uses `master` and needs permission to drop the database. Outside Azure SQL Database it also needs permission to see and terminate sessions on the target database. SQLite requires permission to remove the files. If the drop fails, Chronicle keeps the namespace closed for recovery.
 
+### Encryption keys after a removal
+
+Chronicle deletes a namespace's encryption keys only by dropping the storage that holds them. The keys stay in a SQL database that Chronicle retains, and in a separately registered external key store. If you use the name again, the new namespace gets the same keys for the same subjects. Delete those keys yourself if they must not be used again.
+
 ## Topics
 
 - [Namespace incarnation fence](incarnation-fence.md): bind decisions to a namespace lifetime and handle removal/recreation safely.
