@@ -7,7 +7,9 @@ public class and_the_service_refuses : given.a_customers_service
 {
     Exception _result;
 
-    // gRPC status 14 is Unavailable.
+    /// <summary>
+    /// gRPC status 14 is Unavailable.
+    /// </summary>
     void Establish() => _status = "14";
 
     async Task Because() => _result = await Catch.Exception(() => _transport.Upsert("Put", "c-1", new System.Text.Json.Nodes.JsonObject(), _call, CancellationToken.None));

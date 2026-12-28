@@ -16,16 +16,6 @@ public static class ReadModelDefinitionConverters
     static readonly JsonSerializerOptions _externalServiceJsonOptions = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// The persisted shape of the external-service target of a sink.
-    /// </summary>
-    /// <param name="Service">The name of the external service.</param>
-    /// <param name="Upsert">The upsert operation.</param>
-    /// <param name="Remove">The remove operation, if any.</param>
-    /// <param name="Read">The read operation, if any.</param>
-    /// <param name="Replay">The replay setting as its number.</param>
-    sealed record ExternalServiceTarget(string Service, string Upsert, string? Remove, string? Read, int Replay);
-
-    /// <summary>
     /// Convert to a <see cref="ReadModelDefinition">SQL</see> representation.
     /// </summary>
     /// <param name="definition"><see cref="Concepts.ReadModels.ReadModelDefinition"/> to convert.</param>
@@ -77,4 +67,14 @@ public static class ReadModelDefinitionConverters
 
     static ExternalServiceSinkConfiguration FromTarget(ExternalServiceTarget target) =>
         new(target.Service, target.Upsert, target.Remove, target.Read, (ExternalServiceReplay)target.Replay);
+
+    /// <summary>
+    /// The persisted shape of the external-service target of a sink.
+    /// </summary>
+    /// <param name="Service">The name of the external service.</param>
+    /// <param name="Upsert">The upsert operation.</param>
+    /// <param name="Remove">The remove operation, if any.</param>
+    /// <param name="Read">The read operation, if any.</param>
+    /// <param name="Replay">The replay setting as its number.</param>
+    sealed record ExternalServiceTarget(string Service, string Upsert, string? Remove, string? Read, int Replay);
 }

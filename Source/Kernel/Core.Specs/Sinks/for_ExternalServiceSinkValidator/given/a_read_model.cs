@@ -39,7 +39,7 @@ public class a_read_model : Specification
         ("Delete", new(ExternalServiceOperationRole.Remove, "DELETE", "/customers/{key}")),
         ("Get", new(ExternalServiceOperationRole.Read, "GET", "/customers/{key}")));
 
-    protected static Exception Refusal(Action action)
+    protected static Exception? Refusal(Action action)
     {
         try
         {

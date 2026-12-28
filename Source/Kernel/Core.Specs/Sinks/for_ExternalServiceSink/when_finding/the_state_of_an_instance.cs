@@ -19,7 +19,7 @@ public class the_state_of_an_instance : given.a_sink
         _missing = await _sink.FindOrDefault("customer-2");
     }
 
-    [Fact] void should_read_the_state_from_the_service() => ((IDictionary<string, object>)_found)["Name"].ShouldEqual("Ada");
-    [Fact] void should_use_the_read_operation() => _transport.Calls.All(_ => _.Operation == "GetCustomer").ShouldBeTrue();
+    [Fact] void should_read_the_state_from_the_service() => ((IDictionary<string, object?>)_found)["Name"].ShouldEqual("Ada");
+    [Fact] void should_use_the_read_operation() => _transport.Calls.TrueForAll(_ => _.Operation == "GetCustomer").ShouldBeTrue();
     [Fact] void should_find_nothing_for_an_unknown_key() => _missing.ShouldBeNull();
 }

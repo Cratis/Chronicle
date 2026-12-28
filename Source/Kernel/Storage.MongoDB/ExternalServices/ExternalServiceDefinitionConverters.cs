@@ -45,7 +45,6 @@ public static class ExternalServiceDefinitionConverters
             Writes = endpoint.Writes?.ToMongoDB()
         };
 
-
     static Concepts.ExternalServices.ExternalServiceEndpoint ToKernel(this ExternalServiceEndpoint endpoint) =>
         new(
             endpoint.Type,

@@ -9,7 +9,9 @@ public class and_the_service_already_holds_the_state : given.a_sink
 {
     IEnumerable<Storage.Sinks.FailedPartition> _failures;
 
-    // The service names the properties its own way, keeps a number as a decimal, and adds a property of its own.
+    /// <summary>
+    /// The service names the properties its own way, keeps a number as a decimal, and adds a property of its own.
+    /// </summary>
     void Establish() => _transport.Stored["customer-1"] = new JsonObject { ["name"] = "Ada", ["age"] = 36.0, ["etag"] = "W/\"3\"" };
 
     async Task Because() => _failures = await _sink.ApplyChanges("customer-1", Fold("Ada", 36, 5), 5);

@@ -16,5 +16,5 @@ public class and_captured_changes_come_from_another_service : given.a_sink
         }
     }
 
-    [Fact] void should_not_park_the_partition() => _results.All(_ => !_.Any()).ShouldBeTrue();
+    [Fact] void should_not_park_the_partition() => _results.TrueForAll(_ => !_.Any()).ShouldBeTrue();
 }

@@ -12,7 +12,7 @@ public static class ExternalServiceWritesRules
 {
     const string KeyPlaceholder = "{key}";
 
-    static readonly HashSet<string> HttpMethods = ["GET", "PUT", "POST", "PATCH", "DELETE"];
+    static readonly HashSet<string> _httpMethods = ["GET", "PUT", "POST", "PATCH", "DELETE"];
 
     /// <summary>
     /// Finds what is wrong with the write operations of an external service.
@@ -57,7 +57,7 @@ public static class ExternalServiceWritesRules
 
     static IEnumerable<string> HttpProblems(string name, ExternalServiceOperation operation)
     {
-        if (!HttpMethods.Contains(operation.Method?.Trim().ToUpperInvariant() ?? string.Empty))
+        if (!_httpMethods.Contains(operation.Method?.Trim().ToUpperInvariant() ?? string.Empty))
         {
             yield return $"The method of operation '{name}' must be an HTTP verb.";
         }

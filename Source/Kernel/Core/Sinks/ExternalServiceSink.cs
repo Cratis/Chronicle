@@ -7,11 +7,9 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.ExternalServices;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
-using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.ReadModels;
@@ -167,15 +165,15 @@ public class ExternalServiceSink(
 
     /// <inheritdoc/>
     public Task<ReadModelInstances> GetInstances(ReadModelContainerName? occurrence = null, int skip = 0, int take = 50) =>
-        throw new NotSupportedException(NotListable);
+        throw new NotSupportedException(NotListableMessage());
 
     /// <inheritdoc/>
     public IObservable<IEnumerable<ExpandoObject>> ObserveInstances(ReadModelContainerName? occurrence = null, int skip = 0, int take = 50) =>
-        Observable.Throw<IEnumerable<ExpandoObject>>(new NotSupportedException(NotListable));
-
-    string NotListable => $"The instances of '{definition.Identifier}' are stored in the external service '{configuration.Service}' and cannot be listed or observed through Chronicle.";
+        Observable.Throw<IEnumerable<ExpandoObject>>(new NotSupportedException(NotListableMessage()));
 
     static FailedPartition Failed(Key key, EventSequenceNumber sequenceNumber, string reason) => new(key, sequenceNumber) { Reason = reason };
+
+    string NotListableMessage() => $"The instances of '{definition.Identifier}' are stored in the external service '{configuration.Service}' and cannot be listed or observed through Chronicle.";
 
     Task EnterReplay()
     {

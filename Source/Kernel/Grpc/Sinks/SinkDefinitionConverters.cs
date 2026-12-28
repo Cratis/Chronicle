@@ -49,7 +49,7 @@ internal static class SinkDefinitionConverters
         return new()
         {
             ConfigurationId = definition.Configuration,
-            TypeId = definition.EventSequence is not null ? WellKnownSinkTypes.EventSequence : definition.ExternalService is not null ? WellKnownSinkTypes.ExternalService : definition.Type,
+            TypeId = TypeIdOf(definition),
             Name = definition.Name?.Value ?? string.Empty,
             EventSequence = eventSequence,
             ExternalService = externalService
@@ -84,10 +84,24 @@ internal static class SinkDefinitionConverters
                 (ExternalServiceReplay)(int)target.Replay);
         }
 
-        var type = eventSequence is not null ? WellKnownSinkTypes.EventSequence : externalService is not null ? WellKnownSinkTypes.ExternalService : contract.TypeId;
+        var type = TypeIdOf(contract, eventSequence is not null, externalService is not null);
         return new(new SinkConfigurationId(contract.ConfigurationId), type, configuration, externalService)
         {
             Name = string.IsNullOrWhiteSpace(contract.Name) ? SinkName.Default : contract.Name.Trim()
         };
+    }
+
+    static SinkTypeId TypeIdOf(SinkDefinition definition)
+    {
+        if (definition.EventSequence is not null) return WellKnownSinkTypes.EventSequence;
+        if (definition.ExternalService is not null) return WellKnownSinkTypes.ExternalService;
+        return definition.Type;
+    }
+
+    static SinkTypeId TypeIdOf(Contracts.Sinks.SinkDefinition contract, bool hasEventSequence, bool hasExternalService)
+    {
+        if (hasEventSequence) return WellKnownSinkTypes.EventSequence;
+        if (hasExternalService) return WellKnownSinkTypes.ExternalService;
+        return contract.TypeId;
     }
 }

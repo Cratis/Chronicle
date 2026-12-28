@@ -5,8 +5,6 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Captures.Engine;
 using Cratis.Chronicle.Concepts.ExternalServices;
 using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.Concepts.Sinks;
-using Cratis.Chronicle.Json;
 
 namespace Cratis.Chronicle.Sinks;
 

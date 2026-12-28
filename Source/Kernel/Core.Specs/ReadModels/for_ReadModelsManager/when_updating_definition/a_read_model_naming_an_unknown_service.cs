@@ -7,7 +7,7 @@ public class a_read_model_naming_an_unknown_service : given.a_read_model_stored_
 {
     Exception _error;
 
-    protected override Concepts.ExternalServices.ExternalServiceDefinition[] RegisteredServices => [];
+    protected override IEnumerable<Concepts.ExternalServices.ExternalServiceDefinition> RegisteredServices => [];
 
     async Task Because() => _error = await Catch.Exception(() => _manager.UpdateDefinition(ReadModel));
 

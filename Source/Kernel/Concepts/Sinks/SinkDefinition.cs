@@ -39,6 +39,7 @@ public record SinkDefinition([Id(0)] SinkConfigurationId Configuration, [Id(1)] 
     /// ignored by a read-model sink and a missing target can never fall back to a read model or the event log.
     /// </summary>
     /// <exception cref="InconsistentEventSequenceSink">Thrown when the type and the event-target metadata disagree.</exception>
+    /// <exception cref="InconsistentExternalServiceSink">Thrown when the type and the external-service metadata disagree.</exception>
     public void EnsureReadModelSupported()
     {
         if ((EventSequence is null) == (Type == WellKnownSinkTypes.EventSequence))

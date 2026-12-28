@@ -9,7 +9,9 @@ public class an_instance_that_does_not_exist : given.a_customers_service
 {
     JsonObject _result;
 
-    // gRPC status 5 is NotFound.
+    /// <summary>
+    /// gRPC status 5 is NotFound.
+    /// </summary>
     void Establish() => _status = "5";
 
     async Task Because() => _result = await _transport.Read("Get", "c-1", _call, CancellationToken.None);

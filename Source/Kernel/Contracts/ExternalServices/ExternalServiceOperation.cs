@@ -16,13 +16,13 @@ public class ExternalServiceOperation
     public ExternalServiceOperationRole Role { get; set; }
 
     /// <summary>
-    /// Gets or sets the HTTP verb for an HTTP service, or the unary method as <c>package.Service/Method</c> for a gRPC service.
+    /// Gets or sets the HTTP verb for an HTTP service, or the unary method as <c language="csharp">package.Service/Method</c> for a gRPC service.
     /// </summary>
     [ProtoMember(2)]
     public string Method { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets, for HTTP, the route relative to the base address, with <c>{key}</c> where the key of the instance goes.
+    /// Gets or sets, for HTTP, the route relative to the base address, with <c language="csharp">{key}</c> where the key of the instance goes.
     /// </summary>
     [ProtoMember(3)]
     public string Route { get; set; } = string.Empty;

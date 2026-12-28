@@ -68,10 +68,13 @@ public static class ExternalServiceState
         var secondKind = second.GetValueKind();
         if (firstKind == JsonValueKind.Number && secondKind == JsonValueKind.Number)
         {
-            return decimal.TryParse(first.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) &&
-                decimal.TryParse(second.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var b)
-                ? a == b
-                : Convert.ToDouble(first.ToJsonString(), CultureInfo.InvariantCulture) == Convert.ToDouble(second.ToJsonString(), CultureInfo.InvariantCulture);
+            if (decimal.TryParse(first.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) &&
+                decimal.TryParse(second.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
+            {
+                return a == b;
+            }
+
+            return Convert.ToDouble(first.ToJsonString(), CultureInfo.InvariantCulture) == Convert.ToDouble(second.ToJsonString(), CultureInfo.InvariantCulture);
         }
 
         if (firstKind == secondKind && firstKind is JsonValueKind.True or JsonValueKind.False) return true;

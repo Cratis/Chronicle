@@ -43,12 +43,3 @@ public class when_round_tripping_a_service_with_writes : Specification
     [Fact] void should_keep_a_read_only_service_read_only_in_sql() => _sqlReadOnly.Endpoint.Writes.ShouldBeNull();
     [Fact] void should_keep_a_read_only_service_read_only_in_mongodb() => _mongoReadOnly.Endpoint.Writes.ShouldBeNull();
 }
-
-static class OperationAssertions
-{
-    public static void ShouldEqualOperation(this ExternalServiceOperation operation, string method, string route)
-    {
-        operation.Method.ShouldEqual(method);
-        operation.Route.ShouldEqual(route);
-    }
-}

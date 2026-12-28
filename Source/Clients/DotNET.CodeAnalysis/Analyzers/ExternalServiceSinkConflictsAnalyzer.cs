@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Cratis.Chronicle.CodeAnalysis.Analyzers;
 
 /// <summary>
-/// Reports a read model marked <c>[ExternalServiceSink]</c> together with <c>[Passive]</c> or <c>[Sink]</c>, which each say where the read model is stored.
+/// Reports a read model marked <c language="csharp">[ExternalServiceSink]</c> together with <c language="csharp">[Passive]</c> or <c language="csharp">[Sink]</c>, which each say where the read model is stored.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public class ExternalServiceSinkConflictsAnalyzer : DiagnosticAnalyzer
@@ -50,9 +50,16 @@ public class ExternalServiceSinkConflictsAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var conflict = attributes.Any(_ => Is(_, WellKnownTypes.PassiveAttributeName))
-            ? "Passive"
-            : attributes.Any(_ => Is(_, WellKnownTypes.SinkAttributeName)) ? "Sink" : null;
+        string? conflict = null;
+        if (attributes.Any(_ => Is(_, WellKnownTypes.PassiveAttributeName)))
+        {
+            conflict = "Passive";
+        }
+        else if (attributes.Any(_ => Is(_, WellKnownTypes.SinkAttributeName)))
+        {
+            conflict = "Sink";
+        }
+
         if (conflict is null)
         {
             return;

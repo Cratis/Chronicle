@@ -20,5 +20,5 @@ public class and_writes_keep_coming_back_as_captured_changes : given.a_sink
 
     [Fact] void should_write_until_the_breaker_trips() => _transport.Upserts.Count().ShouldEqual(ExternalServiceEchoBreaker.Threshold);
     [Fact] void should_park_the_partition_when_the_breaker_trips() => _results[ExternalServiceEchoBreaker.Threshold].Single().Reason.ShouldContain("circuit breaker");
-    [Fact] void should_keep_it_parked() => _results.Last().Count().ShouldEqual(1);
+    [Fact] void should_keep_it_parked() => _results[^1].Count().ShouldEqual(1);
 }

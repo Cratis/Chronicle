@@ -130,20 +130,20 @@ public static class ExternalServiceConverters
             Writes = endpoint.Writes?.ToContract()
         };
 
-    internal static ExternalServiceWrites ToKernel(this Contracts.ExternalServices.ExternalServiceWrites writes) =>
+    static ExternalServiceWrites ToKernel(this Contracts.ExternalServices.ExternalServiceWrites writes) =>
         new(
             writes.AllowWrites,
             (writes.Operations ?? new Dictionary<string, Contracts.ExternalServices.ExternalServiceOperation>())
                 .ToDictionary(_ => _.Key, _ => _.Value.ToKernel()));
 
-    internal static Contracts.ExternalServices.ExternalServiceWrites ToContract(this ExternalServiceWrites writes) =>
+    static Contracts.ExternalServices.ExternalServiceWrites ToContract(this ExternalServiceWrites writes) =>
         new()
         {
             AllowWrites = writes.AllowWrites,
             Operations = writes.Operations.ToDictionary(_ => _.Key, _ => _.Value.ToContract())
         };
 
-    internal static ExternalServiceOperation ToKernel(this Contracts.ExternalServices.ExternalServiceOperation operation) =>
+    static ExternalServiceOperation ToKernel(this Contracts.ExternalServices.ExternalServiceOperation operation) =>
         new(
             (ExternalServiceOperationRole)(int)operation.Role,
             operation.Method ?? string.Empty,
@@ -153,7 +153,7 @@ public static class ExternalServiceConverters
             operation.KeyField ?? string.Empty,
             operation.BodyField ?? string.Empty);
 
-    internal static Contracts.ExternalServices.ExternalServiceOperation ToContract(this ExternalServiceOperation operation) =>
+    static Contracts.ExternalServices.ExternalServiceOperation ToContract(this ExternalServiceOperation operation) =>
         new()
         {
             Role = (Contracts.ExternalServices.ExternalServiceOperationRole)(int)operation.Role,

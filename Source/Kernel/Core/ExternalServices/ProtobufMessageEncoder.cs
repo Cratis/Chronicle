@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.ExternalServices;
 
 /// <summary>
 /// Encodes a JSON object as the wire form of a protobuf message, described by a <see cref="MessageDescriptor"/>. It is the inverse of
-/// the capture engine's <c>ProtobufMessageDecoder</c>: no generated message type is needed, because the service is only known from its
+/// the capture engine's <c language="csharp">ProtobufMessageDecoder</c>: no generated message type is needed, because the service is only known from its
 /// reflection or the descriptor set the client supplied.
 /// </summary>
 public static class ProtobufMessageEncoder
@@ -25,7 +25,7 @@ public static class ProtobufMessageEncoder
     public static byte[] Encode(MessageDescriptor descriptor, JsonObject value)
     {
         using var stream = new MemoryStream();
-        var output = new CodedOutputStream(stream);
+        using var output = new CodedOutputStream(stream, true);
         WriteMessage(output, descriptor, value);
         output.Flush();
         return stream.ToArray();
@@ -90,13 +90,8 @@ public static class ProtobufMessageEncoder
             foreach (var (key, item) in map)
             {
                 if (item is null) continue;
-                using var buffer = new MemoryStream();
-                var entryOutput = new CodedOutputStream(buffer);
-                WriteField(entryOutput, entry[0], JsonValue.Create(key)!);
-                WriteField(entryOutput, entry[1], item);
-                entryOutput.Flush();
                 output.WriteTag(field.FieldNumber, WireFormat.WireType.LengthDelimited);
-                output.WriteBytes(ByteString.CopyFrom(buffer.ToArray()));
+                output.WriteBytes(ByteString.CopyFrom(EncodeMapEntry(entry, key, item)));
             }
 
             return;
@@ -116,12 +111,22 @@ public static class ProtobufMessageEncoder
         WriteSingle(output, field, node);
     }
 
+    static byte[] EncodeMapEntry(IList<FieldDescriptor> entry, string key, JsonNode value)
+    {
+        using var buffer = new MemoryStream();
+        using var output = new CodedOutputStream(buffer, true);
+        WriteField(output, entry[0], JsonValue.Create(key));
+        WriteField(output, entry[1], value);
+        output.Flush();
+        return buffer.ToArray();
+    }
+
     static void WriteSingle(CodedOutputStream output, FieldDescriptor field, JsonNode node)
     {
         if (field.FieldType is FieldType.Message or FieldType.Group)
         {
             using var buffer = new MemoryStream();
-            var inner = new CodedOutputStream(buffer);
+            using var inner = new CodedOutputStream(buffer, true);
             WriteMessage(inner, field.MessageType, node);
             inner.Flush();
             output.WriteTag(field.FieldNumber, WireFormat.WireType.LengthDelimited);
@@ -202,7 +207,8 @@ public static class ProtobufMessageEncoder
     {
         var moment = DateTimeOffset.Parse(Text(node), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).ToUniversalTime();
         var seconds = moment.ToUnixTimeSeconds();
-        var nanos = (int)((moment.Ticks % TimeSpan.TicksPerSecond) * 100);
+        var subSecondTicks = moment.Ticks % TimeSpan.TicksPerSecond;
+        var nanos = (int)(subSecondTicks * 100);
         output.WriteTag(1, WireFormat.WireType.Varint);
         output.WriteInt64(seconds);
         output.WriteTag(2, WireFormat.WireType.Varint);
@@ -219,7 +225,7 @@ public static class ProtobufMessageEncoder
                     foreach (var (key, item) in obj)
                     {
                         using var buffer = new MemoryStream();
-                        var entry = new CodedOutputStream(buffer);
+                        using var entry = new CodedOutputStream(buffer, true);
                         entry.WriteTag(1, WireFormat.WireType.LengthDelimited);
                         entry.WriteString(key);
                         entry.WriteTag(2, WireFormat.WireType.LengthDelimited);
@@ -251,7 +257,7 @@ public static class ProtobufMessageEncoder
     static byte[] EncodeValue(JsonNode? node)
     {
         using var stream = new MemoryStream();
-        var output = new CodedOutputStream(stream);
+        using var output = new CodedOutputStream(stream, true);
         switch (node)
         {
             case null:
@@ -298,11 +304,11 @@ public static class ProtobufMessageEncoder
     static byte[] StructBytes(JsonObject obj)
     {
         using var stream = new MemoryStream();
-        var output = new CodedOutputStream(stream);
+        using var output = new CodedOutputStream(stream, true);
         foreach (var (key, item) in obj)
         {
             using var buffer = new MemoryStream();
-            var entry = new CodedOutputStream(buffer);
+            using var entry = new CodedOutputStream(buffer, true);
             entry.WriteTag(1, WireFormat.WireType.LengthDelimited);
             entry.WriteString(key);
             entry.WriteTag(2, WireFormat.WireType.LengthDelimited);
@@ -319,7 +325,7 @@ public static class ProtobufMessageEncoder
     static byte[] ListBytes(JsonArray array)
     {
         using var stream = new MemoryStream();
-        var output = new CodedOutputStream(stream);
+        using var output = new CodedOutputStream(stream, true);
         foreach (var item in array)
         {
             output.WriteTag(1, WireFormat.WireType.LengthDelimited);

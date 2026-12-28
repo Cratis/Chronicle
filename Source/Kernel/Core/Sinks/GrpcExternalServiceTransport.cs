@@ -80,6 +80,21 @@ public class GrpcExternalServiceTransport(ExternalServiceDefinition service, IEx
         }
     }
 
+    static async Task<byte[]> Call(CallInvoker invoker, GrpcCaptureRoute route, MethodDescriptor descriptor, JsonObject request, ExternalServiceCall call, CancellationToken cancellationToken)
+    {
+        var marshaller = Marshallers.Create(_ => _, _ => _);
+        var method = new Method<byte[], byte[]>(MethodType.Unary, route.Service, route.Method, marshaller, marshaller);
+        var metadata = new Metadata
+        {
+            { ExternalServiceCall.IdempotencyHeader.ToLowerInvariant(), call.IdempotencyKey },
+            { ExternalServiceCall.CorrelationHeader.ToLowerInvariant(), call.CorrelationId }
+        };
+        var options = new CallOptions(metadata, cancellationToken: cancellationToken);
+        var bytes = ProtobufMessageEncoder.Encode(descriptor.InputType, request);
+        using var unary = invoker.AsyncUnaryCall(method, null, options, bytes);
+        return await unary.ResponseAsync;
+    }
+
     async Task<JsonObject?> Invoke(string name, ExternalServiceOperation operation, JsonObject request, ExternalServiceCall call, CancellationToken cancellationToken)
     {
         var target = GrpcCaptureRoute.Parse(service.Name.Value, operation.Method);
@@ -121,21 +136,6 @@ public class GrpcExternalServiceTransport(ExternalServiceDefinition service, IEx
         {
             throw new ExternalServiceCallFailed(service.Name.Value, name, "the call timed out.", ex);
         }
-    }
-
-    static async Task<byte[]> Call(CallInvoker invoker, GrpcCaptureRoute route, MethodDescriptor descriptor, JsonObject request, ExternalServiceCall call, CancellationToken cancellationToken)
-    {
-        var marshaller = Marshallers.Create(_ => _, _ => _);
-        var method = new Method<byte[], byte[]>(MethodType.Unary, route.Service, route.Method, marshaller, marshaller);
-        var metadata = new Metadata
-        {
-            { ExternalServiceCall.IdempotencyHeader.ToLowerInvariant(), call.IdempotencyKey },
-            { ExternalServiceCall.CorrelationHeader.ToLowerInvariant(), call.CorrelationId }
-        };
-        var options = new CallOptions(metadata, cancellationToken: cancellationToken);
-        var bytes = ProtobufMessageEncoder.Encode(descriptor.InputType, request);
-        using var unary = invoker.AsyncUnaryCall(method, null, options, bytes);
-        return await unary.ResponseAsync;
     }
 
     ExternalServiceOperation Operation(string name) =>

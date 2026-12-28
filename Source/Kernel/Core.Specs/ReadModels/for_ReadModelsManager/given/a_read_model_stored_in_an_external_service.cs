@@ -12,7 +12,7 @@ public class a_read_model_stored_in_an_external_service : a_read_models_manager
 {
     protected IExternalServiceDefinitionsStorage _externalServices;
 
-    protected virtual ExternalServiceDefinition[] RegisteredServices => [Customers(allowWrites: true)];
+    protected virtual IEnumerable<ExternalServiceDefinition> RegisteredServices => [Customers(allowWrites: true)];
 
     protected virtual ExternalServiceSinkConfiguration Target => new("CustomersApi", "Put", "Delete", "Get");
 

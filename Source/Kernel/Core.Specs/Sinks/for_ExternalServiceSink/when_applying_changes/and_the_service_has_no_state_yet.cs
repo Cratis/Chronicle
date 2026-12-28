@@ -10,7 +10,7 @@ public class and_the_service_has_no_state_yet : given.a_sink
     async Task Because() => _failures = await _sink.ApplyChanges("customer-1", Fold("Ada", 36, 5), 5);
 
     [Fact] void should_not_fail() => _failures.ShouldBeEmpty();
-    [Fact] void should_read_the_state_back_first() => _transport.Calls.First().Operation.ShouldEqual("GetCustomer");
+    [Fact] void should_read_the_state_back_first() => _transport.Calls[0].Operation.ShouldEqual("GetCustomer");
     [Fact] void should_upsert_once() => _transport.Upserts.Count().ShouldEqual(1);
     [Fact] void should_upsert_the_key() => _transport.Upserts.Single().Key.ShouldEqual("customer-1");
     [Fact] void should_send_the_read_model_properties() => _transport.Stored["customer-1"].ToJsonString().ShouldEqual("{\"Name\":\"Ada\",\"Age\":36}");

@@ -62,6 +62,9 @@ public static class CaptureCausation
     /// </summary>
     public const string Route = "route";
 
+    /// <summary>
+    /// The <see cref="CausationType"/> of capture causations.
+    /// </summary>
     public static readonly CausationType Type = new("capture");
 
     /// <summary>

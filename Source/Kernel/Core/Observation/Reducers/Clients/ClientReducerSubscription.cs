@@ -336,7 +336,11 @@ public sealed class ClientReducerSubscription(
         }
     }
 
-    // State a reducer keeps in an external service that cannot be replayed makes its observer non-replayable.
+    /// <summary>
+    /// State a reducer keeps in an external service that cannot be replayed makes its observer non-replayable.
+    /// </summary>
+    /// <param name="definition">The <see cref="ReducerDefinition"/> of the reducer.</param>
+    /// <returns>True when the observer can be replayed.</returns>
     async Task<bool> IsReplayable(ReducerDefinition definition)
     {
         var readModel = await storage.GetEventStore(observerKey.EventStore).ReadModels.FindOrDefault(definition.ReadModel);

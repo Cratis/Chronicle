@@ -31,5 +31,5 @@ public class and_the_target_is_an_external_service : Specification
     [Fact] void should_preserve_the_operations() => (_result.ExternalService!.Upsert, _result.ExternalService.Remove, _result.ExternalService.Read).ShouldEqual(("Put", "Delete", "Get"));
     [Fact] void should_preserve_the_replay_setting() => _result.ExternalService!.Replay.ShouldEqual(ExternalServiceReplay.None);
     [Fact] void should_have_no_event_sequence_target() => _result.EventSequence.ShouldBeNull();
-    [Fact] void should_keep_optional_operations_absent() => (_withoutOptionalOperations.ExternalService!.Remove, _withoutOptionalOperations.ExternalService.Read).ShouldEqual(((string?)null, (string?)null));
+    [Fact] void should_keep_optional_operations_absent() => (_withoutOptionalOperations.ExternalService!.Remove, _withoutOptionalOperations.ExternalService.Read).ShouldEqual((null, null));
 }

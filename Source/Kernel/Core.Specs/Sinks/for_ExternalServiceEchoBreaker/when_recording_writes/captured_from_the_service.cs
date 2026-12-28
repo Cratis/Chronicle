@@ -31,7 +31,7 @@ public class captured_from_the_service : Specification
     }
 
     [Fact] void should_allow_writes_up_to_the_threshold() => _allowed.Take(ExternalServiceEchoBreaker.Threshold).All(_ => _).ShouldBeTrue();
-    [Fact] void should_trip_after_the_threshold() => _allowed.Last().ShouldBeFalse();
+    [Fact] void should_trip_after_the_threshold() => _allowed[^1].ShouldBeFalse();
     [Fact] void should_count_each_key_on_its_own() => _otherKey.ShouldBeTrue();
     [Fact] void should_allow_writes_again_after_the_window() => _afterTheWindow.ShouldBeTrue();
 

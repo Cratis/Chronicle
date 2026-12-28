@@ -23,5 +23,5 @@ public class and_a_real_change_follows_captured_changes : given.a_sink
         }
     }
 
-    [Fact] void should_not_park_the_partition() => _results.All(_ => !_.Any()).ShouldBeTrue();
+    [Fact] void should_not_park_the_partition() => _results.TrueForAll(_ => !_.Any()).ShouldBeTrue();
 }
