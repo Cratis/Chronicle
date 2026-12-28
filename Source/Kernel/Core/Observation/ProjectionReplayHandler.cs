@@ -240,6 +240,7 @@ public class ProjectionReplayHandler(
     /// <summary>Flushes the replay and ordinary projection windows without combining their tokens.</summary>
     /// <param name="observerDetails">The observer whose writes are flushed.</param>
     /// <returns>The result for each flushed window.</returns>
+    /// <exception cref="ObserverFlushFailed">The replay is no longer accepting work, so its writes cannot be confirmed.</exception>
     internal async Task<BulkFlushResult[]> FlushWindowsFor(ObserverDetails observerDetails)
     {
         if (!CanHandle(observerDetails)) return [];

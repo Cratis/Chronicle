@@ -383,6 +383,7 @@ public partial class ProjectionPipelineManager(
         lock (_registryGate)
         {
             var winner = CheckPublication(key, observation, projection, isCurrent);
+
             // After the cache miss, a binding at the same revision can only be a swept owner that reattached.
             if (winner is not null && WasReplaced(observation)) return winner;
             if (_pipelines.TryGetValue(key, out var previous))
