@@ -1,0 +1,38 @@
+name: Affected tests
+
+# A check to start by hand on a branch without a pull request. It builds and tests only the spec projects the change can
+# reach, compared to base_ref. Pull requests and the nightly run are covered by .NET Build & Integration.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: pr runs the affected spec projects, nightly runs all of them.
+        type: choice
+        default: pr
+        options: [pr, nightly]
+      base_ref:
+        description: The branch the change is compared to in mode pr.
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  affected-tests:
+    permissions:
+      # The shared workflow requires this grant from its caller for its merge job, which the modes above never run.
+      contents: write
+      packages: read
+    uses: Cratis/Workflows/.github/workflows/affected-tests.yml@main
+    with:
+      cli-version: 3.192.0
+      parallelism: 2
+      mode: ${{ inputs.mode }}
+      base-ref: ${{ inputs.base_ref }}
+      level: project
+      framework: net11.0
+      prepare-command: |
+        dotnet nuget update source github --username cratis --password "$GITHUB_TOKEN" --store-password-in-clear-text || \
+          dotnet nuget add source --name github --username cratis --password "$GITHUB_TOKEN" --store-password-in-clear-text https://nuget.pkg.github.com/cratis/index.json
+        python3 .github/scripts/derive-build-version.py >> "$GITHUB_ENV"
