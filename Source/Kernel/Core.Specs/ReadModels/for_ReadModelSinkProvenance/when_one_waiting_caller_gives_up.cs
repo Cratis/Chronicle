@@ -12,7 +12,7 @@ public class when_one_waiting_caller_gives_up : given.a_running_inventory
     {
         using var givesUp = new CancellationTokenSource();
         var givingUp = _provenance.Preserve(_stores[1]).WaitAsync(givesUp.Token);
-        var others = _stores.Skip(2).Select(store => _provenance.Preserve(store)).ToArray();
+        var others = _stores.Skip(2).Select(_provenance.Preserve).ToArray();
         await givesUp.CancelAsync();
         _givingUpError = await Catch.Exception(() => givingUp);
         _release.SetResult();

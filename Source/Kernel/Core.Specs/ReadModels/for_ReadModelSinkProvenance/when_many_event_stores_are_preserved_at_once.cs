@@ -7,7 +7,7 @@ public class when_many_event_stores_are_preserved_at_once : given.a_running_inve
 {
     async Task Because()
     {
-        var waiting = _stores.Skip(1).Select(store => _provenance.Preserve(store)).ToArray();
+        var waiting = _stores.Skip(1).Select(_provenance.Preserve).ToArray();
         _release.SetResult();
         await Finish([_running, .. waiting]);
     }
