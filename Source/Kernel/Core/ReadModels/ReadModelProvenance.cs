@@ -21,15 +21,15 @@ internal sealed class ReadModelProvenance(IStorage storage)
     /// <summary>
     /// Discovers all scopes and commits each incomplete database only after evidence collection succeeds.
     /// </summary>
-    /// <param name="requestedStore">The store requiring admission, including a newly registered store.</param>
-    /// <param name="requestedNamespace">The requested destination namespace, if any.</param>
+    /// <param name="requestedStores">The stores requiring admission, including newly registered stores.</param>
+    /// <param name="requestedNamespace">The requested destination namespace in those stores, if any.</param>
     /// <param name="requestedModel">The requested definition, if not yet retained.</param>
     /// <returns>The inventory task.</returns>
-    internal async Task Inventory(EventStoreName requestedStore, EventStoreNamespaceName? requestedNamespace, ReadModelDefinition? requestedModel)
+    internal async Task Inventory(EventStoreName[] requestedStores, EventStoreNamespaceName? requestedNamespace = null, ReadModelDefinition? requestedModel = null)
     {
-        foreach (var store in (await storage.GetEventStores()).Append(requestedStore).Distinct(CaseInsensitiveEventStoreNameComparer.Instance).ToArray())
+        foreach (var store in (await storage.GetEventStores()).Concat(requestedStores).Distinct(CaseInsensitiveEventStoreNameComparer.Instance).ToArray())
         {
-            var scope = CaseInsensitiveEventStoreNameComparer.Instance.Equals(store, requestedStore) ? requestedNamespace : null;
+            var scope = requestedStores.Contains(store, CaseInsensitiveEventStoreNameComparer.Instance) ? requestedNamespace : null;
             var source = await Discover(store, scope);
             if (requestedModel is not null && scope is not null)
             {
