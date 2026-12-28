@@ -36,6 +36,14 @@ public class ProjectionReplayHandler(
 {
     readonly LocalProjectionReplays _localReplays = LocalProjectionReplays.For(projectionPipelineManager);
 
+    enum ReplayOperation
+    {
+        Begin,
+        Resume,
+        Close,
+        IgnoreLocal
+    }
+
     /// <inheritdoc/>
     public async Task<Result<ICanHandleReplayForObserver.Error>> BeginReplayFor(ObserverDetails observerDetails) => await DoWorkOnPipeline(
         observerDetails,
@@ -461,13 +469,5 @@ public class ProjectionReplayHandler(
                 else if (stopped) RestoreOwner(key, owner);
             }
         }
-    }
-
-    enum ReplayOperation
-    {
-        Begin,
-        Resume,
-        Close,
-        IgnoreLocal
     }
 }

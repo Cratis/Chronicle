@@ -5,6 +5,8 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Storage.Sinks;
 
+using SinkFailedPartition = Cratis.Chronicle.Storage.Sinks.FailedPartition;
+
 namespace Cratis.Chronicle.Observation;
 
 /// <summary>Settles the replay and ordinary projection writes without hiding either bulk window.</summary>
@@ -41,7 +43,7 @@ internal static class ProjectionBulkWindows
     internal static BulkFlushResult SingleResult(BulkFlushResult[] results) =>
         new(results.FirstOrDefault()?.WindowId, results.SelectMany(result => result.FailedPartitions).ToArray());
 
-    internal static async Task<IEnumerable<FailedPartition>> End(IEnumerable<IProjectionPipeline> pipelines, CancellationToken cancellationToken)
+    internal static async Task<IEnumerable<SinkFailedPartition>> End(IEnumerable<IProjectionPipeline> pipelines, CancellationToken cancellationToken)
     {
         var results = await Task.WhenAll(pipelines.Select(async pipeline => await pipeline.EndBulk(cancellationToken)));
         return results.SelectMany(failures => failures).ToArray();
