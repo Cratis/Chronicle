@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.ReadModels;
@@ -11,6 +13,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.ReadModels;
 /// </summary>
 public static class ReadModelDefinitionConverters
 {
+    static readonly JsonSerializerOptions _externalServiceJsonOptions = new(JsonSerializerDefaults.Web);
+
     /// <summary>
     /// Convert to a <see cref="ReadModelDefinition">SQL</see> representation.
     /// </summary>
@@ -29,6 +33,7 @@ public static class ReadModelDefinitionConverters
             SinkType = definition.Sink.Type,
             SinkConfigurationId = definition.Sink.Configuration,
             SinkName = definition.Sink.Name?.Value ?? string.Empty,
+            SinkExternalServiceJson = definition.Sink.ExternalService is null ? string.Empty : JsonSerializer.Serialize(ToTarget(definition.Sink.ExternalService), _externalServiceJsonOptions),
             IndexesJson = ReadModelIndexesJson.Serialize(definition.Indexes),
             Schemas = definition.Schemas.ToDictionary(kvp => (uint)kvp.Key, kvp => kvp.Value.ToJson())
         };
@@ -47,10 +52,29 @@ public static class ReadModelDefinitionConverters
             schema.Source,
             schema.ObserverType,
             schema.ObserverIdentifier,
-            new Concepts.Sinks.SinkDefinition(schema.SinkConfigurationId, schema.SinkType)
+            new Concepts.Sinks.SinkDefinition(
+                schema.SinkConfigurationId,
+                schema.SinkType,
+                ExternalService: string.IsNullOrEmpty(schema.SinkExternalServiceJson) ? null : FromTarget(JsonSerializer.Deserialize<ExternalServiceTarget>(schema.SinkExternalServiceJson, _externalServiceJsonOptions)!))
             {
                 Name = schema.SinkName ?? string.Empty
             },
             schema.Schemas.ToDictionary(kvp => (ReadModelGeneration)kvp.Key, kvp => JsonSchema.FromJson(kvp.Value)),
             ReadModelIndexesJson.Deserialize(schema.IndexesJson));
+
+    static ExternalServiceTarget ToTarget(ExternalServiceSinkConfiguration configuration) =>
+        new(configuration.Service.Value, configuration.Upsert, configuration.Remove, configuration.Read, (int)configuration.Replay);
+
+    static ExternalServiceSinkConfiguration FromTarget(ExternalServiceTarget target) =>
+        new(target.Service, target.Upsert, target.Remove, target.Read, (ExternalServiceReplay)target.Replay);
+
+    /// <summary>
+    /// The persisted shape of the external-service target of a sink.
+    /// </summary>
+    /// <param name="Service">The name of the external service.</param>
+    /// <param name="Upsert">The upsert operation.</param>
+    /// <param name="Remove">The remove operation, if any.</param>
+    /// <param name="Read">The read operation, if any.</param>
+    /// <param name="Replay">The replay setting as its number.</param>
+    sealed record ExternalServiceTarget(string Service, string Upsert, string? Remove, string? Read, int Replay);
 }

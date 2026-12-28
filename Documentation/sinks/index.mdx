@@ -5,7 +5,7 @@ description: Cratis Chronicle sinks store projection and reducer output as read 
 ---
 A Cratis Chronicle sink receives the state produced by a projection or reducer and either stores it as a read model or publishes it as a new event. Use a read-model sink when queries need current state. Use an event-sequence sink when downstream consumers need events derived from that state.
 
-MongoDB is the default read-model sink; SQL is another storage option. [Graph projections](../projections/graph-projections.mdx) write to graph sinks, described [below](#graph-sinks). Publishing events is a separate target choice, with its own destination rules and replay behavior.
+MongoDB is the default read-model sink; SQL is another storage option. An [external service sink](external-service.mdx) stores state in an HTTP or gRPC service instead of in Chronicle. [Graph projections](../projections/graph-projections.mdx) write to graph sinks, described [below](#graph-sinks). Publishing events is a separate target choice, with its own destination rules and replay behavior.
 
 The Chronicle Server's storage configuration makes the SQL sink available; the client selects the default read-model sink. The client examples are for .NET and do not establish equivalent configuration APIs in other clients.
 

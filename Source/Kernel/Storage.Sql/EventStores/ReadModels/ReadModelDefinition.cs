@@ -64,6 +64,11 @@ public class ReadModelDefinition
     public string SinkName { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the external-service target of the sink as JSON. Empty when the sink is not the external-service sink.
+    /// </summary>
+    public string SinkExternalServiceJson { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets the indexed property paths serialized as JSON.
     /// </summary>
     public string IndexesJson { get; set; } = "[]";
