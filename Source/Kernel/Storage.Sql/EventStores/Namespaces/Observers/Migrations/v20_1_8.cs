@@ -10,7 +10,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.Migratio
 /// Records the last identified full replay job whose completion was stored.
 /// </summary>
 [DbContext(typeof(NamespaceDbContext))]
-[Migration($"NS-{WellKnownTableNames.Observers}-{nameof(v20_1_8)}")]
+[Migration($"NS-{nameof(v20_1_8)}")]
 public class v20_1_8 : Migration
 {
     /// <inheritdoc/>
