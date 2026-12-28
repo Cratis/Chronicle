@@ -116,7 +116,13 @@ public class Replay(
 
         try
         {
-            if (observer is not null) await observer.PersistClearedReplayConclusion();
+            if (observer is not null && !await observer.TryPersistClearedReplayConclusion(waiting))
+            {
+                return observer.HasRequestedReplayWaiting
+                    ? observer.KeepCurrentReplayRequest()
+                    : observer.CurrentObserverState with { IsReplaying = true };
+            }
+
             (LastStartedJobId, epoch) = await StartOrResumeReplayJob(state, knownJobs, epoch, onJobStartAttempt);
         }
         catch (GenerationInitializationReplayNotSupported refusal)

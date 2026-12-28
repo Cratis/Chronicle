@@ -183,10 +183,11 @@ public partial class Observer
     /// <summary>
     /// Forgets a concluded replay before the next replay can start or resume.
     /// </summary>
-    /// <returns>Awaitable task.</returns>
-    internal async Task PersistClearedReplayConclusion()
+    /// <param name="waiting">Whether an existing requested replay owns the start.</param>
+    /// <returns>True if the job may start; false if the watchdog must retry.</returns>
+    internal async Task<bool> TryPersistClearedReplayConclusion(bool waiting)
     {
-        if (State.LastConcludedReplayJob is not { } concluded) return;
+        if (State.LastConcludedReplayJob is not { } concluded) return true;
 
         // A crash after the clear but before the start can repeat an old report, but cannot lose events.
         var writes = _persistedStateWrites;
@@ -198,13 +199,22 @@ public partial class Observer
             {
                 throw new ObserverActivationSealed(_observerKey);
             }
+
+            return true;
         }
-        catch
+        catch (Exception error)
         {
             if (State.LastConcludedReplayJob is null) State = State with { LastConcludedReplayJob = concluded };
-            throw;
+            if (waiting || error is ObserverActivationSealed || !CanContinueStateWrite()) throw;
+
+            ReplayStartFailed();
+            CouldNotClearReplayConclusion(logger, error);
+            return false;
         }
     }
+
+    [LoggerMessage(LogLevel.Warning, "Could not clear the concluded replay before starting another replay; it will be retried")]
+    static partial void CouldNotClearReplayConclusion(ILogger logger, Exception exception);
 
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
     static partial void FailedFlushingHandledCountsOnReplay(ILogger logger, Exception exception);
