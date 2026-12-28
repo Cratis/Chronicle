@@ -193,13 +193,15 @@ public partial class Observer
     /// <param name="partition">The partition.</param>
     /// <returns>The claim, or null when the partition has none.</returns>
     /// <remarks>
-    /// It names the replay job that ended. No other partition catch-up names a job in its claim, so only here is the
-    /// position of the claim known to be the first undelivered event.
+    /// The pending catch-up records the first undelivered event. A normal claim can name its catch-up job but its resume
+    /// position alone does not establish which events that job owed.
     /// </remarks>
     PartitionClaim? HandedOverCatchUpOf(Key partition) =>
         State.CatchingUpPartitions.Contains(partition) &&
         _shadowClaims.ClaimFor(partition) is { Holder: ClaimHolderKind.PartitionCatchUp, Job: { } job } claim &&
-        job != JobId.NotSet
+        job != JobId.NotSet &&
+        claim.PendingWork is [{ Holder: ClaimHolderKind.PartitionCatchUp } pending] &&
+        pending.Partition == partition && pending.From == claim.ResumePosition
             ? claim
             : null;
 
@@ -228,7 +230,8 @@ public partial class Observer
         State.CatchingUpPartitions.Add(partition);
         _partitionHoldsVersion++;
         InvalidateLagGauge();
-        GuardShadowClaims(() => ReportShadowDivergences(_shadowClaims.Grant(partition, ClaimHolderKind.PartitionCatchUp, replayJob, from)));
+        GuardShadowClaims(() => ReportShadowDivergences(_shadowClaims.Grant(
+            partition, ClaimHolderKind.PartitionCatchUp, replayJob, from, [new(partition, ClaimHolderKind.PartitionCatchUp, from, _clock.GetUtcNow())])));
         return HandedOverCatchUpOf(partition)?.Epoch;
     }
 
