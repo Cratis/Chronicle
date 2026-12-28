@@ -31,13 +31,14 @@ public class a_queue_behind_its_coordinator : a_queue_verifying_live_gaps
     /// <summary>
     /// Starts a new activation of the coordinator, which knows nothing about the batches handed over before it.
     /// </summary>
+    /// <param name="queue">The queue the coordinator hands its batches to; the real queue when it is not given.</param>
     /// <returns>Awaitable task.</returns>
-    protected async Task StartCoordinatorAgain()
+    protected async Task StartCoordinatorAgain(IAppendedEventsQueue? queue = null)
     {
         var silo = new TestKitSilo();
         silo.AddService<IOptions<ChronicleOptions>>(Options.Create(new ChronicleOptions { Events = new Configuration.Events { Queues = 1 } }));
         silo.AddService(Substitute.For<IObservers>());
-        silo.AddProbe<IAppendedEventsQueue>(_ => _queue);
+        silo.AddProbe<IAppendedEventsQueue>(_ => queue ?? _queue);
         _queues = await silo.CreateGrainAsync<AppendedEventsQueues>(new EventSequenceKey(_eventSequence, EventStore, Namespace).ToString());
     }
 
