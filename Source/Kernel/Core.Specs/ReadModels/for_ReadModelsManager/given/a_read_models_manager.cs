@@ -33,6 +33,7 @@ public class a_read_models_manager : Specification
     protected IReadModelDefinitionsStorage _readModelsStorage;
     protected INamespaceStorage _namespacesStorage;
     protected readonly CapturingLogger<ReadModelsManager> _logger = new();
+    protected IEventStoreStorage _eventStoreStorage;
 
     protected static readonly EventStoreName _eventStore = "some-event-store";
 
@@ -57,6 +58,7 @@ public class a_read_models_manager : Specification
         _silo.AddService(SinkConfigurations);
         var storage = Substitute.For<IStorage>();
         var eventStoreStorage = Substitute.For<IEventStoreStorage>();
+        _eventStoreStorage = eventStoreStorage;
         storage.GetEventStore(_eventStore).Returns(eventStoreStorage);
         _readModelsStorage = Substitute.For<IReadModelDefinitionsStorage>();
         _namespacesStorage = Substitute.For<INamespaceStorage>();

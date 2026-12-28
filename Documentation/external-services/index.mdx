@@ -5,7 +5,7 @@ description: Cratis Chronicle External Services store named HTTP, gRPC and datab
 
 <a id="external-services"></a>
 
-An External Service in Cratis Chronicle is a named HTTP, gRPC or database connection owned by an event store. Configure one before defining an API [capture](../captures/index.mdx) so the capture can refer to a name instead of carrying the service's URL and authentication.
+An External Service in Cratis Chronicle is a named HTTP, gRPC or database connection owned by an event store. Configure one before defining an API [capture](../captures/index.mdx) so the capture can refer to a name instead of carrying the service's URL and authentication. A service is read only unless you allow writes: with [write operations](#write-operations), a read model or reducer can also be [stored in it](../sinks/external-service.mdx).
 
 ## Why External Services
 
@@ -58,7 +58,7 @@ OAuth uses the application's credentials, without an interactive user sign-in. I
 
 ## gRPC services
 
-A gRPC External Service is registered like an HTTP one: its base URL (`https://spectrum.example.com` or `http://spectrum:50051`), an authorization type, and headers, which Chronicle sends as call metadata. A capture on it names the method to call instead of an HTTP route, and Chronicle reads what the method answers.
+A gRPC External Service is registered like an HTTP one: its base URL (`https://spectrum.example.com` or `http://spectrum:50051`), an authorization type, and headers, which Chronicle sends as call metadata. A capture on it names the method to call instead of an HTTP route, and Chronicle reads what the method answers. A service that allows writes can also be the [storage of a read model](#write-operations).
 
 Chronicle calls the method **without the service's generated types**, so it needs a description of the method's messages. There are two sources, chosen per External Service:
 
@@ -83,6 +83,34 @@ capture Parameters
 ```
 
 The route is `package.Service/Method`. Everything that applies to HTTP services applies to gRPC ones: the authorization is sent with every call, and the destination policy below approves the host before Chronicle connects to it.
+
+## Write operations
+
+A service is read only until you allow writes. Allowing writes adds a write part to the service: a per-service permission and named operations a [sink](../sinks/external-service.mdx) refers to. An operation has a role:
+
+| Role | What it does |
+| --- | --- |
+| `Upsert` | Creates or replaces the state of one instance |
+| `Remove` | Removes one instance. Without a `Remove` operation, removals are refused |
+| `Read` | Reads one instance back, so the previous state of a read model or reducer comes from the service. A sink needs one |
+
+An HTTP operation has a verb, a route relative to the base URL with `{key}` where the key goes, optional headers and a body (`ReadModel` sends the read model as JSON; `None` sends nothing). A gRPC operation is a unary method (`package.Service/Method`), the request field that takes the key (`KeyField`) and the field that takes the read model (`BodyField`; empty means the read model is the request message). Streaming methods are refused.
+
+Writes need the permission on the service (`AllowWrites`, default `false`). They also go through the `ExternalServices` [destination policy](#http-capture-destination-policy) below, exactly as capture polling does, so a host that is not approved is not written to. Every call carries a stable idempotency key and the correlation id: `Idempotency-Key` and `X-Correlation-Id` headers for HTTP, `idempotency-key` and `x-correlation-id` metadata for gRPC.
+
+### Registering write operations
+
+An HTTP service declares each operation with a verb and a route that has `{key}` where the key of the instance goes. The read model is sent as the JSON body unless the operation is declared without a body.
+
+<ChronicleClientTabs snippet="external-services/write-operations/register-http" />
+
+A gRPC service declares unary methods as `package.Service/Method`, the request field that takes the key and, for the upsert, the field that takes the read model.
+
+<ChronicleClientTabs snippet="external-services/write-operations/register-grpc" />
+
+### Captured and written
+
+A service can be both captured and written. That is allowed, and Chronicle protects against the state it wrote coming back through the capture: see [Echo protection](../sinks/external-service.mdx#echo-protection). Screenplay models report an informational diagnostic for such a service, since the two directions form a loop that is only safe because of that protection.
 
 ## Custom header visibility
 

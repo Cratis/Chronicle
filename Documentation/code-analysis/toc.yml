@@ -162,3 +162,5 @@
   href: CHR0083.mdx
 - name: "CHR0084 - Event type generation is missing a migrator"
   href: CHR0084.mdx
+- name: "CHR0085 - [ExternalServiceSink] cannot be combined with [Passive] or [Sink]"
+  href: CHR0085.mdx

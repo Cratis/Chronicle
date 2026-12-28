@@ -44,6 +44,14 @@ internal class AddExternalServiceValidator : CommandValidator<AddExternalService
             RuleFor(_ => _.Database).NotEmpty().WithMessage("Database is required for a database endpoint.");
         });
 
+        RuleFor(_ => _.Writes).Custom((writes, context) =>
+        {
+            foreach (var problem in ExternalServiceWritesRules.Problems(context.InstanceToValidate.EndpointType, writes))
+            {
+                context.AddFailure(problem);
+            }
+        });
+
         When(_ => _.AuthorizationType == AuthorizationType.Basic, () =>
         {
             RuleFor(_ => _.BasicUsername).NotEmpty().WithMessage("Username is required when using basic authorization.");

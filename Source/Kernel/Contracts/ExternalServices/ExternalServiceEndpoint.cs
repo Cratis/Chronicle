@@ -32,4 +32,10 @@ public class ExternalServiceEndpoint
     /// </summary>
     [ProtoMember(4)]
     public GrpcSchema? Schema { get; set; }
+
+    /// <summary>
+    /// Gets or sets how state is written to the external service. Unset means the service is read only.
+    /// </summary>
+    [ProtoMember(5)]
+    public ExternalServiceWrites? Writes { get; set; }
 }
