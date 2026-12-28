@@ -76,15 +76,17 @@ public record AddExternalService(
     /// </summary>
     /// <param name="storage">The <see cref="IStorage"/> holding the definitions.</param>
     /// <returns>A validation error if an operation header value must be supplied again; otherwise null.</returns>
-    public Task<ValidationResult?> Handle(IStorage storage) =>
-        storage.GetEventStore(EventStore).ExternalServices.SavePreservingBlankValues(
-            [new Contracts.ExternalServices.ExternalServiceDefinition
-            {
-                Id = Id == Concepts.ExternalServices.ExternalServiceId.Unspecified ? Name : Id,
-                Name = Name,
-                Endpoint = Endpoint()
-            }.ToKernel()],
-            nameof(Writes));
+    public Task<ValidationResult?> Handle(IStorage storage)
+    {
+        var definition = new Contracts.ExternalServices.ExternalServiceDefinition
+        {
+            Id = Id == Concepts.ExternalServices.ExternalServiceId.Unspecified ? Name : Id,
+            Name = Name,
+            Endpoint = Endpoint()
+        };
+
+        return storage.GetEventStore(EventStore).ExternalServices.SavePreservingBlankValues([definition.ToKernel()], nameof(Writes));
+    }
 
     ExternalServiceEndpoint Endpoint() =>
         EndpointType is ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc
