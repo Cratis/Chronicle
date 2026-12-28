@@ -180,6 +180,32 @@ public partial class Observer
         if (continued is not null) ScheduleOwnerlessReplayRepair([]);
     }
 
+    /// <summary>
+    /// Forgets a concluded replay before the next replay can start or resume.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    internal async Task PersistClearedReplayConclusion()
+    {
+        if (State.LastConcludedReplayJob is not { } concluded) return;
+
+        // A crash after the clear but before the start can repeat an old report, but cannot lose events.
+        var writes = _persistedStateWrites;
+        State = State with { LastConcludedReplayJob = null };
+        try
+        {
+            await WriteStateAsync();
+            if (!CanContinueStateWrite() || writes == _persistedStateWrites || State.LastConcludedReplayJob is not null)
+            {
+                throw new ObserverActivationSealed(_observerKey);
+            }
+        }
+        catch
+        {
+            if (State.LastConcludedReplayJob is null) State = State with { LastConcludedReplayJob = concluded };
+            throw;
+        }
+    }
+
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
     static partial void FailedFlushingHandledCountsOnReplay(ILogger logger, Exception exception);
 

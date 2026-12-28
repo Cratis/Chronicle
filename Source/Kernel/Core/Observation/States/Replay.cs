@@ -116,6 +116,7 @@ public class Replay(
 
         try
         {
+            if (observer is not null) await observer.PersistClearedReplayConclusion();
             (LastStartedJobId, epoch) = await StartOrResumeReplayJob(state, knownJobs, epoch, onJobStartAttempt);
         }
         catch (GenerationInitializationReplayNotSupported refusal)
@@ -126,7 +127,9 @@ public class Replay(
                 StartRefusal = refusal;
             }
 
-            return observer?.HasRequestedReplayWaiting == true ? observer.KeepCurrentReplayRequest() : state;
+            return observer?.HasRequestedReplayWaiting == true
+                ? observer.KeepCurrentReplayRequest()
+                : state with { LastConcludedReplayJob = observer is null ? state.LastConcludedReplayJob : observer.CurrentObserverState.LastConcludedReplayJob };
         }
         catch (Exception exception) when (waiting && observer is not null)
         {
@@ -167,7 +170,7 @@ public class Replay(
         return state with
         {
             IsReplaying = true,
-            LastConcludedReplayJob = null,
+            LastConcludedReplayJob = observer?.CurrentObserverState.LastConcludedReplayJob,
             HandledEventCount = EventCount.Zero,
             HandledEventCountPerEventType = ImmutableDictionary<EventTypeId, EventCount>.Empty
         };
